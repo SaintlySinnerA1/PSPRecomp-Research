@@ -243,6 +243,44 @@ void resolve_client_size(WindowState &state) {
     }
 }
 
+void clip_cursor_to_client(HWND window) {
+    RECT client{};
+    GetClientRect(window, &client);
+    MapWindowPoints(window, nullptr, reinterpret_cast<POINT *>(&client), 2u);
+    ClipCursor(&client);
+}
+
+// F11 / Alt+Enter: borderless fullscreen on the window's monitor and back.
+// The DX12 swapchain follows the client size by itself.
+void toggle_borderless_fullscreen(HWND window, WindowState &state) {
+    static WINDOWPLACEMENT windowed{sizeof(WINDOWPLACEMENT)};
+    static bool have_windowed = false;
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    if ((style & WS_POPUP) == 0) {
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        have_windowed = GetWindowPlacement(window, &windowed) != FALSE;
+        SetWindowLongPtrW(window, GWL_STYLE, (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
+        SetWindowPos(window, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
+                     monitor.rcMonitor.right - monitor.rcMonitor.left,
+                     monitor.rcMonitor.bottom - monitor.rcMonitor.top,
+                     SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    } else {
+        SetWindowLongPtrW(window, GWL_STYLE, (style & ~WS_POPUP) | WS_OVERLAPPEDWINDOW);
+        if (have_windowed) {
+            SetWindowPlacement(window, &windowed);
+            SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        } else {
+            RECT rect{0, 0, state.client_width, state.client_height};
+            AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+            SetWindowPos(window, nullptr, 80, 80, rect.right - rect.left, rect.bottom - rect.top,
+                         SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        }
+    }
+    if (state.mouse_captured.load(std::memory_order_relaxed)) clip_cursor_to_client(window);
+}
+
 LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     WindowState &state = window_state();
     switch (message) {
@@ -259,15 +297,25 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return 0;
     case WM_LBUTTONDOWN:
         if (!state.mouse_captured.load(std::memory_order_relaxed)) {
-            RECT client{};
-            GetClientRect(window, &client);
-            MapWindowPoints(window, nullptr, reinterpret_cast<POINT *>(&client), 2u);
-            ClipCursor(&client);
+            clip_cursor_to_client(window);
             state.swallow_left_button.store(true, std::memory_order_relaxed);
             state.mouse_captured.store(true, std::memory_order_relaxed);
         }
         return 0;
+    case WM_SYSKEYDOWN:
+        if (wparam == VK_RETURN && (lparam & (1 << 29)) != 0) {
+            toggle_borderless_fullscreen(window, state);
+            return 0;
+        }
+        // Left Alt is the walk modifier and F10 is free: neither may open the
+        // window menu, which would swallow the next keys. Alt+F4 still closes.
+        if (wparam == VK_MENU || wparam == VK_F10) return 0;
+        break;
+    case WM_SYSCOMMAND:
+        if ((wparam & 0xFFF0u) == SC_KEYMENU) return 0;
+        break;
     case WM_KEYDOWN:
+        if (wparam == VK_F11) toggle_borderless_fullscreen(window, state);
         if (wparam == VK_F2) {
             state.mouse_captured.store(false, std::memory_order_relaxed);
             ClipCursor(nullptr);
@@ -505,6 +553,19 @@ void ensure_window_started() {
     WindowState &state = window_state();
     static std::once_flag once;
     std::call_once(once, [&state] {
+        // Per-monitor DPI awareness: otherwise Windows scales the window on a
+        // 125%/150% display, so fullscreen is 1536x864 stretched to 1080p and
+        // every frame is blurred. Looked up at run time for older Windows.
+        if (HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
+            using SetContextFn = BOOL(WINAPI *)(HANDLE);
+            if (auto set_context = reinterpret_cast<SetContextFn>(
+                    GetProcAddress(user32, "SetProcessDpiAwarenessContext"))) {
+                set_context(reinterpret_cast<HANDLE>(static_cast<LONG_PTR>(-4))); // PER_MONITOR_AWARE_V2
+            } else if (auto set_aware = reinterpret_cast<BOOL(WINAPI *)()>(
+                           GetProcAddress(user32, "SetProcessDPIAware"))) {
+                set_aware();
+            }
+        }
         state.configuration = vcs_configuration().display;
         // Detached: the UI thread outlives every emulation stop path, and a
         // function-local static std::thread must never be destroyed joinable.
