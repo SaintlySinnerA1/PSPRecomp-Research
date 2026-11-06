@@ -348,6 +348,21 @@ static std::vector<std::uint8_t> make_vh2f_test_elf() {
     return bytes;
 }
 
+// The two VFPU4 encodings Coded Arms (ULUS-10019) uses that were missing.
+static std::vector<std::uint8_t> make_vsgn_vi2uc_test_elf() {
+    auto bytes = make_branch_delay_test_elf();
+    const std::uint32_t code[] = {
+        0xD04A0020u, // vsgn.s  S200, S000
+        0xD03C8080u, // vi2uc.q S000, C000
+        0x03E00008u, // jr ra
+        0x00000000u, // nop
+    };
+    for (std::size_t i = 0; i < std::size(code); ++i) put32(bytes, 0x80u + i * 4u, code[i]);
+    put32(bytes, 68u, 0x10u);
+    put32(bytes, 72u, 0x10u);
+    return bytes;
+}
+
 static std::string shell_quote(const std::filesystem::path &path) {
 #ifdef _WIN32
     std::string value = path.string();
@@ -517,6 +532,40 @@ static void test_codegen_zero_divisor_constant_folding() {
     require(text.find("divisor = static_cast<std::int32_t>(0u)") == std::string::npos &&
                 text.find("const std::uint32_t divisor = 0u") == std::string::npos,
             "$zero divisor must never be materialized as a compile-time zero divisor");
+    std::filesystem::remove_all(root);
+#endif
+}
+
+static void test_codegen_vsgn_vi2uc_lowering() {
+#ifndef PSPRECOMP_CODEGEN_PATH
+    throw std::runtime_error("PSPRECOMP_CODEGEN_PATH was not provided by CMake");
+#else
+    const auto root = std::filesystem::temp_directory_path() / "psprecomp_vsgn_vi2uc_codegen_test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root);
+    const auto elf_path = root / "vsgn_vi2uc.elf";
+    const auto csv_path = root / "functions.csv";
+    const auto cpp_path = root / "generated.cpp";
+
+    const auto bytes = make_vsgn_vi2uc_test_elf();
+    { std::ofstream out(elf_path, std::ios::binary); out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())); }
+    { std::ofstream out(csv_path); out << "name,address,size\nvsgn_vi2uc_test,0x08804000,0x00000010\n"; }
+
+    const std::filesystem::path codegen_path = PSPRECOMP_CODEGEN_PATH;
+    const std::string command = shell_quote(codegen_path) + " " + shell_quote(elf_path) + " " + shell_quote(csv_path) + " " + shell_quote(cpp_path);
+    require(std::system(shell_command(command).c_str()) == 0, "psp_recomp VSGN/VI2UC fixture generation failed");
+
+    std::string text;
+    {
+        std::ifstream generated(cpp_path);
+        text.assign((std::istreambuf_iterator<char>(generated)), std::istreambuf_iterator<char>());
+    }
+    require(text.find("& 0x7F800000u) == 0u ? 0.0f : ") != std::string::npos,
+            "VSGN was not lowered to sign semantics");
+    require(text.find("ctx.execute_vfpu_vi2x(0u, 0u, 4u, 0u)") != std::string::npos,
+            "VI2UC.Q was not lowered to the dedicated AOT helper");
+    require(text.find("not lowered yet") == std::string::npos,
+            "VSGN/VI2UC codegen retained an unsupported fallback");
     std::filesystem::remove_all(root);
 #endif
 }
@@ -1465,6 +1514,39 @@ int main() {
                     vx2i_context.vfpu_ctrl[2] == 0u,
                 "VX2I did not consume VFPU prefixes");
 
+        // Expected values follow PPSSPP Int_Vi2x: clamp negatives, take bits 30..23.
+        require(psprecomp::decode_allegrex(0xD03C8080u).kind == psprecomp::OpcodeKind::Vi2x &&
+                    psprecomp::decode_allegrex(0xD03C8080u).mnemonic == "vi2uc",
+                "VI2UC.Q decode failed");
+        require(psprecomp::decode_allegrex(0xD04A0020u).kind == psprecomp::OpcodeKind::VfpuUnary &&
+                    psprecomp::decode_allegrex(0xD04A0020u).mnemonic == "vsgn",
+                "VSGN.S decode failed");
+
+        psprecomp::AllegrexContext vi2x_context{};
+        vi2x_context.eat_vfpu_prefixes();
+        const float vi2uc_lanes[4]{
+            std::bit_cast<float>(0x7FFFFFFFu), // -> 0xFF
+            std::bit_cast<float>(0x40000000u), // -> 0x80
+            std::bit_cast<float>(0xFFFFFFFBu), // -5 clamps -> 0x00
+            std::bit_cast<float>(0x00800000u), // -> 0x01
+        };
+        vi2x_context.write_vfpu_vector(vi2uc_lanes, 4u, 4u);
+        vi2x_context.execute_vfpu_vi2x(64u, 4u, 4u, 0u);
+        require(vi2x_context.vfpu_scalar_bits(64u) == 0x010080FFu, "VI2UC.Q byte packing failed");
+        require(vi2x_context.vfpu_ctrl[2] == 0u, "VI2UC did not consume VFPU prefixes");
+
+        vi2x_context.eat_vfpu_prefixes();
+        vi2x_context.execute_vfpu_vi2x(65u, 4u, 4u, 1u); // VI2C keeps the sign: top byte as-is
+        require(vi2x_context.vfpu_scalar_bits(65u) == 0x00FF407Fu, "VI2C.Q byte packing failed");
+
+        vi2x_context.eat_vfpu_prefixes();
+        vi2x_context.execute_vfpu_vi2x(8u, 4u, 4u, 2u); // VI2US.Q -> pair
+        float vi2us_result[2]{};
+        vi2x_context.read_vfpu_vector(vi2us_result, 8u, 2u);
+        require(std::bit_cast<std::uint32_t>(vi2us_result[0]) == 0x8000FFFFu &&
+                    std::bit_cast<std::uint32_t>(vi2us_result[1]) == 0x01000000u,
+                "VI2US.Q halfword packing failed");
+
         require(psprecomp::decode_allegrex(0xD047A408u).kind == psprecomp::OpcodeKind::VfpuHorizontal &&
                     psprecomp::decode_allegrex(0xD047A408u).mnemonic == "vavg",
                 "VAVG.T decode failed");
@@ -1638,6 +1720,7 @@ int main() {
         test_codegen_link_branch_before_delay_slot();
         test_codegen_zero_divisor_constant_folding();
         test_codegen_vh2f_lowering();
+        test_codegen_vsgn_vi2uc_lowering();
         test_vfpu_branch_cfg_discovery();
         test_automatic_cfg_and_codegen();
         test_automatic_cross_unit_tail_chaining();

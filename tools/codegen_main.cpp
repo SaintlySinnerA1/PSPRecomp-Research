@@ -15,7 +15,9 @@
 #include <fstream>
 #include <iostream>
 #include <iomanip>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <regex>
 #include <string_view>
 #include <set>
@@ -433,6 +435,16 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
             << source_length << "u, " << operation << "u);\n";
         break;
     }
+    case psprecomp::OpcodeKind::Vi2x: {
+        const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
+        const std::uint32_t source_length = size_code + 1u;
+        const std::uint32_t destination = d.word & 0x7Fu;
+        const std::uint32_t source = (d.word >> 8u) & 0x7Fu;
+        const std::uint32_t operation = (d.word >> 16u) & 3u;
+        out << "    ctx.execute_vfpu_vi2x(" << destination << "u, " << source << "u, "
+            << source_length << "u, " << operation << "u);\n";
+        break;
+    }
     case psprecomp::OpcodeKind::Mtv:
         out << "    ctx.set_vfpu_scalar_bits(" << (d.word & 0xFFu) << "u, " << reg(d.rt) << ");\n";
         break;
@@ -690,6 +702,10 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
         case 2u: expression = "-vfpu_s[i]"; break;
         case 4u: expression = "vfpu_s[i] <= 0.0f ? 0.0f : (vfpu_s[i] > 1.0f ? 1.0f : vfpu_s[i])"; break;
         case 5u: expression = "vfpu_s[i] < -1.0f ? -1.0f : (vfpu_s[i] > 1.0f ? 1.0f : vfpu_s[i])"; break;
+        // VSGN (group 2, op 10): zero or denormal -> 0, otherwise +/-1 by the
+        // sign bit, NaN included (PPSSPP Int_Vsgn with the default T prefix).
+        case 10u: expression = "(std::bit_cast<std::uint32_t>(vfpu_s[i]) & 0x7F800000u) == 0u ? 0.0f : "
+                               "((std::bit_cast<std::uint32_t>(vfpu_s[i]) >> 31u) != 0u ? -1.0f : 1.0f)"; break;
         case 16u: expression = "1.0f / vfpu_s[i]"; break;
         case 17u: expression = "1.0f / std::sqrt(vfpu_s[i])"; break;
         case 18u: expression = "std::sin(vfpu_s[i] * 1.57079632679489661923f)"; break;
@@ -1056,7 +1072,9 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                         if (target_is_import) {
                             body << "    ctx.pc = " << psprecomp::hex32(target) << "u;\n"
                                  << "    return;\n";
-                            continue;
+                            // The block ends here. `continue` would re-emit this
+                            // same instruction forever, since pc never advances.
+                            break;
                         }
                         // Otherwise run the callee inline and resume locally only
                         // if it came back to our return address.
@@ -1224,92 +1242,39 @@ int generate_manual(const std::filesystem::path &elf_path,
 // fault/side effect) while discarding only the architectural write to $zero.
 // This pass is deliberately limited to --auto output; manual fixtures retain the
 // readable helper form used by their source-level tests.
-std::string lower_constant_gpr_writes(std::string text) {
-    constexpr std::string_view needle = "ctx.set_gpr(";
-    std::size_t search = 0u;
-    while ((search = text.find(needle, search)) != std::string::npos) {
-        const std::size_t open = search + needle.size() - 1u;
-        std::size_t cursor = open + 1u;
-        while (cursor < text.size() && std::isspace(static_cast<unsigned char>(text[cursor]))) ++cursor;
-        const std::size_t index_begin = cursor;
-        while (cursor < text.size() && std::isdigit(static_cast<unsigned char>(text[cursor]))) ++cursor;
-        if (cursor == index_begin) { search += needle.size(); continue; }
-        const std::uint32_t index = static_cast<std::uint32_t>(
-            std::strtoul(text.substr(index_begin, cursor - index_begin).c_str(), nullptr, 10));
-        while (cursor < text.size() && std::isspace(static_cast<unsigned char>(text[cursor]))) ++cursor;
-        if (cursor >= text.size() || text[cursor] != ',') { search += needle.size(); continue; }
-        const std::size_t expression_begin = cursor + 1u;
-
-        int paren_depth = 1;
-        bool in_string = false;
-        bool in_char = false;
-        bool escaped = false;
-        std::size_t close = std::string::npos;
-        for (cursor = expression_begin; cursor < text.size(); ++cursor) {
-            const char ch = text[cursor];
-            if (escaped) { escaped = false; continue; }
-            if ((in_string || in_char) && ch == '\\') { escaped = true; continue; }
-            if (!in_char && ch == '"') { in_string = !in_string; continue; }
-            if (!in_string && ch == '\'') { in_char = !in_char; continue; }
-            if (in_string || in_char) continue;
-            if (ch == '(') ++paren_depth;
-            else if (ch == ')' && --paren_depth == 0) { close = cursor; break; }
-        }
-        if (close == std::string::npos) { search += needle.size(); continue; }
-
-        std::size_t first = expression_begin;
-        std::size_t last = close;
-        while (first < last && std::isspace(static_cast<unsigned char>(text[first]))) ++first;
-        while (last > first && std::isspace(static_cast<unsigned char>(text[last - 1u]))) --last;
-        const std::string expression = text.substr(first, last - first);
-        std::string replacement;
-        if (index == 0u) {
-            replacement = "(void)(" + expression + ")";
-        } else if (index < 32u) {
-            replacement = "ctx.gpr[" + std::to_string(index) + "] = (" + expression + ")";
+// Apply a regex rewrite one line at a time. None of the lowering patterns can
+// match across a newline, so this is equivalent to running regex_replace over
+// the whole unit, but it keeps libc++'s std::regex away from multi-megabyte
+// inputs, where it is pathologically slow and memory hungry. `hint` is a
+// literal every match must contain; lines without it are copied untouched.
+std::string regex_replace_lines(const std::string &text, const std::regex &pattern,
+                                const char *format, std::string_view hint) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t begin = 0u;
+    while (begin < text.size()) {
+        std::size_t end = text.find('\n', begin);
+        end = end == std::string::npos ? text.size() : end + 1u;
+        const std::string_view line(text.data() + begin, end - begin);
+        if (line.find(hint) == std::string_view::npos) {
+            out.append(line);
         } else {
-            // Defensive fallback.  Automatic Allegrex decoding should never emit
-            // an out-of-range architectural GPR, but preserve validation if it does.
-            search = close + 1u;
-            continue;
+            std::regex_replace(std::back_inserter(out), line.begin(), line.end(), pattern, format);
         }
-        text.replace(search, close - search + 1u, replacement);
-        search += replacement.size();
+        begin = end;
     }
-    return text;
+    return out;
 }
 
-std::string lower_aot_memory_accesses(std::string text) {
-    // the outer generated-unit wrapper creates one AotFastView and
-    // compile-time direct chains pass it by reference across unit boundaries.
-    // Lower ordinary aligned byte/half/word accesses to that shared view.
-    static const std::regex access_pattern(
-        R"(rt\.memory\(\)\.aot_(load|store)(8|16|32)\()" );
-    return std::regex_replace(text, access_pattern, "aot_mem.aot_$1$2(");
-}
-
-std::string lower_constant_fpr_accesses(std::string text) {
-    // All Allegrex FPR operands emitted by the decoder are architectural
-    // constants in [0,31]. Avoid helper calls/bounds branches in enormous AOT
-    // functions so MSVC can keep float lanes in registers across basic blocks.
-    const std::regex read_pattern(R"(ctx\.fpr_bits\(([0-9]+)\))");
-    std::smatch match;
-    std::string lowered;
-    lowered.reserve(text.size());
-    std::string::const_iterator begin = text.cbegin();
-    while (std::regex_search(begin, text.cend(), match, read_pattern)) {
-        lowered.append(begin, match[0].first);
-        const auto index = static_cast<std::uint32_t>(std::strtoul(match[1].str().c_str(), nullptr, 10));
-        if (index < 32u)
-            lowered += "std::bit_cast<std::uint32_t>(ctx.fpr[" + std::to_string(index) + "])";
-        else
-            lowered.append(match[0].first, match[0].second);
-        begin = match[0].second;
-    }
-    lowered.append(begin, text.cend());
-    text = std::move(lowered);
-
-    constexpr std::string_view needle = "ctx.set_fpr_bits(";
+// Rewrite every `<needle>N, expr)` call through `make_replacement(N, expr)`.
+// Builds a new string in one pass instead of replacing in place, which moved
+// the whole remaining unit on every match and was quadratic in unit size.
+template <typename MakeReplacement>
+std::string lower_indexed_calls(const std::string &text, std::string_view needle,
+                                MakeReplacement make_replacement) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t copied = 0u;
     std::size_t search = 0u;
     while ((search = text.find(needle, search)) != std::string::npos) {
         std::size_t cursor = search + needle.size();
@@ -1320,10 +1285,9 @@ std::string lower_constant_fpr_accesses(std::string text) {
         const auto index = static_cast<std::uint32_t>(
             std::strtoul(text.substr(index_begin, cursor - index_begin).c_str(), nullptr, 10));
         while (cursor < text.size() && std::isspace(static_cast<unsigned char>(text[cursor]))) ++cursor;
-        if (index >= 32u || cursor >= text.size() || text[cursor] != ',') {
-            search += needle.size(); continue;
-        }
+        if (cursor >= text.size() || text[cursor] != ',') { search += needle.size(); continue; }
         const std::size_t expression_begin = cursor + 1u;
+
         int depth = 1;
         bool in_string = false, in_char = false, escaped = false;
         std::size_t close = std::string::npos;
@@ -1338,16 +1302,70 @@ std::string lower_constant_fpr_accesses(std::string text) {
             else if (ch == ')' && --depth == 0) { close = cursor; break; }
         }
         if (close == std::string::npos) { search += needle.size(); continue; }
+
         std::size_t first = expression_begin, last = close;
         while (first < last && std::isspace(static_cast<unsigned char>(text[first]))) ++first;
         while (last > first && std::isspace(static_cast<unsigned char>(text[last - 1u]))) --last;
-        const std::string expression = text.substr(first, last - first);
-        const std::string replacement = "ctx.fpr[" + std::to_string(index) +
-            "] = std::bit_cast<float>(" + expression + ")";
-        text.replace(search, close - search + 1u, replacement);
-        search += replacement.size();
+        const auto replacement = make_replacement(index, text.substr(first, last - first));
+        if (replacement) {
+            out.append(text, copied, search - copied);
+            out += *replacement;
+            copied = close + 1u;
+        }
+        search = close + 1u;
     }
-    return text;
+    out.append(text, copied, std::string::npos);
+    return out;
+}
+
+std::string lower_constant_gpr_writes(const std::string &text) {
+    return lower_indexed_calls(text, "ctx.set_gpr(",
+        [](std::uint32_t index, const std::string &expression) -> std::optional<std::string> {
+            if (index == 0u) return "(void)(" + expression + ")";
+            if (index < 32u) return "ctx.gpr[" + std::to_string(index) + "] = (" + expression + ")";
+            // Defensive fallback.  Automatic Allegrex decoding should never emit
+            // an out-of-range architectural GPR, but preserve validation if it does.
+            return std::nullopt;
+        });
+}
+
+std::string lower_aot_memory_accesses(const std::string &text) {
+    // the outer generated-unit wrapper creates one AotFastView and
+    // compile-time direct chains pass it by reference across unit boundaries.
+    // Lower ordinary aligned byte/half/word accesses to that shared view.
+    static const std::regex access_pattern(
+        R"(rt\.memory\(\)\.aot_(load|store)(8|16|32)\()" );
+    return regex_replace_lines(text, access_pattern, "aot_mem.aot_$1$2(", "rt.memory().aot_");
+}
+
+std::string lower_constant_fpr_accesses(const std::string &text) {
+    // All Allegrex FPR operands emitted by the decoder are architectural
+    // constants in [0,31]. Avoid helper calls/bounds branches in enormous AOT
+    // functions so MSVC can keep float lanes in registers across basic blocks.
+    std::string lowered;
+    lowered.reserve(text.size());
+    constexpr std::string_view read_needle = "ctx.fpr_bits(";
+    std::size_t copied = 0u;
+    for (std::size_t search = text.find(read_needle); search != std::string::npos;
+         search = text.find(read_needle, search + 1u)) {
+        std::size_t cursor = search + read_needle.size();
+        const std::size_t index_begin = cursor;
+        while (cursor < text.size() && std::isdigit(static_cast<unsigned char>(text[cursor]))) ++cursor;
+        if (cursor == index_begin || cursor >= text.size() || text[cursor] != ')') continue;
+        const auto index = static_cast<std::uint32_t>(
+            std::strtoul(text.substr(index_begin, cursor - index_begin).c_str(), nullptr, 10));
+        if (index >= 32u) continue;
+        lowered.append(text, copied, search - copied);
+        lowered += "std::bit_cast<std::uint32_t>(ctx.fpr[" + std::to_string(index) + "])";
+        copied = cursor + 1u;
+    }
+    lowered.append(text, copied, std::string::npos);
+
+    return lower_indexed_calls(lowered, "ctx.set_fpr_bits(",
+        [](std::uint32_t index, const std::string &expression) -> std::optional<std::string> {
+            if (index >= 32u) return std::nullopt;
+            return "ctx.fpr[" + std::to_string(index) + "] = std::bit_cast<float>(" + expression + ")";
+        });
 }
 
 // VFPU operands in automatic AOT are encoded literals. Convert the
@@ -1357,63 +1375,63 @@ std::string lower_constant_fpr_accesses(std::string text) {
 std::string lower_constant_vfpu_accesses(std::string text) {
     const std::regex read_prefix(
         R"(ctx\.read_vfpu_vector_with_source_prefix\(([A-Za-z0-9_]+), ([0-9]+)u, ([1-4])u, ([01])u\);)" );
-    text = std::regex_replace(text, read_prefix,
-        "ctx.read_vfpu_vector_with_source_prefix_ct<$2u, $3u, $4u>($1);");
+    text = regex_replace_lines(text, read_prefix,
+        "ctx.read_vfpu_vector_with_source_prefix_ct<$2u, $3u, $4u>($1);", "ctx.read_vfpu_vector_with_source_prefix(");
 
     const std::regex read_plain(
         R"(ctx\.read_vfpu_vector\(([A-Za-z0-9_]+), ([0-9]+)u, ([1-4])u\);)" );
-    text = std::regex_replace(text, read_plain,
-        "ctx.read_vfpu_vector_ct<$2u, $3u>($1);");
+    text = regex_replace_lines(text, read_plain,
+        "ctx.read_vfpu_vector_ct<$2u, $3u>($1);", "ctx.read_vfpu_vector(");
 
     const std::regex write_prefix(
         R"(ctx\.write_vfpu_vector_with_destination_prefix\(([A-Za-z0-9_]+), ([0-9]+)u, ([1-4])u\);)" );
-    text = std::regex_replace(text, write_prefix,
-        "ctx.write_vfpu_vector_with_destination_prefix_ct<$2u, $3u>($1);");
+    text = regex_replace_lines(text, write_prefix,
+        "ctx.write_vfpu_vector_with_destination_prefix_ct<$2u, $3u>($1);", "ctx.write_vfpu_vector_with_destination_prefix(");
 
     const std::regex write_plain(
         R"(ctx\.write_vfpu_vector\(([A-Za-z0-9_]+), ([0-9]+)u, ([1-4])u\);)" );
-    text = std::regex_replace(text, write_plain,
-        "ctx.write_vfpu_vector_ct<$2u, $3u>($1);");
+    text = regex_replace_lines(text, write_plain,
+        "ctx.write_vfpu_vector_ct<$2u, $3u>($1);", "ctx.write_vfpu_vector(");
 
     const std::regex source_prefix_plain(
         R"(ctx\.apply_vfpu_source_prefix\(([A-Za-z0-9_]+), ([1-4])u, ([01])u\);)" );
-    text = std::regex_replace(text, source_prefix_plain,
-        "ctx.apply_vfpu_source_prefix_ct<$2u, $3u>($1);");
+    text = regex_replace_lines(text, source_prefix_plain,
+        "ctx.apply_vfpu_source_prefix_ct<$2u, $3u>($1);", "ctx.apply_vfpu_source_prefix(");
 
     const std::regex fpu_to_word(
         R"(ctx\.fpu_float_to_word\(([^,\n]+), ([0-3])u\))" );
-    text = std::regex_replace(text, fpu_to_word,
-        "ctx.fpu_float_to_word_ct<$2u>($1)");
+    text = regex_replace_lines(text, fpu_to_word,
+        "ctx.fpu_float_to_word_ct<$2u>($1)", "ctx.fpu_float_to_word(");
 
     const std::regex vcmp(
         R"(ctx\.execute_vfpu_vcmp\(([0-9]+)u, ([0-9]+)u, ([1-4])u, ([0-9]+)u\);)" );
-    text = std::regex_replace(text, vcmp,
-        "ctx.execute_vfpu_vcmp_ct<$1u, $2u, $3u, $4u>();");
+    text = regex_replace_lines(text, vcmp,
+        "ctx.execute_vfpu_vcmp_ct<$1u, $2u, $3u, $4u>();", "ctx.execute_vfpu_vcmp(");
 
     const std::regex vcmov(
         R"(ctx\.execute_vfpu_vcmov\(([0-9]+)u, ([0-9]+)u, ([1-4])u, ([0-7])u, (true|false)\);)" );
-    text = std::regex_replace(text, vcmov,
-        "ctx.execute_vfpu_vcmov_ct<$1u, $2u, $3u, $4u, $5>();");
+    text = regex_replace_lines(text, vcmov,
+        "ctx.execute_vfpu_vcmov_ct<$1u, $2u, $3u, $4u, $5>();", "ctx.execute_vfpu_vcmov(");
 
     const std::regex vdot(
         R"(ctx\.execute_vfpu_vdot\(([0-9]+)u, ([0-9]+)u, ([0-9]+)u, ([1-4])u\);)" );
-    text = std::regex_replace(text, vdot,
-        "ctx.execute_vfpu_vdot_ct<$1u, $2u, $3u, $4u>();");
+    text = regex_replace_lines(text, vdot,
+        "ctx.execute_vfpu_vdot_ct<$1u, $2u, $3u, $4u>();", "ctx.execute_vfpu_vdot(");
 
     const std::regex vscl(
         R"(ctx\.execute_vfpu_vscl\(([0-9]+)u, ([0-9]+)u, ([0-9]+)u, ([1-4])u\);)" );
-    text = std::regex_replace(text, vscl,
-        "ctx.execute_vfpu_vscl_ct<$1u, $2u, $3u, $4u>();");
+    text = regex_replace_lines(text, vscl,
+        "ctx.execute_vfpu_vscl_ct<$1u, $2u, $3u, $4u>();", "ctx.execute_vfpu_vscl(");
 
     const std::regex scalar_read(R"(ctx\.vfpu_scalar_bits\(([0-9]+)u\))");
-    text = std::regex_replace(text, scalar_read,
-        "ctx.vfpu_scalar_bits_ct<$1u>()");
+    text = regex_replace_lines(text, scalar_read,
+        "ctx.vfpu_scalar_bits_ct<$1u>()", "ctx.vfpu_scalar_bits(");
 
     // set_vfpu_scalar_bits second arguments in generated code stay on one line.
     const std::regex scalar_write(
         R"(ctx\.set_vfpu_scalar_bits\(([0-9]+)u, ([^;\n]+)\);)" );
-    text = std::regex_replace(text, scalar_write,
-        "ctx.set_vfpu_scalar_bits_ct<$1u>($2);");
+    text = regex_replace_lines(text, scalar_write,
+        "ctx.set_vfpu_scalar_bits_ct<$1u>($2);", "ctx.set_vfpu_scalar_bits(");
     return text;
 }
 

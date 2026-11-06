@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -613,6 +614,52 @@ struct alignas(16) AllegrexContext {
         float result[4]{};
         for (std::uint32_t lane = 0u; lane < destination_length; ++lane)
             result[lane] = std::bit_cast<float>(result_bits[lane]);
+        write_vfpu_vector_with_destination_prefix(result, destination_register, destination_length);
+    }
+
+    // VI2UC/VI2C/VI2US/VI2S: pack integer lanes into bytes or halfwords, the
+    // inverse of VX2I. Behaviour follows PPSSPP's Int_Vi2x: S applies through a
+    // four-lane view, unsigned forms clamp negatives to zero.
+    void execute_vfpu_vi2x(std::uint32_t destination_register,
+                           std::uint32_t source_register,
+                           std::uint32_t source_length,
+                           std::uint32_t operation) noexcept {
+        if (source_length == 0u || source_length > 4u || operation > 3u) return;
+
+        float source[4]{};
+        read_vfpu_vector(source, source_register, source_length);
+        apply_vfpu_source_prefix(source, 4u, 0u);
+        std::int32_t lanes[4]{};
+        for (std::uint32_t lane = 0u; lane < 4u; ++lane)
+            lanes[lane] = static_cast<std::int32_t>(std::bit_cast<std::uint32_t>(source[lane]));
+
+        std::uint32_t result_bits[2]{};
+        std::uint32_t destination_length = 1u;
+        if (operation == 0u) { // VI2UC
+            for (std::uint32_t lane = 0u; lane < 4u; ++lane) {
+                const std::int32_t value = lanes[lane] < 0 ? 0 : lanes[lane];
+                result_bits[0] |= (static_cast<std::uint32_t>(value >> 23) & 0xFFu) << (lane * 8u);
+            }
+        } else if (operation == 1u) { // VI2C
+            for (std::uint32_t lane = 0u; lane < 4u; ++lane)
+                result_bits[0] |= (static_cast<std::uint32_t>(lanes[lane]) >> 24u) << (lane * 8u);
+        } else { // VI2US / VI2S
+            const std::uint32_t pairs = (source_length + 1u) / 2u;
+            destination_length = source_length >= 3u ? 2u : 1u;
+            for (std::uint32_t pair = 0u; pair < pairs; ++pair) {
+                std::int32_t low = lanes[pair * 2u], high = lanes[pair * 2u + 1u];
+                if (operation == 2u) {
+                    low = low < 0 ? 0 : low >> 15;
+                    high = high < 0 ? 0 : high >> 15;
+                    result_bits[pair] = static_cast<std::uint32_t>(low) | (static_cast<std::uint32_t>(high) << 16u);
+                } else {
+                    result_bits[pair] = (static_cast<std::uint32_t>(low) >> 16u) |
+                                        ((static_cast<std::uint32_t>(high) >> 16u) << 16u);
+                }
+            }
+        }
+
+        const float result[2]{std::bit_cast<float>(result_bits[0]), std::bit_cast<float>(result_bits[1])};
         write_vfpu_vector_with_destination_prefix(result, destination_register, destination_length);
     }
 
