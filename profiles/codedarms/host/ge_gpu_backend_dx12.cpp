@@ -5,6 +5,9 @@
 #include "vcs_runtime_log.hpp"
 
 #include <algorithm>
+#include <iostream>
+#include <set>
+#include <tuple>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -741,6 +744,11 @@ std::size_t blend_variant(const GeGpuDrawDescriptor &draw) noexcept {
 }
 
 std::uint8_t color_write_mask(const GeGpuDrawDescriptor &draw) noexcept {
+    // Clear mode writes only the channels its flags select (PPSSPP does the
+    // same): Coded Arms issues alpha/depth-only clears over its dialog panels,
+    // which must not erase the blurred backdrop.
+    if (draw.clear_mode)
+        return static_cast<std::uint8_t>((draw.clear_color ? 7u : 0u) | (draw.clear_alpha ? 8u : 0u));
     std::uint8_t mask = 0u;
     for (std::uint32_t channel = 0u; channel < 4u; ++channel) {
         const std::uint32_t byte = (draw.color_write_mask >> (channel * 8u)) & 0xFFu;
@@ -3094,6 +3102,18 @@ void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &draw) noexcept {
     s.report.vertices += draw.vertex_count;
     if (draw.texture_enabled) ++s.report.textured_draw_calls;
     const std::uint32_t target = draw.framebuffer_address & 0x001FFFF0u;
+    static const bool target_diag = std::getenv("PSPRECOMP_GE_TARGET_DIAG") != nullptr;
+    if (target_diag) {
+        static std::set<std::tuple<std::uint32_t, std::uint32_t, std::int32_t, std::int32_t, std::uint32_t>> seen;
+        const auto key = std::make_tuple(target, draw.framebuffer_stride, draw.scissor_x1, draw.scissor_y1,
+                                         draw.texture_enabled ? (draw.texture_address & 0x1FFFFFF0u) : 0u);
+        if (seen.size() < 200u && seen.insert(key).second)
+            std::cerr << "[ge-target] fb=" << std::hex << target << " stride=" << std::dec << draw.framebuffer_stride
+                      << " fmt=" << draw.framebuffer_format << " scissor=" << draw.scissor_x0 << ',' << draw.scissor_y0
+                      << '-' << draw.scissor_x1 << ',' << draw.scissor_y1 << " through=" << draw.through
+                      << " tex=" << std::hex << (draw.texture_enabled ? draw.texture_address : 0u) << std::dec
+                      << ' ' << draw.texture_width << 'x' << draw.texture_height << "\n";
+    }
     // Register/create render targets as soon as the GE identifies them. That
     // makes a target produced by an earlier PRIM immediately available as a
     // GPU SRV to a later framebuffer-feedback PRIM in the same display interval.
@@ -3111,14 +3131,20 @@ void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &draw) noexcept {
             if (!ensure_framebuffer_target(s, target, error) && !error.empty())
                 runtime_log_error("dx12 framebuffer target", error);
         }
+        // Visible extent is the scissor, capped by the allocation pitch: Coded
+        // Arms double-buffers 480x272 inside 512-pitch buffers, and the back
+        // buffer is not the display framebuffer while it is being drawn.
+        const std::uint32_t scissor_width =
+            static_cast<std::uint32_t>(std::max(1, draw.scissor_x1 + 1));
         const std::uint32_t logical_width = target == s.display_framebuffer
             ? kReferenceWidth
             : std::max<std::uint32_t>(1u, draw.framebuffer_stride != 0u
-                  ? draw.framebuffer_stride
-                  : static_cast<std::uint32_t>(std::max(1, draw.scissor_x1 + 1)));
+                  ? std::min<std::uint32_t>(draw.framebuffer_stride, scissor_width)
+                  : scissor_width);
         const std::uint32_t logical_height = target == s.display_framebuffer
             ? kReferenceHeight
-            : static_cast<std::uint32_t>(std::max(1, draw.scissor_y1 + 1));
+            : std::min<std::uint32_t>(512u,
+                  static_cast<std::uint32_t>(std::max(1, draw.scissor_y1 + 1)));
         note_framebuffer_logical_extent(s, target, logical_width, logical_height);
     }
     // When a later composition pass samples a render target, the texture state
@@ -3131,16 +3157,11 @@ void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &draw) noexcept {
             if (feedback == s.display_framebuffer) {
                 feedback_target->logical_width = kReferenceWidth;
                 feedback_target->logical_height = kReferenceHeight;
-            } else {
-                // Texture state is authoritative once the render target is used
-                // as a texture. Framebuffer stride is allocation pitch, not
-                // necessarily visible width (the display itself is 480 wide
-                // with a 512-pixel stride).
-                const std::uint32_t texture_width = draw.texture_width != 0u
-                    ? draw.texture_width : draw.texture_buffer_width;
-                if (texture_width != 0u) feedback_target->logical_width = texture_width;
-                if (draw.texture_height != 0u) feedback_target->logical_height = draw.texture_height;
             }
+            // Other targets keep their drawn (scissor) extent: Coded Arms
+            // declares 480x272 buffers as 512x512 textures, and inflating the
+            // extent here squashed everything drawn into them. feedback_uv_scale()
+            // maps the declared texture space onto the drawn extent instead.
         }
     }
 }
@@ -3622,6 +3643,22 @@ void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept {
                                     kReferenceWidth, kReferenceHeight);
 }
 
+// Coded Arms samples render targets (notably the 480x272 display, declared as
+// a 512x512 texture). Guest UVs are normalized against the declared texture
+// size, but a DX12 target maps its *logical* extent onto the whole resource,
+// so feedback UVs must be rescaled into that space.
+bool feedback_uv_scale(Dx12GeState &s, const Dx12Batch &batch,
+                       float &scale_u, float &scale_v) noexcept {
+    scale_u = scale_v = 1.0f;
+    if (!batch.framebuffer_feedback) return false;
+    const Dx12FramebufferTarget *source = find_framebuffer_target(s, batch.feedback_address);
+    if (source == nullptr || source->logical_width == 0u || source->logical_height == 0u ||
+        batch.draw.texture_width == 0u || batch.draw.texture_height == 0u) return false;
+    scale_u = static_cast<float>(batch.draw.texture_width) / static_cast<float>(source->logical_width);
+    scale_v = static_cast<float>(batch.draw.texture_height) / static_cast<float>(source->logical_height);
+    return scale_u != 1.0f || scale_v != 1.0f;
+}
+
 bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     Dx12GeState &s = state();
     if (!s.enabled || !s.device) {
@@ -3680,6 +3717,69 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         runtime_log_error("dx12 ge", "frame upload arena is not mapped");
         clear_accumulation(s);
         return false;
+    }
+    for (const Dx12Batch &batch : s.batches) {
+        float scale_u = 1.0f, scale_v = 1.0f;
+        if (batch.hardware_transform || !feedback_uv_scale(s, batch, scale_u, scale_v)) continue;
+        const std::size_t end = std::min<std::size_t>(
+            s.vertices.size(), static_cast<std::size_t>(batch.first_vertex) + batch.vertex_count);
+        for (std::size_t i = batch.first_vertex; i < end; ++i) {
+            s.vertices[i].u *= scale_u;
+            s.vertices[i].v *= scale_v;
+        }
+    }
+    // PSPRECOMP_DX12_FRAME_TRACE=<vblank>: dump every batch of the first frame
+    // finished at or after that vblank.
+    static const std::uint64_t trace_vblank = [] {
+        const char *text = std::getenv("PSPRECOMP_DX12_FRAME_TRACE");
+        return text != nullptr ? std::strtoull(text, nullptr, 10) : 0ull;
+    }();
+    static bool trace_done = false;
+    if (trace_vblank != 0u && !trace_done && vblank >= trace_vblank) {
+        trace_done = true;
+        std::cerr << "[frame-trace] vblank=" << vblank << " display=0x" << std::hex
+                  << s.display_framebuffer << std::dec << " batches=" << s.batches.size() << "\n";
+        for (const Dx12Batch &batch : s.batches) {
+            const Dx12FramebufferTarget *t = find_framebuffer_target(s, batch.draw.framebuffer_address);
+            std::cerr << "  fb=0x" << std::hex << (batch.draw.framebuffer_address & 0x001FFFF0u)
+                      << std::dec << " log=" << (t ? t->logical_width : 0u) << 'x'
+                      << (t ? t->logical_height : 0u) << " hw=" << batch.hardware_transform
+                      << " clear=" << batch.draw.clear_mode << " blend=" << batch.draw.blend_enabled
+                      << " tex=" << std::hex << (batch.draw.texture_enabled ? batch.draw.texture_address : 0u)
+                      << std::dec << ' ' << batch.draw.texture_width << 'x' << batch.draw.texture_height
+                      << " fbk=" << batch.framebuffer_feedback << " n=" << batch.vertex_count
+                      << " sc=" << batch.draw.scissor_x0 << ',' << batch.draw.scissor_y0 << '-'
+                      << batch.draw.scissor_x1 << ',' << batch.draw.scissor_y1
+                      << " fmt=" << batch.draw.framebuffer_format << " eq=" << batch.draw.blend_equation
+                      << " src=" << batch.draw.blend_source_factor << " dst=" << batch.draw.blend_dest_factor
+                      << std::hex << " fix=" << batch.draw.blend_fix_source << '/' << batch.draw.blend_fix_dest
+                      << " tfx=" << batch.draw.texture_function << " tcc=" << batch.draw.texture_use_alpha
+                      << " at=" << batch.draw.alpha_test_enabled << '/' << batch.draw.alpha_function << '/'
+                      << batch.draw.alpha_reference << " pmsk=" << batch.draw.color_write_mask
+                      << " clr=" << batch.draw.clear_color << batch.draw.clear_alpha << batch.draw.clear_depth
+                      << " rgba0=" << (batch.vertex_count != 0u && !batch.hardware_transform &&
+                                        batch.first_vertex < s.vertices.size()
+                                        ? s.vertices[batch.first_vertex].rgba : 0u) << std::dec
+                      << " dt=" << batch.draw.depth_test_enabled << '/' << batch.draw.depth_function
+                      << '/' << batch.draw.depth_write_enabled;
+            if (!batch.hardware_transform && batch.first_vertex + batch.vertex_count <= s.vertices.size()) {
+                float zmin = 1e30f, zmax = -1e30f, wmin = 1e30f, wmax = -1e30f;
+                for (std::uint32_t i = 0u; i < batch.vertex_count; ++i) {
+                    const Dx12UploadVertex &v = s.vertices[batch.first_vertex + i];
+                    zmin = std::min(zmin, v.z); zmax = std::max(zmax, v.z);
+                    wmin = std::min(wmin, v.w); wmax = std::max(wmax, v.w);
+                }
+                std::cerr << " z=" << zmin << ".." << zmax << " w=" << wmin << ".." << wmax;
+            }
+            if (!batch.hardware_transform && batch.vertex_count != 0u &&
+                batch.first_vertex + batch.vertex_count <= s.vertices.size()) {
+                const Dx12UploadVertex &a = s.vertices[batch.first_vertex];
+                const Dx12UploadVertex &b = s.vertices[batch.first_vertex + batch.vertex_count - 1u];
+                std::cerr << " v0=(" << a.x << ',' << a.y << " uv " << a.u << ',' << a.v << ")"
+                          << " vN=(" << b.x << ',' << b.y << " uv " << b.u << ',' << b.v << ")";
+            }
+            std::cerr << "\n";
+        }
     }
     if (vertex_bytes != 0u)
         std::memcpy(frame.mapped_upload, s.vertices.data(), vertex_bytes);
@@ -3828,6 +3928,14 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         Dx12FramebufferTarget *target = address == current_address
             ? current_target : find_framebuffer_target(s, address);
         if (target == nullptr || !target->color || !target->depth) continue;
+        static const int skip_feedback = [] {
+            const char *text = std::getenv("PSPRECOMP_DX12_SKIP_FEEDBACK");
+            return text != nullptr ? std::atoi(text) : 0;
+        }();
+        if (batch.framebuffer_feedback &&
+            (skip_feedback == 3 || (skip_feedback == 1 && address != 0x154000u) ||
+             (skip_feedback == 2 && address == 0x154000u)))
+            continue;
 
         if (current_target != target) {
             if (current_target != nullptr)
@@ -3843,7 +3951,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             const bool first_ever_use = target->last_render_epoch == 0u;
             const bool first_use_this_frame = target->last_render_epoch != s.frame_epoch;
             if (first_use_this_frame) {
-                if (first_ever_use || address == s.display_framebuffer)
+                static const bool clear_display = std::getenv("PSPRECOMP_DX12_CLEAR_DISPLAY") != nullptr;
+                if (first_ever_use || (clear_display && address == s.display_framebuffer))
                     s.list->ClearRenderTargetView(rtv, black, 0u, nullptr);
                 s.list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 0.0f, 0u, 0u, nullptr);
                 target->last_render_epoch = s.frame_epoch;
@@ -3959,8 +4068,15 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             ? current_target->logical_width : kReferenceWidth;
         const std::uint32_t logical_height = current_target != nullptr && current_target->logical_height != 0u
             ? current_target->logical_height : kReferenceHeight;
-        const Dx12TransformConstants draw_transform =
+        Dx12TransformConstants draw_transform =
             make_transform_constants(batch, logical_width, logical_height);
+        if (batch.hardware_transform) {
+            float scale_u = 1.0f, scale_v = 1.0f;
+            if (feedback_uv_scale(s, batch, scale_u, scale_v)) {
+                draw_transform.uv[0] *= scale_u; draw_transform.uv[1] *= scale_v;
+                draw_transform.uv[2] *= scale_u; draw_transform.uv[3] *= scale_v;
+            }
+        }
         if (!active_transform_valid ||
             std::memcmp(&draw_transform, &active_transform, sizeof(draw_transform)) != 0) {
             s.list->SetGraphicsRoot32BitConstants(
@@ -4080,7 +4196,12 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     }
 
     display_target = find_framebuffer_target(s, s.display_framebuffer);
-    const bool display_ready = touched_display && display_target != nullptr && display_target->color;
+    // The screen shows whatever the displayed framebuffer holds. Coded Arms
+    // double-buffers: it draws the next frame into the back buffer while the
+    // front one is displayed, so the displayed target is rarely drawn in the
+    // same batch. Requiring that (as the VCS heuristic did) never presented.
+    (void)touched_display;
+    const bool display_ready = display_target != nullptr && display_target->color;
     if (!display_ready) {
         ++s.report.frames_without_displayed_target;
         if (++s.missed_display_intervals > 4u) {

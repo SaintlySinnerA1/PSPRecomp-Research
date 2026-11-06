@@ -7194,6 +7194,22 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         } else if (holding_gpu_frame && ++vblanks_since_gpu_frame > 4u) {
             holding_gpu_frame = false;
         }
+        static const bool present_diag = std::getenv("PSPRECOMP_PRESENT_DIAG") != nullptr;
+        if (present_diag) {
+            static std::uint64_t gpu_frames = 0u;
+            gpu_frames += gpu_frame_ready ? 1u : 0u;
+            if (display_vblank_index % 120u == 0u) {
+                const GeGpuBackendReport gpu = ge_gpu_backend_report();
+                std::cerr << "[present] wall_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() << " guest_ms=" << guest_time_us() / 1000u << " vblank=" << display_vblank_index
+                          << " gpu_frames=" << gpu_frames
+                          << " direct=" << ge_gpu_backend_presents_directly()
+                          << " cpu_mode=" << ge_gpu_backend_cpu_presentation()
+                          << " holding=" << holding_gpu_frame
+                          << " fb=" << psprecomp::hex32(display_state.frame_buffer)
+                          << " game_frames=" << gpu.game_frames
+                          << " draws=" << gpu.game_draw_calls << "\n";
+            }
+        }
         bool presented_gpu_frame = false;
         if (ge_gpu_backend_presents_directly()) {
             // The backend blitted straight into the swapchain. Dropped vblanks
