@@ -764,21 +764,46 @@ bool read_video_frame(MpegContextState &state, std::span<std::uint8_t> frame) {
     return true;
 }
 
+// Game root for locating movie files the game streams through ordinary file
+// reads (Coded Arms) rather than raw UMD sectors (GTA's virtual disc files).
+std::filesystem::path media_search_root;
+
 std::filesystem::path identify_pmf_source(std::span<const std::uint8_t> header, const ParsedPsmfHeader &parsed) {
     const std::uint64_t expected_size = static_cast<std::uint64_t>(parsed.stream_offset) + parsed.stream_size;
-    for (const auto &[key, file] : file_table.virtual_files_by_path) {
-        if (file.size != expected_size) continue;
-        std::string extension = file.native_path.extension().string();
+    const auto matches = [&](const std::filesystem::path &path, std::uint64_t size) {
+        if (size != expected_size) return false;
+        std::string extension = path.extension().string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-        if (extension != ".PMF") continue;
+        if (extension != ".PMF") return false;
         std::array<std::uint8_t, 2048> candidate{};
-        std::ifstream input(file.native_path, std::ios::binary);
-        if (!input) continue;
+        std::ifstream input(path, std::ios::binary);
+        if (!input) return false;
         input.read(reinterpret_cast<char *>(candidate.data()), static_cast<std::streamsize>(candidate.size()));
-        if (input.gcount() == static_cast<std::streamsize>(candidate.size()) &&
-            std::equal(candidate.begin(), candidate.end(), header.begin())) return file.native_path;
+        return input.gcount() == static_cast<std::streamsize>(candidate.size()) &&
+            std::equal(candidate.begin(), candidate.end(), header.begin());
+    };
+    for (const auto &[key, file] : file_table.virtual_files_by_path) {
+        (void)key;
+        if (matches(file.native_path, file.size)) return file.native_path;
     }
+    // Fallback: every .PMF under the game root, listed once.
+    static std::vector<std::pair<std::filesystem::path, std::uint64_t>> pmf_files;
+    static bool scanned = false;
+    if (!scanned && !media_search_root.empty()) {
+        scanned = true;
+        std::error_code error;
+        for (std::filesystem::recursive_directory_iterator it(media_search_root, error), end;
+             !error && it != end; it.increment(error)) {
+            if (!it->is_regular_file(error)) continue;
+            std::string extension = it->path().extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                           [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+            if (extension == ".PMF") pmf_files.emplace_back(it->path(), it->file_size(error));
+        }
+    }
+    for (const auto &[path, size] : pmf_files)
+        if (matches(path, size)) return path;
     return {};
 }
 
@@ -5308,6 +5333,7 @@ bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContex
 void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start) {
     // Coded Arms: the GTA native fast paths and unlocked frame-limiter patch
     // target GTA guest addresses and are not installed.
+    media_search_root = runtime.game_root();
     std::cerr << "[frame-rate] target=" << configured_game_frame_rate()
               << " virtual_display=" << virtual_display_refresh_hz() << " Hz\n";
     file_table = FileTable{};
@@ -8594,6 +8620,22 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             (void)delay_current_thread(rt, ctx, 3000u, 0u);
         });
 
+    // sceMpegAvcDecodeMode(mpeg, mode*): {int mode; int pixel_mode}, as in PPSSPP.
+    runtime.register_hle("sceMpeg", 0xA11C7026u,
+        [](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+            const auto state = mpeg_contexts.find(ctx.gpr[4]);
+            const std::uint32_t mode_address = ctx.gpr[5];
+            if (state == mpeg_contexts.end() || !rt.memory().contains(mode_address, 8u)) {
+                ctx.set_gpr(2, 0xFFFFFFFFu);
+                return;
+            }
+            const std::uint32_t pixel_mode = rt.memory().load32(mode_address + 4u);
+            if (pixel_mode <= 3u) state->second.video_pixel_mode = pixel_mode;
+            if (std::getenv("PSPRECOMP_MPEG_DIAG") != nullptr)
+                std::cerr << "[mpeg] AvcDecodeMode pixel_mode=" << pixel_mode << "\n";
+            set_success(ctx);
+        });
+
     runtime.register_hle("sceMpeg", 0x0E3C2E9Du,
         [](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
             const auto state = mpeg_contexts.find(ctx.gpr[4]);
@@ -8610,10 +8652,14 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             if (frame_width == 0u) frame_width = state->second.header.width;
             if (frame_width < state->second.header.width) { ctx.set_gpr(2, 0x806201FEu); return; }
             const std::uint32_t destination = rt.memory().load32(buffer_pointer);
+            // sceMpegAvcDecodeMode picks the output format: 0 BGR5650,
+            // 1 ABGR5551, 2 ABGR4444, 3 ABGR8888 (GE colour modes).
+            const std::uint32_t pixel_mode = state->second.video_pixel_mode;
+            const std::size_t destination_bpp = pixel_mode == 3u ? 4u : 2u;
             const std::size_t frame_bytes = static_cast<std::size_t>(state->second.header.width) *
                 state->second.header.height * 4u;
             const std::size_t destination_bytes = static_cast<std::size_t>(frame_width) *
-                state->second.header.height * 4u;
+                state->second.header.height * destination_bpp;
             if (destination == 0u || !rt.memory().contains(destination, destination_bytes)) {
                 ctx.set_gpr(2, 0x80610103u);
                 return;
@@ -8626,10 +8672,31 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             }
             movie_output_buffers.insert(normalize_ram_address(destination));
             const std::size_t source_stride = static_cast<std::size_t>(state->second.header.width) * 4u;
-            const std::size_t destination_stride = static_cast<std::size_t>(frame_width) * 4u;
-            for (std::uint32_t y = 0u; y < state->second.header.height; ++y) {
-                rt.memory().copy_in(destination + static_cast<std::uint32_t>(y * destination_stride),
-                    std::span<const std::uint8_t>(frame.data() + y * source_stride, source_stride));
+            const std::size_t destination_stride = static_cast<std::size_t>(frame_width) * destination_bpp;
+            if (pixel_mode == 3u) {
+                for (std::uint32_t y = 0u; y < state->second.header.height; ++y) {
+                    rt.memory().copy_in(destination + static_cast<std::uint32_t>(y * destination_stride),
+                        std::span<const std::uint8_t>(frame.data() + y * source_stride, source_stride));
+                }
+            } else {
+                std::vector<std::uint8_t> row(static_cast<std::size_t>(state->second.header.width) * 2u);
+                for (std::uint32_t y = 0u; y < state->second.header.height; ++y) {
+                    const std::uint8_t *src = frame.data() + y * source_stride;
+                    for (std::uint32_t x = 0u; x < state->second.header.width; ++x) {
+                        const std::uint32_t r = src[x * 4u], g = src[x * 4u + 1u],
+                                            b = src[x * 4u + 2u], a = src[x * 4u + 3u];
+                        std::uint32_t texel = 0u;
+                        if (pixel_mode == 0u)
+                            texel = (r >> 3u) | ((g >> 2u) << 5u) | ((b >> 3u) << 11u);
+                        else if (pixel_mode == 1u)
+                            texel = (r >> 3u) | ((g >> 3u) << 5u) | ((b >> 3u) << 10u) | ((a >> 7u) << 15u);
+                        else
+                            texel = (r >> 4u) | ((g >> 4u) << 4u) | ((b >> 4u) << 8u) | ((a >> 4u) << 12u);
+                        row[x * 2u] = static_cast<std::uint8_t>(texel);
+                        row[x * 2u + 1u] = static_cast<std::uint8_t>(texel >> 8u);
+                    }
+                    rt.memory().copy_in(destination + static_cast<std::uint32_t>(y * destination_stride), row);
+                }
             }
             rt.memory().store32(status_pointer, 1u);
 
@@ -8890,10 +8957,63 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             const std::uint32_t command = ctx.gpr[5];
             const std::uint32_t input = ctx.gpr[6];
             const std::uint32_t input_length = ctx.gpr[7];
-            const std::uint32_t output = rt.memory().contains(ctx.gpr[29] + 16u, 8u)
-                ? rt.memory().load32(ctx.gpr[29] + 16u) : 0u;
-            const std::uint32_t output_length = rt.memory().contains(ctx.gpr[29] + 20u, 4u)
-                ? rt.memory().load32(ctx.gpr[29] + 20u) : 0u;
+            // The PSP ABI passes arguments 5 and 6 in t0/t1, not on the stack.
+            const std::uint32_t output = ctx.gpr[8];
+            const std::uint32_t output_length = ctx.gpr[9];
+
+            // Memory Stick (always inserted), following PPSSPP's sceIoDevctl.
+            constexpr std::uint32_t kMemoryStickInserted = 1u;
+            constexpr std::uint32_t kMemoryStickDeviceInserted = 4u;
+            const bool memory_stick = device == "mscmhc0:" || device == "ms0:" ||
+                device == "fatms0:" || device == "memstick:";
+            if (memory_stick && command == 0x02025801u) {  // driver status
+                if (output == 0u || output_length < 4u || !rt.memory().contains(output, 4u)) {
+                    ctx.set_gpr(2, 0x80220081u);
+                    return;
+                }
+                rt.memory().store32(output, kMemoryStickDeviceInserted);
+                set_success(ctx);
+                return;
+            }
+            if (memory_stick && command == 0x02015804u) {  // register insert/eject callback
+                if (input == 0u || input_length < 4u || !rt.memory().contains(input, 4u)) {
+                    ctx.set_gpr(2, 0x80220081u);
+                    return;
+                }
+                const auto uid = static_cast<std::int32_t>(rt.memory().load32(input));
+                if (!callback_table.callbacks.contains(uid)) {
+                    ctx.set_gpr(2, 0x80010016u);
+                    return;
+                }
+                notify_user_callback(uid, kMemoryStickInserted);
+                set_success(ctx);
+                return;
+            }
+            if (memory_stick && command == 0x02015805u) {  // unregister callback
+                set_success(ctx);
+                return;
+            }
+            if (memory_stick && command == 0x02425818u) {  // free space
+                if (input == 0u || input_length < 4u || !rt.memory().contains(input, 4u)) {
+                    ctx.set_gpr(2, 0x80220081u);
+                    return;
+                }
+                const std::uint32_t info = rt.memory().load32(input);
+                if (rt.memory().contains(info, 20u)) {
+                    constexpr std::uint64_t free_bytes = 1024ull * 1024ull * 1024ull;
+                    constexpr std::uint32_t sector_size = 0x200u;
+                    constexpr std::uint32_t sector_count = (32u * 1024u) / sector_size;
+                    const auto clusters = static_cast<std::uint32_t>(
+                        (free_bytes * 95u / 100u) / (sector_size * sector_count));
+                    rt.memory().store32(info + 0u, clusters);       // maxClusters
+                    rt.memory().store32(info + 4u, clusters);       // freeClusters
+                    rt.memory().store32(info + 8u, clusters);       // maxSectors
+                    rt.memory().store32(info + 12u, sector_size);
+                    rt.memory().store32(info + 16u, sector_count);
+                }
+                set_success(ctx);
+                return;
+            }
 
             if (command == 0x02425823u && (device == "fatms0:" || device == "ms0:")) {
                 if (output == 0u || !rt.memory().contains(output, 4u)) {

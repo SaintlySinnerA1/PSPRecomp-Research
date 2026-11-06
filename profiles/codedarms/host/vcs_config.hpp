@@ -146,7 +146,9 @@ struct TimingConfiguration {
     // Native VCS renders every other 59.94 Hz vblank (30 FPS). 60 removes that
     // skip; 120/240 also raise the virtual display cadence so they are real
     // game-frame targets rather than duplicated presentation frames.
-    std::uint32_t frame_rate{240u};
+    // Coded Arms has no unlocked-frame-rate patch: keep the PSP's 59.94 Hz
+    // vblank so the game's timers run at their real speed.
+    std::uint32_t frame_rate{60u};
     bool realtime_speed_diagnostics{false};
     std::uint64_t realtime_speed_interval_vblanks{120u};
 };

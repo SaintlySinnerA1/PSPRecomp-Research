@@ -404,8 +404,7 @@ void install_media(Runtime &runtime) {
     // sceGeBreak / sceGeContinue: the GE list runs to completion on the host.
     runtime.register_hle("sceGe_user", 0xB448EC0Du, [](Runtime &, AllegrexContext &ctx) { set_result(ctx, 0u); });
     runtime.register_hle("sceGe_user", 0x4C06E472u, [](Runtime &, AllegrexContext &ctx) { set_result(ctx, 0u); });
-    // sceMpegAvcDecodeMode(mpeg, mode *): the decoder output format is fixed.
-    runtime.register_hle("sceMpeg", 0xA11C7026u, [](Runtime &, AllegrexContext &ctx) { set_result(ctx, 0u); });
+    // sceMpegAvcDecodeMode lives in vcs_profile.cpp beside the decoder state.
 }
 
 // Ad-hoc multiplayer is not supported: the libraries initialise and terminate
