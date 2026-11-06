@@ -217,6 +217,9 @@ struct MpegContextState {
     std::unordered_map<std::uint32_t, MpegStreamState> streams;
     std::array<bool, 2> avc_es_buffers{};
     std::uint32_t video_pixel_mode{3u};
+    // sceMpegCreate's frameWidth; sceMpegAvcDecode falls back to it when the
+    // game passes 0 (PPSSPP's defaultFrameWidth).
+    std::uint32_t default_frame_width{};
     std::uint32_t video_au_count{};
     std::uint32_t audio_au_count{};
     std::uint32_t decoded_video_frames{};
@@ -8402,8 +8405,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             state.handle_address = handle;
             state.ring_address = ring;
             state.video_pixel_mode = 3u;
+            state.default_frame_width = frame_width;
             mpeg_contexts[mpeg_out] = std::move(state);
-            (void)frame_width;
             set_success(ctx);
         });
 
@@ -8649,7 +8652,10 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                 ctx.set_gpr(2, 0x80610103u);
                 return;
             }
-            if (frame_width == 0u) frame_width = state->second.header.width;
+            if (frame_width == 0u) {
+                frame_width = state->second.default_frame_width != 0u
+                    ? state->second.default_frame_width : state->second.header.width;
+            }
             if (frame_width < state->second.header.width) { ctx.set_gpr(2, 0x806201FEu); return; }
             const std::uint32_t destination = rt.memory().load32(buffer_pointer);
             // sceMpegAvcDecodeMode picks the output format: 0 BGR5650,
@@ -8696,6 +8702,21 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                         row[x * 2u + 1u] = static_cast<std::uint8_t>(texel >> 8u);
                     }
                     rt.memory().copy_in(destination + static_cast<std::uint32_t>(y * destination_stride), row);
+                }
+            }
+            // PSPRECOMP_MPEG_FRAME_DUMP_DIR: write the first decoded frames as PPM
+            // to tell decoder output apart from how the game presents it.
+            if (const char *dump_dir = std::getenv("PSPRECOMP_MPEG_FRAME_DUMP_DIR")) {
+                static std::uint32_t dumped = 0u;
+                if (dumped < 40u && (state->second.decoded_video_frames % 15u) == 1u) {
+                    const auto path = std::filesystem::path(dump_dir) /
+                        ("avc_" + std::to_string(state->second.decoded_video_frames) + ".ppm");
+                    if (std::ofstream out{path, std::ios::binary}) {
+                        out << "P6\n" << state->second.header.width << ' ' << state->second.header.height << "\n255\n";
+                        for (std::size_t i = 0; i < frame.size(); i += 4u)
+                            out.write(reinterpret_cast<const char *>(frame.data() + i), 3);
+                        ++dumped;
+                    }
                 }
             }
             rt.memory().store32(status_pointer, 1u);
