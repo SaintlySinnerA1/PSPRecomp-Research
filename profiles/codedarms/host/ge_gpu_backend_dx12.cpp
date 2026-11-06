@@ -5,6 +5,7 @@
 #include "vcs_runtime_log.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <set>
 #include <tuple>
@@ -772,6 +773,7 @@ std::uint64_t pipeline_key(const GeGpuDrawDescriptor &draw) noexcept {
     key |= static_cast<std::uint64_t>(draw.depth_function & 7u) << 2u;
     key |= static_cast<std::uint64_t>(blend_variant(draw) & 7u) << 5u;
     key |= static_cast<std::uint64_t>(color_write_mask(draw) & 0xFu) << 8u;
+    key |= static_cast<std::uint64_t>(draw.clear_mode ? 1u : 0u) << 12u;
     return key;
 }
 
@@ -1656,7 +1658,12 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
         break;
     }
     pso.BlendState.RenderTarget[0] = blend;
-    pso.DepthStencilState.DepthEnable = draw.depth_test_enabled ? TRUE : FALSE;
+    // D3D12 DepthEnable=FALSE also disables depth writes. A clear-mode draw
+    // that clears depth has the test off but must still write (Coded Arms
+    // resets depth this way before its HUD); outside clear mode the PSP only
+    // writes depth while the test is on.
+    const bool depth_clear_write = draw.clear_mode && draw.depth_write_enabled;
+    pso.DepthStencilState.DepthEnable = draw.depth_test_enabled || depth_clear_write ? TRUE : FALSE;
     pso.DepthStencilState.DepthWriteMask = draw.depth_write_enabled
         ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
     pso.DepthStencilState.DepthFunc = draw.depth_test_enabled
@@ -3744,7 +3751,16 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         return text != nullptr ? std::strtoull(text, nullptr, 10) : 0ull;
     }();
     static bool trace_done = false;
-    if (trace_vblank != 0u && !trace_done && vblank >= trace_vblank) {
+    // PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the
+    // next frame (the file is deleted), for live sessions.
+    static const char *trace_file = std::getenv("PSPRECOMP_DX12_FRAME_TRACE_FILE");
+    bool trace_now = false;
+    static std::uint32_t trace_poll = 0u;
+    if (trace_file != nullptr && ++trace_poll % 20u == 0u) {
+        std::error_code ignored;
+        if (std::filesystem::remove(trace_file, ignored)) trace_now = true;
+    }
+    if (trace_now || (trace_vblank != 0u && !trace_done && vblank >= trace_vblank)) {
         trace_done = true;
         std::cerr << "[frame-trace] vblank=" << vblank << " display=0x" << std::hex
                   << s.display_framebuffer << std::dec << " batches=" << s.batches.size() << "\n";
