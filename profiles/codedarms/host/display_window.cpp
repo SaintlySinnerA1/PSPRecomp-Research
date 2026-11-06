@@ -314,6 +314,16 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return 1;
     case WM_TIMER: {
         if (wparam != kStatusTimer) break;
+        // Players see a plain title (plus how to aim with the mouse);
+        // PSPRECOMP_TITLE_STATUS=1 restores the runtime counters.
+        static const bool title_status = std::getenv("PSPRECOMP_TITLE_STATUS") != nullptr;
+        if (!title_status) {
+            const wchar_t *plain = state.mouse_captured.load(std::memory_order_relaxed)
+                ? L"Coded Arms — F2 releases the mouse"
+                : L"Coded Arms — click in the window to aim with the mouse";
+            SetWindowTextW(window, plain);
+            return 0;
+        }
         std::wstring title = L"CodedArmsNative — Coded Arms — ";
         {
             std::lock_guard<std::mutex> guard(state.mutex);
