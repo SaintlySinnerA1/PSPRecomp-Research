@@ -280,7 +280,26 @@ int main(int argc, char **argv) {
         vcs::display_window_start();
         vcs::install_display_heartbeat();
         vcs::install_starvation_preemption();
-        runtime.run(elf.runtime_entry(), max_dispatches);
+        // PSPRECOMP_RAM_DUMP_ON_ERROR=<file>: write user RAM (0x08800000..0x0A000000)
+        // when the run ends with an exception, for offline inspection.
+        const auto dump_ram_on_error = [&runtime]() {
+            const char *path = std::getenv("PSPRECOMP_RAM_DUMP_ON_ERROR");
+            if (path == nullptr || *path == '\0') return;
+            constexpr std::uint32_t base = 0x08800000u, size = 0x01800000u;
+            const std::uint8_t *bytes = runtime.memory().raw_pointer(base, size);
+            if (bytes == nullptr) return;
+            if (FILE *file = std::fopen(path, "wb")) {
+                std::fwrite(bytes, 1u, size, file);
+                std::fclose(file);
+                std::cerr << "[ram-dump] wrote " << path << " (base 0x08800000)\n";
+            }
+        };
+        try {
+            runtime.run(elf.runtime_entry(), max_dispatches);
+        } catch (...) {
+            dump_ram_on_error();
+            throw;
+        }
         const bool shutdown_diag = std::getenv("PSPRECOMP_SHUTDOWN_DIAG") != nullptr;
         if (shutdown_diag) std::cerr << "[shutdown] runtime-run-returned\n";
         std::cout << "Runtime stopped: " << runtime.stop_reason() << "\n";

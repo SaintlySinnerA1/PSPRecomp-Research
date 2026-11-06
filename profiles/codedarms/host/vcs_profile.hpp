@@ -7,6 +7,21 @@
 namespace vcs {
 void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start);
 
+// While set, file HLE completes without simulated I/O latency (no thread
+// switch). Host code that reuses file HLE on a scratch context sets it.
+void set_io_timing_suppressed(bool suppressed);
+// Whether simulated I/O latency is in effect (PSPRECOMP_NO_IO_TIMING unset and
+// not suppressed).
+bool io_timing_enabled();
+
+// Guest virtual clock in microseconds (what sceKernelGetSystemTime reports).
+std::uint64_t guest_time_us();
+// Blocks the current PSP thread for `microseconds` of guest time and switches
+// to the next ready thread; the thread later resumes at ctx's return address
+// with v0 = return_value. Returns false if the thread could not be blocked.
+bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx,
+                          std::uint32_t microseconds, std::uint32_t return_value);
+
 // Feeds the display window a dispatch/vblank heartbeat so long synchronous
 // guest phases still show progress instead of looking frozen.
 void install_display_heartbeat();

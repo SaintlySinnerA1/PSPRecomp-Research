@@ -8,10 +8,13 @@
 // with the post-import hook paused, so pending guest callbacks are only ever
 // started on the real context.
 #include "codedarms_hle.hpp"
+#include "vcs_profile.hpp"
 
 #include "psprecomp/common.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
@@ -43,9 +46,16 @@ constexpr std::uint32_t kErrorAdhocctlNotInitialized = 0x80410B08u;
 constexpr std::uint32_t kLanguageEnglish = 1u;
 constexpr std::uint32_t kButtonCrossConfirm = 1u;
 
-// Results of completed asynchronous I/O, keyed by fd, collected by
-// sceIoWaitAsync*/sceIoPollAsync.
-std::unordered_map<std::int32_t, std::uint64_t> async_results;
+// Pending asynchronous I/O, keyed by fd. The host performs the operation at
+// once, but (as PPSSPP's async I/O thread does) the result only becomes
+// visible at ready_us on the guest clock: sceIoPollAsync reports busy until
+// then and sceIoWaitAsync* blocks. Coded Arms' resource loader polls once per
+// frame, and completing within the same call reorders its font tasks.
+struct AsyncOperation {
+    std::uint64_t result{};
+    std::uint64_t ready_us{};
+};
+std::unordered_map<std::int32_t, AsyncOperation> async_results;
 
 std::uint32_t impose_language = kLanguageEnglish;
 std::uint32_t impose_button = kButtonCrossConfirm;
@@ -58,6 +68,8 @@ void set_result(AllegrexContext &ctx, std::uint32_t value) { ctx.set_gpr(2, valu
 
 // Runs an already-registered HLE on a copy of the caller's context and returns
 // that copy, so its argument registers and results never leak into the guest.
+// Simulated I/O latency is off meanwhile: it would block (thread-switch) the
+// scratch context instead of the caller.
 AllegrexContext call_hle(Runtime &rt, const AllegrexContext &caller, const char *library,
                          std::uint32_t nid, std::initializer_list<std::uint32_t> args) {
     AllegrexContext scratch = caller;
@@ -65,7 +77,9 @@ AllegrexContext call_hle(Runtime &rt, const AllegrexContext &caller, const char 
     for (const std::uint32_t value : args) scratch.set_gpr(reg++, value);
     const auto hook = psprecomp::runtime_post_import_hook();
     psprecomp::set_runtime_post_import_hook(nullptr);
+    vcs::set_io_timing_suppressed(true);
     rt.invoke_import(library, nid, scratch);
+    vcs::set_io_timing_suppressed(false);
     psprecomp::set_runtime_post_import_hook(hook);
     return scratch;
 }
@@ -75,24 +89,52 @@ void log_once(const std::string &message) {
     if (seen.insert(message).second) std::cerr << "[codedarms-hle] " << message << "\n";
 }
 
-void complete_async(AllegrexContext &ctx, std::int32_t fd, std::uint64_t result) {
-    async_results[fd] = result;
+bool async_io_diag() {
+    static const bool enabled = std::getenv("PSPRECOMP_ASYNC_IO_DIAG") != nullptr;
+    return enabled;
+}
+
+// Delays follow PPSSPP's I/O timing: UMD open 4 ms, read max(n/100, 100) us.
+constexpr std::uint32_t kAsyncOpenUmdUs = 4000u;
+constexpr std::uint32_t kAsyncSmallOpUs = 100u;
+std::uint32_t async_read_us(std::uint32_t bytes) { return std::max<std::uint32_t>(bytes / 100u, 100u); }
+
+void complete_async(AllegrexContext &ctx, std::int32_t fd, std::uint64_t result, std::uint32_t delay_us) {
+    const std::uint64_t ready = vcs::guest_time_us() + (vcs::io_timing_enabled() ? delay_us : 0u);
+    if (async_io_diag())
+        std::cerr << "[async-io] start fd=" << fd << " result=" << psprecomp::hex32(static_cast<std::uint32_t>(result))
+                  << " ready_in=" << (ready - vcs::guest_time_us()) << "us ra=" << psprecomp::hex32(ctx.gpr[31]) << "\n";
+    async_results[fd] = AsyncOperation{result, ready};
     set_result(ctx, 0u);
 }
 
-void collect_async(Runtime &rt, AllegrexContext &ctx) {
+// sceIoPollAsync (blocking=false) / sceIoWaitAsyncCB (blocking=true).
+void collect_async(Runtime &rt, AllegrexContext &ctx, bool blocking) {
     const auto fd = static_cast<std::int32_t>(ctx.gpr[4]);
     const std::uint32_t result_address = ctx.gpr[5];
     const auto found = async_results.find(fd);
     if (found == async_results.end()) {
+        if (async_io_diag()) std::cerr << "[async-io] collect fd=" << fd << " none\n";
         set_result(ctx, kErrorNoAsync);
         return;
     }
-    if (result_address != 0u && rt.memory().contains(result_address, 8u)) {
-        rt.memory().store32(result_address, static_cast<std::uint32_t>(found->second));
-        rt.memory().store32(result_address + 4u, static_cast<std::uint32_t>(found->second >> 32u));
+    const std::uint64_t now = vcs::guest_time_us();
+    const bool busy = now < found->second.ready_us;
+    if (async_io_diag())
+        std::cerr << "[async-io] " << (blocking ? "wait" : "poll") << " fd=" << fd
+                  << (busy ? " busy" : " done") << " ra=" << psprecomp::hex32(ctx.gpr[31]) << "\n";
+    if (busy && !blocking) {
+        set_result(ctx, 1u);
+        return;
     }
+    if (result_address != 0u && rt.memory().contains(result_address, 8u)) {
+        rt.memory().store32(result_address, static_cast<std::uint32_t>(found->second.result));
+        rt.memory().store32(result_address + 4u, static_cast<std::uint32_t>(found->second.result >> 32u));
+    }
+    const std::uint64_t remaining = busy ? found->second.ready_us - now : 0u;
     async_results.erase(found);
+    if (remaining != 0u &&
+        vcs::block_current_thread(rt, ctx, static_cast<std::uint32_t>(remaining), 0u)) return;
     set_result(ctx, 0u);
 }
 
@@ -110,11 +152,14 @@ void install_io(Runtime &runtime) {
         const auto opened = call_hle(rt, ctx, "IoFileMgrForUser", 0x109F50BCu,
                                      {ctx.gpr[4], ctx.gpr[5], ctx.gpr[6]});
         const std::uint32_t fd = opened.gpr[2];
+        if (async_io_diag())
+            std::cerr << "[async-io] open \"" << rt.memory().read_c_string(ctx.gpr[4]) << "\" -> "
+                      << psprecomp::hex32(fd) << "\n";
         if ((fd & 0x80000000u) != 0u) {
             set_result(ctx, fd);
             return;
         }
-        complete_async(ctx, static_cast<std::int32_t>(fd), fd);
+        complete_async(ctx, static_cast<std::int32_t>(fd), fd, kAsyncOpenUmdUs);
         set_result(ctx, fd);
     });
     // sceIoReadAsync(fd, data, size)
@@ -127,7 +172,8 @@ void install_io(Runtime &runtime) {
             return;
         }
         complete_async(ctx, static_cast<std::int32_t>(ctx.gpr[4]),
-                       static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(bytes))));
+                       static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(bytes))),
+                       async_read_us(bytes));
     });
     // sceIoLseekAsync(fd, offset_lo/hi in a2/a3, whence in t0)
     runtime.register_hle("IoFileMgrForUser", 0x71B19E77u, [](Runtime &rt, AllegrexContext &ctx) {
@@ -138,7 +184,7 @@ void install_io(Runtime &runtime) {
         psprecomp::set_runtime_post_import_hook(hook);
         const std::uint64_t position = static_cast<std::uint64_t>(scratch.gpr[2]) |
             (static_cast<std::uint64_t>(scratch.gpr[3]) << 32u);
-        complete_async(ctx, static_cast<std::int32_t>(ctx.gpr[4]), position);
+        complete_async(ctx, static_cast<std::int32_t>(ctx.gpr[4]), position, kAsyncSmallOpUs);
     });
     // sceIoCloseAsync(fd)
     runtime.register_hle("IoFileMgrForUser", 0xFF5940B6u, [](Runtime &rt, AllegrexContext &ctx) {
@@ -147,12 +193,14 @@ void install_io(Runtime &runtime) {
             set_result(ctx, closed.gpr[2]);
             return;
         }
-        complete_async(ctx, static_cast<std::int32_t>(ctx.gpr[4]), 0u);
+        complete_async(ctx, static_cast<std::int32_t>(ctx.gpr[4]), 0u, kAsyncSmallOpUs);
     });
-    // sceIoWaitAsyncCB(fd, result*) / sceIoPollAsync(fd, result*): host I/O is
-    // already complete, so both just collect the stored result.
-    runtime.register_hle("IoFileMgrForUser", 0x35DBD746u, collect_async);
-    runtime.register_hle("IoFileMgrForUser", 0x3251EA56u, collect_async);
+    // sceIoWaitAsyncCB(fd, result*) blocks until the operation is ready;
+    // sceIoPollAsync(fd, result*) returns 1 while it is still in flight.
+    runtime.register_hle("IoFileMgrForUser", 0x35DBD746u,
+                         [](Runtime &rt, AllegrexContext &ctx) { collect_async(rt, ctx, true); });
+    runtime.register_hle("IoFileMgrForUser", 0x3251EA56u,
+                         [](Runtime &rt, AllegrexContext &ctx) { collect_async(rt, ctx, false); });
 
     // sceIoWrite(fd, data, size): stdout/stderr go to the host log.
     runtime.register_hle("IoFileMgrForUser", 0x42EC03ACu, [](Runtime &rt, AllegrexContext &ctx) {

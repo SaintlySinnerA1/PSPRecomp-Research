@@ -3015,6 +3015,23 @@ bool delay_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContex
     return true;
 }
 
+// Simulated I/O latency, as PPSSPP's default IO timing: a successful open
+// blocks the caller 4 ms (UMD) or 10 ms (memory stick), a read
+// max(bytes / 100, 100) us. Without it host reads finish in zero guest time,
+// and Coded Arms' resource manager completes loads inside the frame that
+// requested them, which reorders its font tasks (a secondary font copies
+// buffers from a master font that has not loaded yet).
+bool io_timing_suppressed = false;
+bool io_timing_active() {
+    static const bool disabled = std::getenv("PSPRECOMP_NO_IO_TIMING") != nullptr;
+    return !disabled && !io_timing_suppressed;
+}
+void complete_with_io_delay(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx,
+                            std::uint32_t result, std::uint32_t delay_microseconds) {
+    if (!io_timing_active() || !delay_current_thread(runtime, ctx, delay_microseconds, result))
+        ctx.set_gpr(2, result);
+}
+
 bool defer_current_thread_for_io_handoff(psprecomp::Runtime &runtime,
                                           psprecomp::AllegrexContext &ctx,
                                           std::uint32_t return_value,
@@ -5280,6 +5297,14 @@ std::uint32_t umd_activate_notify_stat() {
 std::int32_t umd_callback_uid = 0;
 bool umd_activated = false;
 
+void set_io_timing_suppressed(bool suppressed) { io_timing_suppressed = suppressed; }
+bool io_timing_enabled() { return io_timing_active(); }
+std::uint64_t guest_time_us() { return virtual_time_us; }
+bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx,
+                          std::uint32_t microseconds, std::uint32_t return_value) {
+    return delay_current_thread(runtime, ctx, microseconds, return_value);
+}
+
 void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start) {
     // Coded Arms: the GTA native fast paths and unlocked frame-limiter patch
     // target GTA guest addresses and are not installed.
@@ -7153,18 +7178,37 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             return;
         }
 
-        const auto interrupt = sub_interrupts.find(sub_interrupt_key(30u, 15u));
-        if (interrupt == sub_interrupts.end() || !interrupt->second.enabled || interrupt->second.handler == 0u) {
+        // VBlank is interrupt 30. GTA registers its handler at sub number 15;
+        // Coded Arms picks its own, so run the lowest enabled vblank handler.
+        // TODO: chain every enabled vblank sub-interrupt handler.
+        auto interrupt = sub_interrupts.end();
+        std::uint32_t enabled_vblank_handlers = 0u;
+        for (std::uint32_t sub = 0u; sub < 16u; ++sub) {
+            const auto candidate = sub_interrupts.find(sub_interrupt_key(30u, sub));
+            if (candidate == sub_interrupts.end() || !candidate->second.enabled ||
+                candidate->second.handler == 0u) continue;
+            if (enabled_vblank_handlers++ == 0u) interrupt = candidate;
+        }
+        if (enabled_vblank_handlers > 1u) {
+            static bool reported = false;
+            if (!reported) {
+                reported = true;
+                std::cerr << "[intr] " << enabled_vblank_handlers
+                          << " vblank handlers enabled; only the lowest sub number runs\n";
+            }
+        }
+        if (interrupt == sub_interrupts.end()) {
             (void)delay_current_thread(rt, ctx, delay);
             return;
         }
+        const std::uint32_t interrupt_sub = static_cast<std::uint32_t>(interrupt->first & 0xFFFFFFFFu);
 
         const psprecomp::AllegrexContext resume = make_wait_context(ctx);
         async_return_frames[thread_table.current_uid].push_back(
             AsyncReturnFrame{AsyncReturnKind::SubInterrupt, resume});
 
         psprecomp::AllegrexContext handler = ctx;
-        handler.set_gpr(4, 15u);
+        handler.set_gpr(4, interrupt_sub);
         handler.set_gpr(5, interrupt->second.argument);
         handler.set_gpr(31, 0x00000004u);
         handler.pc = interrupt->second.handler;
@@ -9245,7 +9289,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                           << "\" native=\"" << native.string()
                           << "\" flags=" << psprecomp::hex32(flags) << "\n";
             }
-            ctx.set_gpr(2, static_cast<std::uint32_t>(fd));
+            const bool umd = path.rfind("disc0:", 0u) == 0u || path.rfind("umd0:", 0u) == 0u;
+            complete_with_io_delay(rt, ctx, static_cast<std::uint32_t>(fd), umd ? 4000u : 10000u);
         });
 
     runtime.register_hle("IoFileMgrForUser", 0x27EB27B8u,
@@ -9461,7 +9506,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                             static_cast<std::streamsize>(size));
             const auto read = static_cast<std::size_t>(it->second.gcount());
             if (time_io) io_host_time_this_vblank += std::chrono::steady_clock::now() - io_entry;
-            ctx.set_gpr(2, static_cast<std::uint32_t>(read));
+            const auto bytes = static_cast<std::uint32_t>(read);
+            complete_with_io_delay(rt, ctx, bytes, std::max<std::uint32_t>(bytes / 100u, 100u));
         });
 }
 
