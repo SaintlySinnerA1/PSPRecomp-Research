@@ -3,13 +3,12 @@
 #include "psprecomp/runtime.hpp"
 #include "psprecomp/sha256.hpp"
 #include "audio_output.hpp"
+#include "codedarms_hle.hpp"
 #include "display_window.hpp"
 #include "ge_gpu_backend.hpp"
 #include "vcs_profile.hpp"
 #include "vcs_config.hpp"
 #include "vcs_bootstrap_paths.hpp"
-#include "vcs_project2dfx.hpp"
-#include "vcs_hdr_post.hpp"
 #include "vcs_runtime_log.hpp"
 
 #include <algorithm>
@@ -35,8 +34,8 @@ LONG WINAPI vcs_unhandled_exception_filter(EXCEPTION_POINTERS *info) noexcept {
     wchar_t module_path[32768]{};
     const DWORD module_len = GetModuleFileNameW(nullptr, module_path, 32768u);
     std::filesystem::path output = module_len != 0u
-        ? std::filesystem::path(module_path).parent_path() / L"VCSNative_crash.txt"
-        : std::filesystem::path(L"VCSNative_crash.txt");
+        ? std::filesystem::path(module_path).parent_path() / L"CodedArmsNative_crash.txt"
+        : std::filesystem::path(L"CodedArmsNative_crash.txt");
 
     FILE *file = nullptr;
     _wfopen_s(&file, output.c_str(), L"wb");
@@ -45,7 +44,7 @@ LONG WINAPI vcs_unhandled_exception_filter(EXCEPTION_POINTERS *info) noexcept {
             ? info->ExceptionRecord->ExceptionCode : 0ul;
         const void *address = info != nullptr && info->ExceptionRecord != nullptr
             ? info->ExceptionRecord->ExceptionAddress : nullptr;
-        std::fprintf(file, "VCSNative (async GE + cross-unit hot-register cache) unhandled exception\r\n");
+        std::fprintf(file, "CodedArmsNative unhandled exception\r\n");
         const auto module_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
         const auto exception_pc = reinterpret_cast<std::uintptr_t>(address);
         const auto module_rva = exception_pc >= module_base ? exception_pc - module_base : 0u;
@@ -125,30 +124,16 @@ std::filesystem::path native_executable_directory(const char *argv0) {
 #endif
 }
 
-void validate_vcs_game_root(const std::filesystem::path &root) {
-    if (std::getenv("PSPRECOMP_ALLOW_INCOMPLETE_ROOT") != nullptr) return;
-
+void validate_coded_arms_game_root(const std::filesystem::path &root) {
     constexpr std::array<const char *, 2> required_boot_files{
-        "PSP_GAME/USRDIR/RUNDATA/PSP/MOVIES/LOGO.PMF",
-        "PSP_GAME/USRDIR/RUNDATA/PSP/MOVIES/TITLES.PMF",
+        "PSP_GAME/USRDIR/Arc/MAIN.ARC",
+        "PSP_GAME/USRDIR/SOUND/WaveData.bin",
     };
-
-    std::ostringstream missing;
-    std::size_t missing_count = 0u;
     for (const char *relative : required_boot_files) {
-        const std::filesystem::path candidate = root / relative;
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(candidate, ec)) {
-            missing << "\n  - " << relative;
-            ++missing_count;
-        }
-    }
-    if (missing_count != 0u) {
-        throw psprecomp::Error(
-            "Incomplete GTA VCS game root: missing required boot file(s):" + missing.str() +
-            "\nRegenerate the compact root with tools/Gerar_pacote_minimo_VCS_v0_7.bat "
-            "or provide a complete PSP_GAME/USRDIR tree. "
-            "Set PSPRECOMP_ALLOW_INCOMPLETE_ROOT=1 only for low-level diagnostics.");
+        if (!std::filesystem::is_regular_file(root / relative, ec))
+            throw psprecomp::Error("Coded Arms game root is missing " + std::string(relative) +
+                                   "\nPass the folder that contains PSP_GAME as the second argument.");
     }
 }
 
@@ -172,7 +157,7 @@ int main(int argc, char **argv) {
         vcs::runtime_log_line(std::string("bootstrap root=") + root.string());
         vcs::runtime_log_line(std::string("rendering backend=") +
                               vcs::rendering_backend_name(configuration.rendering.backend));
-        validate_vcs_game_root(root);
+        validate_coded_arms_game_root(root);
 
         psprecomp::Elf32Image elf = psprecomp::Elf32Image::from_file(executable);
         psprecomp::Runtime runtime(32u * 1024u * 1024u);
@@ -190,11 +175,8 @@ int main(int argc, char **argv) {
         const std::uint32_t user_arena_start =
             static_cast<std::uint32_t>((image_end + 0xFFu) & ~0xFFull);
         psprecomp::register_generated_functions(runtime);
-        vcs::install_project2dfx(runtime, configuration.source_path, 0u);
-        // Reads [SimulateHDR] out of the same ini. The effect itself is built
-        // lazily on the first frame the Vulkan backend records.
-        vcs::hdr_post_configure(configuration.source_path);
         vcs::install_profile(runtime, user_arena_start);
+        codedarms::install_hle(runtime);
 
         std::string gpu_backend_error;
         if (!vcs::initialize_ge_gpu_backend(gpu_backend_error))
@@ -205,7 +187,7 @@ int main(int argc, char **argv) {
                               " active=" + vcs::ge_gpu_backend_name(gpu_start.active));
         vcs::runtime_log_line(std::string("ge backend status=") + gpu_start.message);
 
-        std::cout << "VCSNative PSP bootstrap\n"
+        std::cout << "CodedArmsNative PSP bootstrap\n"
                   << "Launch mode: "
                   << (paths.discovered_from_psp_data
                           ? "PSP_DATA beside executable"

@@ -458,12 +458,10 @@ struct DeferredIoResume {
     std::uint64_t observed_dispatches{};
 };
 
+// Coded Arms: the GTA world-stream submission PCs that delayed the release
+// point do not apply; every handoff releases where it was handed off.
 std::uint32_t io_handoff_release_pc(std::uint32_t handoff_pc) {
-    switch (handoff_pc) {
-    case 0x08955E7Cu: return 0x08955EA4u; // single world-stream submission
-    case 0x08956258u: return 0x08956280u; // batched world-stream submission
-    default: return handoff_pc;
-    }
+    return handoff_pc;
 }
 
 // A very small host-backed read can finish before the allocating guest call has
@@ -473,20 +471,10 @@ std::uint32_t io_handoff_release_pc(std::uint32_t handoff_pc) {
 // request callback identifies the two VCS world-stream submission paths.  When
 // manager+0x274 does not yet point at this request, hold the worker until the
 // corresponding clear-event/set-0x4 transaction has committed.
-std::uint32_t uncommitted_world_stream_release_pc(psprecomp::Runtime &runtime,
-                                                   std::uint32_t request) {
-    constexpr std::uint32_t world_stream_manager = 0x08E91200u;
-    constexpr std::uint32_t active_offset = 628u;
-    if (request == 0u || !runtime.memory().contains(request, 52u) ||
-        !runtime.memory().contains(world_stream_manager + active_offset, 4u))
-        return 0u;
-    if (runtime.memory().load32(world_stream_manager + active_offset) == request)
-        return 0u; // already committed; ordinary per-read handoff is sufficient
-    switch (runtime.memory().load32(request + 48u)) {
-    case 0x08953990u: return 0x08955EA4u;
-    case 0x089539CCu: return 0x08956280u;
-    default: return 0u;
-    }
+// Coded Arms: GTA's world-stream manager (0x08E91200) does not exist here, so
+// there is never an uncommitted GTA submission to wait for.
+std::uint32_t uncommitted_world_stream_release_pc(psprecomp::Runtime &, std::uint32_t) {
+    return 0u;
 }
 
 std::unordered_map<std::int32_t, DeferredIoResume> deferred_io_resumes;
@@ -5243,13 +5231,58 @@ void consume_event_flag(EventFlagRecord &flag, std::uint32_t requested, std::uin
     if ((mode & 0x10u) != 0u) flag.current_pattern = 0u;
 }
 
+// Starts one notified user callback owned by the current thread, if any: ctx is
+// redirected into the callback and resumes at its caller's return address with
+// v0 = resume_v0 once the callback returns through 0x4. This is what CB-variant
+// waits (sceKernelCheckCallback, sceDisplayWaitVblankStartCB, ...) do first.
+bool start_pending_user_callback(psprecomp::AllegrexContext &ctx, std::uint32_t resume_v0) {
+    auto pending = std::find_if(callback_table.callbacks.begin(), callback_table.callbacks.end(),
+        [](const auto &item) {
+            return item.second.owner_uid == thread_table.current_uid &&
+                item.second.notify_count != 0u && item.second.function != 0u;
+        });
+    if (pending == callback_table.callbacks.end()) return false;
+    auto &frames = async_return_frames[thread_table.current_uid];
+    if (!frames.empty()) return false;
+
+    CallbackRecord &callback = pending->second;
+    const std::uint32_t count = callback.notify_count;
+    const std::uint32_t argument = callback.notify_argument;
+    callback.notify_count = 0u;
+
+    psprecomp::AllegrexContext resume = ctx;
+    resume.pc = ctx.gpr[31];
+    resume.set_gpr(2, resume_v0);
+    frames.push_back(AsyncReturnFrame{AsyncReturnKind::UserCallback, resume, 0u, 0, 0, 0, pending->first});
+    ctx.set_gpr(4, count);
+    ctx.set_gpr(5, argument);
+    ctx.set_gpr(6, callback.common);
+    ctx.set_gpr(31, 0x00000004u);
+    ctx.pc = callback.function;
+    return true;
+}
+
+// sceKernelNotifyCallback semantics: count notifications, keep the last argument.
+void notify_user_callback(std::int32_t uid, std::uint32_t argument) {
+    const auto found = callback_table.callbacks.find(uid);
+    if (found == callback_table.callbacks.end()) return;
+    ++found->second.notify_count;
+    found->second.notify_argument = argument;
+}
+
+// UMD drive state for sceUmdRegisterUMDCallBack / sceUmdActivate. The drive is
+// always present. As in PPSSPP's __KernelUmdActivate, the callback hears
+// PRESENT (0x02) | READABLE (0x20), plus READY (0x10) only when the game set a
+// compiled SDK version: Coded Arms does not, and treats READY as "not yet".
+std::uint32_t umd_activate_notify_stat() {
+    return compiled_sdk_version != 0u ? 0x32u : 0x22u;
+}
+std::int32_t umd_callback_uid = 0;
+bool umd_activated = false;
+
 void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start) {
-    install_native_fast_paths(runtime);
-    if (configured_game_frame_rate() > 30u) {
-        runtime.register_function(kGuestFrameLimiterBranch,
-                                  &unlocked_frame_limiter_patch,
-                                  "vcs_unlocked_frame_limiter");
-    }
+    // Coded Arms: the GTA native fast paths and unlocked frame-limiter patch
+    // target GTA guest addresses and are not installed.
     std::cerr << "[frame-rate] target=" << configured_game_frame_rate()
               << " virtual_display=" << virtual_display_refresh_hz() << " Hz\n";
     file_table = FileTable{};
@@ -5352,11 +5385,6 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
     psprecomp::set_runtime_thread_identity(0, "module_start");
     runtime.register_function(0x00000000u, &vcs_module_thread_return, "psp_thread_return");
     runtime.register_function(0x00000004u, &vcs_interrupt_return, "psp_interrupt_return");
-    runtime.register_function(0x08B562D8u, &vcs_sprintf, "vcs_sprintf");
-    runtime.register_function(0x088B4FA8u, &vcs_path_hash, "vcs_path_hash");
-    runtime.register_function(0x08B1B36Cu, &vcs_load_codec_modules, "vcs_load_codec_modules");
-    if (std::getenv("PSPRECOMP_NO_FAST_DEFLATE") == nullptr)
-        runtime.register_function(0x08B648B0u, &vcs_raw_deflate_fast, "vcs_raw_deflate_fast");
     runtime.register_hle("SysMemUserForUser", 0x7591C7DBu,
         [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
             compiled_sdk_version = ctx.gpr[4];
@@ -7153,10 +7181,16 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         if (!activate_next_thread(ctx, "vblank-wait"))
             rt.stop("PSP scheduler deadlock while waiting for VBlank interrupt");
     };
+    // The CB variants first run any notified callback owned by the thread
+    // (UMD status, exit, ...); the wait then completes when it returns.
+    const auto wait_vblank_cb = [wait_vblank](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+        if (start_pending_user_callback(ctx, 0u)) return;
+        wait_vblank(rt, ctx);
+    };
     runtime.register_hle("sceDisplay", 0x36CDFADEu, wait_vblank);
-    runtime.register_hle("sceDisplay", 0x8EB9EC49u, wait_vblank);
+    runtime.register_hle("sceDisplay", 0x8EB9EC49u, wait_vblank_cb);
     runtime.register_hle("sceDisplay", 0x984C27E7u, wait_vblank);
-    runtime.register_hle("sceDisplay", 0x46F186C3u, wait_vblank);
+    runtime.register_hle("sceDisplay", 0x46F186C3u, wait_vblank_cb);
     runtime.register_hle("sceDisplay", 0xB4F378FAu,
         [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { ctx.set_gpr(2, 1u); });
 
@@ -8163,18 +8197,51 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
     runtime.register_hle("scePower", 0xDFA8BAF8u,
         [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
+    umd_callback_uid = 0;
+    umd_activated = false;
+    // sceUmdRegisterUMDCallBack(cbid): if the drive is already active the new
+    // callback hears about it at the next CB wait.
     runtime.register_hle("sceUmdUser", 0xAEE7404Du,
-        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
+        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+            const auto uid = static_cast<std::int32_t>(ctx.gpr[4]);
+            if (!callback_table.callbacks.contains(uid)) {
+                ctx.set_gpr(2, 0x800201A1u);
+                return;
+            }
+            umd_callback_uid = uid;
+            if (umd_activated) notify_user_callback(uid, umd_activate_notify_stat());
+            set_success(ctx);
+        });
     runtime.register_hle("sceUmdUser", 0xBD2BDE07u,
-        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
+        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+            if (static_cast<std::int32_t>(ctx.gpr[4]) == umd_callback_uid) umd_callback_uid = 0;
+            set_success(ctx);
+        });
+    static const bool umd_diag = std::getenv("PSPRECOMP_UMD_DIAG") != nullptr;
     runtime.register_hle("sceUmdUser", 0x46EBB729u,
-        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { ctx.set_gpr(2, 1u); });
+        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+            if (umd_diag) std::cerr << "[umd] CheckMedium uid=" << thread_table.current_uid
+                                    << " ra=" << psprecomp::hex32(ctx.gpr[31]) << " -> 1\n";
+            ctx.set_gpr(2, 1u);
+        });
     runtime.register_hle("sceUmdUser", 0x6B4A146Cu,
         [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { ctx.set_gpr(2, 0x32u); });
     runtime.register_hle("sceUmdUser", 0x8EF08FCEu,
-        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
+        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+            if (umd_diag) std::cerr << "[umd] WaitDriveStat stat=" << psprecomp::hex32(ctx.gpr[4])
+                                    << " uid=" << thread_table.current_uid
+                                    << " ra=" << psprecomp::hex32(ctx.gpr[31]) << "\n";
+            set_success(ctx);
+        });
+    // sceUmdActivate: the drive becomes ready immediately; tell the callback.
     runtime.register_hle("sceUmdUser", 0xC6183D47u,
-        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
+        [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+            if (umd_diag) std::cerr << "[umd] Activate cb=" << umd_callback_uid
+                                    << " uid=" << thread_table.current_uid << "\n";
+            umd_activated = true;
+            if (umd_callback_uid != 0) notify_user_callback(umd_callback_uid, umd_activate_notify_stat());
+            set_success(ctx);
+        });
     runtime.register_hle("LoadExecForUser", 0x4AC57943u,
         [](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) { set_success(ctx); });
     runtime.register_hle("sceMpeg", 0x682A619Bu,

@@ -316,7 +316,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return 1;
     case WM_TIMER: {
         if (wparam != kStatusTimer) break;
-        std::wstring title = L"VCSNative — GTA: Vice City Stories — ";
+        std::wstring title = L"CodedArmsNative — Coded Arms — ";
         {
             std::lock_guard<std::mutex> guard(state.mutex);
             title.append(state.status.begin(), state.status.end());
@@ -429,7 +429,7 @@ void window_thread_main() {
     // The project does not define UNICODE, so IDC_ARROW expands to the ANSI
     // MAKEINTRESOURCE form; select the wide one explicitly.
     window_class.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-    window_class.lpszClassName = L"VCSNativeDisplay";
+    window_class.lpszClassName = L"CodedArmsNativeDisplay";
     RegisterClassExW(&window_class);
 
     resolve_client_size(state);
@@ -462,7 +462,7 @@ void window_thread_main() {
         window_y = static_cast<int>(work.top);
     }
     const HWND window = CreateWindowExW(
-        0, window_class.lpszClassName, L"VCSNative — GTA: Vice City Stories",
+        0, window_class.lpszClassName, L"CodedArmsNative — Coded Arms",
         style, window_x, window_y,
         bounds.right - bounds.left, bounds.bottom - bounds.top,
         nullptr, nullptr, instance, nullptr);
@@ -915,7 +915,7 @@ void display_window_shutdown() {
         PostMessageW(window, WM_CLOSE, 0, 0);
         return;
     }
-    SetWindowTextW(window, L"VCSNative — stopped (close this window)");
+    SetWindowTextW(window, L"CodedArmsNative — stopped (close this window)");
     while (!state.close_requested.load(std::memory_order_relaxed) &&
            state.window.load(std::memory_order_acquire) != nullptr) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));

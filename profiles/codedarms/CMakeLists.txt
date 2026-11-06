@@ -4,10 +4,12 @@
 # user's own BOOT.BIN:
 #   psp_recomp game/BOOT.BIN --auto generated 0x08804000
 #
-# For now this builds the corpus plus a link check that registers every
-# generated unit with the runtime. There is no HLE, renderer or game loop yet.
+# The host (HLE, GE renderer, DX12 backend, audio, input) is forked from the VCS
+# profile; GTA-specific guest hooks are not installed. FFmpeg is shared with the
+# VCS profile's bundled copy rather than duplicated.
 
 set(CODEDARMS_PROFILE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+set(CODEDARMS_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../vcs/third_party/ffmpeg")
 
 file(GLOB CODEDARMS_GENERATED CONFIGURE_DEPENDS "${CODEDARMS_PROFILE_DIR}/generated/*.cpp")
 if(NOT CODEDARMS_GENERATED)
@@ -28,3 +30,51 @@ target_link_libraries(codedarms_generated PUBLIC psprecomp_core)
 
 add_executable(codedarms_link_check host/link_check.cpp)
 target_link_libraries(codedarms_link_check PRIVATE codedarms_generated)
+
+set(CODEDARMS_HOST_SOURCES
+    host/codedarms_hle.cpp
+    host/vcs_bootstrap_paths.cpp
+    host/vcs_profile.cpp
+    host/vcs_native_fast_paths.cpp
+    host/framebuffer_capture.cpp
+    host/display_window.cpp
+    host/audio_output.cpp
+    host/vcs_config.cpp
+    host/vcs_camera_input.cpp
+    host/vcs_vehicle_input.cpp
+    host/vcs_fps_overlay.cpp
+    host/vcs_media_decoder.cpp
+    host/vcs_project2dfx.cpp
+    host/vcs_project2dfx_lights.cpp
+    host/vcs_draw_distance_patch.cpp
+    host/vcs_runtime_log.cpp
+    host/vcs_hdr_post_dx12_stub.cpp
+    host/ge_renderer.cpp
+    host/ge_gpu_backend_dx12.cpp
+    host/dx12_presenter.cpp
+)
+
+add_executable(CodedArmsNative host/main.cpp ${CODEDARMS_HOST_SOURCES})
+target_include_directories(CodedArmsNative PRIVATE
+    "${CODEDARMS_PROFILE_DIR}/host"
+    "${CODEDARMS_FFMPEG_DIR}/include")
+target_link_libraries(CodedArmsNative PRIVATE codedarms_generated ${CMAKE_DL_LIBS})
+psprecomp_enable_host_avx(CodedArmsNative)
+if(WIN32)
+    foreach(CODEDARMS_FFMPEG_LIB avcodec avformat avutil swresample swscale)
+        target_link_libraries(CodedArmsNative PRIVATE
+            "${CODEDARMS_FFMPEG_DIR}/lib/${CODEDARMS_FFMPEG_LIB}.lib")
+    endforeach()
+    target_link_libraries(CodedArmsNative PRIVATE winmm d3d12 dxgi d3dcompiler dxguid)
+    if(MSVC)
+        target_link_options(CodedArmsNative PRIVATE /STACK:67108864)
+    else()
+        target_link_options(CodedArmsNative PRIVATE -Wl,--stack,67108864)
+    endif()
+    add_custom_command(TARGET CodedArmsNative POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CODEDARMS_FFMPEG_DIR}/bin" "$<TARGET_FILE_DIR:CodedArmsNative>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CODEDARMS_FFMPEG_DIR}/COPYING.LGPLv2.1"
+            "$<TARGET_FILE_DIR:CodedArmsNative>/COPYING.LGPLv2.1")
+endif()
