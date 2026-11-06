@@ -994,16 +994,26 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
              << "    }\n";
     } else {
         body << "void " << cpp_name << "_entry(Runtime &rt, AllegrexContext &ctx, std::uint16_t direct_entry_id, GuestMemory::AotFastView &aot_mem) {\n"
-             << "    (void)direct_entry_id;\n"
              << "    std::uint32_t jump_target = 0u;\n"
              << "    std::uint32_t local_transfers = 0u;\n"
-             // Local JR transfers (emitted identically for both dispatch forms)
-             // write local_pc and reset entry_id; the sparse switch keys on
-             // local_pc, so entry_id only needs to exist.
+             // Compile-time direct chains enter with a compact entry id and do
+             // not store the target in ctx.pc, so the id must be honoured first;
+             // ctx.pc is only current for outer dispatch (id 0). Local JR
+             // transfers write local_pc and reset entry_id to 0.
              << "    std::uint32_t local_pc = ctx.pc;\n"
-             << "    std::uint32_t entry_id = 0u;\n"
+             << "    std::uint32_t entry_id = direct_entry_id;\n"
              << "LOCAL_DISPATCH:\n"
-             << "    (void)entry_id;\n"
+             << "    switch (entry_id) {\n";
+        {
+            // Same 1..N numbering generate_auto assigns to direct_entry_ids.
+            std::uint32_t id = 1u;
+            for (const auto label : function.entry_labels) {
+                body << "    case " << id++ << "u: goto L_"
+                     << psprecomp::hex32(label).substr(2) << ";\n";
+            }
+        }
+        body << "    default: break;\n"
+             << "    }\n"
              << "    switch (local_pc) {\n";
         for (const auto label : function.entry_labels) {
             body << "    case " << psprecomp::hex32(label) << "u: goto L_"

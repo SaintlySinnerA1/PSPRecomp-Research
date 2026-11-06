@@ -110,6 +110,7 @@ void set_runtime_post_chained_call_hook(RuntimePostChainedCallHook hook) noexcep
 }
 
 void set_runtime_post_import_hook(RuntimePostImportHook hook) noexcept { g_post_import_hook = hook; }
+RuntimePostImportHook runtime_post_import_hook() noexcept { return g_post_import_hook; }
 void set_runtime_thread_identity(std::int32_t uid, const std::string &name) noexcept {
     if (uid != g_runtime_thread_uid) ++g_runtime_thread_switch_generation_fast;
     g_runtime_thread_uid = uid;
