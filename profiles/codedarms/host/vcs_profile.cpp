@@ -9886,16 +9886,48 @@ void install_starvation_preemption() {
     }
 }
 
+// PSPRECOMP_PC_PROFILE=<dispatches>: sample the guest PC every that many
+// dispatches and print the hottest PCs every ~10 s (dispatch-biased: chained
+// blocks are invisible, but a hot loop or spin-wait stands out).
+std::uint64_t pc_profile_interval() {
+    static const std::uint64_t interval = parse_environment_u64("PSPRECOMP_PC_PROFILE");
+    return interval;
+}
+
+void sample_pc_profile(std::uint32_t pc) {
+    static std::unordered_map<std::uint32_t, std::uint64_t> counts;
+    static std::uint64_t samples = 0u;
+    static auto last_report = std::chrono::steady_clock::now();
+    ++counts[pc];
+    ++samples;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_report < std::chrono::seconds(10)) return;
+    last_report = now;
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> top(counts.begin(), counts.end());
+    std::sort(top.begin(), top.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+    std::cerr << "[pc-profile] vblank=" << display_vblank_index << " samples=" << samples << "\n";
+    for (std::size_t i = 0; i < top.size() && i < 20u; ++i)
+        std::cerr << "[pc-profile]   " << psprecomp::hex32(top[i].first) << " " << top[i].second
+                  << " (" << (top[i].second * 1000u / samples) / 10.0 << "%)\n";
+    counts.clear();
+    samples = 0u;
+}
+
 void install_display_heartbeat() {
     if (!display_window_enabled()) return;
+    const std::uint64_t profile = pc_profile_interval();
     psprecomp::set_runtime_heartbeat_hook(
         [](std::uint64_t dispatch, std::uint32_t pc) {
+            if (pc_profile_interval() != 0u) {
+                sample_pc_profile(pc);
+                if (dispatch % 4'000'000u >= pc_profile_interval()) return;
+            }
             std::ostringstream status;
             status << "vblank " << display_vblank_index << " | dispatch "
                    << (dispatch / 1000000u) << "M | pc " << psprecomp::hex32(pc);
             display_window_set_status(status.str().c_str());
         },
-        4'000'000u);
+        profile != 0u ? profile : 4'000'000u);
 }
 
 bool run_profile_self_tests(std::string &error) {
