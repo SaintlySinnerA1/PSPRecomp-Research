@@ -576,8 +576,19 @@ void display_window_present(const psprecomp::GuestMemory &memory,
         // Native GE owns a flip-model swapchain on this window: route CPU
         // frames (movies) through it, a GDI paint would never be seen.
         try {
-            const std::vector<std::byte> rgba = decode_framebuffer_rgba(memory, description);
-            if (ge_gpu_backend_present_cpu_frame(rgba, description.width, description.height)) return;
+            std::vector<std::byte> rgba = decode_framebuffer_rgba(memory, description);
+            // Movies change about 30 times a second; re-presenting an identical
+            // frame every vblank only adds swapchain back-pressure.
+            static std::vector<std::byte> last_presented;
+            static std::uint64_t last_gpu_frames = 0u;
+            const std::uint64_t gpu_frames = ge_gpu_backend_report().game_frames;
+            if (gpu_frames != last_gpu_frames) last_presented.clear();
+            last_gpu_frames = gpu_frames;
+            if (rgba == last_presented) return;
+            if (ge_gpu_backend_present_cpu_frame(rgba, description.width, description.height)) {
+                last_presented = std::move(rgba);
+                return;
+            }
         } catch (const std::exception &error) {
             runtime_log_error("dx12 framebuffer decode", error.what());
         }
