@@ -87,6 +87,25 @@ bool test_ge_bounding_box(const psprecomp::GuestMemory &memory,
                           GeBoundingBoxResult &result,
                           std::string &error);
 
+struct GeBezierBatch {
+    std::uint32_t vertex_type{};   // control-point format without the index bits
+    std::uint32_t vertex_count{};  // triangle-list vertices written to scratch
+    std::uint32_t vertex_stride{};
+    std::uint32_t next_vertex_address{};
+    std::uint32_t next_index_address{};
+};
+
+// Tessellates a GE BEZIER surface (command 0x05; data = u count | v count << 8)
+// into an unindexed triangle list at `scratch_address`, in the control points'
+// own vertex format, so the ordinary PRIM path can draw it. Divisions come
+// from PATCHDIVISION (0x36). Vertex/index streams advance as for PRIM.
+bool tessellate_ge_bezier(psprecomp::GuestMemory &memory,
+                          const std::array<std::uint32_t, 256> &commands,
+                          std::uint32_t vertex_address, std::uint32_t index_address,
+                          std::uint32_t data, std::uint32_t scratch_address,
+                          std::uint32_t scratch_size, GeBezierBatch &batch,
+                          std::string &error);
+
 // Executes one GE PRIM command using the supplied command-memory snapshot and
 // persistent matrix state. Returns false only when the guest stream is malformed.
 // Vertex formats not implemented by this checkpoint are skipped while still

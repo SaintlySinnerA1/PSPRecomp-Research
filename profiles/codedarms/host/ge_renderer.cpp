@@ -4005,6 +4005,211 @@ bool test_ge_bounding_box(const psprecomp::GuestMemory &memory,
     return true;
 }
 
+namespace {
+
+// One numeric vertex field for the Bezier evaluator: `count` scalars of
+// `kind` (1 = u8, 2 = u16, 3 = float, 4 = s8, 5 = s16) at `offset`, or a
+// packed 16-bit color (kind 6..8 = 565/5551/4444) / 8888 color (kind 9).
+std::uint16_t patch_read16(const std::uint8_t *p) noexcept {
+    return static_cast<std::uint16_t>(p[0] | (p[1] << 8u));
+}
+
+void patch_write16(std::uint8_t *p, std::uint16_t value) noexcept {
+    p[0] = static_cast<std::uint8_t>(value);
+    p[1] = static_cast<std::uint8_t>(value >> 8u);
+}
+
+struct PatchField {
+    std::uint32_t offset{};
+    std::uint32_t kind{};
+    std::uint32_t count{};
+};
+
+float read_patch_scalar(const std::uint8_t *p, std::uint32_t kind) noexcept {
+    switch (kind) {
+    case 1u: return static_cast<float>(p[0]);
+    case 2u: return static_cast<float>(patch_read16(p));
+    case 3u: { float f; std::memcpy(&f, p, 4u); return f; }
+    case 4u: return static_cast<float>(static_cast<std::int8_t>(p[0]));
+    case 5u: return static_cast<float>(static_cast<std::int16_t>(patch_read16(p)));
+    default: return 0.0f;
+    }
+}
+
+void write_patch_scalar(std::uint8_t *p, std::uint32_t kind, float value) noexcept {
+    switch (kind) {
+    case 1u: p[0] = static_cast<std::uint8_t>(std::clamp(std::lround(value), 0l, 255l)); break;
+    case 2u: patch_write16(p, static_cast<std::uint16_t>(std::clamp(std::lround(value), 0l, 65535l))); break;
+    case 3u: std::memcpy(p, &value, 4u); break;
+    case 4u: p[0] = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(std::lround(value), -128l, 127l))); break;
+    case 5u: patch_write16(p, static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp(std::lround(value), -32768l, 32767l)))); break;
+    default: break;
+    }
+}
+
+std::uint32_t patch_scalar_size(std::uint32_t kind) noexcept {
+    return kind == 1u || kind == 4u ? 1u : kind == 2u || kind == 5u ? 2u : 4u;
+}
+
+// Channel bit layout of the packed 16-bit colors, low bits first.
+std::array<std::uint32_t, 4> packed_color_bits(std::uint32_t kind) noexcept {
+    if (kind == 6u) return {5u, 6u, 5u, 0u};
+    if (kind == 7u) return {5u, 5u, 5u, 1u};
+    return {4u, 4u, 4u, 4u};
+}
+
+std::vector<PatchField> patch_fields(const VertexLayout &layout) {
+    std::vector<PatchField> fields;
+    for (std::uint32_t morph = 0u; morph < layout.morph_count; ++morph) {
+        const std::uint32_t base = morph * layout.one_size;
+        if (layout.weight_type != 0u)
+            fields.push_back({base + layout.weight_offset, layout.weight_type, layout.weight_count});
+        if (layout.tc_type != 0u)
+            fields.push_back({base + layout.tc_offset, layout.tc_type, 2u});
+        if (layout.color_type >= 4u)
+            fields.push_back({base + layout.color_offset, layout.color_type == 7u ? 9u : layout.color_type + 2u, 1u});
+        if (layout.normal_type != 0u)
+            fields.push_back({base + layout.normal_offset, layout.normal_type == 3u ? 3u : layout.normal_type + 3u, 3u});
+        fields.push_back({base + layout.position_offset, layout.position_type == 3u ? 3u : layout.position_type + 3u, 3u});
+    }
+    return fields;
+}
+
+// out = sum(weights[i] * control[i]) for every field, in the vertex's own format.
+void blend_patch_vertex(const std::vector<PatchField> &fields, const std::uint8_t *const *control,
+                        const float *weights, std::size_t control_count, std::uint8_t *out) noexcept {
+    for (const PatchField &field : fields) {
+        if (field.kind <= 5u) {
+            const std::uint32_t size = patch_scalar_size(field.kind);
+            for (std::uint32_t c = 0u; c < field.count; ++c) {
+                float sum = 0.0f;
+                for (std::size_t i = 0u; i < control_count; ++i)
+                    sum += weights[i] * read_patch_scalar(control[i] + field.offset + c * size, field.kind);
+                write_patch_scalar(out + field.offset + c * size, field.kind, sum);
+            }
+        } else if (field.kind == 9u) {
+            for (std::uint32_t c = 0u; c < 4u; ++c) {
+                float sum = 0.0f;
+                for (std::size_t i = 0u; i < control_count; ++i)
+                    sum += weights[i] * static_cast<float>(control[i][field.offset + c]);
+                out[field.offset + c] = static_cast<std::uint8_t>(std::clamp(std::lround(sum), 0l, 255l));
+            }
+        } else {
+            const std::array<std::uint32_t, 4> bits = packed_color_bits(field.kind);
+            std::uint32_t packed = 0u, shift = 0u;
+            for (std::uint32_t c = 0u; c < 4u; ++c) {
+                if (bits[c] == 0u) continue;
+                const std::uint32_t mask = (1u << bits[c]) - 1u;
+                float sum = 0.0f;
+                for (std::size_t i = 0u; i < control_count; ++i)
+                    sum += weights[i] * static_cast<float>(
+                        (patch_read16(control[i] + field.offset) >> shift) & mask);
+                packed |= (static_cast<std::uint32_t>(std::clamp(std::lround(sum), 0l, static_cast<long>(mask))) & mask) << shift;
+                shift += bits[c];
+            }
+            patch_write16(out + field.offset, static_cast<std::uint16_t>(packed));
+        }
+    }
+}
+
+std::array<float, 4> bernstein3(float t) noexcept {
+    const float s = 1.0f - t;
+    return {s * s * s, 3.0f * t * s * s, 3.0f * t * t * s, t * t * t};
+}
+
+} // namespace
+
+bool tessellate_ge_bezier(psprecomp::GuestMemory &memory,
+                          const std::array<std::uint32_t, 256> &commands,
+                          std::uint32_t vertex_address, std::uint32_t index_address,
+                          std::uint32_t data, std::uint32_t scratch_address,
+                          std::uint32_t scratch_size, GeBezierBatch &batch,
+                          std::string &error) {
+    batch = GeBezierBatch{};
+    batch.next_vertex_address = vertex_address;
+    batch.next_index_address = index_address;
+    VertexLayout layout{};
+    if (!build_vertex_layout_cached(data24(commands[0x12u]), layout, error)) return false;
+    batch.vertex_stride = layout.stride;
+    const std::uint32_t count_u = data & 0xFFu;
+    const std::uint32_t count_v = (data >> 8u) & 0xFFu;
+    const std::uint32_t count = count_u * count_v;
+    const std::uint32_t isize = index_size(layout.index_type);
+    batch.next_vertex_address = isize == 0u ? vertex_address + count * layout.stride : vertex_address;
+    batch.next_index_address = isize == 0u ? index_address : index_address + count * isize;
+    batch.vertex_type = data24(commands[0x12u]) & ~(3u << 11u);
+    if (count_u < 4u || count_v < 4u || layout.through) return true;
+
+    const IndexStreamReader indices = make_index_reader(memory, index_address, layout.index_type, count);
+    std::vector<const std::uint8_t *> control(count);
+    for (std::uint32_t i = 0u; i < count; ++i) {
+        const std::uint32_t address = vertex_address + indices(i) * layout.stride;
+        control[i] = memory.raw_pointer(address, layout.stride);
+        if (control[i] == nullptr) {
+            error = "GE BEZIER control point outside guest memory";
+            return false;
+        }
+    }
+
+    const std::uint32_t division = data24(commands[0x36u]);
+    const std::uint32_t div_u = std::clamp<std::uint32_t>(division & 0x7Fu, 1u, 64u);
+    const std::uint32_t div_v = std::clamp<std::uint32_t>((division >> 8u) & 0x7Fu, 1u, 64u);
+    const std::uint32_t patches_u = (count_u - 1u) / 3u;
+    const std::uint32_t patches_v = (count_v - 1u) / 3u;
+    const std::uint32_t grid_u = div_u + 1u;
+    const std::uint32_t grid_v = div_v + 1u;
+    const std::uint64_t needed = static_cast<std::uint64_t>(patches_u) * patches_v *
+                                 div_u * div_v * 6u * layout.stride;
+    std::uint8_t *out = needed <= scratch_size ? memory.raw_pointer(scratch_address, static_cast<std::size_t>(needed))
+                                               : nullptr;
+    if (out == nullptr) {
+        error = "GE BEZIER surface exceeds the tessellation scratch area";
+        return false;
+    }
+
+    const std::vector<PatchField> fields = patch_fields(layout);
+    std::vector<std::uint8_t> grid(static_cast<std::size_t>(grid_u) * grid_v * layout.stride);
+    std::array<const std::uint8_t *, 16> patch{};
+    std::array<float, 16> weights{};
+    std::uint8_t *cursor = out;
+    for (std::uint32_t pv = 0u; pv < patches_v; ++pv) {
+        for (std::uint32_t pu = 0u; pu < patches_u; ++pu) {
+            for (std::uint32_t row = 0u; row < 4u; ++row)
+                for (std::uint32_t col = 0u; col < 4u; ++col)
+                    patch[row * 4u + col] = control[(pv * 3u + row) * count_u + pu * 3u + col];
+            std::fill(grid.begin(), grid.end(), std::uint8_t{0});
+            for (std::uint32_t j = 0u; j < grid_v; ++j) {
+                const std::array<float, 4> bv = bernstein3(static_cast<float>(j) / static_cast<float>(div_v));
+                for (std::uint32_t i = 0u; i < grid_u; ++i) {
+                    const std::array<float, 4> bu = bernstein3(static_cast<float>(i) / static_cast<float>(div_u));
+                    for (std::uint32_t row = 0u; row < 4u; ++row)
+                        for (std::uint32_t col = 0u; col < 4u; ++col)
+                            weights[row * 4u + col] = bv[row] * bu[col];
+                    std::uint8_t *vertex = grid.data() + (static_cast<std::size_t>(j) * grid_u + i) * layout.stride;
+                    // Bytes outside the blended fields (padding) come from the first control point.
+                    std::memcpy(vertex, patch[0], layout.stride);
+                    blend_patch_vertex(fields, patch.data(), weights.data(), 16u, vertex);
+                }
+            }
+            for (std::uint32_t j = 0u; j < div_v; ++j) {
+                for (std::uint32_t i = 0u; i < div_u; ++i) {
+                    const std::uint32_t v00 = j * grid_u + i;
+                    const std::uint32_t v10 = v00 + 1u;
+                    const std::uint32_t v01 = v00 + grid_u;
+                    const std::uint32_t v11 = v01 + 1u;
+                    // Same winding as PPSSPP's patch index builder.
+                    for (const std::uint32_t index : {v00, v01, v10, v10, v01, v11}) {
+                        std::memcpy(cursor, grid.data() + static_cast<std::size_t>(index) * layout.stride, layout.stride);
+                        cursor += layout.stride;
+                    }
+                }
+            }
+        }
+    }
+    batch.vertex_count = static_cast<std::uint32_t>((cursor - out) / layout.stride);
+    return true;
+}
+
 bool render_ge_primitive(psprecomp::GuestMemory &memory,
                          const std::array<std::uint32_t, 256> &commands,
                          const GeTransformState &transform,

@@ -55,14 +55,14 @@ struct KeyBinding {
 // Coded Arms on a PC keyboard and mouse.
 //
 // The game's default "Control type A" (Options > Control type): analog moves;
-// cross/triangle/square/circle look up/down/left/right; R attacks, L jumps;
+// triangle/cross/square/circle look up/down/left/right; R attacks, L jumps;
 // D-pad up zooms, down reloads, left/right switch weapon; SELECT toggles the
 // map and START pauses. The keyboard keeps that split: WASD is the nub, the
 // mouse (or the arrow keys) is the look cluster. Cross also confirms and
 // circle backs out of menus, as on the PSP.
 constexpr KeyBinding kKeyBindings[] = {
-    {VK_UP, kPspCross},        // Look up
-    {VK_DOWN, kPspTriangle},   // Look down
+    {VK_UP, kPspTriangle},     // Look up
+    {VK_DOWN, kPspCross},      // Look down
     {VK_LEFT, kPspSquare},     // Look left
     {VK_RIGHT, kPspCircle},    // Look right
     {VK_RETURN, kPspCross},    // Confirm in menus
@@ -572,6 +572,16 @@ void display_window_present(const psprecomp::GuestMemory &memory,
     const HWND window = state.window.load(std::memory_order_acquire);
     if (window == nullptr) return;
 
+    if (ge_gpu_backend_active() && ge_gpu_backend_cpu_presentation()) {
+        // Native GE owns a flip-model swapchain on this window: route CPU
+        // frames (movies) through it, a GDI paint would never be seen.
+        try {
+            const std::vector<std::byte> rgba = decode_framebuffer_rgba(memory, description);
+            if (ge_gpu_backend_present_cpu_frame(rgba, description.width, description.height)) return;
+        } catch (const std::exception &error) {
+            runtime_log_error("dx12 framebuffer decode", error.what());
+        }
+    }
     if (vcs_configuration().rendering.backend == RenderingBackend::DirectX12 &&
         !vcs_configuration().rendering.dx12_ge_color) {
         if (!dx12_presenter_active()) {
@@ -786,8 +796,8 @@ HostInputState display_window_input() {
     if (look_bank_x >= kMouseLookStep) { input.buttons |= kPspCircle; look_bank_x -= kMouseLookStep; }
     else if (look_bank_x <= -kMouseLookStep) { input.buttons |= kPspSquare; look_bank_x += kMouseLookStep; }
     else look_bank_x = 0;
-    if (look_bank_y >= kMouseLookStep) { input.buttons |= kPspCross; look_bank_y -= kMouseLookStep; }
-    else if (look_bank_y <= -kMouseLookStep) { input.buttons |= kPspTriangle; look_bank_y += kMouseLookStep; }
+    if (look_bank_y >= kMouseLookStep) { input.buttons |= kPspTriangle; look_bank_y -= kMouseLookStep; }
+    else if (look_bank_y <= -kMouseLookStep) { input.buttons |= kPspCross; look_bank_y += kMouseLookStep; }
     else look_bank_y = 0;
 
     if (const PfnXInputGetState get_state = xinput_get_state()) {
@@ -823,8 +833,8 @@ HostInputState display_window_input() {
             constexpr int kLookThreshold = 40;
             if (look_x > kLookThreshold) input.buttons |= kPspCircle;
             if (look_x < -kLookThreshold) input.buttons |= kPspSquare;
-            if (look_y > kLookThreshold) input.buttons |= kPspCross;
-            if (look_y < -kLookThreshold) input.buttons |= kPspTriangle;
+            if (look_y > kLookThreshold) input.buttons |= kPspTriangle;
+            if (look_y < -kLookThreshold) input.buttons |= kPspCross;
         }
     }
     return publish();

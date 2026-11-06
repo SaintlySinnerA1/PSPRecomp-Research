@@ -300,6 +300,15 @@ struct Dx12GeState {
     std::uint64_t texture_cache_bytes{};
     std::uint64_t frame_epoch{1u};
 
+    // CPU-presented frames (movies) reach the flip-model swapchain through this
+    // small texture; GDI paints are invisible once the swapchain owns the window.
+    Dx12FramebufferTarget cpu_frame{};
+    ComPtr<ID3D12Resource> cpu_frame_upload;
+    std::byte *cpu_frame_mapped{};
+    std::uint32_t cpu_frame_width{};
+    std::uint32_t cpu_frame_height{};
+    std::uint32_t cpu_frame_pitch{};
+
     ComPtr<IDXGISwapChain3> swapchain;
     ComPtr<ID3D12DescriptorHeap> swap_rtv_heap;
     std::array<ComPtr<ID3D12Resource>, kFrameCount> backbuffers;
@@ -4313,6 +4322,130 @@ bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte> destination) noexc
     return true;
 }
 
+namespace {
+bool ensure_cpu_frame_resources(Dx12GeState &s, std::uint32_t width, std::uint32_t height,
+                                std::string &error) noexcept {
+    if (s.cpu_frame.color && s.cpu_frame_width == width && s.cpu_frame_height == height)
+        return true;
+    if (s.cpu_frame.color) {
+        // Size changed: keep the old resources alive until in-flight frames end.
+        for (Dx12FrameResources &retire : s.frames) {
+            retire.transient_resources.push_back(s.cpu_frame.color);
+            retire.transient_resources.push_back(s.cpu_frame_upload);
+        }
+        if (s.cpu_frame_upload) s.cpu_frame_upload->Unmap(0u, nullptr);
+        s.cpu_frame.color.Reset();
+        s.cpu_frame_upload.Reset();
+        s.cpu_frame_mapped = nullptr;
+    }
+    if (s.cpu_frame.srv_index == 0u) {
+        if (s.next_srv >= kSrvCapacity) { error = "DX12 CPU-frame SRV capacity exhausted"; return false; }
+        s.cpu_frame.srv_index = s.next_srv++;
+    }
+    D3D12_HEAP_PROPERTIES default_heap{};
+    default_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC color{};
+    color.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    color.Width = width;
+    color.Height = height;
+    color.DepthOrArraySize = 1u;
+    color.MipLevels = 1u;
+    color.Format = kColorFormat;
+    color.SampleDesc.Count = 1u;
+    color.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    HRESULT hr = s.device->CreateCommittedResource(&default_heap, D3D12_HEAP_FLAG_NONE, &color,
+                                                    D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                    IID_PPV_ARGS(&s.cpu_frame.color));
+    if (FAILED(hr)) { error = hr_text(hr, "CreateCommittedResource(DX12 CPU frame)"); return false; }
+    s.cpu_frame.color_state = D3D12_RESOURCE_STATE_COPY_DEST;
+    D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+    srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srv.Format = kColorFormat;
+    srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srv.Texture2D.MipLevels = 1u;
+    s.device->CreateShaderResourceView(s.cpu_frame.color.Get(), &srv, srv_cpu(s, s.cpu_frame.srv_index));
+
+    s.cpu_frame_pitch = (width * 4u + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u) &
+                        ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u);
+    D3D12_HEAP_PROPERTIES upload_heap{};
+    upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_RESOURCE_DESC buffer{};
+    buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buffer.Width = static_cast<UINT64>(s.cpu_frame_pitch) * height * kFrameCount;
+    buffer.Height = 1u;
+    buffer.DepthOrArraySize = 1u;
+    buffer.MipLevels = 1u;
+    buffer.SampleDesc.Count = 1u;
+    buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    hr = s.device->CreateCommittedResource(&upload_heap, D3D12_HEAP_FLAG_NONE, &buffer,
+                                           D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                           IID_PPV_ARGS(&s.cpu_frame_upload));
+    if (FAILED(hr)) { error = hr_text(hr, "CreateCommittedResource(DX12 CPU frame upload)"); return false; }
+    void *mapped = nullptr;
+    hr = s.cpu_frame_upload->Map(0u, nullptr, &mapped);
+    if (FAILED(hr) || mapped == nullptr) { error = hr_text(hr, "Map(DX12 CPU frame upload)"); return false; }
+    s.cpu_frame_mapped = static_cast<std::byte *>(mapped);
+    s.cpu_frame_width = width;
+    s.cpu_frame_height = height;
+    s.cpu_frame.logical_width = width;
+    s.cpu_frame.logical_height = height;
+    return true;
+}
+} // namespace
+
+bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte> rgba, std::uint32_t width,
+                                      std::uint32_t height) noexcept {
+    Dx12GeState &s = state();
+    if (!s.enabled || !s.device || s.native_window == nullptr || width == 0u || height == 0u ||
+        rgba.size() < static_cast<std::size_t>(width) * height * 4u) return false;
+    std::string error;
+    Dx12FrameResources &frame = s.frames[s.frame_cursor];
+    if (!wait_for_fence(s, frame.fence_value, error) ||
+        !ensure_cpu_frame_resources(s, width, height, error) || !ensure_swapchain(s, error)) {
+        if (!error.empty()) runtime_log_error("dx12 cpu frame", error);
+        return false;
+    }
+    frame.transient_resources.clear();
+    const std::size_t slot_offset = static_cast<std::size_t>(s.frame_cursor) * s.cpu_frame_pitch * height;
+    for (std::uint32_t y = 0u; y < height; ++y)
+        std::memcpy(s.cpu_frame_mapped + slot_offset + static_cast<std::size_t>(y) * s.cpu_frame_pitch,
+                    rgba.data() + static_cast<std::size_t>(y) * width * 4u, static_cast<std::size_t>(width) * 4u);
+
+    if (FAILED(frame.allocator->Reset()) || FAILED(s.list->Reset(frame.allocator.Get(), nullptr))) {
+        runtime_log_error("dx12 cpu frame", "command list reset failed");
+        return false;
+    }
+    transition(s.list.Get(), s.cpu_frame.color.Get(), s.cpu_frame.color_state,
+               D3D12_RESOURCE_STATE_COPY_DEST);
+    s.cpu_frame.color_state = D3D12_RESOURCE_STATE_COPY_DEST;
+    D3D12_TEXTURE_COPY_LOCATION dst{};
+    dst.pResource = s.cpu_frame.color.Get();
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    D3D12_TEXTURE_COPY_LOCATION src{};
+    src.pResource = s.cpu_frame_upload.Get();
+    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src.PlacedFootprint.Offset = slot_offset;
+    src.PlacedFootprint.Footprint = {kColorFormat, width, height, 1u, s.cpu_frame_pitch};
+    s.list->CopyTextureRegion(&dst, 0u, 0u, 0u, &src, nullptr);
+    if (!record_direct_present(s, s.cpu_frame, error)) {
+        s.list->Close();
+        runtime_log_error("dx12 cpu frame present", error);
+        return false;
+    }
+    if (FAILED(s.list->Close())) return false;
+    ID3D12CommandList *lists[]{s.list.Get()};
+    s.queue->ExecuteCommandLists(1u, lists);
+    const HRESULT hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+    frame.fence_value = s.next_fence++;
+    s.queue->Signal(s.fence.Get(), frame.fence_value);
+    s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
+    if (FAILED(hr)) {
+        runtime_log_error("dx12 cpu frame present", hr_text(hr, "IDXGISwapChain::Present"));
+        return false;
+    }
+    return true;
+}
+
 bool ge_gpu_backend_presents_directly() noexcept {
     const Dx12GeState &s = state();
     return s.enabled && s.swapchain != nullptr && s.direct_present_ok;
@@ -4379,6 +4512,7 @@ void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { st
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte>) noexcept { return false; }
 bool ge_gpu_backend_presents_directly() noexcept { return false; }
+bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte>, std::uint32_t, std::uint32_t) noexcept { return false; }
 std::uint32_t ge_gpu_backend_owned_framebuffer() noexcept { return 0u; }
 std::uint32_t ge_gpu_backend_display_framebuffer() noexcept { return state().display_framebuffer; }
 std::span<const std::byte> ge_gpu_backend_game_frame_rgba() noexcept { return {}; }

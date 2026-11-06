@@ -160,7 +160,11 @@ int main(int argc, char **argv) {
         validate_coded_arms_game_root(root);
 
         psprecomp::Elf32Image elf = psprecomp::Elf32Image::from_file(executable);
-        psprecomp::Runtime runtime(32u * 1024u * 1024u);
+        // 32 MB of PSP RAM; the runtime only maps 32 or 64 MB, so the second half
+        // is host-only (GE Bezier tessellation scratch at 0x0A000000)
+        // and every guest-visible limit stays at
+        // 0x0A000000.
+        psprecomp::Runtime runtime(64u * 1024u * 1024u);
         runtime.set_game_root(root);
         const auto relocations = elf.load_and_relocate(runtime.memory(), psprecomp::kDefaultPspUserLoadBase);
         std::uint64_t image_end = 0u;

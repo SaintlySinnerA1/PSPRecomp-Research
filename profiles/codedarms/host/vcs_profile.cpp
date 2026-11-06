@@ -1463,10 +1463,42 @@ const std::vector<ScriptedPress> &controller_script() {
     return presses;
 }
 
+// PSPRECOMP_CTRL_FILE=<path>: a text file holding "buttons [lx ly]" that is
+// re-read every 30 ms, so an external tool can drive the game interactively
+// (press, look at the screen, decide). A missing or empty file means idle.
+struct LiveControl {
+    std::uint32_t buttons{};
+    std::uint8_t lx{128u};
+    std::uint8_t ly{128u};
+};
+LiveControl live_control() {
+    static const char *path = std::getenv("PSPRECOMP_CTRL_FILE");
+    static LiveControl cached{};
+    static std::chrono::steady_clock::time_point read_at{};
+    if (path == nullptr) return cached;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - read_at < std::chrono::milliseconds(30)) return cached;
+    read_at = now;
+    LiveControl next{};
+    std::ifstream file(path);
+    std::string buttons;
+    unsigned lx = 128u, ly = 128u;
+    if (file >> buttons) {
+        next.buttons = static_cast<std::uint32_t>(std::strtoul(buttons.c_str(), nullptr, 0));
+        if (file >> lx >> ly) {
+            next.lx = static_cast<std::uint8_t>(std::min(lx, 255u));
+            next.ly = static_cast<std::uint8_t>(std::min(ly, 255u));
+        }
+    }
+    cached = next;
+    return cached;
+}
+
 std::uint32_t effective_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
-    std::uint32_t buttons = controller_state.buttons | display_window_buttons();
+    std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
+                            live_control().buttons;
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
     }
@@ -1493,6 +1525,11 @@ std::pair<std::uint8_t, std::uint8_t> effective_controller_analog() {
     if (window_x != 128u || window_y != 128u) {
         analog_x = window_x;
         analog_y = window_y;
+    }
+    const LiveControl live = live_control();
+    if (live.lx != 128u || live.ly != 128u) {
+        analog_x = live.lx;
+        analog_y = live.ly;
     }
     // Later pulses intentionally win, allowing a scripted route to replace one
     // steering segment with the next while buttons remain independently ORed.
@@ -4744,6 +4781,50 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
                 list.pc = next_pc;
                 log_ge_histogram(list);
                 return true;
+            }
+            break;
+        }
+        case 0x05u: {
+            // BEZIER: Coded Arms builds its level geometry (floors, walls) from
+            // 4x4 Bezier patches. Tessellate into a host-only scratch window
+            // above user RAM (main maps 4 MB there; the guest never sees it)
+            // and draw the triangles through the ordinary PRIM path.
+            constexpr std::uint32_t kPatchScratch = 0x0A000000u;
+            constexpr std::uint32_t kPatchScratchSize = 4u * 1024u * 1024u;
+            GeBezierBatch bezier{};
+            std::string bezier_error;
+            if (!tessellate_ge_bezier(runtime.memory(), ge_state.commands, ge_state.vertex_address,
+                                      ge_state.index_address, data, kPatchScratch,
+                                      kPatchScratchSize, bezier, bezier_error)) {
+                static int reported = 0;
+                if (reported++ < 5) std::cerr << "[ge] bezier: " << bezier_error << "\n";
+            } else if (bezier.vertex_count != 0u) {
+                std::array<std::uint32_t, 256> patch_commands = ge_state.commands;
+                patch_commands[0x12u] = (patch_commands[0x12u] & 0xFF000000u) | bezier.vertex_type;
+                const std::uint32_t stride = bezier.vertex_stride;
+                constexpr std::uint32_t kChunk = 0xFFFFu; // multiple of 3
+                for (std::uint32_t first = 0u; first < bezier.vertex_count; first += kChunk) {
+                    const std::uint32_t chunk = std::min(kChunk, bezier.vertex_count - first);
+                    GeRenderStats patch_stats{};
+                    std::string patch_error;
+                    if (!render_ge_primitive(runtime.memory(), patch_commands, ge_state.transform,
+                                             kPatchScratch + first * stride, 0u, (3u << 16u) | chunk,
+                                             patch_stats, patch_error, 1u, 0u, 0u, 0u, false)) {
+                        static int reported = 0;
+                        if (reported++ < 5) std::cerr << "[ge] bezier draw: " << patch_error << "\n";
+                        break;
+                    }
+                }
+            }
+            ge_state.vertex_address = bezier.next_vertex_address;
+            ge_state.index_address = bezier.next_index_address;
+            break;
+        }
+        case 0x06u: {
+            static bool reported = false;
+            if (!reported) {
+                reported = true;
+                std::cerr << "[ge] SPLINE surfaces are not implemented yet\n";
             }
             break;
         }

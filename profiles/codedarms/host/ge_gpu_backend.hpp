@@ -600,6 +600,10 @@ void ge_gpu_backend_mark_window_presented() noexcept;
 // overlays on top: the GPU path cannot see the CPU-written pixels.
 void ge_gpu_backend_set_cpu_presentation(bool active) noexcept;
 [[nodiscard]] bool ge_gpu_backend_cpu_presentation() noexcept;
+// Shows a CPU-decoded RGBA frame through the native swapchain (GDI paints are
+// invisible once a flip-model swapchain owns the window). False if unavailable.
+[[nodiscard]] bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte> rgba,
+                                                    std::uint32_t width, std::uint32_t height) noexcept;
 
 [[nodiscard]] GeGpuBackendReport ge_gpu_backend_report();
 [[nodiscard]] const char *ge_gpu_backend_name(GeGpuBackendKind kind) noexcept;
