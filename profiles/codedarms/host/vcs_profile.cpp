@@ -725,6 +725,11 @@ std::string shell_quote(const std::string &value) {
 //
 // Two, in practice, alternating; the set is tiny and cleared when a movie ends.
 std::unordered_set<std::uint32_t> movie_output_buffers;
+// Vblank of the last movie frame written into guest memory. Coded Arms decodes
+// straight into its display framebuffers and draws GE overlays on top, which
+// the GPU path cannot see, so frames are presented from guest memory while a
+// movie is running (ge_gpu_backend_set_cpu_presentation).
+std::uint64_t last_movie_frame_vblank = 0u;
 
 // PSP RAM is visible both cached and uncached, and the display and the decoder
 // do not have to agree on which mirror they name.
@@ -1427,12 +1432,46 @@ bool controller_pulse_active(const ControllerPulseConfig &pulse) {
            (pulse.buttons != 0u || pulse.has_lx || pulse.has_ly);
 }
 
+// PSPRECOMP_CTRL_SCRIPT="vblank:buttons[:frames];...": any number of button
+// presses (buttons as a PSP mask, decimal or 0x; frames defaults to 6), for
+// scripted validation runs beyond the eight fixed pulse slots.
+struct ScriptedPress {
+    std::uint64_t start{};
+    std::uint64_t end{};
+    std::uint32_t buttons{};
+};
+const std::vector<ScriptedPress> &controller_script() {
+    static const std::vector<ScriptedPress> presses = [] {
+        std::vector<ScriptedPress> result;
+        const char *text = std::getenv("PSPRECOMP_CTRL_SCRIPT");
+        if (text == nullptr) return result;
+        std::stringstream stream(text);
+        std::string item;
+        while (std::getline(stream, item, ';')) {
+            std::stringstream fields(item);
+            std::string vblank, buttons, frames;
+            if (!std::getline(fields, vblank, ':') || !std::getline(fields, buttons, ':')) continue;
+            std::getline(fields, frames, ':');
+            ScriptedPress press{};
+            press.start = std::strtoull(vblank.c_str(), nullptr, 0);
+            press.buttons = static_cast<std::uint32_t>(std::strtoul(buttons.c_str(), nullptr, 0));
+            press.end = press.start + (frames.empty() ? 6u : std::strtoull(frames.c_str(), nullptr, 0));
+            result.push_back(press);
+        }
+        return result;
+    }();
+    return presses;
+}
+
 std::uint32_t effective_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons();
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
+    }
+    for (const ScriptedPress &press : controller_script()) {
+        if (display_vblank_index >= press.start && display_vblank_index < press.end) buttons |= press.buttons;
     }
     return buttons;
 }
@@ -7136,6 +7175,10 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             movie_output_buffers.count(normalize_ram_address(display_state.frame_buffer)) != 0u);
         const auto present_entry = frame_time_diag_enabled()
             ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        // A movie decodes at ~30 fps; a few vblanks of slack keep the mode from
+        // flickering between frames, and it ends shortly after the last one.
+        ge_gpu_backend_set_cpu_presentation(
+            last_movie_frame_vblank != 0u && display_vblank_index - last_movie_frame_vblank <= 8u);
         const bool gpu_frame_ready = ge_gpu_backend_finish_color_frame(display_vblank_index);
         // VCS only fills the displayed framebuffer on every other vblank, so the
         // GPU path produces a frame at half the vblank rate. Presenting the
@@ -7207,40 +7250,40 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             return;
         }
 
-        // VBlank is interrupt 30. GTA registers its handler at sub number 15;
-        // Coded Arms picks its own, so run the lowest enabled vblank handler.
-        // TODO: chain every enabled vblank sub-interrupt handler.
-        auto interrupt = sub_interrupts.end();
-        std::uint32_t enabled_vblank_handlers = 0u;
+        // VBlank is interrupt 30. GTA registers one handler at sub number 15;
+        // Coded Arms registers two at its own sub numbers. Every enabled
+        // handler runs, lowest sub number first: the first starts now and the
+        // rest are queued as async-return frames above the thread's resume
+        // point, so each handler's return (through 0x4) starts the next.
+        std::vector<decltype(sub_interrupts)::iterator> handlers;
         for (std::uint32_t sub = 0u; sub < 16u; ++sub) {
             const auto candidate = sub_interrupts.find(sub_interrupt_key(30u, sub));
             if (candidate == sub_interrupts.end() || !candidate->second.enabled ||
                 candidate->second.handler == 0u) continue;
-            if (enabled_vblank_handlers++ == 0u) interrupt = candidate;
+            handlers.push_back(candidate);
         }
-        if (enabled_vblank_handlers > 1u) {
-            static bool reported = false;
-            if (!reported) {
-                reported = true;
-                std::cerr << "[intr] " << enabled_vblank_handlers
-                          << " vblank handlers enabled; only the lowest sub number runs\n";
-            }
-        }
-        if (interrupt == sub_interrupts.end()) {
+        if (handlers.empty()) {
             (void)delay_current_thread(rt, ctx, delay);
             return;
         }
-        const std::uint32_t interrupt_sub = static_cast<std::uint32_t>(interrupt->first & 0xFFFFFFFFu);
+        const auto handler_context = [&ctx](const auto &interrupt) {
+            psprecomp::AllegrexContext entry = ctx;
+            entry.set_gpr(4, static_cast<std::uint32_t>(interrupt->first & 0xFFFFFFFFu));
+            entry.set_gpr(5, interrupt->second.argument);
+            entry.set_gpr(31, 0x00000004u);
+            entry.pc = interrupt->second.handler;
+            return entry;
+        };
 
         const psprecomp::AllegrexContext resume = make_wait_context(ctx);
-        async_return_frames[thread_table.current_uid].push_back(
-            AsyncReturnFrame{AsyncReturnKind::SubInterrupt, resume});
-
-        psprecomp::AllegrexContext handler = ctx;
-        handler.set_gpr(4, interrupt_sub);
-        handler.set_gpr(5, interrupt->second.argument);
-        handler.set_gpr(31, 0x00000004u);
-        handler.pc = interrupt->second.handler;
+        auto &frames = async_return_frames[thread_table.current_uid];
+        frames.push_back(AsyncReturnFrame{AsyncReturnKind::SubInterrupt, resume});
+        for (std::size_t index = handlers.size(); index-- > 1u;) {
+            frames.push_back(AsyncReturnFrame{AsyncReturnKind::SubInterrupt, handler_context(handlers[index])});
+            handlers[index]->second.occurred = true;
+        }
+        const auto interrupt = handlers.front();
+        const psprecomp::AllegrexContext handler = handler_context(interrupt);
         current->second.state = ThreadState::Delayed;
         current->second.suspended_context = handler;
         current->second.delay_until_us = virtual_time_us + delay;
@@ -8677,6 +8720,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                 return;
             }
             movie_output_buffers.insert(normalize_ram_address(destination));
+            last_movie_frame_vblank = display_vblank_index;
             const std::size_t source_stride = static_cast<std::size_t>(state->second.header.width) * 4u;
             const std::size_t destination_stride = static_cast<std::size_t>(frame_width) * destination_bpp;
             if (pixel_mode == 3u) {

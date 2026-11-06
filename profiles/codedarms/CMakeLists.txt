@@ -69,7 +69,9 @@ if(WIN32)
     if(MSVC)
         target_link_options(CodedArmsNative PRIVATE /STACK:67108864)
     else()
-        target_link_options(CodedArmsNative PRIVATE -Wl,--stack,67108864)
+        # -static: bundle the C++ runtime so the executable needs no toolchain
+        # DLLs (FFmpeg and system DLLs stay dynamic through their import libs).
+        target_link_options(CodedArmsNative PRIVATE -Wl,--stack,67108864 -static)
     endif()
     add_custom_command(TARGET CodedArmsNative POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -78,3 +80,7 @@ if(WIN32)
             "${CODEDARMS_FFMPEG_DIR}/COPYING.LGPLv2.1"
             "$<TARGET_FILE_DIR:CodedArmsNative>/COPYING.LGPLv2.1")
 endif()
+add_custom_command(TARGET CodedArmsNative POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CODEDARMS_PROFILE_DIR}/config/CodedArmsNative.ini"
+        "$<TARGET_FILE_DIR:CodedArmsNative>/CodedArmsNative.ini")

@@ -594,6 +594,13 @@ void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept;
 
 void ge_gpu_backend_mark_window_presented() noexcept;
 
+// CPU presentation: while set, GPU frames are dropped so the window shows the
+// guest framebuffer, and the software rasterizer draws every GE target. Used
+// while the game writes movie frames straight into a framebuffer and draws GE
+// overlays on top: the GPU path cannot see the CPU-written pixels.
+void ge_gpu_backend_set_cpu_presentation(bool active) noexcept;
+[[nodiscard]] bool ge_gpu_backend_cpu_presentation() noexcept;
+
 [[nodiscard]] GeGpuBackendReport ge_gpu_backend_report();
 [[nodiscard]] const char *ge_gpu_backend_name(GeGpuBackendKind kind) noexcept;
 

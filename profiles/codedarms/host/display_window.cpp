@@ -52,71 +52,48 @@ struct KeyBinding {
     std::uint32_t psp_button;
 };
 
-// GTA San Andreas' own PC defaults, mapped onto the PSP pad.
+// Coded Arms on a PC keyboard and mouse.
 //
-// VCS is a Vice City-era game on a console with four faces and two shoulders,
-// so it cannot take San Andreas' full set; what it shares, it shares on the
-// same key. Verified against the published SA control list rather than
-// recalled: Sprint is Space and Jump is Left Shift (not the other way round),
-// vehicles enter on F or Return, and weapons cycle on Q and E.
-//
-// The two collisions worth naming:
-//
-//   * San Andreas fires and accelerates both on the left mouse button. VCS
-//     splits them, but ThirteenAG's modern control scheme already routes both
-//     through R -- R fires on foot and accelerates in a vehicle -- so one
-//     binding reproduces San Andreas in both contexts.
-//   * Crouch (C) has no counterpart. Vice City-era protagonists do not crouch,
-//     so it stays unbound rather than being given something to do.
-//
-// Movement is deliberately absent here: WASD drives the analog stick, because
-// the digital D-pad makes the character walk in eight directions.
+// The game's default "Control type A" (Options > Control type): analog moves;
+// triangle/cross/square/circle look up/down/left/right; R attacks, L jumps;
+// D-pad up zooms, down reloads, left/right switch weapon; SELECT toggles the
+// map and START pauses. The keyboard keeps that split: WASD is the nub, the
+// mouse (or the arrow keys) is the look cluster. Cross also confirms and
+// circle backs out of menus, as on the PSP.
 constexpr KeyBinding kKeyBindings[] = {
-    // On foot: sprint, jump, enter/exit, weapon cycling.
-    {VK_SPACE, kPspCross},     // Sprint on foot, handbrake in a vehicle
-    {VK_LSHIFT, kPspSquare},   // Jump on foot, brake/reverse in a vehicle
-    {VK_RSHIFT, kPspSquare},
-    {'F', kPspTriangle},       // Enter/exit vehicle
-    {VK_RETURN, kPspTriangle},
-    // Weapon select and radio both live on the D-pad in VCS, so Q/E and the
-    // wheel all land there -- the same one binding covers both contexts, which
-    // is how San Andreas' wheel behaves.
-    {'Q', kPspLeft},           // Previous weapon / radio station
-    {'E', kPspRight},          // Next weapon / radio station
-    {'H', kPspLTrigger},       // Horn
-    // The arrow keys stay on the D-pad: menus are navigated with them, and the
-    // PSP D-pad is what the game's own front end reads.
-    {VK_UP, kPspUp},           {VK_DOWN, kPspDown},
-    {VK_LEFT, kPspLeft},       {VK_RIGHT, kPspRight},
-    {VK_ESCAPE, kPspStart},    // Pause. Closing the window moved to Alt+F4.
-    {VK_TAB, kPspSelect},
+    {VK_UP, kPspTriangle},     // Look up
+    {VK_DOWN, kPspCross},      // Look down
+    {VK_LEFT, kPspSquare},     // Look left
+    {VK_RIGHT, kPspCircle},    // Look right
+    {VK_RETURN, kPspCross},    // Confirm in menus
+    {VK_BACK, kPspCircle},     // Back in menus
+    {VK_SPACE, kPspLTrigger},  // Jump
+    {VK_LCONTROL, kPspRTrigger}, // Attack
+    {'Q', kPspLeft},           // Previous weapon
+    {'E', kPspRight},          // Next weapon
+    {'R', kPspDown},           // Reload
+    {'Z', kPspUp},             // Zoom in/out
+    {VK_ESCAPE, kPspStart},    // Pause
+    {VK_TAB, kPspSelect},      // Map on/off
+    {'M', kPspSelect},
 };
 
-// Mouse buttons follow San Andreas: fire left, aim right, look behind on the
-// middle button.
-//
-// Measured out of the game rather than assumed. ThirteenAG's plugin replaces
-// three pad accessors wholesale, so disassembling the stock versions at the
-// addresses it patches says which field each one reads:
-//
-//   CPad::GetWeapon           (fire)        loads 0x2C -> circle
-//   CPad::GetTarget           (aim)         loads 0x0E -> R1
-//   CPad::GetLookBehindForPed               loads 0x0E and 0x0A -> R1, L1
-//
-// Worth stating because two earlier attempts here were guesses. The accessors
-// in the plugin's own source describe its ModernControlScheme, not the shipped
-// game, and reading them as documentation put fire on the wrong button twice.
 constexpr KeyBinding kMouseBindings[] = {
-    {VK_LBUTTON, kPspCircle},    // Fire / punch
-    {VK_RBUTTON, kPspRTrigger},  // Target
-    {VK_MBUTTON, kPspLTrigger},  // Look behind
+    {VK_LBUTTON, kPspRTrigger},  // Attack
+    {VK_RBUTTON, kPspUp},        // Zoom in/out
 };
 
-// WASD drives the analog stick rather than the D-pad, matching San Andreas.
 constexpr int kMoveForward = 'W';
 constexpr int kMoveBack = 'S';
 constexpr int kMoveLeft = 'A';
 constexpr int kMoveRight = 'D';
+
+// Mouse look. The game reads looking as four digital face buttons, so mouse
+// motion is banked and paid out as button holds: each poll that still has
+// at least kMouseLookStep counts banked in a direction holds that button.
+// Faster movement holds longer; small jitter never presses anything.
+constexpr int kMouseLookStep = 3;
+constexpr int kMouseLookBankLimit = 60;
 
 
 struct WindowState {
@@ -744,44 +721,19 @@ HostInputState display_window_input() {
     for (const KeyBinding &binding : kMouseBindings)
         if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
 
-    // Driving and walking want opposite things from the same keys, and the
-    // guest tells us which one is happening: only vehicle code reads the
-    // throttle accessors, so their being read is the signal. See
-    // vcs_vehicle_input.hpp.
-    const bool driving = vcs_player_in_vehicle();
-
     int move_x = 0;
     int move_y = 0;
     if (key_down(kMoveLeft)) move_x -= 1;
     if (key_down(kMoveRight)) move_x += 1;
-    if (!driving) {
-        if (key_down(kMoveForward)) move_y -= 1;
-        if (key_down(kMoveBack)) move_y += 1;
-    } else {
-        // In a vehicle the stick's Y axis is lean, not throttle, so W and S
-        // must keep out of it -- feeding it made the bike wheelie every time
-        // the player accelerated. San Andreas leans with the arrow keys, and
-        // that is where it goes.
-        if (key_down(VK_UP)) move_y -= 1;
-        if (key_down(VK_DOWN)) move_y += 1;
-    }
-    // W and S drive whatever the context: the accessors they reach are the
-    // vehicle's own, so on foot the guest never asks and nothing happens.
-    input.accelerate = key_down(kMoveForward);
-    input.brake = key_down(kMoveBack);
-    // Left Alt is San Andreas' walk modifier: half deflection instead of full.
+    if (key_down(kMoveForward)) move_y -= 1;
+    if (key_down(kMoveBack)) move_y += 1;
+    // Left Alt walks: half deflection instead of full.
     const int reach = key_down(VK_LMENU) ? 60 : 127;
     input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + move_x * reach, 0, 255));
     input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + move_y * reach, 0, 255));
 
-    // San Andreas puts weapon cycling and radio tuning on the same wheel, and
-    // VCS puts both on the D-pad -- so one binding reproduces both, without the
-    // host needing to know whether you are on foot or driving.
-    //
-    // Held across several polls rather than pulsed for one. A wheel notch is
-    // instantaneous, and a button that goes down and up inside a single poll is
-    // a press the game never sees: it compares this poll against the last one
-    // to find edges, and both of them can miss the middle.
+    // The wheel steps the D-pad (weapon/item). Held across a few polls: a
+    // press that starts and ends inside one poll is never seen by the game.
     static int wheel_hold = 0;
     static std::uint32_t wheel_button = 0u;
     if (wheel != 0) {
@@ -794,85 +746,37 @@ HostInputState display_window_input() {
     }
 
     const ControlsConfiguration &controls = vcs_configuration().controls;
-    const int sensitivity = static_cast<int>(controls.mouse_sensitivity);
-    // A curve rather than a multiply-and-clamp.
-    //
-    // The axis is a stick deflection, so it is a turn *rate* with a hard
-    // ceiling at 127, and `delta * 12` reaches that ceiling at eleven counts of
-    // mouse movement. An ordinary flick produces many times that, so the value
-    // sat pinned at the ceiling nearly all the time: every difference between
-    // a nudge and a sweep was discarded before the game saw it, which is what
-    // made aiming feel like it moved in steps.
-    //
-    // x/(x+k) keeps small movements proportional -- a slow drag still maps
-    // almost linearly -- while approaching the ceiling asymptotically instead
-    // of slamming into it, so a fast flick stays faster than a slow one all the
-    // way up. Sensitivity now scales the curve rather than the clamp.
-    // Full range, and the curve rises quickly to reach it.
-    //
-    // Capping the peak at 63 was tried, on the theory that the rate was double
-    // what the camera code expects -- the accessor being replaced does shift
-    // its result right by one. It is not the answer: the pad's right stick goes
-    // to the full 127 through a different path, turns at a speed the player
-    // likes, and stalls no more than the capped mouse did. All the cap achieved
-    // was a mouse that crawled.
-    //
-    // The stalling itself tracks something else. It is worst just after the
-    // game starts and clears on its own, and emulation speed was measured at
-    // 69-75% through boot, reaching 100% later -- see the intro-audio work.
-    // A camera integrating at seven tenths of the intended rate reads as stuck.
-    const auto camera_response = [sensitivity](std::int32_t delta) {
-        const double scaled = std::abs(delta) * (sensitivity / 12.0);
-        const double magnitude = 127.0 * scaled / (scaled + 12.0);
-        return static_cast<int>(std::lround(delta < 0 ? -magnitude : magnitude));
-    };
-    input.camera_x = camera_response(mouse_dx);
-    // Negated: raw mouse Y grows downwards, and the axis the game reads treats
-    // positive as looking up. Pushing the mouse forward has to raise the view.
-    input.camera_y = camera_response(-mouse_dy);
-    if (controls.invert_camera_y) input.camera_y = -input.camera_y;
+    const int sensitivity = std::max(1, static_cast<int>(controls.mouse_sensitivity));
+    static int look_bank_x = 0;
+    static int look_bank_y = 0;
+    look_bank_x = std::clamp(look_bank_x + mouse_dx * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
+    const int mouse_up = controls.invert_camera_y ? mouse_dy : -mouse_dy;
+    look_bank_y = std::clamp(look_bank_y + mouse_up * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
+    if (look_bank_x >= kMouseLookStep) { input.buttons |= kPspCircle; look_bank_x -= kMouseLookStep; }
+    else if (look_bank_x <= -kMouseLookStep) { input.buttons |= kPspSquare; look_bank_x += kMouseLookStep; }
+    else look_bank_x = 0;
+    if (look_bank_y >= kMouseLookStep) { input.buttons |= kPspTriangle; look_bank_y -= kMouseLookStep; }
+    else if (look_bank_y <= -kMouseLookStep) { input.buttons |= kPspCross; look_bank_y += kMouseLookStep; }
+    else look_bank_y = 0;
 
     if (const PfnXInputGetState get_state = xinput_get_state()) {
         XInputStatePacket pad{};
         if (get_state(0u, &pad) == 0u) {
             const std::uint16_t b = pad.gamepad.buttons;
-            // The pad follows San Andreas' console layout, which is also the
-            // scheme ThirteenAG's plugin assumes: cross accelerates and
-            // sprints, square brakes and jumps, triangle enters vehicles.
             if (b & kPadA) input.buttons |= kPspCross;
+            if (b & kPadB) input.buttons |= kPspCircle;
             if (b & kPadX) input.buttons |= kPspSquare;
             if (b & kPadY) input.buttons |= kPspTriangle;
-            if (b & kPadB) input.buttons |= kPspCircle;
-            if (b & kPadLeftShoulder) input.buttons |= kPspLTrigger;
-            if (b & kPadRightShoulder) input.buttons |= kPspRTrigger;
+            if (b & kPadLeftShoulder) input.buttons |= kPspLeft;    // previous weapon
+            if (b & kPadRightShoulder) input.buttons |= kPspRight;  // next weapon
             if (b & kPadStart) input.buttons |= kPspStart;
             if (b & kPadBack) input.buttons |= kPspSelect;
             if (b & kPadDpadUp) input.buttons |= kPspUp;
             if (b & kPadDpadDown) input.buttons |= kPspDown;
             if (b & kPadDpadLeft) input.buttons |= kPspLeft;
             if (b & kPadDpadRight) input.buttons |= kPspRight;
-            // On foot the triggers aim and look behind, which is where San
-            // Andreas puts them. In a vehicle they must not: R is the aim
-            // button, and holding aim suppresses the throttle, so a trigger
-            // that sent R while driving accelerated and immediately undid it.
-            // That is why the brake worked from LT and the accelerator did not
-            // from RT -- L is look-behind and blocks nothing.
-            if (!driving) {
-                if (pad.gamepad.left_trigger > 64u) input.buttons |= kPspLTrigger;
-                if (pad.gamepad.right_trigger > 64u) input.buttons |= kPspRTrigger;
-            }
-            // ...and they drive, the way every GTA on a modern pad does.
-            //
-            // Through the vehicle accessors rather than by moving them onto the
-            // pad's R and L: those two are aim and look-behind on foot, so a
-            // trigger wired straight to them would aim every time the player
-            // walked with a finger resting on it. Routed this way the trigger
-            // accelerates in a car and still aims out of one, and it needs no
-            // help from ModernControlScheme -- that option is about which pad
-            // button the game itself reads, which is a different question.
-            if (pad.gamepad.right_trigger > 64u) input.accelerate = true;
-            if (pad.gamepad.left_trigger > 64u) input.brake = true;
-
+            if (pad.gamepad.left_trigger > 64u) input.buttons |= kPspLTrigger;
+            if (pad.gamepad.right_trigger > 64u) input.buttons |= kPspRTrigger;  // fire
             const std::uint8_t pad_x = stick_to_psp(pad.gamepad.lx, false);
             // PSP Y grows downwards, the stick's grows upwards.
             const std::uint8_t pad_y = stick_to_psp(pad.gamepad.ly, true);
@@ -880,15 +784,16 @@ HostInputState display_window_input() {
                 input.analog_x = pad_x;
                 input.analog_y = pad_y;
             }
-            // Not inverted, unlike the left stick: the camera axis reads
-            // positive as up, which is the direction the stick already gives.
-            const int camera_x = stick_to_psp(pad.gamepad.rx, false) - 128;
-            int camera_y = stick_to_psp(pad.gamepad.ry, false) - 128;
-            if (controls.invert_camera_y) camera_y = -camera_y;
-            if (camera_x != 0 || camera_y != 0) {
-                input.camera_x = std::clamp(camera_x, -127, 127);
-                input.camera_y = std::clamp(camera_y, -127, 127);
-            }
+            // Right stick: dual-stick aiming through the face-button look
+            // cluster the game reads.
+            const int look_x = stick_to_psp(pad.gamepad.rx, false) - 128;
+            int look_y = stick_to_psp(pad.gamepad.ry, false) - 128;
+            if (controls.invert_camera_y) look_y = -look_y;
+            constexpr int kLookThreshold = 40;
+            if (look_x > kLookThreshold) input.buttons |= kPspCircle;
+            if (look_x < -kLookThreshold) input.buttons |= kPspSquare;
+            if (look_y > kLookThreshold) input.buttons |= kPspTriangle;
+            if (look_y < -kLookThreshold) input.buttons |= kPspCross;
         }
     }
     return publish();

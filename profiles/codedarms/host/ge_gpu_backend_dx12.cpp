@@ -36,6 +36,10 @@
 
 namespace vcs {
 
+// See ge_gpu_backend_set_cpu_presentation(). Written and read on the guest
+// thread that also finishes frames.
+bool g_cpu_presentation = false;
+
 #if defined(_WIN32)
 namespace {
 
@@ -3625,6 +3629,15 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         ++s.frame_epoch;
         return false;
     }
+    if (g_cpu_presentation) {
+        // The guest framebuffer is authoritative: give the window back to the
+        // CPU presentation path immediately and drop this frame's GPU work.
+        s.direct_present_ok = false;
+        s.presented_framebuffer = 0u;
+        clear_accumulation(s);
+        ++s.frame_epoch;
+        return false;
+    }
     if ((s.vertices.empty() && s.packed_0115_vertices.empty()) || s.batches.empty()) {
         if (++s.missed_display_intervals > 4u) {
             s.direct_present_ok = false;
@@ -4261,5 +4274,8 @@ const char *ge_gpu_backend_name(GeGpuBackendKind kind) noexcept {
     }
     return "unknown";
 }
+
+void ge_gpu_backend_set_cpu_presentation(bool active) noexcept { g_cpu_presentation = active; }
+bool ge_gpu_backend_cpu_presentation() noexcept { return g_cpu_presentation; }
 
 } // namespace vcs

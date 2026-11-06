@@ -741,7 +741,7 @@ void initialize_vcs_configuration(const std::filesystem::path &executable_direct
         override_path != nullptr && *override_path != '\0') {
         path = override_path;
     } else {
-        path = executable_directory / "VCSNative.ini";
+        path = executable_directory / "CodedArmsNative.ini";
     }
 
     VcsConfiguration loaded = load_vcs_configuration(path);

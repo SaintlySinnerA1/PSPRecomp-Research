@@ -1910,6 +1910,9 @@ bool software_raster_skipped(const std::array<std::uint32_t, 256> &commands) noe
         return value == nullptr || (*value != '\0' && *value != '0');
     }();
     if (!ge_gpu_backend_active()) return false;
+    // Movie playback presents the guest framebuffer: GE overlays drawn over
+    // the CPU-written frame must reach memory too.
+    if (ge_gpu_backend_cpu_presentation()) return false;
     if (skip_everything) return true;
     const std::uint32_t target = framebuffer_address(commands) & 0x001FFFF0u;
     if (skip_owned) {
