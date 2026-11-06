@@ -55,14 +55,14 @@ struct KeyBinding {
 // Coded Arms on a PC keyboard and mouse.
 //
 // The game's default "Control type A" (Options > Control type): analog moves;
-// triangle/cross/square/circle look up/down/left/right; R attacks, L jumps;
+// cross/triangle/square/circle look up/down/left/right; R attacks, L jumps;
 // D-pad up zooms, down reloads, left/right switch weapon; SELECT toggles the
 // map and START pauses. The keyboard keeps that split: WASD is the nub, the
 // mouse (or the arrow keys) is the look cluster. Cross also confirms and
 // circle backs out of menus, as on the PSP.
 constexpr KeyBinding kKeyBindings[] = {
-    {VK_UP, kPspTriangle},     // Look up
-    {VK_DOWN, kPspCross},      // Look down
+    {VK_UP, kPspCross},        // Look up
+    {VK_DOWN, kPspTriangle},   // Look down
     {VK_LEFT, kPspSquare},     // Look left
     {VK_RIGHT, kPspCircle},    // Look right
     {VK_RETURN, kPspCross},    // Confirm in menus
@@ -118,7 +118,12 @@ struct WindowState {
     // Set while a movie is on screen; see display_window_set_aspect_lock.
     // Atomic because the guest thread raises it and the window thread paints.
     std::atomic<bool> aspect_lock{false};
-    bool mouse_captured{false};
+    // Mouse look and mouse buttons only act while the mouse is captured (click
+    // in the window; F2 or losing focus releases it), so a stray nudge cannot
+    // press cross/triangle and confirm something in a menu.
+    std::atomic<bool> mouse_captured{false};
+    // The click that captures is not an attack: ignore LMB until released.
+    std::atomic<bool> swallow_left_button{false};
     std::string status{"booting"};
     DisplayConfiguration configuration{};
     int client_width{480};
@@ -249,8 +254,24 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return 0;
     case WM_KILLFOCUS:
         state.focused.store(false, std::memory_order_relaxed);
+        state.mouse_captured.store(false, std::memory_order_relaxed);
+        ClipCursor(nullptr);
+        return 0;
+    case WM_LBUTTONDOWN:
+        if (!state.mouse_captured.load(std::memory_order_relaxed)) {
+            RECT client{};
+            GetClientRect(window, &client);
+            MapWindowPoints(window, nullptr, reinterpret_cast<POINT *>(&client), 2u);
+            ClipCursor(&client);
+            state.swallow_left_button.store(true, std::memory_order_relaxed);
+            state.mouse_captured.store(true, std::memory_order_relaxed);
+        }
         return 0;
     case WM_KEYDOWN:
+        if (wparam == VK_F2) {
+            state.mouse_captured.store(false, std::memory_order_relaxed);
+            ClipCursor(nullptr);
+        }
         // Escape is the pause button now that it is bound to Start, the way it
         // is in San Andreas. Alt+F4 and the window's close box still close.
         return 0;
@@ -284,7 +305,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         // calling ShowCursor avoids its counter, which has to be balanced
         // exactly and leaves the cursor invisible everywhere if it is not.
         // The non-client area keeps its arrow so the title bar stays usable.
-        if (LOWORD(lparam) == HTCLIENT) {
+        if (LOWORD(lparam) == HTCLIENT && state.mouse_captured.load(std::memory_order_relaxed)) {
             SetCursor(nullptr);
             return TRUE;
         }
@@ -718,8 +739,16 @@ HostInputState display_window_input() {
 
     for (const KeyBinding &binding : kKeyBindings)
         if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
-    for (const KeyBinding &binding : kMouseBindings)
-        if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+    const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
+    if (state.swallow_left_button.load(std::memory_order_relaxed) && !key_down(VK_LBUTTON))
+        state.swallow_left_button.store(false, std::memory_order_relaxed);
+    if (captured) {
+        for (const KeyBinding &binding : kMouseBindings) {
+            if (binding.virtual_key == VK_LBUTTON &&
+                state.swallow_left_button.load(std::memory_order_relaxed)) continue;
+            if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+        }
+    }
 
     int move_x = 0;
     int move_y = 0;
@@ -749,14 +778,16 @@ HostInputState display_window_input() {
     const int sensitivity = std::max(1, static_cast<int>(controls.mouse_sensitivity));
     static int look_bank_x = 0;
     static int look_bank_y = 0;
-    look_bank_x = std::clamp(look_bank_x + mouse_dx * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
-    const int mouse_up = controls.invert_camera_y ? mouse_dy : -mouse_dy;
+    const std::int32_t look_dx = captured ? mouse_dx : 0;
+    const std::int32_t look_dy = captured ? mouse_dy : 0;
+    look_bank_x = std::clamp(look_bank_x + look_dx * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
+    const int mouse_up = controls.invert_camera_y ? look_dy : -look_dy;
     look_bank_y = std::clamp(look_bank_y + mouse_up * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
     if (look_bank_x >= kMouseLookStep) { input.buttons |= kPspCircle; look_bank_x -= kMouseLookStep; }
     else if (look_bank_x <= -kMouseLookStep) { input.buttons |= kPspSquare; look_bank_x += kMouseLookStep; }
     else look_bank_x = 0;
-    if (look_bank_y >= kMouseLookStep) { input.buttons |= kPspTriangle; look_bank_y -= kMouseLookStep; }
-    else if (look_bank_y <= -kMouseLookStep) { input.buttons |= kPspCross; look_bank_y += kMouseLookStep; }
+    if (look_bank_y >= kMouseLookStep) { input.buttons |= kPspCross; look_bank_y -= kMouseLookStep; }
+    else if (look_bank_y <= -kMouseLookStep) { input.buttons |= kPspTriangle; look_bank_y += kMouseLookStep; }
     else look_bank_y = 0;
 
     if (const PfnXInputGetState get_state = xinput_get_state()) {
@@ -792,8 +823,8 @@ HostInputState display_window_input() {
             constexpr int kLookThreshold = 40;
             if (look_x > kLookThreshold) input.buttons |= kPspCircle;
             if (look_x < -kLookThreshold) input.buttons |= kPspSquare;
-            if (look_y > kLookThreshold) input.buttons |= kPspTriangle;
-            if (look_y < -kLookThreshold) input.buttons |= kPspCross;
+            if (look_y > kLookThreshold) input.buttons |= kPspCross;
+            if (look_y < -kLookThreshold) input.buttons |= kPspTriangle;
         }
     }
     return publish();
