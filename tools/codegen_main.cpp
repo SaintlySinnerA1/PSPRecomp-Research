@@ -866,12 +866,24 @@ std::string direct_unit_chain_expression(
         std::to_string(unit) + "u>(ctx, &aot_mem)";
 }
 
+// A fixed edge may only chain directly into a unit that is actually emitted.
+// Bytes decoded from data can encode J/JAL targets far outside the executable,
+// whose bucket has no generated symbol; those fall back to the runtime lookup.
+bool generated_unit_exists(std::uint32_t target, std::uint32_t executable_base,
+                           std::uint32_t unit_span_bytes,
+                           const std::set<std::uint32_t> *unit_buckets) {
+    if (unit_span_bytes == 0u || target < executable_base) return false;
+    return unit_buckets == nullptr ||
+        unit_buckets->contains((target - executable_base) / unit_span_bytes);
+}
+
 void emit_target(std::ostringstream &body, std::uint32_t target,
                  const std::set<std::uint32_t> &labels, const char *indent,
                  std::uint32_t executable_base = 0u,
                  std::uint32_t unit_span_bytes = 0u,
                  const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids = nullptr,
-                 const std::set<std::uint32_t> *import_stubs = nullptr) {
+                 const std::set<std::uint32_t> *import_stubs = nullptr,
+                 const std::set<std::uint32_t> *unit_buckets = nullptr) {
     if (labels.contains(target)) {
         body << indent << "goto L_" << psprecomp::hex32(target).substr(2) << ";\n";
         return;
@@ -892,7 +904,7 @@ void emit_target(std::ostringstream &body, std::uint32_t target,
     // chain table and indexes the tiny unit table instead. A bucket containing
     // an import/HLE/host replacement is marked overridden at registration time
     // and invoke_chained_unit() falls back to the exact per-PC lookup there.
-    if (unit_span_bytes != 0u && target >= executable_base) {
+    if (generated_unit_exists(target, executable_base, unit_span_bytes, unit_buckets)) {
         const std::uint32_t unit = (target - executable_base) / unit_span_bytes;
         body << indent << "(void)" << direct_unit_chain_expression(unit, target, direct_entry_ids)
              << "; return;\n";
@@ -912,6 +924,7 @@ struct GeneratedFunctionInput {
     std::uint32_t unit_span_bytes{};
     const std::map<std::uint32_t, std::uint16_t> *direct_entry_ids{};
     const std::set<std::uint32_t> *import_stubs{};
+    const std::set<std::uint32_t> *unit_buckets{};
 };
 
 std::string emit_function_source(const GeneratedFunctionInput &function,
@@ -984,8 +997,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
              << "    (void)direct_entry_id;\n"
              << "    std::uint32_t jump_target = 0u;\n"
              << "    std::uint32_t local_transfers = 0u;\n"
+             // Local JR transfers (emitted identically for both dispatch forms)
+             // write local_pc and reset entry_id; the sparse switch keys on
+             // local_pc, so entry_id only needs to exist.
+             << "    std::uint32_t local_pc = ctx.pc;\n"
+             << "    std::uint32_t entry_id = 0u;\n"
              << "LOCAL_DISPATCH:\n"
-             << "    switch (ctx.pc) {\n";
+             << "    (void)entry_id;\n"
+             << "    switch (local_pc) {\n";
         for (const auto label : function.entry_labels) {
             body << "    case " << psprecomp::hex32(label) << "u: goto L_"
                  << psprecomp::hex32(label).substr(2) << ";\n";
@@ -1035,16 +1054,16 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                     if (likely_branch) {
                         body << "    if (" << condition << ") {\n"
                              << emit_regular(slot, pc + 4u);
-                        emit_target(body, target, function.entry_labels, "        ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
+                        emit_target(body, target, function.entry_labels, "        ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs, function.unit_buckets);
                         body << "    }\n";
-                        emit_target(body, fallthrough, function.entry_labels, "    ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
+                        emit_target(body, fallthrough, function.entry_labels, "    ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs, function.unit_buckets);
                     } else {
                         body << "    { const bool branch_taken = " << condition << ";\n"
                              << emit_regular(slot, pc + 4u)
                              << "      if (branch_taken) {\n";
-                        emit_target(body, target, function.entry_labels, "          ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
+                        emit_target(body, target, function.entry_labels, "          ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs, function.unit_buckets);
                         body << "      }\n";
-                        emit_target(body, fallthrough, function.entry_labels, "      ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
+                        emit_target(body, fallthrough, function.entry_labels, "      ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs, function.unit_buckets);
                         body << "    }\n";
                     }
                 } else if (decoded.kind == psprecomp::OpcodeKind::J ||
@@ -1055,7 +1074,7 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                     }
                     body << emit_regular(slot, pc + 4u);
                     if (decoded.kind == psprecomp::OpcodeKind::J) {
-                        emit_target(body, target, function.entry_labels, "    ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs);
+                        emit_target(body, target, function.entry_labels, "    ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs, function.unit_buckets);
                     } else if (function.entry_labels.contains(target)) {
                         // Fixed same-unit JAL: the destination is already a C++
                         // label. Going through ctx.pc + LOCAL_DISPATCH needlessly
@@ -1078,8 +1097,8 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                         }
                         // Otherwise run the callee inline and resume locally only
                         // if it came back to our return address.
-                        const bool direct_unit = function.unit_span_bytes != 0u &&
-                            target >= function.executable_base;
+                        const bool direct_unit = generated_unit_exists(
+                            target, function.executable_base, function.unit_span_bytes, function.unit_buckets);
                         const std::uint32_t target_unit = direct_unit
                             ? (target - function.executable_base) / function.unit_span_bytes : 0u;
                         if (!direct_unit)
@@ -1507,6 +1526,9 @@ int generate_auto(const std::filesystem::path &elf_path,
     // assign the same compact entry ids used by each unit's dense
     // dispatcher globally before emission. Fixed cross-unit edges can pass the
     // destination id directly and skip the target unit's PC->entry table lookup.
+    std::set<std::uint32_t> unit_buckets;
+    for (const auto &unit : units) unit_buckets.insert(unit.bucket);
+
     std::map<std::uint32_t, std::uint16_t> direct_entry_ids;
     for (const auto &unit : units) {
         std::uint16_t id = 1u;
@@ -1547,6 +1569,7 @@ int generate_auto(const std::filesystem::path &elf_path,
             unit_span_bytes,
             &direct_entry_ids,
             &import_stubs,
+            &unit_buckets,
         };
 
         std::ostringstream out;
