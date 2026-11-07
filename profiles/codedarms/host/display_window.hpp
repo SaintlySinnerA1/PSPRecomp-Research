@@ -78,6 +78,17 @@ struct HostInputState {
 };
 [[nodiscard]] HostInputState display_window_input();
 
+// Whether the player is in control (from the game's own state). Gameplay uses
+// the shooter layout and grabs the mouse; everything else gets menu keys
+// (arrows move, Enter/Space confirm, Esc/Backspace back) and a free cursor
+// whose clicks confirm and back out.
+void display_window_set_gameplay(bool gameplay) noexcept;
+
+// Camera turn requested since the last call, in radians: mouse motion while
+// captured plus the right stick. The guest's own yaw/pitch are written
+// directly with it, since the PSP game only knows four look buttons.
+bool display_window_take_look(float &yaw, float &pitch) noexcept;
+
 // True once the user closed the window or pressed Escape.
 [[nodiscard]] bool display_window_close_requested();
 

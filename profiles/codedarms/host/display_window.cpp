@@ -46,6 +46,10 @@ constexpr std::uint32_t kPspCross = 0x004000u;
 constexpr std::uint32_t kPspSquare = 0x008000u;
 
 constexpr UINT kMessagePresent = WM_APP + 1u;
+// Posted by the guest thread when gameplay starts or stops: the cursor clip
+// has to be set from the window's own thread.
+constexpr UINT kMessageCapture = WM_APP + 2u;
+constexpr UINT kMessageRelease = WM_APP + 3u;
 
 struct KeyBinding {
     int virtual_key;
@@ -57,16 +61,18 @@ struct KeyBinding {
 // The game's default "Control type A" (Options > Control type): analog moves;
 // triangle/cross/square/circle look up/down/left/right; R attacks, L jumps;
 // D-pad up zooms, down reloads, left/right switch weapon; SELECT toggles the
-// map and START pauses. The keyboard keeps that split: WASD is the nub, the
-// mouse (or the arrow keys) is the look cluster. Cross also confirms and
-// circle backs out of menus, as on the PSP.
-constexpr KeyBinding kKeyBindings[] = {
-    {VK_UP, kPspTriangle},     // Look up
+// map and START pauses. On the PSP the same face buttons also confirm and
+// back out of menus, which is fine on a pad and awful on a keyboard (Down
+// confirms, Enter looks at the floor). So the keyboard has two layouts and
+// the game's own state picks one: while the player is in control,
+// kGameplayBindings; on every menu, pause screen and title, kMenuBindings.
+// Aiming with the mouse does not go through the face buttons at all; see
+// display_window_take_look.
+constexpr KeyBinding kGameplayBindings[] = {
+    {VK_UP, kPspTriangle},     // Look up (keyboard-only aiming)
     {VK_DOWN, kPspCross},      // Look down
     {VK_LEFT, kPspSquare},     // Look left
     {VK_RIGHT, kPspCircle},    // Look right
-    {VK_RETURN, kPspCross},    // Confirm in menus
-    {VK_BACK, kPspCircle},     // Back in menus
     {VK_SPACE, kPspLTrigger},  // Jump
     {VK_LCONTROL, kPspRTrigger}, // Attack
     {'Q', kPspLeft},           // Previous weapon
@@ -78,7 +84,27 @@ constexpr KeyBinding kKeyBindings[] = {
     {'M', kPspSelect},
 };
 
-constexpr KeyBinding kMouseBindings[] = {
+constexpr KeyBinding kMenuBindings[] = {
+    {VK_UP, kPspUp},           // Move the selection
+    {VK_DOWN, kPspDown},
+    {VK_LEFT, kPspLeft},
+    {VK_RIGHT, kPspRight},
+    {'W', kPspUp},
+    {'S', kPspDown},
+    {'A', kPspLeft},
+    {'D', kPspRight},
+    {VK_RETURN, kPspCross},    // Confirm
+    {VK_SPACE, kPspCross},
+    {VK_ESCAPE, kPspCircle},   // Back (and resume from the pause screen)
+    {VK_BACK, kPspCircle},
+    {'Q', kPspLTrigger},       // Page left/right where a screen has pages
+    {'E', kPspRTrigger},
+    {VK_TAB, kPspSelect},      // Leave the map
+    {'M', kPspSelect},
+    {'P', kPspStart},          // START itself, for the screens that want it
+};
+
+constexpr KeyBinding kGameplayMouseBindings[] = {
     {VK_LBUTTON, kPspRTrigger},  // Attack
     {VK_RBUTTON, kPspUp},        // Zoom in/out
 };
@@ -88,12 +114,9 @@ constexpr int kMoveBack = 'S';
 constexpr int kMoveLeft = 'A';
 constexpr int kMoveRight = 'D';
 
-// Mouse look. The game reads looking as four digital face buttons, so mouse
-// motion is banked and paid out as button holds: each poll that still has
-// at least kMouseLookStep counts banked in a direction holds that button.
-// Faster movement holds longer; small jitter never presses anything.
-constexpr int kMouseLookStep = 3;
-constexpr int kMouseLookBankLimit = 60;
+// Polls a short press (a menu click, a wheel notch) is held for, so the game
+// sees it even when it reads the pad less often than the host polls.
+constexpr int kPulsePolls = 4;
 
 
 struct WindowState {
@@ -115,6 +138,21 @@ struct WindowState {
     std::atomic<std::int32_t> mouse_dx{0};
     std::atomic<std::int32_t> mouse_dy{0};
     std::atomic<std::int32_t> wheel{0};
+    // Motion for display_window_take_look, kept apart from mouse_dx/dy
+    // because the two are drained by different callers at different rates.
+    std::atomic<std::int32_t> look_dx{0};
+    std::atomic<std::int32_t> look_dy{0};
+    // Right stick as last read by the controller poll, for the same.
+    std::atomic<int> right_stick_x{0};
+    std::atomic<int> right_stick_y{0};
+    // True while the player is in control (set from the game's own state by
+    // display_window_set_gameplay). Picks the key layout and grabs the mouse.
+    std::atomic<bool> gameplay{false};
+    // F2 hands the mouse back until the next click, even in gameplay.
+    std::atomic<bool> user_released{false};
+    // Clicks in the client area while the mouse is free, as menu presses.
+    std::atomic<int> menu_clicks{0};
+    std::atomic<int> menu_back_clicks{0};
     // Set while a movie is on screen; see display_window_set_aspect_lock.
     // Atomic because the guest thread raises it and the window thread paints.
     std::atomic<bool> aspect_lock{false};
@@ -295,12 +333,41 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         state.mouse_captured.store(false, std::memory_order_relaxed);
         ClipCursor(nullptr);
         return 0;
-    case WM_LBUTTONDOWN:
-        if (!state.mouse_captured.load(std::memory_order_relaxed)) {
+    case kMessageCapture:
+        if (!state.mouse_captured.load(std::memory_order_relaxed) &&
+            state.focused.load(std::memory_order_relaxed) &&
+            !state.user_released.load(std::memory_order_relaxed) && GetForegroundWindow() == window) {
             clip_cursor_to_client(window);
-            state.swallow_left_button.store(true, std::memory_order_relaxed);
             state.mouse_captured.store(true, std::memory_order_relaxed);
+            // A button already down (the click that closed the pause screen)
+            // must not fire on arrival.
+            if (key_down(VK_LBUTTON)) state.swallow_left_button.store(true, std::memory_order_relaxed);
         }
+        return 0;
+    case kMessageRelease:
+        if (state.mouse_captured.load(std::memory_order_relaxed)) {
+            state.mouse_captured.store(false, std::memory_order_relaxed);
+            ClipCursor(nullptr);
+        }
+        return 0;
+    case WM_LBUTTONDOWN:
+        // In gameplay a click takes the mouse (that click does not fire); on
+        // a menu it confirms.
+        if (!state.mouse_captured.load(std::memory_order_relaxed)) {
+            if (state.gameplay.load(std::memory_order_relaxed)) {
+                state.user_released.store(false, std::memory_order_relaxed);
+                clip_cursor_to_client(window);
+                state.swallow_left_button.store(true, std::memory_order_relaxed);
+                state.mouse_captured.store(true, std::memory_order_relaxed);
+            } else {
+                state.menu_clicks.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        return 0;
+    case WM_RBUTTONDOWN:
+        if (!state.mouse_captured.load(std::memory_order_relaxed) &&
+            !state.gameplay.load(std::memory_order_relaxed))
+            state.menu_back_clicks.fetch_add(1, std::memory_order_relaxed);
         return 0;
     case WM_SYSKEYDOWN:
         if (wparam == VK_RETURN && (lparam & (1 << 29)) != 0) {
@@ -317,11 +384,12 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
     case WM_KEYDOWN:
         if (wparam == VK_F11) toggle_borderless_fullscreen(window, state);
         if (wparam == VK_F2) {
+            state.user_released.store(true, std::memory_order_relaxed);
             state.mouse_captured.store(false, std::memory_order_relaxed);
             ClipCursor(nullptr);
         }
-        // Escape is the pause button now that it is bound to Start, the way it
-        // is in San Andreas. Alt+F4 and the window's close box still close.
+        // Escape pauses (and backs out of menus); Alt+F4 and the window's
+        // close box close.
         return 0;
     case WM_INPUT: {
         // Raw mouse deltas. Sized from the message rather than assumed: the
@@ -338,6 +406,10 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
                     (raw->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
                     state.mouse_dx.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
                     state.mouse_dy.fetch_add(raw->data.mouse.lLastY, std::memory_order_relaxed);
+                    if (state.mouse_captured.load(std::memory_order_relaxed)) {
+                        state.look_dx.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
+                        state.look_dy.fetch_add(raw->data.mouse.lLastY, std::memory_order_relaxed);
+                    }
                 }
             }
         }
@@ -368,7 +440,9 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         if (!title_status) {
             const wchar_t *plain = state.mouse_captured.load(std::memory_order_relaxed)
                 ? L"Coded Arms — F2 releases the mouse"
-                : L"Coded Arms — click in the window to aim with the mouse";
+                : state.gameplay.load(std::memory_order_relaxed)
+                ? L"Coded Arms — click in the window to aim with the mouse"
+                : L"Coded Arms";
             SetWindowTextW(window, plain);
             return 0;
         }
@@ -829,59 +903,71 @@ HostInputState display_window_input() {
     const std::int32_t wheel = state.wheel.exchange(0, std::memory_order_relaxed);
     if (!state.focused.load(std::memory_order_relaxed)) return publish();
 
-    for (const KeyBinding &binding : kKeyBindings)
-        if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+    const bool gameplay = state.gameplay.load(std::memory_order_relaxed);
+    if (gameplay) {
+        for (const KeyBinding &binding : kGameplayBindings)
+            if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+    } else if (state.aspect_lock.load(std::memory_order_relaxed)) {
+        // A movie is playing, and only START skips one: let every confirm or
+        // back key do it (clicks are handled with the pulses below).
+        for (const int key : {VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, int{'P'}})
+            if (key_down(key)) input.buttons |= kPspStart;
+    } else {
+        for (const KeyBinding &binding : kMenuBindings)
+            if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+    }
     const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
     if (state.swallow_left_button.load(std::memory_order_relaxed) && !key_down(VK_LBUTTON))
         state.swallow_left_button.store(false, std::memory_order_relaxed);
-    if (captured) {
-        for (const KeyBinding &binding : kMouseBindings) {
+    if (captured && gameplay) {
+        for (const KeyBinding &binding : kGameplayMouseBindings) {
             if (binding.virtual_key == VK_LBUTTON &&
                 state.swallow_left_button.load(std::memory_order_relaxed)) continue;
             if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
         }
     }
 
-    int move_x = 0;
-    int move_y = 0;
-    if (key_down(kMoveLeft)) move_x -= 1;
-    if (key_down(kMoveRight)) move_x += 1;
-    if (key_down(kMoveForward)) move_y -= 1;
-    if (key_down(kMoveBack)) move_y += 1;
-    // Left Alt walks: half deflection instead of full.
-    const int reach = key_down(VK_LMENU) ? 60 : 127;
-    input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + move_x * reach, 0, 255));
-    input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + move_y * reach, 0, 255));
+    if (gameplay) {
+        int move_x = 0;
+        int move_y = 0;
+        if (key_down(kMoveLeft)) move_x -= 1;
+        if (key_down(kMoveRight)) move_x += 1;
+        if (key_down(kMoveForward)) move_y -= 1;
+        if (key_down(kMoveBack)) move_y += 1;
+        // Left Alt walks: half deflection instead of full.
+        const int reach = key_down(VK_LMENU) ? 60 : 127;
+        input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + move_x * reach, 0, 255));
+        input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + move_y * reach, 0, 255));
+    }
 
-    // The wheel steps the D-pad (weapon/item). Held across a few polls: a
-    // press that starts and ends inside one poll is never seen by the game.
-    static int wheel_hold = 0;
-    static std::uint32_t wheel_button = 0u;
-    if (wheel != 0) {
-        wheel_button = wheel > 0 ? kPspLeft : kPspRight;
-        wheel_hold = 4;
+    // Short presses -- a wheel notch, a menu click -- are held across a few
+    // polls: a press that starts and ends inside one poll is never seen by
+    // the game. In gameplay the wheel switches arms; on a menu it moves the
+    // selection, left click confirms and right click backs out.
+    static int pulse_hold = 0;
+    static std::uint32_t pulse_button = 0u;
+    const int clicks = state.menu_clicks.exchange(0, std::memory_order_relaxed);
+    const int back_clicks = state.menu_back_clicks.exchange(0, std::memory_order_relaxed);
+    std::uint32_t pulse = 0u;
+    if (wheel != 0)
+        pulse = gameplay ? (wheel > 0 ? kPspLeft : kPspRight) : (wheel > 0 ? kPspUp : kPspDown);
+    const bool movie = state.aspect_lock.load(std::memory_order_relaxed);
+    if (!gameplay && clicks != 0) pulse = movie ? kPspStart : kPspCross;
+    if (!gameplay && back_clicks != 0) pulse = movie ? kPspStart : kPspCircle;
+    if (pulse != 0u) {
+        pulse_button = pulse;
+        pulse_hold = kPulsePolls;
     }
-    if (wheel_hold > 0) {
-        --wheel_hold;
-        input.buttons |= wheel_button;
+    if (pulse_hold > 0) {
+        --pulse_hold;
+        input.buttons |= pulse_button;
     }
+    (void)mouse_dx;
+    (void)mouse_dy;
 
     const ControlsConfiguration &controls = vcs_configuration().controls;
-    const int sensitivity = std::max(1, static_cast<int>(controls.mouse_sensitivity));
-    static int look_bank_x = 0;
-    static int look_bank_y = 0;
-    const std::int32_t look_dx = captured ? mouse_dx : 0;
-    const std::int32_t look_dy = captured ? mouse_dy : 0;
-    look_bank_x = std::clamp(look_bank_x + look_dx * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
-    const int mouse_up = controls.invert_camera_y ? look_dy : -look_dy;
-    look_bank_y = std::clamp(look_bank_y + mouse_up * sensitivity / 12, -kMouseLookBankLimit, kMouseLookBankLimit);
-    if (look_bank_x >= kMouseLookStep) { input.buttons |= kPspCircle; look_bank_x -= kMouseLookStep; }
-    else if (look_bank_x <= -kMouseLookStep) { input.buttons |= kPspSquare; look_bank_x += kMouseLookStep; }
-    else look_bank_x = 0;
-    if (look_bank_y >= kMouseLookStep) { input.buttons |= kPspTriangle; look_bank_y -= kMouseLookStep; }
-    else if (look_bank_y <= -kMouseLookStep) { input.buttons |= kPspCross; look_bank_y += kMouseLookStep; }
-    else look_bank_y = 0;
-
+    state.right_stick_x.store(0, std::memory_order_relaxed);
+    state.right_stick_y.store(0, std::memory_order_relaxed);
     if (const PfnXInputGetState get_state = xinput_get_state()) {
         XInputStatePacket pad{};
         if (get_state(0u, &pad) == 0u) {
@@ -907,19 +993,69 @@ HostInputState display_window_input() {
                 input.analog_x = pad_x;
                 input.analog_y = pad_y;
             }
-            // Right stick: dual-stick aiming through the face-button look
-            // cluster the game reads.
+            // Right stick: in gameplay it aims directly (see
+            // display_window_take_look); on menus it is a second D-pad.
             const int look_x = stick_to_psp(pad.gamepad.rx, false) - 128;
-            int look_y = stick_to_psp(pad.gamepad.ry, false) - 128;
+            int look_y = stick_to_psp(pad.gamepad.ry, false) - 128;  // up is positive
             if (controls.invert_camera_y) look_y = -look_y;
-            constexpr int kLookThreshold = 40;
-            if (look_x > kLookThreshold) input.buttons |= kPspCircle;
-            if (look_x < -kLookThreshold) input.buttons |= kPspSquare;
-            if (look_y > kLookThreshold) input.buttons |= kPspTriangle;
-            if (look_y < -kLookThreshold) input.buttons |= kPspCross;
+            if (gameplay) {
+                state.right_stick_x.store(look_x, std::memory_order_relaxed);
+                state.right_stick_y.store(look_y, std::memory_order_relaxed);
+            } else {
+                constexpr int kMenuThreshold = 64;
+                if (look_x > kMenuThreshold) input.buttons |= kPspRight;
+                if (look_x < -kMenuThreshold) input.buttons |= kPspLeft;
+                if (look_y > kMenuThreshold) input.buttons |= kPspUp;
+                if (look_y < -kMenuThreshold) input.buttons |= kPspDown;
+            }
         }
     }
     return publish();
+}
+
+void display_window_set_gameplay(bool gameplay) noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    if (state.gameplay.exchange(gameplay, std::memory_order_relaxed) == gameplay) return;
+    // Motion made on a menu must not turn the player on the way back.
+    state.look_dx.store(0, std::memory_order_relaxed);
+    state.look_dy.store(0, std::memory_order_relaxed);
+    if (const HWND window = state.window.load(std::memory_order_acquire))
+        PostMessageW(window, gameplay ? kMessageCapture : kMessageRelease, 0, 0);
+}
+
+bool display_window_take_look(float &yaw, float &pitch) noexcept {
+    yaw = 0.0f;
+    pitch = 0.0f;
+    if (!display_window_enabled()) return false;
+    WindowState &state = window_state();
+    const std::int32_t dx = state.look_dx.exchange(0, std::memory_order_relaxed);
+    const std::int32_t dy = state.look_dy.exchange(0, std::memory_order_relaxed);
+    static std::chrono::steady_clock::time_point last{};
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = last.time_since_epoch().count() == 0
+        ? 0.0f
+        : std::min(0.05f, std::chrono::duration<float>(now - last).count());
+    last = now;
+    if (!state.focused.load(std::memory_order_relaxed)) return false;
+
+    const ControlsConfiguration &controls = vcs_configuration().controls;
+    // MouseSensitivity 12 (the default) turns 0.0018 rad (about 0.1 degree)
+    // per mouse count: a full turn in roughly 11 cm at 800 DPI.
+    const float per_count = 0.00015f * static_cast<float>(std::max(1u, controls.mouse_sensitivity));
+    // Mouse right turns right, which is a falling yaw in Coded Arms; mouse
+    // down looks down, which is a rising pitch.
+    yaw -= static_cast<float>(dx) * per_count;
+    pitch += static_cast<float>(controls.invert_camera_y ? -dy : dy) * per_count;
+
+    // The stick turns at up to 3 rad/s, with a squared curve for fine aim.
+    const auto curve = [](int value) {
+        const float v = std::clamp(static_cast<float>(value) / 127.0f, -1.0f, 1.0f);
+        return v * std::abs(v);
+    };
+    yaw -= curve(state.right_stick_x.load(std::memory_order_relaxed)) * 3.0f * dt;
+    pitch -= curve(state.right_stick_y.load(std::memory_order_relaxed)) * 2.0f * dt;
+    return yaw != 0.0f || pitch != 0.0f;
 }
 
 bool display_window_close_requested() {
@@ -967,6 +1103,8 @@ DisplayWindowSurface display_window_surface() { return {}; }
 std::uint32_t display_window_buttons() { return 0u; }
 void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128u; }
 HostInputState display_window_input() { return {}; }
+void display_window_set_gameplay(bool) noexcept {}
+bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
 void display_window_shutdown() {}
 

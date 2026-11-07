@@ -1385,6 +1385,63 @@ const std::array<ControllerPulseConfig, 8> &controller_pulse_configs() {
     return configs;
 }
 
+// Coded Arms keeps its "player has control" state in bit 16 of a word in the
+// boot-time heap (clear on pause, map, menus and the title), and the player's
+// object behind a global pointer. Yaw (radians, +left) is at +0x51C and pitch
+// (radians, +down, the game clamps to +/-75 degrees) at +0x524; the game
+// derives every other copy of the angles from those two each frame. Found
+// by diffing RAM while turning; see the profile notes.
+constexpr std::uint32_t kCodedArmsStateWord = 0x08A8C710u;
+constexpr std::uint32_t kCodedArmsGameplayBit = 0x10000u;
+constexpr std::uint32_t kCodedArmsPlayerPointer = 0x09BC9074u;
+constexpr std::uint32_t kPlayerYawOffset = 0x51Cu;
+constexpr std::uint32_t kPlayerPitchOffset = 0x524u;
+constexpr float kPlayerPitchLimit = 1.3090f;
+
+// Once per vblank: tell the window whether the player is in control, and
+// turn the player by whatever the mouse and right stick asked for.
+void apply_host_look(psprecomp::GuestMemory &memory) {
+    const bool gameplay = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
+    const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
+    const bool player_valid = player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u;
+    display_window_set_gameplay(gameplay && player_valid);
+    static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
+    static std::uint32_t last_state = 0xFFFFFFFFu;
+    if (diag && memory.aot_load32(kCodedArmsStateWord) != last_state) {
+        last_state = memory.aot_load32(kCodedArmsStateWord);
+        std::cerr << "[input-diag] vblank=" << display_vblank_index << " state=0x" << std::hex << last_state
+                  << " player=0x" << player << std::dec << " gameplay=" << (gameplay && player_valid) << "\n";
+    }
+    float yaw_delta = 0.0f;
+    float pitch_delta = 0.0f;
+    bool turn = display_window_take_look(yaw_delta, pitch_delta);
+    // PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for
+    // testing the aiming path without a real mouse. Re-read every 6 vblanks.
+    static const char *look_file = std::getenv("PSPRECOMP_LOOK_FILE");
+    if (look_file != nullptr) {
+        static float file_yaw = 0.0f, file_pitch = 0.0f;
+        if ((display_vblank_index % 6u) == 0u) {
+            std::ifstream file(look_file);
+            file_yaw = file_pitch = 0.0f;
+            file >> file_yaw >> file_pitch;
+        }
+        yaw_delta += file_yaw;
+        pitch_delta += file_pitch;
+        turn = turn || file_yaw != 0.0f || file_pitch != 0.0f;
+    }
+    if (!turn || !gameplay || !player_valid) return;
+    float yaw = std::bit_cast<float>(memory.aot_load32(player + kPlayerYawOffset));
+    float pitch = std::bit_cast<float>(memory.aot_load32(player + kPlayerPitchOffset));
+    if (!std::isfinite(yaw) || !std::isfinite(pitch) || std::abs(pitch) > 1.6f || std::abs(yaw) > 64.0f) return;
+    constexpr float kPi = 3.14159265f;
+    yaw += yaw_delta;
+    while (yaw > kPi) yaw -= 2.0f * kPi;
+    while (yaw < -kPi) yaw += 2.0f * kPi;
+    pitch = std::clamp(pitch + pitch_delta, -kPlayerPitchLimit, kPlayerPitchLimit);
+    memory.aot_store32(player + kPlayerYawOffset, std::bit_cast<std::uint32_t>(yaw));
+    memory.aot_store32(player + kPlayerPitchOffset, std::bit_cast<std::uint32_t>(pitch));
+}
+
 void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
     struct Config {
         std::filesystem::path directory;
@@ -1406,6 +1463,41 @@ void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
         value.enabled = true;
         return value;
     }();
+    // PSPRECOMP_RAM_DUMP_TRIGGER=<path>: when that file appears, user RAM is
+    // written to <path>.<name>.bin (name = the file's text) and the file is
+    // deleted, so an interactive tool can snapshot memory at chosen moments.
+    static const char *trigger = std::getenv("PSPRECOMP_RAM_DUMP_TRIGGER");
+    if (trigger != nullptr && (display_vblank_index % 6u) == 0u && std::filesystem::exists(trigger)) {
+        std::string name;
+        { std::ifstream file(trigger); file >> name; }
+        std::filesystem::remove(trigger);
+        if (name.empty()) name = "dump";
+        const std::string out_path = std::string(trigger) + "." + name + ".bin";
+        std::ofstream output(out_path, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char *>(memory.bytes().data()),
+                     static_cast<std::streamsize>(memory.bytes().size()));
+        std::cerr << "[ram-dump] trigger vblank=" << display_vblank_index << " path=" << out_path << "\n";
+    }
+    // PSPRECOMP_POKE_FILE=<path>: lines of "address value" (value with a '.'
+    // is a float, otherwise a u32) written once when the file appears, which
+    // is then deleted. For trying out memory edits on a live game.
+    static const char *poke = std::getenv("PSPRECOMP_POKE_FILE");
+    if (poke != nullptr && std::filesystem::exists(poke)) {
+        std::ifstream file(poke);
+        std::string address, value;
+        auto &writable = const_cast<psprecomp::GuestMemory &>(memory);
+        while (file >> address >> value) {
+            const std::uint32_t guest = static_cast<std::uint32_t>(std::strtoul(address.c_str(), nullptr, 16));
+            std::uint32_t word = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 0));
+            if (value.find('.') != std::string::npos) {
+                const float f = std::strtof(value.c_str(), nullptr);
+                std::memcpy(&word, &f, 4);
+            }
+            writable.aot_store32(guest, word);
+        }
+        file.close();
+        std::filesystem::remove(poke);
+    }
     if (!config.enabled || display_vblank_index < config.start || display_vblank_index > config.end ||
         ((display_vblank_index - config.start) % config.interval) != 0u) return;
 
@@ -7245,6 +7337,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         };
         capture_frame_if_requested(rt.memory(), displayed);
         dump_ram_if_requested(rt.memory());
+        apply_host_look(rt.memory());
         ge_gpu_backend_set_display_framebuffer(display_state.frame_buffer);
         project2dfx_render_frame(
             rt.memory(), ctx.gpr[28], display_vblank_index, display_state.frame_buffer);
