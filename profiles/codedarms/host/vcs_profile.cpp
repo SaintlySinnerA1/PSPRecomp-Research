@@ -1398,6 +1398,203 @@ constexpr std::uint32_t kPlayerYawOffset = 0x51Cu;
 constexpr std::uint32_t kPlayerPitchOffset = 0x524u;
 constexpr float kPlayerPitchLimit = 1.3090f;
 
+// Buttons the menu-click navigator below is holding, ORed into the pad.
+std::uint32_t click_nav_buttons = 0u;
+
+// Point-and-click menus. The game has no idea where its menu items are on
+// screen, and neither do we -- but every Coded Arms menu marks the selected
+// item in the same orange. So a click takes a snapshot of the frame, finds
+// the orange highlight, and presses the D-pad towards the click until the
+// highlight covers it, then presses cross. If the highlight stops moving
+// (a wall, or a left/right press that changed a setting instead), it stops
+// without confirming. Screens with no orange at all just get cross.
+struct HighlightBox {
+    bool found{};
+    float left{}, top{}, right{}, bottom{};  // 0..1 of the frame
+};
+
+HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
+    HighlightBox box{};
+    constexpr std::uint32_t kCell = 8u;
+    const std::uint32_t cols = width / kCell, rows = height / kCell;
+    if (cols == 0u || rows == 0u || rgba.size() < static_cast<std::size_t>(width) * height * 4u) return box;
+    std::vector<std::uint16_t> weight(static_cast<std::size_t>(cols) * rows, 0u);
+    for (std::uint32_t y = 0u; y < rows * kCell; y += 2u) {
+        const std::byte *row = rgba.data() + static_cast<std::size_t>(y) * width * 4u;
+        for (std::uint32_t x = 0u; x < cols * kCell; x += 2u) {
+            const int r = std::to_integer<int>(row[x * 4u + 0u]);
+            const int g = std::to_integer<int>(row[x * 4u + 1u]);
+            const int b = std::to_integer<int>(row[x * 4u + 2u]);
+            if (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40)
+                ++weight[static_cast<std::size_t>(y / kCell) * cols + x / kCell];
+        }
+    }
+    // Connected groups of orange cells; letters of one word sit a cell or so
+    // apart, so a gap of one empty cell still joins them.
+    std::vector<int> label(weight.size(), -1);
+    std::vector<std::size_t> stack;
+    struct Group { std::uint32_t weight, min_x, min_y, max_x, max_y; };
+    std::vector<Group> groups;
+    for (std::size_t start = 0u; start < weight.size(); ++start) {
+        if (weight[start] < 2u || label[start] >= 0) continue;
+        std::uint32_t total = 0u;
+        std::uint32_t min_x = cols, min_y = rows, max_x = 0u, max_y = 0u;
+        label[start] = static_cast<int>(start);
+        stack.assign(1u, start);
+        while (!stack.empty()) {
+            const std::size_t cell = stack.back();
+            stack.pop_back();
+            const std::uint32_t cx = static_cast<std::uint32_t>(cell % cols), cy = static_cast<std::uint32_t>(cell / cols);
+            total += weight[cell];
+            min_x = std::min(min_x, cx); max_x = std::max(max_x, cx);
+            min_y = std::min(min_y, cy); max_y = std::max(max_y, cy);
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -2; dx <= 2; ++dx) {
+                    const int nx = static_cast<int>(cx) + dx, ny = static_cast<int>(cy) + dy;
+                    if (nx < 0 || ny < 0 || nx >= static_cast<int>(cols) || ny >= static_cast<int>(rows)) continue;
+                    const std::size_t next = static_cast<std::size_t>(ny) * cols + static_cast<std::size_t>(nx);
+                    if (weight[next] < 2u || label[next] >= 0) continue;
+                    label[next] = static_cast<int>(start);
+                    stack.push_back(next);
+                }
+            }
+        }
+        groups.push_back({total, min_x, min_y, max_x, max_y});
+    }
+    if (groups.empty()) return box;
+    const Group best = *std::max_element(groups.begin(), groups.end(),
+                                         [](const Group &a, const Group &b) { return a.weight < b.weight; });
+    if (best.weight < 12u) return box;  // a few stray pixels are not a highlight
+    // The selected item is the whole highlighted row: a pause-menu entry is
+    // an orange label plus an orange scrolling description beside it.
+    Group row = best;
+    for (const Group &group : groups) {
+        const std::uint32_t overlap_top = std::max(group.min_y, best.min_y);
+        const std::uint32_t overlap_bottom = std::min(group.max_y, best.max_y);
+        if (group.weight < 6u || overlap_bottom < overlap_top) continue;
+        const std::uint32_t overlap = overlap_bottom - overlap_top + 1u;
+        const std::uint32_t smaller = std::min(group.max_y - group.min_y, best.max_y - best.min_y) + 1u;
+        if (overlap * 2u < smaller) continue;
+        row.min_x = std::min(row.min_x, group.min_x);
+        row.max_x = std::max(row.max_x, group.max_x);
+        row.min_y = std::min(row.min_y, group.min_y);
+        row.max_y = std::max(row.max_y, group.max_y);
+    }
+    box.found = true;
+    box.left = static_cast<float>(row.min_x) / static_cast<float>(cols);
+    box.right = static_cast<float>(row.max_x + 1u) / static_cast<float>(cols);
+    box.top = static_cast<float>(row.min_y) / static_cast<float>(rows);
+    box.bottom = static_cast<float>(row.max_y + 1u) / static_cast<float>(rows);
+    return box;
+}
+
+void run_click_navigator(bool gameplay) {
+    enum class Phase { Idle, WaitShot, Press, Release };
+    static Phase phase = Phase::Idle;
+    static float target_u = 0.0f, target_v = 0.0f;
+    static int step = 0, timer = 0;
+    static bool final_press = false;
+    static HighlightBox last{};
+    static std::vector<std::byte> rgba;
+    constexpr int kHoldVblanks = 4, kReleaseVblanks = 6, kMaxSteps = 16;
+    static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
+
+    float u = 0.0f, v = 0.0f;
+    if (display_window_take_menu_click(u, v) && !gameplay) {
+        target_u = u;
+        target_v = v;
+        step = 0;
+        timer = 0;
+        last = {};
+        phase = Phase::WaitShot;
+        click_nav_buttons = 0u;
+        ge_gpu_backend_request_snapshot();
+    }
+    if (gameplay && phase != Phase::Idle) {
+        phase = Phase::Idle;
+        click_nav_buttons = 0u;
+    }
+    const auto press = [&](std::uint32_t button, bool final) {
+        click_nav_buttons = button;
+        final_press = final;
+        timer = 0;
+        phase = Phase::Press;
+    };
+    switch (phase) {
+    case Phase::Idle:
+        break;
+    case Phase::WaitShot: {
+        std::uint32_t width = 0u, height = 0u;
+        if (!ge_gpu_backend_take_snapshot(rgba, width, height)) {
+            // No GPU frame is coming (software renderer, a CPU-drawn screen):
+            // behave like a plain confirm.
+            if (++timer > 30) {
+                if (step == 0) press(0x4000u, true); else phase = Phase::Idle;
+            }
+            break;
+        }
+        const HighlightBox box = find_highlight(rgba, width, height);
+        if (diag) {
+            std::cerr << "[click-nav] step=" << step << " target=" << target_u << "," << target_v
+                      << " box=" << box.found << " " << box.left << "," << box.top << "-" << box.right << ","
+                      << box.bottom << "\n";
+        }
+        if (!box.found) {
+            // Highlights blink; look again a couple of times before deciding
+            // this screen has none.
+            static int misses = 0;
+            if (++misses < 4) { ge_gpu_backend_request_snapshot(); break; }
+            misses = 0;
+            if (step == 0) press(0x4000u, true); else phase = Phase::Idle;
+            break;
+        }
+        constexpr float kSlack = 0.004f;
+        if (last.found && std::abs(box.left - last.left) < kSlack && std::abs(box.right - last.right) < kSlack &&
+            std::abs(box.top - last.top) < kSlack && std::abs(box.bottom - last.bottom) < kSlack) {
+            phase = Phase::Idle;  // the highlight cannot get any closer
+            break;
+        }
+        // On the highlighted row, a click counts as on the item unless it is
+        // more than half the item's width away to the side: highlighted text
+        // often animates letter by letter, so the box can be part of a word,
+        // while side-by-side choices (YES / NO) are a full item apart.
+        constexpr float kMarginY = 0.02f;
+        const float reach = 0.012f + 0.5f * (box.right - box.left);
+        const bool on_row = target_v >= box.top - kMarginY && target_v <= box.bottom + kMarginY;
+        if (on_row && target_u >= box.left - reach && target_u <= box.right + reach) {
+            press(0x4000u, true);  // on it: cross
+            break;
+        }
+        if (step >= kMaxSteps) { phase = Phase::Idle; break; }
+        ++step;
+        last = box;
+        if (target_v < box.top - kMarginY) press(0x0010u, false);          // up
+        else if (target_v > box.bottom + kMarginY) press(0x0040u, false);  // down
+        else if (target_u < box.left) press(0x0080u, false);               // left
+        else press(0x0020u, false);                                        // right
+        break;
+    }
+    case Phase::Press:
+        if (++timer >= kHoldVblanks) {
+            click_nav_buttons = 0u;
+            timer = 0;
+            phase = Phase::Release;
+        }
+        break;
+    case Phase::Release:
+        if (++timer >= kReleaseVblanks) {
+            if (final_press) {
+                phase = Phase::Idle;
+            } else {
+                timer = 0;
+                phase = Phase::WaitShot;
+                ge_gpu_backend_request_snapshot();
+            }
+        }
+        break;
+    }
+}
+
 // Once per vblank: tell the window whether the player is in control, and
 // turn the player by whatever the mouse and right stick asked for.
 void apply_host_look(psprecomp::GuestMemory &memory) {
@@ -1405,6 +1602,7 @@ void apply_host_look(psprecomp::GuestMemory &memory) {
     const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
     const bool player_valid = player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u;
     display_window_set_gameplay(gameplay && player_valid);
+    run_click_navigator(gameplay && player_valid);
     static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
     static std::uint32_t last_state = 0xFFFFFFFFu;
     if (diag && memory.aot_load32(kCodedArmsStateWord) != last_state) {
@@ -1590,7 +1788,7 @@ std::uint32_t effective_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons;
+                            live_control().buttons | click_nav_buttons;
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
     }

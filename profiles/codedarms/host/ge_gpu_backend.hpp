@@ -567,6 +567,14 @@ void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept;
 [[nodiscard]] bool ge_gpu_backend_copy_game_frame_rgba(
     std::span<std::byte> destination) noexcept;
 
+// Asks for one RGBA8 copy of the next finished frame (as displayed, at the
+// internal resolution). Costs one GPU wait on that frame only; menu clicks
+// use it to see where the game's highlight is.
+void ge_gpu_backend_request_snapshot() noexcept;
+// Hands over the requested snapshot once it exists.
+[[nodiscard]] bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &rgba, std::uint32_t &width,
+                                                std::uint32_t &height) noexcept;
+
 // True when finished frames are presented by the backend itself through a
 // native GPU swapchain. The caller must not present the window in that case.
 [[nodiscard]] bool ge_gpu_backend_presents_directly() noexcept;

@@ -24,8 +24,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <windowsx.h>
 
 #include <chrono>
+#include <cstdio>
 #include <condition_variable>
 #include <thread>
 
@@ -151,8 +153,13 @@ struct WindowState {
     // F2 hands the mouse back until the next click, even in gameplay.
     std::atomic<bool> user_released{false};
     // Clicks in the client area while the mouse is free, as menu presses.
+    // menu_clicks are plain presses (movies); a positioned click goes to
+    // click_u/v (0..1 across the game picture) for display_window_take_menu_click.
     std::atomic<int> menu_clicks{0};
     std::atomic<int> menu_back_clicks{0};
+    std::atomic<bool> click_pending{false};
+    std::atomic<float> click_u{0.0f};
+    std::atomic<float> click_v{0.0f};
     // Set while a movie is on screen; see display_window_set_aspect_lock.
     // Atomic because the guest thread raises it and the window thread paints.
     std::atomic<bool> aspect_lock{false};
@@ -359,8 +366,27 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
                 clip_cursor_to_client(window);
                 state.swallow_left_button.store(true, std::memory_order_relaxed);
                 state.mouse_captured.store(true, std::memory_order_relaxed);
+            } else if (state.aspect_lock.load(std::memory_order_relaxed)) {
+                state.menu_clicks.fetch_add(1, std::memory_order_relaxed);  // skip the movie
             } else {
-                state.menu_clicks.fetch_add(1, std::memory_order_relaxed);
+                // Where on the game picture the click landed, through the same
+                // letterboxing the presenter uses.
+                RECT client{};
+                GetClientRect(window, &client);
+                const DisplayConfiguration &display = vcs_configuration().display;
+                const PresentationRectangle rect = calculate_presentation_rectangle(
+                    static_cast<std::uint32_t>(std::max(1L, client.right)),
+                    static_cast<std::uint32_t>(std::max(1L, client.bottom)), 480u, 272u,
+                    display.aspect_mode, display.integer_scale);
+                const float u = (static_cast<float>(GET_X_LPARAM(lparam)) - static_cast<float>(rect.x)) /
+                                static_cast<float>(std::max(1, rect.width));
+                const float v = (static_cast<float>(GET_Y_LPARAM(lparam)) - static_cast<float>(rect.y)) /
+                                static_cast<float>(std::max(1, rect.height));
+                if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
+                    state.click_u.store(u, std::memory_order_relaxed);
+                    state.click_v.store(v, std::memory_order_relaxed);
+                    state.click_pending.store(true, std::memory_order_release);
+                }
             }
         }
         return 0;
@@ -1024,6 +1050,27 @@ void display_window_set_gameplay(bool gameplay) noexcept {
         PostMessageW(window, gameplay ? kMessageCapture : kMessageRelease, 0, 0);
 }
 
+bool display_window_take_menu_click(float &u, float &v) noexcept {
+    // PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click
+    // there and deleted -- for testing without a real mouse.
+    static const char *click_file = std::getenv("PSPRECOMP_CLICK_FILE");
+    if (click_file != nullptr) {
+        FILE *file = std::fopen(click_file, "r");
+        if (file != nullptr) {
+            const int read = std::fscanf(file, "%f %f", &u, &v);
+            std::fclose(file);
+            std::remove(click_file);
+            if (read == 2) return true;
+        }
+    }
+    if (!display_window_enabled()) return false;
+    WindowState &state = window_state();
+    if (!state.click_pending.exchange(false, std::memory_order_acquire)) return false;
+    u = state.click_u.load(std::memory_order_relaxed);
+    v = state.click_v.load(std::memory_order_relaxed);
+    return true;
+}
+
 bool display_window_take_look(float &yaw, float &pitch) noexcept {
     yaw = 0.0f;
     pitch = 0.0f;
@@ -1104,6 +1151,7 @@ std::uint32_t display_window_buttons() { return 0u; }
 void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128u; }
 HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
+bool display_window_take_menu_click(float &, float &) noexcept { return false; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
 void display_window_shutdown() {}

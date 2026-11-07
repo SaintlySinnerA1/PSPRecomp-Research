@@ -84,6 +84,10 @@ struct HostInputState {
 // whose clicks confirm and back out.
 void display_window_set_gameplay(bool gameplay) noexcept;
 
+// A left click on a menu since the last call, as a position on the game
+// picture (0..1 each way). The click navigator walks the selection there.
+bool display_window_take_menu_click(float &u, float &v) noexcept;
+
 // Camera turn requested since the last call, in radians: mouse motion while
 // captured plus the right stick. The guest's own yaw/pitch are written
 // directly with it, since the PSP game only knows four look buttons.

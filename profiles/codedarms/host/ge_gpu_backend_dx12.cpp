@@ -17,6 +17,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <limits>
+#include <atomic>
+#include <mutex>
 #include <iterator>
 #include <span>
 #include <sstream>
@@ -345,6 +347,22 @@ struct Dx12GeState {
 
 Dx12GeState &state() {
     static Dx12GeState s;
+    return s;
+}
+
+// One-off frame snapshots (ge_gpu_backend_request_snapshot). Requested from
+// the guest thread, filled by the frame finish on the same thread, so the
+// mutex only guards against a reader on another thread.
+struct SnapshotState {
+    std::mutex mutex;
+    std::atomic<bool> requested{false};
+    std::atomic<bool> ready{false};
+    std::vector<std::byte> rgba;
+    std::uint32_t width{};
+    std::uint32_t height{};
+};
+SnapshotState &snapshot_state() {
+    static SnapshotState s;
     return s;
 }
 
@@ -1286,9 +1304,11 @@ bool create_targets(Dx12GeState &s, std::string &error) noexcept {
     default_sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     s.device->CreateSampler(&default_sampler, sampler_cpu(s, 0u));
 
-    // Readback exists only for the validation probe / explicit diagnostics.
-    // Normal gameplay goes render-target -> SRV -> swapchain entirely on GPU.
-    if (s.readback_enabled) {
+    // Readback is for the validation probe / explicit diagnostics, and for the
+    // one-off snapshots menu clicks take (ge_gpu_backend_request_snapshot).
+    // Normal frames go render-target -> SRV -> swapchain entirely on GPU; the
+    // buffer is only copied into when one of those asks.
+    {
         D3D12_RESOURCE_DESC color{};
         color.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         color.Width = s.target_width;
@@ -1316,10 +1336,10 @@ bool create_targets(Dx12GeState &s, std::string &error) noexcept {
                                                 D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                 IID_PPV_ARGS(&s.readback_buffer));
         if (FAILED(hr)) { error = hr_text(hr, "CreateCommittedResource(DX12 GE readback)"); return false; }
-        s.frame_rgba.resize(static_cast<std::size_t>(s.target_width) * s.target_height * 4u);
-    } else {
-        s.frame_rgba.clear();
-        s.readback_bytes = 0u;
+        if (s.readback_enabled)
+            s.frame_rgba.resize(static_cast<std::size_t>(s.target_width) * s.target_height * 4u);
+        else
+            s.frame_rgba.clear();
     }
 
     if (vcs_configuration().volumetric_clouds.enabled) {
@@ -4235,7 +4255,9 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
     }
 
-    if (s.readback_enabled && s.readback_buffer && display_ready) {
+    const bool snapshot_wanted = snapshot_state().requested.load(std::memory_order_acquire);
+    const bool copy_readback = (s.readback_enabled || snapshot_wanted) && s.readback_buffer && display_ready;
+    if (copy_readback) {
         transition(s.list.Get(), display_target->color.Get(), display_target->color_state,
                    D3D12_RESOURCE_STATE_COPY_SOURCE);
         display_target->color_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
@@ -4293,7 +4315,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         return false;
     }
 
-    if (s.readback_enabled && s.readback_buffer && display_ready) {
+    if (copy_readback) {
         if (!wait_for_fence(s, frame.fence_value, error)) {
             runtime_log_error("dx12 ge readback wait", error);
         } else {
@@ -4303,10 +4325,25 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             if (SUCCEEDED(hr) && mapped != nullptr) {
                 const auto *source = static_cast<const std::byte *>(mapped) + s.readback_footprint.Offset;
                 const std::size_t row_bytes = static_cast<std::size_t>(s.target_width) * 4u;
-                for (std::uint32_t y = 0u; y < s.target_height; ++y)
-                    std::memcpy(s.frame_rgba.data() + static_cast<std::size_t>(y) * row_bytes,
-                                source + static_cast<std::size_t>(y) * s.readback_footprint.Footprint.RowPitch,
-                                row_bytes);
+                if (s.readback_enabled) {
+                    for (std::uint32_t y = 0u; y < s.target_height; ++y)
+                        std::memcpy(s.frame_rgba.data() + static_cast<std::size_t>(y) * row_bytes,
+                                    source + static_cast<std::size_t>(y) * s.readback_footprint.Footprint.RowPitch,
+                                    row_bytes);
+                }
+                if (snapshot_wanted) {
+                    SnapshotState &snap = snapshot_state();
+                    const std::lock_guard<std::mutex> guard(snap.mutex);
+                    snap.rgba.resize(row_bytes * s.target_height);
+                    for (std::uint32_t y = 0u; y < s.target_height; ++y)
+                        std::memcpy(snap.rgba.data() + static_cast<std::size_t>(y) * row_bytes,
+                                    source + static_cast<std::size_t>(y) * s.readback_footprint.Footprint.RowPitch,
+                                    row_bytes);
+                    snap.width = s.target_width;
+                    snap.height = s.target_height;
+                    snap.requested.store(false, std::memory_order_relaxed);
+                    snap.ready.store(true, std::memory_order_release);
+                }
                 const D3D12_RANGE no_write{0u, 0u};
                 s.readback_buffer->Unmap(0u, &no_write);
             }
@@ -4335,6 +4372,24 @@ bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte> destination) noexc
     const Dx12GeState &s = state();
     if (s.frame_rgba.empty() || destination.size() < s.frame_rgba.size()) return false;
     std::memcpy(destination.data(), s.frame_rgba.data(), s.frame_rgba.size());
+    return true;
+}
+
+void ge_gpu_backend_request_snapshot() noexcept {
+    SnapshotState &snap = snapshot_state();
+    snap.ready.store(false, std::memory_order_relaxed);
+    snap.requested.store(true, std::memory_order_release);
+}
+
+bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &rgba, std::uint32_t &width,
+                                  std::uint32_t &height) noexcept {
+    SnapshotState &snap = snapshot_state();
+    if (!snap.ready.load(std::memory_order_acquire)) return false;
+    const std::lock_guard<std::mutex> guard(snap.mutex);
+    rgba.swap(snap.rgba);
+    width = snap.width;
+    height = snap.height;
+    snap.ready.store(false, std::memory_order_relaxed);
     return true;
 }
 
@@ -4527,6 +4582,8 @@ void ge_gpu_backend_set_native_window(void *) noexcept {}
 void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { state().display_framebuffer = address & 0x001FFFF0u; }
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte>) noexcept { return false; }
+void ge_gpu_backend_request_snapshot() noexcept {}
+bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &, std::uint32_t &, std::uint32_t &) noexcept { return false; }
 bool ge_gpu_backend_presents_directly() noexcept { return false; }
 bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte>, std::uint32_t, std::uint32_t) noexcept { return false; }
 std::uint32_t ge_gpu_backend_owned_framebuffer() noexcept { return 0u; }
