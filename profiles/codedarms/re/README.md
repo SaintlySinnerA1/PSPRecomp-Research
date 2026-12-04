@@ -1,0 +1,94 @@
+# Coded Arms reverse-engineering database
+
+Readable, greppable view of the game's code, built from your own `BOOT.BIN`.
+Nothing here is game data except what the builder generates into `out/`
+(git-ignored, never commit or share it).
+
+```
+node re/build_db.js            # ~5 s; rebuild after editing symbols.txt
+node re/lookup.js 0x088FBB04   # -> FontTask_Update+0xBC  re/out/funcs/088FBA48.s
+node re/lookup.js g_player     # -> 0x09BC9074 data ; comment
+node re/lookup.js --annotate log.txt > log_named.txt   # name every address in a log/trace
+```
+
+Run from `profiles/codedarms/`. Node only, no other dependencies.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `symbols.txt` | **Hand-maintained names.** The one file to edit. Format is at its top. |
+| `build_db.js` | Builder: loads + relocates BOOT.BIN, finds functions, disassembles, cross-references. |
+| `lookup.js` | Address <-> name lookup, and log annotation. |
+| `lib/` | ELF loader/relocator, Allegrex+VFPU disassembler, symbols parser. |
+| `out/funcs/<ADDR>.s` | One annotated disassembly per function, named by start address. |
+| `out/functions.tsv` | Every function: start, end, size, name, how it was found, frame size, caller/callee counts, first string. |
+| `out/callgraph.tsv` | caller, call site, callee. |
+| `out/globals.tsv` | Every global accessed at a constant address: readers, writers, who takes its address. |
+| `out/strings.tsv` | Strings used by code or by data tables, with their users. |
+| `out/all_strings.tsv` | Every C string in the image, referenced or not. |
+| `out/imports.tsv` | PSP firmware imports (stub address, library, NID, name) and their callers. |
+| `out/code_pointer_tables.tsv` | Runs of function pointers in data: C++ vtables, task/state tables, callbacks. |
+| `out/SUMMARY.txt` | Counts from the last build. |
+
+## Reading a function file
+
+```
+;==============================================================================
+; FontTask_Update   (sub_088FBA48)          <- name from symbols.txt (+ auto name)
+; note: font task state 1 handler           <- the symbols.txt comment
+; range 0x088FBA48..0x088FBC58  131 insns  frame 0x30  found-by symbol
+; callers (2): TaskManager_Run+0x64, data D_08A5CD10   <- "data X" = pointer stored in data at X
+; calls (5): ...
+; strings: "..."
+; globals: R g_font_master_task, W D_09BE3184, & D_08A5CD00   <- R read, W write, & address taken
+; switches: D_08A3316C[30]                  <- jump tables
+;==============================================================================
+088FBB00  3C0209BE  lui      v0, 0x9BE
+088FBB04  8C423180  lw       v0, 0x3180(v0)       ; load g_font_master_task
+.L088FBB08:                                        <- branch target
+088FBB08  10400003  beqz     v0, .L088FBB18
+088FBB0C  00000000   nop                           <- delay slot (indented one space)
+```
+
+Address columns are always 8 hex digits, so `grep -rn 09BC9074 re/out/funcs` finds
+every use of an address even before it has a name.
+
+Comments the builder adds: resolved addresses (`&D_...`, `load X`, `store X`),
+the string at an address, float constants moved into the FPU (`1.5f`), call
+targets of `jalr` when known, `switch: N cases`, and firmware import names.
+
+## Naming things
+
+Add a line to `symbols.txt`, run `node re/build_db.js`. Names then appear in
+every function file, every table, `lookup.js`, and in the game's own crash /
+error output (the exe reads `re/symbols.txt` and `re/out/functions.tsv` at
+startup; set `PSPRECOMP_SYMBOLS_DIR` to point somewhere else).
+
+Auto names: `sub_XXXXXXXX` functions (same names as the generated C++),
+`D_XXXXXXXX` data. A function's file never changes name, so links stay valid.
+
+## In the game
+
+* Startup prints `[symbols] N functions, M names from ...`.
+* Abnormal stops and guest exceptions print `[guest]` lines: every register
+  with names, and return addresses found on the guest stack (a best-effort
+  backtrace).
+* `CodedArmsNative_crash.txt` (host crashes) gets `guest_dispatch_function=`.
+* Other diagnostic logs: pipe through `lookup.js --annotate`.
+
+## How functions are found
+
+1. Every `jal` target, the entry point, `symbols.txt` funcs, and `j` targets
+   that open a stack frame (tail-call-only functions).
+2. Function pointers in data (R_MIPS_32 relocations into .text), excluding
+   switch jump tables, which are detected first from `lui/addu/lw/jr` patterns
+   bounded by `sltiu`.
+3. Code addresses built with `lui/addiu` (callbacks passed as arguments).
+4. Any leftover code between functions (unreferenced functions).
+
+Each function's extent is found by following its branches, so multiple-return
+functions and switch cases are covered. Current result: ~6,200 functions,
+99.97% of .text. Known limits: 13 functions contain a `jr` the builder can't
+resolve (unusual switch shapes), and 6 functions overlap a neighbour for that
+reason.

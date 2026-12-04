@@ -1,2 +1,4 @@
 # Generated from the user's own BOOT.BIN; regenerate with psp_recomp --auto.
 /generated/
+# Reverse-engineering database output; rebuild with: node re/build_db.js
+/re/out/

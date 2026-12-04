@@ -1,0 +1,380 @@
+# Runtime library names proposed by reading the code (read-only pass).
+# Note: the C library is NEWLIB, not MSL: _impure_ptr reent struct, sprintf builds a fake FILE
+# (_flags 0x208, _file -1, _w 0x7FFFFFFF), newlib rand LCG 0x5851F42D4C957F2D, mprec/dtoa,
+# "bug in vfprintf: bad base", _wctomb_r "C-EUCJP"/"C-JIS". Soft double = libgcc fp-bit.c. libm = newlib fdlibm (float).
+# Graphics = libgu/libgum (pspsdk-compatible GuContext layout, 0x5C bytes x 3 contexts).
+
+# ---- game heap / C++ operator new & delete -------------------------------------
+0x0880412C  func   Heap_Alloc                    ; high: first-fit walk of g_heap_arena 48-byte headers (magic 0x8C085), splits block, lazily inits arena and registers its dtor via __register_global_object
+0x08804124  func   operator_new                  ; high: tail-calls Heap_Alloc, 684 callers incl. object allocations (e.g. 0x0881C3D8 new 0x410C)
+0x0880411C  func   operator_new_array            ; high: tail-calls Heap_Alloc; callers pass n*size+0x10 then call __construct_new_array
+0x0880405C  func   operator_delete               ; high: block->state=2, pushed on deferred-free list D_09B89834; called from deleting dtors (flag>0)
+0x0880402C  func   operator_delete_array         ; high: same body as operator delete; called by __destroy_new_array with (block-0x10)
+0x0880408C  func   Heap_AllocAligned             ; medium: Heap_Alloc(size+align), rounds pointer up to align, copies header back-pointer
+0x088042E0  func   Heap_CollectFreed             ; medium: walks deferred-free list D_09B89834 and coalesces free neighbours
+0x088043E0  func   Heap_dtor                     ; medium: heap object destructor (vtable D_08A86F54) registered as a global object by Heap_Alloc init
+
+# ---- Metrowerks C++ runtime ----------------------------------------------------
+0x0881A2DC  func   __destroy_new_array           ; high: (block, dtor): count/size at block-0xC/-0x10, dtor(elem,-1) backwards, operator delete[](block-0x10)
+0x0881A384  func   __destroy_arr                 ; high: (block, dtor, size, n): dtor(elem,-1) from last to first
+0x0881A3FC  func   __construct_array             ; high: (ptr, ctor, dtor, size, n): ctor(elem,1) loop with dtor cleanup path
+0x0881A528  func   __construct_new_array         ; high: (block, ctor, dtor, size, n): stores size,n in 16-byte header, constructs, returns block+0x10
+0x0881A674  func   __destroy_global_chain        ; high: pops {next,dtor,obj} list D_09B91AFC calling dtor(obj,-1)
+0x0881A6C4  func   __register_global_object      ; high: (obj, dtor, node): links node onto D_09B91AFC chain
+0x0881A6E8  func   __call_static_initializers    ; medium: calls each function pointer in [a0,a1)
+0x0881A804  func   __init_cpp                    ; medium: runs static ctor table D_08A86E88..D_08A86F54 (called from boot)
+0x0881A7FC  func   __fini_cpp                    ; medium: tail-calls __destroy_global_chain (called from the HOME exit callback)
+0x0881A778  func   __ptmf_scall4                 ; medium: same as __ptmf_scall but adjusts a1 (this in 2nd arg, struct-return case)
+0x0881A7E0  func   __ptmf_test                   ; high: returns (w0|w1|w2)!=0 for a pointer-to-member
+0x0881A7AC  func   __ptmf_cmpr                   ; high: returns nonzero if two 3-word pointer-to-members differ
+0x09B91AFC  data   __global_destructor_chain     ; high: head of {next,dtor,obj} chain used by __register_global_object/__destroy_global_chain
+
+# ---- newlib: memory / string ---------------------------------------------------
+0x088130A4  func   memcpy                        ; high: 16-byte word loop when aligned, lwl/lwr unaligned path, returns dst (248 callers)
+0x088131C0  func   memmove                       ; high: overlap check (src<dst<src+n) then backward copy, else forward
+0x08813020  func   memcmp                        ; high: word compare when aligned, returns byte difference
+0x08812F38  func   memchr                        ; high: byte mask + 0xFEFEFEFF/0x80808080 word scan, returns ptr or 0
+0x0880F758  func   bzero                         ; high: (ptr, n) byte-zero loop, no return value (63 callers)
+0x08815B5C  func   strlen                        ; high: byte scan, returns end-start
+0x08815AC4  func   strcpy                        ; high: word copy with zero-byte detect, returns dst
+0x08815C90  func   strncpy                       ; high: copies up to n then zero-pads, returns dst
+0x088159A4  func   strcat                        ; high: finds end of dst then strcpy(end, src), returns dst
+0x08815A50  func   strcmp                        ; high: byte difference at first mismatch/terminator
+0x08815B74  func   strncmp                       ; high: n-bounded compare, word fast path
+0x088170D8  func   strupr                        ; medium: in-place uppercase via ctype table D_08A32978 (bit 0x02 = lower), returns s
+0x088145F0  func   qsort                         ; high: recursive self-call, swaptype by alignment (BSD/newlib qsort)
+
+# ---- newlib: stdlib ------------------------------------------------------------
+0x0881274C  func   malloc                        ; high: _malloc_r(_impure_ptr, n); no callers (game uses operator new)
+0x08812770  func   free                          ; high: _free_r(_impure_ptr, p)
+0x088129CC  func   _malloc_r                     ; high: dlmalloc bins under __malloc_lock, extends via __malloc_extend_top
+0x088116D0  func   _free_r                       ; high: dlmalloc free with coalescing, calls _malloc_trim_r
+0x08814FB0  func   _realloc_r                    ; high: lock, _malloc_r + memcpy + _free_r fallback
+0x0880F780  func   _calloc_r                     ; high: _malloc_r then memset(0)
+0x08812798  func   __malloc_extend_top           ; medium: dlmalloc malloc_extend_top: _sbrk_r then _free_r of old top
+0x08811954  func   _malloc_trim_r                ; medium: gives top memory back with _sbrk_r
+0x08813578  func   __malloc_lock                 ; high: sceKernelCpuSuspendIntr wrapper used by malloc/free/realloc
+0x088135B4  func   __malloc_unlock               ; high: sceKernelCpuResumeIntr wrapper
+0x08814EC4  func   srand                         ; high: stores 64-bit seed at _impure_ptr+0xA8/0xAC
+0x08814EDC  func   rand                          ; high: newlib 64-bit LCG 0x5851F42D4C957F2D +1, returns hi & 0x7FFFFFFF
+0x0880F718  func   atoi                          ; high: strtol(s, NULL, 10)
+0x0880F738  func   _atoi_r                       ; medium: _strtol_r(ptr, s, NULL, 10), no callers
+0x0880F6FC  func   atof                          ; high: strtod(s, NULL)
+0x08816E7C  func   strtod                        ; high: _strtod_r(_impure_ptr, s, end)
+0x08816EA8  func   strtof                        ; high: _strtod_r then __truncdfsf2
+0x08815E18  func   _strtod_r                     ; high: uses mprec (__s2b, __d2b, __ratio, __ulp) and soft-double ops
+0x088170A4  func   strtol                        ; high: _strtol_r(_impure_ptr, s, end, base)
+0x08816EE0  func   _strtol_r                     ; medium: called by strtol/_atoi_r with base arg
+0x08810E78  func   exit                          ; high: runs atexit handlers from reent, calls reent->__cleanup, then _exit
+0x08810E6C  func   __errno                       ; high: returns _impure_ptr (errno is reent offset 0); used by atan2f/sqrtf error paths
+
+# ---- newlib: stdio -------------------------------------------------------------
+0x0881729C  func   _vfprintf_r                   ; high: "bug in vfprintf: bad base"; (reent, fp, fmt, ap)
+0x08817224  func   vfprintf                      ; high: __sinit if needed then _vfprintf_r(_impure_ptr, fp, fmt, ap)
+0x088145A8  func   printf                        ; high: vfprintf(_impure_ptr->_stdout, fmt, ap) (101 callers, debug output)
+0x08814568  func   _printf_r                     ; high: _vfprintf_r(ptr, ptr->_stdout, fmt, ap)
+0x088157AC  func   sprintf                       ; high: string FILE (_flags 0x208, _file -1, size 0x7FFFFFFF) + _vfprintf_r, NUL-terminates (133 callers)
+0x08815744  func   _sprintf_r                    ; high: sprintf with explicit reent arg
+0x08818F1C  func   vsprintf                      ; high: string FILE + _vfprintf_r(_impure_ptr, ..., ap)
+0x08818F7C  func   _vsprintf_r                   ; high: vsprintf with explicit reent
+0x0881717C  func   __sbprintf                    ; medium: vfprintf helper for unbuffered streams (temp FILE, vfprintf, fflush)
+0x08817130  func   __sprint_r                    ; medium: vfprintf uio flush via __sfvwrite_r, clears counts
+0x08818C7C  func   __vfprintf_cvt                ; medium: newlib vfprintf cvt(): _dtoa_r + __eqdf2/__nedf2/__negdf2
+0x08818E44  func   __vfprintf_exponent           ; medium: newlib vfprintf exponent(): writes e+NN
+0x08811FAC  func   __sfvwrite_r                  ; high: memmove/memchr/_realloc_r/fflush on FILE uio writes
+0x088196C8  func   __swsetup_r                   ; high: __sinit, _free_r of ub, __smakebuf_r
+0x088125F4  func   __smakebuf_r                  ; high: _fstat_r, _malloc_r, _isatty
+0x0881555C  func   __srefill_r                   ; high: __sinit, _fwalk(lflush), __smakebuf_r, read callback
+0x08815520  func   __lflush                      ; medium: lflush(): fflush of line-buffered write streams
+0x08811364  func   __sinit                       ; high: sets up stdin/stdout/stderr via std() three times
+0x08811170  func   __std                         ; medium: std(): fills FILE with __sread/__swrite/__sseek/__sclose
+0x0881238C  func   _fwalk                        ; high: (ptr, fn) iterates FILE glue lists
+0x0881107C  func   fflush                        ; high: fflush(NULL) -> _fwalk(_GLOBAL_REENT, fflush)
+0x08811320  func   _cleanup_r                    ; high: _fwalk(ptr, fflush)
+0x08811340  func   _cleanup                      ; high: _cleanup_r(_impure_ptr)
+0x0881123C  func   __sfp                         ; high: finds free FILE, __sfmoreglue when full
+0x088111C8  func   __sfmoreglue                  ; high: _malloc_r + memset of n FILEs
+0x088113E8  func   __sflags                      ; medium: mode string -> open flags
+0x0881148C  func   _fopen_r                      ; high: __sflags, __sfp, _open_r, _fseek_r on append
+0x08811588  func   fopen                         ; high: _fopen_r(_impure_ptr, name, mode)
+0x08810F68  func   fclose                        ; high: flush, close callback, _free_r buffers
+0x088115B4  func   fread                         ; high: (buf, size, count, fp): size*count, memcpy from buffer, __srefill_r
+0x08811A98  func   _fseek_r                      ; high: fflush, seek callback, buffer bookkeeping
+0x08811F14  func   fseek                         ; high: _fseek_r(_impure_ptr, ...)
+0x08815824  func   __sread                       ; high: _read_r(ptr, fp->_file, ...)
+0x0881588C  func   __swrite                      ; high: optional _lseek_r(SEEK_END) for append then _write_r
+0x08815914  func   __sseek                       ; high: _lseek_r(ptr, fp->_file, ...)
+0x08815980  func   __sclose                      ; high: _close_r(ptr, fp->_file)
+0x08812534  func   _localeconv_r                 ; high: returns &lconv D_08A32B04 (vfprintf decimal point)
+0x0881256C  func   localeconv                    ; high: _localeconv_r(_impure_ptr)
+0x08812494  func   _setlocale_r                  ; medium: compares locale names with strcmp
+0x08812540  func   setlocale                     ; medium: _setlocale_r(_impure_ptr, cat, locale)
+0x08812528  func   __locale_charset              ; high: returns charset pointer (init "ISO-8859-1")
+0x08819200  func   _wctomb_r                     ; high: "C-EUCJP"/"C-JIS" charset handling
+0x08818FCC  func   _wcrtomb_r                    ; high: NULL s -> buf/L'\0'; on -1 sets errno 138 (EILSEQ)
+0x08819038  func   wcrtomb                       ; high: _wcrtomb_r(_impure_ptr, ...)
+0x0881906C  func   _wcsrtombs_r                  ; medium: loops _wcrtomb_r (vfprintf %ls)
+0x088191C4  func   wcsrtombs                     ; medium: _wcsrtombs_r(_impure_ptr, ...)
+
+# ---- newlib: reentrant syscall layer (errno glue) -------------------------------
+0x08814500  func   _open_r                       ; high: errno=0; _open(); copy errno into reent on -1
+0x0880F840  func   _close_r                      ; high: same pattern around _close
+0x08814F48  func   _read_r                       ; high: same pattern around _read
+0x08819660  func   _write_r                      ; high: same pattern around _write
+0x0881258C  func   _lseek_r                      ; high: same pattern around _lseek
+0x088156E8  func   _sbrk_r                       ; high: same pattern around _sbrk
+0x08811F48  func   _fstat_r                      ; high: same pattern around _fstat
+
+# ---- PSP libc glue (syscalls) ---------------------------------------------------
+0x0881A828  func   _open                         ; high: O_* flags -> PSP_O_* bits, sceIoOpen(path, flags, 0644)
+0x0881AC20  func   _close                        ; high: fd 0/1/2 -> sceKernelStdin/Stdout/Stderr, sceIoClose
+0x0881AAD8  func   _read                         ; high: fd remap, sceIoRead
+0x0881AB7C  func   _write                        ; high: fd remap, sceIoWrite
+0x0881A8C0  func   _lseek                        ; high: fd remap, whence remap, sceIoLseek
+0x0881A9F0  func   _sbrk                         ; high: "UserSbrk" sceKernelAllocPartitionMemory once (KB size from D_08A3A6C4), bump pointer
+0x0881ACF8  func   _exit                         ; high: frees UserSbrk block, sceKernelSelfStopUnloadModule
+0x0881ACA4  func   _fstat                        ; high: sets st_mode=S_IFCHR (0x2000), returns 0
+0x0881ACB4  func   _isatty                       ; high: returns 1 (called by __smakebuf_r)
+0x0881ACBC  func   _rename                       ; medium: thin sceIoRename wrapper (no callers)
+0x0881AD6C  func   clock                         ; medium: thin sceKernelLibcClock wrapper
+0x0881AD88  func   time                          ; medium: thin sceKernelLibcTime wrapper
+0x0881ADA4  func   _gettimeofday                 ; medium: thin sceKernelLibcGettimeofday wrapper
+0x0881ADC0  func   Intr_SetVblankHandler         ; medium: register+enable sub-interrupt 30 (VBLANK) handler, or release it when handler is NULL
+0x08A3A268  data   _impure_ptr                   ; high: struct _reent* used by every newlib wrapper (init D_08A39EE8)
+0x09E579D4  data   errno                         ; high: global errno cleared/read around every syscall in the _xxx_r glue
+0x08A3A6C4  data   sce_newlib_heap_kb_size       ; medium: KB size read by _sbrk for the UserSbrk allocation
+
+# ---- libgcc: soft double (fp-bit.c) and 64-bit ---------------------------------
+0x0880E24C  func   __pack_d                      ; high: fp-bit layout; used by all double ops
+0x0880E4EC  func   __unpack_d                    ; high: 23 callers among double ops
+0x0880E608  func   _fpadd_parts                  ; high: called only by __adddf3/__subdf3
+0x0880E950  func   __adddf3                      ; high: unpack x2, _fpadd_parts, pack
+0x0880E9B8  func   __subdf3                      ; high: as __adddf3 with sign flip of b
+0x0880EA2C  func   __muldf3                      ; high: fp-bit order, unpack/pack, 33 callers
+0x0880EDA4  func   __divdf3                      ; high: fp-bit order, unpack/pack
+0x0880EFC8  func   __fpcmp_parts_d               ; high: shared by the six compare functions
+0x0880F12C  func   __eqdf2                       ; medium: NaN->1, callers test ==0 (fp-bit order eq,ne,gt,ge,lt,le)
+0x0880F1B4  func   __nedf2                       ; medium: NaN->1, callers test ==0
+0x0880F23C  func   __gtdf2                       ; high: NaN->-1, callers test >0
+0x0880F2C4  func   __gedf2                       ; high: NaN->-1, callers test >=0
+0x0880F34C  func   __ltdf2                       ; high: NaN->1, callers test <0
+0x0880F3D4  func   __ledf2                       ; high: NaN->1, callers test <=0
+0x0880F45C  func   __floatsidf                   ; high: int -> double (pack only)
+0x0880F538  func   __fixdfsi                     ; high: double -> int (unpack only)
+0x0880F60C  func   __negdf2                      ; high: unpack, flip sign, pack
+0x0880F650  func   __make_dp                     ; high: builds double from parts (used by __extendsfdf2)
+0x0880DFA0  func   __pack_f                      ; medium: float pack (used by __make_fp)
+0x0880E104  func   __unpack_f                    ; medium: float unpack (used by __extendsfdf2)
+0x0880E1D0  func   __make_fp                     ; medium: used by __truncdfsf2
+0x0880E200  func   __extendsfdf2                 ; high: float -> double (9 callers incl. atan2f/sqrtf)
+0x0880F684  func   __truncdfsf2                  ; high: double -> float (28 callers)
+0x0880D3FC  func   __fixunsdfsi                  ; high: __gedf2 vs 2^31, subtract, __fixdfsi, add 0x80000000
+0x0880D3D4  func   __muldi3                      ; high: 64-bit multiply (mult/multu cross terms)
+0x0880D480  func   __udivdi3                     ; high: vfprintf %llu uses result as next value (x/10)
+0x0880D9F4  func   __umoddi3                     ; high: vfprintf %llu adds '0' to result (x%10)
+
+# ---- newlib: mprec / dtoa ------------------------------------------------------
+0x0880FAE0  func   _dtoa_r                       ; high: "Infinity"/"NaN", called by vfprintf cvt
+0x0880F89C  func   __dtoa_quorem                 ; medium: quorem() helper called only by _dtoa_r, uses __mcmp
+0x088135F0  func   _Balloc                       ; high: freelist per k, _calloc_r on miss
+0x088136A8  func   _Bfree                        ; high: pushes Bigint onto reent freelist[k]
+0x088136D4  func   __multadd                     ; high: Balloc/memcpy/Bfree on growth
+0x088137E4  func   __s2b                         ; high: Balloc + multadd loop (strtod only)
+0x08813904  func   __hi0bits                     ; high: mprec helper in newlib order, used by __b2d/__d2b/_dtoa_r
+0x08813984  func   __lo0bits                     ; high: mprec helper in newlib order, used by __d2b
+0x08813A3C  func   __i2b                         ; high: _Balloc(1) holding one int, used by __pow5mult/_dtoa_r
+0x08813A70  func   __multiply                    ; high: _Balloc-based bigint multiply, used by __pow5mult
+0x08813C88  func   __pow5mult                    ; high: calls __multiply/__i2b/__multadd/_Bfree
+0x08813DA0  func   __lshift                      ; high: _Balloc/_Bfree bigint shift, used by _dtoa_r/_strtod_r
+0x08813ED8  func   __mcmp                        ; high: bigint compare, called by __mdiff/quorem/_dtoa_r
+0x08813F40  func   __mdiff                       ; high: __mcmp + _Balloc
+0x088140BC  func   __ulp                         ; medium: small double helper used only by _strtod_r (mprec order)
+0x0881412C  func   __b2d                         ; high: uses __hi0bits
+0x08814250  func   __d2b                         ; high: _Balloc, __lo0bits, __hi0bits
+0x088143C0  func   __ratio                       ; high: __b2d x2 then __divdf3
+0x08814460  func   _mprec_log10                  ; medium: __muldf3 loop, no callers
+0x0880C95C  func   __isinfd                      ; high: (lo,hi) fdlibm isinf bit trick; used by vfprintf
+0x0880C998  func   __isnand                      ; high: (lo,hi) fdlibm isnan bit trick; used by vfprintf
+
+# ---- newlib libm (float, fdlibm) -----------------------------------------------
+0x0880D088  func   sinf                          ; high: rem_pio2f reduction, __kernel_sinf/__kernel_cosf by quadrant (284 callers)
+0x0880CD6C  func   cosf                          ; high: quadrant 0 -> kcos, 1 -> -ksin, 2 -> -kcos, 3 -> ksin (282 callers)
+0x0880D160  func   atan2f                        ; high: "atan2f" wrapper (_LIB_VERSION, matherr)
+0x0880D2A4  func   sqrtf                         ; high: "sqrtf" wrapper
+0x0880B8C4  func   __ieee754_atan2f              ; high: called by atan2f wrapper, calls atanf/fabsf
+0x0880BE6C  func   __ieee754_sqrtf               ; high: called by sqrtf wrapper
+0x0880BB10  func   __ieee754_rem_pio2f           ; high: called by sinf/cosf, calls __kernel_rem_pio2f
+0x0880C0C0  func   __kernel_rem_pio2f            ; high: calls scalbnf/floorf
+0x0880BF98  func   __kernel_cosf                 ; high: called by sinf/cosf for even quadrants (x, y)
+0x0880C880  func   __kernel_sinf                 ; high: (x, y, iy) called with iy=1
+0x0880C9CC  func   atanf                         ; high: called by __ieee754_atan2f
+0x0880CC6C  func   ceilf                         ; medium: libm object order s_atanf < s_ceilf < s_copysignf; called by game
+0x0880CD40  func   copysignf                     ; high: (x&0x7FFFFFFF)|(y&0x80000000)
+0x0880CE3C  func   fabsf                         ; high: x & 0x7FFFFFFF in f0
+0x0880CE58  func   floorf                        ; medium: called by __kernel_rem_pio2f and game
+0x0880CF38  func   isnanf                        ; high: 0x7F800000 < (x&0x7FFFFFFF)
+0x0880CF54  func   scalbnf                       ; high: called by __kernel_rem_pio2f, uses copysignf
+0x0880C9C4  func   matherr                       ; high: returns 0, called from atan2f/sqrtf error paths
+0x08A326F8  data   _LIB_VERSION                  ; medium: compared with -1 (_IEEE_) in atan2f/sqrtf wrappers
+
+# ---- libgu ---------------------------------------------------------------------
+0x08804914  func   sceGuInit                     ; high: "SceGuSignal" event flag, sceGeSetCallback, sceGeEdramGetAddr
+0x088049DC  func   sceGuTerm                     ; high: sceKernelDeleteEventFlag + sceGeUnsetCallback
+0x08804430  func   __guCallbackSig               ; high: GE signal callback (address taken by sceGuInit), sets event flag
+0x088044AC  func   __guCallbackFin               ; high: GE finish callback (address taken by sceGuInit)
+0x088046DC  func   __guResetValues               ; high: called by sceGuInit, resets 3 x 0x5C contexts
+0x088044DC  func   __guGetExp                    ; high: highest set bit from 9 down (sceGuTexImage width/height)
+0x0880480C  func   __guSendCommandf              ; high: (cmd<<24)|(float>>8) to current list
+0x08804838  func   __guSendCommandi              ; high: (cmd<<24)|(arg&0xFFFFFF)
+0x08804868  func   sceGuGetMemory                ; high: writes BASE(0x10)+JUMP(0x08) over the allocation
+0x08804A08  func   sceGuStart                    ; high: first call does SetDither/PatchDivide(16,16)/ColorMaterial(7)/Specular/TexScale
+0x08804BB0  func   sceGuSetDither                ; high: DTH0-3 (0xE2-0xE5)
+0x08804D30  func   sceGuFinish                   ; high: FINISH(0x0F)+END(0x0C), or signal/RET per call mode
+0x08804E68  func   sceGuFinishId                 ; high: as sceGuFinish with id in FINISH arg
+0x08804FA8  func   sceGuCallMode                 ; high: stores call mode checked by Finish/CallList
+0x08804FB4  func   sceGuSignal                   ; high: SIGNAL(0x0E)+END
+0x08805060  func   sceGuBreak                    ; high: sceGeBreak
+0x08805080  func   sceGuContinue                 ; high: sceGeContinue
+0x0880509C  func   sceGuCallList                 ; high: BASE(0x10)+CALL(0x0A)
+0x0880518C  func   sceGuSendList                 ; high: sceGeListEnQueue/EnQueueHead
+0x088051F8  func   sceGuCheckList                ; high: current - start of list
+0x08805210  func   sceGuSync                     ; high: sceGeDrawSync / sceGeListSync by mode
+0x0880527C  func   __guWaitSignalId              ; medium: waits on SceGuSignal flag until __guCallbackSig recorded the given id
+0x08805308  func   sceGuEnable                   ; high: 22-state switch, writes cmd|1
+0x088055DC  func   sceGuDisable                  ; high: 22-state switch, writes cmd|0
+0x08805868  func   sceGuGetStatus                ; high: (state) returns bit state of gu state mask D_09B899C8
+0x0880588C  func   sceGuGetAllStatus             ; high: returns gu state mask D_09B899C8
+0x08805898  func   sceGuSetStatus                ; high: Enable or Disable by flag
+0x088058C8  func   sceGuSetAllStatus             ; high: bit loop over 22 states
+0x08805928  func   sceGuSetMatrix                ; high: WORLD/VIEW/PROJ/TGEN (0x3A-0x41)
+0x08805CA0  func   sceGuDrawArray                ; high: VTYPE/BASE/IADDR/VADDR/PRIM (0x12,0x10,0x02,0x01,0x04)
+0x08805DB0  func   sceGuDrawArrayN               ; medium: as DrawArray, repeated PRIM
+0x08805F24  func   sceGuDrawBezier               ; high: BEZIER (0x05)
+0x08806034  func   sceGuDrawSpline               ; high: SPLINE (0x06)
+0x08806154  func   sceGuBeginObject              ; medium: BBOX (0x07) + BJUMP (0x09)
+0x08806264  func   sceGuEndObject                ; medium: patches the BJUMP target
+0x088062F4  func   __guDrawSprite                ; medium: GetMemory(0x14) 2 vertices offset by sprite_mode, DrawArray
+0x08806700  func   sceGuSpriteMode               ; medium: stores 4 ints at context+0x3C
+0x08806734  func   sceGuCopyImage                ; high: TRXSBP..TRXKICK (0xB2-0xB5, 0xEA-0xEE)
+0x08806840  func   sceGuClearColor               ; high: context+0x4C
+0x08806868  func   sceGuClearStencil             ; high: context+0x50
+0x08806890  func   sceGuClearDepth               ; high: context+0x54
+0x088068B8  func   sceGuClear                    ; high: CLEAR (0xD3) + sprite draw
+0x08806B58  func   sceGuDrawBuffer               ; high: PSM/FBP/FBW/ZBP/ZBW
+0x08806C44  func   sceGuDrawBufferList           ; high: PSM/FBP/FBW only
+0x08806CA8  func   sceGuDepthBuffer              ; high: ZBP/ZBW (0x9E,0x9F)
+0x08806D2C  func   sceGuDispBuffer               ; high: sceDisplaySetMode + SetFrameBuf
+0x08806DD4  func   sceGuDisplay                  ; high: SetFrameBuf(on/off)
+0x08806E3C  func   sceGuSwapBuffers              ; high: flips draw/disp, SetFrameBuf
+0x08806EC0  func   sceGuViewport                 ; high: XSCALE/YSCALE/XPOS/YPOS (0x42,0x43,0x45,0x46)
+0x08806F68  func   sceGuDepthRange               ; high: ZSCALE/ZPOS/NEARZ/FARZ
+0x08807048  func   sceGuDepthOffset              ; high: re-calls DepthRange
+0x08807090  func   sceGuOffset                   ; high: OFFSETX/Y (0x4C,0x4D)
+0x088070DC  func   sceGuPatchDivide              ; high: 0x36
+0x08807114  func   sceGuPatchPrim                ; high: 0x37
+0x088073E8  func   sceGuPatchFrontFace           ; high: 0x38
+0x0880718C  func   sceGuAmbient                  ; high: ALC/ALA (0x5C,0x5D)
+0x08807224  func   sceGuMaterial                 ; high: AMC/DMC/SMC/AMA by mode bits
+0x088071D4  func   sceGuColor                    ; high: sceGuMaterial(7, color)
+0x088072D0  func   sceGuAmbientColor             ; high: AMC+AMA
+0x08807318  func   sceGuModelColor               ; high: EMC/AMC/DMC/SMC (0x54-0x57)
+0x088071F4  func   sceGuColorMaterial            ; high: CMAT 0x53
+0x0880737C  func   sceGuSpecular                 ; high: SPOW 0x5B
+0x088073A8  func   sceGuFrontFace                ; high: FFACE 0x9B
+0x08807418  func   sceGuShadeModel               ; high: SHADE 0x50
+0x08807514  func   sceGuLightMode                ; high: LMODE 0x5E
+0x08807464  func   sceGuLight                    ; high: per-light cmd table D_08A32054 (type + position)
+0x0880753C  func   sceGuLightAtt                 ; high: 3 floats to per-light attenuation cmds
+0x088075B0  func   sceGuLightSpot                ; medium: per-light direction + 2 floats
+0x08807654  func   sceGuLightColor               ; medium: per-light colour by component switch
+0x088077C8  func   sceGuTexMode                  ; high: TMODE/TPSM (0xC2,0xC3) + TexFlush
+0x08807854  func   sceGuTexFilter                ; high: 0xC6
+0x0880788C  func   sceGuTexFunc                  ; high: 0xC9
+0x088078F0  func   sceGuTexEnvColor              ; high: 0xCA
+0x08807920  func   sceGuTexWrap                  ; high: 0xC7
+0x08807958  func   sceGuTexLevelMode             ; high: 0xC8
+0x088079B8  func   sceGuTexMapMode               ; high: 0xC0/0xC1
+0x08807A3C  func   sceGuTexProjMapMode           ; high: 0xC0
+0x08807AA0  func   sceGuTexSync                  ; high: 0xCC
+0x08807AC0  func   sceGuTexImage                 ; high: (mip, w, h, tbw, tbp), __guGetExp(w/h), TBP/TBW/TSIZE + TexFlush
+0x08807BC0  func   sceGuTexScale                 ; high: 0x48/0x49
+0x08807C04  func   sceGuTexOffset                ; high: 0x4A/0x4B
+0x08807C48  func   sceGuTexFlush                 ; high: 0xCB
+0x08807C68  func   sceGuTexSlope                 ; high: 0xD0
+0x08807C94  func   sceGuClutMode                 ; high: 0xC5
+0x08807CDC  func   sceGuClutLoad                 ; high: CBP/CBPH/CLOAD
+0x08807D3C  func   sceGuFog                      ; high: FFAR/FDIST/FCOL
+0x08807DBC  func   sceGuColorFunc                ; high: CTST/CREF/CMSK
+0x08807E10  func   sceGuAlphaFunc                ; high: ATST 0xDB
+0x08807E58  func   sceGuDepthFunc                ; high: ZTST 0xDE
+0x08807E88  func   sceGuDepthMask                ; high: ZMSK 0xE7
+0x08807EB8  func   sceGuPixelMask                ; high: PMSKC/PMSKA
+0x08807EFC  func   sceGuScissor                  ; high: SCISSOR1/2 + enable 0x15/0x16
+0x08807FB0  func   sceGuStencilFunc              ; high: STST 0xDC
+0x08807FF8  func   sceGuLogicalOp                ; high: LOP 0xE6
+0x08808020  func   sceGuStencilOp                ; high: SOP 0xDD
+0x08808060  func   sceGuBlendFunc                ; high: ALPHA/SFIX/DFIX (0xDF-0xE1)
+0x088080C4  func   sceGuBoneMatrix               ; high: BOFS/BONE (0x2A,0x2B)
+0x08808228  func   sceGuMorphWeight              ; high: sendCommandf(0x2C+index, w)
+0x088083CC  func   sceGuSetCallback              ; high: signal 1 = SIGNAL cb, 4 = FINISH cb; returns old
+0x08804504  func   __guDebugFlush                ; medium: blits queued debug text glyphs (font D_08A31980) into the framebuffer
+0x088083B0  func   sceGuDebugFlush               ; medium: wrapper of __guDebugFlush
+0x08808264  func   sceGuDebugPrint               ; medium: queues chars (max 0x400) with colour converted to the draw PSM
+0x09B89850  data   gu_contexts                   ; medium: 3 x 0x5C GuContext
+0x09B899B4  data   gu_list                       ; medium: current GuDisplayList* (start,current)
+0x09B899B8  data   gu_curr_context               ; medium: index into gu_contexts (x0x5C) used by every context accessor
+0x09B89970  data   gu_settings                   ; medium: callbacks, signal history, event flag at +0x2C
+
+# ---- libgum (FPU version) ------------------------------------------------------
+0x08808408  func   sceGumSetMatrixStack          ; medium: (stack, proj, view, model, tex) per-mode stack bounds, LoadIdentity
+0x08808604  func   sceGumLoadIdentity            ; high: zero 16 floats, diagonal 1.0, dirty flag
+0x08808EA8  func   sceGumPerspective             ; medium: sinf/cosf of half fovy, 3 constants (5 callers)
+0x08809204  func   sceGumOrtho                   ; medium: 2 constants, no trig
+0x088095A4  func   sceGumLookAt                  ; medium: normalizes with sqrtf, 5 callers
+0x0880AF40  func   sceGumTranslate               ; medium: updates row 0x30-0x3C
+0x0880B040  func   sceGumScale                   ; medium: scales 3x3 part
+0x0880B0FC  func   sceGumMultMatrix              ; medium: 4x4 multiply into current
+0x0880B450  func   sceGumMatrixMode              ; high: switches current mode/matrix pointer
+0x0880B4A8  func   sceGumPushMatrix              ; high: copies current to next stack slot
+0x0880B524  func   sceGumPopMatrix               ; high: steps back one slot, sets dirty
+0x0880B57C  func   sceGumLoadMatrix              ; high: copies 64 bytes in, sets dirty
+0x0880B5DC  func   sceGumStoreMatrix             ; high: copies 64 bytes out
+0x0880B800  func   sceGumUpdateMatrix            ; high: sceGuSetMatrix for dirty modes
+0x0880A48C  func   __gumUpdateMatrixThunk        ; medium: only calls sceGumUpdateMatrix (6 callers)
+0x0880B620  func   sceGumDrawArray               ; high: sceGumUpdateMatrix + sceGuDrawArray
+0x0880B68C  func   sceGumDrawArrayN              ; high: + sceGuDrawArrayN
+0x0880B708  func   sceGumDrawBezier              ; high: + sceGuDrawBezier
+0x0880B774  func   sceGumDrawSpline              ; high: + sceGuDrawSpline
+
+# ---- libwave (Sony, error codes 0x8044xxxx) -------------------------------------
+0x0885D5E8  func   Wave_Init                     ; medium: sceAudioChReserve channels, clears state (likely sceWaveInit)
+0x0885E118  func   Wave_Exit                     ; medium: sceAudioChRelease
+0x0885DE84  func   Wave_SetSampleCount           ; medium: sceAudioSetChannelDataLen, multiple-of-64 check
+0x0885DEF4  func   Wave_SetVolume                ; medium: sceAudioChangeChannelVolume
+0x0885DF5C  func   Wave_OutputPanned             ; medium: sceAudioOutputPanned
+0x0885DFC4  func   Wave_OutputPannedBlocking     ; medium: sceAudioOutputPannedBlocking (sound threads)
+0x0885E2D8  func   Wave_SetChannelConfig         ; medium: sceAudioChangeChannelConfig
+0x0885E314  func   Wave_GetRestLength            ; medium: sceAudioGetChannelRestLength
+0x0885E02C  func   Wave_Start                    ; medium: priority check (8..0x77) then Wave_StartThread
+0x0885E350  func   Wave_StartThread              ; high: creates/starts "SceWaveMain" thread
+0x0885E07C  func   Wave_Stop                     ; medium: sceKernelWaitThreadEnd + sceKernelDeleteThread
+
+# ---- sasCore thin wrappers (sound driver) ----------------------------------------
+0x0898DB04  func   Sas_Core                      ; high: __sasCore wrapper
+0x0898DB5C  func   Sas_Init                      ; medium: __sasInit + default pitch/ADSR/volume for voices
+0x0898DC5C  func   Sas_SetKeyOn                  ; high: __sasSetKeyOn wrapper
+0x0898DC98  func   Sas_SetKeyOff                 ; high: __sasSetKeyOff wrapper
+0x0898DCD4  func   Sas_SetVolume                 ; high: __sasSetVolume wrapper
+0x0898DD38  func   Sas_SetPitch                  ; high: __sasSetPitch wrapper
+0x0898DD88  func   Sas_SetVoice                  ; high: __sasSetVoice wrapper
+0x0898DDE4  func   Sas_SetNoise                  ; high: __sasSetNoise wrapper
+0x0898DE30  func   Sas_SetADSR                   ; high: __sasSetADSR wrapper
+0x0898DE9C  func   Sas_SetADSRmode               ; high: __sasSetADSRmode wrapper
+0x0898DF08  func   Sas_SetSL                     ; high: __sasSetSL wrapper
+0x0898DF54  func   Sas_SetSimpleADSR             ; high: __sasSetSimpleADSR wrapper
+0x0898DFA8  func   Sas_GetEndFlag                ; high: __sasGetEndFlag wrapper
+0x0898DFE4  func   Sas_GetEnvelopeHeight         ; high: __sasGetEnvelopeHeight wrapper
+0x0898E020  func   Sas_RevVON                    ; high: __sasRevVON wrapper
+0x0898E06C  func   Sas_RevEVOL                   ; high: __sasRevEVOL wrapper
+0x0898E0B8  func   Sas_RevType                   ; high: __sasRevType wrapper
+0x0898E0F4  func   Sas_RevParam                  ; high: __sasRevParam wrapper

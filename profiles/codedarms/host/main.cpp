@@ -5,6 +5,7 @@
 #include "audio_output.hpp"
 #include "codedarms_hle.hpp"
 #include "display_window.hpp"
+#include "guest_symbols.hpp"
 #include "ge_gpu_backend.hpp"
 #include "vcs_profile.hpp"
 #include "vcs_config.hpp"
@@ -66,6 +67,10 @@ LONG WINAPI vcs_unhandled_exception_filter(EXCEPTION_POINTERS *info) noexcept {
         std::fprintf(file, "guest_dispatch_pc=0x%08X guest_thread_uid=%d guest_thread_name=%s\r\n",
                      psprecomp::runtime_dispatch_pc(), psprecomp::runtime_thread_uid(),
                      psprecomp::runtime_thread_name());
+        if (vcs::guest_symbols_loaded()) {
+            std::fprintf(file, "guest_dispatch_function=%s\r\n",
+                         vcs::guest_symbol(psprecomp::runtime_dispatch_pc()).c_str());
+        }
 #if defined(_M_X64)
         if (info != nullptr && info->ContextRecord != nullptr) {
             const CONTEXT &c = *info->ContextRecord;
@@ -151,6 +156,7 @@ int main(int argc, char **argv) {
         const std::filesystem::path &executable = paths.psp_executable;
         const std::filesystem::path &root = paths.game_root;
         vcs::initialize_vcs_configuration(executable_directory);
+        vcs::guest_symbols_load(executable_directory);
         const vcs::VcsConfiguration &configuration = vcs::vcs_configuration();
         vcs::runtime_log_initialize(configuration);
         vcs::runtime_log_line(std::string("bootstrap executable=") + executable.string());
@@ -300,13 +306,28 @@ int main(int argc, char **argv) {
         };
         try {
             runtime.run(elf.runtime_entry(), max_dispatches);
+        } catch (const std::exception &e) {
+            // Name every guest address in the error and show where the game was.
+            std::cerr << "CodedArmsNative guest error: " << vcs::guest_symbolize_text(e.what()) << "\n";
+            vcs::guest_report_state(std::cerr, runtime);
+            dump_ram_on_error();
+            throw;
         } catch (...) {
             dump_ram_on_error();
             throw;
         }
         const bool shutdown_diag = std::getenv("PSPRECOMP_SHUTDOWN_DIAG") != nullptr;
         if (shutdown_diag) std::cerr << "[shutdown] runtime-run-returned\n";
-        std::cout << "Runtime stopped: " << runtime.stop_reason() << "\n";
+        std::cout << "Runtime stopped: " << vcs::guest_symbolize_text(runtime.stop_reason()) << "\n";
+        {
+            // Abnormal stops (bad jump, missing import, deadlock...) get the
+            // guest registers and a stack backtrace with names.
+            const std::string &reason = runtime.stop_reason();
+            const bool normal = reason.empty() || reason.rfind("Dispatch limit", 0) == 0 ||
+                                reason.rfind("Dispatch profile window", 0) == 0 ||
+                                reason == "game called sceKernelExitGame" || reason == "All PSP threads completed";
+            if (!normal) vcs::guest_report_state(std::cerr, runtime);
+        }
         psprecomp::report_counted_pcs();
         if (shutdown_diag) std::cerr << "[shutdown] counted-pcs-reported\n";
         runtime.report_hle_histogram();

@@ -1,0 +1,436 @@
+# Engine / OS-facing system symbol proposals (Coded Arms ULUS-10019)
+# Format: <addr> <kind> <name> [size] ; high|medium: evidence; struct notes
+# Excludes libc / C++ runtime / libgu (referenced by address only) and gameplay.
+
+# ---- boot ----------------------------------------------------------------------
+0x089E460C  func   Thread_UserMainMain            ; high: entry of thread "user_main" (os_objects.tsv); builds argv (max 20) + newlib reent struct (rand48 seeds 0x330E/0xABCD..), then calls main 0x0892E3DC, then exit 0x08810E78
+0x0892E3DC  func   main                           ; high: called by user_main with (argc,argv); runs static ctors (0x0881A804, ctor table 0x08A86E88..0x08A86F54) then Main_StartMainThread
+0x0892E404  func   Main_StartMainThread           ; high: sceKernelCreateThread("main", 0x0892E4E0, prio 0x2A, stack 0x40000, attr 0x4000) + StartThread, then sceKernelSleepThread forever
+0x0892E4E0  func   Thread_MainMain                ; high: entry of thread "main"; init sequence (ExitCB, boot splash, UMD, MS, PRX load, System, ctrl, display, sound, power, archives, boot overlay) then infinite frame loop (see notes)
+0x0892E644  func   Main_ExitCallback              ; high: "ExitCB" callback registered via sceKernelRegisterExitCallback; Sd_Exit, suspend PLAYERTHREAD, net abort, Movie_Suspend, then sceKernelExitGame
+0x08A0F31C  func   Boot_ShowSplashImage           ; medium: first thing after ExitCB; Gu init (0x08A0F5D4), decodes embedded "PSPI01" image at 0x08A767F0 (0x08A0F45C), draws it, waits vblank, swaps
+0x08A0F45C  func   Image_ParseEmbeddedPspi        ; medium: parses an embedded "PSPI01" image header (0x08A76A00) into a texture descriptor (bpp 4/8/16/32 switch)
+0x08A10454  func   Boot_CreateLoadingOverlay      ; medium: last init step; new 0x80-byte render component (vtable 0x08A892A4, PTMFs 0x08A10340/0x08A102E4, latter redraws the PSPI splash via 0x08A0F7F0), attached to the head of the process list; ptr in 0x09E566B4
+0x09E566B4  data   g_boot_overlay         4       ; medium: component created by Boot_CreateLoadingOverlay
+0x08A1B1B0  func   SysParam_GetInstance           ; high: static-local singleton (guard 0x09E56ABC, obj 0x09E56ACC); first call in main thread; ctor 0x08A1B00C reads sceUtilityGetSystemParamInt + sceImpose language mode
+0x08A1B00C  func   SysParam_ctor                  ; high: sceUtilityGetSystemParamInt / sceImposeGetLanguageMode / SetLanguageMode; object fields +8 language, +0xC button assign (copied into savedata params)
+0x09E56ACC  data   g_sysparam                     ; high: SysParam singleton object
+0x08A1B0C4  func   SysParam_GetTick               ; medium: wraps sceRtcGetCurrentTick (used by ad-hoc code with SysParam_GetInstance)
+0x08870088  func   Main_IncFrameCounter           ; high: last call of main loop; ++u16 0x09BB4384
+0x09BB4384  data   g_frame_counter        2       ; high: u16 incremented once per main-loop iteration
+0x08A55CB8  data   g_disc_mode            1       ; medium: !=0 -> use disc0:/PSP_GAME/USRDIR paths (MAIN.ARC/DG.ARC, movies, icons); 0 -> host1:d:/WORK/PSP dev paths
+0x08A55CB9  data   g_umd_enabled          1       ; medium: gates UMD activation/callback (0x08997638) and UMD-state checks (0x08997548), module dir choice in Module_LoadList, sound path choice
+
+# ---- system object / frame loop -----------------------------------------------------
+0x0887A12C  func   System_Create                  ; high: new(0x30) + System_ctor; called once from Thread_MainMain
+0x08879FF8  func   System_ctor                    ; high: stores this in g_system; clears g_proc_list and g_proc_registry; creates +0x18 DebugPrint, +0x20 PadProcess, +0x1C proc (0x088FFB94), +0x24 proc (0x08873224), +0x28 net (0x0891D4C0); +0x10 interval=2, +0xC fps=30, +8 30.0f
+0x0887A120  func   System_Get                     ; high: returns g_system (239 callers)
+0x09BC7784  data   g_system               4       ; high: System object (0x30): +0 u32 task-frame counter, +8 float fps, +0xC int fps, +0x10 s16 vblanks per frame (Main_WaitFrames target), +0x12 u16 proc category disable mask, +0x14 local player index (PLAYERTHREAD), +0x18 DebugPrint*, +0x1C/+0x20/+0x24 system procs, +0x28 net object, +0x2C u8
+0x08879FEC  func   System_ResetCounters           ; high: sets System+0 = 0 and +0x12 (category disable mask) = 0
+0x08879E60  func   System_SetFrameInterval        ; high: +0x10 = n vblanks, +0xC = 60/n, +8 = (float)(60/n)
+0x08879F30  func   System_UpdateProcs             ; high: main-loop update pass: Rand_Next-style reseed, DebugPrint_Clear, then for each proc in g_proc_list (link +0x2C) whose (flags +0x46 & System+0x12)==0 calls PTMF at proc+0 (Task_Step for tasks)
+0x08879E94  func   System_DrawProcs               ; high: main-loop draw pass: same walk/mask, calls PTMF at proc+0x18 (Task_Draw -> components), then DebugPrint_Flush, FileMgr_Update, ++System+0
+0x08879CB8  func   Rand_Next                      ; high: seed = (seed>>16) + seed*0x1229 + 3 + counter++; returns seed (22 callers)
+0x08A55D60  data   g_rand_seed            4       ; high: Rand_Next state
+0x09BC7788  data   g_rand_counter         4       ; high: Rand_Next increment counter
+0x0881BAB8  func   Vram_ResetAllocator            ; medium: each frame resets 0x09B91B28 = 0x154000 (VRAM offset after 2 framebuffers+zbuffer), 0x09B91B2C = 0x04154000, and 512/0x110 size words
+0x09B91B28  data   g_vram_alloc           0x1C    ; medium: per-frame VRAM bump-allocator state (offset, absolute addr, flag, widths/heights)
+
+# ---- frame timing / display ----------------------------------------------------
+0x0883856C  func   Display_Create                 ; high: new(0x28) display/vsync object, stores g_display, allocs 1 MB display list (+0x14, align 0x40) and 0x500 buffer (+0x20, align 0x80)
+0x08838560  func   Display_Get                    ; high: returns g_display (passed as a0 to Main_WaitFrames)
+0x09B92350  data   g_display              4       ; high: display object: +4 vblank count (bumped by Display_VblankHandler, zeroed by Main_WaitFrames), +8 buffer toggle, +0x10 skip-frame count, +0x14 1MB GE list, +0x18 u8 flip-done, +0x19 u8 flip-pending, +0x1C displayed fb addr (0x04000000|0 or 0x88000), +0x20 buffer, +0x24 vptr 0x08A86FCC
+0x0883810C  func   Display_Init                   ; high: sceGuInit/display/viewport/projection setup (perspective 45deg, 480/272, 0.1..100), registers vblank sub-intr slot 0 = Display_VblankHandler and GE finish callback Display_GeSignalHandler
+0x0883845C  func   Display_VblankHandler          ; high: vblank sub-interrupt handler (slot 0): ++g_display+4; if flip pending (+0x19) swap buffers (0x08806E3C) and set flip-done (+0x18)
+0x0883842C  func   Display_GeSignalHandler        ; high: GE callback (sceGu 0x088083CC id 4): on signal 0x23E sets g_display+0x19 (flip pending)
+0x08837FC4  func   Display_BeginFrame             ; high: main loop between update and draw: sceGuSync, wait for flip, run system dialogs (SysDialog_Update) if active, Dcache writeback, sceGuStart(0, 1MB list), viewport/scissor/clear
+0x088380F8  func   Display_ToggleBuffer           ; high: display+8 = !display+8, once per frame
+0x0881ADC0  func   Vblank_SetSubIntrHandler       ; high: (slot, handler, arg): sceKernelRegisterSubIntrHandler(PSP_VBLANK_INT=30, slot, ...) + EnableSubIntr, or Release when handler==0. slots: 0 display, 1 PLAYERTHREAD wake, 2 PTP peer wake
+0x08804008  func   Mem_ReleaseScratchBuffer       ; high: clears g_scratch_in_use
+0x08804014  func   Mem_GetScratchBuffer           ; high: sets g_scratch_in_use=1, returns fixed buffer 0x0994BC80 (used for DG.ARC reads and movie ring buffer)
+
+# ---- memory ---------------------------------------------------------------------
+0x0880412C  func   Heap_Alloc                     ; high: lazy-inits arena (magic 0x8C085, size 0xEC2420, data at hdr+0x30); best-fit over block list (+0x18 next), size rounded to 16, split when remainder >= 0x100; marks block used (+4=1)
+0x08804124  func   Heap_New                       ; medium: tail-calls Heap_Alloc (684 callers, used after ctor patterns) - probably operator new
+0x0880411C  func   Heap_NewArray                  ; medium: tail-calls Heap_Alloc (269 callers) - probably operator new[] / malloc
+0x0880402C  func   Heap_Free                      ; high: hdr = *(p-4); hdr+4 = 2 (pending); push hdr on g_heap_pending_free via hdr+0x20 (313 callers; probably operator delete)
+0x0880405C  func   Heap_FreeArray                 ; high: identical body to Heap_Free (344 callers; probably operator delete[])
+0x0880408C  func   Heap_AllocAligned              ; high: (size, align): Heap_Alloc(size+align), aligns up, copies header back-pointer to newptr-4
+0x088040D4  func   Heap_AllocAligned2             ; medium: identical to Heap_AllocAligned, separate entry (used by FileMgr ctors)
+0x088042E0  func   Heap_ProcessPendingFrees       ; high: main loop once/frame (+9 others): walks g_heap_pending_free; blocks with s16 delay (+0x10) are decremented and kept, others become free (+4=0) and coalesce with free neighbours (+0x14 prev/+0x18 next), merged headers stamped 0x2C573B9
+0x088042D8  func   Heap_DebugGetFree              ; medium: stub returning 0; used only by "heap_fpsnode*" debug code
+0x088043E0  func   Heap_dtor                      ; medium: destructor of static heap object (vtable 0x08A86F54) registered with atexit in Heap_Alloc
+0x09B89834  data   g_heap_pending_free    4       ; high: singly linked list (via hdr+0x20) of blocks freed this frame
+0x09B89838  data   g_heap_initialized     1       ; high: Heap_Alloc lazy-init guard
+0x09B89848  data   g_heap                 4       ; medium: static heap object (vptr 0x08A86F54)
+0x09B89830  data   g_scratch_in_use       1       ; high: Mem_Get/ReleaseScratchBuffer flag
+0x0994BC80  data   g_scratch_buffer               ; high: fixed buffer right after the heap arena (0x08A897F0+0xEC2420 ~= 0x0994BC10)
+
+# ---- process / task system ----------------------------------------------------------
+0x0887CEA0  func   Proc_ctor                      ; high: base process ctor (this, u16 priority, owner slot*): vptr+0x4C=0x08A87534, PTMF+0 = 0x0887CFAC (nop), PTMF+0x18 = Proc_RunComponents, +0x44 priority, +0x46 flags 0x1001, *owner=this, inserts in g_proc_list by priority, registers in g_proc_registry
+0x0887CD8C  func   Proc_dtor                      ; high: clears *owner (+0x40), deletes all components (+0x24), unlinks from g_proc_list, unregisters from g_proc_registry, frees if flag
+0x0887CC44  func   ProcList_InsertByPriority      ; high: inserts into g_proc_list sorted by u16 +0x44 (ascending), links +0x28 prev/+0x2C next
+0x0887CBEC  func   ProcList_Remove                ; high: unlinks +0x28/+0x2C, updates g_proc_list head
+0x0887CFB4  func   ProcList_GetHead               ; high: returns g_proc_list
+0x0887C874  func   Proc_AddChild                  ; high: (parent, child): child becomes parent's first child (+0x34), sibling links +0x38/+0x3C, child+0x30=parent; moves child next to parent in g_proc_list
+0x0887CAF4  func   Proc_UnlinkFromParent          ; high: removes from sibling list (+0x38/+0x3C), fixes parent first-child (+0x34)
+0x0887CB48  func   Proc_KillTree                  ; high: vtbl+0x10 of Proc: calls vtbl+0x10 on all children (+0x34, next +0x3C); if all succeeded calls own vtbl+0x14 (Kill)
+0x08872AE8  func   Proc_Kill                      ; high: vtbl+0x14 of Proc: if registered, replaces PTMF+0 with Proc_DeleteIfNoChildren (0x08A55C58)
+0x0887CCC4  func   Proc_DeleteIfNoChildren        ; high: PTMF installed by Proc_Kill: when no children left, unlink from parent and vtbl+8 (delete)
+0x08872B54  func   Proc_SetPause                  ; high: vtbl+0x18 of Proc: pause saves PTMF+0 into +0xC and installs nop 0x08804000; unpause restores
+0x08872AC0  func   Proc_Delete                    ; high: vtbl+8: calls vtbl+0xC (dtor) with delete flag 1
+0x0887CD48  func   Proc_RunComponents             ; high: default draw PTMF (+0x18): for each component in +0x24 list (next comp+0x34) call PTMF at comp+4
+0x0887CBDC  func   Proc_AttachComponent           ; high: (proc, comp) -> Component_AttachTo(comp, proc) (91 callers)
+0x08878398  func   Component_AttachTo             ; high: unlisted code (shown as unreached in 0x08872664.s): detaches comp from old owner then appends to owner+0x24 list (comp+0x30 prev, +0x34 next, +0x38 owner)
+0x08878430  func   Component_Detach               ; high: unlisted code right after Component_AttachTo: unlinks comp+0x30/+0x34, clears owner+0x24 head if first, zeroes links
+0x088787FC  func   Component_ctor                 ; high: base component ctor: vptr+0 = 0x08A873FC, PTMF+4 = 0x0887872C, +0x28 = 0x10, +0x44 = 7, +0x42/+0x48 = 1 (13 callers)
+0x0891E384  func   RenderComponent_ctor           ; medium: Component_ctor + vptr 0x08A87EC8, +0x50 matrix/identity, +0x5C 1.0f, samples GE state (sceGeGetCmd 0x54..0x57); 20 derived ctors
+0x0887D83C  func   Task_ctor                      ; high: Proc_ctor(this, 0x4000, 0), vptr 0x08A87550, state +0x5C=0, pause +0x60=0, PTMF+0 = Task_Step, PTMF+0x18 = Task_Draw, PTMF+0x50 = Task_DefaultUpdate (63 callers)
+0x0887D7A0  func   Task_ctorEx                    ; high: like Task_ctor but passes caller priority/owner slot to Proc_ctor (14 callers)
+0x0887D740  func   Task_dtor                      ; high: vptr = 0x08A87550 then Proc_dtor; frees if flag (73 callers)
+0x0887D60C  func   Task_Step                      ; high: (currently TaskManager_Run - rename proposed) per-task state machine run via PTMF+0: state +0x5C 0=init (vtbl+0x1C true -> 1), 1=run (PTMF +0x50; pause flag +0x60==1 -> 2), 2=paused (vtbl+0x20; +0x60==0 -> 1), 3=exit (when no children, vtbl+0x24 true -> 4), 4=Proc_UnlinkFromParent + vtbl+8 delete
+0x0887D5D4  func   Task_Draw                      ; high: default PTMF+0x18 for tasks: Proc_RunComponents only while state==1
+0x0887D5C4  func   Task_DefaultUpdate             ; high: default PTMF+0x50, returns 1
+0x0887D5CC  func   Task_DefaultInit               ; high: Task vtbl+0x1C default, returns 1
+0x0887D5BC  func   Task_DefaultExit               ; high: Task vtbl+0x24 default, returns 1
+0x0881BB54  func   Task_DefaultPausedUpdate       ; high: Task vtbl+0x20 default, returns 1 (shared by 79 task vtables)
+0x0881BB5C  func   Task_SetPause                  ; high: Task vtbl+0x18: +0x60 = a1
+0x0881BB64  func   Task_Kill                      ; high: Task vtbl+0x14: state +0x5C = 3 (exit)
+0x0887D4E4  func   Task_KillTree                  ; high: Task vtbl+0x10: in state 1/2, KillTree children then own vtbl+0x14
+0x0887D584  func   Task_KillVirtual               ; high: Task vtbl+0x28: tail-jumps vtbl+0x10
+0x0887D594  func   Task_Delete                    ; high: Task vtbl+8: vtbl+0xC(this, 1)
+0x0887CFAC  func   Proc_NopUpdate                 ; medium: default base PTMF+0 (2 insns)
+0x09BC778C  data   g_proc_list            4       ; high: head of priority-sorted process list (prev +0x28, next +0x2C)
+0x09BC7790  data   g_proc_registry        0x400   ; high: 256-slot table of live process objects (Proc_ctor fills first null slot)
+0x08A87534  data   vt_Proc                        ; high: base process vtable (entries at +8: Delete, dtor, KillTree, Kill, SetPause)
+0x08A87550  data   vt_Task                        ; high: task vtable (+8 Delete, +0xC dtor, +0x10 KillTree, +0x14 Kill, +0x18 SetPause, +0x1C Init, +0x20 PausedUpdate, +0x24 Exit, +0x28 KillVirtual)
+0x08A873FC  data   vt_Component                   ; high: component base vtable (Component_ctor)
+0x08A55D98  data   k_ptmf_Task_Step       0xC     ; high: PTMF constant {delta,idx,TaskManager_Run(0x08A55DA0)} copied to task+0 by Task_ctor
+
+# ---- named tasks / processes -----------------------------------------------------------
+0x08877EB8  func   PadProc_ctor                   ; high: System+0x20 process (vtable 0x08A873E0); its update PTMF 0x08877E34 calls Pad_Update(&g_pad)
+0x08877E34  func   PadProc_Update                 ; high: Pad_Update(Pad_GetSystem())
+0x08877E58  func   PadProc_dtor                   ; high: vtable 0x08A873E8 slot; Proc_dtor + free
+0x0887D4D8  func   Pad_GetSystem                  ; high: returns &g_pad (0x09BC7C0C)
+0x0887D2C4  func   Pad_Update                     ; high: for 4 ports: reads via Pad_ReadPort, on failure Pad_ClearPort + retry counter 0x63 (+0x214), snapshots button words into 0x09BC7B90 (4 x 0x1C)
+0x0887CFC0  func   Pad_ReadPort                   ; high: sceCtrlPeekBufferPositive based reader for the system pad (menus)
+0x0887D3A8  func   Pad_ClearPort                  ; high: zeroes per-port state of g_pad
+0x09BC7C0C  data   g_pad                          ; high: system pad state (4 ports; +0x104.. button words, +0x214 retry count, +0x224)
+0x09BC7B90  data   g_pad_snapshot         0x70    ; medium: 4 x 0x1C copied button words from Pad_Update
+0x08909BB4  func   KonamiLogoTask_Create          ; high: Proc_ctor + vtable 0x08A87E14, opens "KONAMI_LOGO.BPX" via FileReq_Open, PTMF+0 from D_08A5D2F0 (-> 0x08909830)
+0x08909830  func   KonamiLogoTask_Update          ; high: prints "Loading Konami Logo", waits FileReq_IsReady, looks up "KONAMI480272.BPX"; pointed to by PTMF data 0x08A5D2F8
+0x08909AA0  func   KonamiLogoTask_dtor            ; high: vtable 0x08A87E20 slot; FileReq_Close, Proc_dtor
+0x0890AB90  func   TitleTask_Create               ; medium: loads "CAS2_TITLE.BPX"/"TPP_TITLE.BPX", vtable 0x08A87E30, PTMF D_08A5D3C8 -> 0x0890A808
+0x0890A808  func   TitleTask_Update               ; medium: prints "Title Loading"; PTMF data 0x08A5D3D0
+0x0890AA14  func   TitleTask_dtor                 ; medium: vtable 0x08A87E3C slot
+0x08921FE4  func   MovieTask_Create               ; high: Task_ctor + vtable 0x08A87F84, PTMF D_08A5E2CC (-> MovieTask_Update), checks sceKernelTotalFreeMemSize
+0x089219C8  func   MovieTask_Update               ; high: PTMF data 0x08A5E2D4; opens movie, Movie_Open, decodes frames (Movie_DecodeFrame), Movie_Close at end
+0x08921DF8  func   MovieTask_dtor                 ; high: vtable 0x08A87F90 slot; Movie_Close + Task_dtor
+
+# ---- debug print (stripped) --------------------------------------------------------
+0x08878AC4  func   DebugPrint_ctor                ; high: System+0x18 object (4 bytes) -> buffer 0x09BC5610, stored in 0x09BC560C
+0x088788A8  func   DebugPrint_AddText             ; high: (dbg, x, y, str): appends a text record (x,y,size 0x10) with escape-code parsing to the buffer
+0x08879D20  func   DebugPrintf                    ; high: vsprintf (0x08818F1C) into 0x250 buffer + colour prefix, then DebugPrint_AddText via g_system+0x18 (callers print "Loading Konami Logo", "Title Loading")
+0x08879DC8  func   DebugPrintfAt                  ; high: same as DebugPrintf without colour prefix (37 callers)
+0x08879D00  func   DebugPrint_ColorPrefix         ; medium: writes escape 0x05 + 24-bit colour into a buffer
+0x08878A9C  func   DebugPrint_Clear               ; high: resets record pointers at start of System_UpdateProcs
+0x088789A4  func   DebugPrint_Flush               ; high: unlisted code (in 0x08872664.s); walks records but draws nothing (stripped); reached via 0x08878A94 from System_DrawProcs
+0x09BC560C  data   g_debugprint           4       ; high: DebugPrint object
+
+# ---- files: archives (KCEO "ARCDT 1.0") and file manager --------------------------------
+0x08878AEC  func   FileSys_Init                   ; high: FileMgr_OpenArchives(FileMgr_GetInstance(), g_disc_mode ? g_arc_paths_disc : g_arc_paths_host, g_disc_mode)
+0x08A55D00  data   g_arc_paths_host       8       ; high: {"host1:d:/WORK/PSP/Arc/MAIN.ARC", ".../DG.ARC"} (null-terminated list)
+0x08A55D54  data   g_arc_paths_disc       8       ; high: {"disc0:/PSP_GAME/USRDIR/Arc/MAIN.ARC", ".../DG.ARC"}
+0x0887913C  func   FileMgr_GetInstance            ; high: static-local singleton (guard 0x09BC6624, object 0x09BC6634, atexit dtor 0x0887986C)
+0x088798E0  func   FileMgr_ctor                   ; high: vptr 0x08A8740C, 64 request nodes of 0x24 at +0x34, queue ptrs +0x934/+0x938, new AsyncReader (0xA0C4) at +4
+0x0887986C  func   FileMgr_dtor                   ; high: vtable 0x08A87414; deletes AsyncReader
+0x088797BC  func   FileMgr_OpenArchives           ; high: (mgr, pathlist, discMode): +0x10 = discMode; for each path new Arc (0x238, align 0x40) into +0x14[i], ++count +0xC
+0x09BC6634  data   g_filemgr              0x978   ; high: FileMgr: +0 vptr, +4 AsyncReader*, +0xC archive count, +0x10 disc mode, +0x14 Arc*[] (0=MAIN.ARC, 1=DG.ARC), +0x34 64x0x24 request nodes, +0x934 queue head, +0x938 free node, +0x93C, +0x960 s16 queued count, +0x96C queued bytes
+0x09BC6624  data   g_filemgr_guard        1       ; high: FileMgr_GetInstance init guard
+0x088708EC  func   Arc_ctor                       ; high: (arc, path, ?, discMode): vptr 0x08A8739C, +0x230 = a2, then Arc_Open(path)
+0x08870644  func   Arc_Open                       ; high: retry state machine (switch 0x08A33144) gated by UMD state: sceIoOpen -> read 0x1C header to +0x210 -> read count*0x24 entry table at hdr+0x14 to +0x22C -> 0x200-byte hash buckets to +4 -> (count+0x100)*2 chain array to +0x204; waits vblank between retries
+0x08870558  func   Arc_Close                      ; high: sceIoClose(+0x234) and frees tables
+0x088705E8  func   Arc_dtor                       ; high: vtable 0x08A873A4 slot; Arc_Close + free
+0x08870418  func   Arc_FindFile                   ; high: (arc, name) -> entry index or -1; 8-bit hash h = sum(c*(c*(c+1)+1)) & 0xFF, bucket s16 at arc+4+2h indexes chain array arc+0x204 (-1 terminated), names compared with entry+0
+0x088703AC  func   Arc_GetFileSize                ; high: entries[i].size (+0x1C of 0x24-byte entry)
+0x088703C8  func   Arc_GetFileOffset              ; high: entries[i] +0x20 (data offset)
+0x088703E4  func   Arc_GetAllocSize               ; high: size rounded up to 0x800 (sector) + 0x800
+0x08870190  func   Arc_ReadFileAsync              ; high: computes sector-rounded size of entry and tail-calls 0x088701D0 (AsyncReader read)
+0x088701D0  func   Arc_IssueRead                  ; medium: queues a read on the AsyncReader (0x08877CD0)
+0x08877D74  func   AsyncReader_ctor               ; high: 0xA0C4-byte reader, vptr 0x08A873D4, 0x1031-byte buffer object (0x08878338)
+0x08877DE8  func   AsyncReader_dtor               ; high: vtable 0x08A873DC slot
+0x08877CD0  func   AsyncReader_Update             ; high: if UMD OK, runs AsyncReader_Step (0x088778D8)
+0x088778D8  func   AsyncReader_Step               ; high: sceIoLseekAsync/sceIoReadAsync/sceIoPollAsync state machine, Dcache writeback
+0x08878D6C  func   FileReq_Open                   ; high: (req, name, arcIdx): Arc_FindFile twice, FileMgr_QueueRead -> cache entry at req+0x1C; req+8=1, +0x10 = file size, +0x14 file index, +0x18 arc index (59 callers)
+0x08878EB0  func   FileMgr_QueueRead              ; high: (mgr, fileIdx, arcIdx): returns existing cache entry (++ref) or new one; buffer = Heap_AllocAligned(allocSize,0x40) or Mem_GetScratchBuffer for arcIdx 1 (DG.ARC); enqueues node via FileMgr_EnqueueRequest
+0x08879638  func   FileMgr_EnqueueRequest         ; high: copies 0x24-byte request into free node (max 64), adds file size to +0x96C, +++0x960
+0x08879544  func   FileMgr_CancelRequest          ; high: removes a queued node for a cache entry (unlink +0x14/+0x18), subtracts size, --count
+0x088791A4  func   FileMgr_Update                 ; high: per frame (from System_DrawProcs): FileMgr_ProcessQueue + AsyncReader_Update
+0x08879298  func   FileMgr_ProcessQueue           ; medium: starts next read (Arc_ReadFileAsync), completes/frees nodes (0x088793FC, 0x088791D4)
+0x088791D4  func   FileCache_ReleaseCancelled     ; medium: frees cache entries released while pending (counters 0x09BC777C/0x09BC7780)
+0x08878BD4  func   FileReq_Close                  ; high: (req, deleteFlag): --ref on cache entry; when 0 cancel or free buffer (Heap_Free / Mem_ReleaseScratchBuffer for DG.ARC) and clear entry (60 callers)
+0x08878BA8  func   FileReq_IsReady                ; high: cache entry state (+0xC) == 3 (or req+4 for direct)
+0x08878B90  func   FileReq_GetData                ; high: cache entry +0 buffer (or req+0)
+0x08878B58  func   FileReq_FindInPak              ; high: Pak_FindFile(FileReq_GetData(req), name) (78 callers)
+0x09BC6FAC  data   g_file_cache           0x7D0   ; high: 100 x 0x14 entries: +0 buffer, +4 s16 file idx, +6 s16 arc idx, +8 s16 refcount, +0xA s16 cancel flag, +0xC state (3=loaded), +0x10
+0x09BC777C  data   g_file_cache_count     4       ; high: live cache entries
+0x09BC7780  data   g_file_cache_cancelled 4       ; medium: entries released before load finished
+
+# ---- files: BPX package (sub-file directory) ----------------------------------------------
+0x08870B1C  func   Pak_FindIndex                  ; high: (pak, name) -> index or -1; header +0x18 count, +0x20 dir offset (0x20-byte entries: name[0x18], +0x18 data offset, +0x1C size), +0x24 hash offset (256 s16 buckets + chain at +0x200, same hash as Arc); linear search if +0x24==0
+0x08870A84  func   Pak_FindFile                   ; high: pak + entries[Pak_FindIndex].offset, or 0 (111 callers)
+0x08870A30  func   Pak_GetFileSizeByName          ; high: entries[idx].size (+0x1C)
+0x08870ACC  func   Pak_GetFileByIndex             ; high: pak + entries[i].offset (22 callers)
+0x08870AF8  func   Pak_GetEntry                   ; high: &entries[i]
+0x08870D10  func   Pak_GetEntryChecked            ; high: &entries[i] if i < count else 0
+0x0887093C  func   Pak_GetAllFiles                ; high: (out[], pak): converts offset table at pak+0x1C (count +0x18) to absolute pointers, null-terminates, returns count+1
+
+# ---- files: PRX modules --------------------------------------------------------------
+0x0891E00C  func   Module_LoadList                ; high: for each name: build path from "disc0:/PSP_GAME/USRDIR/module/" or host1 devkit kmodule/module dirs, sceKernelLoadModule + StartModule (Unload on fail), waits for UMD
+0x0891DF48  func   Module_LoadSystemModules       ; high: PowerLock; Module_LoadList(ids 0x09BE8558, list 0x08A5DA6C: sc_sascore, ifhandle, memab, pspnet_adhoc_auth, pspnet, pspnet_inet, pspnet_apctl, pspnet_adhoc, pspnet_adhocctl); CheckCallback; PowerUnlock
+0x0891DE8C  func   Module_LoadMpegModules         ; high: same for list 0x08A5DAF0: videocodec, audiocodec, mpegbase, mpeg (ids 0x09BE857C)
+0x08A5DA6C  data   g_modlist_system               ; high: PRX name list (sc_sascore.prx ... pspnet_adhocctl.prx)
+0x08A5DAF0  data   g_modlist_mpeg                 ; high: PRX name list (videocodec/audiocodec/mpegbase/mpeg.prx)
+0x09BE8558  data   g_modids_system                ; high: module IDs from Module_LoadSystemModules
+0x09BE857C  data   g_modids_mpeg          0x10    ; high: module IDs from Module_LoadMpegModules
+
+# ---- movie (sceMpeg / PMF) ---------------------------------------------------------------
+0x08922940  func   Movie_Open                     ; high: sceMpegInit, ringbuffer (Mem_GetScratchBuffer), sceMpegCreate, opens PMF from 0x08A5DD3C (host) / 0x08A5DE24 (disc) table, RegistStream, creates "readThread"/"soundThread" + sync_sema
+0x08922268  func   Movie_Close                    ; high: stops decode, terminates threads, deletes semas, frees ES buffers, sceMpegFinish
+0x08922464  func   Movie_DecodeFrame              ; high: GetAvcAu/AvcDecode, GetAtracAu/AtracDecode, frame-rate sync via sceDisplayGetFramePerSec
+0x08922D5C  func   Movie_ReadHeader               ; high: reads PMF header, sceMpegQueryStreamOffset/Size
+0x08922ED0  func   Movie_Resume                   ; high: sceKernelResumeThread on read/sound threads (power resume)
+0x08922F34  func   Movie_Suspend                  ; high: sceKernelSuspendThread on read/sound threads (power suspend / exit)
+0x08923C48  func   Thread_MovieReadMain           ; high: entry of "readThread": sceMpegRingbufferPut while space, signals sync_sema
+0x08923E58  func   Thread_MovieSoundMain          ; high: entry of "soundThread": waits sema, outputs ATRAC PCM via Wave_OutputPannedBlocking
+0x08923D54  func   Movie_RingbufferAvailable      ; high: sceMpegRingbufferAvailableSize wrapper
+0x08923DF4  func   Movie_CreateDecodeSema         ; high: "decode_sleep_sema"
+0x08923DC0  func   Movie_DeleteDecodeSema         ; high: sceKernelDeleteSema
+0x0892429C  func   MovieAudio_Init                ; high: "sound_lock_sema", PCM buffers, audio channel len/volume
+0x0892418C  func   MovieAudio_Term                ; high: deletes sema, frees buffers
+0x089240D4  func   MovieAudio_Submit              ; medium: locks sound_lock_sema and hands decoded PCM to soundThread
+0x089245C0  func   MovieFile_Open                 ; high: sceIoOpen under PowerLock, device-aware (host0/host1/disc0/prfat0/ms0)
+0x089244D0  func   MovieFile_Read                 ; high: sceIoRead under PowerLock with UMD check
+0x08924434  func   MovieFile_Seek                 ; high: sceIoLseek under PowerLock
+0x08924574  func   MovieFile_Close                ; high: sceIoClose under PowerLock
+0x08A5DD3C  data   g_movie_paths_host     0x14    ; high: host1 PMF paths (opening, entry, sector00, sector01, ending)
+0x08A5DE24  data   g_movie_paths_disc     0x14    ; high: disc0:/PSP_GAME/USRDIR/movie/*.pmf
+
+# ---- sound driver (Konami Sd*) -----------------------------------------------------------
+0x0892E68C  func   Sound_Init                     ; high: Sd_Init; Sd_SetDataPath("disc0:/PSP_GAME/USRDIR/SOUND/" or host1 path); Sd_RequestFirstLoad; waits (vblank) while Sd_IsLoading
+0x089872CC  func   Sd_Init                        ; high: tail-calls SdDriver_Init
+0x089872C4  func   Sd_Exit                        ; high: tail-calls SdDriver_Exit
+0x08986734  func   SdDriver_Init                  ; high: SdIO_Init (libwave), SdLoad_Init, clears queues, creates "SDMAINTHREAD" (errors "SdDriverInit Error...")
+0x089866B4  func   SdDriver_Exit                  ; high: SdSas stop, SdLoad stop, SdIO_Exit ("sceWaveEnd() error"), suspends main thread
+0x089864D4  func   Thread_SdMainMain              ; high: entry of SDMAINTHREAD ("SdMainThread Start"): loop processes set/control queues, sequencer tick, DelayThreadCB
+0x08988D30  func   SdLoad_Init                    ; high: creates "SDLOADMAINTHREAD", resets load queue
+0x0898999C  func   Thread_SdLoadMain              ; high: entry of SDLOADMAINTHREAD: sleeps, pops load requests (queue 0x09E339D8), runs SdLoad_FirstLoad etc.
+0x08989AC8  func   SdSas_Init                     ; high: __sasInit, reverb setup, creates "SDSASTHREAD"
+0x08989C50  func   Thread_SdSasMain               ; high: entry of SDSASTHREAD: __sasCore into PCM buffer, Wave_OutputPannedBlocking
+0x08989A78  func   SdSas_Stop                     ; medium: sets stop flag and waits (DelayThreadCB)
+0x08984774  func   Sd_SetSound                    ; high: (code, p1, p2, p3) enqueue into 48-entry ring 0x09BEC558 (0x1C each, head 0x09BECA98/tail 0x09BECA9C); "Sound Set Error: Sound Buffer is an Overflow"
+0x089846DC  func   Sd_SetControl                  ; high: (code, type 0..3, p1, p2) enqueue into 48-entry ring 0x09BECAA4 (8 bytes each)
+0x08984310  func   Sd_IsPlaying                   ; high: (code): scans 32 tracks at 0x09BECC30 (stride 0x1F8); code 0 -> any active
+0x089872B4  func   Sd_Play                        ; high: Sd_SetSound(code,0,0,0) (4 external callers)
+0x08987294  func   Sd_PlayEx3                     ; high: Sd_SetSound(code,a1,a2,0) (7 external callers)
+0x089872AC  func   Sd_PlayEx                      ; high: Sd_SetSound(code,a1,a2,a3)
+0x0898729C  func   Sd_PlayParam                   ; high: Sd_SetSound(code,0,a1,0)
+0x0898728C  func   Sd_Control3                    ; high: Sd_SetControl(code,a1,a2,0)
+0x08987284  func   Sd_Control                     ; high: Sd_SetControl(code,a1,a2,a3)
+0x0898714C  func   Sd_SetControlType3             ; medium: Sd_SetControl(code & 0x7FFFFFFF, 3, clamp(v,1,255), 0) - likely fade/volume time
+0x0898727C  func   Sd_IsPlayingCode               ; high: tail-calls Sd_IsPlaying
+0x089871F4  func   Sd_SetVolumeLevel              ; medium: (kind 0/1, level 0..14) -> 0x08983510 stores 0x08A6841C / 0x08A68420 (BGM/SE option volumes?)
+0x08983510  func   Sd_StoreVolumeLevel            ; medium: kind 0 -> 0x08A6841C, kind 1 -> 0x08A68420
+0x08988C64  func   SdLoad_Request                 ; high: (type, arg) into 8-entry ring 0x09E339D8 (head 0x09E339D0, tail 0x09E339D4); "SdLoad Error: Request Buff Over."
+0x08987250  func   Sd_RequestFirstLoad            ; high: SdLoad_Request(0,0), returns 1
+0x089871CC  func   Sd_RequestBankLoad             ; medium: SdLoad_Request(3, clamp(n,1,6))
+0x08987180  func   Sd_RequestWaveLoad             ; medium: SdLoad_Request(4, packed(bank 8..20 - 8, a1..t0))
+0x089880C4  func   SdLoad_IsBusy                  ; high: queue non-empty || busy flag 0x09E339BC
+0x08987248  func   Sd_IsLoading                   ; high: tail-calls SdLoad_IsBusy
+0x089880F0  func   SdLoad_SetBasePath             ; high: copies path to 0x09E33A68, host flag 0x09E339CC = path starts with "host"
+0x08987274  func   Sd_SetDataPath                 ; high: tail-calls SdLoad_SetBasePath
+0x08983548  func   SdLoad_FirstLoad               ; high: "SDLOADER_FIRSTLOAD"; SdSas_Init, loads system info + wave banks ("Wave Bank[%2d] loaded to ...")
+0x08988838  func   SdLoad_LoadSystemInfo          ; high: loads BGM header / Wave info+header / SE info+header from WaveData.bin, SeData.bin, TrSeData.bin ("SdSystemInfo Error ...")
+0x08988680  func   SdLoad_LoadWaveBank            ; high: "WaveData.bin" bank load into SPU memory (SpuMem_Alloc/Free), 10 calls from FirstLoad
+0x08988218  func   SdLoad_LoadTrSeData            ; high: "TrSeData.bin" load into SPU memory
+0x089898DC  func   SdLoad_ReadFile                ; high: open/seek/read/close sequence via async helpers
+0x089896F0  func   SdLoadIo_Open                  ; high: sceIoOpenAsync + UMD wait ("SdLoad Error: \"%s\" open failed")
+0x08989538  func   SdLoadIo_Seek                  ; high: sceIoLseekAsync ("seek failed")
+0x089892BC  func   SdLoadIo_Read                  ; high: sceIoReadAsync ("read failed")
+0x089891EC  func   SdLoadIo_Close                 ; high: sceIoCloseAsync ("close req failed")
+0x08983E00  func   SpuMem_Alloc                   ; high: "[sd_error]SpuMemAlloc pull number illigal", "cant SpuMemAlloc()", "SdAlloc Warning: Free List Full."
+0x08983BFC  func   SpuMem_Free                    ; high: "SpuMemFree(%08x); illigal address.", "[sd_error]... free list missing"
+0x08984058  func   SoundBuffer_Init               ; high: "SoundBuffer Init OK." total/free ranges
+0x08987D64  func   SdIO_Init                      ; high: libwave init ("SdIOSetInit Error: libwave initialize failed.")
+0x08987D08  func   SdIO_Exit                      ; high: "SdIOExit Error: libwave exit failed."
+0x08987BE0  func   SdIO_SetADSR                   ; high: "SdIOSas Error: ADSR(%d) set failed"
+0x08987DDC  func   SdIO_SetEffect                 ; high: "SdIOSas Error: Effect(Mode = %d) set failed"
+0x08987F20  func   SdIO_SetVoice                  ; high: "SdIOSas Error: Voice(%d) / Pitch / Volume set failed"
+0x0898DB04  func   SdSas_Core                     ; high: __sasCore wrapper
+0x0898DB5C  func   SdSas_InitCore                 ; high: __sasInit + volume/pitch/simple ADSR defaults
+0x0898DC5C  func   SdSas_KeyOn                    ; high: __sasSetKeyOn wrapper
+0x0898DC98  func   SdSas_KeyOff                   ; high: __sasSetKeyOff wrapper
+0x0898DCD4  func   SdSas_SetVolume                ; high: __sasSetVolume wrapper
+0x0898DD38  func   SdSas_SetPitch                 ; high: __sasSetPitch wrapper
+0x0898DD88  func   SdSas_SetVoice                 ; high: __sasSetVoice wrapper
+0x0898DDE4  func   SdSas_SetNoise                 ; high: __sasSetNoise wrapper
+0x0898DE30  func   SdSas_SetADSR                  ; high: __sasSetADSR wrapper
+0x0898DE9C  func   SdSas_SetADSRMode              ; high: __sasSetADSRmode wrapper
+0x0898DF08  func   SdSas_SetSL                    ; high: __sasSetSL wrapper
+0x0898DF54  func   SdSas_SetSimpleADSR            ; high: __sasSetSimpleADSR wrapper
+0x0898DFA8  func   SdSas_GetEndFlag               ; high: __sasGetEndFlag wrapper
+0x0898DFE4  func   SdSas_GetEnvelopeHeight        ; high: __sasGetEnvelopeHeight wrapper
+0x0898E020  func   SdSas_RevVON                   ; high: __sasRevVON wrapper
+0x0898E06C  func   SdSas_RevEVOL                  ; high: __sasRevEVOL wrapper
+0x0898E0B8  func   SdSas_RevType                  ; high: __sasRevType wrapper
+0x0898E0F4  func   SdSas_RevParam                 ; high: __sasRevParam wrapper
+0x09BEC558  data   g_sd_set_queue         0x540   ; high: Sd_SetSound ring (48 x 0x1C)
+0x09BECAA4  data   g_sd_ctrl_queue        0x180   ; high: Sd_SetControl ring (48 x 8)
+0x09BECC30  data   g_sd_tracks                    ; high: 32 sound tracks x 0x1F8 (+4 code, +0x124 state)
+0x09E339D8  data   g_sdload_queue         0x40    ; high: SdLoad_Request ring (8 x {type,arg})
+0x09E33A68  data   g_sdload_path          0x40    ; high: sound data base path
+
+# ---- libwave (SCE audio helper used by Sd/movie) ---------------------------------------------
+0x0885D5E8  func   Wave_Init                      ; medium: sceAudioChReserve channels (release on failure); called from SdIO_Init
+0x0885E350  func   Wave_StartThread               ; high: creates "SceWaveMain" thread
+0x0885E3F4  func   Thread_SceWaveMainMain         ; high: entry of SceWaveMain: mixes (0x0885E510) and sceAudioOutputBlocking
+0x0885E07C  func   Wave_Exit                      ; medium: WaitThreadEnd/DeleteThread of SceWaveMain, release channels
+0x0885DFC4  func   Wave_OutputPannedBlocking      ; high: sceAudioOutputPannedBlocking wrapper (movie + sas threads)
+0x0885DE84  func   Wave_SetChannelDataLen         ; high: sceAudioSetChannelDataLen wrapper
+0x0885DEF4  func   Wave_SetChannelVolume          ; high: sceAudioChangeChannelVolume wrapper
+
+# ---- input: per-player pad thread ----------------------------------------------------------
+0x088A1F14  func   PlayerPad_StartThread          ; medium: (player setup) creates "PLAYERTHREAD" (0x0889D6DC) and "PlayerPadData_Sema" (stored player+0x8BC), registers vblank slot 1 = PlayerPad_VblankWake
+0x0889D6DC  func   Thread_PlayerMain              ; high: entry of PLAYERTHREAD: sleeps until vblank wake; under sema reads sceCtrlPeekBufferPositive, remaps PSP buttons to game bits, writes sample to player+0x5B0+16*n (n = s8 player+0x94E, max 5); in net games first pulls remote pad (0x08936AE0)
+0x0889D6A0  func   PlayerPad_VblankWake           ; high: vblank sub-intr slot 1 handler: sceKernelWakeupThread(PLAYERTHREAD of local player)
+0x0889D640  func   PlayerPad_SuspendThread        ; high: sceKernelSuspendThread (from Main_ExitCallback)
+0x0889DF54  func   PlayerPad_Consume              ; medium: game side: takes PlayerPadData_Sema, processes buffered samples, releases
+0x09BC91F0  data   g_pad_prev_buttons     4       ; high: previous remapped buttons for pressed/released edges. sample: +0 held, +4 pressed, +8 released, +0xC s16 lx-128, +0xE s16 ly-128; bits SELECT->0x100 START->0x200 UP->0x1000 RIGHT->0x2000 DOWN->0x4000 LEFT->0x8000 L->0x10 R->0x40 TRI->0x8 CIRCLE->0x4 CROSS->0x1 SQUARE->0x2
+
+# ---- UMD / MemoryStick / power / exit ------------------------------------------------------
+0x08997690  func   Umd_GetInstance                ; high: static-local singleton (guard 0x09E35160, obj 0x09E35170, vptr-ish 0x08A88A94)
+0x08997638  func   Umd_Init                       ; high: if g_umd_enabled, Umd_Activate
+0x089973E0  func   Umd_Activate                   ; high: "INSERT_EJECT_UMD" callback + sceUmdRegisterUMDCallBack, sceUmdCheckMedium, sceUmdActivate("disc0:"), sceUmdWaitDriveStat
+0x089974D4  func   Umd_Callback                   ; high: INSERT_EJECT_UMD callback entry (os_objects.tsv)
+0x08997604  func   Umd_GetState                   ; medium: Umd_StateFromDriveStat(this) - polled by every file reader before I/O
+0x08997548  func   Umd_StateFromDriveStat         ; medium: maps drive-stat bits (+0x10: 1,2,8,0x10,0x20) to 0..4; 0 when UMD disabled
+0x09E35170  data   g_umd                          ; high: UMD manager singleton
+0x0899CF20  func   MemStick_RegisterCallback      ; high: "MemoryStick" callback + sceIoDevctl("mscmhc0:", register)
+0x089984D0  func   MemStick_Callback              ; high: MemoryStick callback entry (os_objects.tsv); writes 0x08A6C2C8
+0x08A6C2C8  data   g_ms_state             4       ; medium: last MemoryStick insert/eject event
+0x089958F4  func   Power_GetInstance              ; high: static-local singleton (guard 0x09E350D8, obj 0x09E350E8)
+0x08995888  func   Power_RegisterCallback         ; high: "PowerCB" sceKernelCreateCallback + scePowerRegisterCallback
+0x089955DC  func   Power_Callback                 ; high: PowerCB entry: on suspend Movie_Suspend, on resume Movie_Resume, timestamps
+0x089957BC  func   Power_Tick                     ; high: once per frame: sceKernelPowerTick (blocks auto-suspend) depending on +0x10/+0x11/+0x12 flags, 1 s timeout via GetSystemTimeLow
+0x09E350E8  data   g_power                        ; high: Power manager singleton
+
+# ---- save data / system dialogs ---------------------------------------------------------
+0x0899D094  func   SaveMgr_GetInstance            ; high: static-local singleton (guard 0x09E40A40, obj 0x09E40A80)
+0x0899B6B4  func   SaveMgr_ctor                   ; high: "ms0:/PSP/SAVEDATA/ULUS10019", "CODED ARMS Player's Save Data", "NewData"
+0x0899B5CC  func   SaveMgr_dtor                   ; high: atexit dtor / vtable 0x08A88AA8 slot
+0x09E40A80  data   g_savemgr                      ; high: save manager singleton; sceUtilitySavedataParam at +0x1C00 (mode +0x1C30)
+0x0899CA08  func   SaveMgr_ExecCommand            ; medium: command switch dispatching to SaveData_* and raw ms0: file ops
+0x0899A2F4  func   SaveData_Save                  ; high: savedata modes 1/3/5 (AUTOSAVE/SAVE/LISTSAVE), sets ICON0.PNG/ICON1.PMF/SND0.AT3/PIC1.PNG
+0x08997FF4  func   SaveData_Load                  ; medium: remaining load-style savedata call (same pattern, param via 0x08997A20)
+0x08997C5C  func   SaveData_Delete                ; high: savedata modes 6/7 (LISTDELETE/DELETE)
+0x08997730  func   SaveData_GetSizes              ; high: savedata mode 8 (SIZES)
+0x0899C87C  func   SaveData_UpdateDialog          ; high: sceUtilitySavedataGetStatus/Update/ShutdownStart
+0x089A5650  func   MsgDialog_Update               ; high: sceUtilityMsgDialogInitStart/Update/GetStatus/ShutdownStart
+0x08936F90  func   Netconf_UpdateDialog           ; high: sceUtilityNetconfGetStatus/Update/ShutdownStart
+0x089A54CC  func   SysDialog_Update               ; high: called by Display_BeginFrame while a utility dialog is active: savedata/msgdialog/netconf update then swap
+0x089A55B4  func   SysDialog_IsActive             ; high: returns 0x09E4B3A0
+0x09E4B3A0  data   g_sysdialog_active     4       ; high: non-zero while a sceUtility dialog runs
+
+# ---- ad-hoc networking ----------------------------------------------------------------
+0x0891D4C0  func   Net_Create                     ; high: new + Net_ctor; stored at System+0x28
+0x0891D2F4  func   Net_ctor                       ; high: Proc_ctor, vtable 0x08A87EAC, g_net_session=this, Net_Init, local MAC (sceNetGetLocalEtherAddr/EtherNtostr), PtpPeer_StartThread
+0x0891D270  func   Net_dtor                       ; high: PtpPeer_StopThread, Pdp close, Net_Term, Proc_dtor
+0x0891D4B4  func   Net_GetSession                 ; high: returns g_net_session (98 callers; null when offline)
+0x09BE8344  data   g_net_session          4       ; high: network session object
+0x0891858C  func   Net_Init                       ; high: sceNetInit, sceNetAdhocInit, sceNetAdhocctlInit, Adhocctl_AddHandler (rolls back on failure)
+0x08918530  func   Net_Term                       ; high: Adhocctl_DelHandler, adhocctl/adhoc/net Term
+0x08918CE4  func   Net_Update                     ; high: called from main loop when Net_GetSession() != 0: Pdp_Send of local state
+0x0891D81C  func   Adhocctl_AddHandler            ; high: "sceNetAdhocctlAddHandler() failed"
+0x0891D780  func   Adhocctl_DelHandler            ; high: "sceNetAdhocctlDelHandler() failed"
+0x0891D688  func   Adhocctl_Connect               ; high: sceNetAdhocctlGetState + sceNetAdhocctlConnect
+0x0891C75C  func   Adhocctl_Scan                  ; high: sceNetAdhocctlScan
+0x0891D4F0  func   Adhocctl_GetState              ; high: sceNetAdhocctlGetState
+0x0891ABB8  func   Adhocctl_ExitGameMode          ; high: sceNetAdhocctlExitGameMode
+0x08936C98  func   Pdp_Create                     ; high: sceNetAdhocPdpCreate
+0x08936B8C  func   Pdp_Send                       ; high: sceNetAdhocPdpSend
+0x08936AE0  func   Pdp_Recv                       ; high: sceNetAdhocPdpRecv (PLAYERTHREAD uses it for remote pads)
+0x08936BD4  func   Net_CloseSockets               ; high: terminate/delete thread, sceNetAdhocPdpDelete, sceNetAdhocPtpClose
+0x08936D98  func   Net_Abort                      ; medium: called from Main_ExitCallback; stops PTP peer thread
+0x089F9908  func   PtpPeer_StartThread            ; high: creates "PTPPeerThread" + "PTPPeerSema", vblank slot 2 = PtpPeer_VblankWake
+0x089F96E4  func   Thread_PTPPeerMain             ; high: entry of PTPPeerThread: sleep, under sema runs PtpPeer_Exchange
+0x089F9570  func   PtpPeer_VblankWake             ; high: vblank slot 2 handler: wakes PTPPeerThread
+0x089F9864  func   PtpPeer_StopThread             ; high: releases vblank slot 2, terminate/delete thread, delete sema
+0x089F90F8  func   PtpPeer_Exchange               ; high: sceNetAdhocctlGetPeerList, Ptp connect/listen/accept, send/recv
+0x089F8C2C  func   Ptp_Connect                    ; high: sceNetAdhocPtpOpen + Connect
+0x089F8E90  func   Ptp_Accept                     ; high: sceNetAdhocPtpListen + Accept
+0x089F8AB0  func   Ptp_Send                       ; high: sceNetAdhocPtpSend + Flush
+0x089F88D4  func   Ptp_Recv                       ; high: sceNetAdhocPtpRecv
+
+# notes
+#
+# BOOT ORDER
+#  module_start (0x089E4840) creates "user_main" (Thread_UserMainMain 0x089E460C): newlib crt0 (argv, reent)
+#  -> main 0x0892E3DC: static ctors (0x0881A804 -> 0x0881A6E8 over 0x08A86E88..0x08A86F54), Main_StartMainThread
+#  -> thread "main" (prio 0x2A, 256 KB stack) Thread_MainMain 0x0892E4E0; user_main sleeps forever.
+#  Thread_MainMain init, in order:
+#   SysParam_GetInstance; ExitCB (Main_ExitCallback); Boot_ShowSplashImage (Gu init + embedded PSPI01 image);
+#   Umd_Init (activate disc0, INSERT_EJECT_UMD cb); MemStick_RegisterCallback; Module_LoadSystemModules (sascore + pspnet*);
+#   Module_LoadMpegModules; System_Create + System_ResetCounters; sceCtrlSetSamplingMode(1)/Cycle(0);
+#   Display_Create + Display_Init (GU, vblank slot 0, GE signal 0x23E handler); Sound_Init (Sd driver, wave banks);
+#   Power_RegisterCallback; FileSys_Init (opens MAIN.ARC + DG.ARC); Boot_CreateLoadingOverlay.
+#
+# MAIN LOOP (Thread_MainMain 0x0892E5C4..0x0892E634, never exits)
+#   Vram_ResetAllocator; Display_ToggleBuffer; System_UpdateProcs (update PTMFs);
+#   if (Net_GetSession()) Net_Update; Display_BeginFrame (GE sync/flip/new list, system dialogs);
+#   System_DrawProcs (draw PTMFs, DebugPrint flush, FileMgr_Update); Heap_ProcessPendingFrees;
+#   Main_WaitFrames (sleep until display+4 vblank count >= System+0x10, normally 2 -> 30 fps);
+#   Power_Tick; Main_IncFrameCounter.
+#  Vblank sub-interrupt (intr 30) slots: 0 Display_VblankHandler, 1 PlayerPad_VblankWake, 2 PtpPeer_VblankWake.
+#
+# PROCESS / TASK OBJECTS (Metrowerks-style C++: vptr at +0x4C, PTMFs are 12-byte {this-delta, vtbl-idx, func}
+#  called through the thunk 0x0881A744 with t9 = &ptmf)
+#  Proc (base, Proc_ctor 0x0887CEA0, vt 0x08A87534):
+#   +0x00 PTMF update (run by System_UpdateProcs)      +0x0C saved PTMF while paused
+#   +0x18 PTMF draw (System_DrawProcs; default Proc_RunComponents)
+#   +0x24 component list head   +0x28/+0x2C prev/next in g_proc_list (sorted by +0x44)
+#   +0x30 parent  +0x34 first child  +0x38/+0x3C prev/next sibling   +0x40 owner slot (cleared on delete)
+#   +0x44 u16 priority (Task default 0x4000)  +0x46 u16 category flags (default 0x1001; skipped when & System+0x12)
+#   +0x48 u8   +0x4C vptr
+#  Task (Task_ctor 0x0887D83C, vt 0x08A87550) adds: +0x50 PTMF per-frame update, +0x5C state (0 init,1 run,2 paused,
+#   3 exiting,4 delete) driven by Task_Step (= existing name TaskManager_Run 0x0887D60C, which is really the per-task
+#   step, not a list runner), +0x60 u8 pause request. vtbl: +8 Delete, +0xC dtor, +0x10 KillTree, +0x14 Kill,
+#   +0x18 SetPause, +0x1C Init()->bool, +0x20 PausedUpdate, +0x24 Exit()->bool, +0x28 Kill wrapper.
+#   ~79 task classes share Task_DefaultPausedUpdate/Task_Kill/Task_SetPause in their vtables (0x08A86FA4.. 0x08A88C80).
+#  Components (Component_ctor 0x088787FC, vptr at +0): PTMF at +4 (draw), +0x30/+0x34 sibling links, +0x38 owner;
+#   attached with Proc_AttachComponent; RenderComponent_ctor 0x0891E384 is the common 2D/3D drawable base.
+#  Registry: g_proc_registry 0x09BC7790 [256]; list head g_proc_list 0x09BC778C.
+#  System-owned procs: +0x20 PadProc (system pad), +0x1C 0x088FFB94 (vt 0x08A87DA4), +0x24 0x08873224 (vt 0x08A873BC,
+#   creates 0x08872664 scene objects), +0x28 Net.
+#
+# HEAP (g_heap_arena 0x08A897C0, one arena of 0xEC2420 bytes, data starts at 0x08A897F0)
+#  48-byte block header: +0 magic 0x8C085 (0x2C573B9 once merged away), +4 state (0 free, 1 used, 2 freed-pending),
+#  +8 data size, +0xC data ptr (= hdr+0x30), +0x10 s16 extra frames to keep, +0x14 prev, +0x18 next,
+#  +0x1C, +0x20 pending-free link, +0x2C self (so *(ptr-4) == hdr). Best-fit, 16-byte granularity, split if >= 0x100 left.
+#  Frees are deferred: Heap_Free pushes onto g_heap_pending_free; Heap_ProcessPendingFrees (once per frame, after
+#  drawing) marks them free and coalesces. Aligned allocs copy the back-pointer to newptr-4.
+#  A separate fixed scratch buffer 0x0994BC80 (Mem_GetScratchBuffer) holds DG.ARC file data and the movie ring buffer.
+#
+# ARCHIVES (MAIN.ARC = index 0, DG.ARC = index 1; "ARCDT 1.0")
+#  header 0x1C bytes: +0x10 file count N, +0x14 table offset T. At T: N entries x 0x24 {char name[0x1C]; u32 size;
+#  u32 offset}; at T+N*0x24: 256 s16 hash buckets (0x200 bytes); then (N+256) s16 chain array (-1 terminated runs).
+#  hash(name) = sum over chars c of (c*(c*(c+1)+1)) & 0xFF. Arc object 0x238: +4 buckets, +0x204 chains,
+#  +0x208/+0x20C, +0x210 raw header, +0x220 N, +0x224 T, +0x22C entries, +0x230 flag, +0x234 fd.
+#  Game code uses FileReq handles (FileReq_Open name+arc -> async read into the 100-entry refcounted g_file_cache ->
+#  FileReq_IsReady -> FileReq_GetData/FileReq_FindInPak -> FileReq_Close). Reads are sector (0x800) rounded and run
+#  through the FileMgr queue (64 nodes) and AsyncReader (sceIo*Async) pumped from System_DrawProcs.
+#  Loaded files are usually .BPX packages: +0x18 count, +0x1C offset table, +0x20 dir (0x20-byte entries
+#  {name[0x18], offset, size}), +0x24 hash table (same hash/bucket scheme), all offsets relative to the package.
+#
+# SOUND: Konami Sd driver = SDMAINTHREAD (sequencing, request rings), SDLOADMAINTHREAD (WaveData.bin/SeData.bin/
+#  TrSeData.bin into SPU memory via SpuMem_Alloc), SDSASTHREAD (__sasCore -> libwave output). Game plays sounds
+#  with Sd_Play*/Sd_SetSound(code,...) and controls with Sd_SetControl; loading via SdLoad_Request(type,arg).

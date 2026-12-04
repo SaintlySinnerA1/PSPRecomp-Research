@@ -1,0 +1,697 @@
+# Coded Arms (ULUS-10019) symbol map -- hand-maintained.
+#
+# One symbol per line:   <address> <kind> <name> [size] [; comment]
+#   kind  func  = a function start (also makes the builder treat it as one)
+#         data  = a global; give a size to also name addresses inside it (name+0xOFF)
+#         label = a named spot inside a function
+# Addresses are runtime addresses (BOOT.BIN loaded at 0x08804000).
+# After editing, rebuild the database:  node re/build_db.js
+#
+# Conventions: CamelCase_Verb for functions, g_ for globals, k for constant
+# tables. Put anything we are unsure of in the comment with a "?".
+
+# ---- module / runtime ------------------------------------------------------
+0x089E4840  func   module_start                 ; entry point; creates the "user_main" thread
+0x08A30F88  data   module_info          0x34    ; sceModuleInfo; gp = 0x08A917B0
+0x08A917B0  data   _gp                          ; gp register value (small-data base)
+
+# ---- boot / main loop --------------------------------------------------------
+0x08837F74  func   Main_WaitFrames              ; loops sceDisplayWaitVblankStartCB until obj->+4 (bumped by the vblank sub-interrupt handler) reaches sub_0887A120()->+0x10, then clears it
+
+# ---- task system ---------------------------------------------------------------
+0x0887D60C  func   Task_Step                    ; steps ONE task's state machine: state +0x5C (0 init,1 run,2 paused,3 exit,4 delete), pause flag +0x60, vtable +0x4C
+
+# ---- fonts ---------------------------------------------------------------------
+0x088FBC58  func   FontTask_Init                ; font task state 0 handler
+0x088FBA48  func   FontTask_Update              ; font task state 1 handler
+0x088FCD70  label  FontTask_SetGlobalMaster     ; first-constructed font task becomes g_font_master_task
+0x088FB640  label  Font_CopyMasterBuffers       ; secondary fonts copy master's +156/+164 buffers here
+0x09BE3180  data   g_font_master_task   4       ; font task whose font object mallocs the shared buffers
+
+# ---- player / gameplay -----------------------------------------------------------
+0x09BC9074  data   g_players            0x10    ; Player* [4]; [0] = local player, null outside levels. player+0x51C yaw (rad,+left), +0x524 pitch (rad,+down, clamp +-1.309), +0x8B8 PLAYERTHREAD handle
+
+# ---- heap (lives at the start of .bss) -------------------------------------------
+0x08A897C0  data   g_heap_arena                 ; heap walk starts here; 48-byte block headers, magic 0x8C085
+0x08A8C710  data   g_input_state_word   4       ; heap object at a fixed boot address; bit 0x10000 = player has control (also set on menus)
+
+# ---- threads (entry points; from sceKernelCreateThread call args) -------------
+0x089E460C  func   Thread_UserMain              ; thread "user_main", created by module_start
+0x0892E4E0  func   Thread_Main                  ; thread "main" (created in sub_0892E404); main loop, calls Main_WaitFrames; registers ExitCB
+0x08923C48  func   Thread_MovieRead             ; thread "readThread" of the sceMpeg movie player (created in sub_08922940, with sync_sema)
+0x08923E58  func   Thread_MovieSound            ; thread "soundThread" of the sceMpeg movie player (created in sub_08922940)
+0x0889D6DC  func   Thread_Player                ; thread "PLAYERTHREAD", one per player (handle at player+0x8B8); polls sceCtrlPeekBufferPositive under PlayerPadData_Sema
+0x089864D4  func   Thread_SdMain                ; thread "SDMAINTHREAD" (sound driver)
+0x0898999C  func   Thread_SdLoadMain            ; thread "SDLOADMAINTHREAD" (sound loader)
+0x08989C50  func   Thread_SdSas                 ; thread "SDSASTHREAD" (sasCore mixer)
+0x0885E3F4  func   Thread_SceWaveMain           ; thread "SceWaveMain" (libwave audio output)
+0x089F96E4  func   Thread_PtpPeer               ; thread "PTPPeerThread" (ad-hoc multiplayer)
+
+# ---- callbacks ---------------------------------------------------------------------
+0x0892E644  func   Callback_Exit                ; "ExitCB" (HOME menu exit)
+0x089955DC  func   Callback_Power               ; "PowerCB"
+0x089974D4  func   Callback_UmdInsertEject      ; "INSERT_EJECT_UMD"
+0x089984D0  func   Callback_MemoryStick         ; "MemoryStick"
+
+# ---- runtime (verified by reading) ---------------------------------------------------
+0x088134C0  func   memset                       ; (dst, byte, n): byte loop to align, then 8-byte word stores
+0x0881A744  func   __ptmf_scall                 ; Metrowerks pointer-to-member call thunk: t9 -> {this_delta, vtbl_off, func}
+0x0884B8A8  func   Mtx44_Identity               ; VFPU vmidt.q + 4x sv.q to a0
+0x0884B87C  func   Vec4_Set                     ; a0[0..3] = f12..f15
+0x0884B890  func   Quat_SetIdentity             ; a0 = (0, 0, 0, 1.0f)
+
+# ---- merged from proposals/runtime.txt (2026-12-03) ----
+0x0880402C  func   operator_delete_array  ; high: same body as operator delete; called by __destroy_new_array with (block-0x10)
+0x0880405C  func   operator_delete  ; high: block->state=2, pushed on deferred-free list D_09B89834; called from deleting dtors (flag>0)
+0x0880411C  func   operator_new_array  ; high: tail-calls Heap_Alloc; callers pass n*size+0x10 then call __construct_new_array
+0x08804124  func   operator_new  ; high: tail-calls Heap_Alloc, 684 callers incl. object allocations (e.g. 0x0881C3D8 new 0x410C)
+0x0880412C  func   Heap_Alloc  ; high: first-fit walk of g_heap_arena 48-byte headers (magic 0x8C085), splits block, lazily inits arena and registers its dtor via __register_global_object
+0x08804430  func   __guCallbackSig  ; high: GE signal callback (address taken by sceGuInit), sets event flag
+0x088044AC  func   __guCallbackFin  ; high: GE finish callback (address taken by sceGuInit)
+0x088044DC  func   __guGetExp  ; high: highest set bit from 9 down (sceGuTexImage width/height)
+0x088046DC  func   __guResetValues  ; high: called by sceGuInit, resets 3 x 0x5C contexts
+0x0880480C  func   __guSendCommandf  ; high: (cmd<<24)|(float>>8) to current list
+0x08804838  func   __guSendCommandi  ; high: (cmd<<24)|(arg&0xFFFFFF)
+0x08804868  func   sceGuGetMemory  ; high: writes BASE(0x10)+JUMP(0x08) over the allocation
+0x08804914  func   sceGuInit  ; high: "SceGuSignal" event flag, sceGeSetCallback, sceGeEdramGetAddr
+0x088049DC  func   sceGuTerm  ; high: sceKernelDeleteEventFlag + sceGeUnsetCallback
+0x08804A08  func   sceGuStart  ; high: first call does SetDither/PatchDivide(16,16)/ColorMaterial(7)/Specular/TexScale
+0x08804BB0  func   sceGuSetDither  ; high: DTH0-3 (0xE2-0xE5)
+0x08804D30  func   sceGuFinish  ; high: FINISH(0x0F)+END(0x0C), or signal/RET per call mode
+0x08804E68  func   sceGuFinishId  ; high: as sceGuFinish with id in FINISH arg
+0x08804FA8  func   sceGuCallMode  ; high: stores call mode checked by Finish/CallList
+0x08804FB4  func   sceGuSignal  ; high: SIGNAL(0x0E)+END
+0x08805060  func   sceGuBreak  ; high: sceGeBreak
+0x08805080  func   sceGuContinue  ; high: sceGeContinue
+0x0880509C  func   sceGuCallList  ; high: BASE(0x10)+CALL(0x0A)
+0x0880518C  func   sceGuSendList  ; high: sceGeListEnQueue/EnQueueHead
+0x088051F8  func   sceGuCheckList  ; high: current - start of list
+0x08805210  func   sceGuSync  ; high: sceGeDrawSync / sceGeListSync by mode
+0x08805308  func   sceGuEnable  ; high: 22-state switch, writes cmd|1
+0x088055DC  func   sceGuDisable  ; high: 22-state switch, writes cmd|0
+0x08805868  func   sceGuGetStatus  ; high: (state) returns bit state of gu state mask D_09B899C8
+0x0880588C  func   sceGuGetAllStatus  ; high: returns gu state mask D_09B899C8
+0x08805898  func   sceGuSetStatus  ; high: Enable or Disable by flag
+0x088058C8  func   sceGuSetAllStatus  ; high: bit loop over 22 states
+0x08805928  func   sceGuSetMatrix  ; high: WORLD/VIEW/PROJ/TGEN (0x3A-0x41)
+0x08805CA0  func   sceGuDrawArray  ; high: VTYPE/BASE/IADDR/VADDR/PRIM (0x12,0x10,0x02,0x01,0x04)
+0x08805F24  func   sceGuDrawBezier  ; high: BEZIER (0x05)
+0x08806034  func   sceGuDrawSpline  ; high: SPLINE (0x06)
+0x08806734  func   sceGuCopyImage  ; high: TRXSBP..TRXKICK (0xB2-0xB5, 0xEA-0xEE)
+0x08806840  func   sceGuClearColor  ; high: context+0x4C
+0x08806868  func   sceGuClearStencil  ; high: context+0x50
+0x08806890  func   sceGuClearDepth  ; high: context+0x54
+0x088068B8  func   sceGuClear  ; high: CLEAR (0xD3) + sprite draw
+0x08806B58  func   sceGuDrawBuffer  ; high: PSM/FBP/FBW/ZBP/ZBW
+0x08806C44  func   sceGuDrawBufferList  ; high: PSM/FBP/FBW only
+0x08806CA8  func   sceGuDepthBuffer  ; high: ZBP/ZBW (0x9E,0x9F)
+0x08806D2C  func   sceGuDispBuffer  ; high: sceDisplaySetMode + SetFrameBuf
+0x08806DD4  func   sceGuDisplay  ; high: SetFrameBuf(on/off)
+0x08806E3C  func   sceGuSwapBuffers  ; high: flips draw/disp, SetFrameBuf
+0x08806EC0  func   sceGuViewport  ; high: XSCALE/YSCALE/XPOS/YPOS (0x42,0x43,0x45,0x46)
+0x08806F68  func   sceGuDepthRange  ; high: ZSCALE/ZPOS/NEARZ/FARZ
+0x08807048  func   sceGuDepthOffset  ; high: re-calls DepthRange
+0x08807090  func   sceGuOffset  ; high: OFFSETX/Y (0x4C,0x4D)
+0x088070DC  func   sceGuPatchDivide  ; high: 0x36
+0x08807114  func   sceGuPatchPrim  ; high: 0x37
+0x0880718C  func   sceGuAmbient  ; high: ALC/ALA (0x5C,0x5D)
+0x088071D4  func   sceGuColor  ; high: sceGuMaterial(7, color)
+0x088071F4  func   sceGuColorMaterial  ; high: CMAT 0x53
+0x08807224  func   sceGuMaterial  ; high: AMC/DMC/SMC/AMA by mode bits
+0x088072D0  func   sceGuAmbientColor  ; high: AMC+AMA
+0x08807318  func   sceGuModelColor  ; high: EMC/AMC/DMC/SMC (0x54-0x57)
+0x0880737C  func   sceGuSpecular  ; high: SPOW 0x5B
+0x088073A8  func   sceGuFrontFace  ; high: FFACE 0x9B
+0x088073E8  func   sceGuPatchFrontFace  ; high: 0x38
+0x08807418  func   sceGuShadeModel  ; high: SHADE 0x50
+0x08807464  func   sceGuLight  ; high: per-light cmd table D_08A32054 (type + position)
+0x08807514  func   sceGuLightMode  ; high: LMODE 0x5E
+0x0880753C  func   sceGuLightAtt  ; high: 3 floats to per-light attenuation cmds
+0x088077C8  func   sceGuTexMode  ; high: TMODE/TPSM (0xC2,0xC3) + TexFlush
+0x08807854  func   sceGuTexFilter  ; high: 0xC6
+0x0880788C  func   sceGuTexFunc  ; high: 0xC9
+0x088078F0  func   sceGuTexEnvColor  ; high: 0xCA
+0x08807920  func   sceGuTexWrap  ; high: 0xC7
+0x08807958  func   sceGuTexLevelMode  ; high: 0xC8
+0x088079B8  func   sceGuTexMapMode  ; high: 0xC0/0xC1
+0x08807A3C  func   sceGuTexProjMapMode  ; high: 0xC0
+0x08807AA0  func   sceGuTexSync  ; high: 0xCC
+0x08807AC0  func   sceGuTexImage  ; high: (mip, w, h, tbw, tbp), __guGetExp(w/h), TBP/TBW/TSIZE + TexFlush
+0x08807BC0  func   sceGuTexScale  ; high: 0x48/0x49
+0x08807C04  func   sceGuTexOffset  ; high: 0x4A/0x4B
+0x08807C48  func   sceGuTexFlush  ; high: 0xCB
+0x08807C68  func   sceGuTexSlope  ; high: 0xD0
+0x08807C94  func   sceGuClutMode  ; high: 0xC5
+0x08807CDC  func   sceGuClutLoad  ; high: CBP/CBPH/CLOAD
+0x08807D3C  func   sceGuFog  ; high: FFAR/FDIST/FCOL
+0x08807DBC  func   sceGuColorFunc  ; high: CTST/CREF/CMSK
+0x08807E10  func   sceGuAlphaFunc  ; high: ATST 0xDB
+0x08807E58  func   sceGuDepthFunc  ; high: ZTST 0xDE
+0x08807E88  func   sceGuDepthMask  ; high: ZMSK 0xE7
+0x08807EB8  func   sceGuPixelMask  ; high: PMSKC/PMSKA
+0x08807EFC  func   sceGuScissor  ; high: SCISSOR1/2 + enable 0x15/0x16
+0x08807FB0  func   sceGuStencilFunc  ; high: STST 0xDC
+0x08807FF8  func   sceGuLogicalOp  ; high: LOP 0xE6
+0x08808020  func   sceGuStencilOp  ; high: SOP 0xDD
+0x08808060  func   sceGuBlendFunc  ; high: ALPHA/SFIX/DFIX (0xDF-0xE1)
+0x088080C4  func   sceGuBoneMatrix  ; high: BOFS/BONE (0x2A,0x2B)
+0x08808228  func   sceGuMorphWeight  ; high: sendCommandf(0x2C+index, w)
+0x088083CC  func   sceGuSetCallback  ; high: signal 1 = SIGNAL cb, 4 = FINISH cb; returns old
+0x08808604  func   sceGumLoadIdentity  ; high: zero 16 floats, diagonal 1.0, dirty flag
+0x0880B450  func   sceGumMatrixMode  ; high: switches current mode/matrix pointer
+0x0880B4A8  func   sceGumPushMatrix  ; high: copies current to next stack slot
+0x0880B524  func   sceGumPopMatrix  ; high: steps back one slot, sets dirty
+0x0880B57C  func   sceGumLoadMatrix  ; high: copies 64 bytes in, sets dirty
+0x0880B5DC  func   sceGumStoreMatrix  ; high: copies 64 bytes out
+0x0880B620  func   sceGumDrawArray  ; high: sceGumUpdateMatrix + sceGuDrawArray
+0x0880B68C  func   sceGumDrawArrayN  ; high: + sceGuDrawArrayN
+0x0880B708  func   sceGumDrawBezier  ; high: + sceGuDrawBezier
+0x0880B774  func   sceGumDrawSpline  ; high: + sceGuDrawSpline
+0x0880B800  func   sceGumUpdateMatrix  ; high: sceGuSetMatrix for dirty modes
+0x0880B8C4  func   __ieee754_atan2f  ; high: called by atan2f wrapper, calls atanf/fabsf
+0x0880BB10  func   __ieee754_rem_pio2f  ; high: called by sinf/cosf, calls __kernel_rem_pio2f
+0x0880BE6C  func   __ieee754_sqrtf  ; high: called by sqrtf wrapper
+0x0880BF98  func   __kernel_cosf  ; high: called by sinf/cosf for even quadrants (x, y)
+0x0880C0C0  func   __kernel_rem_pio2f  ; high: calls scalbnf/floorf
+0x0880C880  func   __kernel_sinf  ; high: (x, y, iy) called with iy=1
+0x0880C95C  func   __isinfd  ; high: (lo,hi) fdlibm isinf bit trick; used by vfprintf
+0x0880C998  func   __isnand  ; high: (lo,hi) fdlibm isnan bit trick; used by vfprintf
+0x0880C9C4  func   matherr  ; high: returns 0, called from atan2f/sqrtf error paths
+0x0880C9CC  func   atanf  ; high: called by __ieee754_atan2f
+0x0880CD40  func   copysignf  ; high: (x&0x7FFFFFFF)|(y&0x80000000)
+0x0880CD6C  func   cosf  ; high: quadrant 0 -> kcos, 1 -> -ksin, 2 -> -kcos, 3 -> ksin (282 callers)
+0x0880CE3C  func   fabsf  ; high: x & 0x7FFFFFFF in f0
+0x0880CF38  func   isnanf  ; high: 0x7F800000 < (x&0x7FFFFFFF)
+0x0880CF54  func   scalbnf  ; high: called by __kernel_rem_pio2f, uses copysignf
+0x0880D088  func   sinf  ; high: rem_pio2f reduction, __kernel_sinf/__kernel_cosf by quadrant (284 callers)
+0x0880D160  func   atan2f  ; high: "atan2f" wrapper (_LIB_VERSION, matherr)
+0x0880D2A4  func   sqrtf  ; high: "sqrtf" wrapper
+0x0880D3D4  func   __muldi3  ; high: 64-bit multiply (mult/multu cross terms)
+0x0880D3FC  func   __fixunsdfsi  ; high: __gedf2 vs 2^31, subtract, __fixdfsi, add 0x80000000
+0x0880D480  func   __udivdi3  ; high: vfprintf %llu uses result as next value (x/10)
+0x0880D9F4  func   __umoddi3  ; high: vfprintf %llu adds '0' to result (x%10)
+0x0880E200  func   __extendsfdf2  ; high: float -> double (9 callers incl. atan2f/sqrtf)
+0x0880E24C  func   __pack_d  ; high: fp-bit layout; used by all double ops
+0x0880E4EC  func   __unpack_d  ; high: 23 callers among double ops
+0x0880E608  func   _fpadd_parts  ; high: called only by __adddf3/__subdf3
+0x0880E950  func   __adddf3  ; high: unpack x2, _fpadd_parts, pack
+0x0880E9B8  func   __subdf3  ; high: as __adddf3 with sign flip of b
+0x0880EA2C  func   __muldf3  ; high: fp-bit order, unpack/pack, 33 callers
+0x0880EDA4  func   __divdf3  ; high: fp-bit order, unpack/pack
+0x0880EFC8  func   __fpcmp_parts_d  ; high: shared by the six compare functions
+0x0880F23C  func   __gtdf2  ; high: NaN->-1, callers test >0
+0x0880F2C4  func   __gedf2  ; high: NaN->-1, callers test >=0
+0x0880F34C  func   __ltdf2  ; high: NaN->1, callers test <0
+0x0880F3D4  func   __ledf2  ; high: NaN->1, callers test <=0
+0x0880F45C  func   __floatsidf  ; high: int -> double (pack only)
+0x0880F538  func   __fixdfsi  ; high: double -> int (unpack only)
+0x0880F60C  func   __negdf2  ; high: unpack, flip sign, pack
+0x0880F650  func   __make_dp  ; high: builds double from parts (used by __extendsfdf2)
+0x0880F684  func   __truncdfsf2  ; high: double -> float (28 callers)
+0x0880F6FC  func   atof  ; high: strtod(s, NULL)
+0x0880F718  func   atoi  ; high: strtol(s, NULL, 10)
+0x0880F758  func   bzero  ; high: (ptr, n) byte-zero loop, no return value (63 callers)
+0x0880F780  func   _calloc_r  ; high: _malloc_r then memset(0)
+0x0880F840  func   _close_r  ; high: same pattern around _close
+0x0880FAE0  func   _dtoa_r  ; high: "Infinity"/"NaN", called by vfprintf cvt
+0x08810E6C  func   __errno  ; high: returns _impure_ptr (errno is reent offset 0); used by atan2f/sqrtf error paths
+0x08810E78  func   exit  ; high: runs atexit handlers from reent, calls reent->__cleanup, then _exit
+0x08810F68  func   fclose  ; high: flush, close callback, _free_r buffers
+0x0881107C  func   fflush  ; high: fflush(NULL) -> _fwalk(_GLOBAL_REENT, fflush)
+0x088111C8  func   __sfmoreglue  ; high: _malloc_r + memset of n FILEs
+0x0881123C  func   __sfp  ; high: finds free FILE, __sfmoreglue when full
+0x08811320  func   _cleanup_r  ; high: _fwalk(ptr, fflush)
+0x08811340  func   _cleanup  ; high: _cleanup_r(_impure_ptr)
+0x08811364  func   __sinit  ; high: sets up stdin/stdout/stderr via std() three times
+0x0881148C  func   _fopen_r  ; high: __sflags, __sfp, _open_r, _fseek_r on append
+0x08811588  func   fopen  ; high: _fopen_r(_impure_ptr, name, mode)
+0x088115B4  func   fread  ; high: (buf, size, count, fp): size*count, memcpy from buffer, __srefill_r
+0x088116D0  func   _free_r  ; high: dlmalloc free with coalescing, calls _malloc_trim_r
+0x08811A98  func   _fseek_r  ; high: fflush, seek callback, buffer bookkeeping
+0x08811F14  func   fseek  ; high: _fseek_r(_impure_ptr, ...)
+0x08811F48  func   _fstat_r  ; high: same pattern around _fstat
+0x08811FAC  func   __sfvwrite_r  ; high: memmove/memchr/_realloc_r/fflush on FILE uio writes
+0x0881238C  func   _fwalk  ; high: (ptr, fn) iterates FILE glue lists
+0x08812528  func   __locale_charset  ; high: returns charset pointer (init "ISO-8859-1")
+0x08812534  func   _localeconv_r  ; high: returns &lconv D_08A32B04 (vfprintf decimal point)
+0x0881256C  func   localeconv  ; high: _localeconv_r(_impure_ptr)
+0x0881258C  func   _lseek_r  ; high: same pattern around _lseek
+0x088125F4  func   __smakebuf_r  ; high: _fstat_r, _malloc_r, _isatty
+0x0881274C  func   malloc  ; high: _malloc_r(_impure_ptr, n); no callers (game uses operator new)
+0x08812770  func   free  ; high: _free_r(_impure_ptr, p)
+0x088129CC  func   _malloc_r  ; high: dlmalloc bins under __malloc_lock, extends via __malloc_extend_top
+0x08812F38  func   memchr  ; high: byte mask + 0xFEFEFEFF/0x80808080 word scan, returns ptr or 0
+0x08813020  func   memcmp  ; high: word compare when aligned, returns byte difference
+0x088130A4  func   memcpy  ; high: 16-byte word loop when aligned, lwl/lwr unaligned path, returns dst (248 callers)
+0x088131C0  func   memmove  ; high: overlap check (src<dst<src+n) then backward copy, else forward
+0x08813578  func   __malloc_lock  ; high: sceKernelCpuSuspendIntr wrapper used by malloc/free/realloc
+0x088135B4  func   __malloc_unlock  ; high: sceKernelCpuResumeIntr wrapper
+0x088135F0  func   _Balloc  ; high: freelist per k, _calloc_r on miss
+0x088136A8  func   _Bfree  ; high: pushes Bigint onto reent freelist[k]
+0x088136D4  func   __multadd  ; high: Balloc/memcpy/Bfree on growth
+0x088137E4  func   __s2b  ; high: Balloc + multadd loop (strtod only)
+0x08813904  func   __hi0bits  ; high: mprec helper in newlib order, used by __b2d/__d2b/_dtoa_r
+0x08813984  func   __lo0bits  ; high: mprec helper in newlib order, used by __d2b
+0x08813A3C  func   __i2b  ; high: _Balloc(1) holding one int, used by __pow5mult/_dtoa_r
+0x08813A70  func   __multiply  ; high: _Balloc-based bigint multiply, used by __pow5mult
+0x08813C88  func   __pow5mult  ; high: calls __multiply/__i2b/__multadd/_Bfree
+0x08813DA0  func   __lshift  ; high: _Balloc/_Bfree bigint shift, used by _dtoa_r/_strtod_r
+0x08813ED8  func   __mcmp  ; high: bigint compare, called by __mdiff/quorem/_dtoa_r
+0x08813F40  func   __mdiff  ; high: __mcmp + _Balloc
+0x0881412C  func   __b2d  ; high: uses __hi0bits
+0x08814250  func   __d2b  ; high: _Balloc, __lo0bits, __hi0bits
+0x088143C0  func   __ratio  ; high: __b2d x2 then __divdf3
+0x08814500  func   _open_r  ; high: errno=0; _open(); copy errno into reent on -1
+0x08814568  func   _printf_r  ; high: _vfprintf_r(ptr, ptr->_stdout, fmt, ap)
+0x088145A8  func   printf  ; high: vfprintf(_impure_ptr->_stdout, fmt, ap) (101 callers, debug output)
+0x088145F0  func   qsort  ; high: recursive self-call, swaptype by alignment (BSD/newlib qsort)
+0x08814EC4  func   srand  ; high: stores 64-bit seed at _impure_ptr+0xA8/0xAC
+0x08814EDC  func   rand  ; high: newlib 64-bit LCG 0x5851F42D4C957F2D +1, returns hi & 0x7FFFFFFF
+0x08814F48  func   _read_r  ; high: same pattern around _read
+0x08814FB0  func   _realloc_r  ; high: lock, _malloc_r + memcpy + _free_r fallback
+0x0881555C  func   __srefill_r  ; high: __sinit, _fwalk(lflush), __smakebuf_r, read callback
+0x088156E8  func   _sbrk_r  ; high: same pattern around _sbrk
+0x08815744  func   _sprintf_r  ; high: sprintf with explicit reent arg
+0x088157AC  func   sprintf  ; high: string FILE (_flags 0x208, _file -1, size 0x7FFFFFFF) + _vfprintf_r, NUL-terminates (133 callers)
+0x08815824  func   __sread  ; high: _read_r(ptr, fp->_file, ...)
+0x0881588C  func   __swrite  ; high: optional _lseek_r(SEEK_END) for append then _write_r
+0x08815914  func   __sseek  ; high: _lseek_r(ptr, fp->_file, ...)
+0x08815980  func   __sclose  ; high: _close_r(ptr, fp->_file)
+0x088159A4  func   strcat  ; high: finds end of dst then strcpy(end, src), returns dst
+0x08815A50  func   strcmp  ; high: byte difference at first mismatch/terminator
+0x08815AC4  func   strcpy  ; high: word copy with zero-byte detect, returns dst
+0x08815B5C  func   strlen  ; high: byte scan, returns end-start
+0x08815B74  func   strncmp  ; high: n-bounded compare, word fast path
+0x08815C90  func   strncpy  ; high: copies up to n then zero-pads, returns dst
+0x08815E18  func   _strtod_r  ; high: uses mprec (__s2b, __d2b, __ratio, __ulp) and soft-double ops
+0x08816E7C  func   strtod  ; high: _strtod_r(_impure_ptr, s, end)
+0x08816EA8  func   strtof  ; high: _strtod_r then __truncdfsf2
+0x088170A4  func   strtol  ; high: _strtol_r(_impure_ptr, s, end, base)
+0x08817224  func   vfprintf  ; high: __sinit if needed then _vfprintf_r(_impure_ptr, fp, fmt, ap)
+0x0881729C  func   _vfprintf_r  ; high: "bug in vfprintf: bad base"; (reent, fp, fmt, ap)
+0x08818F1C  func   vsprintf  ; high: string FILE + _vfprintf_r(_impure_ptr, ..., ap)
+0x08818F7C  func   _vsprintf_r  ; high: vsprintf with explicit reent
+0x08818FCC  func   _wcrtomb_r  ; high: NULL s -> buf/L'\0'; on -1 sets errno 138 (EILSEQ)
+0x08819038  func   wcrtomb  ; high: _wcrtomb_r(_impure_ptr, ...)
+0x08819200  func   _wctomb_r  ; high: "C-EUCJP"/"C-JIS" charset handling
+0x08819660  func   _write_r  ; high: same pattern around _write
+0x088196C8  func   __swsetup_r  ; high: __sinit, _free_r of ub, __smakebuf_r
+0x0881A2DC  func   __destroy_new_array  ; high: (block, dtor): count/size at block-0xC/-0x10, dtor(elem,-1) backwards, operator delete[](block-0x10)
+0x0881A384  func   __destroy_arr  ; high: (block, dtor, size, n): dtor(elem,-1) from last to first
+0x0881A3FC  func   __construct_array  ; high: (ptr, ctor, dtor, size, n): ctor(elem,1) loop with dtor cleanup path
+0x0881A528  func   __construct_new_array  ; high: (block, ctor, dtor, size, n): stores size,n in 16-byte header, constructs, returns block+0x10
+0x0881A674  func   __destroy_global_chain  ; high: pops {next,dtor,obj} list D_09B91AFC calling dtor(obj,-1)
+0x0881A6C4  func   __register_global_object  ; high: (obj, dtor, node): links node onto D_09B91AFC chain
+0x0881A7AC  func   __ptmf_cmpr  ; high: returns nonzero if two 3-word pointer-to-members differ
+0x0881A7E0  func   __ptmf_test  ; high: returns (w0|w1|w2)!=0 for a pointer-to-member
+0x0881A828  func   _open  ; high: O_* flags -> PSP_O_* bits, sceIoOpen(path, flags, 0644)
+0x0881A8C0  func   _lseek  ; high: fd remap, whence remap, sceIoLseek
+0x0881A9F0  func   _sbrk  ; high: "UserSbrk" sceKernelAllocPartitionMemory once (KB size from D_08A3A6C4), bump pointer
+0x0881AAD8  func   _read  ; high: fd remap, sceIoRead
+0x0881AB7C  func   _write  ; high: fd remap, sceIoWrite
+0x0881AC20  func   _close  ; high: fd 0/1/2 -> sceKernelStdin/Stdout/Stderr, sceIoClose
+0x0881ACA4  func   _fstat  ; high: sets st_mode=S_IFCHR (0x2000), returns 0
+0x0881ACB4  func   _isatty  ; high: returns 1 (called by __smakebuf_r)
+0x0881ACF8  func   _exit  ; high: frees UserSbrk block, sceKernelSelfStopUnloadModule
+0x0885E350  func   Wave_StartThread  ; high: creates/starts "SceWaveMain" thread
+0x0898DB04  func   Sas_Core  ; high: __sasCore wrapper
+0x0898DC5C  func   Sas_SetKeyOn  ; high: __sasSetKeyOn wrapper
+0x0898DC98  func   Sas_SetKeyOff  ; high: __sasSetKeyOff wrapper
+0x0898DCD4  func   Sas_SetVolume  ; high: __sasSetVolume wrapper
+0x0898DD38  func   Sas_SetPitch  ; high: __sasSetPitch wrapper
+0x0898DD88  func   Sas_SetVoice  ; high: __sasSetVoice wrapper
+0x0898DDE4  func   Sas_SetNoise  ; high: __sasSetNoise wrapper
+0x0898DE30  func   Sas_SetADSR  ; high: __sasSetADSR wrapper
+0x0898DE9C  func   Sas_SetADSRmode  ; high: __sasSetADSRmode wrapper
+0x0898DF08  func   Sas_SetSL  ; high: __sasSetSL wrapper
+0x0898DF54  func   Sas_SetSimpleADSR  ; high: __sasSetSimpleADSR wrapper
+0x0898DFA8  func   Sas_GetEndFlag  ; high: __sasGetEndFlag wrapper
+0x0898DFE4  func   Sas_GetEnvelopeHeight  ; high: __sasGetEnvelopeHeight wrapper
+0x0898E020  func   Sas_RevVON  ; high: __sasRevVON wrapper
+0x0898E06C  func   Sas_RevEVOL  ; high: __sasRevEVOL wrapper
+0x0898E0B8  func   Sas_RevType  ; high: __sasRevType wrapper
+0x0898E0F4  func   Sas_RevParam  ; high: __sasRevParam wrapper
+0x08A3A268  data   _impure_ptr  ; high: struct _reent* used by every newlib wrapper (init D_08A39EE8)
+0x09B91AFC  data   __global_destructor_chain  ; high: head of {next,dtor,obj} chain used by __register_global_object/__destroy_global_chain
+0x09E579D4  data   errno  ; high: global errno cleared/read around every syscall in the _xxx_r glue
+
+# ---- merged from proposals/engine.txt (2026-12-03) ----
+0x08804008  func   Mem_ReleaseScratchBuffer  ; high: clears g_scratch_in_use
+0x08804014  func   Mem_GetScratchBuffer  ; high: sets g_scratch_in_use=1, returns fixed buffer 0x0994BC80 (used for DG.ARC reads and movie ring buffer)
+0x0880408C  func   Heap_AllocAligned  ; high: (size, align): Heap_Alloc(size+align), aligns up, copies header back-pointer to newptr-4
+0x088042E0  func   Heap_ProcessPendingFrees  ; high: main loop once/frame (+9 others): walks g_heap_pending_free; blocks with s16 delay (+0x10) are decremented and kept, others become free (+4=0) and coalesce with free neighbours (+0x14 prev/+0x18 next), merged headers stamped 0x2C573B9
+0x0881ADC0  func   Vblank_SetSubIntrHandler  ; high: (slot, handler, arg): sceKernelRegisterSubIntrHandler(PSP_VBLANK_INT=30, slot, ...) + EnableSubIntr, or Release when handler==0. slots: 0 display, 1 PLAYERTHREAD wake, 2 PTP peer wake
+0x0881BB54  func   Task_DefaultPausedUpdate  ; high: Task vtbl+0x20 default, returns 1 (shared by 79 task vtables)
+0x0881BB5C  func   Task_SetPause  ; high: Task vtbl+0x18: +0x60 = a1
+0x0881BB64  func   Task_Kill  ; high: Task vtbl+0x14: state +0x5C = 3 (exit)
+0x08837FC4  func   Display_BeginFrame  ; high: main loop between update and draw: sceGuSync, wait for flip, run system dialogs (SysDialog_Update) if active, Dcache writeback, sceGuStart(0, 1MB list), viewport/scissor/clear
+0x088380F8  func   Display_ToggleBuffer  ; high: display+8 = !display+8, once per frame
+0x0883810C  func   Display_Init  ; high: sceGuInit/display/viewport/projection setup (perspective 45deg, 480/272, 0.1..100), registers vblank sub-intr slot 0 = Display_VblankHandler and GE finish callback Display_GeSignalHandler
+0x0883842C  func   Display_GeSignalHandler  ; high: GE callback (sceGu 0x088083CC id 4): on signal 0x23E sets g_display+0x19 (flip pending)
+0x0883845C  func   Display_VblankHandler  ; high: vblank sub-interrupt handler (slot 0): ++g_display+4; if flip pending (+0x19) swap buffers (0x08806E3C) and set flip-done (+0x18)
+0x08838560  func   Display_Get  ; high: returns g_display (passed as a0 to Main_WaitFrames)
+0x0883856C  func   Display_Create  ; high: new(0x28) display/vsync object, stores g_display, allocs 1 MB display list (+0x14, align 0x40) and 0x500 buffer (+0x20, align 0x80)
+0x0885DE84  func   Wave_SetChannelDataLen  ; high: sceAudioSetChannelDataLen wrapper
+0x0885DEF4  func   Wave_SetChannelVolume  ; high: sceAudioChangeChannelVolume wrapper
+0x0885DFC4  func   Wave_OutputPannedBlocking  ; high: sceAudioOutputPannedBlocking wrapper (movie + sas threads)
+0x08870088  func   Main_IncFrameCounter  ; high: last call of main loop; ++u16 0x09BB4384
+0x08870190  func   Arc_ReadFileAsync  ; high: computes sector-rounded size of entry and tail-calls 0x088701D0 (AsyncReader read)
+0x088703AC  func   Arc_GetFileSize  ; high: entries[i].size (+0x1C of 0x24-byte entry)
+0x088703C8  func   Arc_GetFileOffset  ; high: entries[i] +0x20 (data offset)
+0x088703E4  func   Arc_GetAllocSize  ; high: size rounded up to 0x800 (sector) + 0x800
+0x08870418  func   Arc_FindFile  ; high: (arc, name) -> entry index or -1; 8-bit hash h = sum(c*(c*(c+1)+1)) & 0xFF, bucket s16 at arc+4+2h indexes chain array arc+0x204 (-1 terminated), names compared with entry+0
+0x08870558  func   Arc_Close  ; high: sceIoClose(+0x234) and frees tables
+0x088705E8  func   Arc_dtor  ; high: vtable 0x08A873A4 slot; Arc_Close + free
+0x08870644  func   Arc_Open  ; high: retry state machine (switch 0x08A33144) gated by UMD state: sceIoOpen -> read 0x1C header to +0x210 -> read count*0x24 entry table at hdr+0x14 to +0x22C -> 0x200-byte hash buckets to +4 -> (count+0x100)*2 chain array to +0x204; waits vblank between retries
+0x088708EC  func   Arc_ctor  ; high: (arc, path, ?, discMode): vptr 0x08A8739C, +0x230 = a2, then Arc_Open(path)
+0x0887093C  func   Pak_GetAllFiles  ; high: (out[], pak): converts offset table at pak+0x1C (count +0x18) to absolute pointers, null-terminates, returns count+1
+0x08870A30  func   Pak_GetFileSizeByName  ; high: entries[idx].size (+0x1C)
+0x08870A84  func   Pak_FindFile  ; high: pak + entries[Pak_FindIndex].offset, or 0 (111 callers)
+0x08870ACC  func   Pak_GetFileByIndex  ; high: pak + entries[i].offset (22 callers)
+0x08870AF8  func   Pak_GetEntry  ; high: &entries[i]
+0x08870B1C  func   Pak_FindIndex  ; high: (pak, name) -> index or -1; header +0x18 count, +0x20 dir offset (0x20-byte entries: name[0x18], +0x18 data offset, +0x1C size), +0x24 hash offset (256 s16 buckets + chain at +0x200, same hash as Arc); linear search if +0x24==0
+0x08870D10  func   Pak_GetEntryChecked  ; high: &entries[i] if i < count else 0
+0x08872AC0  func   Proc_Delete  ; high: vtbl+8: calls vtbl+0xC (dtor) with delete flag 1
+0x08872AE8  func   Proc_Kill  ; high: vtbl+0x14 of Proc: if registered, replaces PTMF+0 with Proc_DeleteIfNoChildren (0x08A55C58)
+0x08872B54  func   Proc_SetPause  ; high: vtbl+0x18 of Proc: pause saves PTMF+0 into +0xC and installs nop 0x08804000; unpause restores
+0x088778D8  func   AsyncReader_Step  ; high: sceIoLseekAsync/sceIoReadAsync/sceIoPollAsync state machine, Dcache writeback
+0x08877CD0  func   AsyncReader_Update  ; high: if UMD OK, runs AsyncReader_Step (0x088778D8)
+0x08877D74  func   AsyncReader_ctor  ; high: 0xA0C4-byte reader, vptr 0x08A873D4, 0x1031-byte buffer object (0x08878338)
+0x08877DE8  func   AsyncReader_dtor  ; high: vtable 0x08A873DC slot
+0x08877E34  func   PadProc_Update  ; high: Pad_Update(Pad_GetSystem())
+0x08877E58  func   PadProc_dtor  ; high: vtable 0x08A873E8 slot; Proc_dtor + free
+0x08877EB8  func   PadProc_ctor  ; high: System+0x20 process (vtable 0x08A873E0); its update PTMF 0x08877E34 calls Pad_Update(&g_pad)
+0x08878398  func   Component_AttachTo  ; high: unlisted code (shown as unreached in 0x08872664.s): detaches comp from old owner then appends to owner+0x24 list (comp+0x30 prev, +0x34 next, +0x38 owner)
+0x08878430  func   Component_Detach  ; high: unlisted code right after Component_AttachTo: unlinks comp+0x30/+0x34, clears owner+0x24 head if first, zeroes links
+0x088787FC  func   Component_ctor  ; high: base component ctor: vptr+0 = 0x08A873FC, PTMF+4 = 0x0887872C, +0x28 = 0x10, +0x44 = 7, +0x42/+0x48 = 1 (13 callers)
+0x088788A8  func   DebugPrint_AddText  ; high: (dbg, x, y, str): appends a text record (x,y,size 0x10) with escape-code parsing to the buffer
+0x088789A4  func   DebugPrint_Flush  ; high: unlisted code (in 0x08872664.s); walks records but draws nothing (stripped); reached via 0x08878A94 from System_DrawProcs
+0x08878A9C  func   DebugPrint_Clear  ; high: resets record pointers at start of System_UpdateProcs
+0x08878AC4  func   DebugPrint_ctor  ; high: System+0x18 object (4 bytes) -> buffer 0x09BC5610, stored in 0x09BC560C
+0x08878AEC  func   FileSys_Init  ; high: FileMgr_OpenArchives(FileMgr_GetInstance(), g_disc_mode ? g_arc_paths_disc : g_arc_paths_host, g_disc_mode)
+0x08878B58  func   FileReq_FindInPak  ; high: Pak_FindFile(FileReq_GetData(req), name) (78 callers)
+0x08878B90  func   FileReq_GetData  ; high: cache entry +0 buffer (or req+0)
+0x08878BA8  func   FileReq_IsReady  ; high: cache entry state (+0xC) == 3 (or req+4 for direct)
+0x08878BD4  func   FileReq_Close  ; high: (req, deleteFlag): --ref on cache entry; when 0 cancel or free buffer (Heap_Free / Mem_ReleaseScratchBuffer for DG.ARC) and clear entry (60 callers)
+0x08878D6C  func   FileReq_Open  ; high: (req, name, arcIdx): Arc_FindFile twice, FileMgr_QueueRead -> cache entry at req+0x1C; req+8=1, +0x10 = file size, +0x14 file index, +0x18 arc index (59 callers)
+0x08878EB0  func   FileMgr_QueueRead  ; high: (mgr, fileIdx, arcIdx): returns existing cache entry (++ref) or new one; buffer = Heap_AllocAligned(allocSize,0x40) or Mem_GetScratchBuffer for arcIdx 1 (DG.ARC); enqueues node via FileMgr_EnqueueRequest
+0x0887913C  func   FileMgr_GetInstance  ; high: static-local singleton (guard 0x09BC6624, object 0x09BC6634, atexit dtor 0x0887986C)
+0x088791A4  func   FileMgr_Update  ; high: per frame (from System_DrawProcs): FileMgr_ProcessQueue + AsyncReader_Update
+0x08879544  func   FileMgr_CancelRequest  ; high: removes a queued node for a cache entry (unlink +0x14/+0x18), subtracts size, --count
+0x08879638  func   FileMgr_EnqueueRequest  ; high: copies 0x24-byte request into free node (max 64), adds file size to +0x96C, +++0x960
+0x088797BC  func   FileMgr_OpenArchives  ; high: (mgr, pathlist, discMode): +0x10 = discMode; for each path new Arc (0x238, align 0x40) into +0x14[i], ++count +0xC
+0x0887986C  func   FileMgr_dtor  ; high: vtable 0x08A87414; deletes AsyncReader
+0x088798E0  func   FileMgr_ctor  ; high: vptr 0x08A8740C, 64 request nodes of 0x24 at +0x34, queue ptrs +0x934/+0x938, new AsyncReader (0xA0C4) at +4
+0x08879CB8  func   Rand_Next  ; high: seed = (seed>>16) + seed*0x1229 + 3 + counter++; returns seed (22 callers)
+0x08879D20  func   DebugPrintf  ; high: vsprintf (0x08818F1C) into 0x250 buffer + colour prefix, then DebugPrint_AddText via g_system+0x18 (callers print "Loading Konami Logo", "Title Loading")
+0x08879DC8  func   DebugPrintfAt  ; high: same as DebugPrintf without colour prefix (37 callers)
+0x08879E60  func   System_SetFrameInterval  ; high: +0x10 = n vblanks, +0xC = 60/n, +8 = (float)(60/n)
+0x08879E94  func   System_DrawProcs  ; high: main-loop draw pass: same walk/mask, calls PTMF at proc+0x18 (Task_Draw -> components), then DebugPrint_Flush, FileMgr_Update, ++System+0
+0x08879F30  func   System_UpdateProcs  ; high: main-loop update pass: Rand_Next-style reseed, DebugPrint_Clear, then for each proc in g_proc_list (link +0x2C) whose (flags +0x46 & System+0x12)==0 calls PTMF at proc+0 (Task_Step for tasks)
+0x08879FEC  func   System_ResetCounters  ; high: sets System+0 = 0 and +0x12 (category disable mask) = 0
+0x08879FF8  func   System_ctor  ; high: stores this in g_system; clears g_proc_list and g_proc_registry; creates +0x18 DebugPrint, +0x20 PadProcess, +0x1C proc (0x088FFB94), +0x24 proc (0x08873224), +0x28 net (0x0891D4C0); +0x10 interval=2, +0xC fps=30, +8 30.0f
+0x0887A120  func   System_Get  ; high: returns g_system (239 callers)
+0x0887A12C  func   System_Create  ; high: new(0x30) + System_ctor; called once from Thread_MainMain
+0x0887C874  func   Proc_AddChild  ; high: (parent, child): child becomes parent's first child (+0x34), sibling links +0x38/+0x3C, child+0x30=parent; moves child next to parent in g_proc_list
+0x0887CAF4  func   Proc_UnlinkFromParent  ; high: removes from sibling list (+0x38/+0x3C), fixes parent first-child (+0x34)
+0x0887CB48  func   Proc_KillTree  ; high: vtbl+0x10 of Proc: calls vtbl+0x10 on all children (+0x34, next +0x3C); if all succeeded calls own vtbl+0x14 (Kill)
+0x0887CBDC  func   Proc_AttachComponent  ; high: (proc, comp) -> Component_AttachTo(comp, proc) (91 callers)
+0x0887CBEC  func   ProcList_Remove  ; high: unlinks +0x28/+0x2C, updates g_proc_list head
+0x0887CC44  func   ProcList_InsertByPriority  ; high: inserts into g_proc_list sorted by u16 +0x44 (ascending), links +0x28 prev/+0x2C next
+0x0887CCC4  func   Proc_DeleteIfNoChildren  ; high: PTMF installed by Proc_Kill: when no children left, unlink from parent and vtbl+8 (delete)
+0x0887CD48  func   Proc_RunComponents  ; high: default draw PTMF (+0x18): for each component in +0x24 list (next comp+0x34) call PTMF at comp+4
+0x0887CD8C  func   Proc_dtor  ; high: clears *owner (+0x40), deletes all components (+0x24), unlinks from g_proc_list, unregisters from g_proc_registry, frees if flag
+0x0887CEA0  func   Proc_ctor  ; high: base process ctor (this, u16 priority, owner slot*): vptr+0x4C=0x08A87534, PTMF+0 = 0x0887CFAC (nop), PTMF+0x18 = Proc_RunComponents, +0x44 priority, +0x46 flags 0x1001, *owner=this, inserts in g_proc_list by priority, registers in g_proc_registry
+0x0887CFB4  func   ProcList_GetHead  ; high: returns g_proc_list
+0x0887CFC0  func   Pad_ReadPort  ; high: sceCtrlPeekBufferPositive based reader for the system pad (menus)
+0x0887D2C4  func   Pad_Update  ; high: for 4 ports: reads via Pad_ReadPort, on failure Pad_ClearPort + retry counter 0x63 (+0x214), snapshots button words into 0x09BC7B90 (4 x 0x1C)
+0x0887D3A8  func   Pad_ClearPort  ; high: zeroes per-port state of g_pad
+0x0887D4D8  func   Pad_GetSystem  ; high: returns &g_pad (0x09BC7C0C)
+0x0887D4E4  func   Task_KillTree  ; high: Task vtbl+0x10: in state 1/2, KillTree children then own vtbl+0x14
+0x0887D584  func   Task_KillVirtual  ; high: Task vtbl+0x28: tail-jumps vtbl+0x10
+0x0887D594  func   Task_Delete  ; high: Task vtbl+8: vtbl+0xC(this, 1)
+0x0887D5BC  func   Task_DefaultExit  ; high: Task vtbl+0x24 default, returns 1
+0x0887D5C4  func   Task_DefaultUpdate  ; high: default PTMF+0x50, returns 1
+0x0887D5CC  func   Task_DefaultInit  ; high: Task vtbl+0x1C default, returns 1
+0x0887D5D4  func   Task_Draw  ; high: default PTMF+0x18 for tasks: Proc_RunComponents only while state==1
+0x0887D740  func   Task_dtor  ; high: vptr = 0x08A87550 then Proc_dtor; frees if flag (73 callers)
+0x0887D7A0  func   Task_ctorEx  ; high: like Task_ctor but passes caller priority/owner slot to Proc_ctor (14 callers)
+0x0887D83C  func   Task_ctor  ; high: Proc_ctor(this, 0x4000, 0), vptr 0x08A87550, state +0x5C=0, pause +0x60=0, PTMF+0 = Task_Step, PTMF+0x18 = Task_Draw, PTMF+0x50 = Task_DefaultUpdate (63 callers)
+0x0889D640  func   PlayerPad_SuspendThread  ; high: sceKernelSuspendThread (from Main_ExitCallback)
+0x0889D6A0  func   PlayerPad_VblankWake  ; high: vblank sub-intr slot 1 handler: sceKernelWakeupThread(PLAYERTHREAD of local player)
+0x08909830  func   KonamiLogoTask_Update  ; high: prints "Loading Konami Logo", waits FileReq_IsReady, looks up "KONAMI480272.BPX"; pointed to by PTMF data 0x08A5D2F8
+0x08909AA0  func   KonamiLogoTask_dtor  ; high: vtable 0x08A87E20 slot; FileReq_Close, Proc_dtor
+0x08909BB4  func   KonamiLogoTask_Create  ; high: Proc_ctor + vtable 0x08A87E14, opens "KONAMI_LOGO.BPX" via FileReq_Open, PTMF+0 from D_08A5D2F0 (-> 0x08909830)
+0x08918530  func   Net_Term  ; high: Adhocctl_DelHandler, adhocctl/adhoc/net Term
+0x0891858C  func   Net_Init  ; high: sceNetInit, sceNetAdhocInit, sceNetAdhocctlInit, Adhocctl_AddHandler (rolls back on failure)
+0x08918CE4  func   Net_Update  ; high: called from main loop when Net_GetSession() != 0: Pdp_Send of local state
+0x0891ABB8  func   Adhocctl_ExitGameMode  ; high: sceNetAdhocctlExitGameMode
+0x0891C75C  func   Adhocctl_Scan  ; high: sceNetAdhocctlScan
+0x0891D270  func   Net_dtor  ; high: PtpPeer_StopThread, Pdp close, Net_Term, Proc_dtor
+0x0891D2F4  func   Net_ctor  ; high: Proc_ctor, vtable 0x08A87EAC, g_net_session=this, Net_Init, local MAC (sceNetGetLocalEtherAddr/EtherNtostr), PtpPeer_StartThread
+0x0891D4B4  func   Net_GetSession  ; high: returns g_net_session (98 callers; null when offline)
+0x0891D4C0  func   Net_Create  ; high: new + Net_ctor; stored at System+0x28
+0x0891D4F0  func   Adhocctl_GetState  ; high: sceNetAdhocctlGetState
+0x0891D688  func   Adhocctl_Connect  ; high: sceNetAdhocctlGetState + sceNetAdhocctlConnect
+0x0891D780  func   Adhocctl_DelHandler  ; high: "sceNetAdhocctlDelHandler() failed"
+0x0891D81C  func   Adhocctl_AddHandler  ; high: "sceNetAdhocctlAddHandler() failed"
+0x0891DE8C  func   Module_LoadMpegModules  ; high: same for list 0x08A5DAF0: videocodec, audiocodec, mpegbase, mpeg (ids 0x09BE857C)
+0x0891DF48  func   Module_LoadSystemModules  ; high: PowerLock; Module_LoadList(ids 0x09BE8558, list 0x08A5DA6C: sc_sascore, ifhandle, memab, pspnet_adhoc_auth, pspnet, pspnet_inet, pspnet_apctl, pspnet_adhoc, pspnet_adhocctl); CheckCallback; PowerUnlock
+0x0891E00C  func   Module_LoadList  ; high: for each name: build path from "disc0:/PSP_GAME/USRDIR/module/" or host1 devkit kmodule/module dirs, sceKernelLoadModule + StartModule (Unload on fail), waits for UMD
+0x089219C8  func   MovieTask_Update  ; high: PTMF data 0x08A5E2D4; opens movie, Movie_Open, decodes frames (Movie_DecodeFrame), Movie_Close at end
+0x08921DF8  func   MovieTask_dtor  ; high: vtable 0x08A87F90 slot; Movie_Close + Task_dtor
+0x08921FE4  func   MovieTask_Create  ; high: Task_ctor + vtable 0x08A87F84, PTMF D_08A5E2CC (-> MovieTask_Update), checks sceKernelTotalFreeMemSize
+0x08922268  func   Movie_Close  ; high: stops decode, terminates threads, deletes semas, frees ES buffers, sceMpegFinish
+0x08922464  func   Movie_DecodeFrame  ; high: GetAvcAu/AvcDecode, GetAtracAu/AtracDecode, frame-rate sync via sceDisplayGetFramePerSec
+0x08922940  func   Movie_Open  ; high: sceMpegInit, ringbuffer (Mem_GetScratchBuffer), sceMpegCreate, opens PMF from 0x08A5DD3C (host) / 0x08A5DE24 (disc) table, RegistStream, creates "readThread"/"soundThread" + sync_sema
+0x08922D5C  func   Movie_ReadHeader  ; high: reads PMF header, sceMpegQueryStreamOffset/Size
+0x08922ED0  func   Movie_Resume  ; high: sceKernelResumeThread on read/sound threads (power resume)
+0x08922F34  func   Movie_Suspend  ; high: sceKernelSuspendThread on read/sound threads (power suspend / exit)
+0x08923D54  func   Movie_RingbufferAvailable  ; high: sceMpegRingbufferAvailableSize wrapper
+0x08923DC0  func   Movie_DeleteDecodeSema  ; high: sceKernelDeleteSema
+0x08923DF4  func   Movie_CreateDecodeSema  ; high: "decode_sleep_sema"
+0x0892418C  func   MovieAudio_Term  ; high: deletes sema, frees buffers
+0x0892429C  func   MovieAudio_Init  ; high: "sound_lock_sema", PCM buffers, audio channel len/volume
+0x08924434  func   MovieFile_Seek  ; high: sceIoLseek under PowerLock
+0x089244D0  func   MovieFile_Read  ; high: sceIoRead under PowerLock with UMD check
+0x08924574  func   MovieFile_Close  ; high: sceIoClose under PowerLock
+0x089245C0  func   MovieFile_Open  ; high: sceIoOpen under PowerLock, device-aware (host0/host1/disc0/prfat0/ms0)
+0x0892E3DC  func   main  ; high: called by user_main with (argc,argv); runs static ctors (0x0881A804, ctor table 0x08A86E88..0x08A86F54) then Main_StartMainThread
+0x0892E404  func   Main_StartMainThread  ; high: sceKernelCreateThread("main", 0x0892E4E0, prio 0x2A, stack 0x40000, attr 0x4000) + StartThread, then sceKernelSleepThread forever
+0x0892E68C  func   Sound_Init  ; high: Sd_Init; Sd_SetDataPath("disc0:/PSP_GAME/USRDIR/SOUND/" or host1 path); Sd_RequestFirstLoad; waits (vblank) while Sd_IsLoading
+0x08936AE0  func   Pdp_Recv  ; high: sceNetAdhocPdpRecv (PLAYERTHREAD uses it for remote pads)
+0x08936B8C  func   Pdp_Send  ; high: sceNetAdhocPdpSend
+0x08936BD4  func   Net_CloseSockets  ; high: terminate/delete thread, sceNetAdhocPdpDelete, sceNetAdhocPtpClose
+0x08936C98  func   Pdp_Create  ; high: sceNetAdhocPdpCreate
+0x08936F90  func   Netconf_UpdateDialog  ; high: sceUtilityNetconfGetStatus/Update/ShutdownStart
+0x08983548  func   SdLoad_FirstLoad  ; high: "SDLOADER_FIRSTLOAD"; SdSas_Init, loads system info + wave banks ("Wave Bank[%2d] loaded to ...")
+0x08983BFC  func   SpuMem_Free  ; high: "SpuMemFree(%08x); illigal address.", "[sd_error]... free list missing"
+0x08983E00  func   SpuMem_Alloc  ; high: "[sd_error]SpuMemAlloc pull number illigal", "cant SpuMemAlloc()", "SdAlloc Warning: Free List Full."
+0x08984058  func   SoundBuffer_Init  ; high: "SoundBuffer Init OK." total/free ranges
+0x08984310  func   Sd_IsPlaying  ; high: (code): scans 32 tracks at 0x09BECC30 (stride 0x1F8); code 0 -> any active
+0x089846DC  func   Sd_SetControl  ; high: (code, type 0..3, p1, p2) enqueue into 48-entry ring 0x09BECAA4 (8 bytes each)
+0x08984774  func   Sd_SetSound  ; high: (code, p1, p2, p3) enqueue into 48-entry ring 0x09BEC558 (0x1C each, head 0x09BECA98/tail 0x09BECA9C); "Sound Set Error: Sound Buffer is an Overflow"
+0x089866B4  func   SdDriver_Exit  ; high: SdSas stop, SdLoad stop, SdIO_Exit ("sceWaveEnd() error"), suspends main thread
+0x08986734  func   SdDriver_Init  ; high: SdIO_Init (libwave), SdLoad_Init, clears queues, creates "SDMAINTHREAD" (errors "SdDriverInit Error...")
+0x08987248  func   Sd_IsLoading  ; high: tail-calls SdLoad_IsBusy
+0x08987250  func   Sd_RequestFirstLoad  ; high: SdLoad_Request(0,0), returns 1
+0x08987274  func   Sd_SetDataPath  ; high: tail-calls SdLoad_SetBasePath
+0x0898727C  func   Sd_IsPlayingCode  ; high: tail-calls Sd_IsPlaying
+0x08987284  func   Sd_Control  ; high: Sd_SetControl(code,a1,a2,a3)
+0x0898728C  func   Sd_Control3  ; high: Sd_SetControl(code,a1,a2,0)
+0x08987294  func   Sd_PlayEx3  ; high: Sd_SetSound(code,a1,a2,0) (7 external callers)
+0x0898729C  func   Sd_PlayParam  ; high: Sd_SetSound(code,0,a1,0)
+0x089872AC  func   Sd_PlayEx  ; high: Sd_SetSound(code,a1,a2,a3)
+0x089872B4  func   Sd_Play  ; high: Sd_SetSound(code,0,0,0) (4 external callers)
+0x089872C4  func   Sd_Exit  ; high: tail-calls SdDriver_Exit
+0x089872CC  func   Sd_Init  ; high: tail-calls SdDriver_Init
+0x08987BE0  func   SdIO_SetADSR  ; high: "SdIOSas Error: ADSR(%d) set failed"
+0x08987D08  func   SdIO_Exit  ; high: "SdIOExit Error: libwave exit failed."
+0x08987D64  func   SdIO_Init  ; high: libwave init ("SdIOSetInit Error: libwave initialize failed.")
+0x08987DDC  func   SdIO_SetEffect  ; high: "SdIOSas Error: Effect(Mode = %d) set failed"
+0x08987F20  func   SdIO_SetVoice  ; high: "SdIOSas Error: Voice(%d) / Pitch / Volume set failed"
+0x089880C4  func   SdLoad_IsBusy  ; high: queue non-empty || busy flag 0x09E339BC
+0x089880F0  func   SdLoad_SetBasePath  ; high: copies path to 0x09E33A68, host flag 0x09E339CC = path starts with "host"
+0x08988218  func   SdLoad_LoadTrSeData  ; high: "TrSeData.bin" load into SPU memory
+0x08988680  func   SdLoad_LoadWaveBank  ; high: "WaveData.bin" bank load into SPU memory (SpuMem_Alloc/Free), 10 calls from FirstLoad
+0x08988838  func   SdLoad_LoadSystemInfo  ; high: loads BGM header / Wave info+header / SE info+header from WaveData.bin, SeData.bin, TrSeData.bin ("SdSystemInfo Error ...")
+0x08988C64  func   SdLoad_Request  ; high: (type, arg) into 8-entry ring 0x09E339D8 (head 0x09E339D0, tail 0x09E339D4); "SdLoad Error: Request Buff Over."
+0x08988D30  func   SdLoad_Init  ; high: creates "SDLOADMAINTHREAD", resets load queue
+0x089891EC  func   SdLoadIo_Close  ; high: sceIoCloseAsync ("close req failed")
+0x089892BC  func   SdLoadIo_Read  ; high: sceIoReadAsync ("read failed")
+0x08989538  func   SdLoadIo_Seek  ; high: sceIoLseekAsync ("seek failed")
+0x089896F0  func   SdLoadIo_Open  ; high: sceIoOpenAsync + UMD wait ("SdLoad Error: \"%s\" open failed")
+0x089898DC  func   SdLoad_ReadFile  ; high: open/seek/read/close sequence via async helpers
+0x08989AC8  func   SdSas_Init  ; high: __sasInit, reverb setup, creates "SDSASTHREAD"
+0x0898DB5C  func   SdSas_InitCore  ; high: __sasInit + volume/pitch/simple ADSR defaults
+0x089957BC  func   Power_Tick  ; high: once per frame: sceKernelPowerTick (blocks auto-suspend) depending on +0x10/+0x11/+0x12 flags, 1 s timeout via GetSystemTimeLow
+0x08995888  func   Power_RegisterCallback  ; high: "PowerCB" sceKernelCreateCallback + scePowerRegisterCallback
+0x089958F4  func   Power_GetInstance  ; high: static-local singleton (guard 0x09E350D8, obj 0x09E350E8)
+0x089973E0  func   Umd_Activate  ; high: "INSERT_EJECT_UMD" callback + sceUmdRegisterUMDCallBack, sceUmdCheckMedium, sceUmdActivate("disc0:"), sceUmdWaitDriveStat
+0x08997638  func   Umd_Init  ; high: if g_umd_enabled, Umd_Activate
+0x08997690  func   Umd_GetInstance  ; high: static-local singleton (guard 0x09E35160, obj 0x09E35170, vptr-ish 0x08A88A94)
+0x08997730  func   SaveData_GetSizes  ; high: savedata mode 8 (SIZES)
+0x08997C5C  func   SaveData_Delete  ; high: savedata modes 6/7 (LISTDELETE/DELETE)
+0x0899A2F4  func   SaveData_Save  ; high: savedata modes 1/3/5 (AUTOSAVE/SAVE/LISTSAVE), sets ICON0.PNG/ICON1.PMF/SND0.AT3/PIC1.PNG
+0x0899B5CC  func   SaveMgr_dtor  ; high: atexit dtor / vtable 0x08A88AA8 slot
+0x0899B6B4  func   SaveMgr_ctor  ; high: "ms0:/PSP/SAVEDATA/ULUS10019", "CODED ARMS Player's Save Data", "NewData"
+0x0899C87C  func   SaveData_UpdateDialog  ; high: sceUtilitySavedataGetStatus/Update/ShutdownStart
+0x0899CF20  func   MemStick_RegisterCallback  ; high: "MemoryStick" callback + sceIoDevctl("mscmhc0:", register)
+0x0899D094  func   SaveMgr_GetInstance  ; high: static-local singleton (guard 0x09E40A40, obj 0x09E40A80)
+0x089A54CC  func   SysDialog_Update  ; high: called by Display_BeginFrame while a utility dialog is active: savedata/msgdialog/netconf update then swap
+0x089A55B4  func   SysDialog_IsActive  ; high: returns 0x09E4B3A0
+0x089A5650  func   MsgDialog_Update  ; high: sceUtilityMsgDialogInitStart/Update/GetStatus/ShutdownStart
+0x089F88D4  func   Ptp_Recv  ; high: sceNetAdhocPtpRecv
+0x089F8AB0  func   Ptp_Send  ; high: sceNetAdhocPtpSend + Flush
+0x089F8C2C  func   Ptp_Connect  ; high: sceNetAdhocPtpOpen + Connect
+0x089F8E90  func   Ptp_Accept  ; high: sceNetAdhocPtpListen + Accept
+0x089F90F8  func   PtpPeer_Exchange  ; high: sceNetAdhocctlGetPeerList, Ptp connect/listen/accept, send/recv
+0x089F9570  func   PtpPeer_VblankWake  ; high: vblank slot 2 handler: wakes PTPPeerThread
+0x089F9864  func   PtpPeer_StopThread  ; high: releases vblank slot 2, terminate/delete thread, delete sema
+0x089F9908  func   PtpPeer_StartThread  ; high: creates "PTPPeerThread" + "PTPPeerSema", vblank slot 2 = PtpPeer_VblankWake
+0x08A1B00C  func   SysParam_ctor  ; high: sceUtilityGetSystemParamInt / sceImposeGetLanguageMode / SetLanguageMode; object fields +8 language, +0xC button assign (copied into savedata params)
+0x08A1B1B0  func   SysParam_GetInstance  ; high: static-local singleton (guard 0x09E56ABC, obj 0x09E56ACC); first call in main thread; ctor 0x08A1B00C reads sceUtilityGetSystemParamInt + sceImpose language mode
+0x08A55D00  data   g_arc_paths_host             0x8  ; high: {"host1:d:/WORK/PSP/Arc/MAIN.ARC", ".../DG.ARC"} (null-terminated list)
+0x08A55D54  data   g_arc_paths_disc             0x8  ; high: {"disc0:/PSP_GAME/USRDIR/Arc/MAIN.ARC", ".../DG.ARC"}
+0x08A55D60  data   g_rand_seed                  0x4  ; high: Rand_Next state
+0x08A55D98  data   k_ptmf_Task_Step             0xC  ; high: PTMF constant {delta,idx,TaskManager_Run(0x08A55DA0)} copied to task+0 by Task_ctor
+0x08A5DA6C  data   g_modlist_system  ; high: PRX name list (sc_sascore.prx ... pspnet_adhocctl.prx)
+0x08A5DAF0  data   g_modlist_mpeg  ; high: PRX name list (videocodec/audiocodec/mpegbase/mpeg.prx)
+0x08A5DD3C  data   g_movie_paths_host           0x14  ; high: host1 PMF paths (opening, entry, sector00, sector01, ending)
+0x08A5DE24  data   g_movie_paths_disc           0x14  ; high: disc0:/PSP_GAME/USRDIR/movie/*.pmf
+0x08A873FC  data   vt_Component  ; high: component base vtable (Component_ctor)
+0x08A87534  data   vt_Proc  ; high: base process vtable (entries at +8: Delete, dtor, KillTree, Kill, SetPause)
+0x08A87550  data   vt_Task  ; high: task vtable (+8 Delete, +0xC dtor, +0x10 KillTree, +0x14 Kill, +0x18 SetPause, +0x1C Init, +0x20 PausedUpdate, +0x24 Exit, +0x28 KillVirtual)
+0x0994BC80  data   g_scratch_buffer  ; high: fixed buffer right after the heap arena (0x08A897F0+0xEC2420 ~= 0x0994BC10)
+0x09B89830  data   g_scratch_in_use             0x1  ; high: Mem_Get/ReleaseScratchBuffer flag
+0x09B89834  data   g_heap_pending_free          0x4  ; high: singly linked list (via hdr+0x20) of blocks freed this frame
+0x09B89838  data   g_heap_initialized           0x1  ; high: Heap_Alloc lazy-init guard
+0x09B92350  data   g_display                    0x4  ; high: display object: +4 vblank count (bumped by Display_VblankHandler, zeroed by Main_WaitFrames), +8 buffer toggle, +0x10 skip-frame count, +0x14 1MB GE list, +0x18 u8 flip-done, +0x19 u8 flip-pending, +0x1C displayed fb addr (0x04000000|0 or 0x88000), +0x20 buffer, +0x24 vptr 0x08A86FCC
+0x09BB4384  data   g_frame_counter              0x2  ; high: u16 incremented once per main-loop iteration
+0x09BC560C  data   g_debugprint                 0x4  ; high: DebugPrint object
+0x09BC6624  data   g_filemgr_guard              0x1  ; high: FileMgr_GetInstance init guard
+0x09BC6634  data   g_filemgr                    0x978  ; high: FileMgr: +0 vptr, +4 AsyncReader*, +0xC archive count, +0x10 disc mode, +0x14 Arc*[] (0=MAIN.ARC, 1=DG.ARC), +0x34 64x0x24 request nodes, +0x934 queue head, +0x938 free node, +0x93C, +0x960 s16 queued count, +0x96C queued bytes
+0x09BC6FAC  data   g_file_cache                 0x7D0  ; high: 100 x 0x14 entries: +0 buffer, +4 s16 file idx, +6 s16 arc idx, +8 s16 refcount, +0xA s16 cancel flag, +0xC state (3=loaded), +0x10
+0x09BC777C  data   g_file_cache_count           0x4  ; high: live cache entries
+0x09BC7784  data   g_system                     0x4  ; high: System object (0x30): +0 u32 task-frame counter, +8 float fps, +0xC int fps, +0x10 s16 vblanks per frame (Main_WaitFrames target), +0x12 u16 proc category disable mask, +0x14 local player index (PLAYERTHREAD), +0x18 DebugPrint*, +0x1C/+0x20/+0x24 system procs, +0x28 net object, +0x2C u8
+0x09BC7788  data   g_rand_counter               0x4  ; high: Rand_Next increment counter
+0x09BC778C  data   g_proc_list                  0x4  ; high: head of priority-sorted process list (prev +0x28, next +0x2C)
+0x09BC7790  data   g_proc_registry              0x400  ; high: 256-slot table of live process objects (Proc_ctor fills first null slot)
+0x09BC7C0C  data   g_pad  ; high: system pad state (4 ports; +0x104.. button words, +0x214 retry count, +0x224)
+0x09BC91F0  data   g_pad_prev_buttons           0x4  ; high: previous remapped buttons for pressed/released edges. sample: +0 held, +4 pressed, +8 released, +0xC s16 lx-128, +0xE s16 ly-128; bits SELECT->0x100 START->0x200 UP->0x1000 RIGHT->0x2000 DOWN->0x4000 LEFT->0x8000 L->0x10 R->0x40 TRI->0x8 CIRCLE->0x4 CROSS->0x1 SQUARE->0x2
+0x09BE8344  data   g_net_session                0x4  ; high: network session object
+0x09BE8558  data   g_modids_system  ; high: module IDs from Module_LoadSystemModules
+0x09BE857C  data   g_modids_mpeg                0x10  ; high: module IDs from Module_LoadMpegModules
+0x09BEC558  data   g_sd_set_queue               0x540  ; high: Sd_SetSound ring (48 x 0x1C)
+0x09BECAA4  data   g_sd_ctrl_queue              0x180  ; high: Sd_SetControl ring (48 x 8)
+0x09BECC30  data   g_sd_tracks  ; high: 32 sound tracks x 0x1F8 (+4 code, +0x124 state)
+0x09E339D8  data   g_sdload_queue               0x40  ; high: SdLoad_Request ring (8 x {type,arg})
+0x09E33A68  data   g_sdload_path                0x40  ; high: sound data base path
+0x09E350E8  data   g_power  ; high: Power manager singleton
+0x09E35170  data   g_umd  ; high: UMD manager singleton
+0x09E40A80  data   g_savemgr  ; high: save manager singleton; sceUtilitySavedataParam at +0x1C00 (mode +0x1C30)
+0x09E4B3A0  data   g_sysdialog_active           0x4  ; high: non-zero while a sceUtility dialog runs
+0x09E56ACC  data   g_sysparam  ; high: SysParam singleton object
+
+# ---- merged from proposals/gameplay.txt (2026-12-03) ----
+0x0881C3AC  func   RlvPassage_LoadParams  ; high: "RLV_Passage","rand_seed","level_size","passage_width/limit/num/type/straight/height","t_cross_num","room_size","merge_limit"
+0x08820800  func   RlvRamp_LoadParams  ; high: "RLV_Ramp","passage_terrace","terrace","bridge","start","goal","terrace_width","merge_room","goal1..3","_merge_"
+0x0882DF90  func   RlvRoom_LoadParams  ; high: "RLV_SimpleRoom","rand_seed","start_goal","SimpleRoom_%d","room_size","merge_room","goal1..3","merge_limit","bousou_room"
+0x08835E1C  func   RlvRoot_Load  ; high: "RLV_Root","ROOT","bpx",".BPX",".bin"
+0x088368D0  func   Rlv_BuildLights  ; high: "AREALIGHT.BPX","PLT.BPX"; calls RlvLight_LoadParams
+0x08836B7C  func   Rlv_BuildLay  ; high: calls RlvLay_LoadParams (x2), RlvLay_Generate, RlvLay_LoadAO
+0x08836D40  func   Rlv_BuildRamps  ; high: calls RlvRamp_LoadParams then RlvRamp_Generate
+0x08836EF4  func   Rlv_BuildRooms  ; high: calls RlvRoom_LoadParams then RlvRoom_Generate
+0x08837234  func   Rlv_BuildPassages  ; high: calls RlvPassage_LoadParams then passage generator 0x08820234
+0x088373A8  func   Level_StateLoad  ; high: state PMF (D_08A86FC8); WAYPOINT/MDL/CLM/MODEL/TP.BPX, PRESETINFO_0..2.BIN, RLVB; runs passages->rooms->ramps->lay->lights
+0x088389E0  func   RlvLay_LoadParams  ; high: "RLV_Lay","poly_total_border","lay_limit_in_level","choice_*_ratio","RLV_Lay_ROOM_%d","lay_limit_in_room","empty_room","precede"
+0x0883F630  func   RlvLay_Generate  ; high: prints "!!!!!!! RLV_Lay : Total polygon limit over %d !!!!!!"; 15 placement sub-steps
+0x088406C8  func   Human_LoadMotions  ; high: loads "EH_MOTION.BPX","UPPER.BPX","LOWER.BPX","TR.BPX" (upper/lower body motion sets)
+0x08840B24  func   Human_LoadGun3rd  ; high: loads "GUN_3RD.BPX","TP.BPX","MODEL_00.BIN","MODEL_01.BIN" (third-person gun model)
+0x08840F7C  func   Human_LoadModel  ; high: loads "BDB_L.BIN","BDB_U.BIN","MODEL.BPX","SHADOW_HUMAN.BIN"
+0x0885182C  func   Model_SetupJoints  ; high: prints "JointPspmの数(%d)が%dを超えました！！" (joint count over limit); called from Level_StateLoad
+0x08852DD4  func   RlvLight_LoadParams  ; high: "RLV_Light","ambient","hsv","RoomLightRate","PassLightRate","*RadiusRate","GlareRate","FogColor","FogNear","FogFar",".RLT"
+0x08859C98  func   Enemy_LoadDeadModel  ; high: "DEAD_MODEL.BPX"; called from 6 enemy death handlers
+0x0885A120  func   EnemyRes_LoadAll  ; high: loads MDL/MOTION/BDB + "EB001A..EB009C.BPX","EM003A..EM008C.BPX","SHADOW_MODEL.BIN" (all enemy variants)
+0x08860A24  func   Hud_ShowDeathMessage  ; high: "HUD_DEATH","DKHacker"; called only by Player_Die
+0x08860AB0  func   Hud_ShowKillMessage  ; high: "HUD_KILL","DKHacker"; called only by Player_Die
+0x08863704  func   Hud_StateLoadText  ; high: "GetItemBase"
+0x08863938  func   HudMenu_StateLoad  ; high: "CAS2_MENU.BPX","TPP_MENU.BPX"
+0x0889B904  func   Player_UpdateLook  ; high: yaw +0x51C / pitch +0x524 from analog (x 1/127 = 0.007874), pitch clamp +-1.308997, wrap at pi; 19 callers (action states)
+0x088A515C  func   Player_Release  ; high: vtable slot 7; sceKernelDeleteSema(+0x8BC), Terminate/DeleteThread(+0x8B8), unregisters vblank cb
+0x088A5784  func   Player_Dtor  ; high: slot 0 of kVtbl_Player, chains to Human_Dtor + free
+0x088A5850  func   Player_Ctor  ; high: factory type 8, operator new(0x970); calls Human_Ctor, stores kVtbl_Player
+0x088A5B4C  func   Player_GetLocal  ; high: return g_player[g_system->+0x14]; 256 callers
+0x088A5B80  func   Player_Get  ; high: return g_player[a0]
+0x088ED3C4  func   GameObject_DispatchMessage  ; high: switch D_08A34BC4[9] on obj+0x54 (msg id 1..8) -> jalr vtable slots 6..13 (vt+0x20..+0x3C); skipped if obj+0x66 set
+0x08900344  func   GameScene_Dtor  ; high: "heap_fpsnodeend"; slot 0 of vtable 0x08A87DDC
+0x089021EC  func   GameScene_Update  ; high: "heap_fpsnodeupdate"
+0x08903984  func   EnforcerDemo_Init  ; high: "ENFORCERDEMOCAMERA.BPX", user IDs 0x08863FA8
+0x0890422C  func   GameScene_Create  ; high: "heap_fpsnodestart"; stores the new in-game node in g_gameScene; called by 4 game-flow states
+0x089046CC  func   GameScene_Get  ; high: returns g_gameScene; 183 callers
+0x08908B18  func   GameData_ResetAll  ; high: GameData_Reset on 0x09BE3444, 0x09BE4E88, 0x09BE68CC
+0x08908B50  func   GameData_Reset  ; high: clears record fields +0x18F0..+0x1A37, copies "00000000"
+0x08908E64  func   GameData_GetC  ; high: returns &g_gameDataC
+0x08908E70  func   GameData_GetB  ; high: returns &g_gameDataB
+0x08908E7C  func   GameData_Get  ; high: returns &g_gameData; 436 callers
+0x08908FF8  func   GameObject_CreateByType  ; high: switch D_08A354DC[63] on a0&0xFFFF; each case = operator new(size) + class ctor (Player 0x970, Human 0x5B0, Boss 0x8D0/0x21D0/0x1FF0 ...); see type table in notes
+0x089096DC  func   KonamiLogoTask_StateFadeout  ; high: "Fadeout Konami Logo\n"
+0x08909764  func   KonamiLogoTask_StateDisp  ; high: "Disp Konami Logo\n"
+0x08909C68  func   TitleTask_DrawMenu  ; high: "Title_Start","New Game","Load Game","Title_Single","Title_Multi"
+0x0890A0E4  func   TitleTask_StateFadeout  ; high: "Title Fadeout\n"
+0x0890A1D0  func   TitleTask_StateDecide  ; high: "Title Decide\n"
+0x0890A2A4  func   TitleTask_StateModeSelect  ; high: "Title Disp::ModeSelect\n" (Single / Multi), RW D_09BE8304
+0x0890A46C  func   TitleTask_StateGameSelect  ; high: "Title Disp::GameSelect\n" (New Game / Load Game), RW D_09BE8308
+0x0890A638  func   TitleTask_StatePressStart  ; high: "Title Disp::PressStart\n"
+0x08943304  func   Lift_LoadModels  ; high: "LIFT_MARK.BPX","MARK_N/E/W/S.BIN","COLL.BPX"
+0x0894F4A4  func   Boss1_LoadDeathEffect  ; high: "EFFECT.BPX","R_B1_DIE" (slot 25)
+0x0894F6F4  func   Boss1_LoadModels  ; high: "EZ001A.BPX","EZ001B.BPX" (vtable slot 22)
+0x08951070  func   StageSelect_StateMain  ; high: debug "Level %03d/%03d <UP:up DOWN:down>", "Fade %d", "Clock[%3.2f] LastClock[%3.2f]"
+0x0895204C  func   StageSelect_StateLoadText  ; high: "StartHack_Caption","StartHack_MapName_City/Training","StartHack_MapText_Sec0x_*"
+0x089524F8  func   StageSelect_Ctor  ; high: "CAS2_STAGESELECT.BPX"; created by terminal state 0x08935070
+0x08952D5C  func   BattleLog_DrawMulti  ; high: "BTLLOG_DM/KTM/LMS","BTLLOG_KILL/DEATH/VS/WIN/LOSE"
+0x08953700  func   BattleLog_DrawSingle  ; high: "BTLLOG_DATE","BTLLOG_SECTOR","BTLLOG_FIELD","BTLLOG_LEVEL","STAGE_*","RSLT_ENEMY_DEL"
+0x08954740  func   BattleLog_StateLoad  ; high: "CAS2_BATTLELOG.BPX"
+0x08956F1C  func   Database_StateInit  ; high: "Database_Title00","Database_Logo"
+0x089572DC  func   PauseMenu_StateLoad  ; high: "CAS2_PAUSE.BPX","TPP_PAUSE.BPX"
+0x089574C4  func   LoadFileMenu_Ctor  ; high: "CAS2_LF.BPX"; called from terminal (0x0893489C)
+0x0895786C  func   LoadFileMenu_DrawCommands  ; high: "LOAD_LOAD_CMD","LOAD_TERMINAL_CMD","LOAD_LOAD","LOAD_TERMINAL"
+0x08958638  func   MapMenu_StateMain  ; high: "MAP_HACKED","PAD_NAVI_ZOOM","PAD_NAVI_MOEV","PAD_NAVI_ROT","MAP_LEVEL","%d / %d"
+0x08958F6C  func   MapMenu_StateLoad  ; high: "TPP_PAUSE.BPX","CAS2_PAUSE.BPX" (map page)
+0x089598DC  func   Library_GetCategoryText  ; high: "Lib_Category00".."Lib_Category06"
+0x0895A984  func   Item_GetNameTextUpper  ; high: "ITEM_NAME_UPPER" + same NAME_* keys
+0x0895ABFC  func   Item_GetNameText  ; high: "ITEM_NAME","NAME_CBX_E_47","NAME_ARM_A_00","NAME_DEF_*","NAME_MED_RECOVERY_A",...
+0x08964584  func   OptionMenu_StateMain  ; high: "OptionMenu00","ControlType","KeyConfig00..","FreeLook_*","Sound_BGM/SE","OptionLang00"
+0x08964E78  func   OptionMenu_Ctor  ; high: "CAS2_OPTION.BPX"; called from pause (0x0885FF30), terminal (0x08934C54)
+0x089687C4  func   TerminalMenu_StateMain  ; high: "Terminal","Terminal_Menu00"
+0x08968BE8  func   TerminalMenu_StateLoad  ; high: "CAS2_TERMINAL.BPX","TPP_TERMINAL.BPX"
+0x08975608  func   FpArms_LoadModels  ; high: "MODEL.BPX","MODEL_ONOFF.BPX","FP_MOTION.BPX","ARMS_COMMON_MOTION.BPX" (first-person arms)
+0x08975A10  func   FpArms_LoadArm  ; high: "ARM.BPX"
+0x08975BFC  func   FpArms_LoadTextures  ; high: "ARMTP_I_ARM001B/C/D.BPX"
+0x0897A9A0  func   Enemy_LoadModel  ; high: "MDL.BPX","MOTION.BPX","MOTION_TR.BPX","MODEL.BPX","SHADOW_MODEL.BIN"
+0x08994DF0  func   MultiTerminal_StateMain  ; high: "MultiTerminal_Menu00","SearchList_*","TERMINAL_CALL_STANDBY/SEARCH_PLAYER/DATABASE/SAVE/OPTION/BATTLELOG_MULTI"
+0x0899522C  func   MultiTerminal_StateLoad  ; high: "CAS2_MULTITERMINAL.BPX"
+0x089A1BB8  func   MultiEntry_StateMain  ; high: "Entry_GameMode","Entry_BattleField","Entry_GM_Arms/Time/Score","Entry_Ready"
+0x089A21B4  func   MultiEntry_Ctor  ; high: "CAS2_ENTRY.BPX"; created by terminal state 0x08933A9C
+0x089A295C  func   Result_DrawSectorComplete  ; high: "RSLT_CompSector","STAGE_TRAINING/BASE/CITY/RUINS/INFINITY","RSLT_TITLE_RETURN"
+0x089A2C00  func   Result_DrawStats  ; high: "RSLT_INV_AREA","RSLT_ENEMY_DEL","RSLT_DEC_FILE","RSLT_JACK_IN","%02d : %02d : %02d"
+0x089A33B4  func   Result_DrawRanking  ; high: "RANK","RSLT_USER_ID","RSLT_SCORE","RSLT_KILL","RSLT_DEATH","RSLT_HITRATE","MAP CODE"
+0x089A49A0  func   Result_StateLoad  ; high: "CAS2_RESULT.BPX","TPP_RESULT.BPX"
+0x089A4E64  func   ExitGameDialog_Draw  ; high: "EXIT GAME?","YES","NO"
+0x089A5A7C  func   AmmoModel_Load  ; high: "AMMO.BPX","TP.BPX"; a1 = model index (Bullet_Ctor passes 3)
+0x089A5D30  func   ItemIconModel_Load  ; high: "ITEMICON_MODEL.BPX","TP.BPX"
+0x089B213C  func   Boss2_LoadEffects  ; high: "R_B2_BARRIER1","I_EZ002A_LZ","R_B2_BALL_EFC","R_B2_HAHEN(_B)"
+0x089BC3C4  func   Boss2_LoadModels  ; high: "EZ002A.BPX","EZ002B.BPX"
+0x089BE33C  func   Countdown_Load  ; high: "COUNTDOWN.BPX"
+0x089CA7E4  func   NameEntry_StateInit  ; high: "NameEntry_Logo"
+0x089CA9C0  func   NameEntry_Ctor  ; high: "CAS2_NAMEENTRY.BPX"; created by terminal state 0x08935D10
+0x089E3930  func   Boss3_LoadModels  ; high: "EZ004A.BPX","EZ004B.BPX"
+0x089E7120  func   LevelMap_Load  ; high: "LEVELMAP.BPX","COMPASS.BPX","MINICOMPASS.BPX", marker names LIFT/SLOPE/DOOR/GOAL/WARP/RETURN/PLAYER/ENEMY/ITEM/STEP
+0x089F2D38  func   SaveData_BuildDetailText  ; high: "SECTOR 0%d: %s Lv.%d \n","Files decoded: %d\n","Jack in time: %02d:%02d:%02d\n","SECTOR 0%d: TERMINAL\n"
+0x089FE588  func   BattleSetting_StateMain  ; high: "GameMode_*","BattleField_RandomPriset_*","BattleField_SeedLog_Title00"
+0x089FECF0  func   BattleSetting_Ctor  ; high: "CAS2_OPTION.BPX","CAS2_ENTRY.BPX"
+0x08A03CBC  func   Block_LoadModels  ; high: "BOX.BPX","EFF_BLOCK00/01","WALL_LIGHTWALL","WALLBOX.BPX","WALL_BOX"
+0x08A34BC4  data   kGameObjectMsgSwitch         0x24  ; high: jump table of GameObject_DispatchMessage
+0x08A354DC  data   kGameObjectTypeSwitch        0xFC  ; high: 63-entry jump table of GameObject_CreateByType
+0x08A87694  data   kVtbl_Player  ; high: 21-slot vtable (array at 0x08A8769C)
+0x09BE3188  data   g_gameScene                  0x4  ; high: in-level scene object (written only by GameScene_Create/Release); +0xA4 used as model bank, +0xF8 byte = level running

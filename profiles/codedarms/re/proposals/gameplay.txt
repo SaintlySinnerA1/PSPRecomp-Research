@@ -1,0 +1,234 @@
+# Coded Arms -- gameplay symbol proposals (players, objects, enemies, level gen, menus, HUD, game flow)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Overlaps with engine.txt were removed here (PLAYERTHREAD funcs, System_Get/g_system, KonamiLogoTask/TitleTask ctor/dtor/update, SaveData_Save, SaveMgr_ctor); names below reuse those.
+# Object vtables: the object stores (vtable_array - 8) at obj+0xC0; that stored address is what is named kVtbl_*.
+# The array itself starts 8 bytes later; slot N is at kVtbl_X + 8 + 4*N.
+
+# ---- object system / factory -------------------------------------------------------
+0x08908FF8  func  GameObject_CreateByType          ; high: switch D_08A354DC[63] on a0&0xFFFF; each case = operator new(size) + class ctor (Player 0x970, Human 0x5B0, Boss 0x8D0/0x21D0/0x1FF0 ...); see type table in notes
+0x08A354DC  data  kGameObjectTypeSwitch  0xFC      ; high: 63-entry jump table of GameObject_CreateByType
+0x088EAE98  func  GameObject_Spawn                 ; medium: only caller of GameObject_CreateByType (30 callers: level/gimmick setup); then calls a vtable method on the new object
+0x088ED3C4  func  GameObject_DispatchMessage       ; high: switch D_08A34BC4[9] on obj+0x54 (msg id 1..8) -> jalr vtable slots 6..13 (vt+0x20..+0x3C); skipped if obj+0x66 set
+0x08A34BC4  data  kGameObjectMsgSwitch  0x24       ; high: jump table of GameObject_DispatchMessage
+0x088EC388  func  GameMsg_Alloc                    ; medium: pops a free message from list at a0+0xEC (link +0x50), 87 callers before every send
+0x088EC1D4  func  GameMsg_Send                     ; medium: stores msg id a2 at msg+0x54, args at +0x58/+0x5C/+0x60, calls GameObject_DispatchMessage, returns msg to pool
+0x088EC268  func  GameMsg_Send3                    ; medium: same as GameMsg_Send with 3 explicit args (a3,t0,t1); Player sends msg 4 through it
+0x088EC2F4  func  GameMsg_Send2                    ; medium: same pattern, used by damage/hit code (msg 6 from 0x0884AA6C, msg 5 from Player_Die)
+0x088EB0CC  func  GameObject_Ctor                  ; medium: root ctor of every factory class (via Actor_Ctor); factory type 2, size 0xD0
+0x088EB080  func  GameObject_Dtor                  ; medium: slot 0 of vtable 0x08A87A5C (ctor pair 088EB0CC)
+0x08A87A5C  data  kVtbl_GameObject                 ; medium: 16-slot base vtable stored by GameObject_Ctor
+0x088EF28C  func  Actor_Ctor                       ; medium: factory type 4 (0x1B0); base of Creature, Bullet and most props; vtable 0x08A87B44
+0x088EF1D8  func  Actor_Dtor                       ; medium: slot 0 of kVtbl_Actor
+0x08A87B44  data  kVtbl_Actor                      ; medium: 20-slot vtable
+0x0888B978  func  Creature_Ctor                    ; medium: factory type 6 (0x410); base of Human/Player and of enemy types 31,32,36; vtable 0x08A875DC
+0x0888B918  func  Creature_Dtor                    ; medium: slot 0 of kVtbl_Creature
+0x08A875DC  data  kVtbl_Creature                   ; medium: 21-slot vtable
+0x0888B2FC  func  Creature_Setup                   ; medium: vtable slot 6 (msg 1) of Creature, called first by every enemy Setup (0x0897A040 etc.)
+
+# ---- human / player -------------------------------------------------------------
+0x08891810  func  Human_Ctor                       ; medium: factory types 7 and 9..21 (0x5B0); Player_Ctor calls it; vtable 0x08A87638
+0x088917B0  func  Human_Dtor                       ; medium: slot 0 of kVtbl_Human, chained from Player_Dtor
+0x08A87638  data  kVtbl_Human                      ; medium: 21-slot vtable; Player overrides slots 0,1,6,7,9,10,13
+0x088911D0  func  Human_Setup                      ; medium: vtable slot 6 (msg 1); creates weapons (0x08926D84) and loads GAMECOMMON via 0x088498E8
+0x0888C5B4  func  Human_Update                     ; medium: vtable slot 9 (msg 4), 956 insns; called by Player_Update; reads health +0x188
+0x08840F7C  func  Human_LoadModel                  ; high: loads "BDB_L.BIN","BDB_U.BIN","MODEL.BPX","SHADOW_HUMAN.BIN"
+0x088406C8  func  Human_LoadMotions                ; high: loads "EH_MOTION.BPX","UPPER.BPX","LOWER.BPX","TR.BPX" (upper/lower body motion sets)
+0x08840B24  func  Human_LoadGun3rd                 ; high: loads "GUN_3RD.BPX","TP.BPX","MODEL_00.BIN","MODEL_01.BIN" (third-person gun model)
+0x088A5850  func  Player_Ctor                      ; high: factory type 8, operator new(0x970); calls Human_Ctor, stores kVtbl_Player
+0x088A5784  func  Player_Dtor                      ; high: slot 0 of kVtbl_Player, chains to Human_Dtor + free
+0x08A87694  data  kVtbl_Player                     ; high: 21-slot vtable (array at 0x08A8769C)
+0x088A5264  func  Player_Setup                     ; medium: vtable slot 6 (msg 1); reads max health +0x8DA, health +0x188, weapon mgr +0x4DC
+0x088A515C  func  Player_Release                   ; high: vtable slot 7; sceKernelDeleteSema(+0x8BC), Terminate/DeleteThread(+0x8B8), unregisters vblank cb
+0x088A24EC  func  Player_Update                    ; medium: vtable slot 9 (msg 4); calls Human_Update, uses yaw +0x51C
+0x088A388C  func  Player_HandleMessages            ; medium: vtable slot 10; finds "DEMOCAMERA" node, dispatches to Player_UseItem and Player_Die
+0x088A4698  func  Player_Slot13                    ; medium: vtable slot 13 override (343 insns, weapon mgr +0x4DC heavy); purpose unknown
+0x0889C750  func  Player_StateLocalControl         ; medium: state PMF installed by PlayerPad_StartThread (D_08A5BBFC); polls pad (0x089062D4), runs look/move/weapon sub-updates
+0x088A5B4C  func  Player_GetLocal                  ; high: return g_player[g_system->+0x14]; 256 callers
+0x088A5B80  func  Player_Get                       ; high: return g_player[a0]
+0x0889B904  func  Player_UpdateLook                ; high: yaw +0x51C / pitch +0x524 from analog (x 1/127 = 0.007874), pitch clamp +-1.308997, wrap at pi; 19 callers (action states)
+0x088A2CA8  func  Player_UseItem                   ; medium: switch on item id-0x44; heals +0x188 up to max +0x8DA using table g_itemParamTable; health extension adds 10 to g_gameData+0x1978 (cap 250) and +0x8DA; HUD notify 0x088612C0
+0x088A4078  func  Player_Die                       ; medium: shows HUD_DEATH (Hud_ShowDeathMessage) and HUD_KILL for killer, plays sound 0x1098, sends msg 5
+0x09BC9074  data  g_player              0x10       ; high: Player* [4]; [g_system->+0x14] = local player; null outside levels
+0x08A5B100  data  kPlayerActionStates   0x210      ; medium: 12-byte PMFs {0,-1,func} for Human/Player action states (0x08893068..0x0889AB7C)
+0x08A5B658  data  kPlayerActionStates2  0x180      ; medium: second PMF table, same function family
+
+# ---- weapons / arms / ammo ---------------------------------------------------------
+0x0884A2B8  func  Weapon_Create                    ; medium: allocs object, calls FpArms texture loader 0x08975FE4; called from weapon-list builders 0x08925254/0x08926168/0x08926D84
+0x08925254  func  WeaponMgr_Build                  ; medium: 341 insns, called from 0x0889DBD4 (player init) with player+0x4DC
+0x08975608  func  FpArms_LoadModels                ; high: "MODEL.BPX","MODEL_ONOFF.BPX","FP_MOTION.BPX","ARMS_COMMON_MOTION.BPX" (first-person arms)
+0x08975A10  func  FpArms_LoadArm                   ; high: "ARM.BPX"
+0x08975BFC  func  FpArms_LoadTextures              ; high: "ARMTP_I_ARM001B/C/D.BPX"
+0x089A5A7C  func  AmmoModel_Load                   ; high: "AMMO.BPX","TP.BPX"; a1 = model index (Bullet_Ctor passes 3)
+0x089A5D30  func  ItemIconModel_Load               ; high: "ITEMICON_MODEL.BPX","TP.BPX"
+0x088CAB1C  func  Bullet_Ctor                      ; medium: factory type 54 (0x2C0), Actor-derived, attaches AMMO.BPX model at +0x250
+0x088CAA90  func  Bullet_Dtor                      ; medium: slot 0 of kVtbl_Bullet
+0x08A876F0  data  kVtbl_Bullet                     ; medium: 20-slot vtable
+0x088C8D60  func  Bullet_Setup                     ; medium: slot 6; 60-case switch D_08A349BC on projectile kind
+0x088A7968  func  Bullet_Slot11                    ; medium: slot 11, 1755 insns, uses per-kind behaviour PMFs
+0x08A5BD98  data  kBulletKindBehaviours 0x4A0      ; medium: 12-byte PMFs per projectile kind (0x088A9A28..0x088C6AE0)
+0x089747F0  func  BulletEx_Ctor                    ; medium: factory type 55 (0x360), derived from Bullet
+
+# ---- enemies / bosses ------------------------------------------------------------
+0x0897A38C  func  Enemy_Ctor                       ; medium: base ctor of factory types 22-27,29,30,33-35; vtable 0x08A88890
+0x0897A32C  func  Enemy_Dtor                       ; medium: slot 0 of kVtbl_Enemy
+0x08A88890  data  kVtbl_Enemy                      ; medium: 22-slot vtable (slots 16/17 = 0x089784D4/0x08978388 shared by all enemies)
+0x0897A040  func  Enemy_Setup                      ; medium: slot 6 base; Creature_Setup + new(0x530) ai/anim block; called first by each enemy subclass Setup
+0x089797A8  func  Enemy_SetMotionIds               ; medium: every enemy Setup passes 6 motion indices (or -1) + count
+0x08979758  func  Enemy_SetParams                  ; medium: every enemy Setup passes a per-type float table (e.g. D_08A5E3B0)
+0x0897A9A0  func  Enemy_LoadModel                  ; high: "MDL.BPX","MOTION.BPX","MOTION_TR.BPX","MODEL.BPX","SHADOW_MODEL.BIN"
+0x0885A120  func  EnemyRes_LoadAll                 ; high: loads MDL/MOTION/BDB + "EB001A..EB009C.BPX","EM003A..EM008C.BPX","SHADOW_MODEL.BIN" (all enemy variants)
+0x08859C98  func  Enemy_LoadDeadModel              ; high: "DEAD_MODEL.BPX"; called from 6 enemy death handlers
+0x089C97B8  func  Boss_Ctor                        ; medium: base ctor of factory types 37,38,39 (28-slot vtables)
+0x089C9640  func  Boss_Dtor                        ; medium: slot 0 of kVtbl_Boss (ctor/dtor pair 0x089C97B8)
+0x08A88D0C  data  kVtbl_Boss                       ; medium: vtable stored by Boss_Ctor; 28 slots, shared slots 1,5,6,7 (0x089C92DC,0x089C8734..) with Boss1-3
+0x0894FAFC  func  Boss1_Ctor                       ; medium: factory type 37 (0x8D0)
+0x08A88550  data  kVtbl_Boss1                      ; medium: vtable stored by Boss1_Ctor; slot 22 loads EZ001A/B, slot 25 R_B1_DIE
+0x0894F6F4  func  Boss1_LoadModels                 ; high: "EZ001A.BPX","EZ001B.BPX" (vtable slot 22)
+0x0894F4A4  func  Boss1_LoadDeathEffect            ; high: "EFFECT.BPX","R_B1_DIE" (slot 25)
+0x089BCF7C  func  Boss2_Ctor                       ; medium: factory type 38 (0x21D0)
+0x08A88B44  data  kVtbl_Boss2                      ; medium: vtable stored by Boss2_Ctor
+0x089BC3C4  func  Boss2_LoadModels                 ; high: "EZ002A.BPX","EZ002B.BPX"
+0x089B213C  func  Boss2_LoadEffects                ; high: "R_B2_BARRIER1","I_EZ002A_LZ","R_B2_BALL_EFC","R_B2_HAHEN(_B)"
+0x089E442C  func  Boss3_Ctor                       ; medium: factory type 39 (0x1FF0); class loads EZ004 models
+0x08A88DF0  data  kVtbl_Boss3                      ; medium: vtable stored by Boss3_Ctor
+0x089E3930  func  Boss3_LoadModels                 ; high: "EZ004A.BPX","EZ004B.BPX"
+0x0884F64C  func  DestructibleProp_Setup           ; medium: slot 6 of type-44 class; "DEST_MODEL.BPX","VL_E%s.BIN"
+
+# ---- level generator / loader (RLV) ------------------------------------------------
+0x088373A8  func  Level_StateLoad                  ; high: state PMF (D_08A86FC8); WAYPOINT/MDL/CLM/MODEL/TP.BPX, PRESETINFO_0..2.BIN, RLVB; runs passages->rooms->ramps->lay->lights
+0x08837234  func  Rlv_BuildPassages                ; high: calls RlvPassage_LoadParams then passage generator 0x08820234
+0x08836EF4  func  Rlv_BuildRooms                   ; high: calls RlvRoom_LoadParams then RlvRoom_Generate
+0x08836D40  func  Rlv_BuildRamps                   ; high: calls RlvRamp_LoadParams then RlvRamp_Generate
+0x08836B7C  func  Rlv_BuildLay                     ; high: calls RlvLay_LoadParams (x2), RlvLay_Generate, RlvLay_LoadAO
+0x088368D0  func  Rlv_BuildLights                  ; high: "AREALIGHT.BPX","PLT.BPX"; calls RlvLight_LoadParams
+0x08835E1C  func  RlvRoot_Load                     ; high: "RLV_Root","ROOT","bpx",".BPX",".bin"
+0x08837DB4  func  RlvRoot_LoadFiles                ; medium: wrapper calling RlvRoot_Load, 3 calls from Level_LoadRoot
+0x088E9028  func  Level_LoadRoot                   ; medium: state PMF (D_08A5C554); 'ROOT' chunk + RlvRoot_LoadFiles
+0x088E8E00  func  Level_CreateGimmicks             ; medium: state PMF (D_08A5C560); spawns level objects (0x08843BF0,0x08847198,0x0884FF20,0x088D92B8) and 0x08943F64
+0x0881C3AC  func  RlvPassage_LoadParams            ; high: "RLV_Passage","rand_seed","level_size","passage_width/limit/num/type/straight/height","t_cross_num","room_size","merge_limit"
+0x08820234  func  RlvPassage_Generate              ; medium: 10 sub-steps, called by Rlv_BuildPassages after params
+0x08820800  func  RlvRamp_LoadParams               ; high: "RLV_Ramp","passage_terrace","terrace","bridge","start","goal","terrace_width","merge_room","goal1..3","_merge_"
+0x0882CF54  func  RlvRamp_Generate                 ; medium: 19 sub-steps, called by Rlv_BuildRamps
+0x08820F8C  func  RlvRamp_ParseParts               ; medium: compares tags "RPIN","TERR","DOOR","TBRA","CORN","DEAD","STGO","BRID","THIC","ADJO","PAPO"
+0x0882DF90  func  RlvRoom_LoadParams               ; high: "RLV_SimpleRoom","rand_seed","start_goal","SimpleRoom_%d","room_size","merge_room","goal1..3","merge_limit","bousou_room"
+0x08832B1C  func  RlvRoom_Generate                 ; medium: called by Rlv_BuildRooms
+0x0882E8BC  func  RlvRoom_ParseParts               ; medium: tags "NEAR","CENM","SGNU"
+0x088389E0  func  RlvLay_LoadParams                ; high: "RLV_Lay","poly_total_border","lay_limit_in_level","choice_*_ratio","RLV_Lay_ROOM_%d","lay_limit_in_room","empty_room","precede"
+0x0883F630  func  RlvLay_Generate                  ; high: prints "!!!!!!! RLV_Lay : Total polygon limit over %d !!!!!!"; 15 placement sub-steps
+0x0883926C  func  RlvLay_ParseParts                ; medium: tags "TIBK","LAY ","LIFT","SLOP","SSLO","AO  ","LVAR"
+0x08839624  func  RlvLay_LoadAO                    ; medium: "AO"/"ao" lookups, calls RlvLay_ParseParts
+0x08852DD4  func  RlvLight_LoadParams              ; high: "RLV_Light","ambient","hsv","RoomLightRate","PassLightRate","*RadiusRate","GlareRate","FogColor","FogNear","FogFar",".RLT"
+0x0885182C  func  Model_SetupJoints                ; high: prints "JointPspmの数(%d)が%dを超えました！！" (joint count over limit); called from Level_StateLoad
+0x0881C1C0  func  Rlv_ReadBinFile                  ; medium: sceIoOpen/Lseek/Read/Close of a param .bin, used by all *_LoadParams
+0x08903744  func  Waypoint_Load                    ; medium: "WAYPOINT","WAYPOINTLINK"
+0x08943304  func  Lift_LoadModels                  ; high: "LIFT_MARK.BPX","MARK_N/E/W/S.BIN","COLL.BPX"
+0x08A03CBC  func  Block_LoadModels                 ; high: "BOX.BPX","EFF_BLOCK00/01","WALL_LIGHTWALL","WALLBOX.BPX","WALL_BOX"
+
+# ---- game scene / flow -------------------------------------------------------------
+0x0890422C  func  GameScene_Create                 ; high: "heap_fpsnodestart"; stores the new in-game node in g_gameScene; called by 4 game-flow states
+0x089021EC  func  GameScene_Update                 ; high: "heap_fpsnodeupdate"
+0x08900344  func  GameScene_Dtor                   ; high: "heap_fpsnodeend"; slot 0 of vtable 0x08A87DDC
+0x089040B4  func  GameScene_Release                ; medium: slot 1 of vtable 0x08A87DDC; clears g_gameScene
+0x08A87DDC  data  kVtbl_GameScene                  ; medium: referenced by GameScene_Create and GameScene_Release; slot0 = GameScene_Dtor
+0x089046CC  func  GameScene_Get                    ; high: returns g_gameScene; 183 callers
+0x09BE3188  data  g_gameScene           4          ; high: in-level scene object (written only by GameScene_Create/Release); +0xA4 used as model bank, +0xF8 byte = level running
+0x08905BA8  func  GameFlow_StateTitle              ; medium: state PMF used by 4 flow tables; new(0x64) + TitleTask_Create
+0x08936454  func  TerminalScene_Create             ; medium: vtable 0x08A8821C, sets g_terminalScene; its states open Entry/LoadFile/Option/StageSelect/NameEntry menus
+0x09BEA2FC  data  g_terminalScene       4          ; medium: written by TerminalScene_Create and its dtor 0x089363EC (vtable 0x08A8821C)
+0x08903984  func  EnforcerDemo_Init                ; high: "ENFORCERDEMOCAMERA.BPX", user IDs 0x08863FA8
+0x08908E7C  func  GameData_Get                     ; high: returns &g_gameData; 436 callers
+0x08908B18  func  GameData_ResetAll                ; high: GameData_Reset on 0x09BE3444, 0x09BE4E88, 0x09BE68CC
+0x08908B50  func  GameData_Reset                   ; high: clears record fields +0x18F0..+0x1A37, copies "00000000"
+0x09BE3444  data  g_gameData            0x1A44     ; medium: progress/save record (3 copies, 0x1A44 apart); +0x1978 = player max health (short)
+0x09BE4E88  data  g_gameDataB           0x1A44     ; medium: second record copy, returned by 0x08908E70
+0x09BE68CC  data  g_gameDataC           0x1A44     ; medium: third record copy, returned by 0x08908E64
+0x08908E70  func  GameData_GetB                    ; high: returns &g_gameDataB
+0x08908E64  func  GameData_GetC                    ; high: returns &g_gameDataC
+0x09BE9A4C  data  g_itemParamTable      4          ; medium: pointer to s16 table indexed by item id-0x44 (heal amounts), read by Player_UseItem
+
+# ---- title / logo -------------------------------------------------------------------
+0x08909764  func  KonamiLogoTask_StateDisp             ; high: "Disp Konami Logo\n"
+0x089096DC  func  KonamiLogoTask_StateFadeout          ; high: "Fadeout Konami Logo\n"
+0x0890A638  func  TitleTask_StatePressStart            ; high: "Title Disp::PressStart\n"
+0x0890A46C  func  TitleTask_StateGameSelect            ; high: "Title Disp::GameSelect\n" (New Game / Load Game), RW D_09BE8308
+0x0890A2A4  func  TitleTask_StateModeSelect            ; high: "Title Disp::ModeSelect\n" (Single / Multi), RW D_09BE8304
+0x0890A1D0  func  TitleTask_StateDecide                ; high: "Title Decide\n"
+0x0890A0E4  func  TitleTask_StateFadeout               ; high: "Title Fadeout\n"
+0x08909C68  func  TitleTask_DrawMenu                   ; high: "Title_Start","New Game","Load Game","Title_Single","Title_Multi"
+0x09BE8308  data  g_titleGameSelect     4          ; medium: cursor of New/Load selection
+0x09BE8304  data  g_titleModeSelect     4          ; medium: cursor of Single/Multi selection
+
+# ---- terminal / pause / option / load-save menus -----------------------------------
+0x08968BE8  func  TerminalMenu_StateLoad           ; high: "CAS2_TERMINAL.BPX","TPP_TERMINAL.BPX"
+0x089687C4  func  TerminalMenu_StateMain           ; high: "Terminal","Terminal_Menu00"
+0x089572DC  func  PauseMenu_StateLoad              ; high: "CAS2_PAUSE.BPX","TPP_PAUSE.BPX"
+0x08966BE4  func  PauseMenu_StateMain              ; medium: "PauseMenu00","PauseMenu00Caption"; shared by 6 states
+0x08967040  func  PauseMenu_State2                 ; medium: "PauseMenu00","PauseMenu00Caption"; single state
+0x08964E78  func  OptionMenu_Ctor                  ; high: "CAS2_OPTION.BPX"; called from pause (0x0885FF30), terminal (0x08934C54)
+0x08964584  func  OptionMenu_StateMain             ; high: "OptionMenu00","ControlType","KeyConfig00..","FreeLook_*","Sound_BGM/SE","OptionLang00"
+0x089574C4  func  LoadFileMenu_Ctor                ; high: "CAS2_LF.BPX"; called from terminal (0x0893489C)
+0x0895786C  func  LoadFileMenu_DrawCommands        ; high: "LOAD_LOAD_CMD","LOAD_TERMINAL_CMD","LOAD_LOAD","LOAD_TERMINAL"
+0x08957ED0  func  LoadFileMenu_StateDelete         ; medium: "LoadFile_DELETE_TEXT"
+0x08958638  func  MapMenu_StateMain                ; high: "MAP_HACKED","PAD_NAVI_ZOOM","PAD_NAVI_MOEV","PAD_NAVI_ROT","MAP_LEVEL","%d / %d"
+0x08958F6C  func  MapMenu_StateLoad                ; high: "TPP_PAUSE.BPX","CAS2_PAUSE.BPX" (map page)
+0x089E7120  func  LevelMap_Load                    ; high: "LEVELMAP.BPX","COMPASS.BPX","MINICOMPASS.BPX", marker names LIFT/SLOPE/DOOR/GOAL/WARP/RETURN/PLAYER/ENEMY/ITEM/STEP
+0x089524F8  func  StageSelect_Ctor                 ; high: "CAS2_STAGESELECT.BPX"; created by terminal state 0x08935070
+0x0895204C  func  StageSelect_StateLoadText        ; high: "StartHack_Caption","StartHack_MapName_City/Training","StartHack_MapText_Sec0x_*"
+0x08951070  func  StageSelect_StateMain            ; high: debug "Level %03d/%03d <UP:up DOWN:down>", "Fade %d", "Clock[%3.2f] LastClock[%3.2f]"
+0x08956F1C  func  Database_StateInit               ; high: "Database_Title00","Database_Logo"
+0x089598DC  func  Library_GetCategoryText          ; high: "Lib_Category00".."Lib_Category06"
+0x0895A390  func  Library_GetNoteText              ; medium: "GRENADE_NOTE","WEAPON_NOTE","DEFENSE_NOTE","MED_UTL_NOTE","NOTE_*"
+0x0895ABFC  func  Item_GetNameText                 ; high: "ITEM_NAME","NAME_CBX_E_47","NAME_ARM_A_00","NAME_DEF_*","NAME_MED_RECOVERY_A",...
+0x0895A984  func  Item_GetNameTextUpper            ; high: "ITEM_NAME_UPPER" + same NAME_* keys
+0x08954740  func  BattleLog_StateLoad              ; high: "CAS2_BATTLELOG.BPX"
+0x08953700  func  BattleLog_DrawSingle             ; high: "BTLLOG_DATE","BTLLOG_SECTOR","BTLLOG_FIELD","BTLLOG_LEVEL","STAGE_*","RSLT_ENEMY_DEL"
+0x08952D5C  func  BattleLog_DrawMulti              ; high: "BTLLOG_DM/KTM/LMS","BTLLOG_KILL/DEATH/VS/WIN/LOSE"
+0x089A49A0  func  Result_StateLoad                 ; high: "CAS2_RESULT.BPX","TPP_RESULT.BPX"
+0x089A295C  func  Result_DrawSectorComplete        ; high: "RSLT_CompSector","STAGE_TRAINING/BASE/CITY/RUINS/INFINITY","RSLT_TITLE_RETURN"
+0x089A2C00  func  Result_DrawStats                 ; high: "RSLT_INV_AREA","RSLT_ENEMY_DEL","RSLT_DEC_FILE","RSLT_JACK_IN","%02d : %02d : %02d"
+0x089A33B4  func  Result_DrawRanking               ; high: "RANK","RSLT_USER_ID","RSLT_SCORE","RSLT_KILL","RSLT_DEATH","RSLT_HITRATE","MAP CODE"
+0x089A4E64  func  ExitGameDialog_Draw              ; high: "EXIT GAME?","YES","NO"
+0x089CA9C0  func  NameEntry_Ctor                   ; high: "CAS2_NAMEENTRY.BPX"; created by terminal state 0x08935D10
+0x089CA7E4  func  NameEntry_StateInit              ; high: "NameEntry_Logo"
+0x089A21B4  func  MultiEntry_Ctor                  ; high: "CAS2_ENTRY.BPX"; created by terminal state 0x08933A9C
+0x089A1BB8  func  MultiEntry_StateMain             ; high: "Entry_GameMode","Entry_BattleField","Entry_GM_Arms/Time/Score","Entry_Ready"
+0x0899522C  func  MultiTerminal_StateLoad          ; high: "CAS2_MULTITERMINAL.BPX"
+0x08994DF0  func  MultiTerminal_StateMain          ; high: "MultiTerminal_Menu00","SearchList_*","TERMINAL_CALL_STANDBY/SEARCH_PLAYER/DATABASE/SAVE/OPTION/BATTLELOG_MULTI"
+0x089FECF0  func  BattleSetting_Ctor               ; high: "CAS2_OPTION.BPX","CAS2_ENTRY.BPX"
+0x089FE588  func  BattleSetting_StateMain          ; high: "GameMode_*","BattleField_RandomPriset_*","BattleField_SeedLog_Title00"
+0x089F2D38  func  SaveData_BuildDetailText         ; high: "SECTOR 0%d: %s Lv.%d \n","Files decoded: %d\n","Jack in time: %02d:%02d:%02d\n","SECTOR 0%d: TERMINAL\n"
+
+# ---- HUD ---------------------------------------------------------------------------
+0x08860A24  func  Hud_ShowDeathMessage             ; high: "HUD_DEATH","DKHacker"; called only by Player_Die
+0x08860AB0  func  Hud_ShowKillMessage              ; high: "HUD_KILL","DKHacker"; called only by Player_Die
+0x08862298  func  Hud_DrawMultiInfo                ; medium: "SPYCAM","HUD_KTM_HAVE_MARKER"
+0x08862908  func  Hud_DrawCounter                  ; medium: "( %d / %d )"
+0x08862B0C  func  Hud_DrawScorePanel               ; medium: "%s ver.%d","---","%d"
+0x08863938  func  HudMenu_StateLoad                ; high: "CAS2_MENU.BPX","TPP_MENU.BPX"
+0x08863704  func  Hud_StateLoadText                ; high: "GetItemBase"
+0x088612C0  func  Hud_ShowItemMessage              ; medium: called 18x by Player_UseItem with item id
+0x0886166C  func  Hud_SetMaxHealth                 ; medium: a1 = player max health (+0x8DA); called by PlayerPad_StartThread/Player_UseItem
+0x089BE33C  func  Countdown_Load                   ; high: "COUNTDOWN.BPX"
+
+# notes -- object layouts (offsets in bytes)
+# GameObject (0xD0, ctor 0x088EB0CC): +0x50 next (message/free-list link), +0x54 message id 1..8 (selects vtable slot 6..13),
+#   +0x58/+0x5C/+0x60 message args, +0x66 u8 disabled, +0x68 current state PMF (12 bytes {s16 delta,s16 index(-1),func}),
+#   +0x74 previous state PMF, +0xC0 vtable pointer, +0xC8/+0xE8/+0xEC message queue/free list.
+# Vtable slots: 0 = deleting dtor, 1 = dtor body, 6..13 = handlers for message 1..8 (6 = setup/load, 7 = release,
+#   9 = per-frame update, 10 = message processing for Player), 16..21 class-specific.
+# Factory types (GameObject_CreateByType): 1 0x088ED1E8, 2 GameObject, 3 0x0893A6A0, 4 Actor, 5 0x088E95F4(GAMECOMMON),
+#   6 Creature, 7/9..21 Human, 8 Player, 22..27/29/30/33..35 Enemy subclasses (0x0892A2AC,0x0892B84C,0x0893B2B8,0x0893CEBC,
+#   0x08939BB4,0x08932E44,0x089F7468,0x0893E080,0x089F5E28,0x0898FAA8,0x089F884C), 31/32/36 Creature-based enemies
+#   (0x08A08B08,0x08941F14,0x08982408), 37/38/39 Boss1/2/3, 40..46 Actor props (0x088ED6A8 base; 44 = destructible),
+#   47/48 0x088EA314/0x088EA1D4, 50 0x08881E98, 51/52 0x0892C7AC/0x08A017AC (item pickups? use ITEMICON_MODEL), 54 Bullet, 55 BulletEx.
+# Player (0x970) : Human (0x5B0) : Creature (0x410) : Actor (0x1B0) : GameObject (0xD0)
+#   +0x188 f32 health (0 = dead), +0x1A2 u8 flag, +0x1E0..+0x1EC vec4 (copied to +0x7C0 at start; position?),
+#   +0x4D8 body model/anim object, +0x4DC weapon manager (+0x9C s16 current weapon id -> +0x954),
+#   +0x51C f32 yaw (rad, +left), +0x520 f32, +0x524 f32 pitch (rad, +down, clamp +-1.308997), +0x583/+0x597/+0x598 u8 flags
+#   (+0x598 = locally controlled: owns pad thread), +0x868 HUD object, +0x8B8 pad thread id, +0x8BC "PlayerPadData_Sema",
+#   +0x8DA s16 max health, +0x949/+0x951/+0x959/+0x95F/+0x960/+0x964 u8 state flags.
+# Bullet (0x2C0): +0x1B0..+0x240 ten 16-byte vec4 slots, +0x250 AMMO.BPX model instance, +0x288/+0x290/+0x2AB/+0x2AC/+0x2A6 copied from per-kind param record.
+# GameData record (0x1A44, three copies at 0x09BE3444/0x09BE4E88/0x09BE68CC): +0x1978 s16 player max health (+10 per Health
+#   Extension, cap 250), +0x18F0..+0x1A37 progress/settings fields cleared by GameData_Reset.
+# System object (g_system 0x09BC7784): +0x10 frame-wait target, +0x14 local player index into g_player.
+# Game scene (g_gameScene 0x09BE3188): +0xA4 model bank used by Bullet_Ctor, +0xF8 u8 "level active" (gates PlayerPad_StartThread).

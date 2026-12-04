@@ -33,6 +33,7 @@ target_link_libraries(codedarms_link_check PRIVATE codedarms_generated)
 
 set(CODEDARMS_HOST_SOURCES
     host/codedarms_hle.cpp
+    host/guest_symbols.cpp
     host/vcs_bootstrap_paths.cpp
     host/vcs_profile.cpp
     host/vcs_native_fast_paths.cpp
@@ -60,6 +61,9 @@ target_include_directories(CodedArmsNative PRIVATE
     "${CODEDARMS_FFMPEG_DIR}/include")
 target_link_libraries(CodedArmsNative PRIVATE codedarms_generated ${CMAKE_DL_LIBS})
 psprecomp_enable_host_avx(CodedArmsNative)
+# Guest symbol names for diagnostics (re/symbols.txt + re/out/functions.tsv).
+set_source_files_properties(host/guest_symbols.cpp PROPERTIES COMPILE_DEFINITIONS
+    "CODEDARMS_RE_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/re\"")
 if(WIN32)
     foreach(CODEDARMS_FFMPEG_LIB avcodec avformat avutil swresample swscale)
         target_link_libraries(CodedArmsNative PRIVATE
