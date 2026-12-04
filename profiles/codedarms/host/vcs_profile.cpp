@@ -1671,6 +1671,10 @@ struct SmoothLookFrameAngles {
     std::uint64_t serial{};
     bool valid{};
     float yaw{}, pitch{};
+    // Running total of the turning done by host input (mouse/stick) up to
+    // when this frame's angles were taken: separates the player's own turning
+    // from turning the game does itself (recoil, scripted cameras).
+    double host_yaw{}, host_pitch{};
 };
 struct SmoothLookState {
     bool initialized{};
@@ -1685,6 +1689,12 @@ struct SmoothLookState {
     std::array<float, 12> checked_view{};
     std::uint32_t reprojected{};               // diagnostics
     double replay_us{};
+    // Frame interpolation.
+    bool interpolation{};
+    double host_yaw_total{}, host_pitch_total{};
+    std::uint32_t interpolated{};
+    GeGpuInterpolationStats last_stats{};
+    double alpha_sum{};
 };
 SmoothLookState smooth_look;
 
@@ -1741,8 +1751,12 @@ void smooth_look_before_input(psprecomp::GuestMemory &memory) {
         smooth_look.initialized = true;
         const char *env = std::getenv("PSPRECOMP_SMOOTH_LOOK");
         smooth_look.enabled = env != nullptr ? std::atoi(env) != 0 : vcs_configuration().controls.smooth_mouse_look;
-        ge_gpu_backend_set_reprojection_enabled(smooth_look.enabled);
-        std::cerr << "[smooth-look] " << (smooth_look.enabled ? "on" : "off") << "\n";
+        const char *interp_env = std::getenv("PSPRECOMP_FRAME_INTERPOLATION");
+        smooth_look.interpolation = interp_env != nullptr ? std::atoi(interp_env) != 0
+                                                          : vcs_configuration().rendering.frame_interpolation;
+        ge_gpu_backend_set_reprojection_enabled(smooth_look.enabled || smooth_look.interpolation);
+        std::cerr << "[smooth-look] " << (smooth_look.enabled ? "on" : "off") << ", frame interpolation "
+                  << (smooth_look.interpolation ? "on" : "off") << "\n";
     }
     smooth_look.pre_look_valid = smooth_look_read_angles(memory, smooth_look.pre_look_yaw, smooth_look.pre_look_pitch);
 }
@@ -1774,8 +1788,75 @@ void smooth_look_self_check(const SmoothLookFrameAngles &angles, const std::arra
 // After the backend finished (or not) a game frame this vblank. With smooth
 // look on, this is where the screen gets presented: the frame on screen,
 // turned to the current mouse angles, or a freshly flipped frame as it is.
+// Frame interpolation: every vblank, show the newest game frame N blended
+// from frame N-1. N finishes one vblank before the game flips to it, so at
+// j vblanks after it finished the blend is (j+1)/interval: 1/3, 2/3, 1 at
+// 20 FPS. Frame N is then on screen exactly one vblank later than the game
+// would show it, and the motion in between is continuous. The camera turns
+// to the live mouse angles; turning the game did by itself between N-1 and N
+// is blended like everything else.
+bool frame_interpolation_present(psprecomp::GuestMemory &memory, float yaw_sign, float pitch_sign) {
+    static const bool diag = std::getenv("PSPRECOMP_INTERP_DIAG") != nullptr;
+    std::uint64_t serial = 0u, drawn = 0u, interval = 0u;
+    if (!ge_gpu_backend_latest_frame(serial, drawn, interval)) return false;
+    const std::uint64_t since = display_vblank_index >= drawn ? display_vblank_index - drawn : 0u;
+    const float alpha = interval >= 1u && interval <= 6u
+        ? std::min(1.0f, static_cast<float>(since + 1u) / static_cast<float>(interval)) : 1.0f;
+
+    std::array<float, 9> rotation{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const auto &now_slot = smooth_look.frames[serial % smooth_look.frames.size()];
+    const auto &before_slot = smooth_look.frames[(serial - 1u) % smooth_look.frames.size()];
+    float yaw = 0.0f, pitch = 0.0f;
+    if (now_slot.serial == serial && now_slot.valid && smooth_look_read_angles(memory, yaw, pitch)) {
+        float target_yaw = yaw, target_pitch = pitch;
+        if (before_slot.serial + 1u == serial && before_slot.valid && alpha < 1.0f) {
+            const float game_yaw = wrap_angle(now_slot.yaw - before_slot.yaw) -
+                static_cast<float>(now_slot.host_yaw - before_slot.host_yaw);
+            const float game_pitch = (now_slot.pitch - before_slot.pitch) -
+                static_cast<float>(now_slot.host_pitch - before_slot.host_pitch);
+            if (std::abs(game_yaw) < 0.8f && std::abs(game_pitch) < 0.8f) {
+                target_yaw -= (1.0f - alpha) * game_yaw;
+                target_pitch -= (1.0f - alpha) * game_pitch;
+            }
+        }
+        rotation = smooth_look_rotation(now_slot.yaw, now_slot.pitch, target_yaw, target_pitch, yaw_sign, pitch_sign);
+        static const bool trace = [] {
+            const char *v = std::getenv("PSPRECOMP_INTERP_DIAG");
+            return v != nullptr && std::atoi(v) >= 2;
+        }();
+        if (trace)
+            std::cerr << "[interp-yaw] vblank=" << display_vblank_index << " a=" << alpha << " yaw=" << yaw
+                      << " shown=" << target_yaw << '\n';
+    }
+    GeGpuInterpolationStats stats{};
+    const auto replay_start = std::chrono::steady_clock::now();
+    const bool presented = ge_gpu_backend_present_interpolated(display_vblank_index, alpha, rotation, &stats);
+    if (presented) {
+        ++smooth_look.interpolated;
+        smooth_look.alpha_sum += alpha;
+        if (alpha < 1.0f) smooth_look.last_stats = stats;
+        smooth_look.replay_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - replay_start).count();
+    }
+    if (diag) {
+        static std::uint32_t calls = 0u;
+        if (++calls % 120u == 0u) {
+            const auto &st = smooth_look.last_stats;
+            std::cerr << "[interp] interpolated=" << smooth_look.interpolated << "/120 alpha_avg="
+                      << (smooth_look.interpolated ? smooth_look.alpha_sum / smooth_look.interpolated : 0.0)
+                      << " replay_ms_avg=" << (smooth_look.interpolated ? smooth_look.replay_us / 1000.0 / smooth_look.interpolated : 0.0)
+                      << " | last: batches=" << st.batches << " matched=" << st.matched << " moved=" << st.moved
+                      << " unmatched=" << st.unmatched << " snapped=" << st.snapped << " deformed=" << st.deformed
+                      << " camera=" << st.camera_interpolated << " interval=" << interval << "\n";
+            smooth_look.interpolated = 0u;
+            smooth_look.alpha_sum = 0.0;
+            smooth_look.replay_us = 0.0;
+        }
+    }
+    return presented;
+}
+
 bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
-    if (!smooth_look.enabled) return false;
+    if (!smooth_look.enabled && !smooth_look.interpolation) return false;
     static const float yaw_sign = smooth_look_sign("PSPRECOMP_SMOOTH_LOOK_YAW_SIGN", 1.0f);
     static const float pitch_sign = smooth_look_sign("PSPRECOMP_SMOOTH_LOOK_PITCH_SIGN", 1.0f);
     static const bool diag = std::getenv("PSPRECOMP_SMOOTH_LOOK_DIAG") != nullptr;
@@ -1784,8 +1865,19 @@ bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
     if (serial != smooth_look.last_serial) {
         smooth_look.last_serial = serial;
         smooth_look.frames[serial % smooth_look.frames.size()] = {
-            serial, smooth_look.pre_look_valid, smooth_look.pre_look_yaw, smooth_look.pre_look_pitch};
+            serial, smooth_look.pre_look_valid, smooth_look.pre_look_yaw, smooth_look.pre_look_pitch,
+            smooth_look.host_yaw_total, smooth_look.host_pitch_total};
     }
+    // Host turning this vblank (apply_host_look ran after pre_look was read).
+    {
+        float yaw_now = 0.0f, pitch_now = 0.0f;
+        if (smooth_look.pre_look_valid && smooth_look_read_angles(memory, yaw_now, pitch_now)) {
+            smooth_look.host_yaw_total += wrap_angle(yaw_now - smooth_look.pre_look_yaw);
+            smooth_look.host_pitch_total += pitch_now - smooth_look.pre_look_pitch;
+        }
+    }
+    if (smooth_look.interpolation && frame_interpolation_present(memory, yaw_sign, pitch_sign)) return true;
+    if (!smooth_look.enabled) return ge_gpu_backend_present_displayed();
 
     std::uint64_t displayed = 0u;
     std::array<float, 12> view{};

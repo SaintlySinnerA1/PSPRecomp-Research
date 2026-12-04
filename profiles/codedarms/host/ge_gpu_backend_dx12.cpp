@@ -254,6 +254,7 @@ struct Dx12GeState {
     struct SavedFrame {
         bool valid{};
         std::uint64_t serial{};
+        std::uint64_t drawn_vblank{};           // vblank the game finished drawing it
         std::uint32_t target{};                 // framebuffer the scene was drawn into
         std::array<float, 12> view{};           // its dominant (scene) camera
         std::vector<Dx12UploadVertex> vertices;
@@ -265,6 +266,7 @@ struct Dx12GeState {
     bool replaying{};
     std::uint64_t frame_serial{};
     std::array<SavedFrame, 2> saved{};
+    std::uint64_t current_vblank{};
     std::vector<std::byte> frame_rgba;
     std::vector<std::byte> last_texture_rgba;
 
@@ -2884,6 +2886,11 @@ GeGpuVertex model_to_d3d(GeGpuVertex source, const GeGpuHardwareTransform &t) no
     return source;
 }
 
+bool interp_diag() noexcept {
+    static const bool on = std::getenv("PSPRECOMP_INTERP_DIAG") != nullptr;
+    return on;
+}
+
 void clear_accumulation(Dx12GeState &s) noexcept {
     // A replay borrows a saved frame's buffers; reproject_displayed_frame
     // hands them back afterwards.
@@ -2931,6 +2938,8 @@ bool dominant_scene_view(const std::vector<Dx12Batch> &batches, std::array<float
 // are kept in the slot for their framebuffer (or the older slot).
 void save_frame_for_reprojection(Dx12GeState &s) {
     const std::uint64_t serial = ++s.frame_serial;
+    if (interp_diag())
+        std::cerr << "[interp] drawn vblank=" << s.current_vblank << " serial=" << serial << " batches=" << s.batches.size() << '\n';
     std::array<float, 12> view{};
     std::uint32_t target = 0u;
     if (!dominant_scene_view(s.batches, view, target)) return;
@@ -2941,6 +2950,7 @@ void save_frame_for_reprojection(Dx12GeState &s) {
         slot = s.saved[0].serial <= s.saved[1].serial ? &s.saved[0] : &s.saved[1];
     slot->valid = true;
     slot->serial = serial;
+    slot->drawn_vblank = s.current_vblank;
     slot->target = target;
     slot->view = view;
     slot->vertices = s.vertices;
@@ -3840,6 +3850,8 @@ void ge_gpu_backend_set_native_window(void *native_window) noexcept {
 
 void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept {
     Dx12GeState &s = state();
+    if (interp_diag() && (address & 0x001FFFF0u) != s.display_framebuffer)
+        std::cerr << "[interp] flip vblank=" << s.current_vblank + 1u << " fb=0x" << std::hex << (address & 0x001FFFF0u) << std::dec << '\n';
     s.display_framebuffer = address & 0x001FFFF0u;
     if (!s.enabled || !s.device) return;
     std::string error;
@@ -3867,6 +3879,7 @@ bool feedback_uv_scale(Dx12GeState &s, const Dx12Batch &batch,
 
 bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     Dx12GeState &s = state();
+    if (!s.replaying) s.current_vblank = vblank;
     if (!s.enabled || !s.device) {
         clear_accumulation(s);
         ++s.frame_epoch;
@@ -4635,6 +4648,350 @@ bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t vblank, const std::a
     return presented;
 }
 
+// ---- Frame interpolation ----------------------------------------------------
+// RT64-style: the game's own frames are matched draw-for-draw and every
+// matched transform is decomposed (scale, rotation, translation), blended and
+// recomposed. Matrices are column-major 4x4: element (row, col) = m[col*4+row].
+namespace interp {
+
+using Mat4 = std::array<float, 16>;
+
+Mat4 from_ge_view(const std::array<float, 12> &v) noexcept {
+    Mat4 m{};
+    for (std::size_t col = 0; col < 4u; ++col)
+        for (std::size_t row = 0; row < 3u; ++row) m[col * 4u + row] = v[col * 3u + row];
+    m[15] = 1.0f;
+    return m;
+}
+
+Mat4 affine_inverse(const Mat4 &m) noexcept {
+    const float a = m[0], b = m[4], c = m[8];
+    const float d = m[1], e = m[5], f = m[9];
+    const float g = m[2], h = m[6], i = m[10];
+    const float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    Mat4 r{};
+    if (std::abs(det) < 1e-12f) { r[0] = r[5] = r[10] = r[15] = 1.0f; return r; }
+    const float k = 1.0f / det;
+    r[0] = (e * i - f * h) * k; r[4] = (c * h - b * i) * k; r[8] = (b * f - c * e) * k;
+    r[1] = (f * g - d * i) * k; r[5] = (a * i - c * g) * k; r[9] = (c * d - a * f) * k;
+    r[2] = (d * h - e * g) * k; r[6] = (b * g - a * h) * k; r[10] = (a * e - b * d) * k;
+    for (std::size_t row = 0; row < 3u; ++row)
+        r[12u + row] = -(r[row] * m[12] + r[4u + row] * m[13] + r[8u + row] * m[14]);
+    r[15] = 1.0f;
+    return r;
+}
+
+Mat4 translation(float x, float y, float z) noexcept {
+    Mat4 m{};
+    m[0] = m[5] = m[10] = m[15] = 1.0f;
+    m[12] = x; m[13] = y; m[14] = z;
+    return m;
+}
+
+float distance3(const Mat4 &a, const Mat4 &b) noexcept {
+    const float dx = a[12] - b[12], dy = a[13] - b[13], dz = a[14] - b[14];
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+bool nearly_equal(const Mat4 &a, const Mat4 &b) noexcept {
+    for (std::size_t i = 0; i < 16u; ++i)
+        if (std::abs(a[i] - b[i]) > 1e-4f * std::max(1.0f, std::abs(b[i]))) return false;
+    return true;
+}
+
+using Quat = std::array<float, 4>; // x y z w
+
+Quat quat_from_rotation(const std::array<float, 9> &r) noexcept { // r[col*3+row]
+    const float m00 = r[0], m11 = r[4], m22 = r[8];
+    const float m10 = r[1], m20 = r[2], m01 = r[3], m21 = r[5], m02 = r[6], m12 = r[7];
+    Quat q{};
+    const float trace = m00 + m11 + m22;
+    if (trace > 0.0f) {
+        const float s = std::sqrt(trace + 1.0f) * 2.0f;
+        q = {(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25f * s};
+    } else if (m00 > m11 && m00 > m22) {
+        const float s = std::sqrt(1.0f + m00 - m11 - m22) * 2.0f;
+        q = {0.25f * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s};
+    } else if (m11 > m22) {
+        const float s = std::sqrt(1.0f + m11 - m00 - m22) * 2.0f;
+        q = {(m01 + m10) / s, 0.25f * s, (m12 + m21) / s, (m02 - m20) / s};
+    } else {
+        const float s = std::sqrt(1.0f + m22 - m00 - m11) * 2.0f;
+        q = {(m02 + m20) / s, (m12 + m21) / s, 0.25f * s, (m10 - m01) / s};
+    }
+    return q;
+}
+
+std::array<float, 9> rotation_from_quat(Quat q) noexcept {
+    const float n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (n > 0.0f) for (float &c : q) c /= n;
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    return {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
+            2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+            2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
+}
+
+// Decompose-blend-recompose of two affine transforms. Falls back to a plain
+// element blend for degenerate or mirrored matrices.
+Mat4 blend(const Mat4 &a, const Mat4 &b, float t) noexcept {
+    Mat4 out{};
+    const auto lerp = [t](float x, float y) { return x + (y - x) * t; };
+    std::array<float, 3> sa{}, sb{};
+    std::array<float, 9> ra{}, rb{};
+    bool ok = true;
+    for (std::size_t col = 0; col < 3u; ++col) {
+        for (std::size_t row = 0; row < 3u; ++row) {
+            sa[col] += a[col * 4u + row] * a[col * 4u + row];
+            sb[col] += b[col * 4u + row] * b[col * 4u + row];
+        }
+        sa[col] = std::sqrt(sa[col]);
+        sb[col] = std::sqrt(sb[col]);
+        if (sa[col] < 1e-6f || sb[col] < 1e-6f) ok = false;
+    }
+    if (ok) {
+        for (std::size_t col = 0; col < 3u; ++col)
+            for (std::size_t row = 0; row < 3u; ++row) {
+                ra[col * 3u + row] = a[col * 4u + row] / sa[col];
+                rb[col * 3u + row] = b[col * 4u + row] / sb[col];
+            }
+        const auto det3 = [](const std::array<float, 9> &m) {
+            return m[0] * (m[4] * m[8] - m[7] * m[5]) - m[3] * (m[1] * m[8] - m[7] * m[2]) +
+                   m[6] * (m[1] * m[5] - m[4] * m[2]);
+        };
+        if (det3(ra) <= 0.0f || det3(rb) <= 0.0f) ok = false;
+    }
+    if (!ok) {
+        for (std::size_t i = 0; i < 16u; ++i) out[i] = lerp(a[i], b[i]);
+        return out;
+    }
+    Quat qa = quat_from_rotation(ra);
+    const Quat qb = quat_from_rotation(rb);
+    if (qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3] < 0.0f)
+        for (float &c : qa) c = -c;
+    Quat q{};
+    for (std::size_t i = 0; i < 4u; ++i) q[i] = lerp(qa[i], qb[i]); // nlerp: steps are small
+    const std::array<float, 9> r = rotation_from_quat(q);
+    for (std::size_t col = 0; col < 3u; ++col) {
+        const float scale = lerp(sa[col], sb[col]);
+        for (std::size_t row = 0; row < 3u; ++row) out[col * 4u + row] = r[col * 3u + row] * scale;
+    }
+    for (std::size_t row = 0; row < 3u; ++row) out[12u + row] = lerp(a[12u + row], b[12u + row]);
+    out[15] = 1.0f;
+    return out;
+}
+
+// Same mesh in two frames: vertex data address, texture, size. The frames
+// alternate between the two display buffers, so the target address is left
+// out for scene draws.
+std::uint64_t match_key(const Dx12Batch &b) noexcept {
+    std::uint64_t h = 1469598103934665603ull;
+    const auto mix = [&h](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(b.draw.vertex_address);
+    mix(b.draw.texture_enabled && !b.framebuffer_feedback ? b.draw.texture_address : 0u);
+    mix(b.vertex_count);
+    mix(b.indexed ? b.index_count : 0u);
+    mix(b.draw.vertex_type);
+    return h;
+}
+
+// Largest plausible movement in one game frame (PSP world units). Anything
+// further is a teleport, respawn or camera cut and is shown without blending.
+constexpr float kMaxCameraStep = 40.0f;
+constexpr float kMaxObjectStep = 60.0f;
+
+} // namespace interp
+
+bool ge_gpu_backend_latest_frame(std::uint64_t &serial, std::uint64_t &drawn_vblank,
+                                 std::uint64_t &interval_vblanks) noexcept {
+    Dx12GeState &s = state();
+    const Dx12GeState::SavedFrame *latest = nullptr, *previous = nullptr;
+    for (const auto &slot : s.saved)
+        if (slot.valid && (!latest || slot.serial > latest->serial)) latest = &slot;
+    // The newest real game frame had no scene (menu, movie): nothing to blend.
+    if (latest == nullptr || latest->serial != s.frame_serial) return false;
+    for (const auto &slot : s.saved)
+        if (&slot != latest && slot.valid && slot.serial + 1u == latest->serial) previous = &slot;
+    serial = latest->serial;
+    drawn_vblank = latest->drawn_vblank;
+    interval_vblanks = previous != nullptr && latest->drawn_vblank > previous->drawn_vblank
+        ? latest->drawn_vblank - previous->drawn_vblank : 0u;
+    return true;
+}
+
+bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
+                                         const std::array<float, 9> &r,
+                                         GeGpuInterpolationStats *stats) noexcept {
+    using namespace interp;
+    Dx12GeState &s = state();
+    if (!s.enabled || !s.reprojection_enabled || g_cpu_presentation || !s.batches.empty() ||
+        !s.vertices.empty() || !s.packed_0115_vertices.empty())
+        return false;
+    Dx12GeState::SavedFrame *latest = nullptr, *previous = nullptr;
+    for (auto &slot : s.saved)
+        if (slot.valid && (!latest || slot.serial > latest->serial)) latest = &slot;
+    if (latest == nullptr || latest->serial != s.frame_serial) return false;
+    for (auto &slot : s.saved)
+        if (&slot != latest && slot.valid && slot.serial + 1u == latest->serial) previous = &slot;
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+    if (previous == nullptr) alpha = 1.0f;
+
+    GeGpuInterpolationStats local{};
+    GeGpuInterpolationStats &st = stats != nullptr ? *stats : local;
+    st = {};
+
+    const Mat4 rotation{r[0], r[3], r[6], 0.0f, r[1], r[4], r[7], 0.0f,
+                        r[2], r[5], r[8], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    const Mat4 view_n = from_ge_view(latest->view);
+    const Mat4 inv_view_n = affine_inverse(view_n);
+    Mat4 view_p{}, inv_view_p{};
+    // Camera position = translation of the inverse view.
+    bool blend_camera = false;
+    if (previous != nullptr && alpha < 1.0f) {
+        view_p = from_ge_view(previous->view);
+        inv_view_p = affine_inverse(view_p);
+        blend_camera = distance3(inv_view_n, inv_view_p) <= kMaxCameraStep;
+    }
+    const bool blend_objects = blend_camera;
+    st.camera_interpolated = blend_camera;
+    // New scene view: rotate (mouse) * view_N * move the world so the camera
+    // sits at the blended position.
+    Mat4 scene_view = view_n;
+    if (blend_camera) {
+        const float t = alpha;
+        const float cx = inv_view_p[12] + (inv_view_n[12] - inv_view_p[12]) * t;
+        const float cy = inv_view_p[13] + (inv_view_n[13] - inv_view_p[13]) * t;
+        const float cz = inv_view_p[14] + (inv_view_n[14] - inv_view_p[14]) * t;
+        scene_view = mat4_multiply(view_n, translation(inv_view_n[12] - cx, inv_view_n[13] - cy,
+                                                       inv_view_n[14] - cz));
+        static const bool trace = [] {
+            const char *v = std::getenv("PSPRECOMP_INTERP_DIAG");
+            return v != nullptr && std::atoi(v) >= 2;
+        }();
+        if (trace)
+            std::cerr << "[interp-cam] vblank=" << vblank << " serial=" << latest->serial << " a=" << alpha
+                      << " cam=" << cx << ',' << cy << ',' << cz << '\n';
+    }
+    scene_view = mat4_multiply(rotation, scene_view);
+
+    // Index the previous frame's hardware-transform draws by mesh.
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> previous_by_key;
+    std::vector<Mat4> previous_world;
+    std::vector<bool> previous_used;
+    if (blend_objects) {
+        previous_world.resize(previous->batches.size());
+        previous_used.assign(previous->batches.size(), false);
+        for (std::uint32_t i = 0; i < previous->batches.size(); ++i) {
+            const Dx12Batch &b = previous->batches[i];
+            if (!b.hardware_transform || b.draw.through) continue;
+            previous_by_key[match_key(b)].push_back(i);
+            previous_world[i] = b.transform.view == previous->view
+                ? mat4_multiply(inv_view_p, b.transform.model_to_view) : b.transform.model_to_view;
+        }
+    }
+
+    std::vector<std::pair<std::uint32_t, std::vector<Dx12UploadVertex>>> restore_vertices;
+    std::vector<GeGpuHardwareTransform> original;
+    original.reserve(latest->batches.size());
+    for (const Dx12Batch &b : latest->batches) original.push_back(b.transform);
+
+    for (Dx12Batch &b : latest->batches) {
+        if (!b.hardware_transform || b.draw.through) continue;
+        ++st.batches;
+        GeGpuHardwareTransform &t = b.transform;
+        const bool scene = t.view == latest->view;
+        Mat4 current = scene ? mat4_multiply(inv_view_n, t.model_to_view) : t.model_to_view;
+        Mat4 blended = current;
+        Mat4 projection = t.view_to_clip;
+        if (blend_objects) {
+            const auto found = previous_by_key.find(match_key(b));
+            std::int64_t best = -1;
+            float best_distance = 0.0f;
+            if (found != previous_by_key.end()) {
+                for (const std::uint32_t i : found->second) {
+                    if (previous_used[i]) continue;
+                    const bool previous_scene = previous->batches[i].transform.view == previous->view;
+                    if (previous_scene != scene) continue;
+                    const float d = distance3(previous_world[i], current);
+                    if (best < 0 || d < best_distance) { best = i; best_distance = d; }
+                }
+            }
+            if (best < 0) {
+                ++st.unmatched;
+            } else if (best_distance > kMaxObjectStep) {
+                ++st.snapped;
+            } else {
+                previous_used[static_cast<std::size_t>(best)] = true;
+                ++st.matched;
+                const Mat4 &before = previous_world[static_cast<std::size_t>(best)];
+                if (!nearly_equal(before, current)) {
+                    ++st.moved;
+                    blended = blend(before, current, alpha);
+                }
+                // Animated meshes are skinned on the CPU into model space: the
+                // same mesh with moved vertices is blended vertex by vertex.
+                const Dx12Batch &pb = previous->batches[static_cast<std::size_t>(best)];
+                if (!b.packed_0115 && !pb.packed_0115 && b.vertex_count == pb.vertex_count &&
+                    b.vertex_count != 0u &&
+                    std::size_t{b.first_vertex} + b.vertex_count <= latest->vertices.size() &&
+                    std::size_t{pb.first_vertex} + pb.vertex_count <= previous->vertices.size()) {
+                    Dx12UploadVertex *now = latest->vertices.data() + b.first_vertex;
+                    const Dx12UploadVertex *was = previous->vertices.data() + pb.first_vertex;
+                    bool differs = false, plausible = true;
+                    for (std::uint32_t i = 0; i < b.vertex_count; ++i) {
+                        const float dx = now[i].x - was[i].x, dy = now[i].y - was[i].y, dz = now[i].z - was[i].z;
+                        if (dx != 0.0f || dy != 0.0f || dz != 0.0f) {
+                            differs = true;
+                            if (dx * dx + dy * dy + dz * dz > kMaxObjectStep * kMaxObjectStep) { plausible = false; break; }
+                        }
+                    }
+                    if (differs && plausible) {
+                        restore_vertices.emplace_back(b.first_vertex,
+                            std::vector<Dx12UploadVertex>(now, now + b.vertex_count));
+                        for (std::uint32_t i = 0; i < b.vertex_count; ++i) {
+                            now[i].x = was[i].x + (now[i].x - was[i].x) * alpha;
+                            now[i].y = was[i].y + (now[i].y - was[i].y) * alpha;
+                            now[i].z = was[i].z + (now[i].z - was[i].z) * alpha;
+                        }
+                        ++st.deformed;
+                    }
+                }
+                const Mat4 &projection_before = pb.transform.view_to_clip;
+                if (projection_before != projection)
+                    for (std::size_t i = 0; i < 16u; ++i)
+                        projection[i] = projection_before[i] + (projection[i] - projection_before[i]) * alpha;
+            }
+        }
+        const Mat4 model_to_view = scene ? mat4_multiply(scene_view, blended) : blended;
+        t.model_to_clip = mat4_multiply(projection, model_to_view);
+        t.model_to_view_z = {model_to_view[2], model_to_view[6], model_to_view[10], model_to_view[14]};
+    }
+
+    const auto swap_buffers = [&] {
+        std::swap(s.vertices, latest->vertices);
+        std::swap(s.packed_0115_vertices, latest->packed_0115_vertices);
+        std::swap(s.indices, latest->indices);
+        std::swap(s.batches, latest->batches);
+    };
+    // The newest frame may still be in the back buffer (the game flips to it
+    // on the next vblank): present that buffer for this replay.
+    const std::uint32_t display = s.display_framebuffer;
+    s.display_framebuffer = latest->target;
+    swap_buffers();
+    s.replaying = true;
+    const bool presented = ge_gpu_backend_finish_color_frame(vblank);
+    s.replaying = false;
+    swap_buffers();
+    s.display_framebuffer = display;
+    for (std::size_t i = 0; i < original.size() && i < latest->batches.size(); ++i)
+        latest->batches[i].transform = original[i];
+    for (const auto &[first, saved_vertices] : restore_vertices)
+        if (first + saved_vertices.size() <= latest->vertices.size())
+            std::copy(saved_vertices.begin(), saved_vertices.end(), latest->vertices.begin() + first);
+    if (latest->batches.empty()) latest->valid = false;
+    clear_accumulation(s);
+    return presented;
+}
+
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte> destination) noexcept {
     const Dx12GeState &s = state();
     if (s.frame_rgba.empty() || destination.size() < s.frame_rgba.size()) return false;
@@ -4853,6 +5210,9 @@ std::uint64_t ge_gpu_backend_frame_serial() noexcept { return 0u; }
 bool ge_gpu_backend_displayed_frame(std::uint64_t &, std::array<float, 12> &) noexcept { return false; }
 bool ge_gpu_backend_present_displayed() noexcept { return false; }
 bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t, const std::array<float, 9> &) noexcept { return false; }
+bool ge_gpu_backend_latest_frame(std::uint64_t &, std::uint64_t &, std::uint64_t &) noexcept { return false; }
+bool ge_gpu_backend_present_interpolated(std::uint64_t, float, const std::array<float, 9> &,
+                                         GeGpuInterpolationStats *) noexcept { return false; }
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte>) noexcept { return false; }
 void ge_gpu_backend_request_snapshot() noexcept {}
 bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &, std::uint32_t &, std::uint32_t &) noexcept { return false; }

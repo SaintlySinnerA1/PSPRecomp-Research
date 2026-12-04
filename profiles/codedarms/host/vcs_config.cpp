@@ -346,6 +346,11 @@ void apply_rendering_key(VcsConfiguration &config, const std::string &key,
             warning(config, line, "Rendering.HardwareTransform expects true/false");
         return;
     }
+    if (key == "frameinterpolation") {
+        if (!parse_bool(value, config.rendering.frame_interpolation))
+            warning(config, line, "Rendering.FrameInterpolation expects true/false");
+        return;
+    }
     if (key == "dx12gecolor" || key == "directx12gecolor" || key == "nativege") {
         if (!parse_bool(value, config.rendering.dx12_ge_color))
             warning(config, line, "Rendering.DX12GEColor expects true/false");

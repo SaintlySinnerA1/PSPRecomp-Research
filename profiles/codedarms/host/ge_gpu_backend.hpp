@@ -18,6 +18,9 @@ struct GeGpuDrawDescriptor {
     std::uint32_t primitive{};
     std::uint32_t vertex_count{};
     std::uint32_t vertex_type{};
+    // GE VADDR of the draw's vertex data. Not render state: frame
+    // interpolation uses it to recognise the same mesh in consecutive frames.
+    std::uint32_t vertex_address{};
     // GE render target for this draw. Stage 33 uses it to exclude prelight,
     // reflection and other offscreen passes from the presented framebuffer.
     std::uint32_t framebuffer_address{};
@@ -599,6 +602,28 @@ void ge_gpu_backend_set_reprojection_enabled(bool enabled) noexcept;
 [[nodiscard]] bool ge_gpu_backend_present_displayed() noexcept;
 [[nodiscard]] bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t vblank,
                                                             const std::array<float, 9> &view_rotation) noexcept;
+
+// Frame interpolation (60 Hz presentation of a 20 FPS game). latest_frame
+// reports the newest finished game frame that has a scene camera, the vblank
+// it finished on and how many vblanks after its predecessor (0 when the
+// predecessor is unusable). present_interpolated redraws that frame with
+// everything moved `alpha` (0..1) of the way from the previous frame to it:
+// the camera position, every object matched in both frames and the weapon;
+// the camera is then turned by `view_rotation` as in reproject_displayed_frame.
+struct GeGpuInterpolationStats {
+    std::uint32_t batches{};
+    std::uint32_t matched{};
+    std::uint32_t moved{};
+    std::uint32_t unmatched{};
+    std::uint32_t snapped{};
+    std::uint32_t deformed{};   // animated (CPU-skinned) meshes blended per vertex
+    bool camera_interpolated{};
+};
+[[nodiscard]] bool ge_gpu_backend_latest_frame(std::uint64_t &serial, std::uint64_t &drawn_vblank,
+                                               std::uint64_t &interval_vblanks) noexcept;
+[[nodiscard]] bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
+                                                       const std::array<float, 9> &view_rotation,
+                                                       GeGpuInterpolationStats *stats) noexcept;
 
 [[nodiscard]] bool ge_gpu_backend_copy_game_frame_rgba(
     std::span<std::byte> destination) noexcept;

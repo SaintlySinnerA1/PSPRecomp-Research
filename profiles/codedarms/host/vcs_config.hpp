@@ -116,6 +116,10 @@ struct RenderingConfiguration {
     // Generated/reflection UVs are supported by this path as well, keeping all
     // passes of vehicle bodywork on the same depth transform.
     bool hardware_transform{false};
+    // Present 60 frames a second while the game runs at 20: every vblank the
+    // last two game frames are blended (camera position, every matched object
+    // and the weapon), the way RT64 / Ship of Harkinian interpolate N64 games.
+    bool frame_interpolation{true};
     // Stage 44.6: enable the native Direct3D 12 GE path. It includes decoded
     // PSP textures, persistent framebuffer feedback, direct swapchain present,
     // depth precision selection and native MSAA/resolve.
