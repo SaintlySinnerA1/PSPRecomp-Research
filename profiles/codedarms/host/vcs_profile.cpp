@@ -1595,6 +1595,237 @@ void run_click_navigator(bool gameplay) {
     }
 }
 
+// PSPRECOMP_GAME_FPS=60 (experiment only): the game chooses vblanks per frame
+// per screen with System_SetFrameInterval (3 = 20 FPS in levels, 2 = 30 FPS
+// menus); this holds it at 1. Measured 2026-12-03: only some code scales by
+// the interval (analog look); button turning (0.1005 rad/frame) and walking
+// (2.16 units/frame) do not, so gameplay runs 3x fast. Not a user setting.
+// System object (g_system): +0x8 float fps, +0xC int fps, +0x10 s16 vblanks per frame.
+constexpr std::uint32_t kCodedArmsSystemPointer = 0x09BC7784u;
+void apply_game_fps(psprecomp::GuestMemory &memory) {
+    // PSPRECOMP_FPS_LOG=1: every ~2 s print game frames per real second
+    // (Main_IncFrameCounter's u16 at 0x09BB4384) and the frame interval.
+    static const bool fps_log = std::getenv("PSPRECOMP_FPS_LOG") != nullptr;
+    // PSPRECOMP_POS_TRACE=1: one line per game frame with the local player's
+    // position (+0x1E0) and yaw, for checking movement speed per frame.
+    static const bool pos_trace = std::getenv("PSPRECOMP_POS_TRACE") != nullptr;
+    if (pos_trace) {
+        static std::uint32_t last_frame = 0xFFFFFFFFu;
+        const std::uint32_t frame = memory.aot_load32(0x09BB4384u) & 0xFFFFu;
+        const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
+        if (frame != last_frame && player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u) {
+            last_frame = frame;
+            const auto f = [&](std::uint32_t off) { return std::bit_cast<float>(memory.aot_load32(player + off)); };
+            std::cerr << "[pos] " << frame << " " << f(0x1E0u) << " " << f(0x1E4u) << " " << f(0x1E8u) << " "
+                      << f(kPlayerYawOffset) << "\n";
+        }
+    }
+    if (fps_log) {
+        static auto last = std::chrono::steady_clock::now();
+        static std::uint32_t last_frames = memory.aot_load32(0x09BB4384u) & 0xFFFFu;
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - last).count();
+        if (seconds >= 2.0) {
+            const std::uint32_t frames = memory.aot_load32(0x09BB4384u) & 0xFFFFu;
+            const std::uint32_t sys = memory.aot_load32(kCodedArmsSystemPointer);
+            const std::uint32_t interval = sys >= 0x08800000u && sys < 0x09FF0000u ? (memory.aot_load32(sys + 0x10u) & 0xFFFFu) : 0u;
+            const bool gameplay = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
+            std::cerr << "[fps] game " << static_cast<double>((frames - last_frames) & 0xFFFFu) / seconds
+                      << " fps (target " << (interval ? 60.0 / interval : 0.0) << ", interval " << interval
+                      << ")" << (gameplay ? " gameplay" : "");
+            const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
+            if (player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u) {
+                const auto f = [&](std::uint32_t off) { return std::bit_cast<float>(memory.aot_load32(player + off)); };
+                std::cerr << " yaw " << f(kPlayerYawOffset) << " pos " << f(0x1E0u) << " " << f(0x1E4u) << " " << f(0x1E8u)
+                          << " t " << std::chrono::duration<double>(now.time_since_epoch()).count();
+            }
+            std::cerr << "\n";
+            last = now;
+            last_frames = frames;
+        }
+    }
+    static const std::uint32_t env_fps = [] {
+        const char *v = std::getenv("PSPRECOMP_GAME_FPS");
+        return v != nullptr ? static_cast<std::uint32_t>(std::atoi(v)) : 0xFFFFFFFFu;
+    }();
+    const std::uint32_t fps = env_fps != 0xFFFFFFFFu ? env_fps : 0u;
+    if (fps != 60u) return;
+    const std::uint32_t system = memory.aot_load32(kCodedArmsSystemPointer);
+    if (system < 0x08800000u || system >= 0x09FF0000u || (system & 3u) != 0u) return;
+    const std::uint32_t word = memory.aot_load32(system + 0x10u);  // s16 interval | u16 category mask
+    if ((word & 0xFFFFu) == 1u) return;
+    memory.aot_store32(system + 0x10u, (word & 0xFFFF0000u) | 1u);
+    memory.aot_store32(system + 0xCu, 60u);
+    memory.aot_store32(system + 0x8u, std::bit_cast<std::uint32_t>(60.0f));
+    static const bool diag = std::getenv("PSPRECOMP_FPS_DIAG") != nullptr;
+    if (diag) std::cerr << "[game-fps] vblank=" << display_vblank_index << " interval " << (word & 0xFFFFu) << " -> 1\n";
+}
+
+// ---- Smooth mouse look ------------------------------------------------------
+// In levels the game draws every third vblank. The mouse turns the player
+// every vblank (apply_host_look), so on every vblank the frame on screen is
+// redrawn by the GPU backend with the camera turned by however far the
+// player's yaw/pitch moved since that frame was drawn. The game itself still
+// runs at its own 20 FPS; only the view follows the mouse at 60 Hz.
+struct SmoothLookFrameAngles {
+    std::uint64_t serial{};
+    bool valid{};
+    float yaw{}, pitch{};
+};
+struct SmoothLookState {
+    bool initialized{};
+    bool enabled{};
+    float pre_look_yaw{}, pre_look_pitch{};    // this vblank, before mouse input
+    bool pre_look_valid{};
+    std::uint64_t last_serial{};
+    std::array<SmoothLookFrameAngles, 4> frames{};  // angles each recent game frame was drawn with
+    // Self-check bookkeeping: the previously displayed frame.
+    std::uint64_t checked_serial{};
+    SmoothLookFrameAngles checked_angles{};
+    std::array<float, 12> checked_view{};
+    std::uint32_t reprojected{};               // diagnostics
+    double replay_us{};
+};
+SmoothLookState smooth_look;
+
+float wrap_angle(float a) {
+    constexpr float kPi = 3.14159265f;
+    while (a > kPi) a -= 2.0f * kPi;
+    while (a < -kPi) a += 2.0f * kPi;
+    return a;
+}
+
+// Rotation (row-major 3x3, view space) that takes the camera drawn at
+// (yaw0, pitch0) to (yaw1, pitch1): Rx(p1) * Ry(-dyaw) * Rx(-p0) for yaw
+// +left, pitch +down. Verified against the game's own view matrices
+// (PSPRECOMP_SMOOTH_LOOK_DIAG prints the error of every sign choice; the
+// default one matches to ~1e-5).
+std::array<float, 9> smooth_look_rotation(float yaw0, float pitch0, float yaw1, float pitch1,
+                                          float yaw_sign, float pitch_sign) {
+    const auto rx = [](float a) {
+        const float c = std::cos(a), s = std::sin(a);
+        return std::array<float, 9>{1, 0, 0, 0, c, -s, 0, s, c};
+    };
+    const auto ry = [](float a) {
+        const float c = std::cos(a), s = std::sin(a);
+        return std::array<float, 9>{c, 0, s, 0, 1, 0, -s, 0, c};
+    };
+    const auto mul = [](const std::array<float, 9> &a, const std::array<float, 9> &b) {
+        std::array<float, 9> r{};
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                r[i * 3 + j] = a[i * 3 + 0] * b[0 * 3 + j] + a[i * 3 + 1] * b[1 * 3 + j] + a[i * 3 + 2] * b[2 * 3 + j];
+        return r;
+    };
+    const float dyaw = wrap_angle(yaw1 - yaw0);
+    return mul(mul(rx(pitch_sign * pitch1), ry(-yaw_sign * dyaw)), rx(-pitch_sign * pitch0));
+}
+
+float smooth_look_sign(const char *name, float fallback) {
+    const char *v = std::getenv(name);
+    return v != nullptr ? (std::atof(v) < 0.0f ? -1.0f : 1.0f) : fallback;
+}
+
+bool smooth_look_read_angles(psprecomp::GuestMemory &memory, float &yaw, float &pitch) {
+    const bool gameplay = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
+    const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
+    if (!gameplay || player < 0x08800000u || player >= 0x09FF0000u || (player & 3u) != 0u) return false;
+    yaw = std::bit_cast<float>(memory.aot_load32(player + kPlayerYawOffset));
+    pitch = std::bit_cast<float>(memory.aot_load32(player + kPlayerPitchOffset));
+    return std::isfinite(yaw) && std::isfinite(pitch) && std::abs(pitch) < 1.6f && std::abs(yaw) < 64.0f;
+}
+
+// Before apply_host_look: the angles the game's next frame is drawn with.
+void smooth_look_before_input(psprecomp::GuestMemory &memory) {
+    if (!smooth_look.initialized) {
+        smooth_look.initialized = true;
+        const char *env = std::getenv("PSPRECOMP_SMOOTH_LOOK");
+        smooth_look.enabled = env != nullptr ? std::atoi(env) != 0 : vcs_configuration().controls.smooth_mouse_look;
+        ge_gpu_backend_set_reprojection_enabled(smooth_look.enabled);
+        std::cerr << "[smooth-look] " << (smooth_look.enabled ? "on" : "off") << "\n";
+    }
+    smooth_look.pre_look_valid = smooth_look_read_angles(memory, smooth_look.pre_look_yaw, smooth_look.pre_look_pitch);
+}
+
+void smooth_look_self_check(const SmoothLookFrameAngles &angles, const std::array<float, 12> &view) {
+    const SmoothLookFrameAngles &a0 = smooth_look.checked_angles;
+    if (smooth_look.checked_serial != 0u && a0.valid && angles.valid &&
+        std::abs(wrap_angle(angles.yaw - a0.yaw)) + std::abs(angles.pitch - a0.pitch) > 0.02f) {
+        const auto &v0 = smooth_look.checked_view;
+        std::cerr << "[smooth-look] dyaw " << wrap_angle(angles.yaw - a0.yaw) << " dpitch " << (angles.pitch - a0.pitch)
+                  << " err";
+        for (const float ys : {1.0f, -1.0f})
+            for (const float ps : {1.0f, -1.0f}) {
+                const auto r = smooth_look_rotation(a0.yaw, a0.pitch, angles.yaw, angles.pitch, ys, ps);
+                float err = 0.0f;
+                for (int row = 0; row < 3; ++row)
+                    for (int col = 0; col < 3; ++col) {
+                        float predicted = 0.0f;
+                        for (int k = 0; k < 3; ++k) predicted += r[row * 3 + k] * v0[col * 3 + k];
+                        const float d = predicted - view[col * 3 + row];
+                        err += d * d;
+                    }
+                std::cerr << " [" << (ys > 0 ? "+" : "-") << (ps > 0 ? "+" : "-") << "]" << std::sqrt(err);
+            }
+        std::cerr << "\n";
+    }
+}
+
+// After the backend finished (or not) a game frame this vblank. With smooth
+// look on, this is where the screen gets presented: the frame on screen,
+// turned to the current mouse angles, or a freshly flipped frame as it is.
+bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
+    if (!smooth_look.enabled) return false;
+    static const float yaw_sign = smooth_look_sign("PSPRECOMP_SMOOTH_LOOK_YAW_SIGN", 1.0f);
+    static const float pitch_sign = smooth_look_sign("PSPRECOMP_SMOOTH_LOOK_PITCH_SIGN", 1.0f);
+    static const bool diag = std::getenv("PSPRECOMP_SMOOTH_LOOK_DIAG") != nullptr;
+
+    const std::uint64_t serial = ge_gpu_backend_frame_serial();
+    if (serial != smooth_look.last_serial) {
+        smooth_look.last_serial = serial;
+        smooth_look.frames[serial % smooth_look.frames.size()] = {
+            serial, smooth_look.pre_look_valid, smooth_look.pre_look_yaw, smooth_look.pre_look_pitch};
+    }
+
+    std::uint64_t displayed = 0u;
+    std::array<float, 12> view{};
+    const SmoothLookFrameAngles *angles = nullptr;
+    if (ge_gpu_backend_displayed_frame(displayed, view)) {
+        const auto &slot = smooth_look.frames[displayed % smooth_look.frames.size()];
+        if (slot.serial == displayed && slot.valid) angles = &slot;
+        if (diag && angles != nullptr && displayed != smooth_look.checked_serial) {
+            smooth_look_self_check(*angles, view);
+            smooth_look.checked_serial = displayed;
+            smooth_look.checked_angles = *angles;
+            smooth_look.checked_view = view;
+        }
+    }
+    if (diag) {
+        static std::uint32_t calls = 0u;
+        if (++calls % 120u == 0u) {
+            std::cerr << "[smooth-look] status serial=" << serial << " displayed=" << displayed
+                      << " reprojected=" << smooth_look.reprojected << "/120 replay_ms_avg="
+                      << (smooth_look.reprojected ? smooth_look.replay_us / 1000.0 / smooth_look.reprojected : 0.0) << "\n";
+            smooth_look.reprojected = 0u;
+            smooth_look.replay_us = 0.0;
+        }
+    }
+
+    float yaw = 0.0f, pitch = 0.0f;
+    if (angles == nullptr || !smooth_look_read_angles(memory, yaw, pitch) ||
+        (std::abs(wrap_angle(yaw - angles->yaw)) < 1e-5f && std::abs(pitch - angles->pitch) < 1e-5f))
+        return ge_gpu_backend_present_displayed();
+    const auto replay_start = std::chrono::steady_clock::now();
+    const bool presented = ge_gpu_backend_reproject_displayed_frame(
+        display_vblank_index, smooth_look_rotation(angles->yaw, angles->pitch, yaw, pitch, yaw_sign, pitch_sign));
+    if (presented) {
+        ++smooth_look.reprojected;
+        smooth_look.replay_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - replay_start).count();
+        return true;
+    }
+    return ge_gpu_backend_present_displayed();
+}
+
 // Once per vblank: tell the window whether the player is in control, and
 // turn the player by whatever the mouse and right stick asked for.
 void apply_host_look(psprecomp::GuestMemory &memory) {
@@ -3644,7 +3875,8 @@ constexpr bool ge_command_affects_gpu_draw_descriptor(std::uint32_t command) noe
     switch (command) {
     case 0x12u: // vertex type / through mode
     case 0x1Eu: case 0x1Fu: // texture/fog enable
-    case 0x21u: case 0x22u: case 0x23u: // blend/alpha/depth enable
+    case 0x21u: case 0x22u: case 0x23u: case 0x24u: // blend/alpha/depth/stencil enable
+    case 0xDCu: case 0xDDu: // stencil test / stencil ops
     case 0x9Cu: case 0x9Du: // framebuffer address/stride
     case 0xB0u: case 0xB1u: // CLUT address
     case 0xC2u: case 0xC3u: case 0xC5u: case 0xC6u: case 0xC7u:
@@ -7535,6 +7767,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         };
         capture_frame_if_requested(rt.memory(), displayed);
         dump_ram_if_requested(rt.memory());
+        apply_game_fps(rt.memory());
+        smooth_look_before_input(rt.memory());
         apply_host_look(rt.memory());
         ge_gpu_backend_set_display_framebuffer(display_state.frame_buffer);
         project2dfx_render_frame(
@@ -7551,7 +7785,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         // flickering between frames, and it ends shortly after the last one.
         ge_gpu_backend_set_cpu_presentation(
             last_movie_frame_vblank != 0u && display_vblank_index - last_movie_frame_vblank <= 8u);
-        const bool gpu_frame_ready = ge_gpu_backend_finish_color_frame(display_vblank_index);
+        bool gpu_frame_ready = ge_gpu_backend_finish_color_frame(display_vblank_index);
+        if (smooth_look_after_frame(rt.memory())) gpu_frame_ready = true;
         // VCS only fills the displayed framebuffer on every other vblank, so the
         // GPU path produces a frame at half the vblank rate. Presenting the
         // software framebuffer in between alternated two differently scaled

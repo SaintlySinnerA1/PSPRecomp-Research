@@ -248,6 +248,23 @@ struct Dx12GeState {
     std::vector<std::uint32_t> indices;
     std::vector<Dx12Batch> batches;
     std::vector<CloudCameraCandidate> cloud_cameras;
+    // Smooth mouse look: copies of the last finished game frames' draw data,
+    // one per framebuffer they were drawn into (front and back buffer), so the
+    // frame currently on screen can be redrawn with a turned camera.
+    struct SavedFrame {
+        bool valid{};
+        std::uint64_t serial{};
+        std::uint32_t target{};                 // framebuffer the scene was drawn into
+        std::array<float, 12> view{};           // its dominant (scene) camera
+        std::vector<Dx12UploadVertex> vertices;
+        std::vector<std::byte> packed_0115_vertices;
+        std::vector<std::uint32_t> indices;
+        std::vector<Dx12Batch> batches;
+    };
+    bool reprojection_enabled{};
+    bool replaying{};
+    std::uint64_t frame_serial{};
+    std::array<SavedFrame, 2> saved{};
     std::vector<std::byte> frame_rgba;
     std::vector<std::byte> last_texture_rgba;
 
@@ -771,6 +788,35 @@ std::size_t blend_variant(const GeGpuDrawDescriptor &draw) noexcept {
     return 0u;
 }
 
+bool alpha_write_legacy() noexcept {
+    static const bool legacy = [] {
+        const char *v = std::getenv("PSPRECOMP_DX12_LEGACY_ALPHA_WRITE");
+        return v != nullptr && std::atoi(v) != 0;
+    }();
+    return legacy;
+}
+
+// Destination alpha is the PSP's stencil buffer (PPSSPP models it the same
+// way). Outside clear mode a draw changes it only through the stencil op for
+// pixels that pass, never from fragment alpha. Coded Arms keeps its bloom mask
+// there: the world draws with zpass=ZERO, glowing signs with REPLACE 0xFF, and
+// the bloom pass weights the scene by it. Writing fragment alpha everywhere
+// made the whole scene bloom (blurry, washed out, ghosted).
+enum class StencilAlphaWrite { Keep, Zero, Fragment };
+
+StencilAlphaWrite stencil_alpha_write(const GeGpuDrawDescriptor &draw) noexcept {
+    if (alpha_write_legacy()) return StencilAlphaWrite::Fragment;
+    if (!draw.stencil_test_enabled || draw.framebuffer_format == 0u) return StencilAlphaWrite::Keep;
+    switch (draw.stencil_op_zpass & 7u) {
+    case 1u: return StencilAlphaWrite::Zero;
+    // REPLACE writes the reference. Coded Arms only uses 0xFF; fragment alpha
+    // (>= the alpha-test threshold wherever the pixel survives) is the closest
+    // value the fixed-function blender can produce without a shader change.
+    case 2u: return draw.stencil_reference == 0u ? StencilAlphaWrite::Zero : StencilAlphaWrite::Fragment;
+    default: return StencilAlphaWrite::Keep; // KEEP; INVERT/INCR/DECR unmodelled
+    }
+}
+
 std::uint8_t color_write_mask(const GeGpuDrawDescriptor &draw) noexcept {
     // Clear mode writes only the channels its flags select (PPSSPP does the
     // same): Coded Arms issues alpha/depth-only clears over its dialog panels,
@@ -782,6 +828,7 @@ std::uint8_t color_write_mask(const GeGpuDrawDescriptor &draw) noexcept {
         const std::uint32_t byte = (draw.color_write_mask >> (channel * 8u)) & 0xFFu;
         if (byte != 0xFFu) mask |= static_cast<std::uint8_t>(1u << channel);
     }
+    if (stencil_alpha_write(draw) == StencilAlphaWrite::Keep) mask &= 0x7u;
     return mask;
 }
 
@@ -792,6 +839,7 @@ std::uint64_t pipeline_key(const GeGpuDrawDescriptor &draw) noexcept {
     key |= static_cast<std::uint64_t>(blend_variant(draw) & 7u) << 5u;
     key |= static_cast<std::uint64_t>(color_write_mask(draw) & 0xFu) << 8u;
     key |= static_cast<std::uint64_t>(draw.clear_mode ? 1u : 0u) << 12u;
+    key |= static_cast<std::uint64_t>(stencil_alpha_write(draw) == StencilAlphaWrite::Zero ? 1u : 0u) << 13u;
     return key;
 }
 
@@ -1676,6 +1724,13 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
         break;
     default:
         break;
+    }
+    if (!draw.clear_mode && stencil_alpha_write(draw) == StencilAlphaWrite::Zero) {
+        // Colour keeps its own factors (ONE/ZERO when unblended); alpha -> 0.
+        blend.BlendEnable = TRUE;
+        blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        blend.DestBlendAlpha = D3D12_BLEND_ZERO;
+        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
     }
     pso.BlendState.RenderTarget[0] = blend;
     // D3D12 DepthEnable=FALSE also disables depth writes. A clear-mode draw
@@ -2830,11 +2885,126 @@ GeGpuVertex model_to_d3d(GeGpuVertex source, const GeGpuHardwareTransform &t) no
 }
 
 void clear_accumulation(Dx12GeState &s) noexcept {
+    // A replay borrows a saved frame's buffers; reproject_displayed_frame
+    // hands them back afterwards.
+    if (s.replaying) return;
     s.vertices.clear();
     s.packed_0115_vertices.clear();
     s.indices.clear();
     s.batches.clear();
     s.cloud_cameras.clear();
+}
+
+// The camera that drew most of the depth-tested 3D geometry (the player's
+// view in a first-person frame) and the framebuffer it drew into. Coded Arms
+// draws into the back buffer while the front buffer is displayed, so the
+// target is usually not the displayed framebuffer at the time of drawing.
+bool dominant_scene_view(const std::vector<Dx12Batch> &batches, std::array<float, 12> &view,
+                         std::uint32_t &target) noexcept {
+    struct Entry {
+        std::array<float, 12> view;
+        std::uint32_t target;
+        std::uint64_t weight;
+    };
+    std::vector<Entry> weights;
+    for (const Dx12Batch &batch : batches) {
+        if (!batch.hardware_transform || batch.draw.through || batch.draw.clear_mode ||
+            !batch.draw.depth_test_enabled)
+            continue;
+        const std::uint32_t fb = batch.draw.framebuffer_address & 0x001FFFF0u;
+        const std::uint64_t weight = batch.indexed ? batch.index_count : batch.vertex_count;
+        auto found = std::find_if(weights.begin(), weights.end(), [&](const Entry &entry) {
+            return entry.target == fb && entry.view == batch.transform.view;
+        });
+        if (found != weights.end()) found->weight += weight;
+        else if (weights.size() < 32u) weights.push_back({batch.transform.view, fb, weight});
+    }
+    if (weights.empty()) return false;
+    const auto best = std::max_element(weights.begin(), weights.end(),
+                                       [](const Entry &a, const Entry &b) { return a.weight < b.weight; });
+    view = best->view;
+    target = best->target;
+    return true;
+}
+
+// Every real game frame gets a serial; frames with a recognisable scene camera
+// are kept in the slot for their framebuffer (or the older slot).
+void save_frame_for_reprojection(Dx12GeState &s) {
+    const std::uint64_t serial = ++s.frame_serial;
+    std::array<float, 12> view{};
+    std::uint32_t target = 0u;
+    if (!dominant_scene_view(s.batches, view, target)) return;
+    Dx12GeState::SavedFrame *slot = nullptr;
+    for (auto &candidate : s.saved)
+        if (candidate.valid && candidate.target == target) slot = &candidate;
+    if (slot == nullptr)
+        slot = s.saved[0].serial <= s.saved[1].serial ? &s.saved[0] : &s.saved[1];
+    slot->valid = true;
+    slot->serial = serial;
+    slot->target = target;
+    slot->view = view;
+    slot->vertices = s.vertices;
+    slot->packed_0115_vertices = s.packed_0115_vertices;
+    slot->indices = s.indices;
+    slot->batches = s.batches;
+}
+
+Dx12GeState::SavedFrame *displayed_saved_frame(Dx12GeState &s) noexcept {
+    Dx12GeState::SavedFrame *best = nullptr;
+    for (auto &slot : s.saved)
+        if (slot.valid && slot.target == (s.display_framebuffer & 0x001FFFF0u) && (!best || slot.serial > best->serial))
+            best = &slot;
+    return best;
+}
+
+// The game flipped to a framebuffer the GPU already finished drawing (it
+// draws into the back buffer, then flips on a later vblank). Show it now
+// instead of waiting for the next game frame's draws, which used to put every
+// frame on screen one game frame (50 ms at 20 FPS) late.
+bool present_display_only(Dx12GeState &s) noexcept {
+    Dx12FramebufferTarget *target = find_framebuffer_target(s, s.display_framebuffer);
+    if (target == nullptr || !target->color || !s.swapchain || !s.direct_present_ok) return false;
+    std::string error;
+    Dx12FrameResources &frame = s.frames[s.frame_cursor];
+    if (!wait_for_fence(s, frame.fence_value, error)) return false;
+    frame.transient_resources.clear();
+    if (FAILED(frame.allocator->Reset()) || FAILED(s.list->Reset(frame.allocator.Get(), nullptr))) {
+        runtime_log_error("dx12 flip present", "command list reset failed");
+        return false;
+    }
+    if (!record_direct_present(s, *target, error)) {
+        s.list->Close();
+        if (!error.empty()) runtime_log_error("dx12 flip present", error);
+        return false;
+    }
+    if (FAILED(s.list->Close())) return false;
+    ID3D12CommandList *lists[]{s.list.Get()};
+    s.queue->ExecuteCommandLists(1u, lists);
+    const HRESULT hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+    frame.fence_value = s.next_fence++;
+    s.queue->Signal(s.fence.Get(), frame.fence_value);
+    s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
+    if (FAILED(hr)) {
+        runtime_log_error("dx12 flip present", hr_text(hr, "IDXGISwapChain::Present"));
+        s.direct_present_ok = false;
+        s.presented_framebuffer = 0u;
+        return false;
+    }
+    s.presented_framebuffer = s.display_framebuffer;
+    s.missed_display_intervals = 0u;
+    ++s.report.flip_presents;
+    return true;
+}
+
+std::array<float, 16> mat4_multiply(const std::array<float, 16> &a, const std::array<float, 16> &b) noexcept {
+    std::array<float, 16> result{};
+    for (std::size_t column = 0; column < 4u; ++column)
+        for (std::size_t row = 0; row < 4u; ++row) {
+            float sum = 0.0f;
+            for (std::size_t k = 0; k < 4u; ++k) sum += a[k * 4u + row] * b[column * 4u + k];
+            result[column * 4u + row] = sum;
+        }
+    return result;
 }
 
 bool create_backend(Dx12GeState &s, std::string &error) noexcept {
@@ -3712,6 +3882,18 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         return false;
     }
     if ((s.vertices.empty() && s.packed_0115_vertices.empty()) || s.batches.empty()) {
+        static const bool flip_present = [] {
+            const char *v = std::getenv("PSPRECOMP_FLIP_PRESENT");
+            return v == nullptr || std::atoi(v) != 0;
+        }();
+        // With smooth mouse look on, the host presents (reprojected or not)
+        // through ge_gpu_backend_present_displayed / reproject_displayed_frame.
+        if (flip_present && !s.reprojection_enabled && s.batches.empty() && s.vertices.empty() &&
+            s.packed_0115_vertices.empty() && s.display_framebuffer != s.presented_framebuffer &&
+            present_display_only(s)) {
+            ++s.frame_epoch;
+            return true;
+        }
         if (++s.missed_display_intervals > 4u) {
             s.direct_present_ok = false;
             s.presented_framebuffer = 0u;
@@ -3754,7 +3936,9 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         clear_accumulation(s);
         return false;
     }
+    // A replayed frame was saved after this scaling; scaling again would compound.
     for (const Dx12Batch &batch : s.batches) {
+        if (s.replaying) break;
         float scale_u = 1.0f, scale_v = 1.0f;
         if (batch.hardware_transform || !feedback_uv_scale(s, batch, scale_u, scale_v)) continue;
         const std::size_t end = std::min<std::size_t>(
@@ -3764,6 +3948,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             s.vertices[i].v *= scale_v;
         }
     }
+    if (s.reprojection_enabled && !s.replaying) save_frame_for_reprojection(s);
     // PSPRECOMP_DX12_FRAME_TRACE=<vblank>: dump every batch of the first frame
     // finished at or after that vblank.
     static const std::uint64_t trace_vblank = [] {
@@ -3801,12 +3986,18 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                       << " tfx=" << batch.draw.texture_function << " tcc=" << batch.draw.texture_use_alpha
                       << " at=" << batch.draw.alpha_test_enabled << '/' << batch.draw.alpha_function << '/'
                       << batch.draw.alpha_reference << " pmsk=" << batch.draw.color_write_mask
+                      << " st=" << batch.draw.stencil_test_enabled << '/' << batch.draw.stencil_function
+                      << '/' << batch.draw.stencil_reference << '/' << batch.draw.stencil_mask
+                      << " sop=" << batch.draw.stencil_op_fail << batch.draw.stencil_op_zfail
+                      << batch.draw.stencil_op_zpass
                       << " clr=" << batch.draw.clear_color << batch.draw.clear_alpha << batch.draw.clear_depth
                       << " rgba0=" << (batch.vertex_count != 0u && !batch.hardware_transform &&
                                         batch.first_vertex < s.vertices.size()
                                         ? s.vertices[batch.first_vertex].rgba : 0u) << std::dec
                       << " dt=" << batch.draw.depth_test_enabled << '/' << batch.draw.depth_function
-                      << '/' << batch.draw.depth_write_enabled;
+                      << '/' << batch.draw.depth_write_enabled
+                      << " thr=" << batch.draw.through << " view=" << batch.transform.view[0] << "," << batch.transform.view[2]
+                      << "," << batch.transform.view[9] << "," << batch.transform.view[11];
             if (!batch.hardware_transform && batch.first_vertex + batch.vertex_count <= s.vertices.size()) {
                 float zmin = 1e30f, zmax = -1e30f, wmin = 1e30f, wmax = -1e30f;
                 for (std::uint32_t i = 0u; i < batch.vertex_count; ++i) {
@@ -4275,7 +4466,16 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     }
 
     bool recorded_present = false;
-    if (direct_possible && display_ready) {
+    // Drawing into the back buffer leaves the screen as it is: presenting the
+    // unchanged front buffer again would step back to an older image whenever
+    // a newer (flip-presented or reprojected) one is already showing.
+    static const bool flip_mode = [] {
+        const char *v = std::getenv("PSPRECOMP_FLIP_PRESENT");
+        return v == nullptr || std::atoi(v) != 0;
+    }();
+    const bool stale_front = flip_mode && !touched_display && !s.replaying &&
+                             s.presented_framebuffer == s.display_framebuffer && s.direct_present_ok;
+    if (direct_possible && display_ready && !stale_front) {
         std::string present_error;
         recorded_present = record_direct_present(s, *display_target, present_error);
         if (!recorded_present && !present_error.empty())
@@ -4366,6 +4566,73 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
     ++s.frame_epoch;
     return presented || (s.readback_enabled && display_ready);
+}
+
+void ge_gpu_backend_set_reprojection_enabled(bool enabled) noexcept {
+    Dx12GeState &s = state();
+    s.reprojection_enabled = enabled;
+    if (!enabled) s.saved = {};
+}
+
+std::uint64_t ge_gpu_backend_frame_serial() noexcept { return state().frame_serial; }
+
+bool ge_gpu_backend_displayed_frame(std::uint64_t &serial, std::array<float, 12> &view) noexcept {
+    Dx12GeState &s = state();
+    const Dx12GeState::SavedFrame *frame = displayed_saved_frame(s);
+    if (frame == nullptr) return false;
+    serial = frame->serial;
+    view = frame->view;
+    return true;
+}
+
+bool ge_gpu_backend_present_displayed() noexcept {
+    Dx12GeState &s = state();
+    if (!s.enabled || g_cpu_presentation || s.display_framebuffer == s.presented_framebuffer) return false;
+    return present_display_only(s);
+}
+
+bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t vblank, const std::array<float, 9> &r) noexcept {
+    Dx12GeState &s = state();
+    // Never touch a frame the game is still drawing.
+    if (!s.enabled || !s.reprojection_enabled || g_cpu_presentation || !s.batches.empty() ||
+        !s.vertices.empty() || !s.packed_0115_vertices.empty())
+        return false;
+    Dx12GeState::SavedFrame *frame = displayed_saved_frame(s);
+    if (frame == nullptr) return false;
+    // Column-major 4x4 of the row-major 3x3 rotation.
+    const std::array<float, 16> rotation{r[0], r[3], r[6], 0.0f,
+                                         r[1], r[4], r[7], 0.0f,
+                                         r[2], r[5], r[8], 0.0f,
+                                         0.0f, 0.0f, 0.0f, 1.0f};
+    // Borrow the saved buffers (no copy); they are handed back below.
+    const auto swap_buffers = [&] {
+        std::swap(s.vertices, frame->vertices);
+        std::swap(s.packed_0115_vertices, frame->packed_0115_vertices);
+        std::swap(s.indices, frame->indices);
+        std::swap(s.batches, frame->batches);
+    };
+    swap_buffers();
+    for (Dx12Batch &batch : s.batches) {
+        if (!batch.hardware_transform || batch.transform.view != frame->view) continue;
+        GeGpuHardwareTransform &t = batch.transform;
+        const std::array<float, 16> model_to_view = mat4_multiply(rotation, t.model_to_view);
+        t.model_to_clip = mat4_multiply(t.view_to_clip, model_to_view);
+        t.model_to_view_z = {model_to_view[2], model_to_view[6], model_to_view[10], model_to_view[14]};
+    }
+    s.replaying = true;
+    const bool presented = ge_gpu_backend_finish_color_frame(vblank);
+    s.replaying = false;
+    // Undo the turn (model_to_clip is rebuilt from the untouched stages).
+    for (Dx12Batch &batch : s.batches) {
+        if (!batch.hardware_transform || batch.transform.view != frame->view) continue;
+        GeGpuHardwareTransform &t = batch.transform;
+        t.model_to_clip = mat4_multiply(t.view_to_clip, t.model_to_view);
+        t.model_to_view_z = {t.model_to_view[2], t.model_to_view[6], t.model_to_view[10], t.model_to_view[14]};
+    }
+    swap_buffers();
+    if (frame->batches.empty()) frame->valid = false;
+    clear_accumulation(s);
+    return presented;
 }
 
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte> destination) noexcept {
@@ -4581,6 +4848,11 @@ bool ge_gpu_backend_accumulate_hardware_packed_0115(const GeGpuDrawDescriptor &,
 void ge_gpu_backend_set_native_window(void *) noexcept {}
 void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { state().display_framebuffer = address & 0x001FFFF0u; }
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }
+void ge_gpu_backend_set_reprojection_enabled(bool) noexcept {}
+std::uint64_t ge_gpu_backend_frame_serial() noexcept { return 0u; }
+bool ge_gpu_backend_displayed_frame(std::uint64_t &, std::array<float, 12> &) noexcept { return false; }
+bool ge_gpu_backend_present_displayed() noexcept { return false; }
+bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t, const std::array<float, 9> &) noexcept { return false; }
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte>) noexcept { return false; }
 void ge_gpu_backend_request_snapshot() noexcept {}
 bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &, std::uint32_t &, std::uint32_t &) noexcept { return false; }

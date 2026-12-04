@@ -470,6 +470,11 @@ void apply_controls_key(VcsConfiguration &config, const std::string &key,
             warning(config, line, "Controls.InvertCameraY expects true/false");
         return;
     }
+    if (key == "smoothmouselook") {
+        if (!parse_bool(value, config.controls.smooth_mouse_look))
+            warning(config, line, "Controls.SmoothMouseLook expects true/false");
+        return;
+    }
     if (key == "pedcamerauplimitdegrees" || key == "pedcamerauplimit") {
         if (!parse_u32(value, 10u, 85u, config.controls.ped_camera_up_limit_degrees))
             warning(config, line,

@@ -5,6 +5,7 @@
 #include "audio_output.hpp"
 #include "codedarms_hle.hpp"
 #include "display_window.hpp"
+#include "guest_profiler.hpp"
 #include "guest_symbols.hpp"
 #include "ge_gpu_backend.hpp"
 #include "vcs_profile.hpp"
@@ -187,6 +188,7 @@ int main(int argc, char **argv) {
         psprecomp::register_generated_functions(runtime);
         vcs::install_profile(runtime, user_arena_start);
         codedarms::install_hle(runtime);
+        vcs::guest_profiler_install(runtime);
 
         std::string gpu_backend_error;
         if (!vcs::initialize_ge_gpu_backend(gpu_backend_error))
@@ -470,6 +472,7 @@ int main(int argc, char **argv) {
                       << " texture_checksum=" << gpu_final.last_texture_checksum << "\n";
         }
         if (shutdown_diag) std::cerr << "[shutdown] before-display-shutdown\n";
+        vcs::guest_profiler_shutdown();
         vcs::audio_output_shutdown();
         vcs::display_window_shutdown();
         if (shutdown_diag) std::cerr << "[shutdown] after-display-shutdown\n";

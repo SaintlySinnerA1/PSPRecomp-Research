@@ -229,6 +229,10 @@ struct ControlsConfiguration {
     // proportional; the ceiling on turn speed is the game's, not this number's.
     std::uint32_t mouse_sensitivity{12u};
     bool invert_camera_y{false};
+    // Coded Arms draws 20 frames a second in levels. Between those frames the
+    // last one is redrawn from wherever the mouse has turned the camera, so
+    // aiming moves at the full 60 Hz while the game itself runs unchanged.
+    bool smooth_mouse_look{true};
     // Safe stop for upward input on the outdoor on-foot camera. Stock VCS's
     // actual clamp remains at 45 degrees; this prevents reaching it without
     // changing vehicle or interior cameras.

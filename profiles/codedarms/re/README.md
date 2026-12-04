@@ -20,6 +20,8 @@ Run from `profiles/codedarms/`. Node only, no other dependencies.
 | `symbols.txt` | **Hand-maintained names.** The one file to edit. Format is at its top. |
 | `build_db.js` | Builder: loads + relocates BOOT.BIN, finds functions, disassembles, cross-references. |
 | `lookup.js` | Address <-> name lookup, and log annotation. |
+| `merge_proposals.js` | Merges `proposals/*.txt` (names with `high:`/`medium:` evidence) into symbols.txt. |
+| `host_profile.js` | Symbolizes host-side samples from the guest profiler (`PSPRECOMP_GUEST_PROFILE_FILE` → `.host.txt`). |
 | `lib/` | ELF loader/relocator, Allegrex+VFPU disassembler, symbols parser. |
 | `out/funcs/<ADDR>.s` | One annotated disassembly per function, named by start address. |
 | `out/functions.tsv` | Every function: start, end, size, name, how it was found, frame size, caller/callee counts, first string. |

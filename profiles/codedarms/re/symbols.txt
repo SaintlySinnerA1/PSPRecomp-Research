@@ -405,7 +405,7 @@
 0x08879CB8  func   Rand_Next  ; high: seed = (seed>>16) + seed*0x1229 + 3 + counter++; returns seed (22 callers)
 0x08879D20  func   DebugPrintf  ; high: vsprintf (0x08818F1C) into 0x250 buffer + colour prefix, then DebugPrint_AddText via g_system+0x18 (callers print "Loading Konami Logo", "Title Loading")
 0x08879DC8  func   DebugPrintfAt  ; high: same as DebugPrintf without colour prefix (37 callers)
-0x08879E60  func   System_SetFrameInterval  ; high: +0x10 = n vblanks, +0xC = 60/n, +8 = (float)(60/n)
+0x08879E60  func   System_SetFrameInterval  ; high: +0x10 = n vblanks, +0xC = 60/n, +8 = (float)(60/n). Levels use 3 (20 FPS), menus 2. Forcing 1 runs gameplay 3x fast: turning (0.1005 rad/frame) and walking (2.16/frame) are per frame, only analog look scales by n
 0x08879E94  func   System_DrawProcs  ; high: main-loop draw pass: same walk/mask, calls PTMF at proc+0x18 (Task_Draw -> components), then DebugPrint_Flush, FileMgr_Update, ++System+0
 0x08879F30  func   System_UpdateProcs  ; high: main-loop update pass: Rand_Next-style reseed, DebugPrint_Clear, then for each proc in g_proc_list (link +0x2C) whose (flags +0x46 & System+0x12)==0 calls PTMF at proc+0 (Task_Step for tasks)
 0x08879FEC  func   System_ResetCounters  ; high: sets System+0 = 0 and +0x12 (category disable mask) = 0
@@ -695,3 +695,10 @@
 0x08A354DC  data   kGameObjectTypeSwitch        0xFC  ; high: 63-entry jump table of GameObject_CreateByType
 0x08A87694  data   kVtbl_Player  ; high: 21-slot vtable (array at 0x08A8769C)
 0x09BE3188  data   g_gameScene                  0x4  ; high: in-level scene object (written only by GameScene_Create/Release); +0xA4 used as model bank, +0xF8 byte = level running
+
+# ---- found 2026-12-03 (night): developer switches, frame pacing -----------------
+0x09E566B0  data   g_dev_flags          4       ; Konami developer switches (bss, 0 in retail). +0: Start Battle gets L/R sector select (every sector open), +1: hidden "Level %03d/%03d <UP:up DOWN:down>" level selector, +3: read by sub_089680AC
+0x08959520  func   Dev_SectorSelectEnabled      ; returns g_dev_flags+0
+0x08959514  func   Dev_LevelSelectEnabled       ; returns g_dev_flags+1
+0x08959508  func   Dev_Flag3                    ; returns g_dev_flags+3
+0x0894FBC8  func   StageSelect_LoadFileFlags    ; medium: copies GameData+0x199E..+0x19A5 (8 "files decoded" flags) into the screen object +0x9A..

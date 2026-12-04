@@ -1003,6 +1003,9 @@ GeGpuHardwareTransform build_gpu_hardware_transform(
     hw.model_to_clip = multiply_mat4(transform.projection, model_to_view);
     hw.model_to_view_z = {model_to_view[2], model_to_view[6],
                           model_to_view[10], model_to_view[14]};
+    hw.view_to_clip = transform.projection;
+    hw.model_to_view = model_to_view;
+    hw.view = transform.view;
     hw.viewport_scale_x = decode_float24(data24(commands[0x42u]));
     hw.viewport_scale_y = decode_float24(data24(commands[0x43u]));
     hw.viewport_scale_z = decode_float24(data24(commands[0x44u]));
@@ -4330,6 +4333,15 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
             gpu_draw.clear_color = (gpu_clear & 0x100u) != 0u;
             gpu_draw.clear_alpha = (gpu_clear & 0x200u) != 0u;
             gpu_draw.clear_depth = (gpu_clear & 0x400u) != 0u;
+            gpu_draw.stencil_test_enabled = (data24(commands[0x24u]) & 1u) != 0u;
+            const std::uint32_t stencil_test = data24(commands[0xDCu]);
+            gpu_draw.stencil_function = stencil_test & 7u;
+            gpu_draw.stencil_reference = (stencil_test >> 8u) & 0xFFu;
+            gpu_draw.stencil_mask = (stencil_test >> 16u) & 0xFFu;
+            const std::uint32_t stencil_op = data24(commands[0xDDu]);
+            gpu_draw.stencil_op_fail = stencil_op & 7u;
+            gpu_draw.stencil_op_zfail = (stencil_op >> 8u) & 7u;
+            gpu_draw.stencil_op_zpass = (stencil_op >> 16u) & 7u;
             gpu_draw.texture_content_signature = 0u;
             gpu_draw.clut_checksum = 0u;
             if (draw_state_revision != 0u) {

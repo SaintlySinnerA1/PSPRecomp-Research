@@ -24,6 +24,10 @@ bool guest_symbols_loaded() noexcept;
 // "FontTask_Update+0xBC", "g_player", or "" when nothing is known.
 std::string guest_symbol(std::uint32_t address);
 
+// Start address and name of the function containing `address` (from
+// functions.tsv / imports). Returns false when the address is in no function.
+bool guest_function_at(std::uint32_t address, std::uint32_t &start, std::string &name);
+
 // Copy of text with every 0x08xxxxxx/0x09xxxxxx address followed by <name>.
 std::string guest_symbolize_text(const std::string &text);
 

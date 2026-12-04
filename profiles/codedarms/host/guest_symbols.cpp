@@ -177,6 +177,19 @@ std::string guest_symbol(std::uint32_t address) {
     return {};
 }
 
+bool guest_function_at(std::uint32_t address, std::uint32_t &start, std::string &name) {
+    const SymbolDatabase &db = database();
+    const auto it = std::upper_bound(db.functions.begin(), db.functions.end(), address,
+                                     [](std::uint32_t a, const FunctionRange &r) { return a < r.start; });
+    if (it == db.functions.begin()) return false;
+    const FunctionRange &range = *(it - 1);
+    if (address >= range.end) return false;
+    start = range.start;
+    const auto named = db.exact.find(range.start);
+    name = named != db.exact.end() ? named->second.name : range.name;
+    return true;
+}
+
 std::string guest_symbolize_text(const std::string &text) {
     if (!database().loaded) return text;
     std::string out;

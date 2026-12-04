@@ -111,6 +111,15 @@ struct GeGpuDrawDescriptor {
     bool clear_color{};
     bool clear_alpha{};
     bool clear_depth{};
+    // PSP stencil = the framebuffer's alpha channel. Outside clear mode a draw
+    // changes destination alpha only through these ops, never from fragment alpha.
+    bool stencil_test_enabled{};
+    std::uint32_t stencil_function{};
+    std::uint32_t stencil_reference{};
+    std::uint32_t stencil_mask{};
+    std::uint32_t stencil_op_fail{};
+    std::uint32_t stencil_op_zfail{};
+    std::uint32_t stencil_op_zpass{};
 };
 
 // Stable host-side vertex format for the first Vulkan bring-up path.  Values
@@ -124,6 +133,13 @@ struct GeGpuDrawDescriptor {
 struct GeGpuHardwareTransform {
     std::array<float, 16> model_to_clip{};
     std::array<float, 4> model_to_view_z{};
+    // The stages model_to_clip was built from (column-major), kept so the
+    // backend can redraw a finished frame from a turned camera (smooth mouse
+    // look): model_to_clip' = view_to_clip * R * model_to_view. `view` is the
+    // GE view matrix, used to tell the scene camera from other passes.
+    std::array<float, 16> view_to_clip{};
+    std::array<float, 16> model_to_view{};
+    std::array<float, 12> view{};
     float viewport_scale_x{};
     float viewport_scale_y{};
     float viewport_scale_z{};
@@ -383,6 +399,9 @@ struct GeGpuBackendReport {
     // Vblanks whose batches never touched the displayed framebuffer and were
     // therefore handed back to the software path instead of being presented.
     std::uint64_t frames_without_displayed_target{};
+    // Vblanks where the game flipped to an already-drawn framebuffer and it was
+    // presented straight away (no new draws).
+    std::uint64_t flip_presents{};
     bool gpu_frame_presented_to_window{};
     bool release_candidate_ready{};
     std::uint64_t texture_samplers_created{};
@@ -563,6 +582,23 @@ void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept;
 // Finishes one real VCS GPU preview frame at vblank, submits it once, waits for
 // completion and stores an RGBA8 readback. Returns true when a new frame exists.
 [[nodiscard]] bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept;
+
+// Smooth mouse look. When enabled, each finished game frame is kept (one per
+// framebuffer, so both the frame on screen and the one being drawn exist) and
+// the host takes over presentation:
+//  - reproject_displayed_frame redraws the frame currently on screen with the
+//    scene camera turned by `view_rotation` (3x3 row-major, view space) and
+//    presents it. Only batches drawn with that frame's dominant camera view are
+//    turned, so the first-person weapon and the HUD stay put.
+//  - present_displayed presents a freshly flipped framebuffer as it is.
+// frame_serial counts real game frames; displayed_frame reports the serial and
+// scene camera (GE 4x3 view) of the frame on screen.
+void ge_gpu_backend_set_reprojection_enabled(bool enabled) noexcept;
+[[nodiscard]] std::uint64_t ge_gpu_backend_frame_serial() noexcept;
+[[nodiscard]] bool ge_gpu_backend_displayed_frame(std::uint64_t &serial, std::array<float, 12> &view) noexcept;
+[[nodiscard]] bool ge_gpu_backend_present_displayed() noexcept;
+[[nodiscard]] bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t vblank,
+                                                            const std::array<float, 9> &view_rotation) noexcept;
 
 [[nodiscard]] bool ge_gpu_backend_copy_game_frame_rgba(
     std::span<std::byte> destination) noexcept;
