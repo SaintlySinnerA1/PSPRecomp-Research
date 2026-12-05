@@ -1427,9 +1427,21 @@ constexpr std::uint32_t kCodedArmsZoomFactor = 0x08A8C674u;
 //   player states that are not the normal one): the player's state handler
 //   at player+0x70 is not one that runs Player_StateMain, the player's own
 //   update. At level start it steps 088A2204 -> 088A215C -> 088A1F14 (start,
-//   fade-in) -> 0889C750 (main), the last within 3 vblanks of the HUD.
+//   fade-in) -> 0889C750 (main), the last within 3 vblanks of the HUD;
+// - death and the other times the game ignores the pad: Player_StateMain
+//   clears the player's button words every frame while player+0x95D (dead,
+//   set by Player_Die 0x088A4078), player+0x1A2 (set from the moment an
+//   enemy kills the player, through the dying animation, ~2 s before Game
+//   Over) or g_gameScene+0xF5 (set by the scene state that runs the pause
+//   menu and its Options screens) is set. The host's mouse look writes the
+//   angles directly, so it has to stop there too. Game Over also drops task
+//   slot 0.
 constexpr std::uint32_t kCodedArmsSystemPointerForControl = 0x09BC7784u;
+constexpr std::uint32_t kCodedArmsGameScenePointer = 0x09BE3188u;
 constexpr std::uint32_t kPlayerStateOffset = 0x70u;
+constexpr std::uint32_t kPlayerDeadOffset = 0x95Du;
+constexpr std::uint32_t kPlayerInputOffOffset = 0x1A2u;
+constexpr std::uint32_t kGameSceneInputOffOffset = 0xF5u;
 
 bool coded_arms_player_state_in_control(std::uint32_t state) {
     switch (state) {
@@ -1454,6 +1466,18 @@ bool coded_arms_player_valid(std::uint32_t player) {
     return player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u;
 }
 
+// Why the game is ignoring the player's pad, if it is: bit 0 dead, bit 1
+// player+0x1A2, bit 2 the scene flag. 0 = it isn't.
+std::uint32_t coded_arms_input_off(psprecomp::GuestMemory &memory, std::uint32_t player) {
+    if (!coded_arms_player_valid(player)) return 0u;
+    std::uint32_t off = 0u;
+    if (memory.aot_load8(player + kPlayerDeadOffset) != 0u) off |= 1u;
+    if (memory.aot_load8(player + kPlayerInputOffOffset) != 0u) off |= 2u;
+    const std::uint32_t scene = memory.aot_load32(kCodedArmsGameScenePointer);
+    if (coded_arms_player_valid(scene) && memory.aot_load8(scene + kGameSceneInputOffOffset) != 0u) off |= 4u;
+    return off;
+}
+
 // The in-game map: in a level, not paused, radar task off.
 bool coded_arms_map_open(psprecomp::GuestMemory &memory, std::uint32_t player) {
     return coded_arms_player_valid(player) &&
@@ -1462,14 +1486,15 @@ bool coded_arms_map_open(psprecomp::GuestMemory &memory, std::uint32_t player) {
 }
 
 // True while the player is in control: in a level (zoomed in or not) with no
-// pause screen, map or message over the game.
+// pause screen, map or message over the game, alive, and the game reading
+// the pad.
 bool coded_arms_player_in_control(psprecomp::GuestMemory &memory, std::uint32_t &player) {
     player = memory.aot_load32(kCodedArmsPlayerPointer);
     if (!coded_arms_player_valid(player)) return false;
     return coded_arms_player_state_in_control(memory.aot_load32(player + kPlayerStateOffset)) &&
            (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u &&
            (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) != 0u &&
-           coded_arms_frozen_mask(memory) == 0u;
+           coded_arms_frozen_mask(memory) == 0u && coded_arms_input_off(memory, player) == 0u;
 }
 
 // Buttons the menu-click navigator below is holding, ORed into the pad.
@@ -2012,13 +2037,16 @@ void apply_host_look(psprecomp::GuestMemory &memory) {
         const bool old_bit = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
         const std::uint32_t mask = coded_arms_frozen_mask(memory);
         const std::uint32_t pstate = coded_arms_player_valid(player) ? memory.aot_load32(player + 0x70u) : 0u;
+        const std::uint32_t input_off = coded_arms_input_off(memory, player);
         const std::uint64_t key = (static_cast<std::uint64_t>(player ^ pstate) << 32) ^ (mask << 8) ^ (interval << 4) ^
-                                  (slot0 << 3) ^ (radar << 2) ^ (old_bit << 1) ^ in_control ^ (map_open ? 1ull << 30 : 0ull);
+                                  (slot0 << 3) ^ (radar << 2) ^ (old_bit << 1) ^ in_control ^ (map_open ? 1ull << 30 : 0ull) ^
+                                  (static_cast<std::uint64_t>(input_off) << 26);
         if (key != last_key) {
             last_key = key;
             std::cerr << "[input-diag] vblank=" << display_vblank_index << " player=0x" << std::hex << player
                       << " pstate=0x" << pstate << std::dec
                       << " pause_slot=" << slot0 << " radar=" << radar << " frozen=0x" << std::hex << mask << std::dec
+                      << " input_off=" << input_off
                       << " interval=" << interval << " old_bit=" << old_bit << " gameplay=" << in_control
                       << " map=" << map_open << "\n";
         }
@@ -2085,10 +2113,16 @@ void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
     // written to <path>.<name>.bin (name = the file's text) and the file is
     // deleted, so an interactive tool can snapshot memory at chosen moments.
     static const char *trigger = std::getenv("PSPRECOMP_RAM_DUMP_TRIGGER");
-    if (trigger != nullptr && (display_vblank_index % 6u) == 0u && std::filesystem::exists(trigger)) {
+    // Claimed by renaming, like the poke file below: a tool still writing it
+    // makes the rename fail, and it is picked up on a later vblank.
+    std::error_code trigger_error;
+    const std::filesystem::path trigger_claimed =
+        trigger != nullptr ? std::filesystem::path(trigger).concat(".applying") : std::filesystem::path();
+    if (trigger != nullptr && (display_vblank_index % 6u) == 0u && std::filesystem::exists(trigger, trigger_error) &&
+        (std::filesystem::rename(trigger, trigger_claimed, trigger_error), !trigger_error)) {
         std::string name;
-        { std::ifstream file(trigger); file >> name; }
-        std::filesystem::remove(trigger);
+        { std::ifstream file(trigger_claimed); file >> name; }
+        std::filesystem::remove(trigger_claimed, trigger_error);
         if (name.empty()) name = "dump";
         const std::string out_path = std::string(trigger) + "." + name + ".bin";
         std::ofstream output(out_path, std::ios::binary | std::ios::trunc);
