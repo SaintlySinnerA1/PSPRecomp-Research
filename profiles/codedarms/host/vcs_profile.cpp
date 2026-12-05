@@ -1391,12 +1391,14 @@ const std::array<ControllerPulseConfig, 8> &controller_pulse_configs() {
     return configs;
 }
 
-// Coded Arms keeps its "player has control" state in bit 16 of a word in the
-// boot-time heap (clear on pause, map, menus and the title), and the player's
-// object behind a global pointer. Yaw (radians, +left) is at +0x51C and pitch
-// (radians, +down, the game clamps to +/-75 degrees) at +0x524; the game
-// derives every other copy of the angles from those two each frame. Found
-// by diffing RAM while turning; see the profile notes.
+// The local player's object sits behind a global pointer (null outside
+// levels). Yaw (radians, +left) is at +0x51C and pitch (radians, +down, the
+// game clamps to +/-75 degrees) at +0x524; the game derives every other copy
+// of the angles from those two each frame. Found by diffing RAM while
+// turning; see the profile notes.
+// The word at 0x08A8C710 was first taken for a "player has control" flag
+// (bit 16). It is really the in-use bit of a heap block, right only in most
+// levels by chance; kept for the [input-diag] line (old_bit) only.
 constexpr std::uint32_t kCodedArmsStateWord = 0x08A8C710u;
 constexpr std::uint32_t kCodedArmsGameplayBit = 0x10000u;
 constexpr std::uint32_t kCodedArmsPlayerPointer = 0x09BC9074u;
@@ -1404,35 +1406,70 @@ constexpr std::uint32_t kPlayerYawOffset = 0x51Cu;
 constexpr std::uint32_t kPlayerPitchOffset = 0x524u;
 constexpr float kPlayerPitchLimit = 1.3090f;
 
-// The visor (zoom, PSP Up) also clears the control bit above, although the
-// game still lets the player turn and walk while zoomed. The visor level is a
-// byte in the player object (0 = off). Pause and the map clear the same bit,
-// so while zoomed they are told apart by two task slots that the game marks
-// active with bit 16: slot 0 of the task table goes inactive while paused,
-// and the radar's task while the map is up (both stay active in the visor).
-// The camera's zoom factor (1.0; 2.0 in the visor) sits at a fixed address.
-constexpr std::uint32_t kPlayerVisorOffset = 0x58Cu;
+// Words that the game marks active with bit 16: slot 0 of the task table goes
+// inactive while paused, the radar's task while the map is up. The camera's
+// zoom factor (1.0; 2.0 in the visor) sits at a fixed address.
 constexpr std::uint32_t kCodedArmsPauseSlot = 0x08A8A940u;
 constexpr std::uint32_t kCodedArmsRadarTask = 0x09BE3434u;
 constexpr std::uint32_t kCodedArmsZoomFactor = 0x08A8C674u;
 
-// True while the player is in control: playing, or zoomed in with no pause
-// menu or map over the game.
-// The in-game map: the player out of control, not paused, radar task off.
+// The state word above turned out to be a heap block's in-use flag, and what
+// lives in that block depends on the level: in the boss levels (last level of
+// each Sector 02 battlefield, Infinity 10/50) it is clear while playing and set
+// on the pause screen. So control is decided from what the game itself
+// freezes instead (RAM dumps of play, visor, pause, map and a tutorial message
+// in normal levels, a boss level and Training, 2026-12-05):
+// - pause screen: task slot 0 goes inactive;
+// - map: the radar's task goes inactive;
+// - message boxes: g_system+0x12, the mask of proc categories the main loop
+//   skips, is non-zero (gameplay procs frozen);
+// - everything else (level load, the fade-in before the HUD appears, and the
+//   player states that are not the normal one): the player's state handler
+//   at player+0x70 is not one that runs Player_StateMain, the player's own
+//   update. At level start it steps 088A2204 -> 088A215C -> 088A1F14 (start,
+//   fade-in) -> 0889C750 (main), the last within 3 vblanks of the HUD.
+constexpr std::uint32_t kCodedArmsSystemPointerForControl = 0x09BC7784u;
+constexpr std::uint32_t kPlayerStateOffset = 0x70u;
+
+bool coded_arms_player_state_in_control(std::uint32_t state) {
+    switch (state) {
+    case 0x0889C750u: // Player_StateMain
+    case 0x08A0AA8Cu: // runs Player_StateMain, then its own look update
+    case 0x08A0A544u: // network play states that run Player_StateMain
+    case 0x08A0A6C0u:
+    case 0x08A08B88u: // network play main state (Player_StateStart picks it or the above)
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::uint32_t coded_arms_frozen_mask(psprecomp::GuestMemory &memory) {
+    const std::uint32_t sys = memory.aot_load32(kCodedArmsSystemPointerForControl);
+    if (sys < 0x08800000u || sys >= 0x09FF0000u || (sys & 3u) != 0u) return 0u;
+    return memory.aot_load32(sys + 0x10u) >> 16;
+}
+
+bool coded_arms_player_valid(std::uint32_t player) {
+    return player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u;
+}
+
+// The in-game map: in a level, not paused, radar task off.
 bool coded_arms_map_open(psprecomp::GuestMemory &memory, std::uint32_t player) {
-    return player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u &&
-           (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) == 0u &&
+    return coded_arms_player_valid(player) &&
            (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u &&
            (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) == 0u;
 }
 
+// True while the player is in control: in a level (zoomed in or not) with no
+// pause screen, map or message over the game.
 bool coded_arms_player_in_control(psprecomp::GuestMemory &memory, std::uint32_t &player) {
     player = memory.aot_load32(kCodedArmsPlayerPointer);
-    if (player < 0x08800000u || player >= 0x09FF0000u || (player & 3u) != 0u) return false;
-    if ((memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u) return true;
-    const bool visor = (memory.aot_load32(player + kPlayerVisorOffset) & 0xFFu) != 0u;
-    return visor && (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u &&
-           (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) != 0u;
+    if (!coded_arms_player_valid(player)) return false;
+    return coded_arms_player_state_in_control(memory.aot_load32(player + kPlayerStateOffset)) &&
+           (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u &&
+           (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) != 0u &&
+           coded_arms_frozen_mask(memory) == 0u;
 }
 
 // Buttons the menu-click navigator below is holding, ORed into the pad.
@@ -1666,7 +1703,8 @@ void apply_game_fps(psprecomp::GuestMemory &memory) {
             const std::uint32_t frames = memory.aot_load32(0x09BB4384u) & 0xFFFFu;
             const std::uint32_t sys = memory.aot_load32(kCodedArmsSystemPointer);
             const std::uint32_t interval = sys >= 0x08800000u && sys < 0x09FF0000u ? (memory.aot_load32(sys + 0x10u) & 0xFFFFu) : 0u;
-            const bool gameplay = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
+            std::uint32_t control_player = 0u;
+            const bool gameplay = coded_arms_player_in_control(memory, control_player);
             std::cerr << "[fps] game " << static_cast<double>((frames - last_frames) & 0xFFFFu) / seconds
                       << " fps (target " << (interval ? 60.0 / interval : 0.0) << ", interval " << interval
                       << ")" << (gameplay ? " gameplay" : "");
@@ -1964,16 +2002,26 @@ void apply_host_look(psprecomp::GuestMemory &memory) {
     display_window_set_map(map_open);
     run_click_navigator(in_control);
     static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
-    static std::uint32_t last_state = 0xFFFFFFFFu;
-    static bool last_in_control = false;
-    static bool last_map = false;
-    if (diag && (memory.aot_load32(kCodedArmsStateWord) != last_state || in_control != last_in_control ||
-                 map_open != last_map)) {
-        last_state = memory.aot_load32(kCodedArmsStateWord);
-        last_in_control = in_control;
-        last_map = map_open;
-        std::cerr << "[input-diag] vblank=" << display_vblank_index << " state=0x" << std::hex << last_state
-                  << " player=0x" << player << std::dec << " gameplay=" << in_control << " map=" << map_open << "\n";
+    static std::uint64_t last_key = ~0ull;
+    if (diag) {
+        // Everything the decision reads, logged whenever any of it changes.
+        const std::uint32_t sys = memory.aot_load32(kCodedArmsSystemPointerForControl);
+        const std::uint32_t interval = coded_arms_player_valid(sys) ? (memory.aot_load32(sys + 0x10u) & 0xFFFFu) : 0u;
+        const bool slot0 = (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u;
+        const bool radar = (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) != 0u;
+        const bool old_bit = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
+        const std::uint32_t mask = coded_arms_frozen_mask(memory);
+        const std::uint32_t pstate = coded_arms_player_valid(player) ? memory.aot_load32(player + 0x70u) : 0u;
+        const std::uint64_t key = (static_cast<std::uint64_t>(player ^ pstate) << 32) ^ (mask << 8) ^ (interval << 4) ^
+                                  (slot0 << 3) ^ (radar << 2) ^ (old_bit << 1) ^ in_control ^ (map_open ? 1ull << 30 : 0ull);
+        if (key != last_key) {
+            last_key = key;
+            std::cerr << "[input-diag] vblank=" << display_vblank_index << " player=0x" << std::hex << player
+                      << " pstate=0x" << pstate << std::dec
+                      << " pause_slot=" << slot0 << " radar=" << radar << " frozen=0x" << std::hex << mask << std::dec
+                      << " interval=" << interval << " old_bit=" << old_bit << " gameplay=" << in_control
+                      << " map=" << map_open << "\n";
+        }
     }
     float yaw_delta = 0.0f;
     float pitch_delta = 0.0f;
@@ -2050,10 +2098,16 @@ void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
     }
     // PSPRECOMP_POKE_FILE=<path>: lines of "address value" (value with a '.'
     // is a float, otherwise a u32) written once when the file appears, which
-    // is then deleted. For trying out memory edits on a live game.
+    // is then deleted. For trying out memory edits on a live game. The file is
+    // first renamed out of the way, which fails while whoever writes it still
+    // has it open; then it is tried again on the next vblank.
     static const char *poke = std::getenv("PSPRECOMP_POKE_FILE");
-    if (poke != nullptr && std::filesystem::exists(poke)) {
-        std::ifstream file(poke);
+    std::error_code poke_error;
+    const std::filesystem::path claimed = poke != nullptr ? std::filesystem::path(poke).concat(".applying")
+                                                           : std::filesystem::path();
+    if (poke != nullptr && std::filesystem::exists(poke, poke_error) &&
+        (std::filesystem::rename(poke, claimed, poke_error), !poke_error)) {
+        std::ifstream file(claimed);
         std::string address, value;
         auto &writable = const_cast<psprecomp::GuestMemory &>(memory);
         while (file >> address >> value) {
@@ -2066,7 +2120,7 @@ void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
             writable.aot_store32(guest, word);
         }
         file.close();
-        std::filesystem::remove(poke);
+        std::filesystem::remove(claimed, poke_error);
     }
     if (!config.enabled || display_vblank_index < config.start || display_vblank_index > config.end ||
         ((display_vblank_index - config.start) % config.interval) != 0u) return;
