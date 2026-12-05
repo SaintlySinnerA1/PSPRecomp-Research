@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <limits>
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <iterator>
 #include <span>
@@ -217,6 +218,9 @@ struct Dx12FramebufferTarget {
     D3D12_RESOURCE_STATES msaa_state{D3D12_RESOURCE_STATE_RENDER_TARGET};
     D3D12_RESOURCE_STATES feedback_state{D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
     std::uint64_t last_render_epoch{};
+    // `color` already holds the resolve of everything drawn into msaa_color.
+    // Every draw goes through prepare_target_for_render, which clears this.
+    bool msaa_resolved{};
 };
 
 struct Dx12RetiredSrv {
@@ -590,6 +594,7 @@ void transition(ID3D12GraphicsCommandList *list, ID3D12Resource *resource,
 }
 
 void prepare_target_for_render(Dx12GeState &s, Dx12FramebufferTarget &target) noexcept {
+    target.msaa_resolved = false;
     if (target.msaa_color) {
         transition(s.list.Get(), target.msaa_color.Get(), target.msaa_state,
                    D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -603,7 +608,10 @@ void prepare_target_for_render(Dx12GeState &s, Dx12FramebufferTarget &target) no
 
 void resolve_target_for_sampling(Dx12GeState &s, Dx12FramebufferTarget &target,
                                  bool resume_render) noexcept {
-    if (target.msaa_color) {
+    // The bloom samples the screen from ~100 small draws a frame; resolving
+    // the whole MSAA target again for each of them cost ~5 ms of GPU time.
+    if (target.msaa_color && !target.msaa_resolved) {
+        target.msaa_resolved = true;
         transition(s.list.Get(), target.msaa_color.Get(), target.msaa_state,
                    D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
         target.msaa_state = D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
@@ -2891,6 +2899,37 @@ bool interp_diag() noexcept {
     return on;
 }
 
+// PSPRECOMP_INTERP_DIAG: where finish_color_frame spends its time, split into
+// game frames and replays (interpolated/reprojected refreshes), every 2 s.
+void finish_timing_sample(bool replay, std::chrono::steady_clock::time_point t0,
+                          std::chrono::steady_clock::time_point t_wait,
+                          std::chrono::steady_clock::time_point t_copy,
+                          std::chrono::steady_clock::time_point t_record,
+                          std::chrono::steady_clock::time_point t_present,
+                          std::chrono::steady_clock::time_point t_end) noexcept {
+    if (!interp_diag()) return;
+    struct Acc { double wait = 0, copy = 0, record = 0, present = 0, rest = 0, max = 0; std::uint32_t n = 0; };
+    static Acc acc[2];
+    static auto last = std::chrono::steady_clock::now();
+    const auto us = [](auto a, auto b) { return std::chrono::duration<double, std::micro>(b - a).count(); };
+    Acc &a = acc[replay ? 1 : 0];
+    a.wait += us(t0, t_wait); a.copy += us(t_wait, t_copy); a.record += us(t_copy, t_record);
+    a.present += us(t_record, t_present); a.rest += us(t_present, t_end);
+    a.max = std::max(a.max, us(t0, t_end)); ++a.n;
+    if (us(last, t_end) < 2000000.0) return;
+    last = t_end;
+    for (int i = 0; i < 2; ++i) {
+        Acc &x = acc[i];
+        if (x.n == 0u) continue;
+        std::cerr << "[finish-time] " << (i ? "replay" : "game") << " n=" << x.n
+                  << " wait_us=" << static_cast<int>(x.wait / x.n) << " copy_us=" << static_cast<int>(x.copy / x.n)
+                  << " record_us=" << static_cast<int>(x.record / x.n)
+                  << " submit_present_us=" << static_cast<int>(x.present / x.n)
+                  << " rest_us=" << static_cast<int>(x.rest / x.n) << " max_us=" << static_cast<int>(x.max) << "\n";
+        x = Acc{};
+    }
+}
+
 void clear_accumulation(Dx12GeState &s) noexcept {
     // A replay borrows a saved frame's buffers; reproject_displayed_frame
     // hands them back afterwards.
@@ -3936,11 +3975,13 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 
     Dx12FrameResources &frame = s.frames[s.frame_cursor];
     std::string error;
+    const auto ft0 = std::chrono::steady_clock::now(); auto ft1 = ft0, ft2 = ft0, ft3 = ft0;
     if (!wait_for_fence(s, frame.fence_value, error)) {
         runtime_log_error("dx12 ge frame wait", error);
         clear_accumulation(s);
         return false;
     }
+    ft1 = std::chrono::steady_clock::now();
     frame.transient_resources.clear();
     frame.texture_upload_cursor = 0u;
     if (frame.mapped_upload == nullptr ||
@@ -4036,6 +4077,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::memcpy(frame.mapped_upload + packed_offset, s.packed_0115_vertices.data(), packed_bytes);
     if (index_bytes != 0u)
         std::memcpy(frame.mapped_upload + index_offset, s.indices.data(), index_bytes);
+    const auto ftc = std::chrono::steady_clock::now();
 
     bool direct_possible = false;
     if (s.native_window != nullptr) {
@@ -4495,6 +4537,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             runtime_log_error("dx12 ge direct present", present_error);
     }
 
+    ft2 = std::chrono::steady_clock::now();
     hr = s.list->Close();
     if (FAILED(hr)) {
         runtime_log_error("dx12 ge", hr_text(hr, "CommandList::Close"));
@@ -4502,7 +4545,33 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         return false;
     }
     ID3D12CommandList *lists[]{s.list.Get()};
+    // PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it
+    // (serializes CPU and GPU; diagnostics only).
+    static const bool gpu_drain = std::getenv("PSPRECOMP_GPU_DRAIN_DIAG") != nullptr;
+    if (gpu_drain) (void)wait_for_gpu(s, error);
+    const auto gpu_start = std::chrono::steady_clock::now();
     s.queue->ExecuteCommandLists(1u, lists);
+    if (gpu_drain) {
+        (void)wait_for_gpu(s, error);
+        static double total[2]{};
+        static std::uint32_t count[2]{};
+        const int k = s.replaying ? 1 : 0;
+        total[k] += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - gpu_start).count();
+        if (++count[k] == 60u) {
+            static std::uint64_t last_resolves = 0u, last_snapshots = 0u, last_frames = 0u;
+            const std::uint64_t frames = s.report.game_frames - last_frames;
+            std::cerr << "[gpu-drain] " << (k ? "replay" : "game") << " gpu_us=" << static_cast<int>(total[k] / count[k])
+                      << " batches=" << s.batches.size()
+                      << " resolves/frame=" << (s.report.dx12_resolves - last_resolves) / std::max<std::uint64_t>(frames, 1u)
+                      << " self_copies/frame="
+                      << (s.report.dx12_self_feedback_snapshots - last_snapshots) / std::max<std::uint64_t>(frames, 1u) << '\n';
+            last_resolves = s.report.dx12_resolves;
+            last_snapshots = s.report.dx12_self_feedback_snapshots;
+            last_frames = s.report.game_frames;
+            total[k] = 0.0;
+            count[k] = 0u;
+        }
+    }
 
     bool presented = false;
     if (recorded_present && s.swapchain) {
@@ -4520,6 +4589,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
     }
 
+    ft3 = std::chrono::steady_clock::now();
     frame.fence_value = s.next_fence++;
     hr = s.queue->Signal(s.fence.Get(), frame.fence_value);
     if (FAILED(hr)) {
@@ -4574,6 +4644,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         s.report.offscreen_self_test_passed && s.report.texture_descriptor_layout_created &&
         s.report.depth_attachment_active && s.report.alpha_test_shader_active &&
         s.report.observed_blend_modes_pipeline_active && s.report.fog_shader_active;
+    finish_timing_sample(s.replaying, ft0, ft1, ftc, ft2, ft3, std::chrono::steady_clock::now());
     s.report.swapchain_active = s.swapchain != nullptr;
     clear_accumulation(s);
     s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
@@ -4823,6 +4894,7 @@ bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
                                          GeGpuInterpolationStats *stats) noexcept {
     using namespace interp;
     Dx12GeState &s = state();
+    const auto prep_start = std::chrono::steady_clock::now();
     if (!s.enabled || !s.reprojection_enabled || g_cpu_presentation || !s.batches.empty() ||
         !s.vertices.empty() || !s.packed_0115_vertices.empty())
         return false;
@@ -4974,6 +5046,17 @@ bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
     };
     // The newest frame may still be in the back buffer (the game flips to it
     // on the next vblank): present that buffer for this replay.
+    if (interp_diag()) {
+        static double prep_us = 0.0;
+        static std::uint32_t prep_n = 0u;
+        prep_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - prep_start).count();
+        if (++prep_n == 120u) {
+            std::cerr << "[interp-prep] blend_us=" << static_cast<int>(prep_us / prep_n) << " batches="
+                      << latest->batches.size() << " vertices=" << latest->vertices.size() << '\n';
+            prep_us = 0.0;
+            prep_n = 0u;
+        }
+    }
     const std::uint32_t display = s.display_framebuffer;
     s.display_framebuffer = latest->target;
     swap_buffers();

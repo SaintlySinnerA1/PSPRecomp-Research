@@ -10,6 +10,12 @@
 #include "ge_renderer.hpp"
 #include "ge_gpu_backend.hpp"
 #include "vcs_project2dfx.hpp"
+#include "precise_sleep.hpp"
+
+namespace psprecomp {
+// runtime.cpp, PSPRECOMP_HLE_TIME: per-import wall time since the last call.
+std::vector<std::pair<std::string, std::uint64_t>> take_hle_times();
+}
 
 #include "psprecomp/common.hpp"
 #include "psprecomp/deflate.hpp"
@@ -1398,6 +1404,37 @@ constexpr std::uint32_t kPlayerYawOffset = 0x51Cu;
 constexpr std::uint32_t kPlayerPitchOffset = 0x524u;
 constexpr float kPlayerPitchLimit = 1.3090f;
 
+// The visor (zoom, PSP Up) also clears the control bit above, although the
+// game still lets the player turn and walk while zoomed. The visor level is a
+// byte in the player object (0 = off). Pause and the map clear the same bit,
+// so while zoomed they are told apart by two task slots that the game marks
+// active with bit 16: slot 0 of the task table goes inactive while paused,
+// and the radar's task while the map is up (both stay active in the visor).
+// The camera's zoom factor (1.0; 2.0 in the visor) sits at a fixed address.
+constexpr std::uint32_t kPlayerVisorOffset = 0x58Cu;
+constexpr std::uint32_t kCodedArmsPauseSlot = 0x08A8A940u;
+constexpr std::uint32_t kCodedArmsRadarTask = 0x09BE3434u;
+constexpr std::uint32_t kCodedArmsZoomFactor = 0x08A8C674u;
+
+// True while the player is in control: playing, or zoomed in with no pause
+// menu or map over the game.
+// The in-game map: the player out of control, not paused, radar task off.
+bool coded_arms_map_open(psprecomp::GuestMemory &memory, std::uint32_t player) {
+    return player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u &&
+           (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) == 0u &&
+           (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u &&
+           (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) == 0u;
+}
+
+bool coded_arms_player_in_control(psprecomp::GuestMemory &memory, std::uint32_t &player) {
+    player = memory.aot_load32(kCodedArmsPlayerPointer);
+    if (player < 0x08800000u || player >= 0x09FF0000u || (player & 3u) != 0u) return false;
+    if ((memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u) return true;
+    const bool visor = (memory.aot_load32(player + kPlayerVisorOffset) & 0xFFu) != 0u;
+    return visor && (memory.aot_load32(kCodedArmsPauseSlot) & kCodedArmsGameplayBit) != 0u &&
+           (memory.aot_load32(kCodedArmsRadarTask) & kCodedArmsGameplayBit) != 0u;
+}
+
 // Buttons the menu-click navigator below is holding, ORed into the pad.
 std::uint32_t click_nav_buttons = 0u;
 
@@ -1737,9 +1774,8 @@ float smooth_look_sign(const char *name, float fallback) {
 }
 
 bool smooth_look_read_angles(psprecomp::GuestMemory &memory, float &yaw, float &pitch) {
-    const bool gameplay = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
-    const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
-    if (!gameplay || player < 0x08800000u || player >= 0x09FF0000u || (player & 3u) != 0u) return false;
+    std::uint32_t player = 0u;
+    if (!coded_arms_player_in_control(memory, player)) return false;
     yaw = std::bit_cast<float>(memory.aot_load32(player + kPlayerYawOffset));
     pitch = std::bit_cast<float>(memory.aot_load32(player + kPlayerPitchOffset));
     return std::isfinite(yaw) && std::isfinite(pitch) && std::abs(pitch) < 1.6f && std::abs(yaw) < 64.0f;
@@ -1921,17 +1957,23 @@ bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
 // Once per vblank: tell the window whether the player is in control, and
 // turn the player by whatever the mouse and right stick asked for.
 void apply_host_look(psprecomp::GuestMemory &memory) {
-    const bool gameplay = (memory.aot_load32(kCodedArmsStateWord) & kCodedArmsGameplayBit) != 0u;
-    const std::uint32_t player = memory.aot_load32(kCodedArmsPlayerPointer);
-    const bool player_valid = player >= 0x08800000u && player < 0x09FF0000u && (player & 3u) == 0u;
-    display_window_set_gameplay(gameplay && player_valid);
-    run_click_navigator(gameplay && player_valid);
+    std::uint32_t player = 0u;
+    const bool in_control = coded_arms_player_in_control(memory, player);
+    display_window_set_gameplay(in_control);
+    const bool map_open = !in_control && coded_arms_map_open(memory, player);
+    display_window_set_map(map_open);
+    run_click_navigator(in_control);
     static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
     static std::uint32_t last_state = 0xFFFFFFFFu;
-    if (diag && memory.aot_load32(kCodedArmsStateWord) != last_state) {
+    static bool last_in_control = false;
+    static bool last_map = false;
+    if (diag && (memory.aot_load32(kCodedArmsStateWord) != last_state || in_control != last_in_control ||
+                 map_open != last_map)) {
         last_state = memory.aot_load32(kCodedArmsStateWord);
+        last_in_control = in_control;
+        last_map = map_open;
         std::cerr << "[input-diag] vblank=" << display_vblank_index << " state=0x" << std::hex << last_state
-                  << " player=0x" << player << std::dec << " gameplay=" << (gameplay && player_valid) << "\n";
+                  << " player=0x" << player << std::dec << " gameplay=" << in_control << " map=" << map_open << "\n";
     }
     float yaw_delta = 0.0f;
     float pitch_delta = 0.0f;
@@ -1950,7 +1992,14 @@ void apply_host_look(psprecomp::GuestMemory &memory) {
         pitch_delta += file_pitch;
         turn = turn || file_yaw != 0.0f || file_pitch != 0.0f;
     }
-    if (!turn || !gameplay || !player_valid) return;
+    if (!turn || !in_control) return;
+    // Zoomed in, the same mouse movement turns the view less, as in other
+    // shooters, so the crosshair moves across the screen at the same speed.
+    const float zoom = std::bit_cast<float>(memory.aot_load32(kCodedArmsZoomFactor));
+    if (std::isfinite(zoom) && zoom > 1.0f && zoom <= 16.0f) {
+        yaw_delta /= zoom;
+        pitch_delta /= zoom;
+    }
     float yaw = std::bit_cast<float>(memory.aot_load32(player + kPlayerYawOffset));
     float pitch = std::bit_cast<float>(memory.aot_load32(player + kPlayerPitchOffset));
     if (!std::isfinite(yaw) || !std::isfinite(pitch) || std::abs(pitch) > 1.6f || std::abs(yaw) > 64.0f) return;
@@ -4647,6 +4696,12 @@ struct FrameTimeStats {
     // recompiled MIPS execution -- the two are attacked in completely different
     // ways, so the split has to be visible.
     std::chrono::steady_clock::duration present_time{};
+    // Frame limiter sleep (it runs after the line is printed, so this is the
+    // previous vblank's sleep).
+    std::chrono::steady_clock::duration sleep_time{};
+    // Wall time between the last two images put on screen (what the eye sees).
+    std::int64_t present_gap_us{};
+    std::chrono::steady_clock::time_point last_present{};
     std::chrono::steady_clock::time_point last_vblank{};
     std::uint64_t ge_calls{};
     std::uint64_t last_guest_time{};
@@ -4951,6 +5006,13 @@ void limit_frame_rate() {
         // Capping keeps the clock honest without the leap.
         const auto behind = std::chrono::duration_cast<std::chrono::microseconds>(
             now - target).count();
+        // A short overrun (one heavy vblank: the game frame's logic, a texture
+        // upload, a slow present) is made up by the next, lighter vblanks
+        // instead: they skip their sleep until the clock is back on schedule.
+        // Forgiving it here made every such vblank permanently longer, and
+        // Coded Arms counts vblanks, so its 20 FPS dropped to 16-18 in busy
+        // scenes even though there was time to spare across the frame.
+        if (behind < static_cast<std::int64_t>(virtual_vblank_period_us() * 2u)) return;
         if (behind > 0) {
             const std::uint64_t cap = virtual_vblank_period_us() * 4u;
             virtual_time_us += std::min(static_cast<std::uint64_t>(behind), cap);
@@ -4959,11 +5021,10 @@ void limit_frame_rate() {
         guest_anchor = virtual_time_us;
         return;
     }
-    // Sleep the bulk, spin the tail: a plain sleep_until overshoots by up to a
-    // scheduler tick, which at 60 Hz is most of a frame.
-    constexpr auto spin_margin = std::chrono::microseconds(1500);
-    if (target - now > spin_margin) std::this_thread::sleep_until(target - spin_margin);
-    while (std::chrono::steady_clock::now() < target) std::this_thread::yield();
+    // A plain sleep_until overshoots by up to a scheduler tick (15.6 ms unless
+    // something raised the timer resolution), which at 60 Hz is most of a frame.
+    precise_sleep_until(target);
+    frame_time_stats.sleep_time += std::chrono::steady_clock::now() - now;
 }
 
 bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
@@ -6169,6 +6230,14 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         chained_diagnostics ? &vcs_pre_chained_call_hook : nullptr);
     psprecomp::set_runtime_post_chained_call_hook(
         chained_diagnostics ? &vcs_post_chained_call_hook : nullptr);
+    // Coded Arms runs its fixed cross-unit calls faster through the unit table
+    // (the path any instrumentation already forces) than through the inlined
+    // direct entries. Measured in the City while walking and turning: the
+    // heavy vblank of each game frame spent ~16 ms in game code on the direct
+    // path and ~3.5 ms on the table path, and the 60 Hz frames went from 120+
+    // gaps over 25 ms in 15 s to 1. PSPRECOMP_CHAIN_DIRECT=1 restores direct.
+    if (std::getenv("PSPRECOMP_CHAIN_DIRECT") == nullptr)
+        psprecomp::g_runtime_chain_observers_active = true;
     reset_frame_capture();
     psprecomp::set_runtime_thread_identity(0, "module_start");
     runtime.register_function(0x00000000u, &vcs_module_thread_return, "psp_thread_return");
@@ -7749,12 +7818,20 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                     ? present_us + io_us + ge_async_wait_us
                     : ge_us + present_us + io_us;
                 std::ostringstream frame_line;
-                frame_line << "[frame-time] vblank=" << display_vblank_index
+                // Host stack depth at this vblank wait (KiB below the first one seen).
+                volatile char stack_probe = 0;
+                static const std::uintptr_t stack_top = reinterpret_cast<std::uintptr_t>(&stack_probe);
+                const std::intptr_t stack_kib = (static_cast<std::intptr_t>(stack_top) -
+                    static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(&stack_probe))) / 1024;
+                frame_line << "[frame-time] vblank=" << display_vblank_index << " stack_kib=" << stack_kib
                            << " frame_us=" << frame_us
                            << " ge_us=" << ge_us
                            << " ge_async_wait_us=" << ge_async_wait_us
                            << " present_us=" << present_us
                            << " io_us=" << io_us
+                           << " sleep_us=" << std::chrono::duration_cast<std::chrono::microseconds>(
+                                  frame_time_stats.sleep_time).count()
+                           << " present_gap_us=" << frame_time_stats.present_gap_us
                            << " cpu_us=" << (ge_async_running()
                                 ? (frame_us > present_us + io_us ? frame_us - present_us - io_us : 0)
                                 : (frame_us > ge_us ? frame_us - ge_us : 0))
@@ -7762,7 +7839,17 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                            << (frame_us > accounted_non_guest ? frame_us - accounted_non_guest : 0)
                            << " guest_us=" << (virtual_time_us - frame_time_stats.last_guest_time)
                            << " ge_calls=" << frame_time_stats.ge_calls
-                           << " fps=" << (frame_us > 0 ? 1000000 / frame_us : 0) << "\n";
+                           << " fps=" << (frame_us > 0 ? 1000000 / frame_us : 0);
+                static const bool hle_time = std::getenv("PSPRECOMP_HLE_TIME") != nullptr;
+                if (hle_time) {
+                    const auto times = psprecomp::take_hle_times();
+                    std::uint64_t total_ns = 0u;
+                    for (const auto &entry : times) total_ns += entry.second;
+                    frame_line << " hle_us=" << total_ns / 1000u << " top=";
+                    for (std::size_t i = 0; i < std::min<std::size_t>(4u, times.size()); ++i)
+                        frame_line << times[i].first << '/' << times[i].second / 1000u << ',';
+                }
+                frame_line << "\n";
                 write_diag_line(frame_line);
                 // Splits ge_us into the per-fragment pixel loop and everything
                 // else, which is per-triangle geometry.  Says directly which of
@@ -7847,6 +7934,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             frame_time_stats.last_guest_time = virtual_time_us;
             frame_time_stats.ge_time = std::chrono::steady_clock::duration{};
             frame_time_stats.present_time = std::chrono::steady_clock::duration{};
+            frame_time_stats.sleep_time = std::chrono::steady_clock::duration{};
             io_host_time_this_vblank = std::chrono::steady_clock::duration{};
             frame_time_stats.ge_calls = 0u;
         }
@@ -7878,6 +7966,20 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         ge_gpu_backend_set_cpu_presentation(
             last_movie_frame_vblank != 0u && display_vblank_index - last_movie_frame_vblank <= 8u);
         bool gpu_frame_ready = ge_gpu_backend_finish_color_frame(display_vblank_index);
+        // Pace first, then show the refresh: the game's work comes in bursts
+        // (a game frame's logic lands on one vblank of three), so presenting
+        // as soon as the work ended put the 60 Hz images 2, 13 and 35 ms
+        // apart. After the sleep they land on the 16.7 ms schedule, and only
+        // a vblank that overruns it is late, by just the overrun. The game
+        // frame above is already submitted, so the GPU draws it meanwhile.
+        // PSPRECOMP_PACE_BEFORE_PRESENT=0: old order (present, then sleep).
+        static const bool pace_before_present = [] {
+            const char *v = std::getenv("PSPRECOMP_PACE_BEFORE_PRESENT");
+            return v == nullptr || std::atoi(v) != 0;
+        }();
+        const auto sleep_before = frame_time_stats.sleep_time;
+        if (pace_before_present) limit_frame_rate();
+        const auto limiter_sleep = frame_time_stats.sleep_time - sleep_before;
         if (smooth_look_after_frame(rt.memory())) gpu_frame_ready = true;
         // VCS only fills the displayed framebuffer on every other vblank, so the
         // GPU path produces a frame at half the vblank rate. Presenting the
@@ -7942,9 +8044,16 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             ++swapchain_presents;
         }
         if (gpu_frame_ready) dump_gpu_internal_frame_if_requested(display_vblank_index);
+        if (frame_time_diag_enabled() && gpu_frame_ready) {
+            const auto shown = std::chrono::steady_clock::now();
+            if (frame_time_stats.last_present.time_since_epoch().count() != 0)
+                frame_time_stats.present_gap_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                    shown - frame_time_stats.last_present).count();
+            frame_time_stats.last_present = shown;
+        }
         if (frame_time_diag_enabled())
-            frame_time_stats.present_time += std::chrono::steady_clock::now() - present_entry;
-        limit_frame_rate();
+            frame_time_stats.present_time += std::chrono::steady_clock::now() - present_entry - limiter_sleep;
+        if (!pace_before_present) limit_frame_rate();
         if (display_window_close_requested()) {
             ctx.set_gpr(2, 0u);
             rt.stop("Display window closed by the user");

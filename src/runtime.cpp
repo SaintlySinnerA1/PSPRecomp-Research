@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -33,6 +35,43 @@ RuntimePreDispatchHook g_pre_dispatch_hook = nullptr;
 RuntimePostDispatchHook g_post_dispatch_hook = nullptr;
 RuntimePreChainedCallHook g_pre_chained_call_hook = nullptr;
 RuntimePostChainedCallHook g_post_chained_call_hook = nullptr;
+
+// PSPRECOMP_HLE_TIME=1: wall time spent inside each HLE import, keyed
+// "library:nid", drained by take_hle_times() (diagnostics only).
+const bool g_hle_time_enabled = std::getenv("PSPRECOMP_HLE_TIME") != nullptr;
+std::unordered_map<std::string, std::uint64_t> g_hle_time_ns;
+struct HleTimer {
+    std::string_view library;
+    std::uint32_t nid;
+    std::chrono::steady_clock::time_point start;
+    HleTimer(std::string_view lib, std::uint32_t id)
+        : library(lib), nid(id), start(g_hle_time_enabled ? std::chrono::steady_clock::now()
+                                                          : std::chrono::steady_clock::time_point{}) {}
+    ~HleTimer() {
+        if (!g_hle_time_enabled) return;
+        char key[96];
+        std::snprintf(key, sizeof(key), "%.*s:%08X", static_cast<int>(library.size()), library.data(), nid);
+        g_hle_time_ns[key] += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start).count());
+    }
+};
+
+// Kept out of line so the normal import path's stack frame is unchanged: the
+// guest scheduler nests imports deeply on the host stack.
+[[gnu::noinline]] void invoke_timed(const Runtime::HleFunction &function, Runtime &runtime,
+                                    AllegrexContext &ctx, std::string_view library, std::uint32_t nid) {
+    const HleTimer timer(library, nid);
+    function(runtime, ctx);
+}
+}
+
+// Declared where it is used (vcs_profile.cpp) so runtime.hpp, which every
+// generated unit includes, stays unchanged.
+std::vector<std::pair<std::string, std::uint64_t>> take_hle_times() {
+    std::vector<std::pair<std::string, std::uint64_t>> out(g_hle_time_ns.begin(), g_hle_time_ns.end());
+    g_hle_time_ns.clear();
+    std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+    return out;
 }
 
 // Execution counter for a handful of guest addresses, armed by
@@ -1167,7 +1206,8 @@ void Runtime::invoke_import_cached(std::uint32_t slot, std::string_view library,
         import_bindings_[slot] = bound;
     }
 
-    (*bound)(*this, ctx);
+    if (g_hle_time_enabled) invoke_timed(*bound, *this, ctx, library, nid);
+    else (*bound)(*this, ctx);
     if (!stopped_ && g_post_import_hook != nullptr) g_post_import_hook(*this, ctx);
 }
 
@@ -1186,7 +1226,8 @@ void Runtime::invoke_import(std::string_view library, std::uint32_t nid, Allegre
         stop("Missing HLE import " + library_name + "::" + name);
         return;
     }
-    function_it->second(*this, ctx);
+    if (g_hle_time_enabled) invoke_timed(function_it->second, *this, ctx, library, nid);
+    else function_it->second(*this, ctx);
     if (!stopped_ && g_post_import_hook != nullptr) g_post_import_hook(*this, ctx);
 }
 

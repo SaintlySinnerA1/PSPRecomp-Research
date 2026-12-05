@@ -35,6 +35,7 @@ set(CODEDARMS_HOST_SOURCES
     host/codedarms_hle.cpp
     host/guest_symbols.cpp
     host/guest_profiler.cpp
+    host/precise_sleep.cpp
     host/vcs_bootstrap_paths.cpp
     host/vcs_profile.cpp
     host/vcs_native_fast_paths.cpp

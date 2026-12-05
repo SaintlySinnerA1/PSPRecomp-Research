@@ -6,6 +6,7 @@
 #include "vcs_vehicle_input.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -150,6 +151,8 @@ struct WindowState {
     // True while the player is in control (set from the game's own state by
     // display_window_set_gameplay). Picks the key layout and grabs the mouse.
     std::atomic<bool> gameplay{false};
+    // The in-game map is up (display_window_set_map).
+    std::atomic<bool> map{false};
     // F2 hands the mouse back until the next click, even in gameplay.
     std::atomic<bool> user_released{false};
     // Clicks in the client area while the mouse is free, as menu presses.
@@ -930,17 +933,40 @@ HostInputState display_window_input() {
     if (!state.focused.load(std::memory_order_relaxed)) return publish();
 
     const bool gameplay = state.gameplay.load(std::memory_order_relaxed);
+    const bool movie = state.aspect_lock.load(std::memory_order_relaxed);
+    // A key held while the layout changes keeps its old meaning in the
+    // player's head, not the new one: Escape pressed to resume would still be
+    // down when gameplay comes back and pause again as START, Space confirming
+    // "resume" would jump. So every key down at a switch is ignored until it
+    // is released. (Walking with WASD carries on: the movement below reads
+    // the keys directly.)
+    static int last_layout = -1;
+    static std::array<bool, 256> latched{};
+    const int layout = gameplay ? 0 : movie ? 1 : 2;
+    if (layout != last_layout) {
+        for (int key = 1; key < 256; ++key) latched[key] = key_down(key);
+        last_layout = layout;
+    }
+    const auto pressed = [&](int key) {
+        if (!key_down(key)) {
+            latched[key & 0xFF] = false;
+            return false;
+        }
+        return !latched[key & 0xFF];
+    };
     if (gameplay) {
         for (const KeyBinding &binding : kGameplayBindings)
-            if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
-    } else if (state.aspect_lock.load(std::memory_order_relaxed)) {
+            if (pressed(binding.virtual_key)) input.buttons |= binding.psp_button;
+    } else if (movie) {
         // A movie is playing, and only START skips one: let every confirm or
         // back key do it (clicks are handled with the pulses below).
         for (const int key : {VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, int{'P'}})
-            if (key_down(key)) input.buttons |= kPspStart;
+            if (pressed(key)) input.buttons |= kPspStart;
     } else {
+        const bool map = state.map.load(std::memory_order_relaxed);
         for (const KeyBinding &binding : kMenuBindings)
-            if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+            if (pressed(binding.virtual_key))
+                input.buttons |= map && binding.virtual_key == VK_ESCAPE ? kPspSelect : binding.psp_button;
     }
     const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
     if (state.swallow_left_button.load(std::memory_order_relaxed) && !key_down(VK_LBUTTON))
@@ -949,7 +975,9 @@ HostInputState display_window_input() {
         for (const KeyBinding &binding : kGameplayMouseBindings) {
             if (binding.virtual_key == VK_LBUTTON &&
                 state.swallow_left_button.load(std::memory_order_relaxed)) continue;
-            if (key_down(binding.virtual_key)) input.buttons |= binding.psp_button;
+            // pressed(): a right click that backed out of the pause screen
+            // must not zoom on the way in.
+            if (pressed(binding.virtual_key)) input.buttons |= binding.psp_button;
         }
     }
 
@@ -977,7 +1005,6 @@ HostInputState display_window_input() {
     std::uint32_t pulse = 0u;
     if (wheel != 0)
         pulse = gameplay ? (wheel > 0 ? kPspLeft : kPspRight) : (wheel > 0 ? kPspUp : kPspDown);
-    const bool movie = state.aspect_lock.load(std::memory_order_relaxed);
     if (!gameplay && clicks != 0) pulse = movie ? kPspStart : kPspCross;
     if (!gameplay && back_clicks != 0) pulse = movie ? kPspStart : kPspCircle;
     if (pulse != 0u) {
@@ -1048,6 +1075,11 @@ void display_window_set_gameplay(bool gameplay) noexcept {
     state.look_dy.store(0, std::memory_order_relaxed);
     if (const HWND window = state.window.load(std::memory_order_acquire))
         PostMessageW(window, gameplay ? kMessageCapture : kMessageRelease, 0, 0);
+}
+
+void display_window_set_map(bool map) noexcept {
+    if (!display_window_enabled()) return;
+    window_state().map.store(map, std::memory_order_relaxed);
 }
 
 bool display_window_take_menu_click(float &u, float &v) noexcept {
@@ -1151,6 +1183,7 @@ std::uint32_t display_window_buttons() { return 0u; }
 void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128u; }
 HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
+void display_window_set_map(bool) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }

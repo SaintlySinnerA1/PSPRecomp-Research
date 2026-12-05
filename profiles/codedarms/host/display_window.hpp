@@ -84,6 +84,10 @@ struct HostInputState {
 // whose clicks confirm and back out.
 void display_window_set_gameplay(bool gameplay) noexcept;
 
+// Whether the in-game map is up. Only SELECT closes it, so Esc does that
+// there instead of its usual back (circle), which the map ignores.
+void display_window_set_map(bool map) noexcept;
+
 // A left click on a menu since the last call, as a position on the game
 // picture (0..1 each way). The click navigator walks the selection there.
 bool display_window_take_menu_click(float &u, float &v) noexcept;
