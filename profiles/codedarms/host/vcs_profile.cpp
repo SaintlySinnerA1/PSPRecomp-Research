@@ -6188,7 +6188,17 @@ void consume_event_flag(EventFlagRecord &flag, std::uint32_t requested, std::uin
 // redirected into the callback and resumes at its caller's return address with
 // v0 = resume_v0 once the callback returns through 0x4. This is what CB-variant
 // waits (sceKernelCheckCallback, sceDisplayWaitVblankStartCB, ...) do first.
+// Guest calls queued by HLE imports for a thread's next callback point (see
+// queue_guest_call), run there before any notified user callback.
+std::unordered_map<std::int32_t, std::vector<GuestCall>> queued_guest_calls;
+
 bool start_pending_user_callback(psprecomp::AllegrexContext &ctx, std::uint32_t resume_v0) {
+    const auto queued = queued_guest_calls.find(thread_table.current_uid);
+    if (queued != queued_guest_calls.end() &&
+        call_guest_functions(ctx, queued->second.data(), queued->second.size(), resume_v0)) {
+        queued_guest_calls.erase(queued);
+        return true;
+    }
     auto pending = std::find_if(callback_table.callbacks.begin(), callback_table.callbacks.end(),
         [](const auto &item) {
             return item.second.owner_uid == thread_table.current_uid &&
@@ -6240,6 +6250,35 @@ bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContex
                           std::uint32_t microseconds, std::uint32_t return_value) {
     return delay_current_thread(runtime, ctx, microseconds, return_value);
 }
+void queue_guest_call(const GuestCall &call) { queued_guest_calls[thread_table.current_uid].push_back(call); }
+bool call_guest_functions(psprecomp::AllegrexContext &ctx, const GuestCall *calls, std::size_t count,
+                          std::uint32_t return_value) {
+    // Same mechanism as a notified user callback: each runs on this thread and
+    // returns through 0x4; after the last, the thread resumes at the import's
+    // caller. Each later call is a saved frame that 0x4 restores, so they run
+    // one after another. Not nested inside another callback or interrupt.
+    if (count == 0u) return false;
+    auto &frames = async_return_frames[thread_table.current_uid];
+    if (!frames.empty()) return false;
+    const auto enter = [](psprecomp::AllegrexContext &into, const GuestCall &call) {
+        into.set_gpr(4, call.a0);
+        into.set_gpr(5, call.a1);
+        into.set_gpr(6, call.a2);
+        into.set_gpr(31, 0x00000004u);
+        into.pc = call.function;
+    };
+    psprecomp::AllegrexContext resume = ctx;
+    resume.pc = ctx.gpr[31];
+    resume.set_gpr(2, return_value);
+    frames.push_back(AsyncReturnFrame{AsyncReturnKind::UserCallback, resume, 0u, 0, 0, 0, 0});
+    for (std::size_t index = count - 1u; index >= 1u; --index) {
+        psprecomp::AllegrexContext next = ctx;
+        enter(next, calls[index]);
+        frames.push_back(AsyncReturnFrame{AsyncReturnKind::UserCallback, next, 0u, 0, 0, 0, 0});
+    }
+    enter(ctx, calls[0]);
+    return true;
+}
 
 void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start) {
     // Coded Arms: the GTA native fast paths and unlocked frame-limiter patch
@@ -6264,6 +6303,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
     partition_table = PartitionTable{};
     partition_table.next_address = (user_arena_start + 0xFFu) & ~0xFFu;
     callback_table = CallbackTable{};
+    queued_guest_calls.clear();
     semaphore_table = SemaphoreTable{};
     event_flag_table = EventFlagTable{};
     fixed_pool_table = FixedPoolTable{};

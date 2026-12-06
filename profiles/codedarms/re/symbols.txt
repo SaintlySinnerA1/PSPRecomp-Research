@@ -449,6 +449,8 @@
 0x08909BB4  func   KonamiLogoTask_Create  ; high: Proc_ctor + vtable 0x08A87E14, opens "KONAMI_LOGO.BPX" via FileReq_Open, PTMF+0 from D_08A5D2F0 (-> 0x08909830)
 0x08918530  func   Net_Term  ; high: Adhocctl_DelHandler, adhocctl/adhoc/net Term
 0x0891858C  func   Net_Init  ; high: sceNetInit, sceNetAdhocInit, sceNetAdhocctlInit, Adhocctl_AddHandler (rolls back on failure)
+0x089186D0  func   Adhocctl_EventFlags          ; high: adhocctl handler #1 (Net_Init): ERROR -> D_09BE8338 = error, D_09BE8334 |= 1; CONNECT |= 2, ...
+0x0891D8CC  func   Adhocctl_EventState          ; high: adhocctl handler #2 (arg &D_09BE84C8): ignores events while +0 is 0 or 8; ERROR 0x80410B03 (WLAN off) etc. -> +0 = 4, +8 = error
 0x08918CE4  func   Net_Update  ; high: called from main loop when Net_GetSession() != 0: Pdp_Send of local state
 0x0891ABB8  func   Adhocctl_ExitGameMode  ; high: sceNetAdhocctlExitGameMode
 0x0891C75C  func   Adhocctl_Scan  ; high: sceNetAdhocctlScan
@@ -584,7 +586,7 @@
 0x09BC7790  data   g_proc_registry              0x400  ; high: 256-slot table of live process objects (Proc_ctor fills first null slot)
 0x09BC7C0C  data   g_pad  ; high: system pad state (4 ports; +0x104.. button words, +0x214 retry count, +0x224)
 0x09BC91F0  data   g_pad_prev_buttons           0x4  ; high: previous remapped buttons for pressed/released edges. sample: +0 held, +4 pressed, +8 released, +0xC s16 lx-128, +0xE s16 ly-128; bits SELECT->0x100 START->0x200 UP->0x1000 RIGHT->0x2000 DOWN->0x4000 LEFT->0x8000 L->0x10 R->0x40 TRI->0x8 CIRCLE->0x4 CROSS->0x1 SQUARE->0x2
-0x09BE8344  data   g_net_session                0x4  ; high: network session object
+0x09BE8344  data   g_net_session                0x4  ; high: network session object; +0x3580 session state (handlers: PTMF table at 0x09BE8348 + 12*state; 6 = connect failed, idle forever; 10 = WLAN-off/disconnect wait), +0x3548 message box (+0x18C shown, +0x84 message, +0x7C answer), +0x3595 message up
 0x09BE8558  data   g_modids_system  ; high: module IDs from Module_LoadSystemModules
 0x09BE857C  data   g_modids_mpeg                0x10  ; high: module IDs from Module_LoadMpegModules
 0x09BEC558  data   g_sd_set_queue               0x540  ; high: Sd_SetSound ring (48 x 0x1C)

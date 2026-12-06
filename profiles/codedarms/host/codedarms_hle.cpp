@@ -22,6 +22,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace psprecomp {
 using RuntimePostImportHook = void (*)(Runtime &, AllegrexContext &);
@@ -42,6 +43,8 @@ constexpr std::uint32_t kErrorNoAsync = 0x8002032Au;
 constexpr std::uint32_t kErrorInvalidSystemParamId = 0x80110103u;
 constexpr std::uint32_t kErrorAdhocNotInitialized = 0x80410712u;
 constexpr std::uint32_t kErrorAdhocctlNotInitialized = 0x80410B08u;
+constexpr std::uint32_t kErrorAdhocctlWlanSwitchOff = 0x80410B03u;
+constexpr std::uint32_t kErrorAdhocctlTooManyHandlers = 0x80410B12u;
 
 constexpr std::uint32_t kLanguageEnglish = 1u;
 constexpr std::uint32_t kButtonCrossConfirm = 1u;
@@ -407,20 +410,74 @@ void install_media(Runtime &runtime) {
     // sceMpegAvcDecodeMode lives in vcs_profile.cpp beside the decoder state.
 }
 
-// Ad-hoc multiplayer is not supported: the libraries initialise and terminate
-// cleanly, and every other call reports that the module is not initialised,
-// which the game treats as "no wireless".
+// Ad-hoc multiplayer is not supported. As on a PSP with its WLAN switch off
+// (sceWlanGetSwitchState says off): the libraries initialise and terminate
+// cleanly and take event handlers, the controller is idle, and a connect or
+// scan is accepted but answered with an ERROR event (WLAN switch off) to every
+// handler -- the game's Host Game / Find Game screens wait for that event. Everything else reports that the module is not initialised.
+struct AdhocctlHandler {
+    std::uint32_t function{};
+    std::uint32_t argument{};
+};
+std::vector<AdhocctlHandler> adhocctl_handlers;
+
 void install_network(Runtime &runtime) {
+    adhocctl_handlers.clear();
     const auto ok = [](Runtime &, AllegrexContext &ctx) { set_result(ctx, 0u); };
     for (const std::uint32_t nid : {0x39AF39A6u, 0x281928A9u})                   // sceNetInit/Term
         runtime.register_hle("sceNet", nid, ok);
     for (const std::uint32_t nid : {0x89360950u, 0x0BF0A3AEu})                   // EtherNtostr, GetLocalEtherAddr
         runtime.register_hle("sceNet", nid, [](Runtime &, AllegrexContext &ctx) { set_result(ctx, kErrorAdhocNotInitialized); });
 
-    for (const std::uint32_t nid : {0xE26F226Eu, 0x9D689E13u})                   // sceNetAdhocctlInit/Term
-        runtime.register_hle("sceNetAdhocctl", nid, ok);
-    for (const std::uint32_t nid : {0x0AD043EDu, 0x08FFF7A0u, 0x34401D65u, 0x20B317A0u, 0x6402490Bu,
-                                    0x75ECD386u, 0xE162CB14u, 0xDED9D28Eu, 0xCF8E084Du})
+    runtime.register_hle("sceNetAdhocctl", 0xE26F226Eu, ok);                   // sceNetAdhocctlInit
+    runtime.register_hle("sceNetAdhocctl", 0x9D689E13u, [](Runtime &, AllegrexContext &ctx) {  // Term
+        adhocctl_handlers.clear();
+        set_result(ctx, 0u);
+    });
+    // sceNetAdhocctlAddHandler(handler, arg) -> id; DelHandler(id).
+    runtime.register_hle("sceNetAdhocctl", 0x20B317A0u, [](Runtime &, AllegrexContext &ctx) {
+        constexpr std::size_t kMaxHandlers = 4u;
+        std::size_t id = 0u;
+        while (id < adhocctl_handlers.size() && adhocctl_handlers[id].function != 0u) ++id;
+        if (id >= kMaxHandlers) { set_result(ctx, kErrorAdhocctlTooManyHandlers); return; }
+        if (id == adhocctl_handlers.size()) adhocctl_handlers.emplace_back();
+        adhocctl_handlers[id] = AdhocctlHandler{ctx.gpr[4], ctx.gpr[5]};
+        set_result(ctx, static_cast<std::uint32_t>(id));
+    });
+    runtime.register_hle("sceNetAdhocctl", 0x6402490Bu, [](Runtime &, AllegrexContext &ctx) {
+        if (ctx.gpr[4] < adhocctl_handlers.size()) adhocctl_handlers[ctx.gpr[4]] = AdhocctlHandler{};
+        set_result(ctx, 0u);
+    });
+    // sceNetAdhocctlGetState: idle (disconnected). Failing it left the Host
+    // Game screen polling it for good.
+    runtime.register_hle("sceNetAdhocctl", 0x75ECD386u, [](Runtime &rt, AllegrexContext &ctx) {
+        if (rt.memory().contains(ctx.gpr[4], 4u)) rt.memory().store32(ctx.gpr[4], 0u);
+        set_result(ctx, 0u);
+    });
+    // sceNetAdhocctlConnect / Scan: accepted, and each handler hears the
+    // WLAN-off ERROR event (0) afterwards, at the thread's next callback point
+    // -- not during the call: the game only listens once the call has returned
+    // and it has marked itself connecting. With no handler to tell, the call
+    // itself fails with that error.
+    for (const std::uint32_t nid : {0x0AD043EDu, 0x08FFF7A0u})
+        runtime.register_hle("sceNetAdhocctl", nid, [](Runtime &, AllegrexContext &ctx) {
+            bool told = false;
+            for (const AdhocctlHandler &handler : adhocctl_handlers) {
+                if (handler.function == 0u) continue;
+                vcs::queue_guest_call(vcs::GuestCall{handler.function, 0u, kErrorAdhocctlWlanSwitchOff, handler.argument});
+                told = true;
+            }
+            set_result(ctx, told ? 0u : kErrorAdhocctlWlanSwitchOff);
+        });
+    // sceNetAdhocctlDisconnect: done, and each handler hears DISCONNECT (2)
+    // the same way. (The game waits for it after the error above.)
+    runtime.register_hle("sceNetAdhocctl", 0x34401D65u, [](Runtime &, AllegrexContext &ctx) {
+        for (const AdhocctlHandler &handler : adhocctl_handlers)
+            if (handler.function != 0u)
+                vcs::queue_guest_call(vcs::GuestCall{handler.function, 2u, 0u, handler.argument});
+        set_result(ctx, 0u);
+    });
+    for (const std::uint32_t nid : {0xE162CB14u, 0xDED9D28Eu, 0xCF8E084Du})
         runtime.register_hle("sceNetAdhocctl", nid,
                              [](Runtime &, AllegrexContext &ctx) { set_result(ctx, kErrorAdhocctlNotInitialized); });
 

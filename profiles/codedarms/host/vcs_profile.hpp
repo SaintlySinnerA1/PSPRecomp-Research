@@ -22,6 +22,21 @@ std::uint64_t guest_time_us();
 bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx,
                           std::uint32_t microseconds, std::uint32_t return_value);
 
+// From inside an HLE import: calls each guest function(a0, a1, a2) in turn
+// on the current thread, then returns to the import's caller with v0 =
+// return_value -- handlers the game registered, for an event the import
+// raises. False, and nothing changed, if that cannot be done here.
+struct GuestCall {
+    std::uint32_t function, a0, a1, a2;
+};
+bool call_guest_functions(psprecomp::AllegrexContext &ctx, const GuestCall *calls, std::size_t count,
+                          std::uint32_t return_value);
+
+// Queues a guest call for the current thread's next callback point (a CB
+// wait such as sceDisplayWaitVblankStartCB): an event an import raises that
+// the game must only hear after the import has returned.
+void queue_guest_call(const GuestCall &call);
+
 // Feeds the display window a dispatch/vblank heartbeat so long synchronous
 // guest phases still show progress instead of looking frozen.
 void install_display_heartbeat();
