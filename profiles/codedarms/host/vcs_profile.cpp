@@ -1648,15 +1648,17 @@ void run_click_navigator(bool gameplay) {
                       << " box=" << box.found << " " << box.left << "," << box.top << "-" << box.right << ","
                       << box.bottom << "\n";
         }
+        // Highlights blink; look again a couple of times before deciding this
+        // screen has none. Counted per search: misses left over from an
+        // earlier click would cut this one's retries short.
+        static int misses = 0;
         if (!box.found) {
-            // Highlights blink; look again a couple of times before deciding
-            // this screen has none.
-            static int misses = 0;
             if (++misses < 4) { ge_gpu_backend_request_snapshot(); break; }
             misses = 0;
             if (step == 0) press(0x4000u, true); else phase = Phase::Idle;
             break;
         }
+        misses = 0;
         constexpr float kSlack = 0.004f;
         if (last.found && std::abs(box.left - last.left) < kSlack && std::abs(box.right - last.right) < kSlack &&
             std::abs(box.top - last.top) < kSlack && std::abs(box.bottom - last.bottom) < kSlack) {
@@ -2031,15 +2033,10 @@ bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
 // turn the player by whatever the mouse and right stick asked for.
 void apply_host_look(psprecomp::GuestMemory &memory) {
     std::uint32_t player = 0u;
-    // Into gameplay only once control has held for two game frames: closing
-    // the Escape Gate prompt hands control back for one frame (3 vblanks)
-    // before the level-end flag is set, which would grab and release the
-    // mouse. Out of gameplay at once.
-    constexpr unsigned kControlSettleVblanks = 6u;
-    static unsigned control_vblanks = 0u;
-    const bool raw_control = coded_arms_player_in_control(memory, player);
-    control_vblanks = raw_control ? std::min(control_vblanks + 1u, kControlSettleVblanks) : 0u;
-    const bool in_control = raw_control && control_vblanks >= kControlSettleVblanks;
+    // The key layout follows this at once (keys held across a switch are
+    // latched there); the window only grabs the mouse once it has held for a
+    // few vblanks -- see display_window_set_gameplay.
+    const bool in_control = coded_arms_player_in_control(memory, player);
     display_window_set_gameplay(in_control);
     const bool map_open = !in_control && coded_arms_map_open(memory, player);
     display_window_set_map(map_open);

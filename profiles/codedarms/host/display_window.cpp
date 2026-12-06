@@ -194,6 +194,11 @@ WindowState &window_state() {
 }
 
 bool key_down(int virtual_key) noexcept {
+    // GetAsyncKeyState reads the physical mouse buttons; with Windows set to
+    // swap them (left-handed) the logical left button -- the one WM_LBUTTONDOWN
+    // reports and the player thinks of as "left" -- is the physical right.
+    if ((virtual_key == VK_LBUTTON || virtual_key == VK_RBUTTON) && GetSystemMetrics(SM_SWAPBUTTON) != 0)
+        virtual_key = virtual_key == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
     return (GetAsyncKeyState(virtual_key) & 0x8000) != 0;
 }
 
@@ -320,9 +325,28 @@ void toggle_borderless_fullscreen(HWND window, WindowState &state) {
             SetWindowPos(window, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         } else {
-            RECT rect{0, 0, state.client_width, state.client_height};
-            AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-            SetWindowPos(window, nullptr, 80, 80, rect.right - rect.left, rect.bottom - rect.top,
+            // Started fullscreen, so there is no window to go back to, and the
+            // configured size is the whole desktop: a window that size plus
+            // its frame would hang off the screen. Use the largest multiple
+            // of 480x272 that fits the monitor's work area, centred.
+            MONITORINFO monitor{sizeof(MONITORINFO)};
+            RECT work{80, 80, 80 + state.client_width, 80 + state.client_height};
+            if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) work = monitor.rcWork;
+            RECT frame{0, 0, 0, 0};
+            AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+            const int frame_w = frame.right - frame.left, frame_h = frame.bottom - frame.top;
+            const int room_w = (work.right - work.left) - frame_w, room_h = (work.bottom - work.top) - frame_h;
+            int width = state.client_width, height = state.client_height;
+            if (width > room_w || height > room_h) {
+                const int scale = std::max(1, std::min(room_w / 480, room_h / 272));
+                width = 480 * scale;
+                height = 272 * scale;
+            }
+            const int work_w = static_cast<int>(work.right - work.left);
+            const int work_h = static_cast<int>(work.bottom - work.top);
+            const int x = static_cast<int>(work.left) + std::max(0, (work_w - (width + frame_w)) / 2);
+            const int y = static_cast<int>(work.top) + std::max(0, (work_h - (height + frame_h)) / 2);
+            SetWindowPos(window, nullptr, x, y, width + frame_w, height + frame_h,
                          SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         }
     }
@@ -400,7 +424,8 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return 0;
     case WM_SYSKEYDOWN:
         if (wparam == VK_RETURN && (lparam & (1 << 29)) != 0) {
-            toggle_borderless_fullscreen(window, state);
+            // Bit 30: auto-repeat of a held key -- one toggle per press.
+            if ((lparam & (1 << 30)) == 0) toggle_borderless_fullscreen(window, state);
             return 0;
         }
         // Left Alt is the walk modifier and F10 is free: neither may open the
@@ -411,7 +436,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         if ((wparam & 0xFFF0u) == SC_KEYMENU) return 0;
         break;
     case WM_KEYDOWN:
-        if (wparam == VK_F11) toggle_borderless_fullscreen(window, state);
+        if (wparam == VK_F11 && (lparam & (1 << 30)) == 0) toggle_borderless_fullscreen(window, state);
         if (wparam == VK_F2) {
             state.user_released.store(true, std::memory_order_relaxed);
             state.mouse_captured.store(false, std::memory_order_relaxed);
@@ -444,10 +469,22 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         }
         return 0;
     }
-    case WM_MOUSEWHEEL:
-        state.wheel.fetch_add(GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA,
-                              std::memory_order_relaxed);
+    case WM_MOUSEWHEEL: {
+        // Touchpads and smooth-scrolling wheels send deltas smaller than one
+        // notch (120); they add up to notches instead of each rounding to 0.
+        static int partial = 0;
+        partial += GET_WHEEL_DELTA_WPARAM(wparam);
+        const int notches = partial / WHEEL_DELTA;
+        partial -= notches * WHEEL_DELTA;
+        if (notches != 0) state.wheel.fetch_add(notches, std::memory_order_relaxed);
         return 0;
+    }
+    case WM_MOVE:
+    case WM_SIZE:
+        // Snapping, a resolution change or a DPI change moves the client area;
+        // a captured pointer must stay clipped to where it is now.
+        if (state.mouse_captured.load(std::memory_order_relaxed)) clip_cursor_to_client(window);
+        break;
     case WM_SETCURSOR:
         // Hide the pointer over the client area: the mouse is aiming the
         // camera, not pointing at anything. Answering WM_SETCURSOR rather than
@@ -952,6 +989,10 @@ HostInputState display_window_input() {
             latched[key & 0xFF] = false;
             return false;
         }
+        // Alt+Enter toggles fullscreen: that Enter must not also confirm a
+        // menu item or skip a movie, even if Alt is let go first. Likewise
+        // the Tab of Alt+Tab must not open the map on the way out.
+        if ((key == VK_RETURN || key == VK_TAB) && key_down(VK_MENU)) latched[key] = true;
         return !latched[key & 0xFF];
     };
     if (gameplay) {
@@ -998,22 +1039,44 @@ HostInputState display_window_input() {
     // polls: a press that starts and ends inside one poll is never seen by
     // the game. In gameplay the wheel switches arms; on a menu it moves the
     // selection, left click confirms and right click backs out.
+    // Wheel notches queue up (a few at most) and each one is a separate press
+    // and release: restarting one long hold per notch made a quick scroll a
+    // single weapon switch or menu step.
     static int pulse_hold = 0;
+    static int pulse_gap = 0;
+    static int pending_wheel = 0;
     static std::uint32_t pulse_button = 0u;
+    static int pulse_layout = -1;
+    if (pulse_layout != layout) {
+        // A pulse belongs to the layout it was made in: the right click that
+        // backed out of the pause screen must not go on holding Circle (look
+        // right) in gameplay, nor a menu notch become a weapon switch.
+        pulse_layout = layout;
+        pulse_hold = 0;
+        pending_wheel = 0;
+    }
+    constexpr int kMaxPendingNotches = 3;
+    pending_wheel = std::clamp(pending_wheel + wheel, -kMaxPendingNotches, kMaxPendingNotches);
     const int clicks = state.menu_clicks.exchange(0, std::memory_order_relaxed);
     const int back_clicks = state.menu_back_clicks.exchange(0, std::memory_order_relaxed);
     std::uint32_t pulse = 0u;
-    if (wheel != 0)
-        pulse = gameplay ? (wheel > 0 ? kPspLeft : kPspRight) : (wheel > 0 ? kPspUp : kPspDown);
     if (!gameplay && clicks != 0) pulse = movie ? kPspStart : kPspCross;
     if (!gameplay && back_clicks != 0) pulse = movie ? kPspStart : kPspCircle;
+    if (pulse == 0u && pending_wheel != 0 && pulse_hold == 0 && pulse_gap == 0) {
+        const bool up = pending_wheel > 0;
+        pulse = gameplay ? (up ? kPspLeft : kPspRight) : (up ? kPspUp : kPspDown);
+        pending_wheel += up ? -1 : 1;
+    }
     if (pulse != 0u) {
         pulse_button = pulse;
         pulse_hold = kPulsePolls;
+        pulse_gap = 0;
     }
     if (pulse_hold > 0) {
-        --pulse_hold;
         input.buttons |= pulse_button;
+        if (--pulse_hold == 0) pulse_gap = kPulsePolls;  // released before the next one
+    } else if (pulse_gap > 0) {
+        --pulse_gap;
     }
     (void)mouse_dx;
     (void)mouse_dy;
@@ -1050,8 +1113,9 @@ HostInputState display_window_input() {
             // display_window_take_look); on menus it is a second D-pad.
             const int look_x = stick_to_psp(pad.gamepad.rx, false) - 128;
             int look_y = stick_to_psp(pad.gamepad.ry, false) - 128;  // up is positive
-            if (controls.invert_camera_y) look_y = -look_y;
             if (gameplay) {
+                // Inverted aiming only: on menus up stays up.
+                if (controls.invert_camera_y) look_y = -look_y;
                 state.right_stick_x.store(look_x, std::memory_order_relaxed);
                 state.right_stick_y.store(look_y, std::memory_order_relaxed);
             } else {
@@ -1069,12 +1133,24 @@ HostInputState display_window_input() {
 void display_window_set_gameplay(bool gameplay) noexcept {
     if (!display_window_enabled()) return;
     WindowState &state = window_state();
-    if (state.gameplay.exchange(gameplay, std::memory_order_relaxed) == gameplay) return;
-    // Motion made on a menu must not turn the player on the way back.
-    state.look_dx.store(0, std::memory_order_relaxed);
-    state.look_dy.store(0, std::memory_order_relaxed);
-    if (const HWND window = state.window.load(std::memory_order_acquire))
-        PostMessageW(window, gameplay ? kMessageCapture : kMessageRelease, 0, 0);
+    // Called once per vblank from the game thread. The mouse is grabbed only
+    // once gameplay has held for two game frames: closing the Escape Gate
+    // prompt hands control back for one frame (3 vblanks) before the
+    // level-end flag is set, and grabbing then would hide, clip and release
+    // the pointer in a blink. Letting go is immediate.
+    constexpr unsigned kCaptureSettleVblanks = 6u;
+    static unsigned gameplay_vblanks = 0u;
+    const HWND window = state.window.load(std::memory_order_acquire);
+    if (state.gameplay.exchange(gameplay, std::memory_order_relaxed) != gameplay) {
+        // Motion made on a menu must not turn the player on the way back.
+        state.look_dx.store(0, std::memory_order_relaxed);
+        state.look_dy.store(0, std::memory_order_relaxed);
+        gameplay_vblanks = 0u;
+        if (!gameplay && window != nullptr) PostMessageW(window, kMessageRelease, 0, 0);
+    }
+    if (gameplay && gameplay_vblanks < kCaptureSettleVblanks && ++gameplay_vblanks == kCaptureSettleVblanks &&
+        window != nullptr)
+        PostMessageW(window, kMessageCapture, 0, 0);
 }
 
 void display_window_set_map(bool map) noexcept {
