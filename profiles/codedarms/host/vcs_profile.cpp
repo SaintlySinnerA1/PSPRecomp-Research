@@ -1522,10 +1522,24 @@ std::uint32_t click_nav_buttons = 0u;
 // the orange highlight, and presses the D-pad towards the click until the
 // highlight covers it, then presses cross. If the highlight stops moving
 // (a wall, or a left/right press that changed a setting instead), it stops
-// without confirming. Screens with no orange at all just get cross.
+// without confirming; if it jumps the other way (the list wrapped around), it
+// steps back and stops. Screens with no orange at all just get cross.
+//
+// Hovering walks the same way, without the cross, and more carefully, since
+// the pointer only passes over things: it waits for the pointer to settle,
+// moves up/down only while the pointer is over the highlighted item's column,
+// moves left/right only between filled orange tiles (the Terminal) -- on a
+// list row or an Options setting left/right changes a value -- and does not
+// repeat a step that went nowhere or wrapped until the highlight moves.
 struct HighlightBox {
     bool found{};
     float left{}, top{}, right{}, bottom{};  // 0..1 of the frame
+    // How much of the box is orange: a Terminal tile is a filled orange
+    // block (~0.8); a list row or an Options setting is orange text and
+    // arrows on a dark row (~0.2).
+    float fill{};
+    float center_x() const { return 0.5f * (left + right); }
+    float center_y() const { return 0.5f * (top + bottom); }
 };
 
 HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
@@ -1583,6 +1597,7 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
     // The selected item is the whole highlighted row: a pause-menu entry is
     // an orange label plus an orange scrolling description beside it.
     Group row = best;
+    row.weight = 0u;
     for (const Group &group : groups) {
         const std::uint32_t overlap_top = std::max(group.min_y, best.min_y);
         const std::uint32_t overlap_bottom = std::min(group.max_y, best.max_y);
@@ -1590,12 +1605,16 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
         const std::uint32_t overlap = overlap_bottom - overlap_top + 1u;
         const std::uint32_t smaller = std::min(group.max_y - group.min_y, best.max_y - best.min_y) + 1u;
         if (overlap * 2u < smaller) continue;
+        row.weight += group.weight;
         row.min_x = std::min(row.min_x, group.min_x);
         row.max_x = std::max(row.max_x, group.max_x);
         row.min_y = std::min(row.min_y, group.min_y);
         row.max_y = std::max(row.max_y, group.max_y);
     }
     box.found = true;
+    // 16 samples per cell (every other pixel of 8x8).
+    const std::uint32_t cells = (row.max_x - row.min_x + 1u) * (row.max_y - row.min_y + 1u);
+    box.fill = static_cast<float>(row.weight) / static_cast<float>(16u * cells);
     box.left = static_cast<float>(row.min_x) / static_cast<float>(cols);
     box.right = static_cast<float>(row.max_x + 1u) / static_cast<float>(cols);
     box.top = static_cast<float>(row.min_y) / static_cast<float>(rows);
@@ -1604,55 +1623,103 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
 }
 
 void run_click_navigator(bool gameplay) {
-    enum class Phase { Idle, WaitShot, Press, Release };
+    enum class Phase { Idle, Settle, WaitShot, Press, Release };
+    enum class Mode { Click, Hover };
     static Phase phase = Phase::Idle;
+    static Mode mode = Mode::Click;
     static float target_u = 0.0f, target_v = 0.0f;
     static int step = 0, timer = 0;
-    static bool final_press = false;
+    static bool stop_after_press = false;
+    static std::uint32_t last_step = 0u;  // D-pad bit of the step just pressed
     static HighlightBox last{};
+    // Hover: steps from this highlight that went nowhere or wrapped.
+    static HighlightBox blocked_box{};
+    static std::uint32_t blocked_steps = 0u;
     static std::vector<std::byte> rgba;
-    constexpr int kHoldVblanks = 4, kReleaseVblanks = 6, kMaxSteps = 16;
+    constexpr int kHoldVblanks = 4, kReleaseVblanks = 6, kMaxSteps = 16, kSettleVblanks = 4;
+    constexpr std::uint32_t kUp = 0x0010u, kRight = 0x0020u, kDown = 0x0040u, kLeft = 0x0080u, kCross = 0x4000u;
+    // A step moves the highlight by a whole item; letter-by-letter animation
+    // of the highlighted text moves its box by less.
+    constexpr float kMoved = 0.015f;
     static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
 
-    float u = 0.0f, v = 0.0f;
-    if (display_window_take_menu_click(u, v) && !gameplay) {
-        target_u = u;
-        target_v = v;
+    if (gameplay) {
+        if (phase != Phase::Idle) click_nav_buttons = 0u;
+        phase = Phase::Idle;
+        blocked_steps = 0u;
+        float u = 0.0f, v = 0.0f;
+        (void)display_window_take_menu_click(u, v);
+        (void)display_window_take_menu_hover(u, v);
+        return;
+    }
+    const auto start_walk = [&](Mode new_mode) {
+        mode = new_mode;
         step = 0;
         timer = 0;
         last = {};
+        last_step = 0u;
+        click_nav_buttons = 0u;
         phase = Phase::WaitShot;
-        click_nav_buttons = 0u;
         ge_gpu_backend_request_snapshot();
+    };
+    float u = 0.0f, v = 0.0f;
+    if (display_window_take_menu_click(u, v)) {
+        target_u = u;
+        target_v = v;
+        start_walk(Mode::Click);
     }
-    if (gameplay && phase != Phase::Idle) {
-        phase = Phase::Idle;
-        click_nav_buttons = 0u;
+    if (display_window_take_menu_hover(u, v) && !(mode == Mode::Click && phase != Phase::Idle)) {
+        target_u = u;
+        target_v = v;
+        if (phase == Phase::Idle || phase == Phase::Settle) {
+            mode = Mode::Hover;
+            timer = 0;
+            phase = Phase::Settle;
+        } else {
+            step = 0;  // a walk under way just heads for the new place
+        }
     }
-    const auto press = [&](std::uint32_t button, bool final) {
+    const auto press = [&](std::uint32_t button, bool stop_after) {
         click_nav_buttons = button;
-        final_press = final;
+        stop_after_press = stop_after;
+        last_step = stop_after ? 0u : button;
         timer = 0;
         phase = Phase::Press;
+    };
+    const auto opposite = [&](std::uint32_t button) {
+        switch (button) {
+        case kUp: return kDown;
+        case kDown: return kUp;
+        case kLeft: return kRight;
+        default: return kLeft;
+        }
+    };
+    const auto same_place = [&](const HighlightBox &a, const HighlightBox &b) {
+        return a.found && b.found && std::abs(a.center_x() - b.center_x()) < kMoved &&
+               std::abs(a.center_y() - b.center_y()) < kMoved;
     };
     switch (phase) {
     case Phase::Idle:
         break;
+    case Phase::Settle:
+        if (++timer >= kSettleVblanks) start_walk(Mode::Hover);
+        break;
     case Phase::WaitShot: {
+        const bool hover = mode == Mode::Hover;
         std::uint32_t width = 0u, height = 0u;
         if (!ge_gpu_backend_take_snapshot(rgba, width, height)) {
             // No GPU frame is coming (software renderer, a CPU-drawn screen):
-            // behave like a plain confirm.
+            // a click behaves like a plain confirm.
             if (++timer > 30) {
-                if (step == 0) press(0x4000u, true); else phase = Phase::Idle;
+                if (step == 0 && !hover) press(kCross, true); else phase = Phase::Idle;
             }
             break;
         }
         const HighlightBox box = find_highlight(rgba, width, height);
         if (diag) {
-            std::cerr << "[click-nav] step=" << step << " target=" << target_u << "," << target_v
-                      << " box=" << box.found << " " << box.left << "," << box.top << "-" << box.right << ","
-                      << box.bottom << "\n";
+            std::cerr << "[click-nav] " << (hover ? "hover" : "click") << " step=" << step << " target=" << target_u
+                      << "," << target_v << " box=" << box.found << " " << box.left << "," << box.top << "-"
+                      << box.right << "," << box.bottom << " fill=" << box.fill << "\n";
         }
         // Highlights blink; look again a couple of times before deciding this
         // screen has none. Counted per search: misses left over from an
@@ -1661,34 +1728,77 @@ void run_click_navigator(bool gameplay) {
         if (!box.found) {
             if (++misses < 4) { ge_gpu_backend_request_snapshot(); break; }
             misses = 0;
-            if (step == 0) press(0x4000u, true); else phase = Phase::Idle;
+            if (step == 0 && !hover) press(kCross, true); else phase = Phase::Idle;
             break;
         }
         misses = 0;
-        constexpr float kSlack = 0.004f;
-        if (last.found && std::abs(box.left - last.left) < kSlack && std::abs(box.right - last.right) < kSlack &&
-            std::abs(box.top - last.top) < kSlack && std::abs(box.bottom - last.bottom) < kSlack) {
-            phase = Phase::Idle;  // the highlight cannot get any closer
-            break;
+        if (blocked_steps != 0u && !same_place(box, blocked_box)) blocked_steps = 0u;
+        if (last_step != 0u && last.found) {
+            const bool vertical = last_step == kUp || last_step == kDown;
+            const float moved = vertical ? box.center_y() - last.center_y() : box.center_x() - last.center_x();
+            const float wanted = (last_step == kDown || last_step == kRight) ? moved : -moved;
+            if (wanted < kMoved && wanted > -kMoved) {
+                // The highlight cannot get any closer.
+                blocked_box = box;
+                blocked_steps |= last_step;
+                phase = Phase::Idle;
+                break;
+            }
+            if (wanted <= -kMoved) {
+                // Wrapped around from the end of the list: step back.
+                blocked_box = last;
+                blocked_steps = last_step;
+                press(opposite(last_step), true);
+                break;
+            }
         }
         // On the highlighted row, a click counts as on the item unless it is
         // more than half the item's width away to the side: highlighted text
         // often animates letter by letter, so the box can be part of a word,
         // while side-by-side choices (YES / NO) are a full item apart.
+        // A filled tile is exactly its box, and the next tile starts right
+        // beside it.
         constexpr float kMarginY = 0.02f;
-        const float reach = 0.012f + 0.5f * (box.right - box.left);
+        const bool tile = box.fill >= 0.5f;
+        const float reach = tile ? 0.005f : 0.012f + 0.5f * (box.right - box.left);
         const bool on_row = target_v >= box.top - kMarginY && target_v <= box.bottom + kMarginY;
         if (on_row && target_u >= box.left - reach && target_u <= box.right + reach) {
-            press(0x4000u, true);  // on it: cross
+            if (hover) phase = Phase::Idle; else press(kCross, true);  // on it
             break;
         }
         if (step >= kMaxSteps) { phase = Phase::Idle; break; }
+        std::uint32_t next = 0u;
+        if (target_v < box.top - kMarginY) next = kUp;
+        else if (target_v > box.bottom + kMarginY) next = kDown;
+        else if (target_u < box.left) next = kLeft;
+        else next = kRight;
+        if (last_step != 0u && next == opposite(last_step)) {
+            // Between two items (an Options label sits above its setting):
+            // settle on the nearer one, without confirming.
+            const auto gap = [&](const HighlightBox &b) {
+                return next == kUp || next == kDown
+                           ? std::max({0.0f, b.top - target_v, target_v - b.bottom})
+                           : std::max({0.0f, b.left - target_u, target_u - b.right});
+            };
+            const bool sideways_on_setting = hover && !tile && (next == kLeft || next == kRight);
+            if (gap(last) < gap(box) && !sideways_on_setting) press(next, true); else phase = Phase::Idle;
+            break;
+        }
+        if (hover) {
+            const bool vertical = next == kUp || next == kDown;
+            // The orange can be just a short value ("OFF") at the left of a
+            // wider row.
+            const float column = 0.06f + 0.5f * (box.right - box.left);
+            const bool in_column = target_u >= box.left - column && target_u <= box.right + column;
+            if ((!vertical && !tile) || (vertical && !tile && !in_column) ||
+                ((blocked_steps & next) != 0u && same_place(box, blocked_box))) {
+                phase = Phase::Idle;
+                break;
+            }
+        }
         ++step;
         last = box;
-        if (target_v < box.top - kMarginY) press(0x0010u, false);          // up
-        else if (target_v > box.bottom + kMarginY) press(0x0040u, false);  // down
-        else if (target_u < box.left) press(0x0080u, false);               // left
-        else press(0x0020u, false);                                        // right
+        press(next, false);
         break;
     }
     case Phase::Press:
@@ -1700,7 +1810,7 @@ void run_click_navigator(bool gameplay) {
         break;
     case Phase::Release:
         if (++timer >= kReleaseVblanks) {
-            if (final_press) {
+            if (stop_after_press) {
                 phase = Phase::Idle;
             } else {
                 timer = 0;

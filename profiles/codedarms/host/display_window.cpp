@@ -167,6 +167,11 @@ struct WindowState {
     std::atomic<bool> click_pending{false};
     std::atomic<float> click_u{0.0f};
     std::atomic<float> click_v{0.0f};
+    // The pointer moving over a menu, for display_window_take_menu_hover.
+    std::atomic<bool> hover_pending{false};
+    std::atomic<float> hover_u{0.0f};
+    std::atomic<float> hover_v{0.0f};
+    std::atomic<LPARAM> last_mouse_position{-1};
     // Set while a movie is on screen; see display_window_set_aspect_lock.
     // Atomic because the guest thread raises it and the window thread paints.
     std::atomic<bool> aspect_lock{false};
@@ -400,6 +405,23 @@ void toggle_borderless_fullscreen(HWND window, WindowState &state) {
     if (state.mouse_captured.load(std::memory_order_relaxed)) clip_cursor_to_client(window);
 }
 
+// A client-area mouse position as a place on the game picture (0..1 each way),
+// through the same letterboxing the presenter uses. False on the black bars.
+bool client_to_picture(HWND window, LPARAM lparam, float &u, float &v) {
+    RECT client{};
+    GetClientRect(window, &client);
+    const DisplayConfiguration &display = vcs_configuration().display;
+    const PresentationRectangle rect = calculate_presentation_rectangle(
+        static_cast<std::uint32_t>(std::max(1L, client.right)),
+        static_cast<std::uint32_t>(std::max(1L, client.bottom)), 480u, 272u,
+        display.aspect_mode, display.integer_scale);
+    u = (static_cast<float>(GET_X_LPARAM(lparam)) - static_cast<float>(rect.x)) /
+        static_cast<float>(std::max(1, rect.width));
+    v = (static_cast<float>(GET_Y_LPARAM(lparam)) - static_cast<float>(rect.y)) /
+        static_cast<float>(std::max(1, rect.height));
+    return u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
+}
+
 LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     WindowState &state = window_state();
     switch (message) {
@@ -443,20 +465,8 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
             } else if (state.aspect_lock.load(std::memory_order_relaxed)) {
                 state.menu_clicks.fetch_add(1, std::memory_order_relaxed);  // skip the movie
             } else {
-                // Where on the game picture the click landed, through the same
-                // letterboxing the presenter uses.
-                RECT client{};
-                GetClientRect(window, &client);
-                const DisplayConfiguration &display = vcs_configuration().display;
-                const PresentationRectangle rect = calculate_presentation_rectangle(
-                    static_cast<std::uint32_t>(std::max(1L, client.right)),
-                    static_cast<std::uint32_t>(std::max(1L, client.bottom)), 480u, 272u,
-                    display.aspect_mode, display.integer_scale);
-                const float u = (static_cast<float>(GET_X_LPARAM(lparam)) - static_cast<float>(rect.x)) /
-                                static_cast<float>(std::max(1, rect.width));
-                const float v = (static_cast<float>(GET_Y_LPARAM(lparam)) - static_cast<float>(rect.y)) /
-                                static_cast<float>(std::max(1, rect.height));
-                if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) {
+                float u = 0.0f, v = 0.0f;
+                if (client_to_picture(window, lparam, u, v)) {
                     state.click_u.store(u, std::memory_order_relaxed);
                     state.click_v.store(v, std::memory_order_relaxed);
                     state.click_pending.store(true, std::memory_order_release);
@@ -464,6 +474,23 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
             }
         }
         return 0;
+    case WM_MOUSEMOVE: {
+        // Menu hover. Windows also sends WM_MOUSEMOVE when nothing moved (the
+        // pointer reappearing, a window activating), so only a new position
+        // counts; positions seen while the mouse aims are remembered too, so
+        // the pointer showing up again on the pause screen is not a hover.
+        const LPARAM previous = state.last_mouse_position.exchange(lparam, std::memory_order_relaxed);
+        if (previous == lparam || state.mouse_captured.load(std::memory_order_relaxed) ||
+            state.gameplay.load(std::memory_order_relaxed) || state.aspect_lock.load(std::memory_order_relaxed))
+            break;
+        float u = 0.0f, v = 0.0f;
+        if (client_to_picture(window, lparam, u, v)) {
+            state.hover_u.store(u, std::memory_order_relaxed);
+            state.hover_v.store(v, std::memory_order_relaxed);
+            state.hover_pending.store(true, std::memory_order_release);
+        }
+        break;
+    }
     case WM_RBUTTONDOWN:
         if (!state.mouse_captured.load(std::memory_order_relaxed) &&
             !state.gameplay.load(std::memory_order_relaxed))
@@ -1237,6 +1264,26 @@ bool display_window_take_menu_click(float &u, float &v) noexcept {
     return true;
 }
 
+bool display_window_take_menu_hover(float &u, float &v) noexcept {
+    // PSPRECOMP_HOVER_FILE=<path>: like PSPRECOMP_CLICK_FILE, a pointer move.
+    static const char *hover_file = std::getenv("PSPRECOMP_HOVER_FILE");
+    if (hover_file != nullptr) {
+        FILE *file = std::fopen(hover_file, "r");
+        if (file != nullptr) {
+            const int read = std::fscanf(file, "%f %f", &u, &v);
+            std::fclose(file);
+            std::remove(hover_file);
+            if (read == 2) return true;
+        }
+    }
+    if (!display_window_enabled()) return false;
+    WindowState &state = window_state();
+    if (!state.hover_pending.exchange(false, std::memory_order_acquire)) return false;
+    u = state.hover_u.load(std::memory_order_relaxed);
+    v = state.hover_v.load(std::memory_order_relaxed);
+    return true;
+}
+
 bool display_window_take_look(float &yaw, float &pitch) noexcept {
     yaw = 0.0f;
     pitch = 0.0f;
@@ -1324,6 +1371,7 @@ void display_window_set_map(bool) noexcept {}
 void display_window_set_control_type(int) noexcept {}
 void display_window_set_game_invert_y(bool) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
+bool display_window_take_menu_hover(float &, float &) noexcept { return false; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
 void display_window_shutdown() {}

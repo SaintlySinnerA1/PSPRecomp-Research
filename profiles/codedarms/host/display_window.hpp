@@ -102,6 +102,11 @@ void display_window_set_game_invert_y(bool invert) noexcept;
 // picture (0..1 each way). The click navigator walks the selection there.
 bool display_window_take_menu_click(float &u, float &v) noexcept;
 
+// The pointer's newest position on a menu (0..1 on the game picture) if it
+// moved since the last call. The navigator walks the selection under it
+// without confirming.
+bool display_window_take_menu_hover(float &u, float &v) noexcept;
+
 // Camera turn requested since the last call, in radians: mouse motion while
 // captured plus the right stick. The guest's own yaw/pitch are written
 // directly with it, since the PSP game only knows four look buttons.
