@@ -222,28 +222,59 @@ std::vector<std::uint8_t> extract_pmf_private_stream(const std::filesystem::path
         }
         std::fclose(handle);
     }
+    // Walked packet by packet: every PES packet (video included) is skipped by
+    // its length, so bytes inside a video payload are never taken for a start
+    // code. Scanning byte by byte through the video found a false
+    // 00 00 01 BD in opening.pmf (substream byte 0xD5) whose "payload" shifted
+    // every ATRAC3+ frame after it: 907 of its 1470 frames failed to decode.
+    // Bytes that are not a start code where one is expected are skipped one
+    // at a time until the next one.
+    constexpr std::size_t kSubstreamHeader = 4u;
+    constexpr std::uint8_t kAtracSubstream = 0x00u;
     std::vector<std::uint8_t> elementary;
-    for (std::size_t i = 0u; i + 9u < file.size();) {
-        if (!(file[i] == 0x00u && file[i + 1u] == 0x00u && file[i + 2u] == 0x01u &&
-              file[i + 3u] == 0xBDu)) {
+    // A PSMF file starts with its own header; byte 8 holds where the MPEG
+    // program stream starts.
+    std::size_t i = 0u;
+    if (file.size() > 12u && file[0] == 'P' && file[1] == 'S' && file[2] == 'M' && file[3] == 'F') {
+        const std::size_t start = (static_cast<std::size_t>(file[8]) << 24u) | (static_cast<std::size_t>(file[9]) << 16u) |
+                                  (static_cast<std::size_t>(file[10]) << 8u) | file[11];
+        if (start < file.size()) i = start;
+    }
+    while (i + 6u < file.size()) {
+        if (!(file[i] == 0x00u && file[i + 1u] == 0x00u && file[i + 2u] == 0x01u)) {
             ++i;
             continue;
         }
+        const std::uint8_t code = file[i + 3u];
+        if (code == 0xBAu) {
+            // Pack header: 14 bytes plus stuffing.
+            if (i + 14u > file.size()) break;
+            i += 14u + (file[i + 13u] & 0x07u);
+            continue;
+        }
+        if (code < 0xBBu) {
+            ++i;
+            continue;
+        }
+        // System header or a PES packet: the length counts everything after
+        // the length field itself.
         const std::size_t packet_length =
             static_cast<std::size_t>(file[i + 4u]) * 256u + file[i + 5u];
-        const std::size_t header_data_length = file[i + 8u];
-        const std::size_t payload = i + 9u + header_data_length;
-        // The length counts everything after the length field itself.
-        if (packet_length < 3u + header_data_length) { ++i; continue; }
-        const std::size_t payload_size = packet_length - 3u - header_data_length;
-        constexpr std::size_t kSubstreamHeader = 4u;
-        if (payload + payload_size > file.size() || payload_size <= kSubstreamHeader) {
-            ++i;
-            continue;
+        const std::size_t next = i + 6u + packet_length;
+        if (code == 0xBDu && i + 9u < file.size()) {
+            const std::size_t header_data_length = file[i + 8u];
+            const std::size_t payload = i + 9u + header_data_length;
+            if (packet_length >= 3u + header_data_length) {
+                const std::size_t payload_size = packet_length - 3u - header_data_length;
+                if (payload + payload_size <= file.size() && payload_size > kSubstreamHeader &&
+                    file[payload] == kAtracSubstream) {
+                    elementary.insert(elementary.end(),
+                                      file.begin() + static_cast<std::ptrdiff_t>(payload + kSubstreamHeader),
+                                      file.begin() + static_cast<std::ptrdiff_t>(payload + payload_size));
+                }
+            }
         }
-        elementary.insert(elementary.end(), file.begin() + static_cast<std::ptrdiff_t>(payload + kSubstreamHeader),
-                          file.begin() + static_cast<std::ptrdiff_t>(payload + payload_size));
-        i = payload + payload_size;
+        i = next;
     }
     return elementary;
 }
