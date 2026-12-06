@@ -702,7 +702,7 @@
 0x08A34BC4  data   kGameObjectMsgSwitch         0x24  ; high: jump table of GameObject_DispatchMessage
 0x08A354DC  data   kGameObjectTypeSwitch        0xFC  ; high: 63-entry jump table of GameObject_CreateByType
 0x08A87694  data   kVtbl_Player  ; high: 21-slot vtable (array at 0x08A8769C)
-0x09BE3188  data   g_gameScene                  0x4  ; high: in-level scene object (written only by GameScene_Create/Release); +0xA4 used as model bank, +0xF8 byte = level running; +0x0 state PTMF (12 bytes); +0xF5 byte = player input off (set by GameScene_StatePause)
+0x09BE3188  data   g_gameScene                  0x4  ; high: in-level scene object (written only by GameScene_Create/Release); +0xA4 used as model bank, +0xF8 byte = level running; +0x0 state PTMF (12 bytes); +0xF5 byte = player input off (set by GameScene_StatePause); +0xE8 u16 = level ending, why (set by Player_HandleMessage: 3 Escape Gate YES, also 1,2,5,6; GameScene_EnterPause refuses while set); +0xF0 u16 = pause mode (1 Start, 2 Escape Gate, 8 player)
 
 # ---- found 2026-12-03 (night): developer switches, frame pacing -----------------
 0x09E566B0  data   g_dev_flags          4       ; Konami developer switches (bss, 0 in retail). +0: Start Battle gets L/R sector select (every sector open), +1: hidden "Level %03d/%03d <UP:up DOWN:down>" level selector, +3: read by sub_089680AC

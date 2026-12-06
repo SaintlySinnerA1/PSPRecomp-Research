@@ -1435,13 +1435,19 @@ constexpr std::uint32_t kCodedArmsZoomFactor = 0x08A8C674u;
 //   Over) or g_gameScene+0xF5 (set by the scene state that runs the pause
 //   menu and its Options screens) is set. The host's mouse look writes the
 //   angles directly, so it has to stop there too. Game Over also drops task
-//   slot 0.
+//   slot 0;
+// - level end: Player_HandleMessage sets g_gameScene+0xE8 (u16) to why the
+//   level is ending (3 = Escape Gate YES; 1, 2, 5, 6 the other endings) and
+//   the pause menu refuses to open while it is set. The Escape Gate's
+//   white-out (~2.8 s before the Terminal) otherwise looks like play: the
+//   player state, pause slot and radar are all as while playing.
 constexpr std::uint32_t kCodedArmsSystemPointerForControl = 0x09BC7784u;
 constexpr std::uint32_t kCodedArmsGameScenePointer = 0x09BE3188u;
 constexpr std::uint32_t kPlayerStateOffset = 0x70u;
 constexpr std::uint32_t kPlayerDeadOffset = 0x95Du;
 constexpr std::uint32_t kPlayerInputOffOffset = 0x1A2u;
 constexpr std::uint32_t kGameSceneInputOffOffset = 0xF5u;
+constexpr std::uint32_t kGameSceneLevelEndOffset = 0xE8u;
 
 bool coded_arms_player_state_in_control(std::uint32_t state) {
     switch (state) {
@@ -1467,14 +1473,18 @@ bool coded_arms_player_valid(std::uint32_t player) {
 }
 
 // Why the game is ignoring the player's pad, if it is: bit 0 dead, bit 1
-// player+0x1A2, bit 2 the scene flag. 0 = it isn't.
+// player+0x1A2, bit 2 the scene's input-off flag, bit 3 the level is ending.
+// 0 = it isn't.
 std::uint32_t coded_arms_input_off(psprecomp::GuestMemory &memory, std::uint32_t player) {
     if (!coded_arms_player_valid(player)) return 0u;
     std::uint32_t off = 0u;
     if (memory.aot_load8(player + kPlayerDeadOffset) != 0u) off |= 1u;
     if (memory.aot_load8(player + kPlayerInputOffOffset) != 0u) off |= 2u;
     const std::uint32_t scene = memory.aot_load32(kCodedArmsGameScenePointer);
-    if (coded_arms_player_valid(scene) && memory.aot_load8(scene + kGameSceneInputOffOffset) != 0u) off |= 4u;
+    if (coded_arms_player_valid(scene)) {
+        if (memory.aot_load8(scene + kGameSceneInputOffOffset) != 0u) off |= 4u;
+        if (memory.aot_load16(scene + kGameSceneLevelEndOffset) != 0u) off |= 8u;
+    }
     return off;
 }
 
@@ -2021,7 +2031,15 @@ bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
 // turn the player by whatever the mouse and right stick asked for.
 void apply_host_look(psprecomp::GuestMemory &memory) {
     std::uint32_t player = 0u;
-    const bool in_control = coded_arms_player_in_control(memory, player);
+    // Into gameplay only once control has held for two game frames: closing
+    // the Escape Gate prompt hands control back for one frame (3 vblanks)
+    // before the level-end flag is set, which would grab and release the
+    // mouse. Out of gameplay at once.
+    constexpr unsigned kControlSettleVblanks = 6u;
+    static unsigned control_vblanks = 0u;
+    const bool raw_control = coded_arms_player_in_control(memory, player);
+    control_vblanks = raw_control ? std::min(control_vblanks + 1u, kControlSettleVblanks) : 0u;
+    const bool in_control = raw_control && control_vblanks >= kControlSettleVblanks;
     display_window_set_gameplay(in_control);
     const bool map_open = !in_control && coded_arms_map_open(memory, player);
     display_window_set_map(map_open);
