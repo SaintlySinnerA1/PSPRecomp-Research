@@ -1448,10 +1448,12 @@ constexpr std::uint32_t kPlayerDeadOffset = 0x95Du;
 constexpr std::uint32_t kPlayerInputOffOffset = 0x1A2u;
 constexpr std::uint32_t kGameSceneInputOffOffset = 0xF5u;
 constexpr std::uint32_t kGameSceneLevelEndOffset = 0xE8u;
-// Pad configuration (sub_088A16C0 reads it): byte +0x52 is Options > Control
-// type, 0..3 = A..D, as copied in when the level started.
+// Pad configuration (Player_ReadPad reads it), as copied in when the level
+// started: +0x52 Options > Control type, 0..3 = A..D; +0x54 Free look >
+// Invert Y-axis.
 constexpr std::uint32_t kPlayerPadConfigOffset = 0x870u;
 constexpr std::uint32_t kPadConfigControlTypeOffset = 0x52u;
+constexpr std::uint32_t kPadConfigInvertYOffset = 0x54u;
 
 bool coded_arms_player_state_in_control(std::uint32_t state) {
     switch (state) {
@@ -2045,8 +2047,10 @@ void apply_host_look(psprecomp::GuestMemory &memory) {
     if (in_control) {
         const std::uint32_t pad_config = memory.aot_load32(player + kPlayerPadConfigOffset);
         // Only halfword aligned (it sits inside a bigger structure).
-        if (pad_config >= 0x08800000u && pad_config < 0x09FF0000u)
+        if (pad_config >= 0x08800000u && pad_config < 0x09FF0000u) {
             display_window_set_control_type(memory.aot_load8(pad_config + kPadConfigControlTypeOffset) & 3u);
+            display_window_set_game_invert_y(memory.aot_load8(pad_config + kPadConfigInvertYOffset) != 0u);
+        }
     }
     const bool map_open = !in_control && coded_arms_map_open(memory, player);
     display_window_set_map(map_open);

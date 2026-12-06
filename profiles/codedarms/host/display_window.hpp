@@ -93,6 +93,11 @@ void display_window_set_map(bool map) noexcept;
 // is rearranged so that WASD still moves and the arrows still look.
 void display_window_set_control_type(int type) noexcept;
 
+// The game's Options > Free look > Invert Y-axis. Mouse and right-stick aiming
+// set the pitch directly, past the game's own handling, so they invert here
+// when it (or the ini's InvertCameraY) is on.
+void display_window_set_game_invert_y(bool invert) noexcept;
+
 // A left click on a menu since the last call, as a position on the game
 // picture (0..1 each way). The click navigator walks the selection there.
 bool display_window_take_menu_click(float &u, float &v) noexcept;

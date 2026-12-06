@@ -153,8 +153,10 @@ struct WindowState {
     std::atomic<bool> gameplay{false};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
-    // Options > Control type, 0..3 (display_window_set_control_type).
+    // Options > Control type, 0..3, and Free look > Invert Y-axis
+    // (display_window_set_control_type, display_window_set_game_invert_y).
     std::atomic<int> control_type{0};
+    std::atomic<bool> game_invert_y{false};
     // F2 hands the mouse back until the next click, even in gameplay.
     std::atomic<bool> user_released{false};
     // Clicks in the client area while the mouse is free, as menu presses.
@@ -1160,7 +1162,7 @@ HostInputState display_window_input() {
             int look_y = stick_to_psp(pad.gamepad.ry, false) - 128;  // up is positive
             if (gameplay) {
                 // Inverted aiming only: on menus up stays up.
-                if (controls.invert_camera_y) look_y = -look_y;
+                if (controls.invert_camera_y || state.game_invert_y.load(std::memory_order_relaxed)) look_y = -look_y;
                 state.right_stick_x.store(look_x, std::memory_order_relaxed);
                 state.right_stick_y.store(look_y, std::memory_order_relaxed);
             } else {
@@ -1209,6 +1211,11 @@ void display_window_set_control_type(int type) noexcept {
     window_state().control_type.store(type, std::memory_order_relaxed);
 }
 
+void display_window_set_game_invert_y(bool invert) noexcept {
+    if (!display_window_enabled()) return;
+    window_state().game_invert_y.store(invert, std::memory_order_relaxed);
+}
+
 bool display_window_take_menu_click(float &u, float &v) noexcept {
     // PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click
     // there and deleted -- for testing without a real mouse.
@@ -1252,7 +1259,10 @@ bool display_window_take_look(float &yaw, float &pitch) noexcept {
     // Mouse right turns right, which is a falling yaw in Coded Arms; mouse
     // down looks down, which is a rising pitch.
     yaw -= static_cast<float>(dx) * per_count;
-    pitch += static_cast<float>(controls.invert_camera_y ? -dy : dy) * per_count;
+    // Inverted by either the ini (InvertCameraY) or the game's own Options >
+    // Free look > Invert Y-axis, which the arrow keys already obey in game.
+    const bool invert = controls.invert_camera_y || state.game_invert_y.load(std::memory_order_relaxed);
+    pitch += static_cast<float>(invert ? -dy : dy) * per_count;
 
     // The stick turns at up to 3 rad/s, with a squared curve for fine aim.
     const auto curve = [](int value) {
@@ -1312,6 +1322,7 @@ HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
 void display_window_set_control_type(int) noexcept {}
+void display_window_set_game_invert_y(bool) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
