@@ -1448,6 +1448,10 @@ constexpr std::uint32_t kPlayerDeadOffset = 0x95Du;
 constexpr std::uint32_t kPlayerInputOffOffset = 0x1A2u;
 constexpr std::uint32_t kGameSceneInputOffOffset = 0xF5u;
 constexpr std::uint32_t kGameSceneLevelEndOffset = 0xE8u;
+// Pad configuration (sub_088A16C0 reads it): byte +0x52 is Options > Control
+// type, 0..3 = A..D, as copied in when the level started.
+constexpr std::uint32_t kPlayerPadConfigOffset = 0x870u;
+constexpr std::uint32_t kPadConfigControlTypeOffset = 0x52u;
 
 bool coded_arms_player_state_in_control(std::uint32_t state) {
     switch (state) {
@@ -2038,6 +2042,12 @@ void apply_host_look(psprecomp::GuestMemory &memory) {
     // few vblanks -- see display_window_set_gameplay.
     const bool in_control = coded_arms_player_in_control(memory, player);
     display_window_set_gameplay(in_control);
+    if (in_control) {
+        const std::uint32_t pad_config = memory.aot_load32(player + kPlayerPadConfigOffset);
+        // Only halfword aligned (it sits inside a bigger structure).
+        if (pad_config >= 0x08800000u && pad_config < 0x09FF0000u)
+            display_window_set_control_type(memory.aot_load8(pad_config + kPadConfigControlTypeOffset) & 3u);
+    }
     const bool map_open = !in_control && coded_arms_map_open(memory, player);
     display_window_set_map(map_open);
     run_click_navigator(in_control);

@@ -1,3 +1,7 @@
 # Runtime files written by the live test scripts
 *.txt
 *.png
+*.bin
+ram
+ramdump
+poke.txt.applying

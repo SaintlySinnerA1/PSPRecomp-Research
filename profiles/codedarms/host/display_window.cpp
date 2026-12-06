@@ -153,6 +153,8 @@ struct WindowState {
     std::atomic<bool> gameplay{false};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
+    // Options > Control type, 0..3 (display_window_set_control_type).
+    std::atomic<int> control_type{0};
     // F2 hands the mouse back until the next click, even in gameplay.
     std::atomic<bool> user_released{false};
     // Clicks in the client area while the mouse is free, as menu presses.
@@ -258,6 +260,49 @@ constexpr std::uint16_t kPadY = 0x8000u;
     int signed_value = value < 0 ? -magnitude : magnitude;
     if (invert) signed_value = -signed_value;
     return static_cast<std::uint8_t>(std::clamp(128 + signed_value * 127 / 32767, 0, 255));
+}
+
+// Swaps the analog stick with four buttons (left, right, up, down; up is the
+// stick pushed away, a falling PSP Y). Buttons become full deflection; the
+// stick becomes a button past half way. swap_y false leaves Y alone.
+void swap_stick_with_buttons(HostInputState &input, std::uint32_t left, std::uint32_t right,
+                             std::uint32_t up, std::uint32_t down, bool swap_y) noexcept {
+    constexpr int kHalf = 64;
+    const int stick_x = static_cast<int>(input.analog_x) - 128;
+    const int stick_y = static_cast<int>(input.analog_y) - 128;
+    const std::uint32_t held = input.buttons;
+    const auto axis = [held](std::uint32_t minus, std::uint32_t plus) {
+        return ((held & plus) != 0u ? 127 : 0) - ((held & minus) != 0u ? 127 : 0);
+    };
+    input.buttons &= ~(left | right);
+    input.analog_x = static_cast<std::uint8_t>(128 + axis(left, right));
+    if (stick_x < -kHalf) input.buttons |= left;
+    if (stick_x > kHalf) input.buttons |= right;
+    if (!swap_y) return;
+    input.buttons &= ~(up | down);
+    input.analog_y = static_cast<std::uint8_t>(128 + axis(up, down));
+    if (stick_y < -kHalf) input.buttons |= up;
+    if (stick_y > kHalf) input.buttons |= down;
+}
+
+// The gameplay layout is written for Control type A (analog moves, face
+// buttons look, D-pad zooms/reloads/switches arms). The other types move the
+// same jobs to other inputs -- checked in a level, keys held one at a time:
+//   B: analog X turns and square/circle strafe (analog Y and triangle/cross
+//      as in A);
+//   C: analog looks, face buttons move;
+//   D: D-pad moves, analog zooms/reloads/switches arms, face buttons look.
+// So for those the reading is rearranged to match: WASD keeps moving, the
+// arrows and the mouse keep aiming, Q/E/R/Z keep their jobs, whatever the
+// type. Mouse and right-stick aiming turn the player directly and are not
+// affected by the type at all.
+void remap_for_control_type(HostInputState &input, int type) noexcept {
+    switch (type) {
+    case 1: swap_stick_with_buttons(input, kPspSquare, kPspCircle, 0u, 0u, false); break;
+    case 2: swap_stick_with_buttons(input, kPspSquare, kPspCircle, kPspTriangle, kPspCross, true); break;
+    case 3: swap_stick_with_buttons(input, kPspLeft, kPspRight, kPspUp, kPspDown, true); break;
+    default: break;
+    }
 }
 
 int legacy_configured_scale() {
@@ -1127,6 +1172,7 @@ HostInputState display_window_input() {
             }
         }
     }
+    if (gameplay) remap_for_control_type(input, state.control_type.load(std::memory_order_relaxed));
     return publish();
 }
 
@@ -1156,6 +1202,11 @@ void display_window_set_gameplay(bool gameplay) noexcept {
 void display_window_set_map(bool map) noexcept {
     if (!display_window_enabled()) return;
     window_state().map.store(map, std::memory_order_relaxed);
+}
+
+void display_window_set_control_type(int type) noexcept {
+    if (!display_window_enabled()) return;
+    window_state().control_type.store(type, std::memory_order_relaxed);
 }
 
 bool display_window_take_menu_click(float &u, float &v) noexcept {
@@ -1260,6 +1311,7 @@ void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128
 HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
+void display_window_set_control_type(int) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }

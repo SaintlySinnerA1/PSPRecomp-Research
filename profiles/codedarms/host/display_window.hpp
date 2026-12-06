@@ -88,6 +88,11 @@ void display_window_set_gameplay(bool gameplay) noexcept;
 // there instead of its usual back (circle), which the map ignores.
 void display_window_set_map(bool map) noexcept;
 
+// The game's Options > Control type (0..3 = A..D) as the running level uses
+// it. The PC layout is written for type A; for B, C and D the gameplay input
+// is rearranged so that WASD still moves and the arrows still look.
+void display_window_set_control_type(int type) noexcept;
+
 // A left click on a menu since the last call, as a position on the game
 // picture (0..1 each way). The click navigator walks the selection there.
 bool display_window_take_menu_click(float &u, float &v) noexcept;
