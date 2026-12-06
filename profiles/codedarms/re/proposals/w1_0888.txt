@@ -1,0 +1,255 @@
+# w1_0888 -- 0x08880000..0x0888FFFF: Creature base class (AI/enemy/human base), AI action-script system (ActSeq/ActCmd/ActRunner + virtual pad), creature status effects (DOT/attr timers/stun), creature collision & motion helpers, Human state/render/fire helpers
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+#
+# AI ACTION SCRIPTS (the core of this range). AI creatures are driven through a VIRTUAL PAD: script commands set bits in
+#   creature +0x278 (current bits) and two always-present runners turn them into edges each frame:
+#   track 18 (ActRunner_PadBeginFrame): +0x27C prev = +0x278, clear +0x278/+0x274; track 19 (ActRunner_PadEdges): +0x274 = new presses,
+#   +0x280 = releases. Bit 0x20000 = "aim at point +0x240" (AimCtl), 0x10000 / 0x8000 = turn (see Creature_ApplyPadTurn).
+# ActSeq (0xC0 bytes, pool of 20 + grows by 10; free list g_actSeqFreeList, link +0x10):
+#   +0x14 main ActRunner obj, +0x18 ActCmd* track heads[17], +0x5C s16 per-track step counters[17], +0xA0 owned array, +0xA4 serial (g_actSeqSerial),
+#   +0xA8 raised event flags, +0xB0 s16 action id, +0xB2 u8 finished, +0xB3 u8.  Creature +0x2B0 = current ActSeq, +0x3D0 s16 current AI action id.
+# ActCmd (script node, 0xC0 bytes, pool of 100 + grows by 10; free list g_actCmdFreeList, link +0x9C):
+#   +0x00 vec point / +0x40.. args, +0x90 handler PTMF (12 bytes, becomes the runner's state +0x68), +0x9C next, +0xA0 flags (1/2/4 = axes for
+#   ActCmd_TurnStep, 0x400 = use creature rot +0x1F0 instead of base rot +0x10), +0xA4 interrupt mask (vs seq +0xA8), +0xA8 flags raised on finish,
+#   +0xAC sub-script pointer compiled on finish, +0xB0/+0xB2 s16 next action id (normal/alt), +0xB4 u8 done, +0xB5 u8 wait-for-done, +0xB6/+0xB8 u8 end sequence.
+# ActRunner (GameObject factory type 48 = 0x30, 0x100 bytes): +0xF0 ActSeq*, +0xF4 current ActCmd*, +0xF8 owner Creature*, +0xFC track index (0..16, 18, 19).
+# Script byte code (ActSeq_Compile): stream of words, byte 3 = opcode (0..118, kActSeqOpcodeSwitch), byte 2 = length in words, -1 terminates;
+#   op 1 = start track (ActSeq_AddCmd), op 2 = clear track, op 3 = attach sub-script; other ops each call one ActCmd_Init* (opcode noted per line).
+#   Distances/ints in the stream are often s16*0.0625 or scaled by ObjMgr +0x15C (frame-rate factor).
+#
+# CREATURE fields seen here (Creature = 0x410, base of Human/Player and several enemies; see also w1_0889 / gameplay notes):
+#   +0x188 float health, +0x190 s16 DOT timer (frames; 1800*fps = 30 s), +0x3F6 s8 DOT tick (90*fps), +0x3B8 DOT source, +0x198/+0x199 hit-reaction
+#   levels, +0x19A s8 attr-2 status timer, +0x19B s8 attr-3 status timer, +0x19D on-ground, +0x1A0 stunned, +0x1A2 dead, +0x1A3,
+#   +0x1C0 previous position, +0x1E0 position, +0x1F0 rotation (yaw,pitch,roll), +0x210 alert pos B (+0x3DA s16 timer), +0x220 alert pos A (+0x3DC timer),
+#   +0x230 AimCtl (+0x240 aim point, +0x270 aim speed, +0x278 pad bits ...), +0x250 collision radius, +0x2B0 ActSeq*, +0x2B4 CreatureParam* (+2 s16 max health),
+#   +0x2B8/+0x2BC/+0x2C0 target vec pointers (pos / velocity), +0x2C8 motion ctrl (MotionCtl, 0x20 bytes), +0x2D4 blend weight, +0x2D8 blend speed,
+#   +0x2DC/+0x2DE requested/current motion id, +0x2E8 model anim obj, +0x2EC action update PTMF, +0x2F8 saved state PTMF (stun),
+#   +0x304 action scratch (0x28), +0x348 3 x 0x10 loop-sound slots, +0x368 stun sound slot, +0x388 height, +0x38C radius, +0x390 y offset,
+#   +0x3B4 shadow handle, +0x3CE s16 action index, +0x3D2 s16 found-target index, +0x3D8 s16 stun timer, +0x3F5 u8, +0x3FB u8 timer,
+#   +0x3FF/+0x400 action-busy flags, +0x401 noise alert (ObjMgr_MarkCreaturesInRadius), +0x402 collidable, +0x404 u8, +0x544/+0x548 target obj.
+# MotionCtl (0x20): +0 frame, +4 loop start, +8 speed, +0x14 motion id, +0x16 previous id, +0x18 loop, +0x19 ended, +0x1A ended this frame, +0x1C, +0x1E.
+# Action descriptor (0x24, used by Creature_SetAction): +0 update PTMF, +0xC enter PTMF, +0x18 s16 start*16, +0x1A s16 loop*16, +0x1C s16 speed/4096,
+#   +0x1E s16 motion id, +0x20 u16 flags (1 loop, 2, 4 busy -> +0x3FF, 8, 0x20 keep motion).
+# Damage descriptor: (category << 16) | index; category 0x34 -> g_bulletParamTable (0x54/entry), 0x35 -> g_itemDefTable (0x38/entry); 0x2D0006 = DOT tick.
+# Attribute (damage type byte) effects in Creature_HandleDamage: 2 -> +0x19A timer, 3 -> +0x19B timer, 4 -> DOT (Creature_TryStartDot),
+#   5 -> alert pos B +0x210 (item 0x1E), 6 -> alert pos A +0x220 (item 0x1F).
+#
+# Functions in range: 203 unnamed at start; 185 named here (41 high, 144 medium); 18 left unnamed (purpose not clear enough): 088834A8 08883644 0888380C 0888559C 08885B74 08885CB4 0888681C 08886C84 08887758 088879C0 08887C0C 08887EEC 0888BAD4 0888BED8 0888C2FC 0888D768 0888E3A4 0888ED74.
+
+# ---- creature class (kVtbl_Creature 0x08A875DC) ---------------------------------------------
+0x0888B978  func  Creature_Ctor                    ; medium: factory type 6 (0x410); base of Human/Player and of enemy types 31,32,36; vtable 0x08A875DC
+0x0888B918  func  Creature_Dtor                    ; medium: slot 0 of kVtbl_Creature
+0x0888B2FC  func  Creature_Setup                   ; medium: vtable slot 6 (msg 1) of Creature, called first by every enemy Setup (0x0897A040 etc.)
+0x0888B5DC  func  Creature_Reset                   ; high: slot 1 of kVtbl_Creature (array 0x08A875E4); Actor_Reset then Creature_InitFields; chained from Human_Reset
+0x0888B608  func  Creature_InitFields              ; medium: called by Creature_Ctor and Creature_Reset: memsets, +0x2DC/+0x2DE = -1, +0x2D8 = 0.3*fps, clears stun/DOT/alert timers (+0x3D2..+0x3DE), +0x3B4 = -1 (no shadow), PTMFs +0x2EC/+0x2F8 = null
+0x0888AAFC  func  Creature_SuspendState            ; high: slot 2 of Creature/Human/Player and ~20 enemy vtables: calls GameObject_SuspendState unless dead (+0x1A2)
+0x0888B07C  func  Creature_Release                 ; medium: slot 7 (msg 2) of kVtbl_Creature: stops loop sounds, frees shadow +0x3B4, frees +0x330 and the ActSeq +0x2B0, drops pickup (0x0892C5C4), Actor_OnRelease
+0x088834A0  func  Creature_BuildActSeq             ; high: slot 20 of kVtbl_Creature returns 0; Creature_UpdateActSeq calls slot 20 (vt+0x58) for a new ActSeq when none runs; Human overrides it (0x08892D98)
+0x08885244  func  Creature_WriteNetState           ; medium: slot 18 of Creature/Human/Player + 22 enemy vtables (Actor version 0x088EDBDC): packs flags +0xA0/+0xA4, pos +0x1E0 *16, rot +0x1F0 *4096, +0x190, health +0x188, +0x1A3, +0x3D6/+0x420 into s16 record
+0x08885148  func  Creature_ReadNetState            ; medium: slot 19, exact inverse of Creature_WriteNetState (0.0625 / 1/4096 scaling back to floats)
+0x0888AB30  func  Creature_HandleDamage            ; medium: reached via 8-byte thunks of 3 enemy classes; Actor_PushHitId/Actor_ApplyDamage, attribute effects (2:+0x19A 60/30f, 3:+0x19B 30f, 4: DOT 1800f at 50%, 5/6: alert pos +0x210/+0x220), ObjMgr_MarkCreaturesInRadius(pos, 100) noise alert, Creature_ApplyHitReaction, then Creature_SetAction
+0x088847AC  func  Creature_ApplyHitReaction        ; medium: damage descriptor category 0x34 -> g_bulletParamTable+idx*0x54, 0x35 -> g_itemDefTable+idx*0x38 (+0x14 float); sets +0x199/+0x198 = 2 (heavy hit) by damage ratio, spawns hit particle (ParticleMgr_Spawn); 0x2D0006 (DOT tick) ignored
+0x0888A53C  func  Creature_SetAction               ; high: (creature, index, table) 253 callers; +0x3CE = index, clears +0x304 scratch (0x28), MotionCtl_PlayDesc(+0x2C8, table+index*0x24), +0x3FF = flag 4, calls enter PTMF (+0xC), stores update PTMF (+0) in +0x2EC
+0x0888BA0C  func  AimCtl_Init                      ; medium: clears a 0x7B-byte controller (two identity quats, +0x58 = 1.0); called by Creature_Ctor for +0x230 and Player_Ctor for +0x6D0; aim handlers write its +0x10 point, +0x40 speed, +0x48 flags
+0x08887F20  func  Creature_ApplyPadTurn            ; medium: reads virtual pad +0x278: 0x20000 -> yaw/pitch toward AimCtl point +0x240, 0x10000 -> second mode, 0x8000 -> add turn rate +0x25C; 7 enemy callers
+0x0888537C  func  Creature_GetWaypoint             ; medium: Actor_RefreshFrameCache(obj, +0x2B8) then returns +0x150 (nearest waypoint, Waypoint_FindNearest); 56 callers; handlers read waypoint +0..+8 as a position
+0x08885338  func  Creature_GetWaypointMasked       ; medium: same as Creature_GetWaypoint but only refreshes when (id + frame) & mask == 0
+0x08885490  func  Creature_AvoidBlockedWaypoints   ; medium: tests the current waypoint (+0x150) and its links (+0x14 list) with Creature_PushOutOfWaypoint
+0x08885500  func  Creature_PushOutOfWaypoint       ; medium: waypoint type +0x26 == 3 and creature within 20 units in x/z -> restores x/z from previous pos +0x1C0, returns 1
+0x0888A72C  func  Creature_GetCellAtPos            ; medium: Level_GetCellAtPos(LevelObj_Get(), pos +0x1E0 with y+1)
+0x088853A8  func  Creature_RenderPass110           ; medium: PTMF stored in +0x110 by Creature_Setup (D_08A56388); draws the model with scale +0x388/+0x38C (0x088D1C9C) and fills a HitResult
+0x08885130  func  Creature_SpawnStatusEffect67     ; high: tail-calls Creature_SpawnStatusEffect with effect id 0x67 (attr-2 status, +0x19A)
+0x08885138  func  Creature_SpawnStatusEffect2A     ; high: tail-calls Creature_SpawnStatusEffect with effect id 0x2A (attr-3 status, +0x19B)
+0x08885140  func  Creature_SpawnStatusEffect68     ; high: tail-calls Creature_SpawnStatusEffect with effect id 0x68
+0x08884EE4  func  Creature_SpawnStatusEffect       ; medium: builds a matrix at a joint position and calls ParticleMgr_Spawn with effect id t0 (0x67/0x2A/0x68)
+0x08884C04  func  Creature_UpdateAttr2Effect       ; medium: counts down +0x19A and spawns effect 0x67 at random joints (+0x2C4 joint list, +0x3EC/+0x3F3/+0x3F4); 3 enemy callers
+0x08884D24  func  Creature_UpdateAttr3Effect       ; medium: counts down +0x19B and spawns effect 0x2A at random joints (+0x3E6/+0x3F2/+0x3F4)
+0x08884E44  func  Creature_SpawnEffect68AtJoint    ; medium: spawns effect 0x68 at joint +0x3E0 of +0x2C4; same 3 enemy callers as the two above
+0x08884B6C  func  Creature_TryApplyAttr3           ; medium: if attribute a1 == 3: +0x19B = 30*fps, returns 1 (Human_Update and 2 enemy damage paths)
+0x08884BAC  func  Creature_TryApplyAttr2           ; medium: if attribute a1 == 2: +0x19A = 30*fps (60 if flag 0x800000 in +0xA4), returns 1
+0x08884B60  func  Creature_StartTimer3FB           ; medium: +0x3FB = 45 (frames); called from Human_Update and an enemy damage path
+0x08884B58  func  Creature_NopHook                 ; high: empty function (jr ra); called from Human_StateMain and two enemy updates
+0x08880200  func  Creature_IsTargetInView          ; medium: (f12 range, creature): angle test against target (+0x2BC) with acos (0x08907154), limits 85/60 deg (1.48353/1.047198), sight range +0x3B0; used by ActCmd_WaitTargetInView and 2 more AI handlers
+0x088884FC  func  Creature_FindTarget              ; medium: walks ObjMgr actors whose +0xA8 matches mask a1, alive (+0xB5), not +0x1A4/+0xB7, tests each with Creature_CheckTargetCandidate, nearest (1e8 start) -> +0x3D2
+0x088888C8  func  Creature_CheckTargetCandidate    ; medium: only callee of Creature_FindTarget: cone/distance test using height +0x388/+0x390 and ObjMgr_HitTestActors line of sight
+0x088838B8  func  Creature_OnItem1FAlert           ; medium: event a1 == 6 while the local player's weapon mgr slot +0x5D holds item 0x1F: +0x3DC = g_itemDefTable[7] per-level s16 * fps, alert pos A +0x220 = a2
+0x08883984  func  Creature_OnItem1EAlert           ; medium: event a1 == 5 while slot +0x5A holds item 0x1E: +0x3DA = g_itemDefTable[6] per-level s16 * fps, alert pos B +0x210 = a2
+
+# ---- creature status: stun, damage over time ------------------------------------------------
+0x08883BEC  func  Creature_StartStun               ; medium: (creature, resumePtmf) 16 enemy callers: +0x3D8 = 34 frames, +0x1A0 = 1, saves PTMF to +0x2F8, spark particle (id 0x8D) unless type 0x18, loop sound 0x1073 in slot +0x368 (voices g_creatureSfxVoicesA), state -> Creature_StateStun
+0x08883A50  func  Creature_StateStun               ; medium: state PTMF D_08A563E8: counts down +0x3D8 while updating the 3D loop sound (<240 units), then clears +0x1A0, stops sound, resets tint and restores state from +0x2F8
+0x088844C8  func  Creature_UpdateDot               ; medium: while +0x190 > 0 and level running: every 90*fps frames (+0x3F6) with health > 0 sends msg 4 with damage 0x2D0006 (Hit_PackPayload); Player_StateMain and 15 enemy updates
+0x088846BC  func  Creature_TryStartDot             ; medium: attribute 4 hit (not 0x2D0006, t0 < 120): chance 100*f12/maxHP (+0x2B4->+2) -> +0x190 = 1800*fps, +0x3F6 = 90*fps, +0x3B8 = source
+0x08884674  func  Creature_StartDot                ; medium: +0x190 = 1800*fps (30 s), +0x3F6 = 90*fps, +0x3B8 = a1 (source); only caller 0x08A0AC64
+0x08884660  func  Creature_ClearDot                ; medium: +0x190 = 0, +0x3F6 = 0; called by Player_UseItem (cure) and 0x08A0AC64
+0x08884630  func  Creature_DrainHealthPct          ; medium: health +0x188 -= maxHP (+0x2B4->+2) * 0.01
+
+# ---- creature loop sounds, shadow, events ------------------------------------------------------
+0x0888422C  func  Creature_AllocSfxVoice           ; medium: slot +0x348+16*a1: picks a free byte in the slot's 5-entry voice array (+0) and returns base code +4 + index
+0x0888405C  func  Creature_UpdateLoopSfx           ; medium: slot a1: positional pan/vol (0x088F7898); starts the sound (Sd_PlayEx3 via 0x088F7B1C) within 240 units, else updates it (Sd_Control3)
+0x08884140  func  Creature_UpdateLoopSfxAlive      ; medium: Creature_UpdateLoopSfx skipped while dead (+0x1A2); 12 enemy callers
+0x08883FD0  func  Creature_StopLoopSfx             ; medium: slot a1: frees voice byte, stops the code (0x088F77D4), +8 = 0, +0xE = -1; 17 callers
+0x08883F14  func  Creature_StopAllLoopSfx          ; medium: same for the 3 slots at +0x348..+0x377
+0x0888BA98  func  CreatureSfx_ResetVoices          ; medium: memset g_creatureSfxVoicesA/B (5 bytes each); called by ObjMgr_Ctor next to ActSeqPool_Init
+0x0888AAB0  func  Creature_AllocShadow             ; medium: if g_shadowMgr and +0x3B4 < 0: +0x3B4 = 0x08990100(mgr, 1.0); 23 callers (enemy/human starts)
+0x0888AA64  func  Creature_FreeShadow              ; medium: 0x089900C8(g_shadowMgr, +0x3B4), +0x3B4 = -1
+0x0888A788  func  Creature_UpdateShadow            ; medium: allocates/frees the shadow handle, raycasts down (-10000) from +0x1E0 for the floor and positions the shadow; 10 callers
+0x088842D0  func  Creature_PostEvent13             ; medium: msg payload type 0x13 with a1, sent as msg 5 from +0xAC (GameMsg_Alloc/GameMsg_Send3)
+0x08884354  func  Creature_PostShotEvent           ; medium: msg payload type 0x12: pos *16 and normalized dir *16384 as s16, +0x10 target, +0x14; sent as msg 5 (same record as Human_EmitShotEvent)
+
+# ---- creature collision / motion ------------------------------------------------------------------
+0x088856EC  func  Creature_MoveAndCollide          ; medium: 27 enemy movement states: Creature_CollideFloor, Creature_CollideWalls, Creature_CollideCreatures on pos +0x1E0 / prev +0x1C0 / radius +0x250; Actor_SnapToGround when airborne
+0x088857E0  func  Creature_Collide                 ; medium: (creature, pos, prevPos, f12 radius, keepY) same sequence; 24 callers (player leg actions)
+0x08886E0C  func  Creature_CollideFloor            ; medium: floor rays (ObjMgr_HitTestActors/Actor_RaycastLevel), writes on-ground +0x19D, +0x37C, +0x3F9
+0x08885DFC  func  Creature_CollideWalls            ; medium: wall resolution against level cells (LevelObj_Get), work buffers D_09BC7EA0/D_09BC7EF0, writes +0x1C4/+0x3F8; 13 callers
+0x088858A0  func  Creature_CollideCreatures        ; medium: walks ObjMgr actors (+0xD0->+0x84 .. +0xD4), active solid (+0xA4 & 0x40) creatures overlapping in height (+0x388/+0x390) and radius (+0x38C) are pushed apart
+0x0888762C  func  Creature_CheckStandSpot          ; medium: vertical ray over the creature height (+0x388+0x390-7) via ObjMgr_HitTestActors; rejects hits of type 0x290000; Player_StateMain uses it to accept a new position
+0x088880F4  func  Creature_UpdateMotionBlend       ; medium: requested motion +0x2DC vs current +0x2DE: cross-fade weight +0x2D4 += +0x2D8 on anim obj +0x2E8 (0x088F883C/0x088F8834/0x088F882C), then MotionCtl_Advance; 9 enemy callers
+0x0888827C  func  MotionBlend_Advance              ; medium: blend weight +0xC += +0x10 until 1.0 (0x088F8834), then clears +0x1B (0x088F882C); used by Human_SelectMotion
+0x088882D0  func  MotionCtl_Advance                ; medium: MotionCtl frame +0 += speed +8 toward f12 (end), loop to +4 when +0x18, sets ended flags +0x19/+0x1A
+0x0888838C  func  MotionCtl_PlayDesc               ; medium: starts a motion from a descriptor (s16 start/loop *0.0625, speed /4096 * fps, id +0x1E, flags +0x20); 86 callers (action enter handlers)
+0x088884C0  func  MotionCtl_Play                   ; medium: frame = 0, previous id = id, id = a1, clears ended flags; 163 callers
+0x088884E0  func  MotionCtl_Change                 ; medium: as MotionCtl_Play but keeps the current frame; 28 callers
+0x08888274  func  Human_NopMotionHook              ; high: empty function, called twice by Human_SelectMotion
+
+# ---- AI action scripts: sequence / pools / interpreter -----------------------------------------------
+0x08882C00  func  ActSeqPool_Init                  ; high: called by ObjMgr_Ctor: 100 ActCmd nodes (0xC0, ctor ActCmd_ctor, link +0x9C) and 20 ActSeq (0xC0, ctor ActSeq_ctor, link +0x10) into g_actCmdFreeList / g_actSeqFreeList
+0x08882AFC  func  ActSeqPool_Term                  ; medium: frees the block lists g_actCmdBlockList / g_actSeqBlockList (called from the ObjMgr dtor 0x088ECAC4)
+0x08882DC0  func  ActSeq_ctor                      ; high: array ctor passed to __construct_new_array by ActSeqPool_Init/ActSeq_Alloc (0xC0 elements)
+0x08882E74  func  ActCmd_ctor                      ; high: array ctor passed to __construct_new_array by ActSeqPool_Init/ActCmd_Alloc; +0x90 handler = null PTMF
+0x0888316C  func  ActSeq_Alloc                     ; high: pops g_actSeqFreeList (grows by 10 when empty), clears it, +0xC = 1.0, serial +0xA4 = g_actSeqSerial++; 187 callers (every AI action builder)
+0x088830C4  func  ActSeq_Free                      ; high: (seq, killRunner) kills runner +0x14 (GameObject_Kill), frees +0xA0, returns all 17 track lists to g_actCmdFreeList and seq to g_actSeqFreeList
+0x088832E4  func  ActCmd_Alloc                     ; high: pops g_actCmdFreeList (grows by 10 when empty) and clears the node
+0x08883048  func  ActSeq_AddCmd                    ; high: (seq, track) ActCmd_Alloc and append to track list +0x18+4*track (link +0x9C); script opcode 1
+0x08882FAC  func  ActSeq_ClearTrack                ; high: (seq, track) returns the track's nodes to the free list and kills the runner of that track; script opcode 2
+0x08888D54  func  ActSeq_Compile                   ; high: (creature, seq, script) loops over command words until -1, length = byte 2, calls ActSeq_ExecOpcode; 204 callers (Human_HitReact*, enemy AI)
+0x08888DE4  func  ActSeq_ExecOpcode                ; high: switch kActSeqOpcodeSwitch[119] on byte 3 of the command; each case decodes args and calls an ActCmd_Init* on the current node
+0x08A345E8  data  kActSeqOpcodeSwitch   0x1DC      ; high: 119-entry jump table of ActSeq_ExecOpcode
+0x0888A14C  func  Creature_UpdateActSeq            ; medium: per frame while level runs: when seq +0xB2 finished, ActSeq_Free and continue with chained seq (+0x10) if its action id matches +0x3D0, else vtable slot 20 (Creature_BuildActSeq) -> Creature_StartActSeq; 16 callers (Human_StateMain, enemy updates)
+0x0888A334  func  Creature_StartActSeq             ; medium: +0x2B0 = seq; spawns ActRunners (GameObject_Spawn(0x30), id ObjId_Alloc(8), ObjMgr_AddChild) for track 18 (ActRunner_PadBeginFrame), 19 (ActRunner_PadEdges) and each non-empty track 0..16
+0x0888A218  func  Creature_SpawnNewActRunners      ; medium: after a sub-script is compiled, spawns runners for tracks of +0x2B0 that have none yet (ActRunner_HasTrack)
+0x0888B580  func  Creature_ClearActSeqs            ; medium: frees +0x2B0 and every chained seq (+0x10), then Creature_StartActSeq(creature, 0); 8 callers
+0x08882F68  func  ActRunner_HasTrack               ; medium: walks a runner list (+0x94 next): returns 1 if an alive (+0xB5) runner has track +0xFC == a1
+
+# ---- AI action scripts: runner object (factory type 48) ----------------------------------------------
+0x08881E98  func  ActRunner_Ctor                   ; high: kGameObjectTypeSwitch case 48 (0x30; operator new(0x100), checked in BOOT.BIN; gameplay.txt notes listed it as 50); GameObject_Ctor + kVtbl_ActRunner, state = ActCmd_Idle
+0x08881E38  func  ActRunner_Dtor                   ; high: slot 0 of kVtbl_ActRunner (array 0x08A8759C)
+0x08881DCC  func  ActRunner_Reset                  ; high: slot 1 of kVtbl_ActRunner: GameObject_Reset, clears +0xD0..+0xFF, +0xB5 = 1, state = ActCmd_Idle
+0x08A87594  data  kVtbl_ActRunner                  ; high: stored at +0xC0 by ActRunner_Ctor/Dtor (16 slots, array at 0x08A8759C)
+0x08881BDC  func  ActRunner_StepCmd                ; high: 106 callers (every ActCmd handler): when the node is done (+0xB4 with +0xB5) or interrupted (seq +0xA8 & node +0xA4): compiles sub-script +0xAC, sets action id +0x3D0 from +0xB0/+0xB2, raises +0xA8, ends seq on +0xB6/+0xB8, advances to +0x9C and installs its handler PTMF (+0x90) as state +0x68
+0x08881BC0  func  ActRunner_PadBeginFrame          ; high: track-18 runner state: owner +0x27C = +0x278, clears +0x278 and +0x274 (virtual pad, start of frame)
+0x08881B84  func  ActRunner_PadEdges               ; high: track-19 runner state: +0x274 = cur & ~prev (presses), +0x280 = prev & ~(cur|presses) (releases)
+
+# ---- AI action scripts: command handlers (runner state PTMFs, table 0x08A55DE0..) ---------------------------
+0x08881B7C  func  ActCmd_Idle                      ; high: empty state; default PTMF D_08A55DE8/D_08A56064/D_08A56070 (opcode 0)
+0x08881B74  func  ActCmd_Nop                       ; high: just ActRunner_StepCmd (opcode 4)
+0x08881B30  func  ActCmd_WaitFrames                ; high: decrements node +0x40, done at 0 (opcodes 5, 6)
+0x08881B00  func  ActCmd_WaitActionIdle            ; medium: done when owner +0x3FF and +0x400 (action busy flags) are clear (opcode 7)
+0x08881AA4  func  ActCmd_HoldButtons               ; high: ORs node +0x40 into owner virtual pad +0x278 for +0x44 frames (opcode 8)
+0x08881A44  func  ActCmd_WaitPlayerNearTarget      ; medium: done when distance(local player +0x1E0, target vec +0x2BC) < node +0x40 (opcode 9)
+0x08881634  func  ActCmd_WaitPlayerVisible         ; medium: every 4th frame, local player within node +0x40 and visible (two rays at +10 height, mask 0x208, ObjMgr_HitTestActors) (opcode 11)
+0x0888183C  func  ActCmd_WaitPlayerVisibleB        ; medium: byte-identical copy of ActCmd_WaitPlayerVisible used by opcode 10
+0x088814F0  func  ActCmd_WaitTargetObjVisible      ; medium: target object +0x548 (or ObjMgr_FindById) within range and line of sight; ends seq (+0xB8) when no target (opcode 12)
+0x088813F0  func  ActCmd_WaitPos210Visible         ; medium: alert pos B +0x210 within node +0x40 of the target vec +0x2BC and ray-visible (opcode 13)
+0x088812F0  func  ActCmd_WaitPos220Visible         ; medium: alert pos A +0x220 within node +0x40 of the creature and ray-visible from the target vec (opcode 14)
+0x0888106C  func  ActCmd_TurnToAngle               ; medium: ActCmd_TurnStep toward fixed node angles (opcodes 15-17, 28-30)
+0x08880FBC  func  ActCmd_TurnToPlayer              ; medium: yaw/pitch toward local player (0x08906C58) then ActCmd_TurnStep (opcodes 18, 31)
+0x08880DF8  func  ActCmd_TurnToMoveDir             ; medium: yaw/pitch of +0x1C0 -> +0x1E0 (movement direction) then ActCmd_TurnStep (opcodes 19, 36)
+0x08880D54  func  ActCmd_TurnToPos210              ; medium: toward alert pos B +0x210 (opcodes 20, 34)
+0x08880CB0  func  ActCmd_TurnToPos220              ; medium: toward alert pos A +0x220 (opcodes 21, 35)
+0x08880EC8  func  ActCmd_TurnToTargetObj           ; medium: toward target object +0x548 (or ObjMgr_FindById) +0x1E0 (opcode 33)
+0x088810B0  func  ActCmd_TurnStep                  ; medium: per axis (node flags 2/4/1 -> rot[0]/[1]/[2] of +0x1F0 or +0x10) clamps the wrapped angle delta to the node rate and writes it to the owner's rot controller +0x230 (+0x28..+0x3C, flags +0x48); returns 1 when all axes are within 0.001
+0x08880B64  func  ActCmd_AimAtPoint                ; medium: AimCtl point +0x240 = node point, speed +0x270 = node +0x40, presses pad 0x20000; done when yaw/pitch within 0.001 (opcodes 23, 38)
+0x088809F8  func  ActCmd_AimAtPlayer               ; medium: aim point = local player +0x1E0 with y+13.5 (eye height) (opcodes 24, 39)
+0x0888084C  func  ActCmd_AimAtTargetLead           ; medium: aim point = target vec +0x2BC + velocity +0x2C0 * D_08A56074 (VFPU) (opcodes 25, 40)
+0x088806F0  func  ActCmd_AimAtPos210               ; medium: aim point = alert pos B +0x210, y+13.5 (opcodes 26, 41)
+0x08880594  func  ActCmd_AimAtPos220               ; medium: aim point = alert pos A +0x220, y+13.5 (opcodes 27, 42)
+0x088801B4  func  ActCmd_WaitTargetInView          ; medium: Creature_IsTargetInView(node +0x44) (opcode 43)
+0x088800E8  func  ActCmd_PathToPlayer              ; medium: PathFinder_Request(PathFinder_Get(), {Creature_GetWaypoint(me), waypoint of the local player, +0x3BC, node +0x40, 200}) then state 0x0887FC10 (opcode 49)
+
+# ---- AI action scripts: command initialisers (called by ActSeq_ExecOpcode; store args + handler PTMF at node +0x90) ----
+0x08882AD8  func  ActCmd_InitIdle                  ; high: opcode 0 -> ActCmd_Idle
+0x08882AB4  func  ActCmd_InitNop                   ; high: opcode 4 -> ActCmd_Nop
+0x08882A8C  func  ActCmd_InitWaitFrames            ; high: opcode 5 (s16 frames scaled by fps) -> ActCmd_WaitFrames
+0x08882A30  func  ActCmd_InitWaitRandomFrames      ; high: opcode 6: +0x40 = a1 + Rand(a2) -> ActCmd_WaitFrames
+0x08882A0C  func  ActCmd_InitWaitActionIdle        ; high: opcode 7 -> ActCmd_WaitActionIdle
+0x088829E0  func  ActCmd_InitHoldButtons           ; high: opcode 8: +0x40 buttons, +0x44 frames -> ActCmd_HoldButtons
+0x08882990  func  ActCmd_InitWaitPlayerNearTarget  ; high: opcode 9: +0x40 range (s16*0.0625) -> ActCmd_WaitPlayerNearTarget
+0x08882968  func  ActCmd_InitWaitPlayerVisibleB    ; high: opcode 10 -> ActCmd_WaitPlayerVisibleB
+0x08882940  func  ActCmd_InitWaitPlayerVisible     ; high: opcode 11 -> ActCmd_WaitPlayerVisible
+0x08882918  func  ActCmd_InitWaitTargetObjVisible  ; high: opcode 12 -> ActCmd_WaitTargetObjVisible
+0x088828F0  func  ActCmd_InitWaitPos210Visible     ; high: opcode 13 -> ActCmd_WaitPos210Visible
+0x088828C8  func  ActCmd_InitWaitPos220Visible     ; high: opcode 14 -> ActCmd_WaitPos220Visible
+0x08882870  func  ActCmd_InitTurnAxis0             ; medium: opcodes 15/28: +0x40/+0x44 angle/rate, flag 2 (rot[0]) -> ActCmd_TurnToAngle
+0x08882818  func  ActCmd_InitTurnAxis1             ; medium: opcodes 16/29: +0x48/+0x4C, flag 4 (rot[1]) -> ActCmd_TurnToAngle
+0x088827C0  func  ActCmd_InitTurnAxis2             ; medium: opcodes 17/30: +0x50/+0x54, flag 1 (rot[2]) -> ActCmd_TurnToAngle
+0x08882778  func  ActCmd_InitTurnToPlayer          ; medium: opcodes 18/31 -> ActCmd_TurnToPlayer
+0x08882658  func  ActCmd_InitTurnToMoveDir         ; medium: opcodes 19/36 -> ActCmd_TurnToMoveDir
+0x088826E8  func  ActCmd_InitTurnToPos210          ; medium: opcodes 20/34 -> ActCmd_TurnToPos210
+0x088826A0  func  ActCmd_InitTurnToPos220          ; medium: opcodes 21/35 -> ActCmd_TurnToPos220
+0x08882608  func  ActCmd_InitOp22                  ; medium: opcodes 22/37 -> handler 0x0887E01C (angle add/sub turn helper)
+0x088825B8  func  ActCmd_InitAimAtPoint            ; medium: opcodes 23/38 -> ActCmd_AimAtPoint
+0x08882574  func  ActCmd_InitAimAtPlayer           ; medium: opcodes 24/39 -> ActCmd_AimAtPlayer
+0x08882530  func  ActCmd_InitAimAtTargetLead       ; medium: opcodes 25/40 -> ActCmd_AimAtTargetLead
+0x088824EC  func  ActCmd_InitAimAtPos210           ; medium: opcodes 26/41 -> ActCmd_AimAtPos210
+0x088824A8  func  ActCmd_InitAimAtPos220           ; medium: opcodes 27/42 -> ActCmd_AimAtPos220
+0x08882730  func  ActCmd_InitTurnToTargetObj       ; medium: opcode 33 -> ActCmd_TurnToTargetObj
+0x08882464  func  ActCmd_InitWaitTargetInView      ; medium: opcode 43: point +0..8, +0x40, range +0x44 -> ActCmd_WaitTargetInView
+0x0888233C  func  ActCmd_InitOp44                  ; medium: opcodes 44-47 (4 callers in ActSeq_ExecOpcode): pos/args +0x40..+0x64, random +0x60 -> handler 0x0887FA78 (movement)
+0x08882308  func  ActCmd_InitOp48                  ; medium: opcode 48 -> handler 0x0887F6F4 (uses Creature_IsTargetInView)
+0x0888243C  func  ActCmd_InitPathToPlayer          ; medium: opcode 49 -> ActCmd_PathToPlayer
+0x08882414  func  ActCmd_InitPathOp50              ; medium: opcode 50 -> 0x0887FFD8 (PathFinder_Request family)
+0x088823EC  func  ActCmd_InitPathOp51              ; medium: opcode 51 -> 0x0887FEDC (PathFinder_Request family)
+0x088823C4  func  ActCmd_InitPathOp52              ; medium: opcode 52 -> 0x0887FE10 (PathFinder_Request family)
+0x088822E0  func  ActCmd_InitOp53                  ; medium: opcode 53 -> handler 0x0887EC80
+0x088822B8  func  ActCmd_InitOp54                  ; medium: opcode 54 -> handler 0x0887E514
+0x08881F14  func  ActCmd_SetEndCondition           ; medium: opcode 55: node +0xB5 wait-for-done, +0xA4 interrupt mask, +0xA8 raise flags, +0xB6 end-sequence
+0x08882274  func  ActCmd_InitFindTarget            ; medium: opcode 56: cone args +0x40..+0x4C, mask +0x50 -> 0x0887F620 (Creature_FindTarget)
+0x08882178  func  ActCmd_InitWaitFlag400           ; medium: opcode 57 -> 0x0887F508 (waits for owner +0x400)
+0x08882154  func  ActCmd_InitWaitNoiseAlert        ; medium: opcode 58 -> 0x0887F4C4 (waits for owner +0x401, set by ObjMgr_MarkCreaturesInRadius, and clears it)
+0x08882130  func  ActCmd_InitOp59                  ; medium: opcode 59 -> handler 0x0887F440 (PlayerCamera_GetLocal)
+0x0888210C  func  ActCmd_InitOp60                  ; medium: opcode 60 -> handler 0x0887F3BC (local player waypoint)
+0x088820E8  func  ActCmd_InitWaitFlag404           ; medium: opcode 61 -> 0x0887F380 (waits for owner +0x404)
+0x088820C4  func  ActCmd_InitOp62                  ; medium: opcode 62 -> handler 0x0887F29C (distance test)
+0x0888222C  func  ActCmd_InitFindTargetMask5       ; medium: opcode 64: like ActCmd_InitFindTarget with mask 5 -> 0x0887F620
+0x088821E8  func  ActCmd_InitFindTargetPlayer      ; medium: opcode 65: mask 5, +0x58 -> 0x0887F544 (Creature_FindTarget + local player)
+0x0888219C  func  ActCmd_InitFindTargetMask100     ; medium: opcode 66: mask 0x100 -> 0x0887F620
+0x08881F28  func  ActCmd_InitWaitPlayerNearWaypoint ; medium: opcode 63: node point = local player's waypoint (Creature_GetWaypoint), +0x40 radius -> 0x0887EE50
+0x088829B8  func  ActCmd_InitWaitField3F5          ; medium: opcode 67 -> 0x0887EE10 (waits for owner +0x3F5 == +0x40)
+0x088820A0  func  ActCmd_InitOp68                  ; medium: opcode 68 -> handler 0x0887F10C (distance test)
+0x0888207C  func  ActCmd_InitWaitField544          ; medium: opcode 69 -> 0x0887F0D0 (waits for owner +0x544 != 0)
+0x08882058  func  ActCmd_InitOp70                  ; medium: opcode 70 -> handler 0x0887F030 (ObjMgr_FindById)
+0x08882034  func  ActCmd_InitWaitAlertB            ; medium: opcode 71 -> 0x0887EFF4 (waits for alert-B timer +0x3DA != 0)
+0x08882010  func  ActCmd_InitWaitAlertA            ; medium: opcode 72 -> 0x0887EFB8 (waits for alert-A timer +0x3DC != 0)
+0x08881FE8  func  ActCmd_InitTestAlertBTimer       ; medium: opcode 73 -> 0x0887EF64 (+0x3DA compared with node +0x40)
+0x08881FC0  func  ActCmd_InitTestAlertATimer       ; medium: opcode 74 -> 0x0887EF10 (+0x3DC compared with node +0x40)
+0x08881F9C  func  ActCmd_InitWaitPlayerFlag1A4     ; medium: opcode 75 -> 0x0887EEC8 (waits for local player +0x1A4)
+
+# ---- human (kVtbl_Human 0x08A87638) ------------------------------------------------------------------
+0x0888C5B4  func  Human_Update                     ; medium: vtable slot 9 (msg 4), 956 insns; called by Player_Update; reads health +0x188
+0x0888BBAC  func  Human_StateMain                  ; medium: state PTMF D_08A56A98/D_08A56AA4 installed by Human_StateStart: Creature_UpdateActSeq, Creature_UpdateDot, arm/leg action PTMFs, Human_SelectMotion, Human_UpdateFire, attr status effects, shadow
+0x0888D630  func  Human_GetJointPosA               ; medium: Human/Player vtable slot 16 (Actor default 0x088417AC): position from model +0x4D8 joints (D_08A563F0)
+0x0888D4A4  func  Human_GetJointPosB               ; medium: Human/Player vtable slot 17 (Actor default 0x088417C4): position from model +0x4D8 joints
+0x0888DE48  func  Human_RenderPass11C              ; medium: PTMF stored in +0x11C by Human_Setup (D_08A56A5C); draws model +0x4D8 parts (0x088D357C) within 25 units
+0x0888DB08  func  Human_RenderPass128              ; medium: PTMF stored in +0x128 by Human_Setup (D_08A56A68); distance 20.0 + line-of-sight test before drawing
+0x0888E6F8  func  Human_SelectMotion               ; medium: picks/cross-fades body motion from yaw +0x51C / pitch +0x524 and state (writes +0x2D4/+0x2DE/+0x2E3, +0x402, +0x55C..); Human_StateMain, Human_StateStart, Player_UpdateAutoAim, net player
+0x0888F640  func  Human_UpdateFire                 ; medium: Player_StateMain and Human_StateMain: aim ray from the eye (pitch clamp 1.308997), Bullet_Spawn with ObjId_AllocB, muzzle particle; writes aim +0x508..+0x510
+0x0888F1E0  func  Human_EmitShotEvent              ; medium: sends payload 0x12 (pos*16, dir*16384) as msg 5 and spawns the muzzle flash particle at a gun joint; Human_StateMain, net player
+0x0888C108  func  Human_UpdateAttr2Effect          ; medium: counts down +0x19A, effect 0x67 (Creature_SpawnStatusEffect67) at model +0x4D8 joints; Human_StateMain, net player
+0x0888C1F8  func  Human_UpdateAttr3Effect          ; medium: counts down +0x19B, effect 0x2A at model +0x4D8 joints
+0x0888C27C  func  Human_SpawnEffect68AtJoint       ; medium: effect 0x68 at a model +0x4D8 joint (net player 0x08A08B88)
+0x0888C4D0  func  Human_GetDefense                 ; medium: (human, out value, out percent, slot): 100% default; defense item in weapon mgr +0x180+slot -> g_defenseItemTable[(id-0x22)*0x18] +2 / +0xE+2*n; else creature params +0x28
+0x0888C438  func  DefenseItem_GetResist            ; medium: switch kDefenseResistSwitch on item id 0x22..0x33 and attribute a2 -> 1..4; called by Human_Update
+0x08A347C4  data  kDefenseResistSwitch  0x48       ; medium: 18-entry jump table of DefenseItem_GetResist
+
+# ---- globals ---------------------------------------------------------------------------------------
+0x09BC7E78  data  g_actCmdFreeList      4          ; high: free list of ActCmd nodes (link +0x9C); ActSeqPool_Init/ActCmd_Alloc/ActSeq_Free
+0x09BC7E7C  data  g_actCmdBlockList     4          ; medium: list of allocated ActCmd blocks (8-byte {array, next}), freed by ActSeqPool_Term
+0x09BC7E80  data  g_actSeqSerial        4          ; medium: incremented by every ActSeq_Alloc, copied to seq +0xA4
+0x09BC7E84  data  g_actSeqFreeList      4          ; high: free list of ActSeq (link +0x10); ActSeq_Alloc/ActSeq_Free
+0x09BC7E88  data  g_actSeqBlockList     4          ; medium: list of allocated ActSeq blocks, freed by ActSeqPool_Term
+0x09BC7E90  data  g_creatureSfxVoicesA  5          ; medium: 5 voice-in-use bytes used by creature loop-sound slots (stun sound, 4 enemy classes); cleared by CreatureSfx_ResetVoices
+0x09BC7E98  data  g_creatureSfxVoicesB  5          ; medium: second 5-byte voice array cleared by CreatureSfx_ResetVoices
+0x09BEBFA4  data  g_itemDefTable        4          ; medium: pointer set by 0x088FF7C4 next to g_bulletParamTable; 0x38-byte entries with per-level s16 at +2; damage category 0x35 indexes it (Creature_ApplyHitReaction); entries 6/7 = items 0x1E/0x1F alert durations; read by item/library text code
+0x09BE9A48  data  g_defenseItemTable    4          ; medium: pointer set by 0x088FF7C4; 0x18-byte entries indexed by item id - 0x22 (defense items, NAME_DEF_*); Human_GetDefense, library text 0x08959A24/0x08959FC8
+0x09E34958  data  g_shadowMgr           4          ; medium: drop-shadow manager (created by 0x08990948 from Model_SetupJoints, freed by 0x08990728); Creature_AllocShadow/FreeShadow/UpdateShadow

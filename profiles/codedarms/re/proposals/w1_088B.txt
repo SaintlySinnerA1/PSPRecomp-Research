@@ -1,0 +1,265 @@
+# w1_088B -- names for 0x088B0000..0x088DFFFF (projectile/Bullet kind states + helpers, impact/tracer FX, level collision, collision primitives, misc)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Not repeated here (already proposed in gameplay.txt): Bullet_Ctor 0x088CAB1C, Bullet_Dtor 0x088CAA90, Bullet_Setup 0x088C8D60, kVtbl_Bullet 0x08A876F0.
+# NOTE kBulletKindBehaviours (gameplay.txt, 0x08A5BD98 size 0x4A0) is really 60 PMFs {0,-1,func} at 0x08A5BD90..0x08A5C05F (size 0x2D0); entry k = initial
+#   state of projectile kind k. Bullet_Setup copies g_bulletKindStates[kind] (runtime copy, 0x09BC92C8) to obj+0x68. Kind map used below (forward, verified by
+#   the spawn-count special cases in Bullet_Spawn: kinds 6/9/18/21 are exactly the states that call Bullet_Spawn).
+#
+# Projectile type id = 0x340000|kind (obj+0xA0 = kind u16, +0xA2 = 0x34 class); 0x35xxxx = BulletEx kinds.
+# Bullet (0x2C0) fields: +0x0 pos vec4, +0x64 world (+0x14C hit list, +0x158/+0x15C time scales, +0x168 hit radius), +0x68 state PMF,
+#   +0x1B0 dir (unit), +0x1C0 prev pos, +0x1D0 velocity, +0x1F0 spawn/target pos, +0x200 tracer start, +0x210 tracer prev,
+#   +0x250 AMMO.BPX model, +0x258 speed (param+0x18/+0x1C * world+0x158), +0x25C, +0x260 age (frames), +0x264 phase/timer,
+#   +0x268 lifetime frames (param+0x20 * world+0x15C; 0 -> delete), +0x26C owner object id, +0x270 target/aux (spawn rec +0x18),
+#   +0x27C stuck-to object id, +0x284, +0x288, +0x28C hit radius, +0x290, +0x294 looping sound handle, +0x29A/+0x29C sound ids,
+#   +0x2A3 weapon level (spawn rec +0x1C), +0x2A4 sub-kind (spawn rec +0x1F), +0x2A6, +0x2A8 whiz-sound-played, +0x2A9/+0x2AA use per-level
+#   damage, +0x2AB has spawn target, +0x2AC charged (damage x2), +0x2AE stuck flag.
+# Per-kind param record (g_bulletParamTable, 0x54 bytes/kind): +0x2+2*level s16 per-level damage, +0xE s16 damage, +0x10 u8, +0x11 u8 power
+#   (x2 when charged), +0x18 f32 speed, +0x1C f32 speed, +0x20 s16 lifetime, +0x24/+0x28 f32 explosion params, +0x2C s16, +0x2E/+0x30 u16
+#   tracer effect ids, +0x3A.. impact effect per material, +0x40 u16 whiz-by sound, +0x42 u16 impact sound.
+
+# ---- projectile globals -------------------------------------------------------------
+0x09BC9214  data  g_bulletParamTable               ; medium: pointer to chunk 0 of the game-common def pak (set by 0x088FF7C4 next to g_itemParamTable); indexed kind*0x54 by every Bullet state (damage +0x11, speed +0x18, lifetime +0x20, whiz sound +0x40)
+0x09BC92C8  data  g_bulletKindStates    0x2D0      ; medium: 60 x 12-byte state PMFs indexed by kind; Bullet_Setup copies entry to obj+0x68 (runtime copy of 0x08A5BD90)
+0x09BC9218  data  g_bulletEffectSlots   0xB0       ; medium: 11 x 16 byte slot table; Bullet_Release clears [+0x2A1*16 + +0x2A2]; Bullet_ResetEffectSlots memsets it
+0x09BC9630  data  g_bulletKind48SubStates 0x60     ; medium: function-static 8 PMFs (guard D_09BC9690) filled by Bullet_Kind48_SelectSubState, indexed by sub-kind +0x2A4
+
+# ---- projectile spawn / lifecycle -------------------------------------------------------
+0x088CA5C0  func  Bullet_Spawn                     ; medium: 48 callers (player gun states, enemies, bosses, cluster kinds); packs spawn record (pos*16 s16, dir*16384 s16, type id t1=0x34xxxx, level, sub-kind) and sends msg 5 to create a Bullet; reserves extra object ids for kinds that split (kind 6 +5, 18 +6, 9/21 +4, 0x350001 +10)
+0x088CA904  func  Bullet_DtorBody                  ; medium: kVtbl_Bullet slot 1: Actor dtor body (0x088EF0B4) then Bullet_ClearFields
+0x088CA930  func  Bullet_ClearFields               ; high: zeroes every Bullet field +0x1B0..+0x2B2 (vec slots set w=1.0, +0x2A2/+0x2A6 = -1); called by Bullet_Ctor and Bullet_DtorBody
+0x088C8BE8  func  Bullet_Release                   ; medium: kVtbl_Bullet slot 7 (msg 2): stops looping sound +0x294 (0x088F7B7C), frees g_bulletEffectSlots entry, detaches model +0x250
+0x088CAC08  func  Bullet_ResetEffectSlots          ; high: memset(g_bulletEffectSlots, 0, 0xB0)
+0x088C8B04  func  Bullet_OnDamaged                 ; medium: kVtbl_Bullet slot 9 (msg 4): only kinds 0x24 and 0x30 react (shootable projectiles), applies damage (0x088ED940) and calls Bullet_DestroyedByDamage
+0x088B6AF0  func  Bullet_DestroyedByDamage         ; medium: when health +0x188 < 0: explosion (0x088E9EB0) with param +0x24/+0x28/+0x2C/+0x10/+0x11 (x2 if charged), impact FX, delete
+0x088C8840  func  Bullet_HandleSyncMessage         ; medium: kVtbl_Bullet slot 10: sub-ids 0xE,0x12..0x15 unpack s16*1/16 positions/velocities into +0x0/+0x1D0, +0x288/+0x270 (network/remote update)
+0x088B697C  func  Bullet_TransformPoint            ; medium: kVtbl_Bullet slot 17: out(a3) = obj matrix (+0x60) * point(a2) (vtfm4)
+0x088C8294  func  Bullet_SetupShootable            ; medium: Bullet_Setup case: random 35-40 speed, lifetime 600, health +0x188 = 2.0, attaches extra model, installs hit-test PMFs +0x110..+0x134, sounds 0x12D0/0x12DF
+
+# ---- projectile collision / hit helpers ---------------------------------------------------
+0x088B5D68  func  Bullet_SweepObjects              ; medium: 30 callers; walks world object list (+0xD0 .. +0xD4, link +0x84), skips owner (+0xAC == bullet+0x26C) and dead/disabled (+0xB5/+0xB7/+0x1A0), optional exact type filter t0, calls each object's segment hit-test PMF +0x11C; hits go to world+0x14C
+0x088B582C  func  Bullet_SweepObjectsPiercing      ; medium: like Bullet_SweepObjects but skips flags 0x82400 and objects that already have this bullet in their 10-entry hit list (0x088EEF2C)
+0x088B5950  func  Bullet_SweepObjectsByClass       ; medium: like Bullet_SweepObjects but filters on object class (type & 0xFFFF0000 == t0), f12 radius
+0x088B5AE4  func  Bullet_SphereTestObjects         ; medium: same walk but calls the sphere-overlap PMF +0x128 with radius f12 (area hits)
+0x088B5C34  func  Bullet_SweepObjectsNoKind48      ; medium: segment sweep variant that excludes type 0x340030 (kind 48 projectiles); used by 0x088AE4E8
+0x088B5680  func  Bullet_FindNearestHit            ; medium: 23 callers; nearest hit record (dist to a2) in the world hit list skipping records with +0x2 set; returns record (+0x10 pos, +0x20 normal, +0x74 object id) and normal flipped against velocity (D_08A5C114 = -1.0)
+0x088B54D4  func  Bullet_FindNearestHitExplosive   ; medium: same as Bullet_FindNearestHit but skips records with +0x3 set (D_08A5C118); all 11 callers are explosive/sticky kinds
+0x088B52BC  func  Bullet_DamageTarget              ; medium: 33 callers; damage = param+0x11 (x2 if +0x2AC charged), attribute param+0xE (or per-level +0x2+2*lvl when +0x2AA), sends msg 4 (GameMsg_Send3) to target with hit pos/normal; if shooter is local player and target flag 0x40 sets GameStats+0x163 (hit counter)
+0x088C739C  func  Bullet_PlayImpact                ; medium: 45 callers (all kinds + Bullet msg 6); picks impact sound/effect from param +0x42/+0x10/target+0x196 or by hit material (record +0x1, 9-case switch D_08A34998, param +0x3A..)
+0x088C7DDC  func  Bullet_UpdateTracer              ; medium: 17 callers; draws tracer between +0x200 and current/hit pos using param effect ids +0x2E/+0x30 (0x4A = special), fades over first 10 frames when +0x2AB
+0x088C78B8  func  Bullet_SpawnAlignedEffect        ; medium: builds a matrix aligned to a direction (scale/len helpers 0x088AE24C..) then spawns an effect; used by tracer and kinds 30/58
+0x088C7B44  func  Bullet_SpawnPointEffect          ; medium: identity-rotation matrix at a position then spawns effect (0x088E33F0); used by tracer
+0x088B6DD0  func  Bullet_HitTestSegment            ; medium: hit-test PMF put at +0x110/+0x11C of shootable bullets by Bullet_Setup: segment-vs-sphere (0x089064F4) then appends a hit record (0x088D6130)
+0x088B6DC8  func  Bullet_HitTestSphereNone         ; medium: empty hit-test PMF (+0x128) installed by Bullet_Setup for shootable bullets
+0x088B4FA4  func  Bullet_SteerTowards              ; medium: 11 callers (kind-48 homing sub-states, kind 47): yaw/pitch to target (0x08906BDC/0x08906C58/0x08906B7C) clamped to +-f12/+-f13 turn rate, rebuilds direction matrix
+
+# ---- projectile kind states (obj+0x68; entry k of the 60-entry table at 0x08A5BD90 = kind k) ------------
+0x088B7FE4  func  Bullet_StateStraight             ; medium: kinds 0,2,4,31,32,34,38,40,41 (+ next state of 37): pos += vel(+0x1D0), age++, whiz sound param+0x40 when passing within 20.0 of local player, Bullet_SweepObjects -> FindNearestHit -> DamageTarget -> PlayImpact -> delete; tracer; lifetime +0x268 countdown
+0x088BCEB8  func  Bullet_StateStraightB            ; medium: kind 17: copy of Bullet_StateStraight without the world hit-radius (+0x28C -> world+0x168) setup
+0x088C4604  func  Bullet_StatePellet               ; medium: kind 25 = the 5 pellets spawned by Bullet_Kind06_ShotgunBurst: Bullet_StateStraight without tracer
+0x088BDC50  func  Bullet_StateStraightTracerToHit  ; medium: kind 15: Bullet_StateStraight that also ends the tracer at the hit point (Bullet_UpdateTracer with hit pos)
+0x088B692C  func  Bullet_Kind37_Start              ; medium: kind 37: draws the tracer once then switches state to PMF D_08A5C108 (= Bullet_StateStraight)
+0x088B7C20  func  Bullet_StateHitscanRay           ; medium: kinds 30,33,39: instant 300.0-unit ray along +0x1B0 (Bullet_SweepObjectsPiercing), damages every hit, aligned beam effect (Bullet_SpawnAlignedEffect); kinds 0x21/0x27 also call 0x0888D768 for the local player
+0x088C48B4  func  Bullet_Kind06_ShotgunBurst       ; high: kind 6: spawns 5 x kind 25 (Bullet_Spawn type 0x340019) with random spread (Rand_Float(60)/1000 rad) then deletes itself; matches the 5 ids Bullet_Spawn reserves for kind 6
+0x088C2C38  func  Bullet_Kind08_Grenade            ; medium: kind 8: gravity (vel.y -= 0.25), drag 0.9995, ground/wall check 0x088EE884, explodes (0x088E9EB0) on impact/timeout
+0x088C212C  func  Bullet_Kind09_ClusterGrenade     ; medium: kind 9: grenade physics as kind 8 plus spawns kind 27 bomblets (type 0x34001B) via Bullet_Spawn before exploding (Bullet_Spawn reserves 4 ids)
+0x088B83EC  func  Bullet_StateBomblet              ; medium: kinds 27,28,29 (children of kinds 9/21): gravity, looping fall sound (0x088F7898/0x088F7B1C, +0x294), explodes (0x088E9EB0); next state Bullet_StateBombletEnd
+0x088B82C0  func  Bullet_StateBombletEnd           ; medium: PMF D_08A5C0F0 set by Bullet_StateBomblet: keeps the looping sound positioned/faded by distance to local player (0x088B8DB0/0x088B8C9C) then deletes
+0x088B8DB0  func  Bullet_DistToLocalPlayer         ; medium: Vec3_Distance(bullet, Player_GetLocal()) used by bomblet sound code
+0x088B8C9C  func  Bullet_DistToLocalPlayerB        ; medium: twin of Bullet_DistToLocalPlayer (Player_GetLocal + Vec3_Distance 0x08906AF4)
+0x088C15F0  func  Bullet_Kind10_Sticky             ; medium: kind 10: gravity 0.25 + drag; on hit sticks to the object (+0x27C object id, +0x280, +0x2AE stuck), sends msg 5/6 to it, follows it, deletes when +0x264 timer ends
+0x088C0AB4  func  Bullet_Kind11_Sticky             ; medium: kind 11: identical code to Bullet_Kind10_Sticky
+0x088BFDC8  func  Bullet_Kind12_Piercing           ; medium: kind 12: walks every record of the hit list (0x088D61DC/0x088D61EC) and damages each, impact FX per hit (passes through targets)
+0x088BC098  func  Bullet_Kind18_SplitShot          ; medium: kind 18: flies then splits: spawns kind 26 (type 0x34001A) in 3 directions 120 deg (2.094395) apart via Bullet_Spawn (6 ids reserved)
+0x088BB458  func  Bullet_Kind26_Fragment           ; medium: kind 26 (children of kind 18): explosive fragment, explodes (0x088E9EB0) on impact
+0x088BAC90  func  Bullet_Kind19_Rocket             ; medium: kind 19: accelerates (vel += 0.08 * dir +0x1B0), explodes on impact (0x088E9EB0)
+0x088BA4C8  func  Bullet_Kind20_Rocket             ; medium: kind 20: accelerates (vel += 0.05 * dir), explodes on impact
+0x088B988C  func  Bullet_Kind21_ClusterRocket      ; medium: kind 21: accelerating rocket (0.05) that releases kind 28 bomblets (type 0x34001C) via Bullet_Spawn and explodes
+0x088B8FC4  func  Bullet_Kind22_Rocket             ; medium: kind 22: accelerating rocket (0.05) with looping engine sound (+0x294, 0x088F7898/0x088F7B1C), explodes; next state Bullet_StateStopSoundAndDelete
+0x088B8EC8  func  Bullet_StateStopSoundAndDelete   ; medium: PMF D_08A5C0E4/D_08A5C304: stops/updates the looping sound (0x088F7AA0/0x088F7B1C) and deletes the bullet
+0x088B6F2C  func  Bullet_Kind36_Bomb               ; medium: kind 36 (shootable, see Bullet_OnDamaged): gravity 0.03, horizontal drag 0.95, tumbling (cos/sin), explodes (0x088E9EB0)
+0x088C32D0  func  Bullet_Kind24_Explosive          ; medium: kind 24: straight projectile that explodes (0x088E9EB0) at the hit point
+0x088B4894  func  Bullet_Kind42_Launch             ; medium: kind 42 first state: rises (vel.y += 1.5), hits objects of class 0x230000 (Bullet_SweepObjectsByClass), then switches to Bullet_Kind42_Barrage (D_08A5C11C) or Bullet_Kind42_Final (D_08A5C128)
+0x088B40D8  func  Bullet_Kind42_Barrage            ; medium: 7-phase switch on +0x264 (D_08A34904) spawning kind 44 (0x34002C) and kind 27 (0x34001B) projectiles with Rand_Float spread
+0x088B47DC  func  Bullet_Kind42_Final              ; medium: spawns one kind 44 (0x34002C) then deletes
+0x088B3574  func  Bullet_Kind44_Update             ; medium: kind 44: looping sound, spawns kind 45 (0x34002D) via Bullet_Spawn, deletes after lifetime
+0x088B348C  func  Bullet_Kind45_Blast              ; medium: kind 45: Bullet_SphereTestObjects radius 20/40, damages everything inside once, deletes (area blast)
+0x088B3CA0  func  Bullet_Kind43_Update             ; medium: kind 43: rotating projectile (cos/sin, 1.570796), hits class 0x230000 objects (Bullet_SweepObjectsByClass), damages
+0x088B2B8C  func  Bullet_Kind46_Update             ; medium: kind 46: piercing sweep (Bullet_SweepObjectsPiercing) that also pushes targets (0x088CBEA4 knockback) and counts hits for the local player (GameStats)
+0x088B28E8  func  Bullet_Kind47_Start              ; medium: kind 47: aims at the local player (Bullet_SteerTowards) and switches to PMF D_08A5C134 (-> Bullet_Kind47_Fly)
+0x088B28E0  func  Bullet_Kind47_FlyThunk           ; high: 2-insn tail call to Bullet_Kind47_Fly (PMF target D_08A5C13C)
+0x088B2128  func  Bullet_Kind47_Fly                ; medium: kind 47 flying state: oriented model, Bullet_SweepObjects/DamageTarget/PlayImpact
+0x088B1F88  func  Bullet_Kind48_SelectSubState     ; high: kind 48: fills g_bulletKind48SubStates once (8 PMFs: 0x088B1894,0x088B0CB8,0x088B0610,0x088AFF04,0x088AFD50,0x088AF4D4 x3) and sets state = entry[+0x2A4 sub-kind]
+0x088B1894  func  Bullet_Kind48_Homing0            ; medium: kind 48 sub-kind 0: Bullet_SteerTowards toward the target, core update 0x088AE4E8 (shootable homing missile)
+0x088B0CB8  func  Bullet_Kind48_Homing1            ; medium: kind 48 sub-kind 1: homing with wobble (0x08906B7C/0x08906D38 angle helpers), core update 0x088AE4E8
+0x088B0610  func  Bullet_Kind48_Homing2            ; medium: kind 48 sub-kind 2: homing by distance to target (Vec3_Distance), core update 0x088AE4E8
+0x088C6AE0  func  Bullet_Kind01_Update             ; medium: kind 1: straight projectile whose model is aligned to its velocity (0x088AE2xx matrix helpers), whiz sound, single hit
+0x088C5354  func  Bullet_Kind03_Update             ; medium: kind 3: straight projectile with spawn-target handling (+0x2AB, +0x284), single hit
+0x088C4BB0  func  Bullet_Kind05_Update             ; medium: kinds 5 and 59: straight projectile with spawn-target handling (+0x2AB), single hit
+0x088C3D4C  func  Bullet_Kind07_Update             ; medium: kind 7: straight projectile, model scale by sub-kind +0x2A4, single hit
+0x088BEB7C  func  Bullet_Kind13_Update             ; medium: kind 13: velocity-aligned model with two internal phases (0x088BEA5C/0x088BE93C on +0x264), multi-target via 0x08890A88
+0x088BEA5C  func  Bullet_Kind13_PhaseA             ; medium: only called by Bullet_Kind13_Update; reads timer +0x264
+0x088BE93C  func  Bullet_Kind13_PhaseB             ; medium: only called by Bullet_Kind13_Update; reads timer +0x264
+0x088BDF28  func  Bullet_Kind14_Update             ; medium: kind 14: velocity-aligned model (0x088AE2xx helpers), single hit
+0x088BD17C  func  Bullet_Kind16_Update             ; medium: kind 16: velocity-aligned model, whiz sound, single hit
+0x088C5CB8  func  Bullet_Kind23_Update             ; medium: kind 23: straight with speed change (+0x258/+0x25C), sub-kind +0x2A4 scale, single hit
+0x088B76DC  func  Bullet_Kind35_Update             ; medium: kind 35: straight with oriented model, single hit
+
+# ---- cameras (GameObject subclasses, type id 0x3B0000) ----------------------------------------
+# Camera (ctor 0x088CB8E0): +0x0 eye pos, +0x10 yaw, +0x14 pitch, +0xE0 up vec, +0xF0 0.96 (fov rad?), +0xF4 500.0 (far), +0xF8 2.0,
+#   +0x100 fog colour (0xFF2A3000), +0x104 fog near (50.0), +0x108 fog far (500.0), +0x10C, +0x10D player index; render layers = D_09BC55C8[n]
+#   (layer+0x180 eye, +0x190 look-at, +0x1A0 up). Rlv_BuildLights writes the level FogColor/FogNear/FogFar through PlayerCamera_GetLocal.
+0x088CB8E0  func  Camera_Ctor                      ; medium: GameObject_Ctor + vtable 0x08A87790, type id 0x3B0000, object id from D_09BDB004++, default fog/clip values, state PMF D_08A5C31C (Camera_StateIdle)
+0x088CB880  func  Camera_Dtor                      ; medium: slot 0 of kVtbl_Camera (GameObject_Dtor + operator_delete); also chained by both subclasses
+0x08A87790  data  kVtbl_Camera                     ; medium: 16-slot GameObject vtable stored by Camera_Ctor
+0x088CB56C  func  Camera_StateIdle                 ; medium: empty state PMF (D_08A5C31C) installed by Camera_Ctor
+0x088CB744  func  Camera_ApplyToLayer              ; medium: 13 callers; render layer a1: eye = cam pos, look-at = pos + dir(yaw +0x10, pitch +0x14) (0x08907400 sincos), up = +0xE0
+0x088CB574  func  Camera_ApplyFogToLayer           ; medium: 16 callers; layer a1 fog block (+0x3C): enable, colour +0x100, near +0x104, far +0x108, mode +0x10C
+0x088CB5F8  func  Camera_ApplyFogToLayerB          ; medium: variant of Camera_ApplyFogToLayer used by PlayerCamera_StateMain
+0x088CBD0C  func  Camera_CopyLayerView             ; medium: 14 callers; copies eye/look-at/up (+0x180..) of render layer a2 into the camera's layer
+0x088CCB3C  func  PlayerCamera_Ctor                ; medium: Camera_Ctor + vtable 0x08A877D8, stores this in g_playerCameras[player], applies to layers 2,3,5,6,10,12 and fog to 8 layers; +0x163 hit flag (set by Bullet_DamageTarget)
+0x088CCAC4  func  PlayerCamera_Dtor                ; medium: slot 0 of kVtbl_PlayerCamera, clears g_playerCameras entry, chains Camera_Dtor
+0x08A877D8  data  kVtbl_PlayerCamera               ; medium: vtable stored by PlayerCamera_Ctor
+0x088CCD28  func  PlayerCamera_Create              ; medium: operator_new(0x170) + PlayerCamera_Ctor; called from Player_Setup (0x088A5264)
+0x09BC9930  data  g_playerCameras       0x10       ; medium: PlayerCamera* [4], indexed by player index
+0x088CCCF4  func  PlayerCamera_GetLocal            ; high: return g_playerCameras[System->+0x14] (local player index); 45 callers incl. Rlv_BuildLights and Bullet_DamageTarget
+0x088CBC38  func  PlayerCamera_StateInit           ; medium: first state (PMF D_08A5C328): Camera_ApplyToLayer + 7x Camera_CopyLayerView, then state D_08A5C334 (PlayerCamera_StateMain)
+0x088CB9D0  func  PlayerCamera_StateMain           ; medium: per-frame state (PMF D_08A5C33C, also called by 0x088A244C): applies camera to layers, fog, HUD update (PlayerCamera_UpdateHud) and two overlay passes
+0x088CC384  func  PlayerCamera_UpdateHud           ; medium: only caller PlayerCamera_StateMain; GameData + HUD calls (0x0885F5D4/0x08861430/0x08861CE8...) and Net_GetSession
+0x088CB354  func  PlayerCamera2_Ctor               ; medium: second per-player camera: Camera_Ctor + vtable 0x08A87748, stores this in g_playerCameras2[player], state PMF D_08A5C310 (PlayerCamera2_StateMain)
+0x088CB2DC  func  PlayerCamera2_Dtor               ; medium: slot 0 of kVtbl_PlayerCamera2, clears g_playerCameras2 entry, chains Camera_Dtor
+0x08A87748  data  kVtbl_PlayerCamera2              ; medium: vtable stored by PlayerCamera2_Ctor
+0x088CB52C  func  PlayerCamera2_Create             ; medium: operator_new(0x190) + PlayerCamera2_Ctor; called from Player_Setup
+0x09BC9920  data  g_playerCameras2      0x10       ; medium: second camera per player [4]
+0x088CAC1C  func  PlayerCamera2_StateMain          ; medium: state PMF D_08A5C318: zooms back out (+0x180 step -1 per call unless +0x184 hold) and, for the GameData+0x1997 player, applies the camera to layers 7 and 8
+0x088CAFF4  func  PlayerCamera2_UpdateZoomFov      ; medium: recomputes the camera fov for zoom step +0x180 (lerp 0x0887AAE4); called by PlayerCamera2_ZoomStep and while PlayerCamera2_StateMain zooms back out
+0x088CAC94  func  PlayerCamera2_ZoomStep           ; medium: from player zoom code 0x0889E208: zoom step +0x180 += 1 (max 2) then PlayerCamera2_UpdateZoomFov, else sets +0x185 (at max)
+0x088CBBD4  func  PlayerCamera_ZoomStep            ; high: zoom step +0x14C += 1 (max 2), fov +0xF0 = lerp(+0x114, +0x118, step/3) via 0x0887AAE4; called from player zoom code 0x0889E208 next to PlayerCamera2_ZoomStep
+0x088CACD4  func  PlayerCamera2_UpdateSway         ; medium: called by Player_StateMain (and net player state 0x08A08B88) with look deltas f12/f13 -> +0x160/+0x164; smoothing with 0.05..0.5 deg (0.0008726647..0.008726646 rad) constants
+0x088CB250  func  PlayerCamera2_SetView            ; medium: from player code 0x0889E208: copies four vec4 (a0..t0) to +0x110..+0x14C and f12/f13 to +0x150/+0x154
+
+# ---- hit records / hit lists (pool of 300 x 0xA0 at 0x09BCC8A0; list = {count, used, cap 0x80, s32 idx[128]}) ---------------
+0x09BCC8A0  data  g_hitRecordPool       0xBB80     ; medium: 300 slots x 0xA0 (slot+0 in-use byte, record at slot+0x10: +0x1 material, +0x2/+0x3 skip flags, +0x10 pos, +0x20 normal, +0x72 s16, +0x74 object id)
+0x088D6124  func  HitPool_Get                      ; high: returns &g_hitRecordPool
+0x088D6068  func  HitPool_GetRecord                ; high: pool + idx*0xA0 + 0x10
+0x088D6080  func  HitPool_FreeSlot                 ; high: pool[idx*0xA0].inUse = 0
+0x088D6098  func  HitPool_AllocSlot                ; high: first free of 300 (0x12C) slots, marks in-use, returns index or -1
+0x088D6130  func  HitList_Add                      ; high: 48 callers; reuses list idx[count] or allocates a pool slot (HitPool_AllocSlot), count++, returns the record
+0x088D61EC  func  HitList_Get                      ; high: 44 callers; HitPool_GetRecord(pool, list->idx[i])
+0x088D61DC  func  HitList_Count                    ; high: 81 callers; return list->+0 (count)
+0x088D61E4  func  HitList_Reset                    ; high: 110 callers; list->+0 = 0
+0x088D62E0  func  HitList_Init                     ; high: count/used = 0, capacity 0x80, idx[128] = -1 (frees any held pool slots); called from scene init 0x088ECC48 and Boss2_LoadModels
+0x088D6230  func  HitList_Release                  ; medium: frees every held pool slot (HitPool_FreeSlot), optional operator_delete; called from scene teardown 0x088ECAC4
+0x088D1350  func  HitRecord_Clear                  ; high: 14 callers; zeroes flags +0..+6, vec4s +0x10..+0x60 (w=1), +0x70
+0x088D1344  func  HitTest_SetCollecting            ; medium: D_08A5C340 = a0; Bullet_SweepObjects sets 0 before and 1 after the object walk; read by CollModel_GatherNodes
+0x08A5C340  data  g_hitTestCollecting              ; medium: flag written only by HitTest_SetCollecting
+
+# ---- collision models: shapes 1..5, sphere and segment queries ------------------------------
+0x088D15C8  func  Sphere_Overlap                   ; high: |a0-a1|^2 <= (f12+f13)^2
+0x088D34B8  func  Segment_SphereOverlap            ; high: closest point on segment a0->a1 to centre a2 within radius f12 (VFPU, clamp t to 0..1)
+0x088D0E54  func  CollModel_SetMatrix              ; medium: 10 callers; copies world matrix to +0x50 and builds its inverse (transpose, -R^T*t) for local-space tests
+0x088D0750  func  CollModel_QuerySegment           ; medium: two-pass query: CollModel_GatherNodes into list D_09BCB88C (buffer D_09BCB894) then CollModel_TestSegment
+0x09BCB88C  data  g_collCandidateList   0x8        ; medium: {begin,cur} cursor over candidate buffer D_09BCB894, set by CollModel_QuerySegment
+0x088D021C  func  CollModel_GatherNodes            ; medium: 6-case switch on node type (D_08A34AC4): type 2 nodes expanded by CollModel_GatherMeshNode, type 5 special, collects candidates; reads g_hitTestCollecting
+0x088CFEDC  func  CollModel_GatherNodesB           ; medium: same 6-case node walk (D_08A34AAC) used by Grid_GatherSphere; type 2 handled by CollModel_GatherMeshNodeB
+0x088CD388  func  CollModel_GatherMeshNode         ; medium: only from CollModel_GatherNodes; memset + counter D_09BCA8E4, list D_09BC9944
+0x088CCD7C  func  CollModel_GatherMeshNodeB        ; medium: only from CollModel_GatherNodesB; same counters D_09BCA8E4/D_09BC9944
+0x088D07E4  func  CollModel_TestSphere             ; medium: sphere query over candidates: switch D_08A34ADC on shape type 1..5 -> CollShape1..5_TestSphere
+0x088D0B1C  func  CollModel_TestSegment            ; medium: segment query over candidates: switch D_08A34AF4 on shape type 1..5 -> CollShape1..5_TestSegment
+0x088CF9AC  func  CollShape1_TestSphere            ; medium: shape type 1 (sphere) vs query sphere: Sphere_Overlap, adds HitList_Add record
+0x088CFBFC  func  CollShape1_TestSegment           ; medium: shape type 1 (sphere) vs segment: Segment_SphereOverlap then 0x088D357C for the contact, HitList_Add
+0x088CF490  func  CollShape2_TestSphere            ; medium: shape type 2 vs sphere (0x088D3C2C), HitList_Add
+0x088CF6F4  func  CollShape2_TestSegment           ; medium: shape type 2 vs segment (0x088D5CE8 triangle test), HitList_Add
+0x088CEFDC  func  CollShape3_TestSphere            ; medium: shape type 3 vs sphere (0x088D1430), HitList_Add
+0x088CF110  func  CollShape3_TestSegment           ; medium: shape type 3 vs segment (0x088D1C9C), HitList_Add
+0x088CEBC8  func  CollShape4_TestSphere            ; medium: shape type 4 vs sphere (0x088D1430), HitList_Add
+0x088CED70  func  CollShape4_TestSegment           ; medium: shape type 4 vs segment (0x088D277C), HitList_Add
+0x088CDCC0  func  CollShape5_TestSphere            ; medium: shape type 5 (triangle mesh: per-triangle 0x088D4D64/0x088D3C2C) vs sphere, counters D_09BCA8E4
+0x088CE21C  func  CollShape5_TestSegment           ; medium: shape type 5 (mesh) vs segment: per-triangle 0x088D5E24/0x088D5CE8, counters D_09BCA8E4
+0x088D5CE8  func  Tri_SegmentIntersect             ; medium: cross/dot products (VFPU) of segment against triangle edges; used by shape 2 and 5 segment tests
+0x088D5E24  func  Tri_SegmentPlaneTest             ; medium: segment vs triangle plane pre-test before Tri_SegmentIntersect (shape 5 only)
+
+# ---- level collision grid (COLL.BPX of the level pak; Proc, vtable 0x08A87820) ------------------
+0x088D6A50  func  LevelColl_Ctor                   ; high: "COLL.BPX","MDL.BPX","MODEL.BPX" looked up in the level pak; Proc_ctor + vtable 0x08A87820; allocs 0x34924-byte grid (g_levelCollGrid); created by Level_StateLoad
+0x088D69AC  func  LevelColl_Dtor                   ; medium: slot of vtable 0x08A87820: frees grid/arrays, Proc_dtor
+0x08A87820  data  kVtbl_LevelColl                  ; medium: vtable stored by LevelColl_Ctor
+0x088D69A4  func  LevelColl_StateIdle              ; medium: empty PMF (D_08A5C344) installed by LevelColl_Ctor
+0x09BD8438  data  g_levelCollGrid                  ; medium: written by LevelColl_Ctor; read by Grid_SortCompare
+0x088D6604  func  LevelColl_Build                  ; medium: from Level_StateLoad: LevelColl_LoadPieces, grid dims 40x20x40 (+0x10/+0x14/+0x18), Grid_Build, ready flag +0x54 = 1
+0x088D63D0  func  LevelColl_LoadPieces             ; high: for each COLL.BPX entry finds the matching "<name>.BIN" in MODEL.BPX (Pak_FindIndex) and builds an array of 0x80-byte pieces (LevelCollPiece_Ctor)
+0x088D65C0  func  LevelCollPiece_Ctor              ; medium: __construct_new_array element ctor (size 0x80) used by LevelColl_LoadPieces
+0x088D7F28  func  Grid_Build                       ; medium: bins collision pieces into 40.0-unit cells, sorts with qsort (Grid_SortCompare)
+0x088D86AC  func  Grid_SortCompare                 ; medium: address-taken qsort comparator inside Grid_Build; reads g_levelCollGrid
+0x088D666C  func  LevelColl_QuerySphere            ; medium: if grid ready (+0x54): gathers cells then CollModel_TestSphere per piece; counter D_09BD8430
+0x088D67D0  func  LevelColl_QuerySegment           ; medium: if grid ready: gathered pieces then CollModel_TestSegment; counter D_09BD8430
+0x088D6968  func  LevelColl_GatherSphere           ; medium: if grid ready -> Grid_GatherSphere
+0x088D6934  func  LevelColl_GatherSegment          ; medium: if grid ready -> Grid_GatherSegment
+0x088D75A8  func  Grid_GatherSphere                ; medium: visited table D_09BD95E8 (0xFA0 bytes, memset -1 once), collects pieces of the cells a sphere touches (CollModel_GatherNodesB)
+0x088D7820  func  Grid_GatherSegment               ; medium: collects pieces along a segment via Grid_TraceSegment, then CollModel_GatherNodes
+0x088D7C20  func  Grid_TraceSegment                ; medium: walks 40.0-unit grid cells crossed by a segment (0x088D8508, 0x088D6B50, Segment_SphereOverlap, 0x088D3020)
+
+# ---- particle renderer B (Task, vtable 0x08A87894, ParticleMgr+0xA4) and D (ParticleMgr+0xAC) -- names follow w1_088E.txt ----
+0x08A87894  data  kVtbl_ParticleRendB              ; high: Task vtable stored by ParticleRendB_Ctor/Dtor (slots Task_Delete, ParticleRendB_Dtor, Task_KillTree, Task_Kill, Task_SetPause, ParticleRendB_Init, ..., ParticleRendB_Exit, Task_KillVirtual, ParticleRendB_RunState)
+0x088DB910  func  ParticleRendB_Ctor               ; high: Task_ctor + kVtbl_ParticleRendB, state ParticleRendB_StateInit (D_08A5C3E8); created by ParticleMgr_StateMain (0x088E3A7C+0x80)
+0x088DB88C  func  ParticleRendB_Dtor               ; high: Task slot 1: delete[] buffers, Task_dtor
+0x088DB884  func  ParticleRendB_Init               ; high: Task slot 5, returns
+0x088DB85C  func  ParticleRendB_Exit               ; high: Task slot 7, returns
+0x088DB864  func  ParticleRendB_RunState           ; high: Task slot 9: __ptmf_scall of the state PMF
+0x088DB6F8  func  ParticleRendB_StateInit          ; high: state PMF (D_08A5C3F0): allocates particle arrays (__construct_new_array, ParticleRendB_ElemCtor), attaches draw component 0x0890B9F4 (Proc_AttachComponent), ParticleRendB_Clear, then ParticleRendB_StateMain (D_08A5C400)
+0x088DB800  func  ParticleRendB_ElemCtor           ; medium: array element ctor used by ParticleRendB_StateInit
+0x088DB564  func  ParticleRendB_StateMain          ; high: state PMF (D_08A5C408): ParticleRendB_Prepare then ParticleRendB_Update
+0x088DB1EC  func  ParticleRendB_Prepare            ; medium: per-frame draw-list setup (0x0890B7A4/0x0890B72C/0x0890AFE4), same pattern as ParticleRendA_Prepare
+0x088DB328  func  ParticleRendB_Update             ; medium: per-frame loop over live particles: ParticleRendB_Step, ParticleRendB_Free for dead ones
+0x088DACE0  func  ParticleRendB_Step               ; medium: one particle: ParticleRendB_StepMotion, ParticleRendB_StepColor, ParticleRendB_StepScale, ParticleRendB_StepAnimFrame
+0x088DA144  func  ParticleRendB_StepMotion         ; medium: 7-case motion switch (D_08A34B24); may follow an object (ObjMgr_Get/0x088EC1A0)
+0x088D9F34  func  ParticleRendB_StepColor          ; medium: interpolates the two packed colours +0xB0/+0xB4 (0x08868CFC unpack, 0x08868F3C/0x08868C58) over the particle life +0x24
+0x088D9E20  func  ParticleRendB_StepScale          ; medium: after delay +0x2C, size +0x80 += rate +0x84 (mode +0x38 5/6 variants)
+0x088DAAF8  func  ParticleRendB_StepAnimFrame      ; medium: texture frame by mode +0x14 (0 none, 1..4 loop/ping-pong/random via Rand_Int 0x08907858)
+0x088DAE54  func  ParticleRendB_Free               ; medium: unlinks particle n back to the free list (same algorithm as ParticleRendA_Free)
+0x088DAFB8  func  ParticleRendB_Kill               ; medium: (rend, n) ParticleRendB_Free + head/counter fix; called by ParticleMgr_EmitRendB
+0x088DB0D4  func  ParticleRendB_Alloc              ; medium: pops a particle from the pool; called first by ParticleMgr_EmitRendB
+0x088DB60C  func  ParticleRendB_Clear              ; high: memsets the pool (ParticleMgr_ClearAll, ParticleMgr_StateMain, ParticleRendB_StateInit)
+0x088D8870  func  ParticleRendD_Clear              ; medium: memset of renderer D's pool; called by ParticleMgr_ClearAll and ParticleMgr_StateMain like the other renderers' Clear
+0x088D9574  func  ParticleRendB_SetTiming          ; high: entry[idx]+0x14 word, +0x18..+0x20 five s16 (twin of ParticleRendA_SetTiming)
+0x088D9DCC  func  ParticleRendB_SetFrames          ; high: entry+0x22/+0x24 = 0, +0x26..+0x34 eight s16 (twin of ParticleRendA_SetFrames)
+0x088D939C  func  ParticleRendB_SetVec4D0          ; high: entry+0xD0..+0xDC = vec4
+0x088D9408  func  ParticleRendB_SetParam140        ; high: entry+0x140 s16, +0x144/+0x148 = f12/f13
+0x088D9438  func  ParticleRendB_SetLinkF4          ; high: entry+0xF4 u8, +0xF8/+0xFC words (copies 8 bytes)
+0x088D94D0  func  ParticleRendB_SetF0AndVec4E0     ; high: entry+0xF0 = a2, +0xE0..+0xEC = vec4
+0x088D9530  func  ParticleRendB_SetVec4E0          ; high: entry+0xE0..+0xEC = vec4
+0x088D95B0  func  ParticleRendB_Set8C              ; high: entry+0x8C word, +0x90 u8, +0x94..+0x9C = f12..f14
+0x088D95E8  func  ParticleRendB_SetVec80           ; high: entry+0x80..+0x88 = f12..f14 (size, growth)
+0x088D9618  func  ParticleRendB_SetParamC0         ; high: entry+0xC0..+0xC8 = f12..f14, +0xA5 u8
+0x088D964C  func  ParticleRendB_SetColors          ; high: entry+0xA4 u8, +0xA8..+0xBC packed colour words
+0x088DE604  func  ParticleEmitB_InitMain           ; medium: per-particle init step of ParticleMgr_EmitRendB: calls ParticleRendB_SetVec4E0/SetF0AndVec4E0/SetParam140/Set8C..., ParticleEmitB_InitShape
+0x088D9710  func  ParticleEmitB_InitShape          ; medium: only from ParticleEmitB_InitMain (430 insns of vector maths)
+0x088DF0A0  func  ParticleEmitB_InitVec80          ; medium: per-particle init step of ParticleMgr_EmitRendB, ends in ParticleRendB_SetVec80 (random 0x089076B0)
+0x088DF200  func  ParticleEmitB_InitParamC0        ; medium: per-particle init step of ParticleMgr_EmitRendB, ends in ParticleRendB_SetParamC0
+0x088DF3D8  func  ParticleEmitB_InitColors         ; medium: per-particle init step of ParticleMgr_EmitRendB, ends in ParticleRendB_SetColors (Rand_Int)
+0x088DD0D4  func  ParticleEmitC_InitLink           ; medium: per-particle init step of ParticleMgr_EmitRendC: ParticleRendC_SetVec4190, ParticleRendC_CopyPair, 0x088E1654
+0x088DD784  func  ParticleEmitC_InitMatrix         ; medium: per-particle init step of ParticleMgr_EmitRendC, ends in ParticleRendC_SetMatrix
+0x088DD9FC  func  ParticleEmitC_InitDiag144        ; medium: per-particle init step of ParticleMgr_EmitRendC, ends in ParticleRendC_SetDiag144
+0x088DDB5C  func  ParticleEmitC_InitDiagPairs      ; medium: per-particle init step of ParticleMgr_EmitRendC, ends in ParticleRendC_SetDiagPairs
+0x088DDCBC  func  ParticleEmitC_InitVec180         ; medium: per-particle init step of ParticleMgr_EmitRendC, ends in ParticleRendC_SetVec180
+0x088DDE84  func  ParticleEmitC_InitColors         ; medium: per-particle init step of ParticleMgr_EmitRendC, ends in ParticleRendC_SetColors (Rand_Int)
+0x088DFD94  func  ParticleEmitA_InitLink           ; medium: per-particle init step of ParticleMgr_EmitRendA: ParticleRendA_SetVec4B0/SetC0AndVec4B0/SetParam110/SetLinkC4
+0x088DBF2C  func  ParticleMgr_RunEmitterA          ; medium: one of four emitter-type updates dispatched by ParticleMgr_UpdateEmitters (+0x17C): builds a matrix and calls ParticleMgr_Spawn
+0x088DC500  func  ParticleMgr_RunEmitterB          ; medium: emitter-type update from ParticleMgr_UpdateEmitters (+0x190), ParticleMgr_Spawn
+0x088DB9E4  func  ParticleMgr_RunEmitterC          ; medium: emitter-type update from ParticleMgr_UpdateEmitters (+0x1EC), ParticleMgr_Spawn
+0x088DCAD8  func  ParticleMgr_RunEmitterD          ; medium: emitter-type update from ParticleMgr_UpdateEmitters (+0x2F0), ParticleMgr_Spawn
+
+# ---- DestructibleProp subclass placed from the level table (factory switch case 51, new 0x290; vtable 0x08A8783C) ---------
+0x08A8783C  data  kVtbl_DestructiblePropEx         ; medium: stored by DestructiblePropEx_Ctor; reuses DestructibleProp slots 11/12 (0x0884B8C0/0x0884ADF0)
+0x088D9280  func  DestructiblePropEx_Ctor          ; high: GameObject_CreateByType (new 0x290): DestructibleProp_Ctor + vtable 0x08A8783C, +0x280 = 0
+0x088D9220  func  DestructiblePropEx_Dtor          ; high: slot 0: DestructibleProp_Dtor + operator_delete
+0x088D91F8  func  DestructiblePropEx_Reset         ; medium: slot 1: chains DestructibleProp_Reset
+0x088D8954  func  DestructiblePropEx_StopSound     ; medium: slot 5: chains DestructibleProp_StopLoopSound
+0x088D8E20  func  DestructiblePropEx_Setup         ; high: slot 6 (msg 1): +0x280 = placement index into LevelObj+0x1B0 records (+0x67E8 pos, +0x67F4 yaw, +0x67F8 room, +0x67FC part); part name checks "SO_V_J_00_000/001(T)", "SO_A_K_06_016", "BL_V_J_04_000"; state D_08A5C378 (DestructiblePropEx_StateMain)
+0x088D8D60  func  DestructiblePropEx_Release       ; medium: slot 7 (msg 2): GameObject_Kill children, ParticleMgr_StopEmitter, 0x088EB028
+0x088D894C  func  DestructiblePropEx_UpdateNop     ; high: slot 9: empty (jr ra)
+0x088D8988  func  DestructiblePropEx_StateMain     ; medium: state PMF (D_08A5C380): places the model (memcpy matrix), checks local player distance, DestructibleProp_SelectBehavior, ParticleMgr_SpawnAttached
+
+# ---- camera shake / hit-list extras ----
+0x088CBEA4  func  PlayerCamera_Shake               ; medium: callers apply it to PlayerCamera_GetLocal() (e.g. Kind46 blast: amp f12/f13, decay 0.9, a1=13): +0x140/+0x144 amplitude, +0x148 decay, +0x158 s16 frames = a1 * timescale(+0x64->+0x15C); consumed by PlayerCamera_StateMain (+0x138 offset)
+0x088CBED4  func  PlayerCamera_ShakeDefault        ; medium: same fields as PlayerCamera_Shake with fixed amp 0.174/0.174, decay 0.95, 20 frames
+0x088CBF14  func  PlayerCamera_RandomKick          ; medium: +0x138/+0x13C = random(+-0.0349 rad = 2 deg) via 0x089076B0; only caller is the player fire code 0x0889F514 (recoil jolt)
+0x088D61D4  func  HitList_Capacity                 ; medium: return list->+8 (capacity, 0x80 after HitList_Init); used by CollShape5 tests before HitList_Add

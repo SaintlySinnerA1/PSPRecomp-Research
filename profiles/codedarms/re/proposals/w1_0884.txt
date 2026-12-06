@@ -1,0 +1,250 @@
+# Coded Arms -- proposals for functions 0x08840000..0x0884FFFF (human model/motion/ragdoll, weapon object, GameObject default vslots, Lift/Door/Prop40/DestructibleProp level gimmicks, RlvLay ctor) + their globals/vtables/tables
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# NOTE (factory types): reading the jump table kGameObjectTypeSwitch (0x08A354DC) gives 38 = Prop base (0x088ED6A8, 0x1C0), 39 = Door (0x220),
+#   40 = Prop40 (0x1D0), 41 = Lift (0x250), 42 = DestructibleProp (0x280). gameplay.txt's "40..46 props, 44 = destructible" is off by two.
+#   Spawners pass the same numbers to GameObject_Spawn (0x27 doors, 0x29 lifts, 0x2A destructibles).
+# Common object fields seen here: +0x00 pos vec4, +0x14 yaw, +0x60 world matrix*, +0x64 GameScene* (scene+0x10C u8[50] room visible,
+#   scene+0x172/+0x173 u8 network-game flags, scene+0xF9 u8 level ready), +0x68 state PTMF, +0xAC unique object serial (counter at 0x09BDB004),
+#   +0xB4 u8 room index, +0xB5 active, +0xB7 culled/hidden, +0x110/+0x11C/+0x128 three collision-query PTMFs, +0x188 f32 health,
+#   +0x1E0 vec4 centre position (players: +0x1E0 = position, +0x15C = serial of the object the player stands on, +0x95D dead).
+
+# ---- GameObject / Actor default virtual slots (shared by ~50 vtables) -------------------
+0x088417DC  func  GameObject_IsInRoom              ; high: vtable slot 3 of kVtbl_GameObject/Actor/Creature/...: return obj+0xB4 (u8 room) == a1; Level_UpdateRoomVisibility calls it via vt+0x14; Lift/Door override with their two rooms
+0x088417EC  func  GameObject_Slot4Nop              ; high: empty vtable slot 4 (54 vtables)
+0x088417F4  func  GameObject_SetCulledNop          ; medium: empty default of vtable slot 5; Lift/Door/DestructibleProp overrides set their render component +0x42 (visible) = !a1
+0x088417FC  func  GameObject_OnMsg3Nop             ; high: empty default of slot 8 (message 3 via GameObject_DispatchMessage); Lift overrides it with Lift_OnMsg3SetState
+0x08841804  func  GameObject_OnMsg4Nop             ; high: empty default of slot 9 (message 4)
+0x0884180C  func  GameObject_OnMsg5Nop             ; high: empty default of slot 10 (message 5)
+0x08841814  func  GameObject_OnMsg6Nop             ; high: empty default of slot 11 (message 6)
+0x0884181C  func  GameObject_OnMsg7Nop             ; high: empty default of slot 12 (message 7)
+0x08841824  func  GameObject_OnMsg8Nop             ; high: empty default of slot 13 (message 8)
+0x0884182C  func  GameObject_Slot14Nop             ; high: empty vtable slot 14
+0x08841834  func  GameObject_Slot15Nop             ; high: empty vtable slot 15
+0x088417AC  func  Actor_TransformByJointDefault    ; medium: Actor vtable slot 16 default: writes (0,0,0,1) to a3; Human overrides (0x0888D630) transform point a2 by joint a1's matrix into a3
+0x088417C4  func  Actor_TransformByJoint2Default   ; medium: Actor vtable slot 17 default, same body as slot 16; Human override 0x0888D4A4 does a two-step joint transform
+
+# ---- level object bookkeeping ---------------------------------------------------------
+0x09B923A0  data  g_roomLinks           4          ; medium: new[0x3E8] = 50 rooms x 20 s8 linked-room ids (-1 = none), filled by Lift_StateInit with the two rooms of each lift; read by Level_UpdateRoomVisibility; freed by Lift_FreeRoomLinks
+0x09B923AE  data  g_roomRevealDelay     2          ; medium: s16 countdown (frames) before Level_UpdateRoomVisibility recomputes visible rooms; set by Door_RevealRooms
+0x08843D5C  func  Level_UpdateRoomVisibility       ; medium: when g_roomRevealDelay hits 0: room of local player (+0x1E0) -> obj+0xB4, scene+0x10C[room]=1 plus g_roomLinks rooms, then walks the object list calling vslot 3 (IsInRoom) to cull objects; also fires the GameData+0x1994 room trigger like Level_CheckTriggerRoom
+0x088440A8  func  Level_CheckTriggerRoom           ; medium: called from GameScene_Update with (player, room): if room == GameData+0x1994 and !GameData+0x1A2F/+0x1A31 and D_09E563FC: sets +0x1A2F, scene event 6 (0x088FFF60), 0x0889EB94(player, 2000); returns 1 when fired
+
+# ---- Lift (factory type 41, 0x250 bytes; "LIFT" lay part, models from Lift_LoadModels) -----
+0x088437A0  func  Lift_Ctor                        ; high: GameObject_CreateByType case 41 (new 0x250) -> Prop base ctor 0x088ED6A8 + vptr kVtbl_Lift
+0x08843740  func  Lift_Dtor                        ; high: slot 0 of kVtbl_Lift; 0x088ED648 + operator_delete
+0x08A86FEC  data  kVtbl_Lift                       ; high: stored by Lift_Ctor; 20 slots at +8: Dtor, Reset, Suspend(0x088430FC), IsInRoom, nop, SetCulled, StateInit/Setup, Release, OnMsg3SetState
+0x08843678  func  Lift_Reset                       ; medium: vtable slot 1 (called by GameObject_Spawn when a pooled object is reused): base reset + zero lift fields (+0x1E0/+0x1F0 vec4, rooms +0x246/+0x247 = 0xFF, sound slot +0x249 = -1, +0x200/+0x210 rider lists)
+0x088430FC  func  Lift_Suspend                     ; medium: vtable slot 2 override: only calls the base (0x088EA76C: save state PTMF to +0x74) while state +0x248 < 2
+0x08843148  func  Lift_IsInRoom                    ; high: slot 3 override: a1 == +0x246 (lower room) or +0x247 (upper room)
+0x08843134  func  Lift_SetCulled                   ; medium: slot 5 override: render component (+0x1C0)->+0x42 visible = !a1
+0x088431D4  func  Lift_Setup                       ; high: slot 6 (message 1): reads lift record a2 (index +0x1B0) at level+0x1628+36*i (x,z,floor y,+0x1638 top y,+0x1640 yaw,+0x1644 room, bit flags +0x20 -> +0x1C5..+0x1CD), +0x220 top y, +0x224 bottom y (= floor+2.1), model component +0x1C0, collision mesh +0x1D0, collision PTMFs, state = Lift_StateInit
+0x08843174  func  Lift_Release                     ; medium: slot 7 (message 2): destroys render component +0x1C0 (vfunc +8) then base release 0x088ED5D0
+0x08842EB8  func  Lift_OnMsg3SetState              ; medium: slot 8 (message 3): tail-calls Lift_ForceState(this, *(s8*)a2)
+0x08842EC0  func  Lift_ForceState                  ; medium: (this, state 0..3): sets the matching state PTMF (StateMoveUp / StateMoveDown ...), restarts loop sound; used for network sync by Lift_UnpackNetStates
+0x08842C60  func  Lift_StateInit                   ; high: first state: waits for scene+0xF9, builds matrix, finds the rooms at bottom/top (+0x246/+0x247) and records them in g_roomLinks, -> Lift_StateIdleBottom
+0x088426C0  func  Lift_StateIdleBottom             ; medium: waits at +0x224 (bottom); when riders/players request (Lift_HasPrevRiders, Lift_IsPlayerInArea) plays sound and -> Lift_StateMoveUp; culls when > 40 from camera
+0x08842350  func  Lift_StateMoveUp                 ; medium: y += speed until >= +0x220 (top), carries riders, then -> Lift_StateIdleTop
+0x08842084  func  Lift_StateIdleTop                ; medium: mirror of Lift_StateIdleBottom at +0x220 (top) -> Lift_StateMoveDown
+0x08841B1C  func  Lift_StateMoveDown               ; medium: y -= speed until <= +0x224 (bottom) -> Lift_StateIdleBottom (or back to Lift_StateMoveUp)
+0x08842A44  func  Lift_GetRiders                   ; high: (this, out u32[4]) memset then stores the serial (+0xAC) of every live player (not +0x95D dead) whose +0x15C (floor object) == this+0xAC
+0x0884297C  func  Lift_HasPrevRiders               ; medium: returns 1 if any serial in the stored rider list +0x200[4] is still riding (Lift_GetRiders)
+0x08842B00  func  Lift_IsPlayerInArea              ; medium: 1 if a live player standing on the lift has +0x1E0/+0x1E8 inside the x/z box spanned by +0x00 and +0x1F0 (+-10)
+0x08843988  func  Lift_AcquireLoopSound            ; medium: returns the movement loop SE id: per-stage table kLiftSoundIds (GameData+0x198E/+0x198F/+0x166C) + a free slot of g_liftSoundSlots kept in +0x249; +0x23E caches the id
+0x08843888  func  Lift_ReleaseLoopSound            ; medium: frees the +0x249 sound slot and returns the matching stop SE id (high halfwords of kLiftSoundIds); callers stop the loop (0x088F7B7C) then play it at +0x1E0
+0x0884183C  func  Lift_CollideSphere               ; medium: collision PTMF (+0x128): sphere test (0x088D15C8, radius 20 vs f12) against the lift top, records a contact (0x088EE9E0)
+0x08841A40  func  Lift_CollideMesh                 ; medium: collision PTMF used for +0x110 and +0x11C: tests against the lift collision mesh +0x1D0 (0x088D0E54/0x088D0750) and records contacts
+0x08843BF0  func  Lift_SpawnAll                    ; high: called by Level_CreateGimmicks with the lift count: GameObject_Spawn(0x29) xN, serial, message 1 (Setup) with index; keeps the first 16 in g_lifts; allocates/fills g_roomLinks with -1
+0x08843BBC  func  Lift_FreeRoomLinks               ; high: delete[] g_roomLinks, null it (level teardown 0x088E9248)
+0x08843B58  func  Lift_PackNetStates               ; high: packs the 2-bit state (+0x248) of the 16 g_lifts into *a0 (network send, 0x08A0B4AC)
+0x08843AE4  func  Lift_UnpackNetStates             ; high: inverse of Lift_PackNetStates: Lift_ForceState(g_lifts[15-i], bits&3) (network receive, 0x08A0AC64)
+0x09B92360  data  g_lifts               0x40       ; high: Lift* [16], filled by Lift_SpawnAll, used by Lift_PackNetStates/Lift_UnpackNetStates
+0x09B923A4  data  g_liftSoundSlots      0xA        ; medium: u8[10] in-use flags for lift loop-sound channels (Lift_AcquireLoopSound)
+0x08A3AE38  data  kLiftSoundIds         0x28       ; medium: u16 pairs {loop SE, stop SE} per stage/mode (0x1364..), read by Lift_AcquireLoopSound/Lift_ReleaseLoopSound
+0x08A3AE6C  data  kLiftStates           0x9C       ; medium: 12-byte PTMFs used by the lift: collision callbacks (0x08A3AE6C..) and states Init/IdleBottom/MoveUp/IdleTop/MoveDown
+
+# ---- Door (factory type 39, 0x220 bytes) -------------------------------------------------
+0x08846F2C  func  Door_Ctor                        ; high: GameObject_CreateByType case 39 (new 0x220) -> Prop base ctor + vptr kVtbl_Door
+0x08846ECC  func  Door_Dtor                        ; high: slot 0 of kVtbl_Door
+0x08A87044  data  kVtbl_Door                       ; high: stored by Door_Ctor; slots: Dtor, Reset, Suspend(base), IsInRoom, nop, SetCulled, Setup, Release, OnMsg3
+0x08846924  func  Door_Reset                       ; medium: slot 1: base reset + zero door fields (+0x1C0..+0x1FC vec4s, rooms +0x212/+0x213 = 0xFF, sound slot +0x215 = -1, +0x204 open fraction)
+0x08846500  func  Door_IsInRoom                    ; high: slot 3 override: a1 == +0x212 or +0x213 (rooms on either side)
+0x08846478  func  Door_SetCulled                   ; medium: slot 5: component +0x200 ->+0x42 = !a1; when culled also frees the loop-sound slot (+0x215, g_doorSoundSlots)
+0x0884658C  func  Door_Setup                       ; high: slot 6: door record at level+0x1F28+36*i (pos, +0x1F40 yaw, +0x1F44 room), model component +0x200, the two side points +0x1C0/+0x1D0 (+-40 along yaw), state -> Door_StateInit
+0x0884652C  func  Door_Release                     ; medium: slot 7: destroys component +0x200 then base release
+0x08846BBC  func  Door_OnMsg3SetState              ; medium: slot 8 (message 3): forces Door_StateOpening or Door_StateClosing from the message (network sync), Door_RevealRooms, restarts the loop sound
+0x08846298  func  Door_StateInit                   ; high: first state: waits for scene+0xF9, finds rooms +0x212/+0x213, -> Door_StateClosed
+0x08845C14  func  Door_StateClosed                 ; medium: open fraction +0x204 = 0; when Door_IsPlayerNear: +0x214 = 2, Door_RevealRooms, sound, -> Door_StateOpening
+0x08845764  func  Door_StateOpening                ; medium: +0x204 += 0.05 per frame (lerps the leaves) until 1.0 -> Door_StateOpen; one-time tutorial pause (GameScene_EnterPause)
+0x08845498  func  Door_StateOpen                   ; medium: waits; when Door_CanClose -> Door_StateClosing
+0x08844A84  func  Door_StateClosing                ; medium: +0x204 += 0.05 to 1.0, then Level_UpdateRoomVisibility and -> Door_StateClosed (or back to Door_StateOpening if blocked)
+0x08846178  func  Door_IsPlayerNear                ; medium: 1 if any live player with +0x19D set is within 30 of +0x1F0 (blocked by GameData+0x1A2F/+0x1A30 locks)
+0x08846068  func  Door_IsDoorwayClear              ; medium: (this, radius f12): 0 if any active creature (+0xA4 & 0x40, type != 3) is within radius (x/z) and height band of the doorway
+0x08845E24  func  Door_CanClose                    ; medium: called by Door_StateOpen: no player close (net-aware) and Door_IsDoorwayClear
+0x08844164  func  Door_RevealRooms                 ; medium: on opening: updates room of local player, sets g_roomRevealDelay, wakes objects of both rooms (0x088EA61C), marks scene+0x10C, sends message 5
+0x08847008  func  Door_AcquireLoopSound            ; medium: same scheme as Lift_AcquireLoopSound with kDoorSoundIds / g_doorSoundSlots (+0x215 slot)
+0x08847198  func  Door_SpawnAll                    ; high: called by Level_CreateGimmicks: g_doorCount = n, g_doors = new[], GameObject_Spawn(0x27) xN + serial + message 1 (Setup)
+0x08847164  func  Door_FreeAll                     ; high: delete[] g_doors (level teardown 0x088E9248)
+0x08846A78  func  Door_CloseAll                    ; medium: for every open door (+0x214): reset pos from record, Level_UpdateRoomVisibility, +0x210 = 30, -> Door_StateClosed; called from player respawn 0x0889D4C4
+0x088469B8  func  Door_WakeOpenDoorRooms           ; medium: for every open door wakes objects in both its rooms (0x088EB434); network code 0x08A0976C/0x08A0A544
+0x08844734  func  Door_CollideMesh                 ; medium: collision PTMF (+0x110/+0x11C) of the door leaves
+0x08844588  func  Door_CollideSphere               ; medium: collision PTMF (+0x128) sphere test
+0x09B923B0  data  g_doorCount           2          ; high: s16 number of doors (Door_SpawnAll)
+0x09B923B4  data  g_doors               4          ; high: Door** array (new[] in Door_SpawnAll, freed by Door_FreeAll); door+0x214 = open state, +0x204 open fraction
+0x09B923B8  data  g_doorSoundSlots      0xC        ; medium: u8 in-use flags for door loop-sound channels
+0x08A3AF14  data  kDoorSoundIds         0x1C       ; medium: u16 SE ids per stage for doors (0x1362..)
+0x08A3AF30  data  kDoorStates           0xB0       ; medium: 12-byte PTMFs of the door states and collision callbacks
+
+# ---- Prop40 (factory type 40, 0x1D0 bytes; periodic open/close cycle) -------------------
+0x0884AA2C  func  Prop40_Ctor                      ; high: GameObject_CreateByType case 40 (new 0x1D0) -> Prop base ctor + vptr kVtbl_Prop40
+0x0884A9CC  func  Prop40_Dtor                      ; high: slot 0 of kVtbl_Prop40
+0x08A870C8  data  kVtbl_Prop40                     ; high: stored by Prop40_Ctor
+0x0884A99C  func  Prop40_Reset                     ; medium: slot 1: base reset, +0x1C0 = 0, +0x1C4 timer = 0, +0x1C6 phase = 0
+0x0884A958  func  Prop40_Setup                     ; medium: slot 6: base setup, state = Prop40_StateStart
+0x0884A950  func  Prop40_Release                   ; medium: slot 7, empty
+0x0884A948  func  Prop40_OnMsg3Nop                 ; medium: slot 8, empty
+0x0884A91C  func  Prop40_StateStart                ; medium: +0xB5 = 1 (active), -> Prop40_StateClosedWait
+0x0884A8C8  func  Prop40_StateClosedWait           ; medium: counts +0x1C4 to 30 frames, sets phase +0x1C6, -> Prop40_StateOpening
+0x0884A800  func  Prop40_StateOpening              ; medium: +0x1C0 (open amount) += 1 per frame up to 20, then sets phase +0x1C6, -> Prop40_StateOpenWait
+0x0884A7AC  func  Prop40_StateOpenWait             ; medium: counts +0x1C4 to 30 frames, sets phase +0x1C6, -> Prop40_StateClosing
+0x0884A6EC  func  Prop40_StateClosing              ; medium: +0x1C0 -= 1 per frame down to 0, phase +0x1C6 = 0, -> Prop40_StateClosedWait
+0x08A5082C  data  kProp40States         0x48       ; medium: 12-byte PTMFs of Prop40 states
+
+# ---- DestructibleProp (factory type 42, 0x280 bytes; "DEST_MODEL.BPX") ------------------
+0x0884FECC  func  DestructibleProp_Ctor            ; high: GameObject_CreateByType case 42 (new 0x280) and derived ctor 0x088D9280: Prop base ctor + vptr kVtbl_DestructibleProp + DestructibleProp_InitFields
+0x0884FE6C  func  DestructibleProp_Dtor            ; high: slot 0 of kVtbl_DestructibleProp (also chained from derived dtor 0x088D9220)
+0x08A87120  data  kVtbl_DestructibleProp           ; high: stored by DestructibleProp_Ctor; derived class vtable 0x08A8783C reuses slots 11/12
+0x0884FD6C  func  DestructibleProp_Reset           ; medium: slot 1: base reset + DestructibleProp_InitFields (chained from derived 0x088D91F8)
+0x0884FD98  func  DestructibleProp_InitFields      ; medium: zero/default field init shared by ctor and reset
+0x0884E7C0  func  DestructibleProp_SetCulled       ; medium: slot 5: component +0x1F4 ->+0x42 = !a1; when culled stops the loop sound (+0x264) and frees its g_propSoundSlots slot
+0x0884F510  func  DestructibleProp_Release         ; medium: slot 7: net notify (0x089F2B64) if param +0x80, kills child +0x1FC (0x088EA96C), destroys components +0x1F4/+0x200
+0x0884AA6C  func  DestructibleProp_OnHit           ; medium: slot 9 (message 4): reads hit packet a2 (s16 pos*1/16 at +4..+8, s16 dir +0xA..+0xE, +0x19 hit kind < 5), ignores if health +0x188 <= 0, +0x198 = 2, applies impulse/break via DestructibleProp_Break, sends message 6
+0x0884B8C0  func  DestructibleProp_OnMsg6Break     ; medium: slot 11 (message 6): unless already broken (+0x273, +0x1A2, +0xB6) DestructibleProp_Break(pos +0x1C0, dir (0,1,0))
+0x0884ADF0  func  DestructibleProp_OnMsg7Drop      ; medium: slot 12 (message 7): if physics body +0x200 and not yet (+0x270): effect at pos (0x08920E08), +0x270 = 1, -> DestructibleProp_StateFalling
+0x0884AEC0  func  DestructibleProp_Break           ; medium: (this, pos, dir) 623 insns: builds debris/physics pieces, special case for part "AO_A_O_02_103", uses g_propSoundSlots
+0x0884E3B8  func  DestructibleProp_StateInit       ; medium: waits for scene+0xF9, tints model with level ambient (0x0883656C), DestructibleProp_SelectBehavior, random seed +0x22C = vcount, DestructibleProp_InitBody
+0x0884E9A8  func  DestructibleProp_SelectBehavior  ; high: strcmp on the lay part name ("AO_A_E_01_031","AO_A_J_03_002",...,"AO_A_O_02_103") picks the behaviour state PTMF and extra children; also used by derived class 0x088D8988
+0x0884E4D8  func  DestructibleProp_InitBody        ; medium: builds the prop matrix/collision body from the lay record (Mtx44_Identity, Quat_SetIdentity, Vec4_Set)
+0x0884E3B0  func  DestructibleProp_StateIdle       ; medium: empty state PTMF (default behaviour)
+0x0884E2A4  func  DestructibleProp_StateLoopSound  ; medium: behaviour state: keeps a positional loop SE (DestructibleProp_AcquireLoopSound) running while its room is visible
+0x0884C66C  func  DestructibleProp_StateFalling    ; medium: follows physics body +0x200 (0x08920D68/0x08920D70): copies its matrix to pos/+0x1C0/+0x1E0, ground test DestructibleProp_GroundCheck
+0x0884C024  func  DestructibleProp_StateFadeOut    ; medium: fades model alpha by 12.75*dt, counts +0x228 down, then plays SE 0x1070 at +0x1C0 and removes the object (0x088EA96C)
+0x0884C8BC  func  DestructibleProp_StatePhysics     ; medium: behaviour state set by DestructibleProp_SelectBehavior after creating a physics body (new 0xB90, 0x08921650): follows body +0x200, loop SE (DestructibleProp_AcquireLoopSound), ground test, impact effect 0x08920E08
+0x0884C0D8  func  DestructibleProp_GroundCheck     ; medium: 5 ray/segment tests below the falling piece (radius 5) used by StateFalling and 0x0884C8BC
+0x0884E984  func  DestructibleProp_GetCenter       ; medium: PTMF callback: *a0 = (a1)+0x1E0 vec4
+0x0884F428  func  DestructibleProp_AcquireLoopSound ; medium: param +0x1F8: +0x74 loop SE base, +0x7C slot count, +0x7D slot group; grabs a free byte in g_propSoundSlots (+0x26E slot), returns SE id
+0x0884F348  func  DestructibleProp_StopLoopSound   ; medium: stops SE +0x264 (fade 1000), frees slot +0x26E, plays param +0x76 stop SE at +0x1D0; called by derived slot 5 0x088D8954
+0x0884B938  func  DestructibleProp_CollideSphere   ; medium: collision PTMF (+0x128)
+0x0884BA9C  func  DestructibleProp_CollideMesh     ; medium: collision PTMF (+0x110), mesh test, writes D_09B92524/28
+0x0884BE18  func  DestructibleProp_CollideMesh2    ; medium: collision PTMF (+0x11C), same pattern as DestructibleProp_CollideMesh
+0x0884FF20  func  DestructibleProp_SpawnAll        ; high: called by Level_CreateGimmicks: clears g_propSoundSlots and counters D_09B92D34/38, GameObject_Spawn(0x2A) xN + serial + message 1
+0x09B92D3C  data  g_propSoundSlots      0x32       ; medium: u8 in-use flags, groups of 10 (param +0x7D selects the group), for destructible-prop loop sounds
+0x08A50874  data  kDestructiblePropStates 0xD8     ; medium: 12-byte PTMFs: collision callbacks, Init/Idle/behaviour states, falling/fade
+
+# ---- HumanModel render component (body model of Human/Player; RenderComponent subclass) --
+0x08841628  func  HumanModel_Ctor                  ; high: RenderComponent_ctor + vptr kVtbl_HumanModel; +0x7C character id, +0xA0F model file name (from HumanModel_GetFileName unless given), opens shared "GAMECOMMON.BPX" (g_humanCommonFile, refcount g_humanCommonRefs), PTMF+4 = HumanModel_DrawWaitLoad, PTMF+0x10 = HumanModel_Render
+0x088413EC  func  HumanModel_Dtor                  ; high: vtable 0x08A86FD8 slot (+0xC) and HumanModelEx_Dtor: closes file requests, drops g_humanCommonRefs (closes GAMECOMMON at 0), deletes
+0x08A86FD8  data  kVtbl_HumanModel                 ; high: stored by HumanModel_Ctor
+0x088411F4  func  HumanModel_InitResources         ; medium: from HumanModel_Ctor: new(0x10C) lighting/material object at +0xC0 (colours 0xFF808080/0xFF505050/0xFF646464), FileReq_Open of the model file at +0xC4, clears work buffers
+0x08840F24  func  HumanModel_DrawWaitLoad          ; high: component draw PTMF while loading: Human_LoadModel until +0x74 loaded, then PTMF = HumanModel_DrawMain
+0x08840ED0  func  HumanModel_DrawMain              ; medium: draw PTMF once loaded: HumanMotion_CopyJointMatrices(+0x9FC), draw (0x08878614) if visible +0x42
+0x08840CEC  func  HumanModel_Render                ; medium: PTMF +0x10: root joint * world matrix (+0x80), draws meshes +0xE8 and (if +0xA0D) +0xEC via vfunc +0x10, colour +0xC0
+0x08840CD4  func  HumanModel_GetMotion             ; high: return this+0x9FC (HumanMotion*); 44 callers pass human+0x4D8
+0x08840CDC  func  HumanModel_GetMatrix             ; high: return this+0x80 (world matrix)
+0x08840CE4  func  HumanModel_IsLoaded              ; high: return u8 this+0x74 (Player_StateLoad polls it)
+0x08840804  func  HumanModel_SampleRootMatrix      ; medium: like HumanModel_SampleRootMotion but builds a matrix (cosf/sinf of the interpolated angles + translation) into a1; caller 0x08A16A18
+0x088409F4  func  HumanModel_SampleRootMotion      ; medium: interpolates the current motion's per-frame root track (+0x8FC[motion] 32-byte keys, fraction +0x12A8 of the upper player) into several float outputs
+0x08849A8C  func  HumanModel_GetFileName           ; high: return kHumanModelFiles[id] ("EH001_A.BPX"...)
+0x08A4F220  data  kHumanModelFiles                 ; high: char*[] "EH001_A.BPX","EH001_B.BPX",...,"EH004_B.BPX" (character body paks)
+0x09B92354  data  g_humanCommonFile      4          ; high: FileReq* of "GAMECOMMON.BPX", opened by the first HumanModel_Ctor, read by Human_LoadModel/LoadMotions/LoadGun3rd
+0x09B92358  data  g_humanCommonRefs      4          ; high: number of live HumanModels using g_humanCommonFile (++ in ctor, -- in dtor)
+0x088498E8  func  HumanModelEx_Ctor                ; high: HumanModel_Ctor + vptr kVtbl_HumanModelEx, draw PTMF = HumanModelEx_DrawWaitLoad; called by Human_Setup
+0x08849888  func  HumanModelEx_Dtor                ; high: vtable 0x08A870B4 slot; HumanModel_Dtor + delete
+0x08A870B4  data  kVtbl_HumanModelEx               ; high: stored by HumanModelEx_Ctor
+0x08849804  func  HumanModelEx_DrawWaitLoad        ; high: Human_LoadModel until loaded; caches upper/lower motion players at +0xA30/+0xA34; then PTMF = HumanModelEx_DrawMain
+0x088497D0  func  HumanModelEx_DrawMain            ; medium: draw (0x08878614) if visible +0x42
+0x0884978C  func  HumanModel_PlayLowerMotion       ; medium: tail-calls HumanMotion_PlayLower(this+0x9FC, ...)
+0x08849794  func  HumanModel_PlayUpperMotion       ; medium: tail-calls HumanMotion_PlayUpper(this+0x9FC, ...)
+
+# ---- HumanMotion (two motion players + 30 joint matrices + 22 ragdoll bodies) ----------
+0x08849674  func  HumanMotion_Ctor                 ; high: called by Human_LoadModel: vptr kVtbl_HumanMotion, 30 identity joint matrices at +0x10, two motion players new(0x12AC) 0x0887C484 at +4 (upper, 10 joints) and +8 (lower, 12 joints), HumanMotion_InitRagdoll
+0x08849570  func  HumanMotion_Dtor                 ; high: vtable 0x08A870A8 slot: deletes both players, the 22 bodies +0x798[], +0x7F0
+0x08A870A8  data  kVtbl_HumanMotion                ; high: stored by HumanMotion_Ctor
+0x088493D4  func  HumanMotion_GetUpper             ; medium: return +4 (first motion player, joints 0..9; "UPPER.BPX" set)
+0x088493CC  func  HumanMotion_GetLower             ; medium: return +8 (second motion player, joints 10..21; "LOWER.BPX" set)
+0x08849564  func  HumanMotion_PlayUpper            ; medium: tail-calls 0x0887C16C(+4, motion, (u8)a2)
+0x08849558  func  HumanMotion_PlayLower            ; medium: tail-calls 0x0887C16C(+8, motion, (u8)a2)
+0x0884951C  func  HumanMotion_SetSpeed             ; medium: (part 0/1/2=both, f12) -> player+0x58
+0x08849380  func  HumanMotion_CopyJointMatrices    ; high: memcpy 10 upper matrices (0x280) to +0x10 and 12 lower ones (0x300) to +0x290
+0x08849320  func  HumanMotion_GetJointMatrices     ; high: same copy when a1 != 0; returns +0x10 (combined 22-joint palette)
+0x088493DC  func  HumanMotion_Update               ; medium: (part): ragdoll (+0x794) -> HumanMotion_UpdateRagdoll, blend (+0x796 or +0x800 > 0) -> HumanMotion_UpdateBlend, else steps the players (vfunc +0xC) and syncs lower root (0x0887B394)
+0x088478C4  func  HumanMotion_UpdateBlend          ; medium: 891-insn blend/IK pass used by HumanMotion_Update while +0x796 / +0x800 is set
+0x088486CC  func  HumanMotion_UpdateRagdoll        ; medium: when +0x794: reads physics bodies back into joint matrices (0x088F399C/0x088F3934)
+0x088488C8  func  HumanMotion_InitRagdoll          ; medium: from ctor: creates the 22 joint bodies +0x798[] from table D_08A4E090
+0x08849038  func  HumanMotion_SetRagdoll           ; high: (on): enables the 22 bodies (0x088F3B0C), seeds them from the current joint matrices; Player_Die and Human death call it with 1; +0x794 = on, +0x795 = 0
+0x08849030  func  HumanMotion_IsRagdoll            ; high: return u8 +0x794
+0x08848F44  func  HumanMotion_AddJointImpulse      ; high: (joint 0..21, f12..f14) pushes body +0x798[joint] unless +0x795; Player_Die calls it 7x before HumanMotion_LockImpulses
+0x08848FC4  func  HumanMotion_LockImpulses         ; medium: +0x795 = a1 (set to 1 after the death impulses)
+0x08848FCC  func  HumanMotion_SetBodiesFlag        ; medium: applies 0x088F3B0C(!a1) to all 22 ragdoll bodies +0x798[] (from Human code 0x0888E6F8)
+0x08849318  func  HumanMotion_SetParam790          ; medium: +0x790 = a1 (set by 0x0888E6F8 via HumanModel_GetMotion)
+0x088486B0  func  HumanMotion_SetVec804            ; medium: +0x804..+0x80C = vec3 a1 (target/look point, set by 0x0888E6F8)
+0x08848B60  func  HumanMotion_SetMode9C4           ; medium: +0x9C4 = clamp(a1, 0, 2)
+0x08848B84  func  HumanMotion_SetBlendMode         ; medium: toggles +0x796; when switching off captures pose +0x810 into +0x7F0 and starts a fade +0x800 = 1.0 (HumanMotion_UpdateBlend); callers Player_StateStart, Human code
+0x08848C74  func  HumanMotion_GetBodyPosition      ; medium: (joint 0..21, f12, out vec4 a2): position of ragdoll body +0x798[joint] (0x088F3AE4); 0 if no body
+0x08848D44  func  HumanMotion_GetJointPosition     ; medium: (out, motion, joint 0..21): joint position from the upper (joint < 10) or lower player matrices
+0x0884979C  func  HumanMotion_UpdateAndCopy        ; medium: HumanMotion_Update + HumanMotion_CopyJointMatrices (0x0888E6F8)
+
+# ---- Weapon object (created by Weapon_Create 0x0884A2B8; +0x40 FP arms, +0x44 params, +0x48 int* ammo reserve, +0x50 s16 id, +0x52 s16 rounds in clip, +0x58 u8 infinite) --
+0x0884A250  func  Weapon_Dtor                      ; medium: destroys FP-arms object +0x40 (vfunc +8), deletes when a1 > 0; 8 callers in weapon-list code
+0x0884A0AC  func  Weapon_GetReserve                ; high: return *(+0x48) or 1 when no ammo pointer
+0x0884A110  func  Weapon_SetClip                   ; high: +0x52 = a1
+0x0884A144  func  Weapon_Reload                    ; high: +0x52 = params(+0x44)->+0x5E clip size, clamped to *(+0x48) reserve
+0x0884A118  func  Weapon_ClampClip                 ; high: +0x52 = min(+0x52, reserve)
+0x0884A0C4  func  Weapon_ConsumeRound              ; high: if clip > 0: clip--, and reserve-- unless +0x58 (infinite)
+0x0884A058  func  Weapon_SetOneRound               ; high: clip = 1 and reserve = 1 (unless infinite)
+0x0884A084  func  Weapon_ClearAmmo                 ; high: clip = 0 and reserve = 0 (unless infinite)
+0x0884A198  func  Weapon_CanReload                 ; high: id != 15 and clip < reserve and clip < clip size
+0x0884A1DC  func  Weapon_IsArmsVisible             ; high: return arms(+0x40)->+0x42 or 0
+0x0884A1F4  func  Weapon_SetArmsVisible            ; high: arms(+0x40)->+0x42 = a1
+0x0884A20C  func  Weapon_IsArmsReady               ; medium: 1 when no arms object or 0x0897501C(arms) says loaded
+0x08849DF4  func  Weapon_UpdateArms                ; medium: if arms loaded: 0x08975078(arms)
+0x08849E38  func  Weapon_SetArmsAnim               ; medium: if arms loaded: 0x089750C8(arms, a2) and 0x08975024(arms, f12)
+0x08849EA4  func  Weapon_GetArmsAnimValue          ; medium: 0x08974EA4(arms) or 0.0 if not loaded
+0x08849EDC  func  Weapon_PlayArmsMotion            ; medium: plays motion a1 (speed f12, flag a2) on both FP motion players arms+0xE8 and +0xEC (0x0887B3E8 + 0x0887C1D8)
+0x08849FB4  func  Weapon_SetArmsMotionSpeed        ; medium: arms+0xE8/+0xEC ->+0x64 = f12
+0x0884A00C  func  Weapon_StopArmsMotion            ; medium: arms+0xE8/+0xEC ->+0x68 = 0
+0x08849DA8  func  Weapon_KickArmsParam             ; medium: +0x5F = 1, +0x4C = min(+0x4C + 0.333, 1.0) (called from fire code 0x08896BB0)
+0x08849D50  func  Weapon_DecayArmsParam            ; medium: when +0x5F clear: +0x4C -= 0.05 (min 0); copies +0x4C to arms+0x38C (0x088A0F34 per frame)
+0x08849B1C  func  Weapon_GetArmsType               ; high: kWeaponArmsInfo[id].armsType (8-byte entries)
+0x08849B04  func  Weapon_GetMotionSet              ; high: kWeaponArmsInfo[id].motionSet
+0x08849B68  func  Weapon_GetArmsMotionFile         ; high: kFpArmsMotionFiles[motionSet].arms ("ARMS_MOTION_A1.BPX"...), used by FpArms_LoadModels
+0x08849B34  func  Weapon_GetGunMotionFile          ; high: kFpArmsMotionFiles[motionSet].gun ("GUN_MOTION_A1.BPX"...)
+0x08849B9C  func  Weapon_GetArmsMotFile            ; high: (id, i) kFpArmsMotFiles[armsType*4+i] ("FA_A_ST_000.MOT","FA_A_WK_000.MOT",...)
+0x08849C14  func  Weapon_GetFpMotionIndexA         ; medium: (id, i) s16 table D_08A50344[id*36 + i*4], used by FpArms_LoadModels
+0x08849BE4  func  Weapon_GetFpMotionIndexB         ; medium: (id, i) s16 table D_08A50346[id*36 + i*4]
+0x08849D04  func  Weapon_GetFpArmsVec0             ; medium: vec4* from kFpArmsViewParams[armsType]+0 (D_09B924F0 for id 15); Player_StateLoad copies it into player+0x85C
+0x08849CA4  func  Weapon_GetFpArmsVec1             ; medium: same table, +0x10 (D_09B92500 for id 15)
+0x08849C44  func  Weapon_GetFpArmsScalar           ; medium: same table, float +0x20 (D_09B92510 for id 15)
+0x0884993C  func  Database_GetItemModelFiles       ; high: (id, out cas2, out tpp, out c2b) -> 1 for ids 1..23 (D_08A4F598 pairs "CAS2_M_A_00.BPX","TPP_M_A_00.BPX" + D_08A4FC48 "A_00.C2B"), 24..33 (D_08A4F794), then D_08A4FAA0; used by Database_StateInit and the library viewer 0x08956894/0x08A2F354
+0x08849AD4  func  Gun3rd_GetFileName               ; high: kGun3rdModelFiles[id] ("T_A_00.BPX"...), used by Human_LoadGun3rd
+0x08849AEC  func  FpArms_GetFileName               ; high: kFpArmsModelFiles[id] ("F_A_00.BPX"...), used by FpArms_LoadArm
+0x08849ABC  func  AmmoModel_GetFileName            ; high: kAmmoModelFiles[id] ("F_CART_00.BIN"...), used by AmmoModel_Load
+0x08849AA4  func  ItemIcon_GetFileName             ; high: kItemIconFiles[id] ("ICON00.BIN"...), used by ItemIconModel_Load
+0x08A4E940  data  kWeaponArmsInfo                  ; high: {s32 armsType, s32 motionSet} per weapon id
+0x08A4EBD4  data  kFpArmsModelFiles                ; high: char*[] "F_A_00.BPX","F_A_02.BPX","F_A_03.BPX","F_A_77.BPX",...
+0x08A4EDE8  data  kGun3rdModelFiles                ; high: char*[] "T_A_00.BPX","T_A_02.BPX",...
+0x08A4EF74  data  kAmmoModelFiles                  ; high: char*[] "F_CART_00.BIN",...,"WH_35_00.BIN"
+0x08A4F03C  data  kItemIconFiles                   ; high: char*[] "ICON00.BIN".."ICON03.BIN",...
+0x08A502E4  data  kFpArmsMotionFiles               ; high: {char* arms, char* gun} per motion set: "ARMS_MOTION_A1.BPX","GUN_MOTION_A1.BPX",...
+0x08A500B4  data  kFpArmsMotFiles                  ; high: char*[4] per arms type: "FA_A_ST_000.MOT","FA_A_WK_000.MOT","FA_A_WK_002.MOT",...
+0x08A4FF60  data  kFpArmsViewParams     0x14       ; medium: 5 pointers to 0x30-byte {vec4, vec4, float} records in .bss (0x09B92400..0x09B924C0) per arms type
+
+# ---- RLV lay generator ----------------------------------------------------------------
+0x08840104  func  RlvLay_Ctor                      ; medium: Rlv_BuildLay does new + this(a1..t0) and stores it at +0xF0 before RlvLay_Generate: constructs three 30 x 16-byte arrays (+0x414/+0x5F4/+0x7D4), Pak_GetAllFiles of the lay pak, big working buffers (memset 0x2BD4/0x580); dtor is 0x0883FFCC
+0x088406C0  func  RlvLayEntry_Ctor                 ; medium: trivial element ctor (return this) passed to __construct_array by RlvLay_Ctor
+0x088400C0  func  RlvLayEntry_Dtor                 ; medium: element dtor (delete if flag) passed to __construct_array/__destroy_arr by RlvLay ctor/dtor
+
+# ---- model node handler (used by the model loader 0x0886B11C) ---------------------------
+0x08847488  func  ModelNodeHandler_Ctor            ; medium: vptr 0x08A8709C; on first use builds index table D_08A3AFE0 from D_08A3302C/D_08A3304C...; called by 0x0886B11C
+0x08847878  func  ModelNodeHandler_Dtor            ; medium: vtable 0x08A8709C slot; delete when flag
+0x088472CC  func  ModelNodeHandler_Dispatch        ; medium: switch on node id (a2+4: 0x7C1,0x1FF,0x1FE,0x19E,0x19D,0x1C1,0x1A2,0x1C2,0x19F,0x1E3) to per-id handlers 0x0890CA50..0x08913104
+0x08A8709C  data  kVtbl_ModelNodeHandler           ; medium: stored by ModelNodeHandler_Ctor/Dtor

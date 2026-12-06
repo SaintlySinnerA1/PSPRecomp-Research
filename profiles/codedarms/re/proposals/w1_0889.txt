@@ -1,0 +1,306 @@
+# Coded Arms -- proposals for 0x08890000..0x088AFFFF (Human/Player class, player action tables, zoom/pad/warp, waypoint graph + A* path finder, bullet kinds)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+#
+# PLAYER STRUCT FIELDS established here (player = Human subclass, 0x970 bytes; Human = 0x5B0):
+#   +0x68..+0x70 current player state PTMF (12 bytes; +0x70 = handler func)      +0xA2 u16 object type (0xA = some Human type; player 8)
+#   +0x188 float health   +0x398 float health LAST FRAME (copied from +0x188 at top of Player_StateMain; NOT max)   +0x8DA s16 max health
+#   +0x8EE / +0x8E8 s16 regen/hurt timers (count down in Player_StateMain while health < max)
+#   +0x19D u8 on-ground flag   +0x1A2 u8 input off   +0x1E0 vec4 POSITION (x,+0x1E4 y,+0x1E8 z)   +0x1C0 vec4 previous position
+#   +0x0..+0xC vec4 copied to +0x1B0 each frame (base-object pos)   +0x4A0 vec4 body rotation (quat, from Human_CalcOrientation)
+#   +0x7C0 vec4 last valid position (Player_StateMain restores +0x1E0 from it when sub_0888762C rejects the new spot within 12 units)
+#   +0x864 ptr respawn position (Player_CheckFallOut teleports there when y < -10 and airborne)   +0x8A0 float (y threshold read by 0x0889CE84)
+#   +0x51C yaw  +0x524 pitch  +0x528 float (roll/aux angle, saved with yaw/pitch)   +0x494 float eye height (15 standing / 12 crouching, kStanceEyeHeight)
+#   +0x587 s8 stance (0 stand, 1 crouch)  +0x58C u8 ZOOM LEVEL (0..2, cycled by pad bit 0x400)  +0x594 u8 scoped flag
+#   +0x2C8 arm motion ctrl, +0x304..+0x32B arm action scratch (0x28, cleared on change), +0x4C0 arm action update PTMF, +0x583 s8 arm action idx, +0x585 prev
+#   +0x550 leg motion ctrl, +0x4E0..+0x507 leg action scratch, +0x4CC leg action update PTMF, +0x584 s8 leg action idx, +0x586 prev
+#   +0x274 u32 action bits held, +0x278 u32 action bits pressed, +0x27C prev, +0x284 injected bits (ORed into +0x274/+0x278)
+#     pad bits (Player_ReadPad, mask table *(+0x870)+type*20): [+0]->0x80, [+2]->0x200 reload, [+4]->0x2 jump, [+6]->0x400 zoom, [+8]->0x40, [+A]->0x20 (0x60 = fire);
+#     0x4 crouch (standing), 0x10 stand up (crouched), 0x1 toggles arm act 0<->2 / leg act 2
+#   +0x4DC WeaponMgr* (+0x9C s16 current index, <0 -> +0x178 default weapon; +0x174 Weapon** list; +0x1F6 s8 state)
+#     Weapon: +0x44 WeaponParam* (+0x5E s16 clip size, +0x62 u8 zoom type, +0x80 u16 sound, +0x84..+0x87 u8 reload timings), +0x48 int* RESERVE AMMO (total),
+#             +0x50 s16 weapon id (0xF = no reload), +0x52 s16 AMMO IN CLIP; reload: clip = min(clipSize, *reserve) (sub_0884A144)
+#   +0x5B0+16*n pad samples from PLAYERTHREAD (n = s8 +0x94E), +0x8BC PlayerPadData_Sema, +0x858 pad state, +0x870 pad config
+#   +0x600..+0x624 int[10] recent attacker ids (Player_AddAttacker)   +0x85C look/aim ctrl, +0x860 camera (+0xFC fov, +0x15A/+0x161/+0x162 flags), +0x868 HUD
+#   +0x8C8 s16[6] item-effect timers (saved to gameData+0x22 with yaw/pitch/ammo)   +0x949 s8 player slot   +0x95D dead   +0x95F u8 is-local-view flag
+#
+# Action tables: arm (weapon) actions = 23 x 0x24-byte descriptors at 0x08A5B314 {+0 update PTMF, +0xC enter PTMF, +0x18 motion info};
+# leg (movement) actions = 16 descriptors at 0x08A5B7D0. Both are filled at startup from PTMF pools 0x08A5B0F8 / 0x08A5B650 (pairs in table order;
+# arm act 11 has no enter). Change functions: PlayerArm_SetAction / PlayerLeg_SetAction (also inlined in many handlers).
+# Index -> handler mapping is by table position (high); the meaning of an index is given only where the code shows it.
+
+# ---- human class (vtable kVtbl_Human) ----------------------------------------------
+0x08891810  func  Human_Ctor                       ; high: stores kVtbl_Human (0x08A87638), chains Creature_Ctor (0x0888B978); called by Player_Ctor and GameObject_CreateByType (size 0x5B0)
+0x088917B0  func  Human_Dtor                       ; high: slot 0 of kVtbl_Human, restores vtable, chains Creature_Dtor + operator_delete; called by Player_Dtor
+0x08A87638  data  kVtbl_Human                      ; high: 21-slot vtable (array 0x08A87640); Player overrides slots 0,1,6,7,9,10,13
+0x08891570  func  Human_Reset                      ; medium: vtable slot 1 (Player_Reset calls it first); chains 0x0888B5DC then Human_InitFields
+0x0889159C  func  Human_InitFields                 ; medium: memset + copies vec constants D_09B91B00..08; called by Human_Ctor and Human_Reset
+0x08890FA8  func  Human_VSlot5                     ; medium: vtable slot 5 shared by Human and Player (purpose unknown: motion/sound bookkeeping, calls 0x0888AAB0/0x0888A788/0x0888B580)
+0x088911D0  func  Human_Setup                      ; medium: vtable slot 6 (msg 1); creates weapons (0x08926D84), loads GAMECOMMON via 0x088498E8, installs Human state PTMFs D_08A56A54..80; called by Player_Setup
+0x08891124  func  Human_Release                    ; medium: vtable slot 7 (msg 2); called at end of Player_Release; frees weapon mgr (0x08926FD4)
+0x088910BC  func  Human_HandleMessage              ; medium: vtable slot 10 (Player overrides with Player_HandleMessage); resets arm/leg actions (leg 0xB)
+0x08892D98  func  Human_PlayHitReaction            ; medium: vtable slot 20 (Human and Player); switch kHumanHitReactSwitch on +0xA0 (hit/weapon class, 33 cases) -> Human_HitReact*; voice +0x2B4->+0x88/+0x8A with random cooldown +0x570
+0x08A3480C  data  kHumanHitReactSwitch  0x84       ; high: jump table of Human_PlayHitReaction
+0x08892908  func  Human_HitReactA                  ; medium: hit reaction for classes 0,2,3 (plays voice + motion table D_08A5A92C..D_08A5B010 by stance +0x3D0)
+0x08892478  func  Human_HitReactB                  ; medium: hit reaction for classes 1,7 (motion tables D_08A56B08..)
+0x088926C0  func  Human_HitReactC                  ; medium: hit reaction for classes 4,13..17 (motion tables D_08A59B24..)
+0x08891874  func  Human_HitReactD                  ; medium: hit reaction for classes 5,12 (motion tables D_08A5A2C0..)
+0x08892230  func  Human_HitReactE                  ; medium: hit reaction for classes 6,8..11,18..22 (motion tables D_08A582B4..)
+0x08891FE8  func  Human_HitReactF                  ; medium: hit reaction for classes 23..32 (motion tables D_08A57AE8..)
+0x08892B50  func  Human_HitReactG                  ; medium: hit reaction branch of Human_PlayHitReaction outside the 33-case table (motion tables D_08A59368..)
+0x08891D4C  func  Human_HitReactH                  ; medium: hit reaction chosen before the switch (+0xA2 path) (motion tables D_08A572A4..)
+0x08891AD0  func  Human_HitReactI                  ; medium: hit reaction chosen before the switch, by stance +0x3D0 (motion tables D_08A58AB4..)
+0x08893014  func  Human_StopVoice                  ; high: if g_humanVoiceOwner == this+0xAC, stop sound g_humanVoiceId|0x80000000 with 1000 ms fade (sub_088F7B7C)
+0x09BC9068  data  g_humanVoiceOwner     4          ; high: object id (+0xAC) of the human whose voice last played (Human_HitReact*)
+0x09BC906C  data  g_humanVoiceId        4          ; high: sound id of that voice
+0x08890834  func  HumanSound_ResetAll              ; high: clears g_humanVoiceOwner/g_humanVoiceId and memset(g_weaponSoundSlots, 0, 0x46)
+0x08890A88  func  Human_CalcOrientation            ; medium: (out vec4, human) builds the body rotation quaternion; Player_StateMain stores the result at +0x4A0
+0x08890F10  func  Human_StateLoad                  ; medium: Human state PTMF (D_08A56A80, from Human_Setup); loads Human_LoadGun3rd like Player_StateLoad
+0x08890DAC  func  Human_StateStart                 ; medium: Human state PTMF (D_08A56A8C); sets arm/leg action 0/0 like Player_StateStart
+0x08890D48  func  Human_StateIdle                  ; medium: Human state PTMF (D_08A56A74), 25 insns, no calls
+
+# ---- player class (vtable kVtbl_Player) ------------------------------------------------
+0x088A5510  func  Player_Reset                     ; medium: kVtbl_Player slot 1; Human_Reset + Player_ClearFields
+0x088A553C  func  Player_ClearFields               ; medium: memset/zeroes player-only fields; called by Player_Ctor and Player_Reset
+0x088A5264  func  Player_Setup                     ; medium: kVtbl_Player slot 6 (msg 1): Human_Setup, health +0x188 from max +0x8DA, weapon mgr +0x4DC, installs Player_StateLoad (D_08A5BB34)
+0x088A24EC  func  Player_Update                    ; medium: kVtbl_Player slot 9 (msg 4); calls Human_Update (0x0888C5B4), Player_AddAttacker, Player_PlayHurtSound, PlayerLeg_SetAction
+0x088A4698  func  Player_OnPickup                  ; medium: kVtbl_Player slot 13 (msg 8; gameplay.txt called it Player_Slot13): item id = word 0 of the message; weapon pickups go to weapon mgr +0x4DC (0x08926338 add, 0x08926168, 0x08925EE4), Weapon_Reload 0x0884A144, pickup sound 0x1062, HUD get-item notify 0x088612C0, other items -> Player_UseItem
+0x088A2CA8  func  Player_UseItem                   ; medium: switch D_08A34898[27] on item id-0x44; heals +0x188 up to max +0x8DA; health extension raises gameData+0x1978 (cap 250) and +0x8DA; HUD notify 0x088612C0
+0x08A34898  data  kPlayerItemSwitch     0x6C       ; high: jump table of Player_UseItem
+0x088A331C  func  Player_UseItemA                  ; medium: Human_Update hook: Player_UseItem with id from 0x089264DC
+0x088A3378  func  Player_UseItemB                  ; medium: Human_Update hook: Player_UseItem with id from 0x089264E4
+0x088A3314  func  Player_NopHook                   ; high: empty function, called from Human_Update
+0x088A3304  func  Player_ReturnFalseA              ; high: returns 0; called from 0x0888B07C
+0x088A330C  func  Player_ReturnFalseB              ; high: returns 0; called from 0x0888B07C
+0x088A2A48  func  Player_AddAttacker               ; medium: (player, id): if id not in int[10] at +0x600, shifts the list, stores id at +0x600 and bumps gameData per-player counter (+0x5C + slot*24); called by Player_Update and Player_Die
+0x088A2B10  func  Player_PlayHurtSound             ; medium: maps damage source ids 0x2D000x/0x2E000x/0x3400xx to hurt sounds 0x104D..0x1058 (else table 0x08A5BBB0)
+0x088A5038  func  Player_LoadFromGameData          ; high: restores yaw +0x51C/pitch +0x524/+0x528 from gameData+0x14..0x1C and clip ammo (gameData+0x20: id<<10 | clip) via 0x0884A110
+0x088A50C8  func  Player_SaveToGameData            ; high: writes yaw/pitch/+0x528, current weapon id<<10|clip (+0x50/+0x52) to gameData+0x14..0x20 and the 6 item timers +0x8C8 to gameData+0x22; called on pause and GameScene_Dtor
+0x088A2440  func  Player_SetFlag959                ; high: sets byte +0x959 = 1 (called from 0x08901F48/0x08902990)
+0x088A244C  func  Player_ResetActions              ; medium: resets arm/leg actions to 0 (PlayerArm_SetAction/PlayerLeg_SetAction), Player_ResetAim, sub_08848B84(.,1)
+0x0889CE84  func  Player_IsBelowY8A0               ; high: returns pos.y (+0x1E4) <= +0x8A0
+0x0889E038  func  Player_CheckFallOut              ; high: if airborne (+0x19D==0), y (+0x1E4) < -10 and respawn ptr +0x864: copy it to position +0x1E0 and prev +0x1C0
+0x0889DA2C  func  Player_TickItemTimers            ; medium: counts down 6 s16 timers at +0x8C8 while level runs; at 0 tells HUD (+0x868) icon D_08A5BCE8[i]; timer 4 clears +0x1A4
+0x0889D8D0  func  Player_UpdateCountdown           ; high: if gameData+0x1A2E: counts gameData+0x1982 (s16 frames) down, HUD shows seconds (0x08860174), beep 0x10CA each second below 31 s, at 0 sends GameMsg 6 (arg 5) = time up
+0x0889EB94  func  Player_StopLoopSound             ; medium: if +0x95C set: clear it and stop sound (0x088F73F0 id |0x80000000) with fade a1
+0x0889EBEC  func  Player_UpdateLoopSound           ; medium: end of Player_StateMain; manages looping sound flag +0x95C, +0x8D6/+0x8D8 (distance 250, 1e8)
+0x0889EDF8  func  Player_UpdateViewMatrix          ; medium: builds view matrix from yaw +0x51C / pitch +0x524 (0x08879A98/0x08879A48) into D_09BDC64C target
+0x0889CEA8  func  Player_UpdateWeaponModel         ; medium: from Player_StateMain; current weapon (0x08926BD8) -> 0x088ED8B8/0x088ED7A8 attach
+0x0889EFF0  func  Player_UpdateHud                 ; medium: from Player_StateMain and net states; HUD +0x868 refresh: health +0x188, weapon/ammo, gameData +0x1930..0x1999
+0x0889F360  func  Player_HudSetFlag                ; medium: from Human_Update; 0x0886169C(HUD +0x868, +0x598)
+0x0889DAF4  func  Player_UpdateRoomId              ; medium: finds room under position +0x1E0 (0x088E8D74/0x088E8948); on change marks it visited (0x088EB434, 0x0890832C)
+
+# ---- player states (+0x70) and pad --------------------------------------------------
+0x08A5BB34  data  kPlayerStateLoad      0xC        ; high: PTMF {0,-1,Player_StateLoad}, installed by Player_Setup
+0x08A5BB40  data  kPlayerStateWarp      0xC        ; high: PTMF {0,-1,Player_StateWarpBegin}, installed by Player_HandleMessage after fade-out + "DEMOCAMERA" lookup
+0x08A5BB4C  data  kPlayerStateDead      0xC        ; high: PTMF {0,-1,0x08A0AA8C}, installed by Player_Die
+0x08A5BBDC  data  kPlayerStateWait      0xC        ; high: PTMF {0,-1,Player_StateWait}
+0x08A5BBE8  data  kPlayerStateStart     0xC        ; high: PTMF {0,-1,Player_StateStart}
+0x08A5BBF4  data  kPlayerStateMain      0xC        ; high: PTMF {0,-1,Player_StateMain}
+0x08A5BC00  data  kPlayerStateMainNet   0xC        ; high: PTMF {0,-1,0x08A08B88} (network play main state)
+0x0889D4C4  func  Player_StateWarpBegin            ; medium: player state (kPlayerStateWarp): moves position +0x1E0 to destination from gameData (0x0890879C), resets zoom +0x58C, hides HUD, 10-frame timer +0x8E4, then Player_StateWarpWait
+0x0889D1C4  func  Player_StateWarpWait             ; medium: player state (D_08A5BCF0) after Player_StateWarpBegin; fades (0x088711B8), then Player_StateWarpEnd
+0x0889CF94  func  Player_StateWarpEnd              ; medium: player state (D_08A5BD08); restores HUD/camera and returns to Player_StateMain (D_08A5BD14)
+0x0889D2D0  func  Player_WarpUpdateCamera          ; medium: shared by Player_StateWarpWait/End; uses demo camera node D_08A5BB10 ("DEMOCAMERA") via 0x088F72F8
+0x08A5BB10  data  g_playerDemoCameraNode  4        ; high: written by Player_HandleMessage = FileReq_FindInPak(.., "DEMOCAMERA")
+0x0889DF54  func  PlayerPad_Consume                ; high: takes PlayerPadData_Sema (+0x8BC), replays the buffered samples +0x5B0 (count s8 +0x94E) through Player_ReadPad/Player_UpdateLook into +0x6D0, releases
+0x088A1568  func  PlayerPad_ApplyLookAccel         ; medium: scales an analog value by pad config +0x50 (free-look acceleration, %) and +0x51; called twice by Player_ReadPad
+0x088A1D9C  func  PlayerPad_KeysToAxisA            ; high: two button masks (cfg+0x10/+0x12) -> -127/+127 axis value; sets double-tap bits 0x400000/0x800000/0x1000000
+0x088A1E58  func  PlayerPad_KeysToAxisB            ; high: identical copy of PlayerPad_KeysToAxisA used for the other axis
+0x0889EA88  func  Player_GetZoomLookScale          ; high: kZoomLookScale[weaponParam+0x62][zoom +0x58C] (1.0 if no weapon); called by Player_UpdateLook
+0x08A5BCAC  data  kZoomLookScale        0x30       ; high: look-speed multiplier per zoom type x level {1,.5,.5},{1,.5,.25},{1,.25,.125},{1,.25,.125}
+0x0889E208  func  Player_UpdateZoom                ; high: pad bit 0x400 (zoom) cycles zoom level +0x58C (not during arm act 5/10), FOV from kZoomFovTable[zoomType][level] to camera +0x860, zoom sounds 0x105B..0x1061
+0x08A5BC6C  data  kZoomFovTable         0x40       ; high: per zoom type (weaponParam+0x62) 4 floats: FOV per zoom level, negative = end
+0x0889EA18  func  Player_ResetZoom                 ; medium: clears zoom +0x58C / +0x95F and restores camera/HUD (same callees as Player_UpdateZoom exit)
+0x0889EAF0  func  Player_ApplyWeaponAim            ; medium: current weapon -> aim ctrl +0x85C (0x08849D04/0x08849CA4/0x08849C44)
+0x088A0CB8  func  Player_UpdateAimParams           ; medium: from Player_StateMain (yaw, pitch, +0x58F); table D_08A5BC0C {3,10,30,..}; uses on-ground +0x19D and +0x378
+0x0889F514  func  Player_UpdateCamera              ; medium: from Player_StateMain: camera +0x860/+0x85C position from +0x1E0 + eye +0x494, yaw/pitch, writes D_09BC90C0..0x912C
+0x0889F394  func  Player_CameraFollowAngles        ; medium: camera +0x860 angles from yaw +0x51C / pitch +0x524 (+0x8C0)
+0x0889FF6C  func  Player_UpdateCameraShake         ; medium: from arm act 3 update; weapon (0x0897501C) camera offset
+0x088A0128  func  Player_UpdateWeaponPose          ; medium: from Player_StateMain: first-person weapon transform from +0x1E0/+0x4A0/yaw/pitch (Mtx44 build), writes +0x800
+0x088A0A08  func  Player_UpdateWeaponSway          ; medium: from Player_StateMain: weapon (0x0897501C) offset into +0x790..+0x79C
+0x088A0F34  func  Player_UpdateAutoAim             ; medium: from Player_StateMain: lock-on/aim assist target (+0x874..+0x88F, +0x94A target slot, angles 60/120 deg)
+0x088A1354  func  Player_ResetAim                  ; medium: clears aim target +0x874/+0x878/+0x94A state; 8 callers (aim, item, reset)
+0x088A1530  func  Player_ClearAimTarget            ; high: +0x94A = -1 then tail-calls Player_ResetAim
+0x088A153C  func  Player_InitAim                   ; high: +0x874 = 0, +0x878 = -1.0f, +0x87C = dt, +0x88C/+0x88D = 0, +0x94A = -1
+0x088A0F20  func  Player_SetAimFlag                ; high: +0x963 = 1, +0x94A = -1 (from arm act 3 enter)
+0x0889DBD4  func  Player_UpdateWeaponSwitch        ; medium: from Player_StateMain: weapon change/motion reset (Human_LoadGun3rd, 0x08925B58, PlayerLeg_SetAction), motions 0 on +0x2C8/+0x550
+0x088A3420  func  Player_EquipWeapon               ; medium: like Player_UpdateWeaponSwitch: Human_LoadGun3rd, resets actions 0/0, Player_ResetAim twice
+0x088A36F8  func  Player_RebuildWeapons            ; medium: from 0x089004E8/0x08900724 (scene states): rebuilds weapon mgr contents (0x08927F60, 0x08927F04, 0x08927DD4; g_dev_flags+3 branch = debug all-weapons?), Heap_ProcessPendingFrees, then Player_EquipWeapon + HUD (0x0885F784)
+0x088A3844  func  Player_RefreshWeapons            ; medium: from GameScene_StatePause and 0x08901B28: 0x08925E28/0x08927F60/0x08927DE4 on weapon mgr
+0x088A4BF4  func  Player_WeaponMgrHook             ; medium: from 0x0892B8A4; current weapon list ops (0x089283F8/0x08928004/0x08926418)
+0x088A4E14  func  Player_ApplyGameDataItems        ; medium: from GameScene_Update; copies item state from gameData (memcpy) and HUD/radar (0x0886018C, 0x088CBFB0)
+0x0889B83C  func  PlayerArm_TryFire                ; medium: if weapon mgr +0x1F6 in {0,2}: 0x08925BB8 (fire) ; called by Player_OnPickup
+0x0889B87C  func  Player_WeaponTick                ; medium: current weapon -> 0x08925ED4 (from net main state)
+
+# ---- player arm (weapon) actions: table 0x08A5B314 ----------------------------------------
+0x08A5B314  data  kPlayerArmActions     0x33C      ; high: 23 x 0x24 descriptors {update PTMF, enter PTMF, motion info}; index in +0x583
+0x08A5B0F8  data  kPlayerArmActionPtmfs 0x21C      ; high: 45 PTMFs {0,-1,func} = update/enter pairs of kPlayerArmActions (not referenced by code; copied at init)
+0x0889BF6C  func  PlayerArm_SetAction              ; high: (human, idx): prev +0x585 = +0x583, +0x583 = idx, memset +0x304 (0x28), motion ctrl +0x2C8 <- desc, call desc enter PTMF, +0x4C0 = desc update PTMF
+0x0889AE28  func  PlayerArm_CheckInput             ; high: shared by arm acts 0,1,2,7: pad bits -> arm act 22 (0x20000000), 5 reload (0x200 + Weapon_CanReload 0x0884A198), 10 fire (0x60), 3/6/15/16 (0x80)
+0x0889AB7C  func  PlayerArm_IdleUpdate             ; high: arm act 0 (default; set by Player_StateStart, end of most acts); PlayerArm_CheckInput, bit 0x1 -> act 2, AI path -> act 21
+0x0889ADEC  func  PlayerArm_IdleEnter              ; high: arm act 0 enter: eye height +0x494 = kStanceEyeHeight[stance +0x587]
+0x08A34890  data  kStanceEyeHeight      0x8        ; high: {15.0, 12.0} eye height by stance (stand, crouch)
+0x0889A0EC  func  PlayerArm_Act01Update            ; medium: arm act 1 update (bit 0x1 -> act 2, PlayerArm_CheckInput)
+0x0889A204  func  PlayerArm_Act01Enter             ; medium: arm act 1 enter (eye height by stance)
+0x08899CAC  func  PlayerArm_Act02Update            ; medium: arm act 2 update (bit 0x1 -> act 0, PlayerArm_CheckInput)
+0x08899DC8  func  PlayerArm_Act02Enter             ; medium: arm act 2 enter (eye height by stance)
+0x08896BB0  func  PlayerArm_Act03Update            ; medium: arm act 3 update (bit 0x80 action; 1358 insns; -> acts 0,4,5,10,15 and leg 0/4; scoped flag +0x594)
+0x088980E8  func  PlayerArm_Act03Enter             ; medium: arm act 3 enter: motion 0x1F (0x22 if +0x594), forces stance stand, leg act 3, Player_SetAimFlag
+0x088966CC  func  PlayerArm_Act04Update            ; medium: arm act 4 update (-> 0, 5, 10)
+0x08896B70  func  PlayerArm_Act04Enter             ; medium: arm act 4 enter, motion 0x21
+0x08895F68  func  PlayerArm_ReloadUpdate           ; high: arm act 5 (entered on pad 0x200 when Weapon_CanReload); counts reload timings +0x308..+0x30E, -> 10 or 0
+0x08896338  func  PlayerArm_ReloadEnter            ; high: arm act 5 enter: motion 0x20, Weapon_Reload (0x0884A144: clip +0x52 = min(clipSize, *reserve)), timings from weaponParam+0x84..0x87
+0x08895BF4  func  PlayerArm_Act06Update            ; medium: arm act 6 update (bit 0x80 -> act 3)
+0x08895CFC  func  PlayerArm_Act06Enter             ; medium: arm act 6 enter (+0x540)
+0x08895AB8  func  PlayerArm_Act07Update            ; medium: arm act 7 update (PlayerArm_CheckInput, -> 0)
+0x08895BD4  func  PlayerArm_Act07Enter             ; medium: arm act 7 enter
+0x0889562C  func  PlayerArm_Act08Update            ; medium: arm act 8 update (only Player_UpdateLook)
+0x08895660  func  PlayerArm_Act08Enter             ; medium: arm act 8 enter
+0x0889506C  func  PlayerArm_Act09Update            ; medium: arm act 9 update (only Player_UpdateLook)
+0x088950A0  func  PlayerArm_Act09Enter             ; medium: arm act 9 enter
+0x08894998  func  PlayerArm_FireUpdate             ; medium: arm act 10 (entered on fire bits 0x60); weapon fire 0x08925BB8, -> 0 or 10
+0x08894CB0  func  PlayerArm_FireEnter              ; medium: arm act 10 enter: checks bits 0x20/0x40, weapon calls 0x08925834/0x08925884/0x089258E4
+0x08894990  func  PlayerArm_Act11Update            ; medium: arm act 11 update, empty (act 11 has no enter)
+0x08894980  func  PlayerArm_Act12Update            ; medium: arm act 12 update, empty
+0x08894988  func  PlayerArm_Act12Enter             ; medium: arm act 12 enter, empty
+0x08894538  func  PlayerArm_DeathUpdate            ; high: arm act 13 (Player_Die sets arm 0xD / leg 9); death sounds 0x106F/0x1070
+0x08894904  func  PlayerArm_DeathEnter             ; high: arm act 13 enter (+0x1A0/+0x1A1, 90.0)
+0x08894490  func  PlayerArm_Act14Update            ; medium: arm act 14 update, empty
+0x08894498  func  PlayerArm_Act14Enter             ; medium: arm act 14 enter, +0x400 = 1
+0x08898CBC  func  PlayerArm_Act15Update            ; medium: arm act 15 update (bit 0x80 -> 3; +0x518/+0x538/+0x53C)
+0x08898EFC  func  PlayerArm_Act15Enter             ; medium: arm act 15 enter, motion 0x21
+0x08898AA8  func  PlayerArm_Act16Update            ; medium: arm act 16 update (bit 0x80 -> 3; +0x514)
+0x08898BB8  func  PlayerArm_Act16Enter             ; medium: arm act 16 enter, motion 0x1F
+0x0889839C  func  PlayerArm_Act17Update            ; medium: arm act 17 update (-> 0, 5, 10; +0x50C/+0x510)
+0x08898A6C  func  PlayerArm_Act17Enter             ; medium: arm act 17 enter
+0x08894190  func  PlayerArm_Act18Update            ; medium: arm act 18 update (death-like, counter +0x304 to 25.5)
+0x08894240  func  PlayerArm_Act18Enter             ; medium: arm act 18 enter: sound 0x106F like PlayerArm_DeathEnter
+0x08893D64  func  PlayerArm_Act19Update            ; medium: arm act 19 update: picks a random waypoint (Waypoint_PickRandom), moves position +0x1E0 there, Player_UpdateRoomId, -> arm 0 / leg 0 (net respawn?)
+0x08893F58  func  PlayerArm_Act19Enter             ; medium: arm act 19 enter (30.0)
+0x08893B0C  func  PlayerArm_Act20Update            ; medium: arm act 20 update (-> arm 0 / leg 0)
+0x08893C6C  func  PlayerArm_Act20Enter             ; medium: arm act 20 enter: motion 2, leg act 14
+0x08893708  func  PlayerArm_Act21Update            ; medium: arm act 21 update (AI: entered from idle when +0xA2==0xA and the local player is close/facing); PlayerArm_Act21CheckPlayer
+0x08893928  func  PlayerArm_Act21Enter             ; medium: arm act 21 enter: leg act 15
+0x08893A0C  func  PlayerArm_Act21CheckPlayer       ; medium: local player within 240 and angle tests (50/120 deg)
+0x08893068  func  PlayerArm_Act22Update            ; medium: arm act 22 (pad bit 0x20000000): motion 0x22, sound 0x11D3, spawns 0x340029 at +0x4A0, releases target +0x548 at end
+0x08893464  func  PlayerArm_Act22Enter             ; medium: arm act 22 enter, motion 0x21
+
+# ---- player leg (movement) actions: table 0x08A5B7D0 ----------------------------------------
+0x08A5B7D0  data  kPlayerLegActions     0x240      ; high: 16 x 0x24 descriptors; index in +0x584
+0x08A5B650  data  kPlayerLegActionPtmfs 0x180      ; high: 32 PTMFs = update/enter pairs of kPlayerLegActions
+0x0889BEA4  func  PlayerLeg_SetAction              ; high: (human, idx): +0x3FC/+0x3FE = 0, prev +0x586, +0x584 = idx, memset +0x4E0 (0x28), motion ctrl +0x550, enter PTMF, +0x4CC = update PTMF
+0x0889A64C  func  PlayerLeg_CheckStance            ; high: by stance +0x587: bit 0x2 on ground -> leg 5 (jump); standing bit 0x4 -> leg 6 (crouch); crouched bit 0x10 -> leg 7 (stand up); bit 0x1 -> leg 2
+0x08899244  func  PlayerLeg_CheckStance2           ; medium: same decision as PlayerLeg_CheckStance (legs 7,6,5,0) for other callers
+0x0889A4F4  func  PlayerLeg_CheckStartMove         ; medium: stick input (22.5 deg) -> leg act 1
+0x088996F8  func  PlayerLeg_UpdateMove             ; medium: shared movement integrator (6 callers): speed +0x378, yaw, position +0x1E0, uses table D_08A5BA14/D_08A5BA44
+0x0889A240  func  PlayerLeg_IdleUpdate             ; high: leg act 0 (default); PlayerLeg_CheckStance / PlayerLeg_CheckStartMove
+0x0889A9C8  func  PlayerLeg_IdleEnter              ; high: leg act 0 enter
+0x08899E04  func  PlayerLeg_MoveUpdate             ; medium: leg act 1 (from PlayerLeg_CheckStartMove), back to 0
+0x0889A0C4  func  PlayerLeg_MoveEnter              ; medium: leg act 1 enter
+0x08899000  func  PlayerLeg_Act02Update            ; medium: leg act 2 (pad bit 0x1), speed 1.8/0.34
+0x088995C4  func  PlayerLeg_Act02Enter             ; medium: leg act 2 enter
+0x08896484  func  PlayerLeg_Act03Update            ; medium: leg act 3 (set by arm act 3 enter)
+0x0889666C  func  PlayerLeg_Act03Enter             ; medium: leg act 3 enter, motion 0x1F
+0x08895D20  func  PlayerLeg_Act04Update            ; medium: leg act 4
+0x08895F08  func  PlayerLeg_Act04Enter             ; medium: leg act 4 enter, motion 0x20
+0x08895680  func  PlayerLeg_JumpUpdate             ; high: leg act 5 (pad bit 0x2 while on ground +0x19D), 1.8
+0x08895880  func  PlayerLeg_JumpEnter              ; high: leg act 5 enter: motion 0x1A, 3.75 jump speed?, arm act 7
+0x088950C0  func  PlayerLeg_CrouchUpdate           ; high: leg act 6 (standing + pad 0x4): eye height +0x494 toward 12.0
+0x088954F4  func  PlayerLeg_CrouchEnter            ; high: leg act 6 enter
+0x08894E00  func  PlayerLeg_StandUpUpdate          ; high: leg act 7 (crouched + pad 0x10): eye height toward 15.0
+0x0889504C  func  PlayerLeg_StandUpEnter           ; high: leg act 7 enter
+0x08894970  func  PlayerLeg_Act08Update            ; medium: leg act 8 update, empty
+0x08894978  func  PlayerLeg_Act08Enter             ; medium: leg act 8 enter, empty
+0x088944A4  func  PlayerLeg_DeathUpdate            ; high: leg act 9 (Player_Die)
+0x08894530  func  PlayerLeg_DeathEnter             ; high: leg act 9 enter, empty
+0x08894480  func  PlayerLeg_Act10Update            ; medium: leg act 10 update, empty
+0x08894488  func  PlayerLeg_Act10Enter             ; medium: leg act 10 enter, empty
+0x08894108  func  PlayerLeg_Act11Update            ; medium: leg act 11 (Human_HandleMessage sets it)
+0x08894188  func  PlayerLeg_Act11Enter             ; medium: leg act 11 enter, empty
+0x08893F7C  func  PlayerLeg_Act12Update            ; medium: leg act 12
+0x088940AC  func  PlayerLeg_Act12Enter             ; medium: leg act 12 enter (+0x4E4/+0x4EC/+0x4F4 = 0, 2.0, 0.08)
+0x08893D54  func  PlayerLeg_Act13Update            ; medium: leg act 13 update, empty
+0x08893D5C  func  PlayerLeg_Act13Enter             ; medium: leg act 13 enter, empty
+0x08893AFC  func  PlayerLeg_Act14Update            ; medium: leg act 14 update, empty (set by arm act 20 enter)
+0x08893B04  func  PlayerLeg_Act14Enter             ; medium: leg act 14 enter, empty
+0x088934C4  func  PlayerLeg_Act15Update            ; medium: leg act 15 (set by arm act 21 enter), -> leg 0
+0x08893698  func  PlayerLeg_Act15Enter             ; medium: leg act 15 enter, motion 0x23
+
+# ---- waypoint graph + A* path finder (enemy AI) ------------------------------------------
+0x09BC9070  data  g_pathFinder          4          ; high: PathFinder* created by PathFinder_Create, freed by PathFinder_Destroy
+0x0889C6E0  func  PathFinder_Create                ; high: new 0x14 {+0 request queue, +4 node array n*0x1C, +0x10 n}; stores g_pathFinder; n = waypoint count + 10 (level load 0x08903744)
+0x0889C668  func  PathFinder_Destroy               ; high: delete[] nodes, delete, g_pathFinder = 0
+0x0889C6D4  func  PathFinder_Get                   ; high: return g_pathFinder (13 AI callers)
+0x0889C130  func  PathFinder_Request               ; high: (pf, req): async req (+0x18) appended to queue +0, else immediate A* (start/goal +4/+8)
+0x0889C030  func  PathFinder_Update                ; high: runs A* on the head request of the queue, pops it when finished (result 2/3)
+0x0889C270  func  PathFinder_Search                ; high: A* main loop: pop open list +8, expand waypoint links, g +0xC / h +0x10 / f +0x14 (distance 0x08906AF4), flags req+0x14 bit 1/2/4
+0x0889C54C  func  PathFinder_OpenInsert            ; high: insert node into open list +8 sorted by f (+0x14)
+0x0889C5D8  func  PathFinder_ResetNodes            ; high: relinks node pool (stride 0x1C) as free list +0xC, g/h/f = 1e8
+0x09BC91F4  data  g_waypointCount       4          ; high: written by Waypoint_InitPools; PathFinder_Create gets it + 10
+0x09BC91F8  data  g_waypointList        4          ; high: linked list of waypoints (next +0x10; pos +0, +0x1C/+0x20 size, +0x24 flags, +0x26 type, +0x27 area, +0x14 links)
+0x088A75DC  func  Waypoint_InitPools               ; high: (n): allocates waypoint pool (0x30 each, Waypoint_Ctor), link pool (0x10 each, WaypointLink_Ctor) and an id table (0x3E8 bytes, -1)
+0x088A74C8  func  Waypoint_FreeAll                 ; high: deletes the pools, clears g_waypoint* globals (level unload 0x089040B4)
+0x088A747C  func  Waypoint_Ctor                    ; high: element ctor of the 0x30-byte waypoint pool (__construct_new_array)
+0x088A6FA0  func  WaypointLink_Ctor                ; high: element ctor of the 0x10-byte link pool
+0x088A7328  func  Waypoint_Alloc                   ; high: takes a waypoint from the pool and links it into g_waypointList
+0x088A6FBC  func  Waypoint_Create                  ; high: (pos, type, flags, area, w, h): Waypoint_Alloc + fills +0..0xC, +0x1C, +0x20, +0x26, +0x24|=, +0x27
+0x088A7234  func  Waypoint_LoadList                ; high: (records, n): 14-byte records (s16 x,y,z, size*1/16, u16 flags, u8 type, u8 area) -> Waypoint_Create
+0x088A7058  func  Waypoint_LoadLinks               ; medium: level load: creates links between waypoints (Waypoint_AddLink)
+0x088A6750  func  Waypoint_AutoLink                ; medium: level load alternative: links waypoints by distance/room (0x088E8D74), count to D_09BC9210
+0x088A6DFC  func  Waypoint_AddLink                 ; high: allocates a link from the pool (D_09BC9204/08) and attaches it
+0x088A6240  func  Waypoint_ClearVisited            ; high: clears +0x18 of every waypoint (before each A* search)
+0x088A6268  func  Waypoint_CollectInArea           ; high: (area, out[], max): waypoints of area a0, size <= 100, type 0
+0x088A62D8  func  Waypoint_CollectInAreaSmall      ; high: (area, out[]): waypoints of area a0, size <= 70, type < 3
+0x088A633C  func  Waypoint_PickRandom              ; medium: random (0x08907858) waypoint from g_waypointList; called by arm act 19
+0x088A64BC  func  Waypoint_FindNearest             ; medium: (pos, start): nearest waypoint whose height band contains pos.y (14 AI callers)
+0x088A605C  func  Waypoint_IsLinkClear             ; medium: line/room test between two waypoints (0x088ED034/0x088D61E4); used by PathFinder_Search flag 4
+0x088A5DD8  func  Waypoint_RayTest                 ; medium: collision ray test helper of Waypoint_IsLinkClear (D_08A5BD50)
+0x088A5B98  func  Waypoint_TestDirections          ; medium: only caller 0x0887F3BC (AI); runs Waypoint_RayTest three times at angles 0.39/6.28/0.79 rad around a node
+
+# ---- human weapon sound channels ---------------------------------------------------------
+0x09BC9020  data  g_weaponSoundSlots    0x46       ; high: 7 groups x 10 "channel in use" bytes; Human +0x57C s8[7] = channel held per group (-1 none)
+0x08A56A1C  data  kWeaponSoundTable     0x38       ; high: 7 x 8 bytes: u16 sound ids indexed by kind (+0..+6); the allocated channel number is added to the id
+0x088907AC  func  WeaponSound_GroupForId           ; medium: weapon id (+0x50) -> sound group 0..6 or -1
+0x08890684  func  Human_GetWeaponSoundId           ; high: (human, weapon, default, kind, alloc): allocates/frees a channel in g_weaponSoundSlots for the weapon's group, returns kWeaponSoundTable id + channel
+0x088905E8  func  Human_StopWeaponSounds           ; high: for the 7 groups: frees channel +0x57C[i] and stops its sound (0x088F7B70); +0x576 = 0; called by many arm-action enters and Player_Die
+0x08890414  func  Human_PlayWeaponSound            ; medium: Human_GetWeaponSoundId(alloc) + start positional sound (0x088F7898/0x088F7B1C/0x088F7AA0); arm acts 3/17/22, 0x08898CBC
+0x0889052C  func  Human_ReleaseWeaponSound         ; medium: Human_GetWeaponSoundId(free) + sound update/stop (0x088F7B9C/0x088F7B1C); arm acts 15/16/17 and act 22 enter
+
+# ---- bullet (kVtbl_Bullet slot 11) and projectile kinds 48..58 ----------------------------
+# kind k initial state = PMF at 0x08A5BD90 + 12*k (see w1_088B.txt); func word at +8.
+0x088A7968  func  Bullet_OnHit                     ; medium: kVtbl_Bullet slot 11 (msg 6): impact FX (Bullet_PlayImpact 0x088C739C), explosions (0x088E9EB0), then state = Bullet_StateStopSoundAndDelete (D_08A5C304), timer +0x268 = 90*dt
+0x088A94D4  func  Bullet_PostHitMessage            ; medium: 7 projectile-kind callers: packs pos*16 / dir*16384, sends GameMsg 6 (0x088EC2F4) to the bullet (-> Bullet_OnHit) and sets +0x66 = 1
+0x088A9734  func  Bullet_AcquireEffectSlot         ; high: returns base +0x29A + slot; if +0x2A2 < 0 reserves the first free byte of g_bulletEffectSlots row +0x2A1 (count +0x2A0) into +0x2A2
+0x088A964C  func  Bullet_UpdateLoopSound           ; medium: room id +0xB4 (0x088E8D74/0x088E8948), looping sound +0x294/+0x296/+0x298 with Bullet_AcquireEffectSlot; 5 callers (0x0896E304..)
+0x088A980C  func  Bullet_ClearLinkedTargets        ; medium: finds live objects of type 13 (+0xB0) whose id matches bullet +0x278 / +0x27C and clears their +0x274 / +0x278
+0x088A9928  func  Bullet_NearestHitInList          ; medium: walks the hit-record list (0x088D61DC/0x088D61EC) returning the record nearest (Vec3 distance 0x08906AF4); 12 kind callers
+0x088ADD48  func  Bullet_Kind49_Update             ; medium: kind 49 initial state (PMF 0x08A5BFDC): velocity-aligned model via Vec4_Ptr*/Vec3_Sub/Mtx44_SetScale helpers
+0x088AD72C  func  Bullet_Kind50_Update             ; medium: kind 50 initial state (PMF 0x08A5BFE8)
+0x088AD078  func  Bullet_Kind51_Update             ; medium: kind 51 initial state (PMF 0x08A5BFF4); same code as Bullet_Kind52_Update
+0x088AC9C4  func  Bullet_Kind52_Update             ; medium: kind 52 initial state (PMF 0x08A5C000)
+0x088AC1A0  func  Bullet_Kind53_Update             ; medium: kind 53 initial state (PMF 0x08A5C00C); same code as Bullet_Kind54_Update (drag 0.95, ranges 240/260)
+0x088AB97C  func  Bullet_Kind54_Update             ; medium: kind 54 initial state (PMF 0x08A5C018)
+0x088AB134  func  Bullet_Kind55_Update             ; medium: kind 55 initial state (PMF 0x08A5C024); same code as Bullet_Kind56_Update
+0x088AA8EC  func  Bullet_Kind56_Update             ; medium: kind 56 initial state (PMF 0x08A5C030)
+0x088A9E44  func  Bullet_Kind57_Update             ; medium: kind 57 initial state (PMF 0x08A5C03C); tracer (0x088C7DDC)
+0x088A9A28  func  Bullet_Kind58_Update             ; medium: kind 58 initial state (PMF 0x08A5C048); piercing sweep (0x088B582C) + aligned beam effect (0x088C78B8), range 200
+0x088ADC10  func  Bullet_ShootableHitTestSegment   ; medium: hit-test PMF (D_08A5C09C and D_08A5C0A8) stored at +0x110/+0x11C by Bullet_SetupShootable: segment-sphere 0x089064F4 + hit record 0x088D6130
+0x088ADAD4  func  Bullet_ShootableHitTestSphere    ; medium: hit-test PMF D_08A5C0B4 (+0x128): distance test (0x08906AF4) + hit record 0x088D6130
+0x088A9A04  func  Bullet_CopyVec4                  ; high: *a0 = *a1 (16 bytes); PMF D_08A5C0C0 (+0x134) of shootable bullets
+0x088AE4E8  func  Bullet_Kind48_CoreUpdate         ; medium: shared update of all kind-48 sub-kinds (8 callers); sound 0x1151, on end switches to Bullet_Kind48_Falling (D_08A5C1C4)
+0x088AE324  func  Bullet_Kind48_Explode            ; medium: from Bullet_Kind48_CoreUpdate: sphere test (0x088B5AE4), Bullet_NearestHitInList, explosion 0x088E9EB0
+0x088AF194  func  Bullet_Kind48_Falling            ; medium: state PMF D_08A5C1C4/D_08A5C1D0: tumbling fall (0.03), then Bullet_Kind48_Drift (D_08A5C1B8)
+0x088AF11C  func  Bullet_Kind48_Drift              ; high: state PMF D_08A5C1B8: prev pos +0x1C0 = pos, pos += vel +0x1D0, +0x200 += vel, age +0x260++, tail-calls Bullet_Kind48_CoreUpdate
+0x088AFF04  func  Bullet_Kind48_Homing3            ; medium: kind 48 sub-kind 3 (g_bulletKind48SubStates[3], PMF D_08A5C17C)
+0x088AFD50  func  Bullet_Kind48_Homing4            ; medium: kind 48 sub-kind 4 (PMF D_08A5C188): targets the local player, Bullet_Kind48_CoreUpdate
+0x088AF4D4  func  Bullet_Kind48_Homing5            ; medium: kind 48 sub-kinds 5,6,7 (PMFs D_08A5C194/A0/AC); writes shared target D_09BC9694..A0
+
+# ---- small math helpers (used by bullet kinds) ---------------------------------------------
+0x088AEFB4  func  Mtx44_ApplyEulerRotation         ; high: (mtx, angles xyz): builds a rotation matrix from cos/sin of the 3 angles and multiplies it into mtx (0x08879AF0); 58 callers
+0x088AE24C  func  Mtx44_SetScale                   ; high: m[0]=f12, m[5]=f13, m[10]=f14
+0x088AE25C  func  Vec3_Length                      ; high: VFPU vdot.t + vsqrt.s of *a0
+0x088AE280  func  Vec2_Length                      ; high: sqrt(f12*f12 + f13*f13)
+0x088AE2A4  func  Vec4_PtrX                        ; high: return a0 (x component accessor)
+0x088AE294  func  Vec4_PtrY                        ; high: return a0 + 4
+0x088AE29C  func  Vec4_PtrZ                        ; high: return a0 + 8
+0x088AE2AC  func  Vec3_Sub                         ; high: out = a - b (xyz), w = 1.0

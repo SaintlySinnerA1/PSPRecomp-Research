@@ -1,0 +1,307 @@
+# w1_088E -- 0x088E0000..0x088EFFFF: game object system (spawn, pool, ids, messages, object manager), Actor/Gimmick/Level base classes, particle manager
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Vtables: obj+0xC0 holds (array - 8); that stored address is what is named kVtbl_*; slot N is at kVtbl_X + 8 + 4*N.
+# Names already proposed in gameplay.txt (GameObject_Spawn, GameMsg_*, GameObject_Ctor/Dtor, Actor_Ctor/Dtor, Level_LoadRoot,
+# Level_CreateGimmicks) are repeated here with the SAME name and better evidence.
+
+# ---- object manager (g_objMgr, 0x178 bytes, created by GameScene) ------------------------------------
+0x09BDB068  data  g_objMgr  4                        ; high: written only by ObjMgr_Ctor (this) and ObjMgr_Dtor (0); read by ObjMgr_Get (90 callers). Layout: +0xC8 root object (type-1 ObjSpawner, also the default message sender), +0xCC head of the live object list (sorted by obj+0xB0 ascending, links obj+0x80 prev / +0x84 next), +0xD0/+0xD4/+0xD8/+0xDC four marker GameObjects with priority 6/0xF/0x11/0x13 (objects between +0xD0 and +0xD4 = all actors: creatures, items, gimmicks, shots), +0xE0 = +0xD0, +0xE4 = +0xDC, +0xE8 delayed message queue, +0xEC free message pool (50 x 0x68), +0xF0/+0xF4 scratch arrays (0xC8 each), +0x148..+0x154 owned objects, +0x158 30/fps, +0x15C fps/30, +0x16C frame counter, +0x170 s16 gathered-object count (array at +0x0), +0x172/+0x173 u8 flags (+0x173: pause timer disabled)
+0x088ED034  func  ObjMgr_Get                        ; high: returns g_objMgr (90 callers; GameObject_Ctor stores it at obj+0x64)
+0x088ED040  func  ObjMgr_Create                     ; high: operator new(0x178) + ObjMgr_Ctor; called from game-scene setup 0x08903DFC
+0x088ECC48  func  ObjMgr_Ctor                       ; high: stores this in g_objMgr; clears g_objPoolHead/g_objPoolCount, g_objNextSerial = 1; inits g_objIdCounters (0x10000) / g_objIdCountersB (0x800000); allocates 50 messages of 0x68 (GameMsg_Clear) into +0xEC; calls the per-class static-init functions (0x0888BA98, 0x08890834, enemy classes...) and LightPreset_CreateAll
+0x088ECAC4  func  ObjMgr_Dtor                       ; high: (mgr, deleteFlag) removes every live object (ObjMgr_RemoveObject), frees the message pool/queue, clears g_objMgr, ObjPool_DeleteAll, LightPreset_DeleteAll; called by GameScene_Release (0x089040B4)
+0x088EC9A4  func  ObjMgr_CreateMarkers              ; high: news 4 plain GameObjects (0xD0) with priority 6, 0xF, 0x11, 0x13 into mgr+0xD0..+0xDC, gives each an id and adds it to the live list; these bracket the actor range of the sorted list
+0x088EC610  func  ObjMgr_AddObject                  ; high: (mgr, obj) -> ObjMgr_AddChild(mgr, mgr+0xC8 root, obj); 28 callers, always right after GameObject_Spawn + setup message
+0x088EC61C  func  ObjMgr_AddChild                   ; high: (mgr, parent, obj): obj+0x88 = parent; insert into live list (mgr+0xCC) sorted by s16 obj+0xB0 (links +0x80/+0x84); append to parent's child list (parent+0x8C first child, siblings +0x90 prev / +0x94 next)
+0x088EC7A0  func  ObjMgr_InsertSorted               ; high: (mgr, obj) inserts obj into the live list by obj+0xB0 priority without parenting (list part of ObjMgr_AddChild)
+0x088EC69C  func  ObjMgr_RemoveObject               ; high: (mgr, obj) unlinks obj from the live list and the parent/sibling tree, orphans its children, then sends message 2 (release -> vtable slot 7) to it
+0x088EAC5C  func  GameObject_StateRemoveSelf        ; high: state PMF installed by GameObject_Kill (D_08A5C5AC): ObjMgr_RemoveObject(obj+0x64, obj)
+0x088EC4CC  func  ObjMgr_Update                     ; high: per-frame: ticks the delayed message queue (+0xE8, msg+0x60 frames; dispatches when it reaches 0 and returns the msg to +0xEC), then calls every live object's state PMF obj+0x68 (if __ptmf_test), then 0x088F4820, frame counter +0x16C++; 9 callers in game-scene states
+0x088EC3C4  func  ObjMgr_UpdateCheckReady           ; medium: ObjMgr_Update, resets +0x16C, returns 1 when every object with a typeword (obj+0xA0, except 0x20000) has +0xB5 set (setup done); used while a level loads (0x08902C9C/0x08902ED8)
+0x088EC430  func  ObjMgr_PostUpdate                 ; high: for every live object calls vtable slot 4 (vt+0x18), then removes objects whose +0xB6 (killed) flag is set (unless flag 0x40 creature with +0x1A5 set) via ObjMgr_RemoveObject
+0x088EC1A0  func  ObjMgr_FindById                   ; high: (mgr, id) walks the live list (mgr+0xCC, next +0x84) for obj+0xAC == id; 131 callers; also used by GameObject_DispatchMessage when the target pointer is null
+0x088EC0B0  func  ObjMgr_HitTestActors              ; high: (mgr, a1, a2, a3, mask t0, excludeId t1) walks the actor range (mgr+0xD0 .. mgr+0xD4) and for each active (+0xB5), unpaused (+0xB7==0), alive (+0x1A0==0) object with (obj+0xA4 & mask) and id != excludeId calls the PMF at obj+0x110; returns 1 if any returned true (60 callers: bullets, melee, explosions)
+0x088EBF44  func  ObjMgr_GatherNearby               ; medium: (mgr, pos, f12 radius) collects actors within radius+30 into mgr+0x0.. (count +0x170) and sets LevelObj+0x1C4 (level collision cache) via 0x088E8D5C
+0x088EBF24  func  ObjMgr_EndGatherNearby            ; medium: clears LevelObj+0x1C4 (cache set by ObjMgr_GatherNearby); called after the query in 0x088F46E0
+0x088EBE68  func  ObjMgr_HitTestGathered            ; medium: like ObjMgr_HitTestActors but over the gathered array (mgr+0x0, count s16 +0x170), mask t0 on obj+0xA4, calls obj+0x110 PMF
+0x088EBDBC  func  ObjMgr_MarkCreaturesInRadius      ; high: (mgr, pos, f12 radius): every active, unpaused actor with flag 0x40 (creature) within radius gets +0x401 = 1; returns 1 if any (7 callers, e.g. noise/alert)
+0x088EBC78  func  ObjMgr_CollectSameType            ; medium: (mgr, obj) collects active objects whose typeword (+0xA0) equals obj's into mgr+0xF0 and their squared distance to the local player into mgr+0xF4 (14 callers, first thing in enemy update functions)
+0x088EBC28  func  ObjList20_Remove                  ; medium: (list, ptr) clears every slot == ptr in the 20-word array at list+0x78 (BulletEx release 0x08974080)
+0x088EBC50  func  ObjList20_Add                     ; medium: (list, ptr) writes ptr into the free (0) slots of the 20-word array at list+0x78 (BulletEx setup 0x089740B0)
+0x088EB2F0  func  ObjMgr_GetNthMarkerPos            ; medium: (mgr, outVec4, n): n-th actor with flag 0x400 (pos +0x0) or 0x400000 (pos +0x1C0) in the actor range; returns 1 if found (used by 0x089E9020)
+0x088EB3A0  func  ObjMgr_GetNthCreaturePos          ; medium: (mgr, outVec4, n): n-th actor with flag 0x40 (creature), not 0x80, type (+0xA2) not 3 or 24; copies its +0x1E0 position; returns 1 if found (used by 0x089E946C)
+
+# ---- spawning, recycling pool, ids --------------------------------------------------------------------
+0x088EAE98  func  GameObject_Spawn                  ; high: (u16 type) -> obj. First looks in the recycle pool g_objPoolHead (link +0x84) for an object with type u16 +0xA2 == type, unlinks it, g_objPoolCount--, calls vtable slot 1 (Reset); otherwise GameObject_CreateByType(type). Only allocates: callers then set +0xA0 typeword ((type<<16)|variant), +0xAC id, position +0x0 / rotation +0x10, send message 1 (setup) and ObjMgr_AddObject
+0x088EC890  func  ObjMgr_SpawnAt                    ; high: (mgr, typeword, pos*, rot*, id) -> obj: GameObject_Spawn(typeword>>16), obj+0xA0 = typeword, +0xAC = id, copies vec4 pos to +0x0 and vec4 rot to +0x10, dispatches message 1 (setup) from mgr+0xC8, ObjMgr_AddObject. The complete spawn primitive
+0x088EC818  func  ObjMgr_SpawnAtWithSerial          ; high: tail-calls ObjMgr_SpawnAt with id = g_objNextSerial++ (0x08903200)
+0x088EC830  func  ObjMgr_SpawnAtWithLocalId         ; high: ObjMgr_SpawnAt with id = ObjId_AllocLocal() (4 callers: 0x0894C2F4, 0x0894C620, 0x089B9A1C, 0x089BBC98)
+0x088EA348  func  ObjType45_Spawn                   ; high: (typeword) GameObject_Spawn(0x2D); +0xA0 = typeword (callers pass 0x2D0000..0x2D0005), id = ObjId_Alloc(9), message 1, ObjMgr_AddObject; 29 callers (weapons, enemies, bosses)
+0x088E9EB0  func  ObjMgr_RequestSpawn               ; high: builds a 0x30-byte spawn record in a message {+0 0, +4 typeword (default 0x2E0000, 0x2E0001 for kind 4), +8 id (ObjId_Alloc(9) unless given), +0xC s16 pos*16, +0x12 s16 dir*4096, +0x18.. params} and sends message 5 from the caller to mgr+0xC8 (ObjSpawner); 34 callers (weapon fire)
+0x088ED06C  func  ObjSpawner_OnSpawnRequest         ; high: vtable slot 10 (message 5) of the root ObjSpawner: if payload[0]==0, GameObject_Spawn(u16 payload+6), +0xA0 = payload+4, +0xAC = payload+8, ObjMgr_AddObject, then forwards the 0x50-byte payload as message 1 (setup) to the new object via GameMsg_Send3
+0x088EAD70  func  ObjPool_Preallocate               ; high: spawns and immediately pools 40 x type 52 (0x34, Bullet), 10 x type 53 (0x35), 10 x type 46 (0x2E) so they are recycled by GameObject_Spawn (0x08902990)
+0x088EACBC  func  ObjPool_Release                   ; high: GameObject_Reset then pushes obj on g_objPoolHead (link +0x84); when g_objPoolCount reaches 60 deletes the oldest (tail) via vtable slot 0
+0x088EAC68  func  ObjPool_DeleteAll                 ; high: calls the deleting dtor (vtable slot 0, flag 1) on every pooled object; called from ObjMgr_Dtor
+0x09BDAFFC  data  g_objPoolHead  4                  ; high: head of the recycled-object pool (link obj+0x84), used by GameObject_Spawn/ObjPool_Release
+0x09BDB000  data  g_objPoolCount  4                 ; high: number of pooled objects (cap 60)
+0x09BDB004  data  g_objNextSerial  4                ; high: next id for level-placed objects; = 1 in ObjMgr_Ctor; read+incremented by 17 spawners (gimmicks, items, ObjMgr_SpawnAtWithSerial)
+0x09BDB008  data  g_objIdCounters  0x30             ; high: 12 per-owner id counters (init 0x10000); id = ((slot+1) << 24) | counter++, wrap at 0x7FFFFF
+0x09BDB038  data  g_objIdCountersB  0x30            ; medium: second counter bank (init 0x800000), indexed slot+4 by ObjId_AllocB
+0x088EB298  func  ObjId_Alloc                       ; high: (slot) id = ((slot+1)<<24) | g_objIdCounters[slot]++ (wraps to 0x10000 at 0x7FFFFF); slot 9 used for shots/effects
+0x088EB22C  func  ObjId_AllocLocal                  ; high: ObjId_Alloc with slot = g_system+0x14 (local player index); 15 callers
+0x088EB1BC  func  ObjId_AllocLocalB                 ; high: same with slot = local player index + 4
+0x088EB14C  func  ObjId_AllocB                      ; medium: (n) slot n+4 of the counter array, wraps to 0x800000 (0x0888F640, 0x088CA5C0)
+
+# ---- level snapshot (restore objects when re-entering / continuing) -----------------------------------------
+0x088EBA18  func  ObjMgr_SaveSnapshot               ; high: clears g_objSnapshotGimmicks/g_objSnapshotActors; stores {id, health +0x188} of every gimmick (flag 0x200) and a 0x2C-byte record (vtable slot 18 = Actor_SaveState) of every creature/item (flag 0x40/0x400); a dead creature's drop (+0x3D6) is saved as a temporary type-49 item; called from GameScene_Dtor/GameScene_StatePause
+0x088EB5D4  func  ObjMgr_RestoreSnapshot            ; high: inverse of ObjMgr_SaveSnapshot: kills objects missing from the snapshot (GameObject_Kill), restores health, respawns saved items (GameObject_Spawn + vtable slot 19, message 1, ObjMgr_AddObject); called from 0x08902ED8
+0x09BDB06C  data  g_objSnapshotGimmicks  0x4B0      ; high: 150 x {u32 id, f32 health} filled by ObjMgr_SaveSnapshot
+0x09BDB51C  data  g_objSnapshotActors  0x1130       ; high: 100 x 0x2C Actor_SaveState records filled by ObjMgr_SaveSnapshot
+
+# ---- messages -----------------------------------------------------------------------------------------
+# Message (0x68): +0x00..+0x4F payload, +0x50 next, +0x54 id 1..8 (-> vtable slot 5+id), +0x58 sender id, +0x5C target id,
+#   +0x60 delay frames (0 = immediate), +0x64 s16 payload word count, +0x66 u8 replicate to network peers. Known ids: 1 setup, 2 release,
+#   4 hit/damage (payload from Hit_PackPayload), 5 spawn request (to ObjSpawner) / player-specific, 6 damage, 7 death
+0x088EC388  func  GameMsg_Alloc                     ; high: (mgr) pops a message from mgr+0xEC (link +0x50) and clears it (GameMsg_Clear); 87 callers
+0x088EC1D4  func  GameMsg_Send                      ; high: (mgr, msg, id, targetObj, delay): sender = mgr+0xC8 root; delay 0 -> GameObject_DispatchMessage now and msg back to the pool, else ids/delay stored and queued on mgr+0xE8
+0x088EC2F4  func  GameMsg_Send2                     ; high: (mgr, msg, id, senderObj, targetObj, delay): like GameMsg_Send with an explicit sender object; 46 callers
+0x088EC268  func  GameMsg_Send3                     ; high: (mgr, msg, id, senderId, targetId, delay, targetObj): like GameMsg_Send with explicit ids
+0x088ED5A8  func  GameMsg_Clear                     ; high: zeroes +0x58/+0x5C/+0x60/+0x64/+0x66 and memsets the 0x50-byte payload
+0x088ED58C  func  GameMsg_SetPayloadEnd             ; high: (msg, endPtr) msg+0x64 = (endPtr - msg) / 4 (payload size in words); 65 callers before sending
+0x088ED22C  func  GameMsg_Replicate                 ; high: called by GameObject_DispatchMessage when msg+0x66 is set: if Net_GetSession()+0x3593 (online), copies id (+0x54), sender, target and the +0x64-word payload into a network packet (0x089369F0/0x08936984); local dispatch still follows
+0x088EA3CC  func  Hit_PackPayload                   ; medium: packs a 0x28-byte hit record: +0 a1, +4 s16 pos*16 (f12..f14), +0xA s16 normalized dir*16384 (f15..f17), +0x10 second dir*16384, +0x16 a3, +0x18 a2, +0x19..+0x1B t0..t2, +0x1C t3, +0x20/+0x24 stack args; 22 callers, followed by message 4 (hit)
+
+# ---- GameObject base class (0xD0, vtable kVtbl_GameObject 0x08A87A5C) -------------------------------------------
+# GameObject: +0x00 vec4 position, +0x10 vec4 rotation (radians; saved as s16*4096), +0x20 vec4 scale (1,1,1,1), +0x30/+0x40/+0x50 vec4,
+#   +0x60 matrix ptr (actor: &+0xD0), +0x64 ObjMgr*, +0x68 state PMF (12 bytes), +0x74 saved state PMF (pause), +0x80/+0x84 live list prev/next
+#   (+0x84 is also the pool link), +0x88 parent, +0x8C first child, +0x90/+0x94 sibling prev/next, +0x98/+0x9C owned buffers,
+#   +0xA0 u32 typeword = (type << 16) | variant  (u16 +0xA2 = factory type for GameObject_CreateByType), +0xA4 u32 flags
+#   (0x1 spawner, 0x8 level, 0x40 creature, 0x80 ?, 0x200 gimmick/persistent, 0x400 item, 0x2000 shot), +0xA8 u32 flags2,
+#   +0xAC u32 unique id ((owner+1)<<24 | counter, or serial), +0xB0 s16 update priority (ctor arg), +0xB2 s16 pause timer,
+#   +0xB4 u8, +0xB5 u8 active (setup done), +0xB6 u8 killed, +0xB7 u8 paused, +0xBA u8 pause-with-parent, +0xBB u8, +0xBC u8, +0xC0 vtable
+# Vtable slots: 0 deleting dtor, 1 Reset (also on recycle), 2 SuspendState, 3 ?(cell), 4 PostUpdate, 5 OnPause(bool),
+#   6..13 message 1..8 handlers (6 setup, 7 release), 14/15 stubs; Actor adds 16, 17, 18 SaveState, 19 LoadState
+0x088EB0CC  func  GameObject_Ctor                   ; high: (this, s16 priority): vtable kVtbl_GameObject, six vec4 ctors (+0x0..+0x50), +0xA0 = 0, +0xB0 = priority, +0x64 = ObjMgr_Get(), GameObject_Reset; base of every factory class (type 2 = plain GameObject, priority 1)
+0x088EB080  func  GameObject_Dtor                   ; high: slot 0 of kVtbl_GameObject; restores the vtable, frees if flag > 0
+0x088EAF34  func  GameObject_Reset                  ; high: slot 1 of kVtbl_GameObject (also called on recycle by GameObject_Spawn): pos (0,0,0,1), rot (0,0,0,1), scale (1,1,1,1), +0x30.. defaults, clears state PMFs, list links +0x80..+0x94, flags +0xA4/+0xA8, timers and +0xB4..+0xBC
+0x088EB028  func  GameObject_OnRelease              ; high: slot 7 (message 2) of kVtbl_GameObject: frees +0x9C (delete[]) and +0x98, then ObjPool_Release(this)
+0x088EAC40  func  GameObject_SetState               ; high: (obj, pmf*) copies the 12-byte PMF into obj+0x68 (the per-frame state run by ObjMgr_Update)
+0x088EA76C  func  GameObject_SuspendState           ; high: slot 2 of every object vtable: saves state PMF +0x68 to +0x74 and installs GameObject_StatePauseTimer unless mgr+0x173
+0x088EA5D4  func  GameObject_StatePauseTimer        ; high: state PMF (D_08A5C5B8): counts s16 +0xB2 down and unpauses (GameObject_SetPause(obj,0,0,0)) at 0
+0x088EA61C  func  GameObject_SetPause               ; high: (obj, pause, frames, recurse): pause -> slot 2 (SuspendState) + slot 5(pause); unpause -> restore state +0x74 -> +0x68 and slot 5(0); +0xB7 = pause, +0xB2 = frames; recurses into children (+0x8C) and with a3 siblings (+0x94); 41 callers
+0x088EA96C  func  GameObject_Kill                   ; high: (obj, withSiblings): if not already killed (+0xB6), installs GameObject_StateRemoveSelf, +0xB5 = 0, +0xB6 = 1, recursively for children (+0x8C) and optionally siblings (+0x94); 211 callers
+0x088EA7C8  func  GameObject_MarkTreeBC             ; medium: (obj, withSiblings) sets u8 +0xBC = 1 on obj and its whole child tree (sibling recursion like GameObject_Kill); used by ObjMgr_RestoreSnapshot before killing
+0x088EA964  func  GameObject_GetFirstChild          ; high: return obj+0x8C
+0x088EA95C  func  GameObject_GetNextSibling         ; high: return obj+0x94
+0x088EA540  func  GameObject_IsOutsidePlayerCell    ; medium: computes the level cell of the local player (+0x1E0, y+1) with Level_GetCellAtPos and returns !vtable slot 3(obj, cell); 25 callers (gimmicks/enemies, activity culling)
+0x088EB434  func  GameObject_UpdateCellActivity     ; medium: reads g D_09B923A0, looks up the object's cell (Level_GetCellAtPos), pauses/unpauses via GameObject_SetPause(1/0) and stores result in +0xB4 (Player_StateMain, 0x088469B8)
+
+# ---- ObjSpawner (factory type 1, root object mgr+0xC8; vtable 0x08A87AA4) -----------------------------------
+0x08A87AA4  data  kVtbl_ObjSpawner                  ; high: stored by ObjSpawner_Ctor/Dtor; slot 6 ObjSpawner_OnSetup, slot 10 ObjSpawner_OnSpawnRequest
+0x088ED1E8  func  ObjSpawner_Ctor                   ; high: factory type 1 (0xD0, priority 0) and created by game-scene setup 0x08903DFC: GameObject_Ctor + vtable 0x08A87AA4 + slot 1
+0x088ED188  func  ObjSpawner_Dtor                   ; high: slot 0 of kVtbl_ObjSpawner
+0x088ED180  func  ObjSpawner_Reset                  ; high: slot 1 of kVtbl_ObjSpawner, tail-calls GameObject_Reset
+0x088ED168  func  ObjSpawner_OnSetup                ; high: slot 6 (message 1): flags +0xA4 |= 1, +0xB5 = 1
+
+# ---- Actor (factory type 4, 0x1B0, vtable kVtbl_Actor 0x08A87B44) ---------------------------------------------------
+# Actor: +0xD0 Mtx44 world matrix (obj+0x60 points here), +0x110 PMF hit test (used by ObjMgr_HitTestActors), +0x11C/+0x128/+0x134 PMFs,
+#   +0x140 owned buffer, +0x144 hit-flash object, +0x148/+0x14C colour/light objects (0x10C), +0x150/+0x154 per-frame cache,
+#   +0x160..+0x184 last 10 attacker ids, +0x188 f32 health, +0x18C s16 (50), +0x190 s16, +0x198..+0x19B u8 light timers,
+#   +0x19D u8 on ground, +0x1A0 u8 (skip hits), +0x1A2 u8 dead, +0x1A3 u8, +0x1A5 u8
+0x088EF28C  func  Actor_Ctor                        ; high: GameObject_Ctor + kVtbl_Actor; identity matrix +0xD0, default PMFs, creates the two 0x10C colour objects +0x148/+0x14C (0xFF282828); base of Creature, Bullet, Gimmick, LevelObj, ObjType45 (7 callers)
+0x088EF1D8  func  Actor_Dtor                        ; high: slot 0 of kVtbl_Actor: deletes +0x148/+0x14C then GameObject_Dtor
+0x088EF0B4  func  Actor_Reset                       ; high: slot 1 of kVtbl_Actor: GameObject_Reset + identity matrix, default PMFs, clears +0x140..+0x1A5 and the hit-id list
+0x088EF008  func  Actor_OnSetup                     ; high: slot 6 (message 1) of kVtbl_Actor: +0x60 = &+0xD0, +0x18C = 50, installs default PMFs +0x110/+0x11C/+0x128/+0x134
+0x088EEF90  func  Actor_OnRelease                   ; high: slot 7 (message 2) of kVtbl_Actor: frees +0x140 for ids >= 0x10000, then GameObject_OnRelease
+0x088EF0AC  func  Actor_DefaultHitTest              ; high: default +0x110 PMF (D_08A5C5C4), returns 0
+0x088EF0A4  func  Actor_DefaultHitTest2             ; high: default +0x11C PMF (D_08A5C5D0), returns 0
+0x088EF09C  func  Actor_DefaultHitTest3             ; high: default +0x128 PMF (D_08A5C5DC), returns 0
+0x088EEE98  func  Actor_DefaultCopyVec4             ; medium: default +0x134 PMF (D_08A5C5E8): copies vec4 a1 into a0
+0x088EDBDC  func  Actor_SaveState                   ; high: vtable slot 18 of every actor class: writes a 0x2C record {+0 id, +4 typeword, +8 flags, +0xC/+0x10 item fields (+0x1B8/+0x1C0), +0x14 health, +0x18 s16 pos*16 x3, +0x1E s16 rot*4096 x3, +0x24 +0x190, +0x26 item id +0x1C8, +0x28 +0x1CA, +0x2A +0x1A3}
+0x088EDB00  func  Actor_LoadState                   ; high: vtable slot 19: inverse of Actor_SaveState (id, typeword, flags |=, pos/rot unless flag 0x200, health, +0x190, +0x1A3)
+0x088EEF2C  func  Actor_HasHitId                    ; high: (actor, id) returns 1 if id is in the 10-entry list at +0x160 (13 callers: avoid hitting twice)
+0x088EEF5C  func  Actor_PushHitId                   ; high: (actor, id) shifts the 10-entry list at +0x160 and stores id first
+0x088EEEBC  func  Actor_TestAndPushHitId            ; high: returns 1 if id already in +0x160 list, else pushes it and returns 0
+0x088ED940  func  Actor_ApplyDamage                 ; high: (actor, atk, def, mult, div): health +0x188 -= max(atk-def,1)*mult/(12, or 6 when GameData+0x198E) * 100/div; sets dead +0x1A2 when <= 0 (10 callers)
+0x088EDA3C  func  Actor_CalcDamagedHealth           ; high: same formula as Actor_ApplyDamage on f12, returns the new value without storing
+0x088EDE48  func  Actor_SnapToGround                ; medium: (actor, pos, outFlag, frameMask, f12 depth): every few frames (id+frame & mask) raycasts from pos+15 down by depth (Actor_RaycastLevel) and writes the hit y into pos; clears +0x19D on miss; 20 callers
+0x088EDF58  func  Actor_RaycastLevel                ; medium: segment test against level geometry and actors (ObjMgr_HitTestActors, tables D_08A5C600/D_08A5C630); 6 callers
+0x088EE884  func  Actor_SelectLight                 ; medium: picks the light preset for drawing: hit flash (+0x199 countdown, colour 0xFF0020FF), else g_lightPresets slots by +0x198/+0x19B/+0x19A/+0x190/+0x1A5, else Actor_ComputeLight; 52 callers in draw code
+0x088EE310  func  Actor_ComputeLight                ; medium: per-position light colour computation (0x08854420/0x08853D48 level light lookups); fallback of Actor_SelectLight
+0x088EDCD4  func  Actor_RefreshFrameCache           ; medium: once per ObjMgr frame (+0x154 != mgr+0x16C) recomputes +0x150 = 0x088A64BC(a1, +0x150)
+0x088ED72C  func  Actor_FadeInAlpha                 ; medium: adds a1 to the alpha byte of colour object +0x14C (0x0887A518/0x0887A520), clamps 255, returns 1 when full
+0x088ED7A8  func  Color_FadeInAlpha                 ; medium: same as Actor_FadeInAlpha on an explicit colour object a2
+0x088ED824  func  Actor_FadeOutAlpha                ; medium: subtracts 12.75*mgr+0x158 from the alpha of +0x14C, returns 1 when it reaches 0 (8 callers, death fades)
+0x088ED8B8  func  Color_FadeOutAlphaToMin           ; medium: (step, colourObj, min) alpha fade down to min, returns 1 when reached
+0x088ED6E0  func  Actor_SetAlpha                    ; medium: (actor, a) replaces the alpha byte of colour object +0x14C
+0x088EE9E0  func  HitResults_TagOwner               ; medium: (obj, list, from, to) for result records from..to: +0x72 = -1, +0x74 id, +0x78 typeword, +0x7C flags of obj
+0x088EEA70  func  HitResult_Init                    ; medium: (obj, rec, s16 n) clears rec flags +0..+4, +5 = 1, +0x72 = n, +0x74/+0x78/+0x7C = obj id/typeword/flags; 34 callers
+
+# ---- Gimmick (level props, factory types 38..44 derive from it; vtable 0x08A87AEC) -----------------------------------
+0x08A87AEC  data  kVtbl_Gimmick                     ; high: stored by Gimmick_Ctor/Dtor; subclasses 0x088437A0, 0x08846F2C, 0x0884AA2C, 0x0884FECC, 0x0886A420, 0x089331FC
+0x088ED6A8  func  Gimmick_Ctor                      ; high: factory type 38 (0x1C0, priority 8) and base ctor of types 39..44: Actor_Ctor + kVtbl_Gimmick, +0x1B0 = 0
+0x088ED648  func  Gimmick_Dtor                      ; high: slot 0 of kVtbl_Gimmick, chains Actor_Dtor
+0x088ED620  func  Gimmick_Reset                     ; high: slot 1: Actor_Reset + +0x1B0 = 0
+0x088ED5D8  func  Gimmick_OnSetup                   ; high: slot 6 (message 1): Actor_OnSetup, flags |= 0x200 (saved in snapshot), +0xA8 |= 8, colour +0x14C alpha reset
+0x088ED5D0  func  Gimmick_OnRelease                 ; high: slot 7 (message 2), tail-calls Actor_OnRelease
+
+# ---- ObjType45 / ObjType46 (shot objects spawned by weapons; vtables 0x08A87A04 / 0x08A879AC) ------------------------
+0x08A87A04  data  kVtbl_ObjType45                   ; high: stored by ObjType45_Ctor (factory type 45 = 0x2D)
+0x08A879AC  data  kVtbl_ObjType46                   ; high: stored by ObjType46_Ctor (factory type 46 = 0x2E)
+0x088EA314  func  ObjType45_Ctor                    ; high: factory type 45 (0x1B0, priority 0xE): Actor_Ctor + kVtbl_ObjType45; base of type 46 and 47 (0x08974D0C)
+0x088EA2B4  func  ObjType45_Dtor                    ; high: slot 0 of kVtbl_ObjType45, chains Actor_Dtor
+0x088EA2AC  func  ObjType45_Reset                   ; high: slot 1, tail-calls Actor_Reset
+0x088EA274  func  ObjType45_OnSetup                 ; high: slot 6 (message 1): Actor_OnSetup, flags |= 0x2000, +0xB5 = 1
+0x088EA26C  func  ObjType45_OnRelease               ; high: slot 7, tail-calls Actor_OnRelease
+0x088EA1D4  func  ObjType46_Ctor                    ; high: factory type 46 (0x1F0): ObjType45_Ctor + kVtbl_ObjType46, clears +0x1B0..+0x1E3; spawned by ObjMgr_RequestSpawn (typeword 0x2E0000/1), 10 pre-pooled
+0x088EA174  func  ObjType46_Dtor                    ; high: slot 0 of kVtbl_ObjType46
+0x088EA0F4  func  ObjType46_Reset                   ; high: slot 1: ObjType45_Reset + clears +0x1B0..+0x1E3
+0x088E9C90  func  ObjType46_OnSetup                 ; high: slot 6 (message 1): ObjType45_OnSetup, installs state ObjType46_StateA (D_08A5C58C) or ObjType46_StateB (D_08A5C598), trail effect 0x088F8AE4 (colour 0xFF80FFFF)
+0x088E9C88  func  ObjType46_OnRelease               ; high: slot 7, tail-calls ObjType45_OnRelease
+0x088E9658  func  ObjType46_StateA                  ; medium: state PMF (D_08A5C594): per-frame hit check (Actor_HasHitId), sends message 4 with a Hit_PackPayload record via GameMsg_Send2, then GameObject_Kill
+0x088E9844  func  ObjType46_StateB                  ; medium: state PMF (D_08A5C5A0): moving variant of ObjType46_StateA (level raycast 0x088D61E4.., hit actors, message 4, GameObject_Kill)
+
+# ---- LevelObj (factory type 5, 0x1E0, g_levelObj; vtable 0x08A87954) -------------------------------------------------
+0x08A87954  data  kVtbl_LevelObj                    ; high: stored by LevelObj_Ctor/Dtor; slot 6 LevelObj_OnSetup, 7 LevelObj_OnRelease
+0x09BDA7EC  data  g_levelObj  4                     ; high: written by LevelObj_Ctor (this) and LevelObj_OnRelease (0); read by LevelObj_Get (94 callers)
+0x09BDA7F0  data  g_rlvLevel  4                     ; high: RLV level instance (operator new 0x1190 + 0x08837DB4) created by Level_LoadRoot, cleared in LevelObj_OnRelease; collision/cell queries (+0x1150 u8 ready)
+0x09BDA7D0  data  g_gameCommonFile  4               ; high: FileReq of "GAMECOMMON.BPX" (GameCommon_Open), closed by GameCommon_Close
+0x09BDA7D4  data  g_particleBpx  4                  ; high: "PARTICLE.BPX" from GAMECOMMON (GameCommon_LoadEffects); used by ParticleMgr_StateMain
+0x09BDA7D8  data  g_specularBpx  4                  ; high: "SPECULAR.BPX"
+0x09BDA7DC  data  g_noiseBpx  4                     ; high: "NOISE.BPX"
+0x09BDA7E0  data  g_pmDataBin  4                    ; high: "PMDATA.BIN" (particle data), used by ParticleMgr_StateMain
+0x09BDA7E4  data  g_vlistCommonHuman  4             ; high: "VLIST_COMMONHUMAN.BIN"
+0x09BDA7E8  data  g_vlistEB005A  4                  ; high: "VLIST_EB005A.BIN"
+0x088E95F4  func  LevelObj_Ctor                     ; high: factory type 5 (0x1E0, priority 7) and 0x08903C08: Actor_Ctor + kVtbl_LevelObj, g_levelObj = this
+0x088E9594  func  LevelObj_Dtor                     ; high: slot 0 of kVtbl_LevelObj
+0x088E956C  func  LevelObj_Reset                    ; high: slot 1, Actor_Reset
+0x088E92F4  func  LevelObj_OnSetup                  ; high: slot 6: Actor_OnSetup, flags |= 8, level hit PMFs +0x110/+0x11C = LevelObj_HitTest, opens "GAMECOMMON.BPX" and the RLV file (D_09E4BAB8), state = Level_LoadRoot
+0x088E9248  func  LevelObj_OnRelease                ; high: slot 7: clears g_rlvLevel, deletes +0x1B0, closes FileReqs +0x1C8/+0x1CC, Actor_OnRelease, 0x08843BBC/0x08847164, g_levelObj = 0
+0x088E9240  func  LevelObj_Slot9Nop                 ; high: slot 9 of kVtbl_LevelObj, empty
+0x088E9028  func  Level_LoadRoot                    ; high: state PMF (D_08A5C554): waits for FileReqs +0x1C8/+0x1CC, builds g_rlvLevel (0x08837DB4, 0x1190), copies +0x1B4..+0x1C0 into GameData+0x18BC.., Proc_AddChild(scene, level), next state Level_CreateGimmicks
+0x088E8E00  func  Level_CreateGimmicks              ; high: state PMF (D_08A5C560): when g_rlvLevel+0x1150, spawns level objects (0x08847198, 0x08843BF0, 0x0884FF20 per entry, 0x088D92B8, 0x08943F64), +0xB5 = 1, next state LevelObj_StateWaitScene
+0x088E8DA8  func  LevelObj_StateWaitScene           ; high: state PMF (D_08A5C56C): waits for g_gameScene+0xF8 (level active), then LevelObj_StateRun
+0x088E8D80  func  LevelObj_StateRun                 ; high: state PMF (D_08A5C578): per-frame 0x08942218(+0x1B0)
+0x088E89C0  func  LevelObj_HitTest                  ; medium: +0x110/+0x11C PMF (D_08A5C530/D_08A5C53C): ray/segment against g_rlvLevel (0x08836198/0x088362F8, cached region when +0x1C4), fills hit results (HitResults_TagOwner)
+0x088E89B8  func  LevelObj_HitTestNone              ; high: +0x128 PMF (D_08A5C548), returns 0
+0x088E8D74  func  LevelObj_Get                      ; high: returns g_levelObj (94 callers)
+0x088E8D68  func  Level_GetRlv                      ; high: returns g_rlvLevel
+0x088E8D5C  func  Level_QueryRegion                 ; medium: tail-calls 0x08836288(g_rlvLevel, ...) (region cache for ObjMgr_GatherNearby)
+0x088E8948  func  Level_GetCellAtPos                ; high: (unused, pos) -> 0x08835734(0x08836594(g_rlvLevel), x/40, y/40, z/40) (0.025 scale); 44 callers
+0x088E8C78  func  Level_RaycastObj                  ; medium: (obj, a1, a2, a3, cache t0) segment vs g_rlvLevel (0x08836198), tags hits with obj (HitResults_TagOwner); 30 callers
+0x088E8B94  func  Level_SphereCastObj               ; medium: like Level_RaycastObj via 0x088360A8 with radius f12 (0x0894D164, 0x089B9FBC)
+
+# ---- GAMECOMMON.BPX loading --------------------------------------------------------------------------------------
+0x088E8904  func  GameCommon_Open                   ; high: g_gameCommonFile = FileReq_Open("GAMECOMMON.BPX")
+0x088E8814  func  GameCommon_IsReady                ; high: FileReq_IsReady(g_gameCommonFile) (0 if none)
+0x088E86C8  func  GameCommon_LoadEffects            ; high: from GAMECOMMON.BPX: "EFFECT.BPX" pak -> "PARTICLE.BPX", "SPECULAR.BPX", "NOISE.BPX" models, "PMDATA.BIN", "DEAD_MODEL.BPX" -> "VLIST_COMMONHUMAN.BIN"/"VLIST_EB005A.BIN"
+0x088E8840  func  GameCommon_Close                  ; high: deletes g_particleBpx/g_specularBpx/g_noiseBpx, FileReq_Close(g_gameCommonFile); GameScene_Dtor, 0x0892330C
+
+# ---- light presets ---------------------------------------------------------------------------------------------------
+0x09BDC64C  data  g_lightPresets  0x24              ; high: 9 light/colour objects created by LightPreset_CreateAll, freed by LightPreset_DeleteAll, chosen by Actor_SelectLight
+0x088EF7A4  func  LightPreset_CreateAll             ; high: 9 x LightPreset_Create into g_lightPresets; called from ObjMgr_Ctor
+0x088EF5E0  func  LightPreset_DeleteAll             ; high: deletes the 9 g_lightPresets objects; called from ObjMgr_Dtor
+0x088EF914  func  LightPreset_Create                ; high: operator new(0x10C) + 0x0881983C, sets colour/direction like Actor_Ctor's colour objects
+
+# ---- particle manager (Task subclass, 0xFC30 bytes, g_particleMgr; Task vtable at +0x4C = 0x08A878C4) -------------
+# ParticleMgr: +0x64 state PMF, +0x70 u8, +0x71 u8 paused, +0x74 load phase (0, 1, 10, 999), +0xA0/+0xA4/+0xA8/+0xAC four renderer
+#   tasks (A = ParticleRendA, B = class 0x088DB910, C = ParticleRendC, D = class 0x088D8870), +0xB4 effect table, +0xB8 PARTICLE.BPX,
+#   +0x9E60 100 emitter slots x 0xF0 (u16 +0x0 next free, u8 +0x4 active), +0xFC20 u16 free-slot head, +0xFC22 u16 count
+0x09BDA58C  data  g_particleMgr  4                  ; high: written by ParticleMgr_Create/ParticleMgr_Destroy and cleared by ParticleMgr_Dtor; read by ParticleMgr_Get (383 callers)
+0x08A878C4  data  kVtbl_ParticleMgr                 ; high: Task vtable stored at +0x4C by ParticleMgr_Ctor/Dtor (slots: Task_Delete, ParticleMgr_Dtor, ..., 5 ParticleMgr_Init, 7 ParticleMgr_Exit, 9 ParticleMgr_RunState)
+0x088E51C8  func  ParticleMgr_Get                   ; high: returns g_particleMgr; 383 callers, always followed by ParticleMgr_Spawn & co
+0x088E5164  func  ParticleMgr_Create                ; high: operator new(0xFC30) + ParticleMgr_Ctor, stores g_particleMgr (0x089232C0, with GameCommon_LoadEffects)
+0x088E5120  func  ParticleMgr_Destroy               ; high: deletes g_particleMgr through its vtable (+0x4C slot 1) and clears it (0x0892330C)
+0x088E4EF8  func  ParticleMgr_Ctor                  ; high: Task_ctor + kVtbl_ParticleMgr, state = ParticleMgr_StateInit, 32 + 600 0x40-byte matrices, __construct_array of 100 0xF0 emitter slots, ParticleMgr_ResetEmitters
+0x088E4E2C  func  ParticleMgr_Dtor                  ; high: Task slot 1: clears g_particleMgr, destroys the 100 emitter slots, Task_dtor
+0x088E5034  func  ParticleEmitter_Ctor              ; high: element ctor passed to __construct_array by ParticleMgr_Ctor (0xF0 slot: matrix identity, quat identity, vec4)
+0x088E4EB4  func  ParticleEmitter_Dtor              ; high: element dtor passed to __construct_array/__destroy_arr for the 0xF0 slots
+0x088E4E24  func  ParticleMgr_Init                  ; high: Task vtable slot 5 override, returns 1
+0x088E4DFC  func  ParticleMgr_Exit                  ; high: Task vtable slot 7 override, returns 1
+0x088E4E04  func  ParticleMgr_RunState              ; high: Task vtable slot 9: __ptmf_scall(this+0x64 state), returns 1
+0x088E4DD8  func  ParticleMgr_StateInit             ; high: first state PMF (D_08A5C41C): installs ParticleMgr_StateMain
+0x088E3A7C  func  ParticleMgr_StateMain             ; high: state PMF (D_08A5C434): phase +0x74: 0 = takes g_particleBpx/g_pmDataBin, 1 = creates the four renderer tasks (ParticleRendA_Ctor, 0x088DB910, ParticleRendC_Ctor, 0x088D8870) with Proc_AddChild, then per-frame ParticleMgr_UpdateEmitters
+0x088E373C  func  ParticleMgr_UpdateEmitters        ; medium: per-frame walk of the active emitter slots: emits (ParticleMgr_Emit), re-triggers (ParticleMgr_Spawn) and frees finished slots (ParticleMgr_FreeEmitter)
+0x088E33F0  func  ParticleMgr_Spawn                 ; high: (mgr, effectId, matrix/params*): effect id 1..count of the table at mgr+0xB4 (0x30-byte entries, each with +0x24 count of 0x230-byte emitter defs at +0x28); one-shot defs go to ParticleMgr_Emit, looping ones (+0x162 / +0x164>=2) get an emitter slot (ParticleMgr_AllocEmitterLoop); ids 0xC9..0xDF go through 0x088E3554 first; 165 callers (hits, muzzle flashes, explosions)
+0x088E3394  func  ParticleMgr_SpawnAttached         ; medium: ParticleMgr_Spawn then ParticleMgr_AllocEmitter with the same args (10 callers: weapons/enemies)
+0x088E30DC  func  ParticleMgr_Emit                  ; medium: (mgr, emitterDef, params) builds the emit matrix and dispatches to the renderer emitters ParticleMgr_EmitRendA/B/C
+0x088E2AD4  func  ParticleMgr_EmitRendA             ; medium: emits particles into renderer A (+0xA0) via ParticleRendA_Alloc and the per-kind initialisers 0x088E0460..0x088E09B0
+0x088E24F0  func  ParticleMgr_EmitRendB             ; medium: emits particles into renderer B (+0xA4, class 0x088DB910 functions 0x088D9574/0x088DB0D4/0x088DE604)
+0x088E1EE4  func  ParticleMgr_EmitRendC             ; medium: emits particles into renderer C (+0xA8) via ParticleRendC_Alloc/ParticleRendC_Kill
+0x088E47A8  func  ParticleMgr_AllocEmitterLoop      ; medium: pops an emitter slot from the free list (+0xFC20, < 100 slots of 0xF0) and fills it for a looping emitter (called by ParticleMgr_Spawn)
+0x088E4560  func  ParticleMgr_AllocEmitter          ; medium: same free-list pop as ParticleMgr_AllocEmitterLoop for ParticleMgr_SpawnAttached; returns the slot handle
+0x088E49E4  func  ParticleMgr_FreeEmitter           ; high: (mgr, handle 1..99) if the slot is active (+4) pushes it back on the free list (+0xFC20/+0xFC22)
+0x088E3364  func  ParticleMgr_StopEmitter           ; high: range-checks handle (1..99) then ParticleMgr_FreeEmitter (4 callers)
+0x088E3328  func  ParticleMgr_SetEmitterFlag        ; medium: (mgr, handle 1..99, u8 v) writes v into the slot's flag byte (+0x9E70 + handle*0xF0) (8 callers)
+0x088E4AF4  func  ParticleMgr_ResetEmitters         ; high: rebuilds the free list of the 100 emitter slots (+0xFC20 = 1, +0xFC22 = 0, next links)
+0x088E4D64  func  ParticleMgr_ClearAll              ; high: ParticleMgr_ResetEmitters + clears the four renderers (ParticleRendA_Clear, 0x088DB60C, ParticleRendC_Clear, 0x088D8870); GameScene_Dtor, 0x089DA66C
+0x088E4D08  func  ParticleMgr_Pause                 ; high: +0x71 = 1 and +0x78 = 1 on the four renderer tasks (0x0892325C, game pause)
+0x088E4CBC  func  ParticleMgr_Resume                ; high: +0x71 = 0 and +0x78 = 0 on the four renderer tasks (0x0892321C)
+0x088E4C84  func  ParticleMgr_SetRendererFlag79     ; medium: writes a1 into +0x79 of renderers A, B, C (0x0892321C/0x0892325C)
+
+# ---- particle renderer A (Task, vtable 0x08A878F4, ParticleMgr+0xA0) -------------------------------------------
+0x08A878F4  data  kVtbl_ParticleRendA               ; high: Task vtable stored by ParticleRendA_Ctor/Dtor
+0x088E6E18  func  ParticleRendA_Ctor                ; high: Task_ctor + kVtbl_ParticleRendA, state ParticleRendA_StateInit (D_08A5C450); created by ParticleMgr_StateMain
+0x088E6D94  func  ParticleRendA_Dtor                ; high: Task slot 1: delete[] buffers, Task_dtor
+0x088E6D8C  func  ParticleRendA_Init                ; high: Task slot 5, returns 1
+0x088E6D64  func  ParticleRendA_Exit                ; high: Task slot 7, returns 1
+0x088E6D6C  func  ParticleRendA_RunState            ; high: Task slot 9: runs the state PMF
+0x088E6C20  func  ParticleRendA_StateInit           ; high: state PMF (D_08A5C458): allocates the particle arrays (__construct_new_array with ParticleRendA_ElemCtor), attaches the draw component (0x0890C1AC, Proc_AttachComponent), clears, then ParticleRendA_StateMain
+0x088E6D18  func  ParticleRendA_ElemCtor            ; medium: array element ctor used by ParticleRendA_StateInit
+0x088E6A9C  func  ParticleRendA_StateMain           ; high: state PMF (D_08A5C470): ParticleRendA_Prepare then ParticleRendA_Update
+0x088E674C  func  ParticleRendA_Prepare             ; medium: per-frame setup with 0x0890C024/0x0890BFBC/0x0890BE00 (draw list) for the live particles
+0x088E6880  func  ParticleRendA_Update              ; medium: per-frame loop over live particles: ParticleRendA_Step, frees dead ones (ParticleRendA_Free)
+0x088E6128  func  ParticleRendA_Step                ; medium: moves one particle (0x08868CFC/0x08868F3C/0x08868C58 maths) and runs ParticleRendA_Collide
+0x088E580C  func  ParticleRendA_Collide             ; medium: particle vs level/objects: ObjMgr_FindById, Level_RaycastObj, spawns the impact effect with ParticleMgr_Spawn
+0x088E6B44  func  ParticleRendA_Clear               ; high: memsets the particle pool (ParticleMgr_ClearAll, ParticleMgr_StateMain)
+0x088E664C  func  ParticleRendA_Alloc               ; medium: pops a particle from the pool (+0x8A count, 0x120-byte entries at +0x84) and initialises it
+0x088E6414  func  ParticleRendA_Free                ; medium: unlinks particle n (u16 links +0x4/+0x6 in the 0x120-byte entries at +0x84) back to the free list
+0x088E6550  func  ParticleRendA_Kill                ; medium: (rend, n) releases particle n via ParticleRendA_Free and fixes the head/counters
+
+# ---- particle renderer C (Task, vtable 0x08A87924, ParticleMgr+0xA8) -------------------------------------------
+0x08A87924  data  kVtbl_ParticleRendC               ; high: Task vtable stored by ParticleRendC_Ctor/Dtor
+0x088E85E0  func  ParticleRendC_Ctor                ; high: Task_ctor + kVtbl_ParticleRendC, state ParticleRendC_StateInit (D_08A5C474); created by ParticleMgr_StateMain
+0x088E855C  func  ParticleRendC_Dtor                ; high: Task slot 1: delete[] buffers, Task_dtor
+0x088E8554  func  ParticleRendC_Init                ; high: Task slot 5, returns 1
+0x088E852C  func  ParticleRendC_Exit                ; high: Task slot 7, returns 1
+0x088E8534  func  ParticleRendC_RunState            ; high: Task slot 9: runs the state PMF
+0x088E8390  func  ParticleRendC_StateInit           ; high: state PMF (D_08A5C47C): allocates arrays (ParticleRendC_ElemCtor), attaches draw component 0x0890C918, then ParticleRendC_StateMain
+0x088E8498  func  ParticleRendC_ElemCtor            ; medium: array element ctor used by ParticleRendC_StateInit
+0x088E820C  func  ParticleRendC_StateMain           ; high: state PMF (D_08A5C494): ParticleRendC_Prepare then ParticleRendC_Update
+0x088E7EBC  func  ParticleRendC_Prepare             ; medium: per-frame setup with 0x0890C884/0x0890C800/0x0890C71C
+0x088E7FF0  func  ParticleRendC_Update              ; medium: per-frame loop: ParticleRendC_Step, ParticleRendC_Free for dead particles
+0x088E7858  func  ParticleRendC_Step                ; medium: moves one particle, may follow an object (ObjMgr_FindById), 0x088E7570/0x088E7388 helpers
+0x088E82B4  func  ParticleRendC_Clear               ; high: memsets the pool (ParticleMgr_ClearAll, ParticleMgr_StateMain)
+0x088E7DBC  func  ParticleRendC_Alloc               ; medium: same algorithm as ParticleRendA_Alloc for 0x1F0-byte entries
+0x088E7B84  func  ParticleRendC_Free                ; medium: same as ParticleRendA_Free for 0x1F0-byte entries
+0x088E7CC0  func  ParticleRendC_Kill                ; medium: same as ParticleRendA_Kill
+
+# ---- particle field setters (rend+0x84 = particle array; A entries 0x120 bytes, C entries 0x1F0 bytes; (rend, u16 index, values)) ----
+0x088E544C  func  ParticleRendA_SetParam70          ; high: entry[idx]+0x70/+0x74 = f12/f13 (0x120 stride)
+0x088E53A4  func  ParticleRendA_SetVec88            ; high: entry[idx]+0x88..+0x90 = f12..f14
+0x088E537C  func  ParticleRendA_SetVec94            ; high: entry[idx]+0x94..+0x9C = f12..f14
+0x088E5354  func  ParticleRendA_SetVecA0            ; high: entry[idx]+0xA0..+0xA8 = f12..f14
+0x088E53CC  func  ParticleRendA_SetColors           ; high: entry[idx]+0x78..+0x84 packed colour words (byte shifts)
+0x088E52E4  func  ParticleRendA_SetVec4B0           ; high: entry[idx]+0xB0..+0xBC = vec4
+0x088E528C  func  ParticleRendA_SetC0AndVec4B0      ; high: entry[idx]+0xC0 = a2, +0xB0..+0xBC = vec4
+0x088E51FC  func  ParticleRendA_SetLinkC4           ; high: entry[idx]+0xC4 u8, +0xC8/+0xCC words (and copies 8 bytes from *+0xC8)
+0x088E51D4  func  ParticleRendA_SetParam110         ; high: entry[idx]+0x110 s16 = a2, +0x114/+0x118 = f12/f13
+0x088E5320  func  ParticleRendA_SetTiming           ; high: entry[idx]+0x14 word, +0x18..+0x20 five s16
+0x088E54F0  func  ParticleRendA_SetFrames           ; high: entry[idx]+0x22/+0x24 = 0, +0x26..+0x34 eight s16
+0x088E5470  func  ParticleRendA_SetMatrix           ; high: entry[idx]+0x38 = a2, +0x40..+0x6C three copies of a vec4
+0x088E09B0  func  ParticleEmitA_InitColors          ; medium: per-particle init step of ParticleMgr_EmitRendA, ends in ParticleRendA_SetColors (random via 0x08907750)
+0x088E07E8  func  ParticleEmitA_InitVec88           ; medium: per-particle init step of ParticleMgr_EmitRendA, ends in ParticleRendA_SetVec88
+0x088E0688  func  ParticleEmitA_InitVec94           ; medium: per-particle init step of ParticleMgr_EmitRendA, ends in ParticleRendA_SetVec94
+0x088E0528  func  ParticleEmitA_InitVecA0           ; medium: per-particle init step of ParticleMgr_EmitRendA, ends in ParticleRendA_SetVecA0
+0x088E0460  func  ParticleEmitA_InitParam70         ; medium: per-particle init step of ParticleMgr_EmitRendA, ends in ParticleRendA_SetParam70
+0x088E6EF8  func  ParticleRendC_SetLink1A4          ; high: entry[idx]+0x1A4 u8, +0x1A8/+0x1AC words (0x1F0 stride)
+0x088E6F20  func  ParticleRendC_SetVec4190          ; high: entry[idx]+0x190..+0x19C = vec4
+0x088E7114  func  ParticleRendC_CopyPair            ; high: copies 8 bytes *a2 -> *a3 for entry[idx]
+0x088E715C  func  ParticleRendC_SetParam14          ; high: entry[idx]+0x14 word, +0x18 s16
+0x088E7180  func  ParticleRendC_SetTiming           ; high: entry[idx]+0x1C word, +0x20..+0x28 five s16
+0x088E71B4  func  ParticleRendC_SetDiag144          ; high: entry[idx]+0x144/+0x154/+0x164 = f12/f13/f14 (matrix diagonal)
+0x088E71DC  func  ParticleRendC_SetDiagPairs        ; high: entry[idx]+0x140/+0x148, +0x150/+0x158, +0x160/+0x168 = f12, f13, f14
+0x088E7210  func  ParticleRendC_SetVec180           ; high: entry[idx]+0x180..+0x188 = f12..f14
+0x088E7238  func  ParticleRendC_SetColors           ; high: entry[idx]+0x170..+0x17C packed colour words
+0x088E72C0  func  ParticleRendC_SetMatrix           ; high: entry[idx]+0x110..+0x13C three copies of a vec4
+0x088E733C  func  ParticleRendC_SetFrames           ; high: entry[idx]+0x2A/+0x2C = 0, +0x2E..+0x3C eight s16

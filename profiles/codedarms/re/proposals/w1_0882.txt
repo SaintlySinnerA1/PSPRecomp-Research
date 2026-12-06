@@ -1,0 +1,190 @@
+# w1_0882: 0x08820000..0x0883FFFF -- random level generator (RLV passage/room/ramp/lay), RLVB chunk readers, Level task, string/grid/rand utilities
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+#
+# RLVB = the generated level blob (Level+0x10C, 0x25800 bytes). Header: +0x2C offset of a second 4-byte/cell grid (TIBK tile bits),
+#   +0x30/+0x32/+0x34 u16 grid size X/Y(floors)/Z, +0x40 room count, +0x48 PASS chunk ofs, +0x4C ROOM chunk ofs, +0x50 RAMP chunk ofs,
+#   +0x54 LAY chunk ofs, +0x84 cell array (4 bytes/cell, index = x + X*(z + Z*y)); cell byte0 bits0..3 = wall per direction 0..3, bit4 = floor/solid.
+# Every chunk = "TIBK" + 4-char kind ("PASS"/"ROOM"/"RAMP"/"LAY "), +0x10 directory of sub-table offsets; sub-table = tag, count, entries.
+#   RAMP dir: +0x10 RPIN(0x28 each) +0x14 TERR +0x18 DOOR +0x1C TBRA +0x20 CORN +0x24 DEAD +0x28 STGO +0x2C BRID +0x30 THIC (+0x34 ADJO +0x38 PAPO)
+#   LAY  dir: +0x10 LIFT +0x14 SLOP +0x18 SSLO +0x1C AO (0x14 each) +0x20 LVAR (0x14 each)
+#   ROOM: +0xE u16 offset of a u8 room-id-per-cell map; dir[0] = room boxes, 0x40 each (+0 x,+4 y,+8 z,+0xC sx,+0x10 sy,+0x14 sz,+0x18,+0x1C id,+0x22 flag,+0x28..+0x3C vectors)
+
+# ---- Level task (owner of the generated level) ----------------------------------------
+0x08837DB4  func  Level_ctor                       ; high: Task_ctor + vptr 0x08A86F9C at +0x4C, stores itself in g_level (0x09B91B44), runs RlvRoot_Load, opens the level pak via FileReq_Open (+0x114); args a1->+0x134, a2->+0xDC (level dir/name), a3->+0x115C, t0->+0x1180/+0x10C (RLVB buffer, else new 0x25800), t1->+0x110 (saved params); called 3x by Level_LoadRoot (0x088E9028). Was proposed as RlvRoot_LoadFiles (it is the ctor).
+0x08837AFC  func  Level_dtor                       ; high: slot 1 of kVtbl_Level (table 0x08A86FA4); FileReq_Close(+0x114), frees +0x130/+0x104/+0x118C/+0xFC/+0xF8/+0xF4/+0x1148/+0x1154/+0x100/+0x138/+0x10C/+0x108, clears g_level, Task_dtor
+0x08837DAC  func  Level_Init                       ; medium: vt_Task Init slot (+0x1C) of kVtbl_Level; returns 1
+0x08837DA4  func  Level_Exit                       ; medium: vt_Task Exit slot (+0x24) of kVtbl_Level; returns 1
+0x08A86F9C  data  kVtbl_Level                      ; high: stored at Level+0x4C by Level_ctor/Level_dtor; entries at +8: Task_Delete, Level_dtor, Task_KillTree, Task_Kill, Task_SetPause, Level_Init, Task_DefaultPausedUpdate, Level_Exit, Task_KillVirtual, Level_StateLoad (+0x2C)
+0x09B91B44  data  g_level                  4       ; high: Level* (set by Level_ctor, cleared by Level_dtor). +0xDC level dir/name, +0xE0 u8 "use saved params" (Rlv_Build* memcpy params from +0x110 instead of *_LoadParams; RlvRoom_Generate uses the fixed room set), +0xE4 RlvPassage*, +0xE8 RlvRoom*, +0xEC RlvRamp*, +0xF0 RlvLay*, +0xF4 light obj (Rlv_BuildLights), +0xF8 level model (0x220), +0x100 obj 0x56C, +0x10C RLVB, +0x114 level pak FileReq, +0x118 MDL.BPX, +0x11C CLM.BPX, +0x120 MODEL.BPX, +0x124..+0x12C PRESETINFO_0..2.BIN, +0x13C load progress, +0x114C placement count, +0x1150 u8 loaded, +0x1154 placement list (0x14 each), +0x118C collision world (COLL.BPX, sub_088D6A50)
+0x088363B8  func  Level_BuildPresetLayList         ; medium: from Level_StateLoad; needs PRESETINFO_0..2 (+0x124..+0x12C), sums their counts into +0x114C, new[] 0x14-byte RlvLayEntry list at +0x1154: +0 u16 type (src+0x14), +2 u16 (src+0x24), +4 u16 preset no. 1..3, +8 vec3 (src+0x18..+0x20)
+0x08836604  func  Level_GetPlayerStart             ; medium: called twice by player spawn 0x089032F0; reads STGO start points (RlvRamp_GetStartPoints), tests 4 directions with RlvGrid_CanMove using direction table 0x08A3AAA8 to pick a facing
+0x08836368  func  Level_GetPakData                 ; high: returns FileReq_GetData(+0x114) if FileReq_IsReady, else 0 (used by Level_CreateGimmicks)
+0x08836594  func  Level_GetRlvb                    ; high: returns Level+0x10C (RLVB blob); 23 callers (gimmicks, enemies, map)
+0x0883658C  func  Level_GetGridCell                ; high: tail-calls RlvGrid_GetCell(Level+0x10C, x, y, z)
+0x0883659C  func  Level_GetRoomEntry               ; high: &ROOM dir[0] entry a1 (0x40 bytes each) of Level+0x10C
+0x088365C0  func  Level_GetRoomCount               ; high: returns RLVB+0x40 (room count written by RlvRoom_Generate)
+0x088365CC  func  Level_GetRoomHeaderByteD         ; high: tail-calls RlvRoom_GetHeaderByteD(Level+0x10C)
+0x088365D4  func  Level_GetRoomHeaderByteC         ; high: tail-calls RlvRoom_GetHeaderByteC(Level+0x10C)
+0x088365DC  func  Level_GetGridSize                ; high: out[0..2] = RLVB u16 +0x30/+0x32/+0x34 (X, Y floors, Z)
+0x0883656C  func  Level_GetLightRGB                ; medium: copies 3 bytes from light object (Level+0xF4, created by Rlv_BuildLights) +0x168..+0x16A
+0x08836198  func  Level_CollTest                   ; medium: collision query on Level+0x118C (COLL.BPX world) via sub_088D67D0; null result -> uses g_levelCollResultDefault after Level_CollInitResult; 30 callers through 0x088E8C78 (weapons/AI)
+0x088360A8  func  Level_CollTestRadius             ; medium: same as Level_CollTest with an extra float (f12) argument, via sub_088D666C
+0x088362F8  func  Level_CollInitResult             ; medium: sub_088D6934 on Level+0x118C with a result struct; called before Level_CollTest when the caller passes no result
+0x08836288  func  Level_CollInitResultRadius       ; medium: sub_088D6968 counterpart of Level_CollInitResult for Level_CollTestRadius
+0x09B91B48  data  g_levelCollResultDefault  8      ; medium: default collision-result header used by Level_CollTest*; +0/+4 point at the buffer 0x09B91B50
+
+# ---- RLVB chunk readers: RAMP ---------------------------------------------------------
+0x088355E8  func  RlvRamp_GetRampPins              ; high: RAMP dir +0x10 (RPIN, 0x28-byte records) -> 0x1C-byte out records (+0 s16 id from rec+0x24, +4.. rec+0xC..+0x20); returns count
+0x088353F8  func  RlvRamp_GetTerraces              ; high: RAMP dir +0x14 (TERR, tag order from RlvRamp_WriteChunk)
+0x088351BC  func  RlvRamp_GetDoors                 ; high: RAMP dir +0x18 (DOOR); 6 callers incl. door gimmicks (0x08943A70)
+0x08834FD4  func  RlvRamp_GetTBranches             ; high: RAMP dir +0x1C (TBRA)
+0x08834E2C  func  RlvRamp_GetCorners               ; high: RAMP dir +0x20 (CORN)
+0x08834C84  func  RlvRamp_GetDeadEnds              ; high: RAMP dir +0x24 (DEAD)
+0x08834AD0  func  RlvRamp_GetStartPoints           ; medium: RAMP dir +0x28 (STGO) first list (count +0x14, vec3 12 bytes each); used by Level_GetPlayerStart
+0x08834838  func  RlvRamp_GetGoalPoints            ; medium: STGO second list (count +0x18, after the first), copied as 0x10-byte records; used by Level_CreateGimmicks and RlvLay goal steps
+0x08834694  func  RlvRamp_GetBridges               ; high: RAMP dir +0x2C (BRID)
+0x088344B0  func  RlvRamp_GetThic                  ; high: RAMP dir +0x30 (THIC)
+
+# ---- RLVB chunk readers: LAY / ROOM / PASS / BIN -------------------------------------------
+0x08834160  func  RlvLay_GetLifts                  ; high: LAY dir +0x10 (LIFT, 0x10-byte records); called by Lift_LoadModels
+0x08833F2C  func  RlvLay_GetSlopes                 ; high: LAY dir +0x14 (SLOP)
+0x08833CF8  func  RlvLay_GetSSlopes                ; high: LAY dir +0x18 (SSLO)
+0x08833C0C  func  RlvLay_FindAOEntry               ; medium: LAY dir +0x1C (AO, 0x14 records): copies the record whose u16 +0xC == a2
+0x08833AC8  func  RlvLay_GetVarEntries             ; high: LAY dir +0x20 (LVAR, 0x14 records: u16 type,u16,u16,w,w,w); a2 = type filter (-1 all), a1 null = count only; Level_StateLoad builds Level+0x1154 from it
+0x08833C00  func  RlvLay_CountVarEntriesOfType     ; high: RlvLay_GetVarEntries(rlvb, NULL, type)
+0x08835734  func  RlvRoom_GetCellRoomId            ; high: ROOM chunk u8 map (+0xE offset) at cell (x,y,z); 46 callers (enemies, gimmicks, lay)
+0x088357DC  func  RlvRoom_FindIdContaining         ; medium: scans RLVB+0x40 room boxes (0x40 each) with inclusive bounds, returns box+0x1C id + 1, 0 if none
+0x088358F4  func  RlvRoom_FindAt                   ; medium: same scan with exclusive upper bounds; returns index or box+0x18 depending on t0
+0x088356AC  func  RlvRoom_GetHeaderByteD           ; high: returns u8 ROOM chunk +0xD (0 if tag mismatch)
+0x088356F0  func  RlvRoom_GetHeaderByteC           ; high: returns u8 ROOM chunk +0xC (written by RlvRoom_WriteChunk)
+0x08835A1C  func  RlvPass_GetCellValue             ; high: PASS chunk (RLVB+0x48) u8 per-cell map at (x,y,z)
+0x08834424  func  RlvBin_FindRootChunk             ; high: data must start "BIN "; scans byte-wise for "ROOT" and returns ptr after it; used by Level_LoadRoot
+0x08834394  func  EofTable_CollectField8           ; medium: walks 0x24-byte records until name "eof", stores each record's +8 word to out[], returns count
+
+# ---- RLV grid / math / string / random utilities --------------------------------------
+0x08835D88  func  Rlv_SetRandSeed                  ; high: g_rlvRandSeed = a0 (generators seed from params "rand_seed")
+0x08835D94  func  Rlv_RandRange                    ; high: LCG seed*0x41C64E6D+12345, ((seed>>16)&0x7FFF) % (max-min+1) + min (args swapped if needed); 138 callers
+0x08A3AA64  data  g_rlvRandSeed            4       ; high: seed of Rlv_RandRange
+0x08835BA4  func  Grid3_ElemPtr                    ; high: returns a0 + a3*(a2 + a1*t1) (3D/2D array element address); 336 callers
+0x08835B0C  func  Grid3_IndexToCoords              ; high: inverse of Grid3_ElemPtr: splits linear index t2 into three coords (out a0/a1/a2)
+0x08835AD0  func  RlvGrid_GetCell                  ; high: RLVB+0x84 + 4*(x + X*(z + Z*y)) with X=+0x30, Z=+0x34
+0x08832FD8  func  RlvGrid_CanMove                  ; medium: (rlvb,x,y,z,dir 0..3): checks wall bit of the cell and the neighbour's floor bit4 / bits on byte2; 33 callers
+0x08833A4C  func  RlvGrid_GetDropHeight            ; medium: from (x,y,z) walks y down until a cell with bit4 (floor) is set, returns distance or -1
+0x08833934  func  RlvGrid_FindBlockAbove           ; medium: scans the RLVB+0x2C tile grid upward from y for blocking bits (5/7, 4, byte2 bit1); returns y or -1
+0x088391B8  func  RlvGrid_CollectTiledCells        ; medium: walks every cell of the RLVB+0x2C tile grid, stores u16 index of cells whose low 12 bits are non-zero; returns count (RlvLay_ctor)
+0x08833844  func  Rlv_RotateOffset90               ; high: picks x/z offset for angle t0 = 0/90/180/270 (0x5A/0xB4/0x10E)
+0x088338AC  func  Rlv_RotateCoord90                ; high: rotates (x,z) inside a w*h box for angle 0/90/180/270
+0x088331B8  func  Rlv_RotateBox90                  ; medium: swaps/negates 4 box extents by angle 90/180 (lay placement)
+0x08833538  func  RlvLayPart_GetRotatedOrigin      ; medium: from a part record (bytes +1..+6, u16 +8) and dims +0x15/+0x17 computes rotated x/y/z via Rlv_RotateCoord90/Rlv_RotateOffset90 (RlvLay_BuildEntryList)
+0x088207F8  func  IVec3_ctor                       ; high: trivial ctor of 12-byte int vectors (paired with dtor 0x0881CF88 in 37 __construct_array calls; 0x089306B4/0x089306EC are IVec3 sub/add)
+0x08835BD0  func  Str_GetToken                     ; high: copies the a2-th whitespace-separated (quote-aware) token of a1 into a0; RLV param parser (0x0881BB70..)
+0x088385F4  func  Str_GetToken2                    ; high: identical copy of Str_GetToken used by RlvRoot_Load / RlvLay_LoadParams (44 callers)
+0x08835CEC  func  Str_CopyLen                      ; high: strcpy returning the length
+0x08835D18  func  Str_Len                          ; high: strlen
+0x08835D40  func  Str_Equal                        ; high: returns 1 if strings equal
+0x0883881C  func  Str_SplitAt                      ; high: finds delimiter string a2 in a1, copies the part before it to a0, returns ptr after it (0 if none)
+0x08838710  func  Path_GetFileTitle                ; high: strips directories ("\\" then "/", strings 0x08A3AB8C/90) and extension (".", 0x08A3AB94) using Str_SplitAt
+
+# ---- RLV passage generator (Level+0xE4) ----------------------------------------------
+0x08820470  func  RlvPassage_ctor                  ; medium: new'd by Rlv_BuildPassages (stored Level+0xE4); seeds Rlv_SetRandSeed, writes "TIBK"/"PASS" chunk tag, allocs IVec3 arrays and 1000 x 0x18 elements
+0x08820234  func  RlvPassage_Generate              ; medium: 10 sub-steps (0x0881xxxx), called by Rlv_BuildPassages after RlvPassage_LoadParams; reads g_level+0xE0
+0x08820330  func  RlvPassage_dtor                  ; medium: called by Rlv_BuildPassages with a1=1; frees its arrays then operator_delete
+0x088207F0  func  RlvPassageElem18_ctor            ; medium: trivial ctor of the 1000 x 0x18 array in RlvPassage_ctor
+0x0882042C  func  RlvPassageElem18_dtor            ; medium: matching deleting dtor (RlvPassage_dtor)
+
+# ---- RLV ramp generator (Level+0xEC, 0x268 bytes) -------------------------------------
+# RlvRamp fields: +0 rlvb, +4 params, +0xC cells, +0x1C per-cell group id, +0x20 100 group lists (0x10 each) +0x24 counts,
+#   lists/counts: RPIN +0x8/+0x58, TERR +0x28/+0x60, DOOR +0x2C/+0x50, TBRA +0x30/+0x68, CORN +0x34/+0x6C, DEAD +0x38/+0x70, BRID +0x3C/+0x74,
+#   PAPO +0x40/+0x78, THIC +0x1E8/+0x1EC, STGO counts +0x1FC/+0x200, ADJO +0x204/+0x208
+0x08820E70  func  RlvRampParams_Init               ; high: writes "RAMP" tag and default values into the param block before RlvRamp_LoadParams (Rlv_BuildRamps)
+0x0882DDC4  func  RlvRamp_ctor                     ; high: new(0x268) in Rlv_BuildRamps (Level+0xEC); "TIBK"/"RAMP", 10000 x 0x28 RPIN records, zeroes counts, calls RlvRamp_AllocWork
+0x0882D12C  func  RlvRamp_AllocWork                ; medium: allocates the RlvRamp lists (see field header); only caller RlvRamp_ctor
+0x0882D9AC  func  RlvRamp_dtor                     ; high: called by Rlv_BuildRamps with a1=1; __destroy_new_array on every list then operator_delete
+0x0882CF54  func  RlvRamp_Generate                 ; high: called by Rlv_BuildRamps; runs 17 steps then RlvRamp_WriteChunk
+0x08820F8C  func  RlvRamp_WriteChunk               ; high: serialises the lists into the RAMP chunk with tags RPIN,TERR,DOOR,TBRA,CORN,DEAD,STGO,BRID,THIC,ADJO,PAPO (previously proposed as RlvRamp_ParseParts; it writes, strncpy of tags)
+0x088246AC  func  RlvRamp_GenLayout                ; medium: first and largest step (2899 insns); builds the THIC list (+0x1E8/+0x1EC) and the door count (+0x50)
+0x0882AA90  func  RlvRamp_GenTerraces              ; medium: step 3; fills TERR (+0x28/+0x60)
+0x08829D0C  func  RlvRamp_GenPassageTerraces       ; medium: step 4; appends to TERR (+0x60) using +0x240..+0x24C (param "passage_terrace")
+0x08829288  func  RlvRamp_GenBridges               ; medium: writes BRID count +0x74 / list +0x3C
+0x0882CDA8  func  RlvRamp_GenPapo                  ; medium: writes PAPO count +0x78 / list +0x40; uses RlvGrid_FindBlockAbove
+0x088237BC  func  RlvRamp_ClassifyJunctions        ; medium: fills TBRA (+0x30/+0x68), CORN (+0x34/+0x6C) and DEAD (+0x38/+0x70)
+0x08827488  func  RlvRamp_LabelRegions             ; medium: runs RlvRamp_FloodFillRegion from each unlabeled cell
+0x088275D8  func  RlvRamp_FloodFillRegion          ; medium: recursive 4-neighbour flood fill (no wall bits, same height, not in +0x1F0 mask), writes region id
+0x0882B4A0  func  RlvRamp_AddCellToGroup           ; medium: appends (x,y,z,dir mask from cell byte1) to group list +0x20[id] (count +0x24) for the cell's group id +0x1C
+0x0882B5EC  func  RlvRamp_GenRampPins              ; medium: writes RPIN count +0x58 / list +0x8 (0x34-byte work records)
+0x08821DF0  func  RlvRamp_GenStartGoal             ; medium: sets STGO counts +0x1FC/+0x200; calls RlvRamp_PickStartPoints
+0x088217D4  func  RlvRamp_PickStartPoints          ; medium: only caller RlvRamp_GenStartGoal; random picks (Rlv_RandRange), writes +0x1FC
+0x0882450C  func  RlvRamp_SetDoorAngles            ; medium: walks the DOOR list (+0x2C/+0x50) assigning 0/90/180/270
+0x0882DF88  func  RlvRampPin_ctor                  ; high: trivial ctor of the 0x28-byte RPIN records (RlvRamp_ctor, 10000)
+0x0882DD80  func  RlvRampPin_dtor                  ; high: matching dtor (RlvRamp_dtor)
+0x0882D9A4  func  RlvRampGroupCell_ctor            ; medium: 0x10-byte group cells, 100 lists x 100 (RlvRamp+0x20)
+0x0882D960  func  RlvRampGroupCell_dtor            ; medium: matching dtor
+0x0882D958  func  RlvRampTerrace_ctor              ; medium: 1000 x 0x10 array stored at RlvRamp+0x28 (TERR)
+0x0882D914  func  RlvRampTerrace_dtor              ; medium: matching dtor
+0x0882D90C  func  RlvRampDoor_ctor                 ; medium: 1000 x 0x10 array stored at RlvRamp+0x2C (DOOR)
+0x08827444  func  RlvRampDoor_dtor                 ; medium: matching dtor
+0x0882D904  func  RlvRampTBranch_ctor              ; medium: 1000 x 0x10 array stored at RlvRamp+0x30 (TBRA)
+0x0882D8C0  func  RlvRampTBranch_dtor              ; medium: matching dtor
+0x0882D8B8  func  RlvRampThic_ctor                 ; medium: 100 x 0x10 array stored at RlvRamp+0x1E8 (THIC)
+0x0882D874  func  RlvRampThic_dtor                 ; medium: matching dtor
+0x0882D86C  func  RlvRampElem248_ctor              ; medium: 100 x 0x10 array stored at RlvRamp+0x248 (used by RlvRamp_GenPassageTerraces)
+0x0882D828  func  RlvRampElem248_dtor              ; medium: matching dtor
+0x0882743C  func  RlvRampLayoutElem_ctor           ; medium: local 200 x 0x18 array of RlvRamp_GenLayout
+0x088273F8  func  RlvRampLayoutElem_dtor           ; medium: matching dtor
+0x0882CDA0  func  RlvRampPinWork_ctor              ; medium: local 100 x 0x34 array of RlvRamp_GenRampPins
+0x0882CD5C  func  RlvRampPinWork_dtor              ; medium: matching dtor
+
+# ---- RLV room generator (Level+0xE8, 0xE4 bytes) --------------------------------------
+# RlvRoom fields: +0x84 rlvb, +0x88 params (+4 rand_seed, +8 room count, default 6), +0x8C room boxes, +0x94 cells, +0x98 PASS chunk, +0x9C ROOM chunk, +0xB4 room count
+0x0882E820  func  RlvRoomParams_Init               ; high: memset 0x21C, "ROOM" tag, defaults (12 x size 5, room count 6) before RlvRoom_LoadParams (Rlv_BuildRooms)
+0x08832EC4  func  RlvRoom_ctor                     ; high: new(0xE4) in Rlv_BuildRooms; seeds Rlv_SetRandSeed(params+4), writes "TIBK"/"ROOM"/"ROIN", calls RlvRoom_AllocWork
+0x08832BF0  func  RlvRoom_AllocWork                ; medium: allocates +0xA0/+0xA4/+0xB0/+0xCC/+0xD0/+0xD8/+0xDC grids sized X*Y*Z
+0x08832DCC  func  RlvRoom_dtor                     ; high: called by Rlv_BuildRooms with a1=1; frees work arrays then operator_delete
+0x08832B1C  func  RlvRoom_Generate                 ; high: called by Rlv_BuildRooms; fixed rooms if g_level+0xE0 else random, then carve/write; stores room count at RLVB+0x40
+0x08832A64  func  RlvRoom_InitFromPassages         ; medium: first step; copies the PASS chunk (+0x98) per-cell bytes into work grid +0xA4
+0x08830824  func  RlvRoom_PlaceFixedRooms          ; medium: hard-coded room boxes (0,0,0 5x5x5 / 10,0,0 / 22,.. ) used when g_level+0xE0 is set
+0x0883091C  func  RlvRoom_PlaceRandomRooms         ; medium: writes room boxes (x,y,z,sx,sy,sz,+0x18,+0x1C) into +0x8C, retried by RlvRoom_Generate until success
+0x088317C4  func  RlvRoom_TryPlaceRoom             ; medium: only caller RlvRoom_PlaceRandomRooms; uses params +0x88 and the merge-room data tables 0x08A3A908..
+0x0882F7CC  func  RlvRoom_CarveCells               ; medium: sets/clears cell bits 0x10/0x20/0x40/0x80 for the room boxes
+0x0882E8BC  func  RlvRoom_WriteChunk               ; high: writes ROOM chunk sub-tables "NEAR","CENM","SGNU" (strncpy); previously proposed as RlvRoom_ParseParts
+0x0882EE8C  func  RlvRoom_FloodFill                ; medium: recursive (6 self-calls) fill over the cell grid with 0xFF sentinel, used by RlvRoom_WriteChunk
+0x0882F4E4  func  RlvRoom_FinalizeEntries          ; medium: last step; fills +0x28..+0x3C of each 0x40-byte room entry using IVec3 subtract (0x089306B4)
+
+# ---- RLV lay (object/prop placement) generator (Level+0xF0) ---------------------------
+0x0883FDB0  func  RlvLayParams_Init                ; high: memset 0x1958, "LAY" tag, poly_total_border default 0x55F0 (22000), per-type defaults; before RlvLay_LoadParams (Rlv_BuildLay)
+0x0883FFCC  func  RlvLay_dtor                      ; high: called by Rlv_BuildLay with a1=1; destroys 3 x 30 x 0x10 arrays, operator_delete
+0x08839624  func  RlvLay_BuildEntryList            ; medium: collects placed parts into 0x14-byte RlvLayEntry records (names "AO"/"ao" handled separately), copies to +0x410, calls RlvLay_WriteChunk; returns count -> Level+0x114C, list -> Level+0x1154. Previously proposed as RlvLay_LoadAO.
+0x0883926C  func  RlvLay_WriteChunk                ; high: writes the LAY chunk: "TIBK","LAY ", sub-tables "LIFT","SLOP","SSLO","AO  ","LVAR" (strncpy); previously proposed as RlvLay_ParseParts
+0x0883A170  func  RlvLay_ReserveGoalArea           ; medium: RlvLay_Generate step 2; reads STGO goal points and marks the 2x2x2 cells around each
+0x0883B9E4  func  RlvLay_PlaceRampPinParts         ; medium: step 3; reads RPIN (RlvRamp_GetRampPins) and doors, room ids, places via RlvLay_PlacePart
+0x0883CF14  func  RlvLay_PlacePinGoalParts         ; medium: helper of RlvLay_PlaceRampPinParts; RPIN + goal points + Rlv_RotateOffset90
+0x08839CD0  func  RlvLay_PlaceDoors                ; medium: step 4; reads DOOR (RlvRamp_GetDoors) into 256 x 0x10 records
+0x0883AED0  func  RlvLay_PlaceTerraces             ; medium: step 5; reads TERR (RlvRamp_GetTerraces)
+0x0883B718  func  RlvLay_PlaceThic                 ; medium: step 6; reads THIC (RlvRamp_GetThic)
+0x0883AA6C  func  RlvLay_PlaceTBranches            ; medium: step 7; reads TBRA (RlvRamp_GetTBranches)
+0x0883A794  func  RlvLay_PlaceBridges              ; medium: step 8; reads BRID (RlvRamp_GetBridges)
+0x0883A3A4  func  RlvLay_PlaceStartGoal            ; medium: step 9; reads STGO start and goal points
+0x08839A80  func  RlvLay_PlaceInRooms              ; medium: called twice late in RlvLay_Generate; per room (RlvRoom_FindAt) runs RlvLay_PlaceInRoom and RlvLay_PlacePart
+0x0883E7D4  func  RlvLay_PlaceInRoom               ; medium: fills one room: 0x0883DA80 (11-case part-type switch), 0x0883EBF8, 0x0883F354, 0x0883F434
+0x0883E110  func  RlvLay_PlacePart                 ; medium: common placement used by every Place* step (9 callers); sets occupancy bits in the lay grids +0x2148/+0x214C
+0x0883D5C8  func  RlvLay_PickPartByVolume          ; medium: picks the candidate with max (or min, t0) sx*sy*sz (part bytes +0x15..+0x17); sentinel 9999
+0x08836564  func  RlvLayEntry_ctor                 ; high: trivial ctor of the 0x14-byte placement records (Level+0x1154 list, LVAR)
+0x08836520  func  RlvLayEntry_dtor                 ; high: matching dtor (Level_dtor __destroy_new_array)
+0x08839A78  func  RlvLayAOEntry_ctor               ; medium: 1000 x 0x14 local array in RlvLay_BuildEntryList (also 0x089428A4)
+0x08839A34  func  RlvLayAOEntry_dtor               ; medium: matching dtor
+0x0883A168  func  RlvDoorRec_ctor                  ; medium: 256 x 0x10 records filled by RlvRamp_GetDoors (RlvLay_PlaceDoors, gimmicks)
+0x0883A124  func  RlvDoorRec_dtor                  ; medium: matching dtor (14 callers)
+0x0883A39C  func  RlvGoalPoint_ctor                ; medium: 32 x 0x10 records filled by RlvRamp_GetGoalPoints (also Level_CreateGimmicks)
+0x0883A358  func  RlvGoalPoint_dtor                ; medium: matching dtor (17 callers)
+0x0883AEC8  func  RlvTBranchRec_ctor               ; medium: 512 x 0x10 records filled by RlvRamp_GetTBranches
+0x0883AE84  func  RlvTBranchRec_dtor               ; medium: matching dtor
+0x0883B710  func  RlvTerraceRec_ctor               ; medium: 512 x 0x14 records filled by RlvRamp_GetTerraces
+0x0883B6CC  func  RlvTerraceRec_dtor               ; medium: matching dtor
+0x0883B9DC  func  RlvThicRec_ctor                  ; medium: 128 x 0x10 records filled by RlvRamp_GetThic
+0x0883B998  func  RlvThicRec_dtor                  ; medium: matching dtor
+0x0883CB60  func  RlvRampPinRec_ctor               ; medium: 512 x 0x1C records filled by RlvRamp_GetRampPins
+0x0883CB1C  func  RlvRampPinRec_dtor               ; medium: matching dtor
+
+# ---- display (in range) ----------------------------------------------------------------
+0x088384D0  func  Display_dtor                     ; high: only slot of vtable 0x08A86FCC (data 0x08A86FD4); clears g_display, deletes +0x14 GE list and +0x20 buffer
+0x08A86FCC  data  kVtbl_Display                    ; high: display vptr stored at g_display+0x24 (Display_Create / Display_dtor)

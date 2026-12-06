@@ -1,0 +1,218 @@
+# Coded Arms -- proposals for 0x08850000..0x0885FFFF (Cas2 2D layout task, level model/lighting, enemy resource component, GE display-list helpers, render-state guards, libwave mixer, HUD helpers)
+
+# ---- Cas2 2D layout task (CAS2_*.BPX menus/HUD) -------------------------------------
+# Task subclass, size >= 0x4F4. +0x64 part count, +0x68 const char** part-name list (NULL terminated, names looked up in the CAS2 pak),
+# +0x6C commands (0x44 bytes each, count +0x4AC; type at cmd+0x10, see Cas2Layout_ApplyCommands), +0x4B0 state PTMF,
+# +0x4BC Part*[count] (0x68-byte animated part objects, built by 0x08876544), +0x4C0 per-part render components, +0x4C4 per-part extra objects,
+# +0x4C8 texture set (from TPP data, 0x0881A014), +0x4CC per-part texture tables, +0x4D0 CAS2 file name, +0x4D4 TPP file name,
+# +0x4D8/+0x4DC FileReq for CAS2/TPP, +0x4E4/+0x4E8 load step, +0x4EC CAS2 data (pak), +0x4F0 TPP data.
+# Part fields: +0x10 float time, +0x1C float step, +0x2C/+0x30/+0x34 pos, +0x38/+0x3C/+0x40 offset, +0x44 alpha, +0x48/+0x4C/+0x50 rgb (0..1),
+# +0x54 u8 visible, +0x58 float, +0x5D u8 dirty, +0x5E..+0x64 s16 x4 rect.
+0x08A87178  data  kVtbl_Cas2Layout                 ; high: stored at +0x4C by Cas2Layout_Ctor/CtorEx/CtorFromData and Cas2Layout_Dtor; slots Task_Delete, Cas2Layout_Dtor, ..., +0x1C Cas2Layout_Init, +0x24 Cas2Layout_Exit, +0x2C Cas2Layout_Update
+0x088515D8  func  Cas2Layout_Ctor                  ; high: Task_ctor + kVtbl_Cas2Layout; (this, cas2Name, tppName, partNames) opens two FileReqs (+0x4D8,+0x4DC); 22 callers: HudMenu_StateLoad, StageSelect_Ctor, BattleLog_StateLoad, TerminalMenu_StateLoad, MultiEntry_Ctor, Result_StateLoad...
+0x088514A0  func  Cas2Layout_CtorEx                ; high: same as Cas2Layout_Ctor via Task_ctorEx (priority t1) and FileReq flags t0
+0x088513C0  func  Cas2Layout_CtorFromData          ; medium: Task_ctor + kVtbl_Cas2Layout without FileReqs: (this, cas2Pak +0x4EC, tppData +0x4F0, partNames); used by PauseMenu_StateLoad/MapMenu_StateLoad etc. that already hold the data
+0x08851360  func  Cas2Layout_Dtor                  ; high: vtable slot +0xC of kVtbl_Cas2Layout; Task_dtor + optional delete
+0x08851358  func  Cas2Layout_Init                  ; medium: vtable slot +0x1C, returns 1
+0x088510D0  func  Cas2Layout_Exit                  ; high: vtable slot +0x24; deletes all parts (+0x4BC/+0x4C0/+0x4C4/+0x4CC), FileReq_Close +0x4D8/+0x4DC, deletes texture set +0x4C8
+0x08851338  func  Cas2Layout_Update                ; high: vtable slot +0x2C (task update PTMF {0,0x2C,0x4C}); __ptmf_scall on state PTMF +0x4B0
+0x08850FAC  func  Cas2Layout_StateAlloc            ; high: first state PTMF (D_08A50B38/50/68): counts part names (+0x68) into +0x64, allocates the 4 per-part arrays, then state = Cas2Layout_StateMain (D_08A50B80)
+0x088507DC  func  Cas2Layout_StateMain             ; medium: state PTMF D_08A50B80: waits FileReq_IsReady on CAS2/TPP, FileReq_GetData into +0x4EC/+0x4F0, builds texture set +0x4C8 and part render components, then per-frame updates parts and runs Cas2Layout_ApplyCommands
+0x08850608  func  Cas2Layout_ApplyCommands         ; medium: loops +0x4AC commands (0x44 bytes from +0x6C), switch D_08A330CC[9] on cmd+0x10 calling part setters 0x08873F40/3C64/3608/370C/39FC/35A0/3570/35D0 on part (cmd+0)
+0x0885045C  func  Cas2Layout_SetPartAnim           ; medium: (layout, part, animBank, anim): creates the part on demand (Pak_FindFile name +0x68[part] in +0x4EC, new 0x68), selects anim D_09BC55C8[animBank] sub-anim, alpha=1, step=0; 57 callers (HUD/menus)
+0x08850320  func  Cas2Layout_DeletePart            ; high: deletes part[idx] (0x088760B4) and its texture table +0x4CC[idx]
+0x08850438  func  Cas2Layout_SetPartVisible        ; high: part[a1]+0x54 = a2 (410 callers)
+0x08850414  func  Cas2Layout_GetPartVisible        ; high: returns part[a1]+0x54 (0 if no part)
+0x088503CC  func  Cas2Layout_SetAllPartsVisible    ; high: for all +0x64 parts: +0x54 = a1
+0x08850258  func  Cas2Layout_SetPartColor          ; high: part+0x48/+0x4C/+0x50 = f12..f14 (rgb 0..1), dirty +0x5D; HUD callers convert packed RGBA/255
+0x0885028C  func  Cas2Layout_SetPartAlpha          ; high: part+0x44 = f12, dirty; called right after SetPartColor with A/255
+0x088502EC  func  Cas2Layout_SetPartPos            ; medium: part+0x2C/+0x30/+0x34 = f12..f14, dirty; HUD callers pass screen x,y,0
+0x088502B8  func  Cas2Layout_SetPartOffset         ; medium: part+0x38/+0x3C/+0x40 = f12..f14, dirty; Hud_InitLayoutParts stacks parts 0x1C..0x23 at y 0,9,18..
+0x088503A8  func  Cas2Layout_SetPartTime           ; medium: part+0x10 = f12
+0x088501A0  func  Cas2Layout_GetPartTime           ; medium: returns part+0x10 (0.0 if no part); Hud_OpenOptions saves it per part
+0x08850204  func  Cas2Layout_GetPartDuration       ; medium: returns part+0x58 (0.0 if no part); StageSelect_StateMain reads it next to GetPartTime
+0x08850228  func  Cas2Layout_SetPartRect           ; medium: part+0x5E/+0x60/+0x62/+0x64 = four s16 (a2..t1)
+0x08A50B80  data  k_ptmf_Cas2Layout_StateMain  0xC ; high: PTMF {0,-1,Cas2Layout_StateMain} installed by Cas2Layout_StateAlloc
+
+# ---- textures / sprites ---------------------------------------------------------------
+0x08851720  func  Texture_Bind                     ; high: texture (0x60 bytes): +0x20 prebuilt display list -> sceGuCallList, else +4 clut -> sceGuClutMode(+0x1A,+0x1D,+0x1E)/sceGuClutLoad, then sceGuTexMode(+0xE psm, swizzle = +0x10) and sceGuTexImage(0,+8 w,+0xA h,+0 data)
+0x088516FC  func  Texture_BindIndex                ; medium: Texture_Bind(texset+8 + idx*0x60) via 0x08819BC8 (texture-set entry getter)
+0x08850E24  func  Sprite_SetQuadVerts              ; medium: fills 4 vertices (0x18 bytes: u,v,color,x,y,z) at a0+0x28 from uv (f12..f15), color a1, x a2(+t1), y a3(+t2), z t0; 7 callers incl. KonamiLogoTask_Update, Cas2Layout_StateMain
+0x08850038  func  Mtx_RotateYQuarterTurns          ; medium: copies 2x4 floats a1->a0 rotated about Y by a2 = 0/90/180/270/360 degrees (swaps/negates x,z); 8 calls from 0x0884E9A8
+
+# ---- level model (stage geometry task) ------------------------------------------------
+# 0x220-byte Task created by Level_StateLoad, stored at level+0xF8, then Model_SetupJoints(it). +0x70 RLV root (u16 grid dims +0x36/+0x38/+0x3A -> +0x8C cell count),
+# +0x74, +0x78 Part*[+0x210] (part+0x14 -> bbox min +8..+0x10 / max +0x14..+0x1C), +0x80/+0x84 0x14-byte room entries/count, +0x88 part descs (+0x30 flags bit0),
+# +0xA0 matrix, +0x1EC/+0x1F0 child procs, +0x1F4 child task, +0x1F8 part names, +0x1FC MODEL pak, +0x200 u8[] flag bit0, +0x204 u8[] floor-like (name GR*, ST_*, SO_A_J*),
+# +0x208 u8[] ramp (RA*), +0x20C u8 set in game modes 7/8/9, +0x214 u8[] room id per part.
+0x08A871A8  data  kVtbl_LevelModel                 ; high: stored by LevelModel_Ctor/LevelModel_Dtor
+0x09B92D88  data  g_levelModel          4          ; high: written only by LevelModel_Ctor (this) / LevelModel_Dtor (0); read via LevelModel_Get
+0x08852C04  func  LevelModel_Ctor                  ; high: Task_ctor + kVtbl_LevelModel, g_levelModel = this; called from Level_StateLoad (new 0x220) then Model_SetupJoints; runs LevelModel_ClassifyParts + LevelModel_BuildRoomTibk
+0x0885298C  func  LevelModel_Dtor                  ; high: vtable slot +0xC; deletes parts/arrays, kills child procs if still in g_proc_registry, clears g_levelModel
+0x08852984  func  LevelModel_Init                  ; medium: vtable slot +0x1C, returns 1
+0x08852974  func  LevelModel_Exit                  ; medium: vtable slot +0x24, returns 1
+0x0885297C  func  LevelModel_Update                ; medium: update PTMF D_08A50B8C installed by LevelModel_Ctor; returns 1
+0x08852DC8  func  LevelModel_Get                   ; high: returns g_levelModel (16 callers: LevelLight, 0x0892EF5C)
+0x0885274C  func  LevelModel_ClassifyParts         ; high: per model part name: +0x204 = "GR"/"ST_"/"SO_A_J" prefix, +0x208 = "RA" prefix, +0x200 = desc+0x30 bit0; Pak_GetEntryChecked for names
+0x088523C8  func  LevelModel_BuildRoomTibk         ; high: writes a "TIBK" chunk with "ROOM"/"NEAR" tags into the RLV data (+0x70, offsets +0x2C/+0x48/+0x4C) from room bounding boxes; skipped when level+0x124/+0x128/+0x12C set
+
+# ---- level lighting (baked light grid + dynamic lights) -------------------------------
+# Task (>= 0x14C0 bytes) created by Rlv_BuildLights; g_levelLight. +0x64 RLV data (u16 grid dims +0x30/+0x32/+0x34, light cell = 40 units),
+# +0x110 area lights (200 x 0x10), +0x114 count, +0x11C u8 cell->room map, +0x124 AREALIGHT names, +0x128 PLT names (+0x138 count), +0x130 RGB per cell (3 bytes),
+# +0x13C light records (0xCB20 bytes, count +0x147C), +0x140/+0x144 classified light name lists, +0x150..+0x15C counts per kind ('r','t'/'p','c','T'),
+# +0x168..+0x16A minimum ambient RGB, +0x190/+0x194/+0x198 coarse grid dims (80 units), +0x1478 coarse cells (0x54 bytes, <=20 lights each),
+# +0x1470 frame counter, +0x1484 dynamic light pool (100 x 0x18: +8 active, +9..+0xB rgb, +0xC/+0x10 links, +0x14 vertex list), +0x1488 active list, +0x148C free list, +0x1490 active count,
+# +0x14A0 lamp light ids, +0x14AC lamp colour index, +0x14B8 lamp count.
+0x08A871D4  data  kVtbl_LevelLight                 ; high: stored by LevelLight_Ctor/LevelLight_Dtor; slot +0x2C = LevelLight_Update
+0x09B92D8C  data  g_levelLight          4          ; high: written by LevelLight_Ctor/Dtor; read by Level_StateLoad, bosses and objects that add/remove dynamic lights
+0x0885959C  func  LevelLight_Ctor                  ; high: Task_ctor + kVtbl_LevelLight, g_levelLight = this; called by Rlv_BuildLights; writes "TIBK"/"LIGH"/"BLIG" chunks, allocates grids, runs ClassifyLights/CreateRoomLights/CreatePassageLights/CreateAreaLights/BuildCellGrid, clamps cells to min ambient
+0x0885925C  func  LevelLight_Dtor                  ; high: vtable slot +0xC; frees arrays, clears g_levelLight
+0x08859254  func  LevelLight_Init                  ; medium: vtable slot +0x1C, returns 1
+0x0885924C  func  LevelLight_Exit                  ; medium: vtable slot +0x24, returns 1
+0x08859134  func  LevelLight_Update                ; high: vtable slot +0x2C; skipped while g_system+0x12 & 2 (paused), else LevelLight_UpdateFrame + LevelLight_ApplyDynamicLights; ++frame +0x1470; sets D_09B92D90
+0x088591A4  func  LevelLight_ClearFields           ; high: zeroes the LevelLight fields (+0x110..+0x1A4, +0x1470..+0x14BC); called first by LevelLight_Ctor
+0x08859C90  func  LevelLightArea_Ctor              ; medium: trivial ctor (returns this) passed to __construct_new_array for the 200 x 0x10 area-light array (+0x110)
+0x08859558  func  LevelLightArea_Dtor              ; medium: matching dtor (optional operator_delete) for the same array
+0x08858EB4  func  LevelLight_ClassifyLights        ; medium: scans PLT light names (+0x128) for the char after '_': 'r' -> +0x150, 't'/'p' -> +0x154, 'c' -> +0x158, 'T' -> +0x15C; builds lists +0x140/+0x144
+0x08857DF8  func  LevelLight_CreateRoomLights      ; medium: uses list +0x140 ('r' lights) and room data; HSV adjust, adds records to +0x13C and to coarse cells; step 2 of LevelLight_Ctor
+0x0885712C  func  LevelLight_CreatePassageLights   ; medium: uses list +0x144 ('t'/'p' lights), cell grid +0x11C/+0x160; calls LevelLight_AddPassageLight; step 3 of LevelLight_Ctor
+0x08856C70  func  LevelLight_AddPassageLight       ; medium: only called by LevelLight_CreatePassageLights; RgbToHsv/HsvToRgb + LevelLight_AddToCell
+0x088565BC  func  LevelLight_CreateAreaLights      ; medium: uses AREALIGHT names (+0x124) and the area-light array +0x110/+0x114; step 4 of LevelLight_Ctor
+0x088583E8  func  LevelLight_BuildCellGrid         ; medium: fills the coarse light grid (+0x190.., cells +0x1478) and per-cell data; last build step of LevelLight_Ctor (frame 0x7E90)
+0x088583A0  func  LevelLightRec_Init               ; medium: record init: pos (a1, 3 words), colour (a2, 3 words), radius a3 at +0x18, clears +0x20/+0x21/+0x24
+0x088589BC  func  LevelLight_AddToCell             ; high: light pos/80 clamped to grid +0x190..+0x198, appends light to cell (+0x1478, 0x54 bytes, max 20); counts in D_09B92D98
+0x08858D0C  func  Color_RgbToHsv                   ; high: float rgb -> h (0..1, /6), s, v (out a0[0..2]); epsilon 0.0025
+0x08858B60  func  Color_HsvToRgb                   ; high: inverse of Color_RgbToHsv (h*6, floor, sector switch 0..5)
+0x088537E0  func  LevelLight_WriteAmbientChunk     ; high: writes an "AMB " chunk with min ambient (+0x168..+0x16A) after the cell colours (+0x130); from Level_StateLoad
+0x0885374C  func  RlvLight_InitDefaults            ; high: "LIGH" header, ambient 0x80,0x80,0x80, rates 1.0; called by Rlv_BuildLights before RlvLight_LoadParams
+0x08854420  func  LevelLight_GetColorAt            ; high: (pos, u8 rgb out) samples baked cell colour (+0x130) at pos/40; returns 0 if cell has no room; min ambient if no grid
+0x08853D48  func  LevelLight_CalcObjectLights      ; medium: per-object lighting from coarse cell lights (+0x1478) and min ambient; called by 0x088EE310 together with LevelLight_GetColorAt
+0x08854C00  func  LevelLight_AddDynamic            ; high: (pos, r, g, b, radius f12) -> id 0..99 or -1; takes a slot from the free list +0x148C, collects LevelModel part vertices in range (same room)
+0x08854988  func  LevelLight_RemoveDynamic         ; high: (id) frees dynamic light: restores vertex colours, unlinks from active list +0x1488, back to free list, --count +0x1490; called by bosses/objects
+0x08854BA0  func  LevelLight_SetDynamicColor       ; high: (id, r, g, b) -> pool[id]+9..+0xB if active
+0x08854514  func  LevelLight_ApplyDynamicLights    ; medium: per frame, for each active dynamic light adds its rgb (+9..+0xB) to the affected vertex colours (saturating)
+0x08855014  func  LevelLight_UpdateFrame           ; medium: per-frame light animation (sinf, +0x178..+0x180, +0x14BC) before LevelLight_ApplyDynamicLights
+0x08853B0C  func  LevelLight_AddLamp               ; medium: (pos, colourIdx) dynamic light radius 60 at pos+20 Y, colour from kLampColors; id stored in +0x14A0 list; called by 0x0886A49C
+0x08853BF8  func  LevelLight_AddMarkerLamps        ; medium: from Level_StateLoad: positions from 0x08834838(RLV) (cell*40 +0.5/+1), LevelLight_AddLamp-style lights with kLampColors
+0x08853880  func  LevelLight_PulseLamps            ; medium: from Level_StateLoad loop: lamp colours scaled by 0.5*(1+sin(pi*frame%30/15))
+0x08855A88  func  LevelLight_BindAreaLights        ; medium: from Level_StateLoad when g_levelLight exists; loops area lights +0x110/+0x114 -> LevelLight_BindAreaLight
+0x08855638  func  LevelLight_BindAreaLight         ; medium: like LevelLight_AddDynamic but for one area light: collects LevelModel part vertices (LevelModel_Get +0x78/+0x210/+0x214)
+0x08856438  func  LevelLight_ShadeVertex           ; medium: called by 0x0892C818 (model draw) per vertex: LevelLight_CalcVertexColor + LevelLight_CalcLightTerm
+0x0885631C  func  LevelLight_CalcVertexColor       ; medium: sums cell lights (LevelLight_AccumCellLights), clamps to 255 and to min ambient, packs 0x00BBGGRR; counts D_09B92D94
+0x08855ED4  func  LevelLight_AccumCellLights       ; medium: finds coarse cell (pos/80, current cell +0x19C..+0x1A4) and accumulates each light via LevelLight_CalcLightTerm
+0x08856094  func  LevelLight_CalcLightTerm         ; medium: one light's contribution (distance falloff, 1.3333 factor) for LevelLight_AccumCellLights/ShadeVertex
+0x08A50C14  data  kLampColors           0x9        ; medium: RGB triplets used by lamp lights: (00,FF,FF) cyan, (FF,FF,00) yellow, (FF,80,00) orange
+
+# ---- enemy resource / model component ---------------------------------------------------
+# 0x530-byte RenderComponent subclass created by Enemy_Setup (0x0897A040). +4 PTMF update (EnemyRes_LoadAll), +0x10 PTMF draw (EnemyRes_Draw),
+# +0x70 pak name, +0x74 motion object (+0x54 anim index, +0x12A4 u16 key, +0x12A8 float blend), +0x78 Model*[16], +0xB8 shadow model, +0xBC model count,
+# +0xC0 object, +0xD0 world matrix, +0x110 material/owner (deleted if +0x52C), +0x114 FileReq, +0x118 u8 loaded, +0x11C 0x200 bytes, +0x320 per-anim root-key tables (0x20-byte keys: +0x44 rot xyz, +0x50 pos xyz).
+0x08A87204  data  kVtbl_EnemyRes                   ; high: stored by EnemyRes_Ctor/EnemyRes_Dtor (slots 0x0881A074, EnemyRes_Dtor, 0x0891E174)
+0x0885B464  func  EnemyRes_Ctor                    ; high: RenderComponent_ctor + kVtbl_EnemyRes, FileReq_Open(a1 pak), PTMF+4 = EnemyRes_LoadAll (D_08A53600), PTMF+0x10 = EnemyRes_Draw (D_08A5360C); only caller Enemy_Setup 0x0897A040
+0x08859DFC  func  EnemyRes_Dtor                    ; high: slot 1 of kVtbl_EnemyRes; deletes models +0x78[+0xBC], shadow +0xB8, FileReq +0x114, +0xC0, +0x74, owned +0x110
+0x08859F84  func  EnemyRes_Draw                    ; medium: PTMF D_08A5360C: if loaded (+0x118) draws each model +0x78[i] with matrix +0xD0 via model vtbl+0x10; visibility (+0x49) checks when g_gameMode-like D_09BB4528+0x30 == 6
+0x08859D0C  func  EnemyRes_GetRootMotion           ; medium: interpolates current anim's root key (+0x320[anim], key +0x12A4, t +0x12A8): pos -> a1..a3, rot -> t0..t2; 3 enemy callers
+0x08859DE4  func  EnemyRes_GetMatrix               ; medium: returns this+0xD0 (32 enemy callers)
+0x08859DEC  func  EnemyRes_IsLoaded                ; medium: returns u8 +0x118
+0x08859DF4  func  EnemyRes_GetMotion               ; medium: returns +0x74 (32 enemy callers)
+0x08A53600  data  k_ptmf_EnemyRes_LoadAll   0xC    ; high: PTMF {0,-1,EnemyRes_LoadAll} copied to +4 by EnemyRes_Ctor
+0x08A5360C  data  k_ptmf_EnemyRes_Draw      0xC    ; high: PTMF {0,-1,EnemyRes_Draw} copied to +0x10 by EnemyRes_Ctor
+
+# ---- GE display-list builder (game's own sceGu-style list object) -----------------------
+# GeList: +0 start, +4 cursor, +8 end/size, +0xC..+0x2B object stack, +0x2C depth, +0x30 vtable. Each emitter writes one GE word and Dcache-writebacks it.
+0x08A8723C  data  kVtbl_GeList                     ; high: stored at +0x30 by GeList_Ctor/GeList_Dtor
+0x0885D598  func  GeList_Ctor                      ; high: (this, buf, size): +0 = +4 = buf, +8 = size, clears +0xC..+0x2C, vtable +0x30
+0x0885D54C  func  GeList_Dtor                      ; high: vtable slot of kVtbl_GeList; optional operator_delete
+0x0885D540  func  GeList_Reset                     ; medium: +0 = +4 = a1
+0x0885D520  func  GeList_Emit                      ; high: *cursor++ = a1, Dcache_WritebackRange (267 callers)
+0x0885D4B8  func  GeList_TrackMaxUsage             ; high: (cursor-start)/4 -> max in D_09B92E20
+0x0885D338  func  GeList_DrawArray                 ; high: VTYPE 0x12, BASE/IADDR, BASE/VADDR, PRIM 0x04
+0x0885C960  func  GeList_DrawBezier                ; high: VTYPE, BASE/VADDR/IADDR, BEZIER 0x05
+0x0885C7B8  func  GeList_DrawSpline                ; high: VTYPE, BASE/VADDR/IADDR, SPLINE 0x06
+0x0885BBFC  func  GeList_BeginObject               ; medium: VTYPE, BASE/VADDR/IADDR, BBOX 0x07, pushes cursor on +0xC stack, dummy words
+0x0885BB04  func  GeList_EndObject                 ; medium: pops object stack and patches BASE/BJUMP 0x09 words
+0x0885C35C  func  GeList_CallList                  ; high: BASE + CALL 0x0A
+0x0885B9E0  func  GeList_DepthRange                ; high: viewport SZ 0x44 / TZ 0x47, MINZ 0xD6 / MAXZ 0xD7
+0x0885BE30  func  GeList_Light                     ; high: LTYPE 0x5F..0x62 and light position 0x63..0x6E per light index
+0x0885C2D4  func  GeList_SpecularPower             ; high: SPOW 0x5B
+0x0885C3F0  func  GeList_Material                  ; high: AMC 0x55 / DMC 0x56 / SMC 0x57 by mode bits
+0x0885C4EC  func  GeList_ColorMaterial             ; high: CMAT 0x53
+0x0885C514  func  GeList_TexMapMode                ; high: TMAP 0xC0, TSHADE 0xC1
+0x0885C5AC  func  GeList_TexScale                  ; high: SU 0x48, SV 0x49
+0x0885C644  func  GeList_TexOffset                 ; high: TU 0x4A, TV 0x4B
+0x0885C6DC  func  GeList_BlendFunc                 ; high: ALPHA 0xDF, SFIX 0xE0, DFIX 0xE1
+0x0885CAE0  func  GeList_BoneMatrix                ; high: BONE 0x2B words
+0x0885CB78  func  GeList_TexImage                  ; high: switch D_08A330F0[8] on mip level: TBP 0xA0+n, TBW 0xA8+n, TSIZE 0xB8+n, TFLUSH 0xCB
+0x0885D1A4  func  GeList_TexMode                   ; high: TMODE 0xC2, TPSM 0xC3
+0x0885D230  func  GeList_ClutLoad                  ; high: CBP 0xB0, CBPH 0xB1, CLOAD 0xC4
+0x0885D2F8  func  GeList_ClutMode                  ; high: CMODE 0xC5 = psm | shift<<2 | mask<<8 | start<<16
+0x0885B9B0  func  GeList_TexFunc                   ; high: TFUNC 0xC9 = func | alpha<<8
+0x0885C324  func  GeList_TexWrap                   ; high: TWRAP 0xC7 = u | v<<8
+0x0885C270  func  GeList_PatchDivide               ; high: PSUB 0x36 = u | v<<8
+0x0885C2A8  func  GeList_PatchPrim                 ; high: PPRIM 0x37
+0x0885B58C  func  Dcache_WritebackRange            ; high: tail jump to sceKernelDcacheWritebackRange stub 0x08A30978 (111 callers, all GeList emitters)
+0x0885B594  func  Dcache_WritebackAll              ; high: tail jump to sceKernelDcacheWritebackAll stub 0x08A30970 (11 callers)
+
+# ---- GU default render state + scoped state guards -------------------------------------
+0x09B92DA0  data  g_guDefaults          0x80       ; high: filled by GuDefaults_Init: +0 sceGuGetAllStatus, +4..+0x14 blend (op 0, src 2, dst 3, fixA, fixB), +0x44/+0x48 tex filter min/mag (1,1), +0x4C depth mask, +0x50 alpha func 6 / +0x54 ref 0 / +0x55 mask 0xFF, +0x6C..+0x78 scissor 0,0,480,272
+0x08A537DC  data  kGuDefaultStateList              ; medium: static GE list called by GuDefaults_Init and GuDefaults_Restore
+0x0885B7FC  func  GuDefaults_Init                  ; high: memset g_guDefaults, sceGuSetAllStatus(0), sceGuEnable 9/4/8/2/1/0, records defaults; called by Display_Init and two title paths
+0x0885B7B8  func  GuDefaults_Restore               ; high: sceGuCallList(kGuDefaultStateList) + sceGuScissor(defaults +0x6C..+0x78); 10 callers (movie, 2D draws)
+0x0885B78C  func  GuDefaults_RestoreBlendFunc      ; high: sceGuBlendFunc(g_guDefaults+4..+0x14)
+0x0885B6BC  func  GuDefaults_RestoreDepthMask      ; high: sceGuDepthMask(g_guDefaults+0x4C)
+0x08A87218  data  kVtbl_GuStateGuard               ; medium: base vtable restored by the guard dtors
+0x0885B59C  func  GuStateGuard_Dtor                ; medium: vtable slot of kVtbl_GuStateGuard; optional delete
+0x08A87224  data  kVtbl_AlphaFuncGuard             ; medium: stored by AlphaFuncGuard_Ctor/Dtor
+0x0885B670  func  AlphaFuncGuard_Ctor              ; high: vtable kVtbl_AlphaFuncGuard, sceGuAlphaFunc(defaults +0x50/+0x54/+0x55)
+0x0885B5E8  func  AlphaFuncGuard_Dtor              ; high: re-applies the default sceGuAlphaFunc, then base vtable, optional delete
+0x08A87230  data  kVtbl_TexFilterGuard             ; medium: stored by TexFilterGuard_Ctor/Dtor
+0x0885B748  func  TexFilterGuard_Ctor              ; high: vtable kVtbl_TexFilterGuard, sceGuTexFilter(defaults +0x44/+0x48)
+0x0885B6C8  func  TexFilterGuard_Dtor              ; high: re-applies default sceGuTexFilter, base vtable, optional delete
+0x09B92E20  data  g_geListMaxWords      4          ; high: max GE list usage in words, updated by GeList_TrackMaxUsage
+
+# ---- libwave (software mixer on sceAudio, 8 channels) ---------------------------------
+# g_waveCh[8] (0x4C each): +0 sample buf, +4 size, +8/+0xC volume L/R (0..0x1000), +0x18 flags (low byte play mode 1/2, 0x100 alt decode, 0x400 callback stream, 0x10000 transition,
+# 0x110000 play queued, 0x120000 stop), +0x1C playing, +0x20 position, +0x30/+0x34 VAG filter history, +0x3C ramp length (0x70), +0x40 ramp pos, +0x44 stream callback, +0x48 callback arg.
+0x09B93CAC  data  g_waveCh              0x260      ; high: 8 x 0x4C libwave channel structs (index checks ch < 8, stride 0x4C in every Wave_Ch* function)
+0x09B93F0C  data  g_waveChNext          0x260      ; medium: queued (next) channel state, same layout; used by Wave_ChPlay* when already playing and by Wave_MixToOutput
+0x09B94180  data  g_waveAudioCh         0xC        ; medium: sceAudio channel ids reserved by Wave_Init (3 x 0x100-sample channels); index for Wave_SetChannelConfig/Wave_GetRestLength
+0x09B92E24  data  g_waveInitialized     4          ; high: set to 1 by Wave_Init, checked by Wave_Start/Wave_Stop, cleared by Wave_Exit
+0x08A33110  data  kVagFilterCoefs       0xA        ; high: PS-ADPCM filter tables {0,60,115,98,122} / {0,0,-52,-55,-60} used by Wave_DecodeVagBlock
+0x0885D5E8  func  Wave_Init                        ; high: clears g_waveCh/g_waveChNext, sceAudioChReserve 0x1C0-sample main channel + 3 x 0x100 (released on failure), g_waveInitialized = 1; from SdIO_Init (same name as runtime/engine proposals)
+0x0885E118  func  Wave_Exit                        ; high: sceAudioChRelease of all 4 channels, clears g_waveInitialized; from SdIO_Exit (matches runtime.txt)
+0x0885E02C  func  Wave_Start                       ; medium: init check (0x80440003), priority check, Wave_StartThread (matches runtime.txt)
+0x0885E07C  func  Wave_Stop                        ; medium: stops channels, sceKernelWaitThreadEnd/DeleteThread of SceWaveMain (matches runtime.txt)
+0x0885DF5C  func  Wave_OutputPanned                ; high: sceAudioOutputPanned wrapper (matches runtime.txt)
+0x0885E2D8  func  Wave_SetChannelConfig            ; high: sceAudioChangeChannelConfig(g_waveAudioCh[a0<4]) (matches runtime.txt)
+0x0885E314  func  Wave_GetRestLength               ; high: sceAudioGetChannelRestLength(g_waveAudioCh[a0<4]) (matches runtime.txt)
+0x0885E510  func  Wave_MixChannels                 ; high: SceWaveMain per-block mixer: for each playing channel decode (Wave_DecodeVagChannel / 0x0885EAC8) or run stream callback +0x44, then Wave_MixToOutput; returns active count
+0x0885E6E8  func  Wave_DecodeVagBlock              ; high: decodes one 16-byte PS-ADPCM (VAG) block to 28 s16 samples with kVagFilterCoefs, end flag 7 check, history in +0x30/+0x34
+0x0885E82C  func  Wave_DecodeVagChannel            ; medium: per channel: walks sample buffer (+0/+4/+0x20) and calls Wave_DecodeVagBlock (loop/end handling)
+0x0885EFE0  func  Wave_MixToOutput                 ; medium: mixes the decoded s16 block into the output with L/R volume, handles the queued-state crossfade (flag 0x10000, ramp +0x3C/+0x40)
+0x0885D750  func  Wave_ChSetSample                 ; high: (ch<8, buf, size<=0x1800000, flags); flag 0x400 = stream mode (buf/size must be 0); resets volume 0x1000, ramp 0x70, position
+0x0885D8A8  func  Wave_ChSetVolume127              ; high: (ch, l<128, r<128) -> +8/+0xC scaled to 0..0x1000 (x4096/127)
+0x0885D948  func  Wave_ChGetVolume127              ; high: inverse of Wave_ChSetVolume127 (>>5)
+0x0885DA38  func  Wave_ChSetVolume                 ; high: (ch, l<=0x1000, r<=0x1000) -> +8/+0xC
+0x0885DA94  func  Wave_ChGetVolume                 ; high: *a1 = +8, *a2 = +0xC
+0x0885DAF4  func  Wave_ChGetRestSample             ; high: size +4 - position +0x20 while playing (0 for stream mode)
+0x0885DB60  func  Wave_ChGetStatus                 ; high: returns +0x1C (playing)
+0x0885DB94  func  Wave_ChPlay127                   ; high: start channel with 0..127 volumes; if already playing writes g_waveChNext and sets flag 0x110000 (queued)
+0x0885DD00  func  Wave_ChPlay                      ; high: same as Wave_ChPlay127 with 0..0x1000 volumes
+0x0885DDF8  func  Wave_ChStop                      ; high: stops channel (flag 0x120000 if playing, clears next state)
+0x0885E2A0  func  Wave_StopAllChannels             ; high: Wave_ChStop(0..7)
+0x0885E19C  func  Wave_ChSetPlayMode               ; medium: (ch, mode 1|2) -> low byte of flags +0x18
+0x0885E1FC  func  Wave_ChCancelNext                ; medium: if playing: g_waveChNext[ch].playing = 0, flags |= 0x140000
+0x0885E25C  func  Wave_ChResume                    ; medium: sets +0x1C = 1 if not playing (keeps position)
+
+# ---- HUD helpers (HUD object: +0x70 Cas2Layout, +0x96 options open, +0x116C/+0x1170/+0x1370 saved part state, +0x1B70 reticle type, +0x1B74 reticle shown) ----
+0x0885F8AC  func  Hud_InitLayoutParts              ; medium: only from 0x08861DCC (GameScene_Update path): Cas2Layout_SetPartAnim/SetPartOffset/SetPartTime on parts 0x1C..0x24, part ids from D_08A53DCC
+0x0885FF30  func  Hud_OpenOptions                  ; high: from GameScene_StatePause: pushes visibility/time of all 46 HUD parts (+0x1170/+0x1370, depth +0x116C), hides them, new 0x88 object (+0x88) and OptionMenu_Ctor(2) (+0x84)
+0x0885FC4C  func  Hud_CloseOptions                 ; medium: counterpart of Hud_OpenOptions (from 0x089004E8): deletes +0x84/+0x88, clears +0x96, pops +0x116C and restores part visibility/time
+0x0885F818  func  Hud_SetReticleType               ; medium: +0x1B70 = type; hides parts 0xB..0x10, shows 0xB+type if +0x1B74; from 0x0889EFF0 (Player_StateMain path)
+0x0885F784  func  Hud_ShowReticle                  ; medium: +0x1B74 = a1, same refresh of parts 0xB..0x10 as Hud_SetReticleType; 15 callers incl. Player_StateMain, Player_StateStart, GameScene_EnterPause
+0x0885F5D4  func  Hud_SetReticleColor              ; medium: packed RGBA -> Cas2Layout_SetPartColor/Alpha on part 0xB + type (+0x1B70)
+
+# ---- notes ---------------------------------------------------------------------------
+# Not named (below medium): 0x08850F8C (writes {0,0,1,0,0,1}; called right before Sprite_SetQuadVerts), 0x088501CC (part+0x1C = -1/f12),
+# 0x0885EAC8 (alternate channel decoder, flag 0x100), HUD part setters on parts 0x11/0x12 (0x0885F308, 0x0885F43C, 0x0885F570, 0x0885F598, 0x0885F720, 0x0885F748),
+# 0x0885FB88/0x0885FBB0/0x0885FBD8/0x0885FC10 (HUD part a1 / a1+5 visible/pos), 0x0885F718 (+0x1B80 = a1), 0x0885FB80 (strcpy to +0x968), 0x0885FB00 (4 strings -> +0x138/+0x338/+0x538/+0x738).

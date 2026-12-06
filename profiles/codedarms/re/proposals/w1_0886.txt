@@ -1,0 +1,313 @@
+# Coded Arms -- proposals for 0x08860000..0x0886FFFF (in-level HUD task + its TPP_MENU sprite layer, shell-casing pool, exit gates, VFPU math library, level-start/noise FX, waypoint graph, 2D image component, model display-list builder)
+# Format: <0xADDR>  func|data  Name  [size]  ; high|medium: evidence; field notes
+# Object vtables: kVtbl_X is the address stored in the object (array - 8), as in gameplay.txt.
+# Names reused from other files in comments: Cas2Layout_* (w1_0885), Hud_SetReticleType/Hud_ShowReticle/Hud_OpenOptions (w1_0885), Gimmick_* / GameMsg_* (w1_088E).
+#
+# HUD object (Player+0x868; Task, created by Hud_Ctor, vtable kVtbl_Hud). Field map:
+#   +0x50 update PTMF (Hud_RunState), +0x64 state PTMF, +0x70 main Cas2Layout "CAS2_MENU.BPX" (46 parts; 0x0A banner, 0x0B..0x10 reticles,
+#   0x13/0x14/0x15 zoom overlays, 0x16 frame, 0x17 weapon-list cursor, 0x18/0x19 single-player only, 0x1C..0x23 player rows, 0x24 local-player
+#   marker, 0x25..0x27 multi), +0x74 pause menu task, +0x78 exit dialog task, +0x7C HudTpp ("TPP_MENU.BPX" sprite/number layer, 39 sprites),
+#   +0x80 text object for death/kill messages, +0x8C segmented gauge object (25 health segments, part 0x19 = low-health blink),
+#   +0x90 network/pickup log, +0x95 u8 dirty, +0x96 u8 pause menu open, +0x97 u8 HUD active, +0x9C f32 displayed health (animated),
+#   +0xA0 s32 health, +0xA4 f32 max health, +0xA8 s32 ammo (0..999), +0xAC s32 current weapon id, +0xB0[5] weapon slot ids (-1 empty),
+#   +0xC8 f32 zoom level (2.0 at ctor), +0x128[] player order list, +0x938 player count, +0x940 local index, +0x948 timer seconds,
+#   +0x94C death/kill message timer (120 frames), +0x950 menu result, +0x954/+0x958 weapon banner timer (-1 off, 0x25 frames) / text,
+#   +0x116C part-visibility stack depth (+0x1170 + 0x80*depth saved visible bytes, +0x1370 + 0x200*depth saved part times),
+#   +0x1B70 reticle type, +0x1B74 reticle shown, +0x1B84/+0x1B85 zoom overlay flags, +0x1B88 weapon name string, +0x1B8C/+0x1B90[6] status-icon ids.
+# For a debug console: Font text printing used by the HUD is sub_088FC7F0 (x, y, fmt, ...) = vsprintf + draw with g_font_master_task,
+#   preceded by font state setters 0x088FC77C/0x088FC594/0x088FC48C/0x088FC6C8 (see Hud_StateMain: prints "%s\n" at 100,189).
+
+# ---- HUD: object, vtable, states ---------------------------------------------------------
+0x08863FA8  func  Hud_Ctor                         ; high: Task_ctor + vptr D_08A87248, strcpy "UserID 01".."UserID 04" into the 4 player-name slots (+0x138 + 0x200*i), state PTMF +0x64 = HudMenu_StateLoad, update PTMF +0x50 = Hud_RunState; HUD stored at player+0x868
+0x08A87248  data  kVtbl_Hud                        ; high: stored by Hud_Ctor/Hud_Dtor; slots Task_Delete, Hud_Dtor, .., Hud_Init (+0x1C), .., Hud_Exit (+0x24)
+0x08863F48  func  Hud_Dtor                         ; high: slot 1 of kVtbl_Hud: vptr = kVtbl_Hud, Task_dtor, optional delete
+0x08863C80  func  Hud_Init                         ; medium: kVtbl_Hud slot +0x1C (init), stub
+0x08863C88  func  Hud_Exit                         ; high: kVtbl_Hud slot +0x24: Hud_ClosePauseMenu, releases text tables (0x0891E988/0x088FCBE4), kills child procs +0x70/+0x7C/+0x80/+0x90/+0x84/+0x88 if still in g_proc_registry
+0x08863C60  func  Hud_RunState                     ; high: update PTMF D_08A53C10: __ptmf_scall on the state PTMF at +0x64, returns 1
+0x08863798  func  Hud_StateInitLayout              ; medium: state PTMF D_08A53C1C (after HudMenu_StateLoad): waits layout ready (+0x70)+0x4E8, sets anims of parts 0..9 and list D_08A53D68 hidden, rect of part 0x16; single player also parts 0x18/0x19 + Hud_SetLevelNumbers(0,0); next Hud_StateLoadText
+0x088636B8  func  Hud_StateAppear                  ; medium: state PTMF D_08A53C34: +0xCD = 1; if HUD active (+0x97) plays SE 0x1055 and Hud_RevealElements
+0x08863294  func  Hud_StateMain                    ; medium: state PTMF D_08A53C60/D_08A53C6C: while pause menu open polls its result (+0x74)+0x8C (0xC/0xF) and the exit dialog; else Hud_DrawMultiInfo + Hud_DrawWeaponPanel and the weapon banner text (+0x958) via Font printf at (100,189) for 0x25 frames
+0x088631D4  func  Hud_StateHidden                  ; medium: state PTMF D_08A53C78 (set by Hud_SetVisible(0)): only polls pause menu / exit dialog results like Hud_StateMain, draws nothing
+0x08860C00  func  Hud_StateIdle                    ; medium: empty state PTMF D_08A53D64 installed by Hud_HideAll
+0x08860C08  func  Hud_SetActive                    ; medium: +0x97 = 1 (HUD active); called from GameScene_Update
+0x08860B3C  func  Hud_HideAll                      ; medium: hides+deletes all 46 layout parts (Cas2Layout_SetPartVisible/DeletePart), HudTpp_SetAllVisible(0), message timer +0x94C = 0, clears gauge segments, state = Hud_StateIdle
+0x08863418  func  Hud_RevealElements               ; medium: from Hud_StateAppear: shows HudTpp groups, HudTpp_SetHealthNumbers(+0xA0, +0xA4), gauge segments 0x19..0x1B, single-player parts 0x18 + level numbers, then Hud_SetZoomOverlay/Alt
+0x08862FB8  func  Hud_SetVisible                   ; medium: (hud, show): 0 -> push+hide all 46 parts (+0x116C stack), HudTpp_PushHideAll, state Hud_StateHidden; 1 -> pop and restore; called by player states 0x0889CF94/0x0889D4C4
+
+# ---- HUD: values pushed every frame by the player (0x0889EFF0 Player HUD update) --------------
+0x0886169C  func  Hud_SetHealth                    ; high: +0xA0 = a1 clamped to 0..max (+0xA4), +0x95 dirty; Player HUD update passes (int)player+0x188
+0x0886166C  func  Hud_SetMaxHealth                 ; medium: +0xA4 = (float)a1, dirty; a1 = player max health (+0x8DA); called by Player_StateStart/Player_StateLoad/Player_UseItem
+0x08861438  func  Hud_SetAmmo                      ; high: (hud, ammo, reserve): +0xA8 = ammo clamp 0..999, reserve clamp 0..999, tail-calls HudTpp_SetAmmoDigits; Player HUD update passes weapon +0x52 and clip/reserve
+0x08861398  func  Hud_SetWeaponSlots               ; medium: +0xB0..+0xC0 = five weapon ids (a1..t1); drawn by Hud_DrawWeaponList; from 0x08900C14 and GameScene_Update
+0x088613F8  func  Hud_SetWeapon                    ; medium: +0xAC = weapon id, +0x1B88 = name (0x0895A95C -> Item_GetNameText); called by Player_StateLoad and the weapon switch 0x088A3420
+0x0886131C  func  Hud_AnnounceWeapon               ; medium: like Hud_SetWeapon plus SE 0x1057, shows banner part 0x0A and the upper-case name (Item_GetNameTextUpper) for 0x25 frames (+0x954/+0x958)
+0x088612C0  func  Hud_ShowItemMessage              ; medium: (hud, item, arg): log object +0x90: 0x08A21520 + 0x08A1F734 which formats "LOG_DECODE","LOG_AMMO","LOG_NEXT_VER_UP","LOG_NOT_DECODE".. ("NETMES"); 18 calls from Player_UseItem/0x088A4698
+0x0886018C  func  Hud_ToggleStatusIcon             ; medium: (hud, add, id): adds/removes id in the 6-entry list +0x1B90 (count +0x1B8C), compacting it; icons drawn at y=241 by Hud_SetZoomOverlay; from Player_UseItem and 0x088A4E14
+0x08861160  func  Hud_SetLevelNumbers              ; medium: (hud, a, b): a capped 999; HudTpp_SetNumber slots 0/1 (only a when gd+0x198F == 7) and part 0x18 rect; stores a/b in g_hudLevelInfo (read by MapMenu_StateMain "MAP_LEVEL"); Player HUD update passes gd+0x1930+1, gd+0x1934
+0x08860174  func  Hud_SetTimeLimit                 ; medium: +0x948 = seconds, +0x960 = (seconds >= 0), HudTpp digits at sprite 0x17; 0x0889D8D0 passes gd+0x1982 / fps, scene load passes -1 (off)
+0x08862258  func  Hud_SetCountdown                 ; medium: +0x948 = seconds, HudTpp digits at sprite 0x13 (0x08864E6C); from scene state 0x08901178 (frames / 60)
+0x08861CE8  func  Hud_SetReticlePos                ; medium: moves layout part 0xB + reticle type (+0x1B70) to (a1, a2); 8 calls from 0x088CC384 (lock-on)
+0x08860468  func  Hud_SetZoomLevel                 ; medium: +0xC8 = f12; from the player zoom code 0x0889E208 together with player+0x860->+0xFC
+0x08860470  func  Hud_SetZoomOverlay               ; medium: (hud, on) when +0x1B85 changes and HUD active: pushes/pops all part states, shows parts 0x14/0x15 and the status icons (D_08A5382C, x = 99+21*i, y = 241); used by 0x0889E208 when weapon+0x5C is set
+0x088606E0  func  Hud_SetZoomOverlayAlt            ; medium: same push/pop scheme on +0x1B84 with parts 0x13/0x15; used by 0x0889E208 when weapon+0x5C is clear
+0x08861D2C  func  Hud_SetPlayerCount               ; medium: (hud, n, localIdx): n < 4 -> +0x938 = n, +0x940 = idx; otherwise hides the 4 player rows (parts 0x1C+i, 0x20+i, HudTpp_ShowPlayerSlot(i,0))
+0x0886226C  func  Hud_SetPlayerEntry               ; medium: (hud, i, ...): per-player arrays +0xD0/+0xE0/+0xF0/+0x100/+0x110 (s32[4]) and +0x120[i] = 1; Player HUD update loops 4 players (net session +0x1E91, scores gd+0x60/+0x68/+0x6A/+0x6C)
+0x08860078  func  Hud_SetLocalPlayerMarker         ; medium: +0x1B7C = player idx; shows part 0x24 at the row of that player in +0x128[] (y = 9 or 36 per row), hides it for -1
+0x08861DCC  func  Hud_UpdatePlayerRows             ; medium: from GameScene_Update: Hud_InitLayoutParts, HudTpp_ShowParts13to16 and HudTpp_ShowPlayerSlot for each of the 4 player rows
+
+# ---- HUD: drawing / gauges --------------------------------------------------------------
+0x08862B0C  func  Hud_DrawWeaponPanel              ; medium: "%s ver.%d" (weapon name + version), ammo "%d" or "---" at y=243 via Font printf; calls Hud_DrawWeaponList and Hud_UpdateHealthGauge (gameplay.txt called it Hud_DrawScorePanel)
+0x08861488  func  Hud_DrawWeaponList               ; medium: walks the 5 weapon slots +0xB0, puts cursor part 0x17 at y=225 on the current weapon (+0xAC), prints each slot name "%s" (0x0895A7FC/0x08959CB8)
+0x088616F8  func  Hud_UpdateHealthGauge            ; medium: animates displayed health +0x9C toward +0xA0 (globals D_09B942B8/BC), redraws segments (Hud_DrawHealthBar), HudTpp_SetHealthNumbers, Hud_UpdateLowHealthBlink, SEs
+0x08861B80  func  Hud_DrawHealthBar                ; high: gauge +0x8C: (max+9)/10 segments coloured 0xFF55585B (empty), then (shown health+9)/10 segments 0xFFAB...; 25 segments = 250 HP cap
+0x08861A50  func  Hud_UpdateLowHealthBlink         ; medium: when health +0xA0 < 21 pulses gauge segment 0x19 alpha (g_hudLowHealthBlink) with SE 0x1054 each cycle
+0x08862298  func  Hud_DrawMultiInfo                ; medium: "SPYCAM","HUD_KTM_HAVE_MARKER" (multiplayer/KTM info), Hud_DrawCounter
+0x08862908  func  Hud_DrawCounter                  ; medium: "( %d / %d )" via Font printf
+0x09B942B0  data  g_hudLowHealthBlink   8          ; medium: [0] blink phase (0 rising, 1 falling), [1] alpha step; only Hud_UpdateLowHealthBlink
+0x09BEBF80  data  g_hudLevelInfo        8          ; medium: two ints written by Hud_SetLevelNumbers, read by MapMenu_StateMain ("MAP_LEVEL", "%d / %d")
+
+# ---- HUD: pause menu hooks -----------------------------------------------------------------
+0x08860FA0  func  Hud_OpenPauseMenu                ; medium: creates the pause menu task (0x08967450, "GAMECOMMON.BPX") at +0x74 and the 0x089A53CC menu ("CAS2_LF.BPX"/"TPP_MENU.BPX") at +0x78, hides HUD; from 0x08901B28
+0x08860CD4  func  Hud_ClosePauseMenu               ; medium: counterpart of Hud_OpenPauseMenu: pops the part-visibility stack (+0x116C, HudTpp_PopVisibility), restores gauges (0x0886212C), new task 0x08A1C670; 9 callers incl. Hud_Exit and GameScene pause states
+0x08860CCC  func  Hud_IsPauseMenuOpen              ; high: returns +0x96
+0x08860C48  func  Hud_PollPauseMenuDone            ; medium: if +0x96: single player -> 0x08966320(pause menu +0x74), multi (gd+0x198E==1) -> 0x089A4E54(+0x78); else 1
+
+# ---- HUD sprite layer "TPP_MENU.BPX" (HudTpp, Hud+0x7C) --------------------------------------
+# Task with 39 sprite records at +0x170 (0x8C bytes each, got via 0x0887C568(list, i); +0x88 = 1 shown / 2 hidden, +0x28.. UV/rect, +0x30/+0x48/+0x60/+0x78 vertex colours),
+# visibility stack +0x94 depth / +0x98 + 39*depth saved flags, number caches +0x64[2] ammo, +0x74[2] level, +0x7C/+0x80 timers, +0x84[4] player numbers.
+0x08866934  func  HudTpp_Create                    ; high: "TPP_MENU.BPX": new task, Task_ctor + vptr D_08A87274, FileReq_Open, sprite list (0x0887C748), HudTpp_InitSprites; from HudMenu_StateLoad
+0x08A87274  data  kVtbl_HudTpp                     ; high: stored by HudTpp_Create / HudTpp_Dtor
+0x088668D4  func  HudTpp_Dtor                      ; high: slot 1 of kVtbl_HudTpp: Task_dtor + optional delete
+0x08866828  func  HudTpp_Exit                      ; high: kVtbl_HudTpp slot +0x24: FileReq_Close of the TPP file
+0x08866710  func  HudTpp_StateLoad                 ; high: state PTMF D_08A53EC4: FileReq_IsReady/GetData, builds the texture, ImageComponent_ctor + Proc_AttachComponent
+0x08866708  func  HudTpp_StateIdle                 ; medium: empty state PTMF D_08A53ED0
+0x08865004  func  HudTpp_InitSprites               ; medium: fills the 39 sprite records from tables D_08A54298/D_08A54508/D_08A540C4 (frame 0x540)
+0x08864280  func  HudTpp_SetSprite                 ; medium: (tpp, sprite, x, y): copies UV/size of sprite id from table D_08A540C4 (3 words each) and places it at x,y
+0x088641D8  func  HudTpp_SetSpriteTriple           ; medium: three consecutive HudTpp_SetSprite from base table D_08A547B0[a1]
+0x08865660  func  HudTpp_SetDigits                 ; medium: (tpp, style, value, sprite): splits |value| into hundreds/tens/ones and selects digit sprites per style (0,3,4,7,10,11..); 6 callers, all number displays
+0x08864EA8  func  HudTpp_SetAmmoDigits             ; medium: (tpp, ammo, reserve): HudTpp_SetDigits for both, leading-zero digits dimmed (colour alpha 0x1E vs 0xCC, 0xABFF77)
+0x08864B44  func  HudTpp_SetNumber                 ; medium: (tpp, value, slot 0/1): cached in +0x74[slot], HudTpp_SetDigits style 0x14 at D_08A54798[slot]
+0x08864BA8  func  HudTpp_SetPlayerNumber           ; medium: (tpp, slot, value): cache +0x84[slot], HudTpp_SetDigits at D_08A54788[slot]; from Hud_DrawMultiInfo
+0x08864C34  func  HudTpp_SetHealthNumbers          ; medium: (tpp, health, max): digits at D_08A54780 + sprite colour; from Hud_UpdateHealthGauge / Hud_RevealElements
+0x08864E30  func  HudTpp_SetTimeDigits             ; medium: +0x80 = value, HudTpp_SetDigits(sprite 0x17, style 0x14); from Hud_SetTimeLimit
+0x08864E6C  func  HudTpp_SetCountdownDigits        ; medium: +0x7C = value, HudTpp_SetDigits(sprite 0x13, style 0x14); from Hud_SetCountdown
+0x08864640  func  HudTpp_SetAllVisible             ; high: all 39 sprites +0x88 = a1 ? 1 : 2
+0x088645AC  func  HudTpp_PushHideAll               ; high: saves the 39 shown flags at +0x98 + 39*depth, hides all, ++depth (+0x94)
+0x08864518  func  HudTpp_PopVisibility             ; high: --depth (+0x94), restores the 39 shown flags
+0x08864A74  func  HudTpp_ShowParts00to06           ; medium: sprites 0..2, 4..6 and 3 shown/hidden by a1
+0x08864894  func  HudTpp_ShowParts07to0D           ; medium: sprites 7..9, 0xB..0xD and 0xA shown/hidden by a1
+0x088649D0  func  HudTpp_ShowParts0Eto12           ; medium: sprites 0xE..0x10 and 0x11..0x12 shown/hidden by a1
+0x08864964  func  HudTpp_ShowParts11to12           ; medium: sprites 0x11..0x12 shown/hidden by a1
+0x08864828  func  HudTpp_ShowParts13to16           ; medium: sprites 0x13..0x16 shown/hidden by a1
+0x088647BC  func  HudTpp_ShowParts17to1A           ; medium: sprites 0x17..0x1A shown/hidden by a1
+0x08864DD0  func  HudTpp_SetParts13to16Color       ; high: writes packed colour a1 to the 4 vertex colours of sprites 0x13..0x16
+0x088646AC  func  HudTpp_ShowPlayerSlot            ; medium: (tpp, slot, show): 3 sprites from D_08A547A0[slot], plus number when +0x84[slot] in 0..99; 18 calls (Hud_UpdatePlayerRows, Hud_DrawMultiInfo)
+
+# ---- shell casings (ejected cartridges, AMMO.BPX models) ------------------------------------
+0x08867788  func  ShellCasing_CreatePool           ; medium: new + ShellCasing_Ctor, stores g_shellCasingPool; from scene load state 0x08902C9C
+0x088674EC  func  ShellCasing_Ctor                 ; medium: Task_ctor + vptr D_08A872A0, 20 particles of 0xA0 bytes (Heap_AllocAligned 0xC90/0x40) with free list (+0xD4 array, +0xD8 used head, +0xDA free head, +0xDE count), state ShellCasing_StateLoad
+0x08A872A0  data  kVtbl_ShellCasingPool            ; medium: stored by ShellCasing_Ctor / ShellCasing_Dtor
+0x08867420  func  ShellCasing_Dtor                 ; medium: slot 1: frees the particle array, clears g_shellCasingPool, Task_dtor
+0x08867418  func  ShellCasing_Init                 ; medium: kVtbl slot +0x1C stub
+0x088673F0  func  ShellCasing_Exit                 ; medium: kVtbl slot +0x24 stub
+0x088673F8  func  ShellCasing_RunState             ; medium: kVtbl slot +0x2C: __ptmf_scall on state +0x64
+0x088672E8  func  ShellCasing_StateLoad            ; medium: state PTMF D_08A547D8: waits AMMO.BPX (0x089A5BC0), creates 20 model components (AmmoModel_Load index 0, 0x0881A208) hidden at +0x84[i]; next ShellCasing_StateMain
+0x0886725C  func  ShellCasing_StateMain            ; medium: state PTMF D_08A547F0: runs ShellCasing_UpdateAll; +0x74 = 999 kills the task
+0x088670E0  func  ShellCasing_UpdateAll            ; medium: walks the used list, ShellCasing_UpdateOne each, frees expired ones (ShellCasing_Free)
+0x08866A20  func  ShellCasing_UpdateOne            ; medium: builds the casing matrix from euler angles +0x40/+0x44/+0x48 (cosf/sinf), position += velocity +0x10..; shows model +0x84[idx]
+0x0886701C  func  ShellCasing_Free                 ; medium: unlinks particle idx from the used list (+0xD8) and pushes it on the free list (+0xDA), --count (+0xDE)
+0x08866BF8  func  ShellCasing_Emit                 ; medium: (pool, modelIdx, mtx, ...): from the player fire code 0x0889F514/0x0889FF6C with weapon +0x64 as casing model, random spin (0x089076B0), then ShellCasing_InitParticle
+0x08866D88  func  ShellCasing_InitParticle         ; medium: only from ShellCasing_Emit: takes a free particle and sets position/velocity/rotation
+0x088676F0  func  ShellCasing_ParticleCtor         ; medium: __construct_new_array element ctor (vec/matrix init) used by ShellCasing_Ctor
+0x08867744  func  ShellCasing_DestroyPool          ; medium: deletes g_shellCasingPool (vtbl+0xC, flag 1) and clears it; from GameScene_Release
+0x088677BC  func  ShellCasing_GetPool              ; high: returns g_shellCasingPool
+0x09B942CC  data  g_shellCasingPool     4          ; medium: written by ShellCasing_CreatePool/Dtor/DestroyPool
+
+# ---- exit gates (factory type 44, Gimmick subclass, size 0x1E0) ----------------------------------
+# +0x1C0 gate model component, +0x1C4 effect model id, +0x1C8/+0x1CA looping SE ids (0x1083..0x108A), +0x1CC/+0x1CE sound handles,
+# +0x1D4 u8 gate kind (0/1 stage exits, 2 = after-boss exit; index into g_exitGates), +0x1D6 u8 open, +0x1D7 u8 use alt position, +0x1D8 u8 triggered, +0x1DC f32 anim time
+0x0886A420  func  ExitGate_Ctor                    ; high: GameObject_CreateByType case 44 (new 0x1E0): Gimmick_Ctor + vptr D_08A872D0, clears +0x1C0..+0x1DC, +0x1C4 = -1
+0x08A872D0  data  kVtbl_ExitGate                   ; high: stored by ExitGate_Ctor / ExitGate_Dtor; 20 slots
+0x0886A38C  func  ExitGate_Dtor                    ; high: slot 0: releases effect model +0x1C4, Gimmick_Dtor, optional delete
+0x0886A328  func  ExitGate_Reset                   ; high: slot 1: Gimmick_Reset + clears gate fields
+0x08869F64  func  ExitGate_SetEnabled              ; medium: slot 5 (a1): starts/stops the looping SE and sets model hidden flag (+0x1C0)+0x42 = !a1
+0x0886A054  func  ExitGate_OnSetup                 ; high: slot 6 (message 1): Gimmick_OnSetup, kind = payload[0], g_exitGates[kind] = this, picks SE pair 0x1083..0x108A by gd+0x199C/+0x1A2D, position from scene data (+0x4E70/+0x4E28), new model (0x089BEBBC), state ExitGate_StateInit
+0x08869FDC  func  ExitGate_OnRelease               ; high: slot 7 (message 2): g_exitGates[kind] = 0, deletes model, Gimmick_OnRelease
+0x08869B40  func  ExitGate_StateInit               ; medium: state PTMF D_08A54800: places the gate/effect model in the scene (GameScene, 0x088E3394), then waits
+0x0886922C  func  ExitGate_StateWait               ; medium: state PTMF D_08A54830/3C/6C/78: when the local player is within 15.0 starts the level exit (sub_08900090 = scene begin-exit with code from D_08A54848/D_08A54850) -> ExitGate_StateEntered; every 32 frames opens the gate (ExitGate_SetOpen) once no enemy is alive
+0x088695BC  func  ExitGate_StateCheckScene         ; medium: state PTMF D_08A54818: if scene+0xFB is set updates the looping SE and sets state ExitGate_StateWait, else runs ExitGate_StateWait now
+0x0886963C  func  ExitGate_StateAnimate            ; medium: state PTMF D_08A54824: advances the model animation 0.05/frame until 0x088ED72C(10) then back to ExitGate_StateWait
+0x08869704  func  ExitGate_StateCountdown          ; medium: state PTMF D_08A5480C: counts +0x1D2 down, then shows the model and starts the SE -> ExitGate_StateAnimate
+0x08869104  func  ExitGate_StateEntered            ; medium: state PTMF D_08A54860: sends a message (GameMsg_Send2) to the local player once g_exitGateSignal is set
+0x0886979C  func  ExitGate_SetOpen                 ; medium: (gate, open, countKey): with countKey ++gd+0x199D until gd+0x199C; on change spawns effect model 0x57..0x5B and switches SE pair; can trigger scene exit code 6
+0x0886AA20  func  ExitGate_Get                     ; high: returns g_exitGates[a0]; used by Creature code 0x0888B07C/0x0888BED8
+0x0886AA14  func  ExitGate_SetSignal               ; medium: g_exitGateSignal = a0; from scene state 0x08901504
+0x0886A948  func  ExitGate_Spawn                   ; high: GameObject_Spawn(0x2C), +0xA0 = 0x2C0000, id = g_objNextSerial++, message 1 payload {kind a0, flag a1}; from Level_CreateGimmicks
+0x0886A658  func  ExitGate_SpawnStageExit          ; medium: like ExitGate_Spawn; kind 0/1 by 0x08908744 == 3; position from g_exitGateSpawnPos[gd+0x197A][area]; from scene load 0x08903200
+0x0886A780  func  ExitGate_SpawnNearest            ; medium: (x, ?, z): picks the stage exit entry within 80.0 of the point (stores gd+0x197A), SE when gd+0x198F == 7; from 0x089C7938
+0x0886A49C  func  ExitGate_SpawnBossExit           ; medium: kind 2 at g_bossExitGatePos[0x0890879C()] (+ LevelLight_AddLamp); also fills the table defaults; from boss state 0x089C8FB4
+0x09B942D0  data  g_exitGates           0xC        ; high: ExitGate* [3] indexed by kind; written by ExitGate_OnSetup/OnRelease, read by ExitGate_Get
+0x09B942DC  data  g_exitGateSignal      4          ; medium: cleared by every ExitGate_Spawn*, set by ExitGate_SetSignal, read by ExitGate_StateEntered
+0x09B942E0  data  g_exitGateSpawnPos               ; medium: vec4 positions indexed [gd+0x197A*3 + area] (stride 0x30); read by ExitGate_SpawnStageExit/SpawnNearest
+0x09B94350  data  g_bossExitGatePos                ; medium: vec4 per boss arena, filled with defaults by ExitGate_SpawnBossExit
+
+# ---- level start / noise screen effects ------------------------------------------------------
+0x0886BFD0  func  LevelStartFx_Ctor                ; medium: Task_ctor + vptr D_08A87328, GAMECOMMON child task (0x089BE6EC), two ImageComponents, component 0x0891F91C; created by scene state 0x08902020 with the loading screen object (+0x74)
+0x08A87328  data  kVtbl_LevelStartFx               ; medium: stored by LevelStartFx_Ctor / dtor
+0x0886BF70  func  LevelStartFx_Dtor                ; medium: slot 1: Task_dtor + optional delete
+0x0886BF68  func  LevelStartFx_Init                ; medium: kVtbl slot +0x1C, returns 1
+0x0886BE84  func  LevelStartFx_Exit                ; medium: kVtbl slot +0x24: deletes child components +0x7C/+0x80/+0x84/+0x88/+0x90
+0x0886BF48  func  LevelStartFx_Update              ; medium: PTMF D_08A548C4: LevelStartFx_Step
+0x0886BBB8  func  LevelStartFx_Step                ; medium: 7-state switch (+0x64, D_08A33128): creates the rect component (0x089BFFD0), runs LevelStartFx_StepNoise and the sub-steps, 0x089C3690 with colour 0xFF64C850
+0x0886B920  func  LevelStartFx_StepNoise           ; medium: random 480x272 rectangles (Rand_Next, 0x089BFDCC, colour 0xFF64C850), SE 0x108B, finishes the loading screen (LoadingScreen_Finish) at frame 16
+0x0886B7FC  func  LevelStartFx_SubStepA           ; medium: one case of LevelStartFx_Step (0x089C3624 sound, 0x0891F89C)
+0x0886B71C  func  LevelStartFx_SubStepB           ; medium: one case of LevelStartFx_Step (sprite list 0x0887C568)
+0x0886B6AC  func  LevelStartFx_HideImages          ; high: +0x68 = 0 and hides the four components +0xAC..+0xB8 (+0x42 = 0)
+0x0886BE6C  func  LevelStartFx_Start               ; high: +0x64 = 1, +0x68 = 0, +0x6C = 0, +0x6D = a1
+0x0886BE5C  func  LevelStartFx_IsDone              ; high: returns +0x64 == 0; polled by scene state 0x08901ED4
+0x0886BE54  func  LevelStartFx_IsReady             ; medium: returns +0x6C; polled by scene state 0x08901F48
+0x0886E258  func  NoiseFx_Ctor                     ; medium: Task_ctor + vptr D_08A87354, rect component (0x089BFFD0) attached; created by scene load state 0x08902C9C
+0x08A87354  data  kVtbl_NoiseFx                    ; medium: stored by NoiseFx_Ctor / dtor
+0x0886E1F8  func  NoiseFx_Dtor                     ; medium: slot 1: Task_dtor + optional delete
+0x0886E1F0  func  NoiseFx_Init                     ; medium: kVtbl slot +0x1C, returns 1
+0x0886E184  func  NoiseFx_Exit                     ; medium: kVtbl slot +0x24: deletes component +0x78
+0x0886E1D0  func  NoiseFx_Update                   ; medium: PTMF D_08A5490C: NoiseFx_Step
+0x0886DFF4  func  NoiseFx_Step                     ; medium: state machine on +0x64 (0x08871248, 0x089C3624), runs NoiseFx_StepNoise
+0x0886DCF8  func  NoiseFx_StepNoise                ; medium: random rectangles (Rand_Next, 0x089BFDCC) + 0x089C3690, like LevelStartFx_StepNoise
+0x0886E130  func  NoiseFx_Start                    ; medium: 0x08A1EB34 + 0x08871248; from scene state 0x08900C68
+0x0886E168  func  NoiseFx_StartEx                  ; high: +0x64 = 1, +0x68 = 0, +0x6C = a1, +0x70 = a2, tail 0x08A1EB34(+0x7C); from 0x08900FA0
+0x0886E10C  func  NoiseFx_IsIdle                   ; high: returns state +0x64 == 0 or 4
+0x0886B710  func  LoadingScreen_Get                ; medium: returns D_09BB4380 (object advanced step by step by the scene load states 0x08902C40..0x089038B4, passed to LevelStartFx_Ctor)
+0x0886B6D4  func  LoadingScreen_Release            ; medium: kills D_09BB4380 (vtbl+0x10) and clears it; from scene states 0x08901ED4/0x08902990
+0x0886B66C  func  LoadingScreen_AdvanceStep        ; medium: if step +0x70 < 3: +0x7C = 1, +0x84 = old +0x80, +0x80 = step, ++step
+0x0886B664  func  LoadingScreen_IsStepPending      ; medium: returns +0x7C; polled by the load states before advancing
+0x0886B638  func  LoadingScreen_Finish             ; medium: state +0x68: 3 -> 4 (returns 1), called by LevelStartFx_StepNoise
+0x09BB4380  data  g_loadingScreen       4          ; medium: read by LoadingScreen_Get, cleared by LoadingScreen_Release
+
+# ---- 2D image component (full-screen pictures: Konami logo, countdown, level map, HUD sprite sheets) --
+0x0886EB18  func  ImageComponent_ctor              ; high: Component_ctor + vptr D_08A87380, +0x54 = image, clip rect +0x4C..+0x52 = 0,0,480,272, PTMFs +4 Update, +0x10 Draw, +0x1C nop; 24 callers (KonamiLogoTask_Update, Countdown_Load, LevelMap_Load, HudTpp_StateLoad)
+0x08A87380  data  kVtbl_ImageComponent             ; high: stored by ImageComponent_ctor / dtor
+0x0886EAB8  func  ImageComponent_Dtor              ; high: slot 1: vptr, 0x08878760, optional delete
+0x0886EA84  func  ImageComponent_Update            ; high: PTMF D_08A54918: unless hidden (+0x42) calls 0x08878614
+0x0886E7B0  func  ImageComponent_Draw              ; high: PTMF D_08A54924: GuDefaults_Restore, texture filter/wrap/scissor (+0x4C rect), Texture_Bind, ImageComponent_SetBlend, ImageComponent_DrawQuad
+0x0886EA7C  func  ImageComponent_Nop               ; medium: PTMF D_08A54930 stub
+0x0886E5F0  func  ImageComponent_SetBlend          ; high: sceGuTexFunc from tables D_08A54934/D_08A5493C, sceGuEnable(BLEND), sceGuBlendFunc by mode 0..3 (alpha/add/sub), wrap/filter
+0x0886E32C  func  ImageComponent_DrawQuad          ; high: Gu_GetMemoryAligned16 vertices, rotated by sinf/cosf, sceGumDrawArray
+0x0886B60C  func  Gu_GetMemoryAligned16            ; high: sceGuGetMemory(n + 16) rounded up to a 16-byte boundary; 15 callers
+
+# ---- model resource / display-list builder (all *_LoadModels go through these) -----------------
+0x0886FF60  func  Model_Ctor                       ; high: vptr +0xD0 = D_08A87390, init +0x70, Model_Load(a1..t1); 18 callers (Human_LoadGun3rd, Lift_LoadModels, AmmoModel_Load, ItemIconModel_Load, LevelMap_Load...)
+0x0886FEA0  func  Model_CtorWithTexture            ; high: same vptr, builds a descriptor {data, a2, a3, t0, t1 flag, t2} and Model_Init; 17 callers (Human_LoadModel, EnemyRes_LoadAll, FpArms_LoadModels, Enemy_LoadModel...)
+0x0886FE50  func  Model_CtorFromDesc               ; high: same vptr, Model_Init(this, desc a1); from 0x0891F270
+0x0886FDA4  func  Model_Load                       ; medium: (model, data, a2, pakEntry, t0, t1): descriptor from the pak entry (+4, +0x10->+0x1C) when given, then Model_Init
+0x08A87390  data  kVtbl_Model                      ; high: stored at +0xD0 by the Model ctors and Model_DeletingDtor
+0x0886FFF0  func  Model_DeletingDtor               ; high: vtable slot (D_08A87398): Model_FreeBuffers + optional delete
+0x0886F4C4  func  Model_FreeBuffers                ; high: operator_delete_array of +0x80/+0x88/+0xAC/+0xB4/+0xBC/+0xC0/+0xC4, +0 = 0
+0x0886F5CC  func  Model_Init                       ; medium: (model, desc): allocates and records the GE display lists (GeList_Ctor/Emit/TexOffset/BeginObject/EndObject...), per part Model_EmitPart, memcpy of node data
+0x0886AA38  func  Model_EmitPart                   ; medium: called twice by Model_Init: patch/blend/texture/light GeList commands for one part, Model_EmitMaterial, Model_EmitMesh
+0x0886B300  func  Model_EmitMaterial               ; high: GeList_ColorMaterial, GeList_Material, GeList_SpecularPower, GeList_DepthRange
+0x0886B11C  func  Model_EmitMesh                   ; medium: GeList_CallList / GeList_DrawArray for one mesh (0x08847488/0x088472CC)
+0x0886F3B4  func  Model_SetNodeParam               ; medium: (model, node, idx, f12): walks node chain (+0x38 first, +0x28 next offset) and stores f12 at node+0x4C+4*idx; from 0x08974D88 (first-person arms)
+0x0886EBE0  func  Model_DrawCallList               ; medium: GE alpha/stencil/ambient setup, gum matrix push/load, per-frame list (0x0886EF94), sceGuCallList; from EnemyRes slot 0x0891E174 and 0x0898FFA4
+0x0886EF94  func  Model_BuildFrameList             ; medium: only from Model_DrawCallList: GeList with texture offset animated by g_frame_counter
+
+# ---- waypoint graph (WAYPOINT.BPX, built during Level_StateLoad) -------------------------------
+0x0886D9EC  func  WaypointGraph_Ctor               ; medium: Level_StateLoad: new + this(Pak_FindFile "WAYPOINT.BPX", level+0x10C, +0x1154/+0x114C/+0x1148); Pak_GetAllFiles, node array (__construct_array); stored at level+0xFC
+0x0886D734  func  WaypointGraph_Build              ; medium: Level_StateLoad right after the ctor (frame 0x6058): links nodes by name (WaypointGraph_LinkByName) and across RLV ramp/lay pieces (WaypointGraph_LinkRlv), then WaypointGraph_Finish
+0x0886C904  func  WaypointGraph_LinkByName         ; medium: strncmp (13 chars) of node names (0x08838710), 0x0886C314 per match
+0x0886CABC  func  WaypointGraph_LinkRlv            ; medium: frame 0x2288; walks RLV "RAMP"/"LAY " pieces (0x08834E2C, 0x08834C84, 0x088351BC, 0x08834160, 0x08834694)
+0x0886D67C  func  WaypointGraph_Finish             ; medium: 0x088A75DC + 0x088A6FBC on the built graph
+0x0886D84C  func  WaypointGraph_Dtor               ; medium: frees node arrays (__destroy_arr, delete[]); from the level dtor 0x08837AFC
+0x0886D824  func  WaypointNode_Ctor                ; medium: __construct_array element ctor used by WaypointGraph_Ctor/Build (vec init)
+0x0886D7E0  func  WaypointNode_Dtor                ; medium: element dtor (optional delete) used by WaypointGraph_Ctor/Build/Dtor
+
+# ---- VFPU math library (unreferenced copies kept; Sony libvfpu style: angles in radians, *2/PI for vrot) ----
+0x08867894  func  VfpuMat3_Identity                ; high: vmidt.t, 9 x sv.s
+0x088678C8  func  VfpuMat3_Zero                    ; high: vmzero.t
+0x088678FC  func  VfpuMat3_Copy                    ; high: 0x24-byte copy
+0x08867948  func  VfpuMat3_Apply                   ; high: vtfm3.t (a0 = a1 * vec a2)
+0x08867994  func  VfpuMat3_Mul                     ; high: vmmul.t
+0x08867A10  func  VfpuMat3_Scale                   ; high: vmscl.t by f12
+0x08867A70  func  VfpuMat3_Transpose               ; high: word transpose 3x3
+0x088677C8  func  VfpuMat3_Adjoint                 ; medium: FPU cofactor products, transposed (adjugate, no 1/det)
+0x08867AC4  func  VfpuMat3_RotZ                    ; high: vrot [c,s,0]/[-s,c,0], optional multiply by a1
+0x08867B44  func  VfpuMat3_RotY                    ; high: vrot [c,0,-s]/[s,0,c]
+0x08867BC4  func  VfpuMat3_RotX                    ; high: vrot [0,c,s]/[0,-s,c]
+0x08867C44  func  VfpuMat3_RotZYX                  ; high: RotZ(a2[2]), RotY(a2[1]), RotX(a2[0]) in sequence
+0x08867DB0  func  VfpuMat3_IsIdentity              ; high: compares to 1.0/0.0 words
+0x08867E18  func  VfpuMat3_Trace                   ; high: m00 + m11 + m22
+0x08867E30  func  VfpuMat3_Determinant             ; high: cross/dot triple product
+0x08867E8C  func  VfpuMat3_NormalizeOrtho          ; high: vcrsp.t twice + vrsq.t re-orthonormalise
+0x08867F04  func  VfpuMat4_InverseGeneral          ; medium: cofactor inverse using VfpuMat3_Determinant on 3x3 minors (frame 0xD0)
+0x088681B4  func  VfpuMat4_Identity                ; high: vmidt.q
+0x088681D4  func  VfpuMat4_Zero                    ; high: vmzero.q
+0x088681F4  func  VfpuMat4_Copy                    ; high: 0x40-byte copy
+0x08868238  func  VfpuMat4_SetTranslation          ; high: a0[12..15] = a1 vec4
+0x08868260  func  VfpuMat4_GetTranslation          ; high: a0 = a1[12..15]
+0x08868288  func  VfpuMat4_Apply                   ; high: vtfm4.q; 10 callers (0x0892F588...)
+0x088682B0  func  VfpuMat4_Apply3                  ; high: vtfm3.t keeping w
+0x088682D8  func  VfpuMat4_Mul                     ; high: vmmul.q
+0x08868318  func  VfpuMat4_Scale                   ; high: vmscl.q by f12
+0x08868350  func  VfpuMat4_Transpose               ; high: lv.q columns / sv.q rows
+0x0886837C  func  VfpuMat4_InverseOrtho            ; high: transpose 3x3, translation = -R^T t
+0x088683B4  func  VfpuMat4_Translate               ; high: translation += a2 vec3
+0x088683E8  func  VfpuMat4_RotZ                    ; high: vrot.q [c,s,0,0]/[-s,c,0,0]
+0x08868444  func  VfpuMat4_RotY                    ; high: vrot.q [c,0,-s,0]/[s,0,c,0]
+0x088684A0  func  VfpuMat4_RotX                    ; high: vrot.q [0,c,s,0]/[0,-s,c,0]
+0x088684FC  func  VfpuMat4_RotZYX                  ; high: RotZ(a2[2]), RotY(a2[1]), RotX(a2[0])
+0x088685FC  func  VfpuMat4_IsIdentity              ; high: compares to 1.0/0.0 words
+0x088686A0  func  VfpuMat4_Trace                   ; high: m00+m11+m22+m33
+0x088686C0  func  VfpuMat4_Determinant             ; high: vpfx cofactor products + vfad
+0x08868794  func  VfpuMat4_NormalizeOrtho          ; high: vcrsp.t + vrsq.t, w row zeroed
+0x08868808  func  Vfpu_Acos                        ; high: vasin/vsqrt split at sqrt(1/2), 1 - x, * PI/2
+0x08868860  func  Vfpu_Asin                        ; high: vasin with sqrt(1-x^2) branch, * PI/2; 23 callers
+0x088688B4  func  Vfpu_Ceil                        ; high: vf2iu + vi2f
+0x088688D8  func  Vfpu_Cos                         ; high: x * 2/PI, vcos.s; 106 callers
+0x08868900  func  Vfpu_Exp                         ; high: x * log2(e), vexp2
+0x08868928  func  Vfpu_Floor                       ; high: vf2id + vi2f
+0x0886894C  func  Vfpu_Log                         ; high: vlog2 / log2(e)
+0x08868974  func  Vfpu_Log2                        ; high: vlog2.s
+0x08868994  func  Vfpu_Log10                       ; high: vlog2 / log2(10)
+0x088689BC  func  Vfpu_Max                         ; high: vmax.s
+0x088689E4  func  Vfpu_Min                         ; high: vmin.s; 16 callers
+0x08868A0C  func  Vfpu_Pow                         ; high: exp2(log2(x) * y)
+0x08868A3C  func  Vfpu_Exp2                        ; high: vexp2.s
+0x08868A5C  func  Vfpu_Round                       ; high: vf2in + vi2f
+0x08868A80  func  Vfpu_Rsqrt                       ; high: vrsq.s
+0x08868AA0  func  Vfpu_Sin                         ; high: x * 2/PI, vsin.s; 114 callers
+0x08868AC8  func  Vfpu_Sqrt                        ; high: vsqrt.s; 21 callers
+0x08868AE8  func  Vfpu_Tan                         ; high: vrot.p [c,s] then s/c
+0x08868B14  func  Vfpu_Trunc                       ; high: vf2iz + vi2f
+0x088687E8  func  Vfpu_Abs                         ; high: vabs.s
+0x08868B38  func  VfpuColor_ToRGB565               ; high: r,b * 31 (D_08A39EBC), g * 63 (D_08A39EC0), clamped, packed 5/6/5
+0x08868BEC  func  VfpuVec4_Set                     ; high: a0[0..3] = f12..f15
+0x08868C04  func  VfpuVec3_Set                     ; high: a0[0..2] = f12..f14
+0x08868C18  func  VfpuVec4_Copy                    ; high: 4-float copy
+0x08868C40  func  VfpuVec4_Zero                    ; high: 4 zero words
+0x08868C58  func  VfpuColor_ToRGBA8888             ; high: vsat0, * 255, vi2uc; 9 callers (particles)
+0x08868C7C  func  VfpuColor_ToRGBA4444             ; high: vsat0, * 15, ins nibbles
+0x08868CB4  func  VfpuColor_ToRGBA5551             ; high: * 31, alpha bit when a >= f12
+0x08868CFC  func  VfpuColor_FromRGBA8888           ; high: bytes * 1/255; 18 callers
+0x08868D40  func  VfpuColor_FromRGBA4444           ; high: nibbles * 1/15
+0x08868D88  func  VfpuColor_FromRGBA5551           ; high: 5-bit fields * 1/31, alpha = f12 if bit 15
+0x08868DD8  func  VfpuColor_FromRGB565             ; high: 5/6/5 fields * D_08A39EC4/D_08A39EC8, alpha = f12
+0x08868E38  func  VfpuVec4_Add                     ; high: vadd.q
+0x08868E54  func  VfpuVec3_Add                     ; high: vadd.t
+0x08868E70  func  VfpuVec4_Sub                     ; high: vsub.q
+0x08868E8C  func  VfpuVec3_Sub                     ; high: vsub.t
+0x08868EA8  func  VfpuVec4_Mul                     ; high: vmul.q (component-wise)
+0x08868EC4  func  VfpuVec3_Mul                     ; high: vmul.t
+0x08868EE0  func  VfpuVec4_OneMinus                ; high: vocp.q (1 - x, colour negate)
+0x08868EF8  func  VfpuVec3_OneMinus                ; high: vocp.t
+0x08868F10  func  VfpuVec4_Lerp                    ; high: a1 + (a2 - a1) * f12
+0x08868F3C  func  VfpuVec3_Lerp                    ; high: vec3 lerp; 9 callers (particles)
+0x08868F68  func  VfpuVec4_Scale                   ; high: vscl.q by f12
+0x08868F88  func  VfpuVec3_Scale                   ; high: vscl.t by f12
+0x08868FA8  func  VfpuVec4_Clamp                   ; high: vmax with f12, vmin with f13
+0x08868FDC  func  VfpuVec3_Clamp                   ; high: vec3 clamp to [f12, f13]
+0x08869010  func  VfpuVec4_Max                     ; high: vmax.q
+0x0886902C  func  VfpuVec4_Min                     ; high: vmin.q (note: compares C000 with C010, i.e. a2 vs itself - bug in the original)
+0x08869048  func  VfpuVec4_IsEqual                 ; high: vcmp.q eq
+0x08869068  func  VfpuVec4_IsZero                  ; high: OR of the four words & 0x7FFFFFFF == 0
+0x08869098  func  VfpuColor_Normalize              ; medium: vsrt4 to find the largest component, scales by 1/max (0 if max <= 0)
+0x088690CC  func  VfpuColor_Normalize3             ; medium: same on rgb, alpha kept (vpfxd)
