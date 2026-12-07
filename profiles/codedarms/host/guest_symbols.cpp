@@ -190,6 +190,33 @@ bool guest_function_at(std::uint32_t address, std::uint32_t &start, std::string 
     return true;
 }
 
+bool guest_symbol_address(const std::string &name, std::uint32_t &address) {
+    const SymbolDatabase &db = database();
+    for (const auto &[at, symbol] : db.exact) {
+        if (symbol.name == name) {
+            address = at;
+            return true;
+        }
+    }
+    for (const FunctionRange &range : db.functions) {
+        if (range.name == name) {
+            address = range.start;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> guest_symbol_names_with_prefix(const std::string &prefix, std::size_t limit) {
+    std::vector<std::string> names;
+    for (const auto &[at, symbol] : database().exact) {
+        if (symbol.name.compare(0, prefix.size(), prefix) == 0) names.push_back(symbol.name);
+    }
+    std::sort(names.begin(), names.end());
+    if (names.size() > limit) names.resize(limit);
+    return names;
+}
+
 std::string guest_symbolize_text(const std::string &text) {
     if (!database().loaded) return text;
     std::string out;

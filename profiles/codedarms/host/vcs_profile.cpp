@@ -1,5 +1,6 @@
 #include "vcs_profile.hpp"
 #include "vcs_native_fast_paths.hpp"
+#include "console.hpp"
 #include "audio_output.hpp"
 #include "display_window.hpp"
 #include "vcs_camera_input.hpp"
@@ -6378,6 +6379,9 @@ bool call_guest_functions(psprecomp::AllegrexContext &ctx, const GuestCall *call
         into.set_gpr(4, call.a0);
         into.set_gpr(5, call.a1);
         into.set_gpr(6, call.a2);
+        into.set_gpr(7, call.a3);
+        into.set_gpr(8, call.t0);
+        into.set_gpr(9, call.t1);
         into.set_gpr(31, 0x00000004u);
         into.pc = call.function;
     };
@@ -8391,6 +8395,11 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
     // The CB variants first run any notified callback owned by the thread
     // (UMD status, exit, ...); the wait then completes when it returns.
     const auto wait_vblank_cb = [wait_vblank](psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+        // The main loop's end-of-frame wait (Main_WaitFrames): the console's
+        // commands run here, between game frames, on the main thread -- the
+        // game functions they call are queued for this thread and start below.
+        constexpr std::uint32_t kMainWaitFramesReturn = 0x08837F94u;
+        if (ctx.gpr[31] == kMainWaitFramesReturn) codedarms_console_tick(rt);
         if (start_pending_user_callback(ctx, 0u)) return;
         wait_vblank(rt, ctx);
     };

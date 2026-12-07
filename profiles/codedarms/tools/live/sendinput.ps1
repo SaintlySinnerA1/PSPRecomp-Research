@@ -33,7 +33,8 @@ public static class SI {
 }
 "@ -ErrorAction SilentlyContinue
 $vk = @{ ESCAPE = 0x1B; RETURN = 0x0D; SPACE = 0x20; TAB = 0x09; MENU = 0x12; LMENU = 0xA4; F2 = 0x71; F11 = 0x7A;
-         UP = 0x26; DOWN = 0x28; LEFT = 0x25; RIGHT = 0x27; LCONTROL = 0xA2; BACK = 0x08 }
+         UP = 0x26; DOWN = 0x28; LEFT = 0x25; RIGHT = 0x27; LCONTROL = 0xA2; BACK = 0x08;
+         F1 = 0x70; OEM_3 = 0xC0; PRIOR = 0x21; NEXT = 0x22; OEM_PERIOD = 0xBE; OEM_MINUS = 0xBD }
 function VK([string]$n) { if ($vk.ContainsKey($n)) { return [uint16]$vk[$n] } return [uint16][char]$n.ToUpper() }
 $p = Get-Process CodedArmsNative -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $p) { Write-Output "game not running"; exit 1 }

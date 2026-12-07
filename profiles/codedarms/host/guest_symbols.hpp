@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <iosfwd>
 #include <string>
+#include <vector>
 
 namespace psprecomp {
 class Runtime;
@@ -27,6 +28,13 @@ std::string guest_symbol(std::uint32_t address);
 // Start address and name of the function containing `address` (from
 // functions.tsv / imports). Returns false when the address is in no function.
 bool guest_function_at(std::uint32_t address, std::uint32_t &start, std::string &name);
+
+// Address of a named symbol (symbols.txt first, then functions.tsv names such
+// as sub_08812345). False when the name is unknown.
+bool guest_symbol_address(const std::string &name, std::uint32_t &address);
+
+// symbols.txt names starting with prefix, sorted, at most limit of them.
+std::vector<std::string> guest_symbol_names_with_prefix(const std::string &prefix, std::size_t limit);
 
 // Copy of text with every 0x08xxxxxx/0x09xxxxxx address followed by <name>.
 std::string guest_symbolize_text(const std::string &text);

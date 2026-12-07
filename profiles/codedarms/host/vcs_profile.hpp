@@ -22,12 +22,14 @@ std::uint64_t guest_time_us();
 bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx,
                           std::uint32_t microseconds, std::uint32_t return_value);
 
-// From inside an HLE import: calls each guest function(a0, a1, a2) in turn
-// on the current thread, then returns to the import's caller with v0 =
-// return_value -- handlers the game registered, for an event the import
-// raises. False, and nothing changed, if that cannot be done here.
+// From inside an HLE import: calls each guest function(a0, a1, a2, a3, t0,
+// t1) in turn on the current thread, then returns to the import's caller with
+// v0 = return_value -- handlers the game registered, for an event the import
+// raises. False, and nothing changed, if that cannot be done here. (The game
+// passes arguments 5 and 6 in t0/t1.)
 struct GuestCall {
     std::uint32_t function, a0, a1, a2;
+    std::uint32_t a3 = 0u, t0 = 0u, t1 = 0u;
 };
 bool call_guest_functions(psprecomp::AllegrexContext &ctx, const GuestCall *calls, std::size_t count,
                           std::uint32_t return_value);

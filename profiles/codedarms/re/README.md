@@ -78,6 +78,8 @@ Auto names: `sub_XXXXXXXX` functions (same names as the generated C++),
   backtrace).
 * `CodedArmsNative_crash.txt` (host crashes) gets `guest_dispatch_function=`.
 * Other diagnostic logs: pipe through `lookup.js --annotate`.
+* The developer console (` or F1; see `../CONSOLE.md`) takes these names:
+  `peek g_players 4`, `call Sd_PlayChecked 0x40D 1`, `sym Player_`.
 
 ## How functions are found
 

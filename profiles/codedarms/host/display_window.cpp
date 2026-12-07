@@ -1,4 +1,5 @@
 #include "display_window.hpp"
+#include "console.hpp"
 #include "dx12_presenter.hpp"
 #include "ge_gpu_backend.hpp"
 #include "vcs_config.hpp"
@@ -424,6 +425,18 @@ bool client_to_picture(HWND window, LPARAM lparam, float &u, float &v) {
 
 LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     WindowState &state = window_state();
+    // The console sees every message first; while it is open it takes the
+    // keyboard, and the mouse goes back to being a pointer.
+    {
+        const bool was_open = console_ui_is_open();
+        const bool consumed = console_ui_message(window, message, static_cast<std::uintptr_t>(wparam),
+                                                 static_cast<std::intptr_t>(lparam));
+        const bool open = console_ui_is_open();
+        if (open && !was_open && state.mouse_captured.exchange(false, std::memory_order_relaxed)) ClipCursor(nullptr);
+        if (!open && was_open && state.gameplay.load(std::memory_order_relaxed))
+            PostMessageW(window, kMessageCapture, 0, 0);
+        if (consumed) return 0;
+    }
     switch (message) {
     case kMessagePresent:
         InvalidateRect(window, nullptr, FALSE);
@@ -437,7 +450,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         ClipCursor(nullptr);
         return 0;
     case kMessageCapture:
-        if (!state.mouse_captured.load(std::memory_order_relaxed) &&
+        if (!state.mouse_captured.load(std::memory_order_relaxed) && !console_ui_is_open() &&
             state.focused.load(std::memory_order_relaxed) &&
             !state.user_released.load(std::memory_order_relaxed) && GetForegroundWindow() == window) {
             clip_cursor_to_client(window);
@@ -749,6 +762,7 @@ void window_thread_main() {
     SetForegroundWindow(window);
     state.focused.store(true, std::memory_order_relaxed);
     SetTimer(window, kStatusTimer, 250u, nullptr);
+    console_ui_attach(window);
 
     // Raw mouse input for the camera. Registered on this window rather than
     // with RIDEV_INPUTSINK, so the game stops turning when you tab away.
@@ -1043,8 +1057,10 @@ HostInputState display_window_input() {
     const std::int32_t wheel = state.wheel.exchange(0, std::memory_order_relaxed);
     if (!state.focused.load(std::memory_order_relaxed)) return publish();
 
-    const bool gameplay = state.gameplay.load(std::memory_order_relaxed);
-    const bool movie = state.aspect_lock.load(std::memory_order_relaxed);
+    // The console is open: its keys are text, not buttons.
+    const bool console = console_ui_is_open();
+    const bool gameplay = !console && state.gameplay.load(std::memory_order_relaxed);
+    const bool movie = !console && state.aspect_lock.load(std::memory_order_relaxed);
     // A key held while the layout changes keeps its old meaning in the
     // player's head, not the new one: Escape pressed to resume would still be
     // down when gameplay comes back and pause again as START, Space confirming
@@ -1053,7 +1069,7 @@ HostInputState display_window_input() {
     // the keys directly.)
     static int last_layout = -1;
     static std::array<bool, 256> latched{};
-    const int layout = gameplay ? 0 : movie ? 1 : 2;
+    const int layout = console ? 3 : gameplay ? 0 : movie ? 1 : 2;
     if (layout != last_layout) {
         for (int key = 1; key < 256; ++key) latched[key] = key_down(key);
         last_layout = layout;
@@ -1077,7 +1093,7 @@ HostInputState display_window_input() {
         // back key do it (clicks are handled with the pulses below).
         for (const int key : {VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, int{'P'}})
             if (pressed(key)) input.buttons |= kPspStart;
-    } else {
+    } else if (!console) {
         const bool map = state.map.load(std::memory_order_relaxed);
         for (const KeyBinding &binding : kMenuBindings)
             if (pressed(binding.virtual_key))

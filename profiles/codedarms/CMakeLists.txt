@@ -34,6 +34,8 @@ target_link_libraries(codedarms_link_check PRIVATE codedarms_generated)
 set(CODEDARMS_HOST_SOURCES
     host/codedarms_hle.cpp
     host/guest_symbols.cpp
+    host/console.cpp
+    host/codedarms_console.cpp
     host/guest_profiler.cpp
     host/precise_sleep.cpp
     host/vcs_bootstrap_paths.cpp
