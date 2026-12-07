@@ -1083,6 +1083,14 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                         body << "    ctx.set_gpr(31, " << psprecomp::hex32(pc + 8u) << "u);\n";
                     }
                     body << emit_regular(slot, pc + 4u);
+                    // A same-unit call or tail jump is a plain goto, which would
+                    // skip a hook a mod installed on the target. Leave the unit
+                    // for the outer dispatcher instead while one is installed
+                    // there (Runtime::set_guest_hook); the return address is a
+                    // label, so the caller resumes normally afterwards.
+                    if (function.entry_labels.contains(target))
+                        body << "    if (rt.guest_hooked(" << psprecomp::hex32(target) << "u)) [[unlikely]] { ctx.pc = "
+                             << psprecomp::hex32(target) << "u; return; }\n";
                     if (decoded.kind == psprecomp::OpcodeKind::J) {
                         emit_target(body, target, function.entry_labels, "    ", function.executable_base, function.unit_span_bytes, function.direct_entry_ids, function.import_stubs, function.unit_buckets);
                     } else if (function.entry_labels.contains(target)) {
@@ -1155,6 +1163,7 @@ std::string emit_function_source(const GeneratedFunctionInput &function,
                         // this unit continues locally; otherwise the chained
                         // caller one frame up recognizes its return address.
                         body << "    local_pc = jump_target;\n"
+                             << "    if (rt.guest_hooked(jump_target)) [[unlikely]] { ctx.pc = jump_target; return; }\n"
                              << "    if (++local_transfers < 2048u) { entry_id = 0u; goto LOCAL_DISPATCH; }\n"
                              << "    ctx.pc = jump_target;\n"
                              << "    return;\n";

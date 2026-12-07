@@ -3,6 +3,10 @@
 #include "ge_cloudworks_present_shader.hpp"
 #include "vcs_config.hpp"
 #include "vcs_runtime_log.hpp"
+#include "mod_render.hpp"
+#include <map>
+#include <stdexcept>
+#include <string>
 
 #include <algorithm>
 #include <filesystem>
@@ -2473,6 +2477,9 @@ void record_clouds_into_world_target(Dx12GeState &s, Dx12FramebufferTarget &targ
     s.list->DrawInstanced(3u, 1u, 0u, 0u);
 }
 
+// Mod HUD lists (mod_render_dx12.inl), drawn over the presented picture.
+void mod_record_hud(Dx12GeState &s, const PresentationRectangle &rect) noexcept;
+
 bool record_direct_present(Dx12GeState &s, Dx12FramebufferTarget &source,
                            std::string &error) noexcept {
     if (!ensure_swapchain(s, error)) return false;
@@ -2511,6 +2518,7 @@ bool record_direct_present(Dx12GeState &s, Dx12FramebufferTarget &source,
         3u, static_cast<UINT>(present_constants.size()), present_constants.data(), 0u);
     s.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     s.list->DrawInstanced(3u, 1u, 0u, 0u);
+    mod_record_hud(s, rect);
     transition(s.list.Get(), backbuffer, D3D12_RESOURCE_STATE_RENDER_TARGET,
                D3D12_RESOURCE_STATE_PRESENT);
     // Keep persistent framebuffer targets shader-readable between display
@@ -3251,6 +3259,8 @@ void destroy_backend(Dx12GeState &s) noexcept {
     clear_accumulation(s);
     s.enabled = false;
 }
+
+#include "mod_render_dx12.inl"
 
 } // namespace
 
@@ -4146,6 +4156,38 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     const std::uint32_t cloud_target_address = cloud_camera != nullptr
         ? cloud_camera->target : 0u;
     bool clouds_injected = false;
+    // Mod meshes go into the scene target once its world is drawn, before
+    // the weapon, the depth clear and the HUD (mod_render_dx12.inl).
+    const ModCamera mod_camera = mod_find_camera(s);
+    bool mod_scene_seen = false;
+    bool mod_injected = false;
+    const auto inject_mod_world = [&]() {
+        mod_injected = true;
+        Dx12FramebufferTarget *mod_target = find_framebuffer_target(s, mod_camera.target);
+        if (mod_target == nullptr || !mod_target->color || !mod_target->depth) return;
+        if (current_target != mod_target) {
+            if (current_target != nullptr)
+                resolve_target_for_sampling(s, *current_target, false);
+            prepare_target_for_render(s, *mod_target);
+            const D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_cpu(s, mod_target->rtv_index);
+            const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_cpu(s, mod_target->dsv_index);
+            s.list->OMSetRenderTargets(1u, &rtv, FALSE, &dsv);
+            current_target = mod_target;
+            current_address = mod_camera.target;
+        }
+        mod_record_world(s, mod_camera, *mod_target);
+        active_pipeline = nullptr;
+        active_pipeline_key = std::numeric_limits<std::uint64_t>::max();
+        bound_srv = bound_sampler = std::numeric_limits<std::uint32_t>::max();
+        active_transform_valid = false;
+        active_pixel_valid = false;
+        active_scissor_valid = false;
+        active_blend_fix = std::numeric_limits<std::uint32_t>::max();
+        active_vertex_layout_valid = false;
+        active_topology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+        if (index_bytes != 0u) s.list->IASetIndexBuffer(&ib);
+        s.list->RSSetViewports(1u, &viewport);
+    };
     bool cloud_depth_writing_world_seen = false;
     static bool cloud_trace_done = false;
     const bool trace_cloud_frame = !cloud_trace_done && cloud_camera != nullptr;
@@ -4216,6 +4258,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             }
         }
         ++cloud_batch_index;
+        if (!mod_injected && mod_world_boundary(mod_camera, batch, mod_scene_seen)) inject_mod_world();
+        if (mod_is_scene_batch(mod_camera, batch)) mod_scene_seen = true;
         Dx12FramebufferTarget *target = address == current_address
             ? current_target : find_framebuffer_target(s, address);
         if (target == nullptr || !target->color || !target->depth) continue;
@@ -4464,6 +4508,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                          (clouds_injected ? "1" : "0"));
         cloud_trace_done = true;
     }
+
+    if (!mod_injected && mod_scene_seen) inject_mod_world();
 
     if (current_target != nullptr)
         resolve_target_for_sampling(s, *current_target, false);

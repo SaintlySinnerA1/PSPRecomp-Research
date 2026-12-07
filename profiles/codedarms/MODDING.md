@@ -1,0 +1,197 @@
+# Modding
+
+The port can run mods: folders of Lua scripts plus their own models,
+textures and sounds. A mod can hook or replace the game's own functions,
+call any game function, put new models in the world, draw on the HUD and
+play sounds. The Lua basics (the console, `game.*`, hooks, timers,
+commands) are in [CONSOLE.md](CONSOLE.md); this file covers mods and the
+modding API on top of them. Engine facts mods rely on (addresses, object
+layout, messages) are in [re/engine_notes.md](re/engine_notes.md).
+
+Nothing here changes the game's own files, and nothing is saved by it:
+mods live in their own folder and only run while the game runs.
+
+## Mod folders
+
+```
+mods/
+  disabled.txt          names of mods not to load, one per line
+  mymod/
+    mod.lua             runs when the game starts and after every reload
+    boss.glb            anything else the mod loads
+    sounds/roar.wav
+```
+
+**The mods folder** is `PSPRECOMP_MODS_DIR` if set, else `mods/` next to
+`CodedArmsNative.exe`, else the profile's `mods/` folder in the source tree.
+
+Each mod runs in its own environment (globals it sets stay its own; it still
+sees everything global). It gets `MOD`:
+
+| | |
+| --- | --- |
+| `MOD.name`, `MOD.dir` | the folder's name and full path |
+| `MOD.file(path)` | a path inside the mod's folder |
+| `MOD.require(name)` | `require` for the mod's own `name.lua` files |
+
+Paths given to `model.load`, `render.texture` and `sound.load` may also be
+relative to the mods folder (`"mymod/boss.glb"`).
+
+| Console command | |
+| --- | --- |
+| `mods` | list the mods, loaded or not, with any load error |
+| `mod_enable <name>`, `mod_disable <name>` | (writes `disabled.txt`) and reloads |
+| `mod_autoreload [on\|off]` | reload all scripts when one changes (on by default) |
+| `lua_reset` | reload everything now |
+
+A reload removes every hook, override, model, texture and sound the scripts
+made, and frees the mod memory, before running the scripts again.
+
+## Hooking the game
+
+```lua
+-- Before: see/change arguments, or skip the function by returning a value.
+game.hook("Actor_ApplyDamage", "half_damage", function(call)
+  call.a2 = call.a2 // 2          -- argument registers a0..t3, f12..f15
+end)
+
+-- After: see the result (call.v0, call.v1, call.f0) and replace it.
+game.hook(0x088EDF58, "log", function(call) print(call.v0) end, "after")
+
+game.unhook("Actor_ApplyDamage", "half_damage")
+```
+
+A function is an address or a name from `re/symbols.txt`. Returning a value
+from a "before" handler skips the game's function: an integer becomes v0, a
+float f0, `true` skips leaving v0 alone. Several mods can hook one function;
+handlers run in name order and the first non-nil result wins. A handler that
+errors is removed.
+
+Hooks work on any game function, however it is called (the recompiler
+checks hooked addresses even on direct jumps inside a code unit).
+
+### One object's behaviour
+
+```lua
+-- This enemy's message handler slot 9 (damage, message 4) runs our code.
+game.override(enemy, 9, function(call)
+  print("hit!", call.object)
+  -- return nil: the game's own handler runs afterwards; anything else skips it
+end)
+game.override(enemy, "state", function(call) ... end)   -- its per-frame state
+game.restore(enemy [, slot])
+```
+
+The object gets its own copy of its vtable, so other objects of the same
+kind are unaffected. Overrides go away with the object.
+
+## Calling the game
+
+| Function | |
+| --- | --- |
+| `game.call(fn, ...)` | call a game function now and get `v0, f0, v1` back. Integers (and symbol names) go in a0..t3 and then on the stack; Lua floats go in f12..f19 |
+| `game.call_later(fn, ...)` | queue a call for the next frame (no result) |
+| `game.alloc(size)`, `game.free(ptr)` | memory for mods (about 15 MB, zeroed, outside the game's heap) |
+| `game.vec(x, y, z [, w])` | a temporary vector in guest memory (valid this frame), for functions taking `float*` |
+| `game.readvec(ptr)` | `x, y, z, w` from a vector |
+| `game.raycast(x1, y1, z1, x2, y2, z2 [, mask [, exclude]])` | nearest hit on the line: `x, y, z, nx, ny, nz, id, typeword` (nil if clear) |
+| `game.ground(x, y, z [, down])` | floor height below a point |
+| `game.los(a, b [, height])` | true when nothing solid is between two objects |
+| `game.damage(target, attack [, attacker [, kind]])` | send the game's own damage message |
+
+A called function must not wait for another thread (sleep, wait for a
+vblank, load a file): `game.call` raises an error instead of letting it
+switch threads. Short game functions (maths, queries, spawning, messages)
+are fine.
+
+## Models
+
+```lua
+local boss = model.load(MOD.file("boss.glb"))   -- .glb, .gltf or .obj
+print(boss:info().triangles, table.concat(boss:animations(), ", "))
+local inst = boss:instance()
+inst:play("idle")                               -- loops, 0.2 s cross-fade
+inst:play("attack", {loop = false, fade = 0.1, speed = 1.5})
+
+hook.add("frame", "boss", function()
+  inst:update()                                 -- advances by game.dt()
+  inst:draw(x, y, z, yaw, scale, {tint = "#ff8080"})
+  local hx, hy, hz = inst:node("hand_R")        -- a bone, in the world
+  if inst:finished() then inst:play("idle") end
+end)
+```
+
+* glTF 2.0: meshes, materials (base colour, base colour texture, alpha
+  blend), node hierarchy, skins (4 weights), animations (translation,
+  rotation, scale; step and linear, cubic-spline keys sampled linearly).
+  Textures in PNG, TGA or BMP; embedded or external buffers and images.
+* OBJ with MTL (`Kd`, `map_Kd`, `d`).
+* Not yet: JPEG textures (the mesh draws untextured with a warning), morph
+  targets, sparse accessors.
+
+Models are skinned and lit on the CPU (one directional light plus ambient;
+`{lit = false}` for flat colour) and drawn into the game's 3D scene with its
+camera, depth buffer and fog, before the weapon and HUD. They follow smooth
+mouse look and frame interpolation like the game's own geometry. Draw calls
+last one game frame, so draw every frame.
+
+`inst:animation()` returns the current name, time and duration;
+`inst:time(t)` jumps, `inst:speed(s)` changes the rate, `inst:play(nil)`
+returns to the bind pose.
+
+## Drawing
+
+| Function | |
+| --- | --- |
+| `render.line(x1, y1, z1, x2, y2, z2 [, colour [, width]])` | a line in the world |
+| `render.box(x, y, z, sx, sy, sz [, colour [, yaw]])` | a solid box (centre, full size) |
+| `render.texture(path)` | load an image for `hud.image`, returns an id |
+| `render.camera()` | `{x, y, z, fx, fy, fz, rx, ry, rz, ux, uy, uz}` -- position, forward, right, up |
+| `render.to_screen(x, y, z)` | the HUD position of a world point (nil behind the camera) |
+| `render.stats()` | what was drawn last frame |
+| `hud.rect(x, y, w, h [, colour])` | |
+| `hud.image(texture, x, y, w, h [, colour [, u0, v0, u1, v1]])` | |
+| `hud.text(x, y, text [, size [, colour [, align]]])` | align `"left"`, `"center"`, `"right"` |
+| `hud.text_width(text [, size])` | |
+
+The HUD uses the game's picture coordinates: 480 x 272, x right, y down. It
+is drawn over the finished picture at the window's full resolution.
+
+Colours are `{r, g, b [, a]}` (0..1), `"#rrggbb"`, `"#rrggbbaa"` or
+`0xRRGGBB`. Anything with alpha below 1 is blended.
+
+## Sound
+
+```lua
+local roar = sound.load(MOD.file("roar.wav"))
+local v = sound.play(roar, {volume = 0.8, pitch = 1.0, x = x, y = y, z = z})
+sound.move(v, x, y, z); sound.stop(v, 0.3)          -- fade out 0.3 s
+sound.music(sound.load(MOD.file("theme.wav")), 0.7, 2.0)  -- cross-fades
+sound.music(nil, 0, 2.0)                              -- music off
+```
+
+| Function | |
+| --- | --- |
+| `sound.load(path)` | WAV (PCM 8/16/24/32-bit or float, any rate, mono or stereo) |
+| `sound.length(snd)` | seconds |
+| `sound.play(snd [, {volume, pitch, loop, x, y, z, near, far}])` | a voice id. With `x` it is in the world: panned and quieter with distance (full inside `near`, silent past `far`) |
+| `sound.stop(v [, fade])`, `sound.playing(v)`, `sound.volume(v, x)`, `sound.pitch(v, x)`, `sound.move(v, x, y, z)` | |
+| `sound.music(snd \| nil [, volume [, fade]])` | one looping music track |
+| `sound.master(x)`, `sound.stop_all()` | |
+
+Mod sound is mixed into the game's output after its own channels. The
+listener is the game camera. Up to 64 voices; the oldest one-shot gives way.
+
+## Other
+
+`game.dt()` is the real time of the last frame in seconds (at most 0.1).
+
+## Rules of the playground
+
+* Mods run on the game thread. A script that does not return for 3 seconds
+  is stopped. Errors in hooks, overrides and timers remove that one handler.
+* Mod memory (`game.alloc`) is 0x0B000000-0x0BEBFFFF, outside the game's
+  heap; 0x0BEC0000-0x0BEFFFFF is the stack `game.call` runs on. Writing
+  elsewhere is your own lookout.
+* Do not ship the game's files or anyone else's models, sounds or music with
+  a mod. Make your own, or use what you have the rights to.

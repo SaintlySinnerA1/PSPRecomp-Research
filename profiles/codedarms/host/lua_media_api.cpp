@@ -1,0 +1,625 @@
+// The media half of the Lua API: models (load, animate, draw), world drawing
+// (lines, boxes), the HUD, sound and music. See MODDING.md for the API.
+
+#include "console.hpp"
+#include "console_lua.hpp"
+#include "console_lua_internal.hpp"
+#include "mod_anim.hpp"
+#include "mod_assets.hpp"
+#include "mod_audio.hpp"
+#include "mod_render.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <new>
+#include <string>
+
+namespace vcs::lua_detail {
+namespace {
+
+constexpr const char *kModelType = "mod.model";
+constexpr const char *kInstanceType = "mod.instance";
+constexpr const char *kSoundType = "mod.sound";
+
+float g_dt = 1.0f / 30.0f;
+std::chrono::steady_clock::time_point g_last_frame{};
+std::map<std::string, std::weak_ptr<mod::ModelAsset>> g_model_cache;
+std::map<std::string, std::weak_ptr<const mod::Sound>> g_sound_cache;
+std::map<std::string, std::uint32_t> g_texture_cache;
+
+// A path from a script: absolute, or relative to the mods folder.
+std::filesystem::path resolve_path(lua_State *L, int index) {
+    std::filesystem::path path(luaL_checkstring(L, index));
+    if (path.is_relative()) path = lua_mods_directory() / path;
+    return path.lexically_normal();
+}
+
+float opt_float(lua_State *L, int index, float fallback) {
+    return lua_isnoneornil(L, index) ? fallback : static_cast<float>(luaL_checknumber(L, index));
+}
+
+float field_float(lua_State *L, int table, const char *name, float fallback) {
+    if (!lua_istable(L, table)) return fallback;
+    lua_getfield(L, table, name);
+    const float value = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : fallback;
+    lua_pop(L, 1);
+    return value;
+}
+
+bool field_bool(lua_State *L, int table, const char *name, bool fallback) {
+    if (!lua_istable(L, table)) return fallback;
+    lua_getfield(L, table, name);
+    const bool value = lua_isnil(L, -1) ? fallback : lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return value;
+}
+
+// A colour: {r, g, b[, a]} in 0..1, "#rrggbb[aa]", or 0xRRGGBB.
+void read_color(lua_State *L, int index, float out[4]) {
+    out[0] = out[1] = out[2] = out[3] = 1.0f;
+    if (lua_isnoneornil(L, index)) return;
+    if (lua_istable(L, index)) {
+        for (int i = 0; i < 4; ++i) {
+            lua_rawgeti(L, index, i + 1);
+            if (lua_isnumber(L, -1)) out[i] = static_cast<float>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+        }
+        return;
+    }
+    if (lua_type(L, index) == LUA_TSTRING) {
+        std::string text = lua_tostring(L, index);
+        if (!text.empty() && text[0] == '#') text.erase(0, 1);
+        if (text.size() != 6u && text.size() != 8u) luaL_error(L, "colour must be #rrggbb or #rrggbbaa");
+        const unsigned long value = std::strtoul(text.c_str(), nullptr, 16);
+        if (text.size() == 6u) {
+            out[0] = ((value >> 16u) & 0xFFu) / 255.0f;
+            out[1] = ((value >> 8u) & 0xFFu) / 255.0f;
+            out[2] = (value & 0xFFu) / 255.0f;
+        } else {
+            out[0] = ((value >> 24u) & 0xFFu) / 255.0f;
+            out[1] = ((value >> 16u) & 0xFFu) / 255.0f;
+            out[2] = ((value >> 8u) & 0xFFu) / 255.0f;
+            out[3] = (value & 0xFFu) / 255.0f;
+        }
+        return;
+    }
+    const auto value = static_cast<std::uint32_t>(luaL_checkinteger(L, index));
+    out[0] = ((value >> 16u) & 0xFFu) / 255.0f;
+    out[1] = ((value >> 8u) & 0xFFu) / 255.0f;
+    out[2] = (value & 0xFFu) / 255.0f;
+}
+
+std::uint32_t arg_color(lua_State *L, int index) {
+    float c[4];
+    read_color(L, index, c);
+    return mod::pack_rgba(c[0], c[1], c[2], c[3]);
+}
+
+mod::Vec3 arg_vec3(lua_State *L, int index) {
+    return {static_cast<float>(luaL_checknumber(L, index)), static_cast<float>(luaL_checknumber(L, index + 1)),
+            static_cast<float>(luaL_checknumber(L, index + 2))};
+}
+
+// --- models ----------------------------------------------------------------
+
+struct ModelBox {
+    std::shared_ptr<mod::ModelAsset> asset;
+};
+
+struct InstanceBox {
+    std::unique_ptr<mod::ModelInstance> instance;
+};
+
+struct SoundBox {
+    std::shared_ptr<const mod::Sound> sound;
+};
+
+template <typename T>
+T *new_box(lua_State *L, const char *type) {
+    void *memory = lua_newuserdatauv(L, sizeof(T), 0);
+    T *box = new (memory) T();
+    luaL_setmetatable(L, type);
+    return box;
+}
+
+template <typename T>
+int gc_box(lua_State *L) {
+    static_cast<T *>(lua_touserdata(L, 1))->~T();
+    return 0;
+}
+
+ModelBox &check_model(lua_State *L, int index) { return *static_cast<ModelBox *>(luaL_checkudata(L, index, kModelType)); }
+
+mod::ModelInstance &check_instance(lua_State *L, int index) {
+    InstanceBox &box = *static_cast<InstanceBox *>(luaL_checkudata(L, index, kInstanceType));
+    if (!box.instance) luaL_error(L, "model instance already freed");
+    return *box.instance;
+}
+
+int l_model_load(lua_State *L) {
+    const std::filesystem::path path = resolve_path(L, 1);
+    const std::string key = path.string();
+    std::shared_ptr<mod::ModelAsset> asset = g_model_cache[key].lock();
+    if (!asset) {
+        asset = mod::load_model_asset(path);
+        g_model_cache[key] = asset;
+        for (const std::string &warning : asset->model.warnings)
+            console_print("model " + path.filename().string() + ": " + warning);
+    }
+    new_box<ModelBox>(L, kModelType)->asset = asset;
+    return 1;
+}
+
+int l_model_instance(lua_State *L) {
+    ModelBox &model = check_model(L, 1);
+    new_box<InstanceBox>(L, kInstanceType)->instance = std::make_unique<mod::ModelInstance>(model.asset);
+    return 1;
+}
+
+int l_model_animations(lua_State *L) {
+    const mod::Model &model = check_model(L, 1).asset->model;
+    lua_createtable(L, static_cast<int>(model.animations.size()), 0);
+    for (std::size_t i = 0; i < model.animations.size(); ++i) {
+        lua_pushstring(L, model.animations[i].name.c_str());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int l_model_nodes(lua_State *L) {
+    const mod::Model &model = check_model(L, 1).asset->model;
+    lua_createtable(L, static_cast<int>(model.nodes.size()), 0);
+    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+        lua_pushstring(L, model.nodes[i].name.c_str());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int l_model_info(lua_State *L) {
+    const mod::ModelAsset &asset = *check_model(L, 1).asset;
+    std::size_t vertices = 0u, triangles = 0u;
+    for (const auto &mesh : asset.model.meshes)
+        for (const auto &primitive : mesh) {
+            vertices += primitive.vertices.size();
+            triangles += primitive.indices.size() / 3u;
+        }
+    lua_createtable(L, 0, 6);
+    lua_pushstring(L, asset.path.c_str());
+    lua_setfield(L, -2, "path");
+    lua_pushinteger(L, static_cast<lua_Integer>(vertices));
+    lua_setfield(L, -2, "vertices");
+    lua_pushinteger(L, static_cast<lua_Integer>(triangles));
+    lua_setfield(L, -2, "triangles");
+    lua_pushinteger(L, static_cast<lua_Integer>(asset.model.nodes.size()));
+    lua_setfield(L, -2, "nodes");
+    lua_pushinteger(L, static_cast<lua_Integer>(asset.model.animations.size()));
+    lua_setfield(L, -2, "animations");
+    lua_pushinteger(L, static_cast<lua_Integer>(asset.model.images.size()));
+    lua_setfield(L, -2, "textures");
+    return 1;
+}
+
+// inst:play(name | index | nil[, {loop=true, fade=0.2, speed=1}])
+int l_inst_play(lua_State *L) {
+    mod::ModelInstance &inst = check_instance(L, 1);
+    int animation = -1;
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        animation = inst.find_animation(lua_tostring(L, 2));
+        if (animation < 0) return luaL_error(L, "no animation named '%s'", lua_tostring(L, 2));
+    } else if (!lua_isnoneornil(L, 2)) {
+        animation = static_cast<int>(luaL_checkinteger(L, 2)) - 1;
+    }
+    inst.play(animation, field_bool(L, 3, "loop", true), field_float(L, 3, "fade", 0.2f),
+              field_float(L, 3, "speed", 1.0f));
+    return 0;
+}
+
+int l_inst_update(lua_State *L) {
+    check_instance(L, 1).update(opt_float(L, 2, g_dt));
+    return 0;
+}
+
+// inst:draw(x, y, z[, yaw[, scale[, {tint=colour, lit=true}]]])
+int l_inst_draw(lua_State *L) {
+    mod::ModelInstance &inst = check_instance(L, 1);
+    const mod::Vec3 position = arg_vec3(L, 2);
+    const float yaw = opt_float(L, 5, 0.0f);
+    const float scale = opt_float(L, 6, 1.0f);
+    mod::DrawOptions options;
+    if (lua_istable(L, 7)) {
+        lua_getfield(L, 7, "tint");
+        if (!lua_isnil(L, -1)) read_color(L, lua_gettop(L), options.tint);
+        lua_pop(L, 1);
+        options.lit = field_bool(L, 7, "lit", true);
+    }
+    inst.draw(mod::place(position, yaw, scale), options);
+    return 0;
+}
+
+// inst:node(name) -> x, y, z in the world (as of the last draw)
+int l_inst_node(lua_State *L) {
+    mod::ModelInstance &inst = check_instance(L, 1);
+    const int node = inst.find_node(luaL_checkstring(L, 2));
+    if (node < 0) return 0;
+    const mod::Mat4 m = inst.node_world(node);
+    lua_pushnumber(L, m(0, 3));
+    lua_pushnumber(L, m(1, 3));
+    lua_pushnumber(L, m(2, 3));
+    return 3;
+}
+
+// inst:animation() -> name (or nil), time, duration
+int l_inst_animation(lua_State *L) {
+    mod::ModelInstance &inst = check_instance(L, 1);
+    const int animation = inst.animation();
+    if (animation < 0) lua_pushnil(L);
+    else lua_pushstring(L, inst.asset().model.animations[animation].name.c_str());
+    lua_pushnumber(L, inst.time());
+    lua_pushnumber(L, inst.duration());
+    return 3;
+}
+
+int l_inst_finished(lua_State *L) {
+    lua_pushboolean(L, check_instance(L, 1).finished());
+    return 1;
+}
+
+int l_inst_speed(lua_State *L) {
+    check_instance(L, 1).set_speed(static_cast<float>(luaL_checknumber(L, 2)));
+    return 0;
+}
+
+int l_inst_time(lua_State *L) {
+    check_instance(L, 1).set_time(static_cast<float>(luaL_checknumber(L, 2)));
+    return 0;
+}
+
+// --- world drawing ----------------------------------------------------------
+
+// render.line(x1, y1, z1, x2, y2, z2[, colour[, width=2]])
+int l_render_line(lua_State *L) {
+    mod::render_line(arg_vec3(L, 1), arg_vec3(L, 4), arg_color(L, 7), opt_float(L, 8, 2.0f));
+    return 0;
+}
+
+// render.box(x, y, z, sx, sy, sz[, colour[, yaw]]) -- a solid box centred on
+// x, y, z with full sizes sx, sy, sz.
+int l_render_box(lua_State *L) {
+    const mod::Vec3 centre = arg_vec3(L, 1);
+    const mod::Vec3 size = arg_vec3(L, 4);
+    float c[4];
+    read_color(L, 7, c);
+    const float yaw = opt_float(L, 8, 0.0f);
+    static const float kFaces[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    static const float kCorners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    mod::DrawVertex vertices[24];
+    std::uint32_t indices[36];
+    const mod::Vec3 light{0.3f, 1.0f, 0.25f};
+    for (int f = 0; f < 6; ++f) {
+        const mod::Vec3 n{kFaces[f][0], kFaces[f][1], kFaces[f][2]};
+        // Two axes across the face.
+        const mod::Vec3 a = std::abs(n.y) > 0.5f ? mod::Vec3{1, 0, 0} : mod::Vec3{0, 1, 0};
+        const mod::Vec3 b{n.y * a.z - n.z * a.y, n.z * a.x - n.x * a.z, n.x * a.y - n.y * a.x};
+        const float shade = 0.55f + 0.45f * std::max(0.0f, (n.x * light.x + n.y * light.y + n.z * light.z) / 1.068f);
+        const std::uint32_t rgba = mod::pack_rgba(c[0] * shade, c[1] * shade, c[2] * shade, c[3]);
+        for (int k = 0; k < 4; ++k) {
+            const float px = (n.x + a.x * kCorners[k][0] + b.x * kCorners[k][1]) * 0.5f * size.x;
+            const float py = (n.y + a.y * kCorners[k][0] + b.y * kCorners[k][1]) * 0.5f * size.y;
+            const float pz = (n.z + a.z * kCorners[k][0] + b.z * kCorners[k][1]) * 0.5f * size.z;
+            vertices[f * 4 + k] = {px, py, pz, (kCorners[k][0] + 1) * 0.5f, (kCorners[k][1] + 1) * 0.5f, rgba};
+        }
+        const std::uint32_t base = static_cast<std::uint32_t>(f * 4);
+        const std::uint32_t q[6] = {base, base + 1, base + 2, base, base + 2, base + 3};
+        std::copy(q, q + 6, indices + f * 6);
+    }
+    mod::render_mesh(vertices, 24u, indices, 36u, mod::place(centre, yaw, 1.0f), 0u, c[3] < 0.999f);
+    return 0;
+}
+
+// render.texture(path) -> id (cached by path)
+int l_render_texture(lua_State *L) {
+    const std::filesystem::path path = resolve_path(L, 1);
+    const std::string key = path.string();
+    if (const auto found = g_texture_cache.find(key); found != g_texture_cache.end()) {
+        lua_pushinteger(L, found->second);
+        return 1;
+    }
+    const std::uint32_t id = mod::render_create_texture(mod::load_image(path));
+    if (id == 0u) return luaL_error(L, "could not use image %s", key.c_str());
+    g_texture_cache[key] = id;
+    lua_pushinteger(L, id);
+    return 1;
+}
+
+int l_render_camera(lua_State *L) {
+    const mod::CameraInfo camera = mod::render_camera();
+    if (!camera.valid) return 0;
+    lua_createtable(L, 0, 12);
+    const auto set = [&](const char *name, float value) {
+        lua_pushnumber(L, value);
+        lua_setfield(L, -2, name);
+    };
+    set("x", camera.position.x);
+    set("y", camera.position.y);
+    set("z", camera.position.z);
+    set("fx", camera.forward.x);
+    set("fy", camera.forward.y);
+    set("fz", camera.forward.z);
+    set("rx", camera.right.x);
+    set("ry", camera.right.y);
+    set("rz", camera.right.z);
+    set("ux", camera.up.x);
+    set("uy", camera.up.y);
+    set("uz", camera.up.z);
+    return 1;
+}
+
+// render.to_screen(x, y, z) -> sx, sy in HUD coordinates, or nil
+int l_render_to_screen(lua_State *L) {
+    float x = 0.0f, y = 0.0f;
+    if (!mod::render_to_screen(arg_vec3(L, 1), x, y)) return 0;
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
+    return 2;
+}
+
+int l_render_stats(lua_State *L) {
+    lua_pushstring(L, mod::render_stats().c_str());
+    return 1;
+}
+
+// --- HUD ----------------------------------------------------------------------
+
+// hud.rect(x, y, w, h[, colour])
+int l_hud_rect(lua_State *L) {
+    mod::hud_rect(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
+                  static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4)),
+                  arg_color(L, 5));
+    return 0;
+}
+
+// hud.image(texture, x, y, w, h[, colour[, u0, v0, u1, v1]])
+int l_hud_image(lua_State *L) {
+    mod::hud_image(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
+                   static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4)),
+                   static_cast<float>(luaL_checknumber(L, 5)), arg_color(L, 6), opt_float(L, 7, 0.0f),
+                   opt_float(L, 8, 0.0f), opt_float(L, 9, 1.0f), opt_float(L, 10, 1.0f));
+    return 0;
+}
+
+int arg_align(lua_State *L, int index) {
+    if (lua_isnoneornil(L, index)) return 0;
+    const std::string align = luaL_checkstring(L, index);
+    if (align == "center" || align == "centre") return 1;
+    if (align == "right") return 2;
+    return 0;
+}
+
+// hud.text(x, y, text[, size=12[, colour[, align]]])
+int l_hud_text(lua_State *L) {
+    std::size_t length = 0u;
+    const char *text = luaL_tolstring(L, 3, &length);
+    const std::string copy(text, length);
+    lua_pop(L, 1);
+    mod::hud_text(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), copy,
+                  opt_float(L, 4, 12.0f), arg_color(L, 5), arg_align(L, 6));
+    return 0;
+}
+
+int l_hud_text_width(lua_State *L) {
+    lua_pushnumber(L, mod::hud_text_width(luaL_checkstring(L, 1), opt_float(L, 2, 12.0f)));
+    return 1;
+}
+
+// --- sound ---------------------------------------------------------------------
+
+std::shared_ptr<const mod::Sound> check_sound(lua_State *L, int index) {
+    return static_cast<SoundBox *>(luaL_checkudata(L, index, kSoundType))->sound;
+}
+
+int l_sound_load(lua_State *L) {
+    const std::filesystem::path path = resolve_path(L, 1);
+    const std::string key = path.string();
+    std::shared_ptr<const mod::Sound> sound = g_sound_cache[key].lock();
+    if (!sound) {
+        sound = std::make_shared<const mod::Sound>(mod::load_sound(path));
+        g_sound_cache[key] = sound;
+    }
+    new_box<SoundBox>(L, kSoundType)->sound = sound;
+    return 1;
+}
+
+int l_sound_length(lua_State *L) {
+    const auto sound = check_sound(L, 1);
+    const double frames = sound->channels > 0 ? static_cast<double>(sound->samples.size()) / sound->channels : 0.0;
+    lua_pushnumber(L, sound->rate > 0 ? frames / sound->rate : 0.0);
+    return 1;
+}
+
+// sound.play(sound[, {volume=1, pitch=1, loop=false, x=, y=, z=, near=60, far=1500}]) -> voice
+int l_sound_play(lua_State *L) {
+    const auto sound = check_sound(L, 1);
+    mod::VoiceSettings settings;
+    settings.volume = field_float(L, 2, "volume", 1.0f);
+    settings.pitch = std::clamp(field_float(L, 2, "pitch", 1.0f), 0.05f, 8.0f);
+    settings.loop = field_bool(L, 2, "loop", false);
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "x");
+        settings.positional = lua_isnumber(L, -1) != 0;
+        lua_pop(L, 1);
+    }
+    settings.position = {field_float(L, 2, "x", 0.0f), field_float(L, 2, "y", 0.0f), field_float(L, 2, "z", 0.0f)};
+    settings.min_distance = field_float(L, 2, "near", settings.min_distance);
+    settings.max_distance = field_float(L, 2, "far", settings.max_distance);
+    const std::uint32_t voice = mod::audio_play(sound, settings);
+    if (voice == 0u) return 0;
+    lua_pushinteger(L, voice);
+    return 1;
+}
+
+int l_sound_stop(lua_State *L) {
+    mod::audio_stop(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), opt_float(L, 2, 0.0f));
+    return 0;
+}
+
+int l_sound_playing(lua_State *L) {
+    lua_pushboolean(L, mod::audio_playing(static_cast<std::uint32_t>(luaL_checkinteger(L, 1))));
+    return 1;
+}
+
+int l_sound_volume(lua_State *L) {
+    mod::audio_set_volume(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), static_cast<float>(luaL_checknumber(L, 2)));
+    return 0;
+}
+
+int l_sound_pitch(lua_State *L) {
+    mod::audio_set_pitch(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), static_cast<float>(luaL_checknumber(L, 2)));
+    return 0;
+}
+
+int l_sound_move(lua_State *L) {
+    mod::audio_set_position(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), arg_vec3(L, 2));
+    return 0;
+}
+
+// sound.music(sound | nil[, volume=1[, fade=1]])
+int l_sound_music(lua_State *L) {
+    std::shared_ptr<const mod::Sound> sound;
+    if (!lua_isnoneornil(L, 1)) sound = check_sound(L, 1);
+    mod::audio_music(sound, opt_float(L, 2, 1.0f), opt_float(L, 3, 1.0f));
+    return 0;
+}
+
+int l_sound_master(lua_State *L) {
+    mod::audio_set_master(static_cast<float>(luaL_checknumber(L, 1)));
+    return 0;
+}
+
+int l_sound_stop_all(lua_State *) {
+    mod::audio_stop_all();
+    return 0;
+}
+
+int l_dt(lua_State *L) {
+    lua_pushnumber(L, g_dt);
+    return 1;
+}
+
+const luaL_Reg kModelFunctions[] = {
+    {"load", guarded<l_model_load>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kModelMethods[] = {
+    {"instance", guarded<l_model_instance>},
+    {"animations", guarded<l_model_animations>},
+    {"nodes", guarded<l_model_nodes>},
+    {"info", guarded<l_model_info>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kInstanceMethods[] = {
+    {"play", guarded<l_inst_play>},
+    {"update", guarded<l_inst_update>},
+    {"draw", guarded<l_inst_draw>},
+    {"node", guarded<l_inst_node>},
+    {"animation", guarded<l_inst_animation>},
+    {"finished", guarded<l_inst_finished>},
+    {"speed", guarded<l_inst_speed>},
+    {"time", guarded<l_inst_time>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kRenderFunctions[] = {
+    {"line", guarded<l_render_line>},
+    {"box", guarded<l_render_box>},
+    {"texture", guarded<l_render_texture>},
+    {"camera", guarded<l_render_camera>},
+    {"to_screen", guarded<l_render_to_screen>},
+    {"stats", guarded<l_render_stats>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kHudFunctions[] = {
+    {"rect", guarded<l_hud_rect>},
+    {"image", guarded<l_hud_image>},
+    {"text", guarded<l_hud_text>},
+    {"text_width", guarded<l_hud_text_width>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kSoundFunctions[] = {
+    {"load", guarded<l_sound_load>},
+    {"length", guarded<l_sound_length>},
+    {"play", guarded<l_sound_play>},
+    {"stop", guarded<l_sound_stop>},
+    {"playing", guarded<l_sound_playing>},
+    {"volume", guarded<l_sound_volume>},
+    {"pitch", guarded<l_sound_pitch>},
+    {"move", guarded<l_sound_move>},
+    {"music", guarded<l_sound_music>},
+    {"master", guarded<l_sound_master>},
+    {"stop_all", guarded<l_sound_stop_all>},
+    {nullptr, nullptr},
+};
+
+void make_type(lua_State *L, const char *name, const luaL_Reg *methods, lua_CFunction gc) {
+    luaL_newmetatable(L, name);
+    if (methods != nullptr) {
+        lua_newtable(L);
+        luaL_setfuncs(L, methods, 0);
+        lua_setfield(L, -2, "__index");
+    }
+    lua_pushcfunction(L, gc);
+    lua_setfield(L, -2, "__gc");
+    lua_pop(L, 1);
+}
+
+void set_global_library(lua_State *L, const char *name, const luaL_Reg *functions) {
+    lua_newtable(L);
+    luaL_setfuncs(L, functions, 0);
+    lua_setglobal(L, name);
+}
+
+} // namespace
+
+void open_media_api(lua_State *L) {
+    // `game` is on the top of the stack.
+    lua_pushcfunction(L, l_dt);
+    lua_setfield(L, -2, "dt");
+    make_type(L, kModelType, kModelMethods, gc_box<ModelBox>);
+    make_type(L, kInstanceType, kInstanceMethods, gc_box<InstanceBox>);
+    make_type(L, kSoundType, nullptr, gc_box<SoundBox>);
+    set_global_library(L, "model", kModelFunctions);
+    set_global_library(L, "render", kRenderFunctions);
+    set_global_library(L, "hud", kHudFunctions);
+    set_global_library(L, "sound", kSoundFunctions);
+}
+
+void media_api_frame(psprecomp::Runtime &) {
+    const auto now = std::chrono::steady_clock::now();
+    if (g_last_frame.time_since_epoch().count() != 0) {
+        const float seconds = std::chrono::duration<float>(now - g_last_frame).count();
+        g_dt = std::clamp(seconds, 0.0f, 0.1f);
+    }
+    g_last_frame = now;
+    mod::render_begin_frame();
+    const mod::CameraInfo camera = mod::render_camera();
+    if (camera.valid) mod::audio_set_listener(camera.position, camera.right);
+}
+
+void media_api_reset() {
+    mod::audio_stop_all();
+    mod::audio_set_master(1.0f);
+    mod::render_reset();
+    g_texture_cache.clear();
+    g_model_cache.clear();
+    g_sound_cache.clear();
+}
+
+} // namespace vcs::lua_detail

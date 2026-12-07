@@ -1,6 +1,7 @@
 #include "audio_output.hpp"
 #include "audio_resampler.hpp"
 #include "vcs_config.hpp"
+#include "mod_audio.hpp"
 
 #include <algorithm>
 #include <array>
@@ -256,12 +257,17 @@ bool queue_one_block(AudioState &state) {
     }
 
     block.samples.resize(kBlockFrames * kOutputChannels);
+    // Mod sounds (mod_audio.cpp) on top of the game's channels.
+    float mod_mix[kBlockFrames * kOutputChannels] = {};
+    mod::audio_mix(mod_mix, kBlockFrames, static_cast<int>(kSampleRate));
     for (std::size_t frame = 0u; frame < kBlockFrames; ++frame) {
         const std::size_t slot =
             static_cast<std::size_t>((state.output_frame + frame) % kRingFrames) * kOutputChannels;
         for (std::size_t channel = 0u; channel < kOutputChannels; ++channel) {
             block.samples[frame * kOutputChannels + channel] = static_cast<std::int16_t>(
-                std::clamp(state.ring[slot + channel], -32768, 32767));
+                std::clamp(state.ring[slot + channel] +
+                               static_cast<std::int32_t>(mod_mix[frame * kOutputChannels + channel]),
+                           -32768, 32767));
             state.ring[slot + channel] = 0;
         }
     }

@@ -28,6 +28,10 @@ extern std::uint64_t g_runtime_starvation_interval_fast;
 // chain. Keeping it as a public fast-path scalar avoids two out-of-line accessor
 // calls per chain when the compiler cannot see through a giant generated unit.
 extern std::uint64_t g_runtime_thread_switch_generation_fast;
+// True once any guest function has been hooked (Runtime::set_guest_hook). The
+// generated code checks it at every same-unit call and return, so it costs one
+// predictable load until a mod hooks something.
+extern bool g_runtime_guest_hooks_active;
 
 #if defined(_MSC_VER)
 #define PSPRECOMP_RUNTIME_FORCEINLINE __forceinline
@@ -112,6 +116,27 @@ public:
     // addresses or implementations in the reusable runtime.
     void register_native_fast_path(std::uint32_t address, NativeFastPath function);
     void invoke_native_fast_path(std::uint32_t address, AllegrexContext &ctx);
+
+    // --- function hooks (mods) ---------------------------------------------
+    // The function registered for an address (generated code or an override),
+    // or null. Hooks keep this to run the original.
+    [[nodiscard]] RecompiledFunction function_at(std::uint32_t address) const noexcept { return lookup_function(address); }
+    [[nodiscard]] std::string function_name_at(std::uint32_t address) const;
+    // Marks an address as hooked: generated code then leaves its unit at every
+    // call, jump or return to it, so the outer dispatcher reaches whatever is
+    // registered there (register_function) even from the same unit.
+    void set_guest_hook(std::uint32_t address, bool hooked);
+    [[nodiscard]] PSPRECOMP_RUNTIME_FORCEINLINE bool guest_hooked(std::uint32_t address) const noexcept {
+        if (!g_runtime_guest_hooks_active) return false;
+        return guest_hooked_slow(address);
+    }
+    [[nodiscard]] bool guest_hooked_slow(std::uint32_t address) const noexcept;
+    // Runs guest code in ctx (a copy of a thread's context, normally) until it
+    // jumps to `sentinel`, the return address the caller put in $ra. Used by
+    // the host to call a game function and read its result. Throws Error past
+    // max_dispatches. The caller is responsible for keeping the scheduler out
+    // (see the profile's host-call guard).
+    void run_nested(AllegrexContext &ctx, std::uint32_t sentinel, std::uint64_t max_dispatches);
 
     // Bounded cross-unit call chaining.
     //
@@ -268,6 +293,8 @@ private:
 
     static std::string hle_key(std::string_view library, std::uint32_t nid);
     [[nodiscard]] RecompiledFunction lookup_function(std::uint32_t address) const noexcept;
+    std::vector<std::uint64_t> guest_hook_bits_;  // one bit per word from direct_base_
+    std::vector<std::uint32_t> guest_hook_outside_;  // hooked addresses outside that window
     // Dense unit lookup for the production outer dispatcher.  Unlike
     // lookup_function(), this touches a 512-entry table rather than the
     // multi-megabyte per-PC table when the PC belongs to a clean generated

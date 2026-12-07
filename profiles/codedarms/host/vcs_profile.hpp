@@ -39,6 +39,33 @@ bool call_guest_functions(psprecomp::AllegrexContext &ctx, const GuestCall *call
 // the game must only hear after the import has returned.
 void queue_guest_call(const GuestCall &call);
 
+// Calls a guest function right now and returns its result: the host's way to
+// use game functions (raycasts, allocation, sending messages) from scripts.
+// Runs on a copy of the current thread's context with its own stack below
+// the thread's, so the thread itself is untouched. Only between frames (the
+// console tick) or inside a hook. The function must not wait (semaphores,
+// sleeping, file I/O with latency): a thread switch inside it throws, because
+// it cannot be resumed later. Arguments: a0-a3/t0-t3, f12-f19, and the rest
+// on the stack at sp+0, sp+4, ...
+struct GuestCallNow {
+    std::uint32_t function{0u};
+    std::uint32_t args[8]{};
+    float fargs[8]{};
+    std::uint32_t stack_args[8]{};
+    std::uint32_t stack_count{0u};
+};
+struct GuestCallResult {
+    std::uint32_t v0{0u}, v1{0u};
+    float f0{0.0f};
+};
+GuestCallResult call_guest_now(psprecomp::Runtime &runtime, const GuestCallNow &call);
+// True while call_guest_now runs (nested calls count).
+bool host_call_active();
+// The context a hook is running in, so a call it makes stacks below it.
+// Hooks set it for the duration of their host code (null = the CPU's).
+void set_host_call_base(psprecomp::AllegrexContext *ctx);
+psprecomp::AllegrexContext *host_call_base();
+
 // Feeds the display window a dispatch/vblank heartbeat so long synchronous
 // guest phases still show progress instead of looking frozen.
 void install_display_heartbeat();

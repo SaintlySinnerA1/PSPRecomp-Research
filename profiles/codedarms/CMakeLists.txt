@@ -37,6 +37,12 @@ set(CODEDARMS_HOST_SOURCES
     host/console.cpp
     host/codedarms_console.cpp
     host/console_lua.cpp
+    host/lua_mod_api.cpp
+    host/lua_media_api.cpp
+    host/mod_anim.cpp
+    host/mod_assets.cpp
+    host/mod_audio.cpp
+    host/mod_hooks.cpp
     host/guest_profiler.cpp
     host/precise_sleep.cpp
     host/vcs_bootstrap_paths.cpp
@@ -81,7 +87,7 @@ set_source_files_properties(host/guest_symbols.cpp PROPERTIES COMPILE_DEFINITION
     "CODEDARMS_RE_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/re\"")
 # Scripts fall back to the profile's lua/ folder in the source tree.
 set_source_files_properties(host/console_lua.cpp PROPERTIES COMPILE_DEFINITIONS
-    "CODEDARMS_LUA_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/lua\"")
+    "CODEDARMS_LUA_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/lua\";CODEDARMS_MODS_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/mods\"")
 if(WIN32)
     foreach(CODEDARMS_FFMPEG_LIB avcodec avformat avutil swresample swscale)
         target_link_libraries(CodedArmsNative PRIVATE

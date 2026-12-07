@@ -8,6 +8,8 @@
 
 #include "codedarms_game.hpp"
 #include "console.hpp"
+#include "console_lua_internal.hpp"
+#include "mod_hooks.hpp"
 
 #include "psprecomp/runtime.hpp"
 
@@ -19,6 +21,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -26,6 +29,9 @@
 
 #ifndef CODEDARMS_LUA_SOURCE_DIR
 #define CODEDARMS_LUA_SOURCE_DIR ""
+#endif
+#ifndef CODEDARMS_MODS_SOURCE_DIR
+#define CODEDARMS_MODS_SOURCE_DIR ""
 #endif
 
 namespace vcs {
@@ -46,6 +52,10 @@ struct LuaHost {
     std::uint32_t last_player{0u};
     unsigned player_frames{0u};  // frames the current player has existed
     bool was_dead{false};
+    // Reload when a script changes (checked about twice a second).
+    bool autoreload{true};
+    unsigned watch_frames{0u};
+    std::filesystem::file_time_type script_time{};
 };
 
 LuaHost &host() {
@@ -406,7 +416,7 @@ const luaL_Reg kGameFunctions[] = {
     {"writef", guarded<l_writef>},
     {"sym", guarded<l_sym>},
     {"name", guarded<l_name>},
-    {"call", guarded<l_call>},
+    {"call_later", guarded<l_call>},
     {"player", guarded<l_player>},
     {"ents", guarded<l_ents>},
     {"ent", guarded<l_ent>},
@@ -553,6 +563,31 @@ end
 function __event(name, ...)
   hook.run(name, ...)
 end
+
+-- Loads mods/<name>/mod.lua in its own environment: a mod's globals stay its
+-- own, and everything global (game, hook, ...) is still visible through it.
+-- MOD.file(path) names a file in the mod's folder; MOD.require(name) loads
+-- one of its other scripts once, in the same environment.
+function __load_mod(name, dir)
+  local env = setmetatable({}, {__index = _G})
+  local mod = {name = name, dir = dir}
+  function mod.file(path) return dir .. "/" .. path end
+  local loaded = {}
+  function mod.require(module)
+    if loaded[module] == nil then
+      local path = dir .. "/" .. (module:gsub("%.", "/")) .. ".lua"
+      local fn, err = loadfile(path, "t", env)
+      if not fn then error(err, 2) end
+      loaded[module] = fn(module)
+      if loaded[module] == nil then loaded[module] = true end
+    end
+    return loaded[module]
+  end
+  env.MOD = mod
+  local fn, err = loadfile(dir .. "/mod.lua", "t", env)
+  if not fn then error(err, 0) end
+  fn()
+end
 )LUA";
 
 void remove_field(lua_State *L, const char *table, const char *field) {
@@ -587,7 +622,132 @@ void raise_event(lua_State *L, const char *name) {
     protected_call(L, 1, 0);
 }
 
+// --- mods ---------------------------------------------------------------------
+
+std::vector<void (*)()> &reset_handlers() {
+    static std::vector<void (*)()> handlers;
+    return handlers;
+}
+
+std::filesystem::path disabled_list_path() { return lua_mods_directory() / "disabled.txt"; }
+
+std::vector<std::string> read_disabled() {
+    std::vector<std::string> names;
+    std::ifstream in(disabled_list_path());
+    for (std::string line; std::getline(in, line);) {
+        line = trim(line);
+        if (!line.empty() && line[0] != '#') names.push_back(line);
+    }
+    return names;
+}
+
+// Every mod folder (one holding a mod.lua), by name.
+std::vector<std::pair<std::string, std::filesystem::path>> scan_mods() {
+    std::vector<std::pair<std::string, std::filesystem::path>> mods;
+    std::error_code ec;
+    for (const auto &entry : std::filesystem::directory_iterator(lua_mods_directory(), ec)) {
+        std::error_code exists_ec;
+        if (entry.is_directory(exists_ec) && std::filesystem::exists(entry.path() / "mod.lua", exists_ec))
+            mods.emplace_back(entry.path().filename().string(), entry.path());
+    }
+    std::sort(mods.begin(), mods.end());
+    return mods;
+}
+
+// The newest change to any script Lua loads at start (autorun and mods, and
+// the mods' disabled list), so an edit can reload them.
+std::filesystem::file_time_type newest_script_time() {
+    std::filesystem::file_time_type newest{};
+    std::error_code ec;
+    const auto consider = [&](const std::filesystem::path &path) {
+        std::error_code time_ec;
+        const auto time = std::filesystem::last_write_time(path, time_ec);
+        if (!time_ec && time > newest) newest = time;
+    };
+    for (const auto &entry : std::filesystem::directory_iterator(lua_console_directory() / "autorun", ec))
+        if (entry.path().extension() == ".lua") consider(entry.path());
+    ec.clear();
+    consider(disabled_list_path());
+    const std::filesystem::path mods = lua_mods_directory();
+    for (auto it = std::filesystem::recursive_directory_iterator(mods, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (it.depth() > 4) it.disable_recursion_pending();
+        const auto extension = it->path().extension();
+        if (extension == ".lua") consider(it->path());
+    }
+    return newest;
+}
+
+struct ModState {
+    std::string name;
+    bool loaded{false};
+    std::string error;
+};
+std::vector<ModState> g_mod_states;
+
+void load_mods(lua_State *L) {
+    g_mod_states.clear();
+    const std::vector<std::string> disabled = read_disabled();
+    for (const auto &[name, dir] : scan_mods()) {
+        if (std::find(disabled.begin(), disabled.end(), name) != disabled.end()) continue;
+        console_print("lua: loading mod " + name);
+        ModState state{name};
+        lua_getglobal(L, "__load_mod");
+        lua_pushstring(L, name.c_str());
+        lua_pushstring(L, dir.generic_string().c_str());
+        state.loaded = protected_call(L, 2, 0);
+        if (!state.loaded) state.error = "failed to load (see the error above)";
+        g_mod_states.push_back(std::move(state));
+    }
+}
+
 } // namespace
+
+void lua_console_on_reset(void (*handler)()) { reset_handlers().push_back(handler); }
+
+std::filesystem::path lua_mods_directory() {
+    std::error_code ec;
+    if (const char *env = std::getenv("PSPRECOMP_MODS_DIR"); env != nullptr && *env != '\0') return env;
+    const std::filesystem::path beside = executable_directory() / "mods";
+    if (std::filesystem::is_directory(beside, ec)) return beside;
+    if (*CODEDARMS_MODS_SOURCE_DIR != '\0' && std::filesystem::is_directory(CODEDARMS_MODS_SOURCE_DIR, ec))
+        return CODEDARMS_MODS_SOURCE_DIR;
+    return beside;
+}
+
+std::vector<LuaModInfo> lua_console_mods() {
+    const std::vector<std::string> disabled = read_disabled();
+    std::vector<LuaModInfo> mods;
+    for (const auto &[name, dir] : scan_mods()) {
+        LuaModInfo info;
+        info.name = name;
+        info.directory = dir;
+        info.enabled = std::find(disabled.begin(), disabled.end(), name) == disabled.end();
+        for (const ModState &state : g_mod_states) {
+            if (state.name != name) continue;
+            info.loaded = state.loaded;
+            info.error = state.error;
+        }
+        mods.push_back(std::move(info));
+    }
+    return mods;
+}
+
+void lua_console_set_mod_enabled(const std::string &name, bool enabled) {
+    const auto mods = scan_mods();
+    if (std::none_of(mods.begin(), mods.end(), [&](const auto &mod) { return mod.first == name; }))
+        fail("no mod named " + name + " in " + lua_mods_directory().string());
+    std::vector<std::string> disabled = read_disabled();
+    disabled.erase(std::remove(disabled.begin(), disabled.end(), name), disabled.end());
+    if (!enabled) disabled.push_back(name);
+    std::ofstream out(disabled_list_path(), std::ios::trunc);
+    if (!out) fail("cannot write " + disabled_list_path().string());
+    out << "# Mods listed here are not loaded (mod_enable / mod_disable edit this file).\n";
+    for (const std::string &entry : disabled) out << entry << "\n";
+}
+
+void lua_console_set_autoreload(bool on) { host().autoreload = on; }
+bool lua_console_autoreload() { return host().autoreload; }
 
 std::filesystem::path lua_console_directory() {
     std::error_code ec;
@@ -604,10 +764,20 @@ void lua_console_start(psprecomp::Runtime &runtime, bool reset) {
     h.runtime = &runtime;
     if (h.state != nullptr && !reset) return;
     if (h.state != nullptr) {
+        // Hooks into the game, drawings and sounds that the old scripts set up
+        // go with them.
+        for (void (*handler)() : reset_handlers()) handler();
+        lua_detail::mod_api_reset();
+        mod::remove_all_hooks(runtime);
         lua_close(h.state);
         h.state = nullptr;
         std::lock_guard<std::mutex> guard(g_commands_mutex);
         g_commands.clear();
+    }
+    static bool hooks_installed = false;
+    if (!hooks_installed) {
+        mod::install_mod_hooks(runtime);
+        hooks_installed = true;
     }
     lua_State *L = luaL_newstate();
     if (L == nullptr) {
@@ -623,6 +793,7 @@ void lua_console_start(psprecomp::Runtime &runtime, bool reset) {
     remove_field(L, "io", "popen");
     lua_register(L, "print", l_print);
     luaL_newlib(L, kGameFunctions);
+    lua_detail::open_mod_api(L);
     lua_setglobal(L, "game");
     const std::string directory = lua_console_directory().generic_string();
     if (lua_getglobal(L, "package") == LUA_TTABLE) {
@@ -633,6 +804,7 @@ void lua_console_start(psprecomp::Runtime &runtime, bool reset) {
     lua_pop(L, 1);
     lua_sethook(L, watchdog, LUA_MASKCOUNT, 100000);
     run_chunk(L, luaL_loadbufferx(L, kPrelude, std::char_traits<char>::length(kPrelude), "=prelude", "t"));
+    lua_detail::run_mod_prelude(L);
 
     // lua/autorun/*.lua, in name order.
     std::vector<std::filesystem::path> autorun;
@@ -644,6 +816,9 @@ void lua_console_start(psprecomp::Runtime &runtime, bool reset) {
         console_print("lua: running autorun/" + path.filename().string());
         run_chunk(L, luaL_loadfilex(L, path.string().c_str(), "t"));
     }
+    load_mods(L);
+    h.script_time = newest_script_time();
+    h.watch_frames = 0u;
     // A level already running when Lua (re)starts has started for its scripts.
     h.last_player = local_player(runtime.memory());
     h.player_frames = h.last_player != 0u ? kLevelStartFramesDone : 0u;
@@ -688,6 +863,17 @@ void lua_console_frame(psprecomp::Runtime &runtime) {
     lua_State *L = h.state;
     if (L == nullptr) return;
     h.runtime = &runtime;
+    mod::object_hooks_frame(runtime);
+    lua_detail::mod_api_frame(runtime);
+    if (h.autoreload && ++h.watch_frames >= 30u) {
+        h.watch_frames = 0u;
+        if (newest_script_time() != h.script_time) {
+            console_print("lua: a script changed -- reloading");
+            lua_console_start(runtime, true);
+            L = h.state;
+            if (L == nullptr) return;
+        }
+    }
     GuestMemory &m = runtime.memory();
     const std::uint32_t player = local_player(m);
     // The player object exists a while before the level places it (its
@@ -730,5 +916,17 @@ std::vector<std::pair<std::string, std::string>> lua_console_commands() {
     std::lock_guard<std::mutex> guard(g_commands_mutex);
     return g_commands;
 }
+
+namespace lua_detail {
+psprecomp::Runtime &runtime() {
+    if (host().runtime == nullptr) fail("the game is not running");
+    return *host().runtime;
+}
+psprecomp::GuestMemory &memory() { return vcs::memory(); }
+bool protected_call(lua_State *L, int nargs, int nresults) { return vcs::protected_call(L, nargs, nresults); }
+std::uint32_t arg_address(lua_State *L, int index) { return vcs::arg_address(L, index); }
+std::uint32_t arg_object(lua_State *L, int index) { return vcs::arg_object(L, index); }
+lua_State *state() { return host().state; }
+} // namespace lua_detail
 
 } // namespace vcs

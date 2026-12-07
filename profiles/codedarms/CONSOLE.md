@@ -98,7 +98,8 @@ one out means the player. Positions are game units; yaw is radians, 0 = +Z,
 | `game.read8/16/32(addr)`, `game.readf(addr)`, `game.readstr(addr [, max])` | read guest memory; `addr` is a number or a name from `re/symbols.txt` (`"g_players+4"`) |
 | `game.write8/16/32(addr, v)`, `game.writef(addr, v)` | write guest memory |
 | `game.sym(name)`, `game.name(addr)` | name → address, address → `name+offset` |
-| `game.call(fn, ...)` | call a game function with up to six integer arguments (no return value) |
+| `game.call(fn, ...)` | call a game function now and get its result (see [MODDING.md](MODDING.md)) |
+| `game.call_later(fn, ...)` | queue a call for the next frame, up to six integer arguments (no result) |
 | `game.player()` | the player object's pointer, or nil outside a level |
 | `game.ents([filter])` | a list of tables `{ptr, id, typeword, type, variant, kind, player, x, y, z, hp}`; filter `actors` (default), `creatures`, `enemies`, `items`, `gimmicks`, `all` |
 | `game.ent(obj)` | one such table |
@@ -115,6 +116,9 @@ one out means the player. Positions are game units; yaw is radians, 0 = +Z,
 | `game.command(line)` | run a console line (`game.command("god on")`) |
 
 `print` writes to the console.
+
+Mods (folders of scripts with their own models and sounds), hooks on game
+functions, models, HUD drawing and sound are in [MODDING.md](MODDING.md).
 
 ### Hooks, timers, coroutines, commands
 

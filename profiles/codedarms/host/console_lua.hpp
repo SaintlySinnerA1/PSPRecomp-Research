@@ -40,6 +40,27 @@ bool lua_console_command(const std::vector<std::string> &args);
 // Names and help of script commands. Any thread.
 std::vector<std::pair<std::string, std::string>> lua_console_commands();
 
+// Mods: every folder in the mods folder holding a mod.lua, loaded after
+// lua/autorun in name order, each in its own environment (see CONSOLE.md).
+struct LuaModInfo {
+    std::string name;
+    std::filesystem::path directory;
+    bool enabled{true};
+    bool loaded{false};
+    std::string error;
+};
+std::vector<LuaModInfo> lua_console_mods();
+// Writes mods/disabled.txt; takes effect at the next reload.
+void lua_console_set_mod_enabled(const std::string &name, bool enabled);
+// PSPRECOMP_MODS_DIR, <exe dir>/mods, or the profile's mods/ in the source tree.
+std::filesystem::path lua_mods_directory();
+// Reloading every script when one changes on disk (default on).
+void lua_console_set_autoreload(bool on);
+bool lua_console_autoreload();
+// Called just before the Lua state is thrown away (lua_reset, a reload), so
+// host-side things scripts made -- game hooks, drawings, sounds -- go too.
+void lua_console_on_reset(void (*handler)());
+
 // The folder scripts are loaded from (PSPRECOMP_LUA_DIR, <exe dir>/lua, or the
 // profile's lua/ in the source tree).
 std::filesystem::path lua_console_directory();

@@ -457,6 +457,30 @@ void cmd_lua_reset(Context &ctx, const Args &) {
     console_print("lua: restarted (scripts in " + lua_console_directory().string() + ")");
 }
 
+void cmd_mods(Context &, const Args &) {
+    const auto mods = lua_console_mods();
+    console_print("mods in " + lua_mods_directory().string() +
+                  (lua_console_autoreload() ? "  (reloaded when a script changes)" : ""));
+    if (mods.empty()) console_print("  none -- a mod is a folder there with a mod.lua in it");
+    for (const LuaModInfo &mod : mods)
+        console_printf("  %-20s %s", mod.name.c_str(),
+                       !mod.enabled ? "disabled" : mod.loaded ? "loaded" : mod.error.empty() ? "enabled (not loaded yet)" : mod.error.c_str());
+}
+
+void set_mod(Context &ctx, const Args &args, bool enabled) {
+    if (args.size() != 2u) fail(std::string("usage: ") + (enabled ? "mod_enable" : "mod_disable") + " <name>");
+    lua_console_set_mod_enabled(args[1], enabled);
+    lua_console_start(ctx.runtime, true);
+    console_print("lua: " + args[1] + (enabled ? " enabled" : " disabled") + "; scripts reloaded");
+}
+void cmd_mod_enable(Context &ctx, const Args &args) { set_mod(ctx, args, true); }
+void cmd_mod_disable(Context &ctx, const Args &args) { set_mod(ctx, args, false); }
+
+void cmd_mod_autoreload(Context &, const Args &args) {
+    lua_console_set_autoreload(parse_switch(args, lua_console_autoreload()));
+    console_printf("mod_autoreload %s", lua_console_autoreload() ? "on" : "off");
+}
+
 void cmd_devflags(Context &ctx, const Args &args) {
     if (args.size() == 5u)
         for (std::uint32_t i = 0; i < 4u; ++i)
@@ -492,7 +516,11 @@ const Command kCommands[] = {
     {"where", "<address>", "names the function or data at an address", cmd_where, true},
     {"lua", "<code>", "runs Lua; =<expression> prints a value (=game.pos())", cmd_lua, false},
     {"luafile", "<script>", "runs a script from the lua folder", cmd_luafile, false},
-    {"lua_reset", "", "restarts Lua and reruns lua/autorun", cmd_lua_reset, false},
+    {"lua_reset", "", "restarts Lua: reruns lua/autorun and the mods", cmd_lua_reset, false},
+    {"mods", "", "lists the mods and whether they loaded", cmd_mods, false},
+    {"mod_enable", "<name>", "turns a mod on (and reloads the scripts)", cmd_mod_enable, false},
+    {"mod_disable", "<name>", "turns a mod off (and reloads the scripts)", cmd_mod_disable, false},
+    {"mod_autoreload", "[on|off]", "reloads the scripts when one changes on disk", cmd_mod_autoreload, false},
     {"devflags", "[b0 b1 b2 b3]", "shows or sets the developer switches", cmd_devflags, false},
 };
 const std::size_t kCommandCount = sizeof(kCommands) / sizeof(kCommands[0]);

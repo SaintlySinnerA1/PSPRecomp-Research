@@ -20,6 +20,7 @@ namespace psprecomp {
 bool g_runtime_chain_observers_active = false;
 std::uint64_t g_runtime_starvation_interval_fast = 0u;
 std::uint64_t g_runtime_thread_switch_generation_fast = 0u;
+bool g_runtime_guest_hooks_active = false;
 
 namespace {
 using RuntimePostImportHook = void (*)(Runtime &, AllegrexContext &);
@@ -334,7 +335,9 @@ bool Runtime::invoke_chained_unit(AllegrexContext &ctx, std::uint32_t unit_index
     if (chain_depth_ >= chain_depth_limit_) return false;
     if (unit_index >= kGeneratedUnitFastCapacity || !generated_unit_layout_valid_) return false;
     RecompiledFunction function = generated_units_[unit_index];
-    if (function == nullptr) return false;
+    // A unit holding a hook or import is poisoned; its other entries still
+    // chain through the exact per-PC table instead of unwinding every edge.
+    if (function == nullptr) return invoke_chained_call(ctx, shared_aot_mem);
 
     const std::uint32_t target_pc = ctx.pc;
     const std::uint32_t native_depth = chain_depth_;
@@ -395,6 +398,52 @@ void Runtime::register_generated_unit(std::uint32_t unit_index,
     if (generated_unit_disabled_[unit_index] == 0u)
         generated_units_[unit_index] = function;
     generated_unit_entries_[unit_index] = entry_function;
+}
+
+std::string Runtime::function_name_at(std::uint32_t address) const {
+    const FunctionEntry *entry = lookup_entry(address);
+    return entry != nullptr ? entry->name : std::string{};
+}
+
+void Runtime::set_guest_hook(std::uint32_t address, bool hooked) {
+    const std::uint32_t c = memory_.canonical(address);
+    const std::uint32_t delta = c - direct_base_;
+    const std::size_t index = static_cast<std::size_t>(delta) / 4u;
+    if (!direct_functions_.empty() && c >= direct_base_ && (delta & 3u) == 0u && index < direct_functions_.size()) {
+        if (guest_hook_bits_.size() * 64u < direct_functions_.size())
+            guest_hook_bits_.resize((direct_functions_.size() + 63u) / 64u, 0u);
+        if (hooked) guest_hook_bits_[index / 64u] |= std::uint64_t{1} << (index % 64u);
+        else guest_hook_bits_[index / 64u] &= ~(std::uint64_t{1} << (index % 64u));
+    } else {
+        guest_hook_outside_.erase(std::remove(guest_hook_outside_.begin(), guest_hook_outside_.end(), c),
+                                  guest_hook_outside_.end());
+        if (hooked) guest_hook_outside_.push_back(c);
+    }
+    if (hooked) g_runtime_guest_hooks_active = true;
+}
+
+bool Runtime::guest_hooked_slow(std::uint32_t address) const noexcept {
+    const std::uint32_t c = memory_.canonical(address);
+    const std::uint32_t delta = c - direct_base_;
+    const std::size_t index = static_cast<std::size_t>(delta) / 4u;
+    if ((delta & 3u) == 0u && index / 64u < guest_hook_bits_.size())
+        return (guest_hook_bits_[index / 64u] >> (index % 64u)) & 1u;
+    return !guest_hook_outside_.empty() &&
+        std::find(guest_hook_outside_.begin(), guest_hook_outside_.end(), c) != guest_hook_outside_.end();
+}
+
+void Runtime::run_nested(AllegrexContext &ctx, std::uint32_t sentinel, std::uint64_t max_dispatches) {
+    for (std::uint64_t dispatch = 0; ctx.pc != sentinel; ++dispatch) {
+        if (dispatch >= max_dispatches)
+            throw Error("host call into the game did not return after " + std::to_string(max_dispatches) +
+                        " dispatches (pc " + hex32(ctx.pc) + ")");
+        if (stopped_) throw Error("the game stopped during a host call: " + stop_reason_);
+        RecompiledFunction function = lookup_generated_unit(ctx.pc);
+        if (function == nullptr) function = lookup_function(ctx.pc);
+        if (function == nullptr) throw Error("host call reached " + hex32(ctx.pc) + ", which holds no code");
+        function(*this, ctx);
+        ctx.gpr[0] = 0u;
+    }
 }
 
 bool Runtime::invoke_isolated_aot(std::uint32_t address, AllegrexContext &ctx) {

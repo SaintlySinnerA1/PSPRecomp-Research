@@ -3827,6 +3827,10 @@ void enqueue_continuation(std::int32_t uid, const psprecomp::AllegrexContext &co
 }
 
 bool activate_next_thread(psprecomp::AllegrexContext &ctx, const char *reason);
+// > 0 while vcs::call_guest_now runs a game function for the host: no thread
+// switch may happen then (the scratch context could never be resumed).
+int host_call_depth = 0;
+psprecomp::AllegrexContext *host_call_base_ctx = nullptr;
 
 std::uint32_t thread_priority(std::int32_t uid) {
     const auto found = thread_table.threads.find(uid);
@@ -3896,6 +3900,9 @@ void promote_expired_delays() {
 }
 
 bool activate_next_thread(psprecomp::AllegrexContext &ctx, const char *reason) {
+    if (host_call_depth > 0)
+        throw psprecomp::Error(std::string("a game function called from a script tried to wait (") + reason +
+                               "); only functions that run straight through can be called");
     const std::int32_t previous_uid = thread_table.current_uid;
     promote_expired_delays();
     thread_table.continuations.erase(
@@ -4426,6 +4433,7 @@ void queue_guest_callback_chain(psprecomp::AllegrexContext &ctx,
 }
 
 void vcs_post_import_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (host_call_depth > 0) return;  // callbacks start on the real thread later
     if (ge_async_running()) {
         ge_async_drain_completions();
         if (!ge_async_check_fatal(runtime)) return;
@@ -6370,6 +6378,54 @@ bool block_current_thread(psprecomp::Runtime &runtime, psprecomp::AllegrexContex
     return delay_current_thread(runtime, ctx, microseconds, return_value);
 }
 void queue_guest_call(const GuestCall &call) { queued_guest_calls[thread_table.current_uid].push_back(call); }
+
+bool host_call_active() { return host_call_depth > 0; }
+void set_host_call_base(psprecomp::AllegrexContext *ctx) { host_call_base_ctx = ctx; }
+psprecomp::AllegrexContext *host_call_base() { return host_call_base_ctx; }
+
+GuestCallResult call_guest_now(psprecomp::Runtime &runtime, const GuestCallNow &call) {
+    // Where the guest returns to: no code lives there, run_nested stops on it.
+    constexpr std::uint32_t kReturnSentinel = 0x00000F00u;
+    constexpr std::uint32_t kStackGap = 0x400u;
+    // Host calls run on a stack of their own at the top of the mod memory
+    // (mod_hooks.cpp keeps its heap below it): the current game thread's
+    // stack may be small, and running a function below its stack pointer
+    // overwrote whatever lies under it. A call made while another host call
+    // is running (a hook fired inside game.call) continues below that one.
+    constexpr std::uint32_t kHostStackBottom = 0x0BEC0000u;
+    constexpr std::uint32_t kHostStackTop = 0x0BF00000u;
+    if (host_call_depth >= 8) throw psprecomp::Error("host calls into the game nested too deeply");
+    psprecomp::AllegrexContext *base = host_call_base_ctx != nullptr ? host_call_base_ctx : &runtime.cpu();
+    psprecomp::AllegrexContext ctx = *base;
+    const std::uint32_t base_sp = base->gpr[29];
+    const bool on_host_stack = base_sp > kHostStackBottom && base_sp <= kHostStackTop;
+    const std::uint32_t top = on_host_stack ? base_sp - kStackGap : kHostStackTop - 0x40u;
+    if (top < kHostStackBottom + 0x4000u) throw psprecomp::Error("host call stack exhausted");
+    const std::uint32_t sp = (top - call.stack_count * 4u) & ~0xFu;
+    for (std::uint32_t i = 0; i < call.stack_count && i < 8u; ++i) runtime.memory().store32(sp + i * 4u, call.stack_args[i]);
+    for (int i = 0; i < 8; ++i) {
+        ctx.set_gpr(4 + i, call.args[i]);
+        ctx.fpr[12 + i] = call.fargs[i];
+    }
+    ctx.set_gpr(29, sp);
+    ctx.set_gpr(31, kReturnSentinel);
+    ctx.pc = call.function;
+    struct DepthGuard {
+        psprecomp::AllegrexContext *saved_base;
+        DepthGuard() : saved_base(host_call_base_ctx) { ++host_call_depth; }
+        ~DepthGuard() {
+            --host_call_depth;
+            host_call_base_ctx = saved_base;
+        }
+    } guard;
+    host_call_base_ctx = &ctx;
+    runtime.run_nested(ctx, kReturnSentinel, 20'000'000u);
+    GuestCallResult result;
+    result.v0 = ctx.gpr[2];
+    result.v1 = ctx.gpr[3];
+    result.f0 = ctx.fpr[0];
+    return result;
+}
 bool call_guest_functions(psprecomp::AllegrexContext &ctx, const GuestCall *calls, std::size_t count,
                           std::uint32_t return_value) {
     // Same mechanism as a notified user callback: each runs on this thread and
@@ -10811,6 +10867,7 @@ namespace {
 std::uint64_t starvation_tick_microseconds = 1u;
 
 void vcs_starvation_tick(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
+    if (host_call_depth > 0) return;
     virtual_time_us += starvation_tick_microseconds;
     promote_expired_delays();
 

@@ -1,0 +1,75 @@
+#pragma once
+// Drawing for mods, done by the DX12 backend (mod_render_dx12.inl, compiled
+// into ge_gpu_backend_dx12.cpp):
+//
+//  * World meshes: triangles in a model's own space plus a world matrix, lit
+//    on the CPU, drawn into the game's 3D scene with the game's camera, depth
+//    buffer and fog, before the game draws its weapon and HUD. They follow
+//    smooth mouse look and frame interpolation like the game's own geometry.
+//  * Lines (debug drawing), as thin boxes in the world.
+//  * HUD: rectangles, images and text over the finished picture, in the
+//    game's 480x272 picture coordinates (x right, y down), drawn at the
+//    window's full resolution.
+//
+// Scripts rebuild the lists every game frame (render_begin_frame clears
+// them); between game frames the last lists are drawn again. Emulation
+// thread only.
+
+#include "mod_assets.hpp"
+#include "mod_math.hpp"
+
+#include <cstdint>
+#include <string>
+
+namespace vcs::mod {
+
+struct DrawVertex {
+    float x{}, y{}, z{};
+    float u{}, v{};
+    std::uint32_t rgba{0xFFFFFFFFu};  // r in the low byte
+};
+
+// Textures live until freed (or render_reset). 0 is "no texture".
+std::uint32_t render_create_texture(const Image &image);
+void render_free_texture(std::uint32_t texture);
+
+void render_begin_frame();
+// A triangle list in model space, placed by `world`.
+void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
+                 std::size_t index_count, const Mat4 &world, std::uint32_t texture, bool blend);
+void render_line(const Vec3 &a, const Vec3 &b, std::uint32_t rgba, float width);
+
+void hud_rect(float x, float y, float w, float h, std::uint32_t rgba);
+void hud_image(std::uint32_t texture, float x, float y, float w, float h, std::uint32_t rgba,
+               float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f);
+// align: 0 left, 1 centre, 2 right. size: height of a line in picture units.
+void hud_text(float x, float y, const std::string &text, float size, std::uint32_t rgba, int align = 0);
+float hud_text_width(const std::string &text, float size);
+
+// The game's scene camera as of the last drawn frame (valid once a 3D
+// scene has been drawn). Follows smooth mouse look.
+struct CameraInfo {
+    bool valid{false};
+    Mat4 view_from_world;
+    Mat4 clip_from_world;
+    Vec3 position, forward, right, up;
+};
+CameraInfo render_camera();
+// A world point in the game's 480x272 picture coordinates; false when it is
+// behind the camera.
+bool render_to_screen(const Vec3 &point, float &x, float &y);
+
+// Every list emptied and every texture freed (Lua reset).
+void render_reset();
+// Counts for diagnostics: meshes, triangles, HUD quads drawn last frame.
+std::string render_stats();
+
+inline std::uint32_t pack_rgba(float r, float g, float b, float a) {
+    const auto c = [](float v) {
+        v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+        return static_cast<std::uint32_t>(v * 255.0f + 0.5f);
+    };
+    return c(r) | (c(g) << 8u) | (c(b) << 16u) | (c(a) << 24u);
+}
+
+} // namespace vcs::mod
