@@ -21,6 +21,8 @@ struct ModelAsset {
 };
 
 std::shared_ptr<ModelAsset> load_model_asset(const std::filesystem::path &path);
+// Uploads the textures of a model loaded some other way (e.g. mod_dao).
+std::shared_ptr<ModelAsset> make_model_asset(Model model, std::string path);
 
 struct DrawOptions {
     float tint[4]{1.0f, 1.0f, 1.0f, 1.0f};

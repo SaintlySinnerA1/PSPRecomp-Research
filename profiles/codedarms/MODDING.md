@@ -124,7 +124,7 @@ end)
 * glTF 2.0: meshes, materials (base colour, base colour texture, alpha
   blend), node hierarchy, skins (4 weights), animations (translation,
   rotation, scale; step and linear, cubic-spline keys sampled linearly).
-  Textures in PNG, TGA or BMP; embedded or external buffers and images.
+  Textures in PNG, TGA, BMP or DDS; embedded or external buffers and images.
 * OBJ with MTL (`Kd`, `map_Kd`, `d`).
 * Not yet: JPEG textures (the mesh draws untextured with a warning), morph
   targets, sparse accessors.
@@ -138,6 +138,39 @@ last one game frame, so draw every frame.
 `inst:animation()` returns the current name, time and duration;
 `inst:time(t)` jumps, `inst:speed(s)` changes the rate, `inst:play(nil)`
 returns to the bind pose.
+
+### Dragon Age: Origins models
+
+If Dragon Age: Origins is installed, its creatures load straight from the
+game's own files: nothing is extracted or copied. The install is found in the
+usual Steam folders, or set `PSPRECOMP_DAO_DIR` (the folder holding
+`packages/`), or call `dao.root(path)`.
+
+```lua
+local ogre = model.load("dao:cn_bdy_ogra_0.mmh", {
+  parts = {"cn_hed_ogra_0", "cn_eye_ogra_0"},   -- head, eyes: same skeleton
+  animations = "c_dsogre.*",                     -- glob(s) over .ani names
+})
+local inst = ogre:instance()
+inst:play("c_dsogre.tal_roar")
+-- in the frame hook: about 6 game units per DAO metre looks right
+inst:draw(x, y, z, yaw, 6)
+```
+
+* `dao.find("*ogr*.mmh")` lists resource names (glob, sorted, 200 by
+  default); `dao.count()` is how many were indexed; `dao.root()` returns
+  the install in use.
+* Archives are read from `packages/core` (override, patch, data, textures)
+  and then `Addins/` and `modules/` (encrypted DLC archives are skipped).
+  A loose file with the same name in your mod folder wins.
+* Body pieces are `.mmh` (`cn_bdy_*`, `cn_hed_*`, `cn_eye_*`,
+  `dm_har_*`...); the `_0` files are the full-detail ones. Animations are
+  named after the file without `.ani`.
+* `render.texture("dao:name.dds")` loads a DAO texture for the HUD; plain
+  `.dds` files work anywhere images do.
+* Diffuse textures only (no normal or specular maps); hair and other alpha
+  materials draw blended. Root motion in the animations moves the model.
+  Formats: [re/dao_formats.md](re/dao_formats.md).
 
 ## Drawing
 

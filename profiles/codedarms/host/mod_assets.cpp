@@ -2,6 +2,7 @@
 // models. See mod_assets.hpp.
 
 #include "mod_assets.hpp"
+#include "mod_dao.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1230,8 +1231,9 @@ Image load_image(const std::filesystem::path &path) {
     if (extension == ".png") return decode_png(file.data(), file.size());
     if (extension == ".tga") return decode_tga(file);
     if (extension == ".bmp") return decode_bmp(file);
+    if (extension == ".dds") return dao::decode_dds(file.data(), file.size());
     if (extension == ".jpg" || extension == ".jpeg") fail("JPEG is not supported yet: save it as PNG");
-    fail("unknown image type " + path.string() + " (PNG, TGA or BMP)");
+    fail("unknown image type " + path.string() + " (PNG, TGA, BMP or DDS)");
 }
 
 Sound load_sound(const std::filesystem::path &path) {

@@ -15,9 +15,13 @@ ModelAsset::~ModelAsset() {
 }
 
 std::shared_ptr<ModelAsset> load_model_asset(const std::filesystem::path &path) {
+    return make_model_asset(load_model(path), path.string());
+}
+
+std::shared_ptr<ModelAsset> make_model_asset(Model model, std::string path) {
     auto asset = std::make_shared<ModelAsset>();
-    asset->model = load_model(path);
-    asset->path = path.string();
+    asset->model = std::move(model);
+    asset->path = std::move(path);
     for (const Image &image : asset->model.images) {
         asset->textures.push_back(render_create_texture(image));
     }

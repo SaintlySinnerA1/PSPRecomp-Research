@@ -7,9 +7,11 @@
 #include "mod_anim.hpp"
 #include "mod_assets.hpp"
 #include "mod_audio.hpp"
+#include "mod_dao.hpp"
 #include "mod_render.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -17,6 +19,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <vector>
 
 namespace vcs::lua_detail {
 namespace {
@@ -140,7 +143,67 @@ mod::ModelInstance &check_instance(lua_State *L, int index) {
     return *box.instance;
 }
 
+// "dao:name" or a .mmh path: a Dragon Age: Origins model (see mod_dao.hpp).
+bool is_dao_name(const std::string &text) {
+    if (text.rfind("dao:", 0) == 0) return true;
+    if (text.size() < 4u) return false;
+    std::string extension = text.substr(text.size() - 4u);
+    for (char &c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return extension == ".mmh";
+}
+
+// A string or a list of strings from opts[name].
+std::vector<std::string> field_strings(lua_State *L, int table, const char *name) {
+    std::vector<std::string> out;
+    if (!lua_istable(L, table)) return out;
+    lua_getfield(L, table, name);
+    if (lua_type(L, -1) == LUA_TSTRING) {
+        out.emplace_back(lua_tostring(L, -1));
+    } else if (lua_istable(L, -1)) {
+        const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, -1));
+        for (lua_Integer i = 1; i <= count; ++i) {
+            lua_rawgeti(L, -1, i);
+            if (lua_type(L, -1) == LUA_TSTRING) out.emplace_back(lua_tostring(L, -1));
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+    return out;
+}
+
+std::shared_ptr<mod::ModelAsset> load_dao_asset(lua_State *L, std::string &key) {
+    std::string name = luaL_checkstring(L, 1);
+    if (name.rfind("dao:", 0) == 0) name = name.substr(4);
+    mod::dao::LoadOptions options;
+    options.parts = field_strings(L, 2, "parts");
+    options.animations = field_strings(L, 2, "animations");
+    options.folders.push_back(lua_mods_directory());
+    const std::filesystem::path as_path = lua_mods_directory() / name;
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(as_path, ec)) {
+        options.folders.insert(options.folders.begin(), as_path.parent_path());
+        name = as_path.string();
+    }
+    key = "dao:" + name;
+    for (const std::string &part : options.parts) key += "|p:" + part;
+    for (const std::string &animation : options.animations) key += "|a:" + animation;
+    std::shared_ptr<mod::ModelAsset> asset = g_model_cache[key].lock();
+    if (!asset) {
+        asset = mod::make_model_asset(mod::dao::load_model(name, options), key);
+        g_model_cache[key] = asset;
+        for (const std::string &warning : asset->model.warnings)
+            console_print("model " + std::filesystem::path(name).filename().string() + ": " + warning);
+    }
+    return asset;
+}
+
+// model.load(path[, {parts = {...}, animations = "glob" | {...}}])
 int l_model_load(lua_State *L) {
+    if (is_dao_name(luaL_checkstring(L, 1))) {
+        std::string key;
+        new_box<ModelBox>(L, kModelType)->asset = load_dao_asset(L, key);
+        return 1;
+    }
     const std::filesystem::path path = resolve_path(L, 1);
     const std::string key = path.string();
     std::shared_ptr<mod::ModelAsset> asset = g_model_cache[key].lock();
@@ -323,13 +386,22 @@ int l_render_box(lua_State *L) {
 
 // render.texture(path) -> id (cached by path)
 int l_render_texture(lua_State *L) {
-    const std::filesystem::path path = resolve_path(L, 1);
+    const std::string text = luaL_checkstring(L, 1);
+    const bool dao = text.rfind("dao:", 0) == 0;
+    const std::filesystem::path path = dao ? std::filesystem::path(text) : resolve_path(L, 1);
     const std::string key = path.string();
     if (const auto found = g_texture_cache.find(key); found != g_texture_cache.end()) {
         lua_pushinteger(L, found->second);
         return 1;
     }
-    const std::uint32_t id = mod::render_create_texture(mod::load_image(path));
+    mod::Image image;
+    if (dao) {
+        const std::vector<std::uint8_t> bytes = mod::dao::read(text.substr(4));
+        image = mod::dao::decode_dds(bytes.data(), bytes.size());
+    } else {
+        image = mod::load_image(path);
+    }
+    const std::uint32_t id = mod::render_create_texture(image);
     if (id == 0u) return luaL_error(L, "could not use image %s", key.c_str());
     g_texture_cache[key] = id;
     lua_pushinteger(L, id);
@@ -505,6 +577,33 @@ int l_sound_stop_all(lua_State *) {
     return 0;
 }
 
+// dao.root([path]) -> install folder or nil
+int l_dao_root(lua_State *L) {
+    if (!lua_isnoneornil(L, 1)) mod::dao::set_root(luaL_checkstring(L, 1));
+    const std::filesystem::path root = mod::dao::root();
+    if (root.empty()) return 0;
+    lua_pushstring(L, root.string().c_str());
+    return 1;
+}
+
+// dao.find(glob[, limit]) -> sorted list of resource names
+int l_dao_find(lua_State *L) {
+    const lua_Integer limit = luaL_optinteger(L, 2, 200);
+    const std::vector<std::string> names = mod::dao::find(luaL_checkstring(L, 1), static_cast<std::size_t>(std::max<lua_Integer>(limit, 0)));
+    lua_createtable(L, static_cast<int>(names.size()), 0);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        lua_pushstring(L, names[i].c_str());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+// dao.count() -> resources indexed
+int l_dao_count(lua_State *L) {
+    lua_pushinteger(L, static_cast<lua_Integer>(mod::dao::resource_count()));
+    return 1;
+}
+
 int l_dt(lua_State *L) {
     lua_pushnumber(L, g_dt);
     return 1;
@@ -512,6 +611,13 @@ int l_dt(lua_State *L) {
 
 const luaL_Reg kModelFunctions[] = {
     {"load", guarded<l_model_load>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kDaoFunctions[] = {
+    {"root", guarded<l_dao_root>},
+    {"find", guarded<l_dao_find>},
+    {"count", guarded<l_dao_count>},
     {nullptr, nullptr},
 };
 
@@ -599,6 +705,7 @@ void open_media_api(lua_State *L) {
     set_global_library(L, "render", kRenderFunctions);
     set_global_library(L, "hud", kHudFunctions);
     set_global_library(L, "sound", kSoundFunctions);
+    set_global_library(L, "dao", kDaoFunctions);
 }
 
 void media_api_frame(psprecomp::Runtime &) {

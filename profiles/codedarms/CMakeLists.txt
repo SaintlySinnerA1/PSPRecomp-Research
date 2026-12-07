@@ -40,6 +40,7 @@ set(CODEDARMS_HOST_SOURCES
     host/lua_mod_api.cpp
     host/lua_media_api.cpp
     host/mod_anim.cpp
+    host/mod_dao.cpp
     host/mod_assets.cpp
     host/mod_audio.cpp
     host/mod_hooks.cpp
