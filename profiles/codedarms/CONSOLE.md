@@ -57,6 +57,94 @@ argument can crash it, as it would on a PSP.
   without a keyboard.
 * Every console line is also written to stderr as `[console] ...`.
 
+## Lua
+
+The console runs Lua 5.5 (`third_party/lua`, unmodified, MIT licence). Lua
+runs on the game thread between frames, like every other command.
+
+| Command | |
+| --- | --- |
+| `lua <code>` | run a line of Lua |
+| `=<expression>` | print a value: `=game.pos()`, `=#game.ents("enemies")` |
+| `luafile <name>` | run `<lua folder>/<name>.lua` (`luafile examples/arena`) |
+| `exec <file>.lua` | the same, for any path |
+| `lua_reset` | throw the Lua state away and start again (re-runs `autorun/`) |
+
+A line starting with `lua ` or `=` goes to Lua whole, so `;` inside it is
+Lua's, not the console's. A word the console does not know is tried as a
+script command (`command.add` below); `help` lists those too.
+
+**The lua folder** is `PSPRECOMP_LUA_DIR` if set, else `lua/` next to
+`CodedArmsNative.exe`, else the profile's `lua/` folder in the source tree.
+`require` looks there. Every `autorun/*.lua` in it runs, in name order, when
+the game starts and after `lua_reset`. `examples/` has `basics.lua` (`regen`,
+`nearest`) and `arena.lua` (`arena [waves] [enemy indexes...]`, `arena_stop`).
+
+**Safety.** `os.execute`, `os.exit` and `io.popen` are removed (the rest of
+`io` and `os` are there, so a script can still read and write files). A
+script that runs for 3 seconds without returning to the game is stopped with
+an error, so `while true do end` cannot hang the game -- loop with `async`
+and `wait` instead. An error in a hook or timer prints a traceback and removes
+that hook or timer; the others keep running.
+
+### `game`
+
+Objects are passed as an id (the number `ents` shows) or a pointer; leaving
+one out means the player. Positions are game units; yaw is radians, 0 = +Z,
+π/2 = +X.
+
+| Function | |
+| --- | --- |
+| `game.read8/16/32(addr)`, `game.readf(addr)`, `game.readstr(addr [, max])` | read guest memory; `addr` is a number or a name from `re/symbols.txt` (`"g_players+4"`) |
+| `game.write8/16/32(addr, v)`, `game.writef(addr, v)` | write guest memory |
+| `game.sym(name)`, `game.name(addr)` | name → address, address → `name+offset` |
+| `game.call(fn, ...)` | call a game function with up to six integer arguments (no return value) |
+| `game.player()` | the player object's pointer, or nil outside a level |
+| `game.ents([filter])` | a list of tables `{ptr, id, typeword, type, variant, kind, player, x, y, z, hp}`; filter `actors` (default), `creatures`, `enemies`, `items`, `gimmicks`, `all` |
+| `game.ent(obj)` | one such table |
+| `game.find(id)` | the object's pointer, or nil once it is gone |
+| `game.pos([obj])`, `game.setpos([obj,] x, y, z)` | position |
+| `game.yaw([obj])`, `game.setyaw([obj,] yaw)` | heading |
+| `game.health([obj])`, `game.sethealth([obj,] v)` | health (for the player, also its maximum) |
+| `game.spawn(kind, x, y, z [, yaw])` | spawn a creature; `kind` is an `enemies` index or a typeword; returns its id |
+| `game.spawn_front(kind [, distance])` | spawn in front of you, facing you |
+| `game.remove(obj)` | take an object out of the level |
+| `game.forward(yaw)` | the unit vector `x, z` for a heading |
+| `game.sound(code)` | play a sound effect |
+| `game.time()` | the game clock, in seconds |
+| `game.command(line)` | run a console line (`game.command("god on")`) |
+
+`print` writes to the console.
+
+### Hooks, timers, coroutines, commands
+
+```lua
+hook.add("frame", "name", fn)       -- every game frame
+hook.add("level_start", "name", fn) -- the player is placed in a level
+hook.add("level_end", "name", fn)   -- the level is left (cleared, quit, died and retried)
+hook.add("death", "name", fn)       -- the player dies
+hook.remove(event, "name")
+hook.run(event, ...)                -- raise your own events
+
+timer.simple(seconds, fn)
+timer.create("name", seconds, reps, fn)  -- reps 0 repeats forever
+timer.remove("name"); timer.exists("name")
+
+async(function()        -- a coroutine; wait() lets the game run on
+  print("now")
+  wait(2)
+  print("two seconds later")
+end)
+
+command.add("name", function(arg1, arg2, ...) end, "help text")
+command.remove("name")
+```
+
+Adding a hook or timer with a name already in use replaces it, so running a
+script twice does not double it up. `level_start` is not raised for the level
+you are already in when a script loads (or on `lua_reset`); check
+`game.player()` for that.
+
 The console never saves the game itself. What it changes in a level (ammo
 from `infammo`, say) is carried over like anything else that happens there
 if you clear the level and then save.

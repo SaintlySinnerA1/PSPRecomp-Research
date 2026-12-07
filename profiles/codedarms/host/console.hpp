@@ -50,6 +50,10 @@ std::vector<std::string> console_command_names(const std::string &prefix);
 // name, or for commands that take one, a guest symbol name).
 std::vector<std::string> console_completions(const std::string &line);
 
+// Runs a command line now (several commands with ';'). Emulation thread,
+// between frames: the Lua function game.command uses it.
+void console_execute(psprecomp::Runtime &runtime, const std::string &line);
+
 // Runs queued commands and the per-frame toggles (god mode and the like).
 // Called by the profile from the main loop's end-of-frame vblank wait.
 void codedarms_console_tick(psprecomp::Runtime &runtime);

@@ -423,8 +423,32 @@ bool client_to_picture(HWND window, LPARAM lparam, float &u, float &v) {
     return u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
 }
 
+// PSPRECOMP_HOST_INPUT=0: the window takes no keyboard, mouse or pad input and
+// never takes the focus -- for scripted tests (the ctrl file drives the game),
+// so someone using the computer meanwhile cannot steer the game by accident.
+bool host_input_enabled() {
+    static const bool enabled = [] {
+        const char *text = std::getenv("PSPRECOMP_HOST_INPUT");
+        return text == nullptr || std::string(text) != "0";
+    }();
+    return enabled;
+}
+
+bool is_input_message(UINT message) {
+    switch (message) {
+    case WM_KEYDOWN: case WM_KEYUP: case WM_CHAR: case WM_DEADCHAR: case WM_SYSKEYDOWN: case WM_SYSKEYUP:
+    case WM_SYSCHAR: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_RBUTTONDOWN: case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN: case WM_MOUSEMOVE: case WM_MOUSEWHEEL: case WM_INPUT:
+        return true;
+    default:
+        return message == kMessageCapture;
+    }
+}
+
 LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     WindowState &state = window_state();
+    if (!host_input_enabled() && is_input_message(message))
+        return message == WM_INPUT ? DefWindowProcW(window, message, wparam, lparam) : 0;
     // The console sees every message first; while it is open it takes the
     // keyboard, and the mouse goes back to being a pointer.
     {
@@ -757,10 +781,15 @@ void window_thread_main() {
     state.ready_signal.notify_all();
     if (window == nullptr) return;
 
-    ShowWindow(window, SW_SHOW);
-    UpdateWindow(window);
-    SetForegroundWindow(window);
-    state.focused.store(true, std::memory_order_relaxed);
+    if (host_input_enabled()) {
+        ShowWindow(window, SW_SHOW);
+        UpdateWindow(window);
+        SetForegroundWindow(window);
+        state.focused.store(true, std::memory_order_relaxed);
+    } else {
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+        UpdateWindow(window);
+    }
     SetTimer(window, kStatusTimer, 250u, nullptr);
     console_ui_attach(window);
 
@@ -1055,7 +1084,7 @@ HostInputState display_window_input() {
     const std::int32_t mouse_dx = state.mouse_dx.exchange(0, std::memory_order_relaxed);
     const std::int32_t mouse_dy = state.mouse_dy.exchange(0, std::memory_order_relaxed);
     const std::int32_t wheel = state.wheel.exchange(0, std::memory_order_relaxed);
-    if (!state.focused.load(std::memory_order_relaxed)) return publish();
+    if (!state.focused.load(std::memory_order_relaxed) || !host_input_enabled()) return publish();
 
     // The console is open: its keys are text, not buttons.
     const bool console = console_ui_is_open();
@@ -1303,7 +1332,7 @@ bool display_window_take_menu_hover(float &u, float &v) noexcept {
 bool display_window_take_look(float &yaw, float &pitch) noexcept {
     yaw = 0.0f;
     pitch = 0.0f;
-    if (!display_window_enabled()) return false;
+    if (!display_window_enabled() || !host_input_enabled()) return false;
     WindowState &state = window_state();
     const std::int32_t dx = state.look_dx.exchange(0, std::memory_order_relaxed);
     const std::int32_t dy = state.look_dy.exchange(0, std::memory_order_relaxed);

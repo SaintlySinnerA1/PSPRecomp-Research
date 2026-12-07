@@ -3188,6 +3188,10 @@ std::filesystem::path savedata_root(const psprecomp::Runtime &runtime) {
     // their progress, and that copy may well be read-only or shared between
     // builds. Falls back to the game root when the configuration has not been
     // initialized, which is only the case in tests.
+    // PSPRECOMP_SAVEDATA_DIR: somewhere else entirely -- scripted tests run on a
+    // copy so that nothing they do can write the player's real save.
+    if (const char *override_dir = std::getenv("PSPRECOMP_SAVEDATA_DIR"); override_dir != nullptr && *override_dir != '\0')
+        return override_dir;
     const ::vcs::VcsConfiguration &config = ::vcs::vcs_configuration();
     if (config.initialized && !config.executable_directory.empty())
         return config.executable_directory / "SAVEDATA";

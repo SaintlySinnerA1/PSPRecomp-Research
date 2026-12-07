@@ -36,6 +36,7 @@ set(CODEDARMS_HOST_SOURCES
     host/guest_symbols.cpp
     host/console.cpp
     host/codedarms_console.cpp
+    host/console_lua.cpp
     host/guest_profiler.cpp
     host/precise_sleep.cpp
     host/vcs_bootstrap_paths.cpp
@@ -59,15 +60,28 @@ set(CODEDARMS_HOST_SOURCES
     host/dx12_presenter.cpp
 )
 
+# Lua 5.5 for the console's scripting (third_party/lua, unmodified). Built as
+# C++ so a Lua error unwinds the host's bindings like any C++ exception.
+file(GLOB CODEDARMS_LUA_SOURCES "${CODEDARMS_PROFILE_DIR}/third_party/lua/src/*.c")
+add_library(codedarms_lua STATIC ${CODEDARMS_LUA_SOURCES})
+set_source_files_properties(${CODEDARMS_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+target_include_directories(codedarms_lua PUBLIC "${CODEDARMS_PROFILE_DIR}/third_party/lua/src")
+if(NOT MSVC)
+    target_compile_options(codedarms_lua PRIVATE -x c++ -w)
+endif()
+
 add_executable(CodedArmsNative host/main.cpp ${CODEDARMS_HOST_SOURCES})
 target_include_directories(CodedArmsNative PRIVATE
     "${CODEDARMS_PROFILE_DIR}/host"
     "${CODEDARMS_FFMPEG_DIR}/include")
-target_link_libraries(CodedArmsNative PRIVATE codedarms_generated ${CMAKE_DL_LIBS})
+target_link_libraries(CodedArmsNative PRIVATE codedarms_generated codedarms_lua ${CMAKE_DL_LIBS})
 psprecomp_enable_host_avx(CodedArmsNative)
 # Guest symbol names for diagnostics (re/symbols.txt + re/out/functions.tsv).
 set_source_files_properties(host/guest_symbols.cpp PROPERTIES COMPILE_DEFINITIONS
     "CODEDARMS_RE_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/re\"")
+# Scripts fall back to the profile's lua/ folder in the source tree.
+set_source_files_properties(host/console_lua.cpp PROPERTIES COMPILE_DEFINITIONS
+    "CODEDARMS_LUA_SOURCE_DIR=\"${CODEDARMS_PROFILE_DIR}/lua\"")
 if(WIN32)
     foreach(CODEDARMS_FFMPEG_LIB avcodec avformat avutil swresample swscale)
         target_link_libraries(CodedArmsNative PRIVATE

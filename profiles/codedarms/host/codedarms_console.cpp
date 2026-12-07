@@ -4,6 +4,8 @@
 // are queued with queue_guest_call and run right after the tick, in order.
 
 #include "console.hpp"
+#include "console_lua.hpp"
+#include "codedarms_game.hpp"
 #include "guest_symbols.hpp"
 #include "vcs_profile.hpp"
 
@@ -33,54 +35,22 @@
 #endif
 
 namespace vcs {
+
+namespace game {
+std::filesystem::path executable_directory() {
+#if defined(_WIN32)
+    wchar_t buffer[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+    if (length != 0u && length < MAX_PATH) return std::filesystem::path(buffer).parent_path();
+#endif
+    return std::filesystem::current_path();
+}
+} // namespace game
+
 namespace {
 
-using psprecomp::GuestMemory;
+using namespace game;
 using Args = std::vector<std::string>;
-
-// --- the game, as far as the commands need it (see re/symbols.txt) ----------
-
-constexpr std::uint32_t kPlayers = 0x09BC9074u;           // g_players: Player*[4]
-constexpr std::uint32_t kObjMgr = 0x09BDB068u;            // g_objMgr
-constexpr std::uint32_t kObjNextSerial = 0x09BDB004u;     // g_objNextSerial
-constexpr std::uint32_t kEnemyTypeWords = 0x08A56214u;    // kEnemyTypeWords: u32[93]
-constexpr std::uint32_t kEnemyTypeCount = 93u;            // Creature_Setup's search bound
-constexpr std::uint32_t kPlayerType = 0x08u;              // kEnemyTypeWords[0]
-constexpr std::uint32_t kAmmoReserve = 0x09BE98A4u;       // g_ammoReserve: int[23]
-constexpr std::uint32_t kAmmoParamTablePtr = 0x09BE9894u; // g_ammoParamTable (pointer)
-constexpr std::uint32_t kAmmoGuns = 23u;
-constexpr std::uint32_t kAmmoParamStride = 0x14u;         // max at +0x8 (s16)
-constexpr std::uint32_t kDevFlags = 0x09E566B0u;          // g_dev_flags: u8[4]
-
-constexpr std::uint32_t kFnObjMgrSpawnAt = 0x088EC890u;   // (mgr, typeword, pos*, rot*, id)
-constexpr std::uint32_t kFnGameObjectKill = 0x088EA96Cu;  // (obj, withSiblings)
-constexpr std::uint32_t kFnSdPlayChecked = 0x088F7B9Cu;   // (code, force)
-
-// GameObject
-constexpr std::uint32_t kObjPosition = 0x00u;   // vec4
-constexpr std::uint32_t kObjNext = 0x84u;       // live list link
-constexpr std::uint32_t kObjTypeWord = 0xA0u;   // type << 16 | variant
-constexpr std::uint32_t kObjFlags = 0xA4u;      // 0x40 creature, 0x200 gimmick, 0x400 item
-constexpr std::uint32_t kObjId = 0xACu;
-constexpr std::uint32_t kObjKilled = 0xB6u;     // u8, set by GameObject_Kill
-constexpr std::uint32_t kMgrListHead = 0xCCu;
-constexpr std::uint32_t kFlagCreature = 0x40u;
-constexpr std::uint32_t kFlagGimmick = 0x200u;
-constexpr std::uint32_t kFlagItem = 0x400u;
-// Creature / Player
-constexpr std::uint32_t kHealth = 0x188u;       // float
-constexpr std::uint32_t kCreaturePosition = 0x1E0u;
-constexpr std::uint32_t kYaw = 0x51Cu;          // radians, + turns left
-constexpr std::uint32_t kPitch = 0x524u;
-constexpr std::uint32_t kMaxHealth = 0x8DAu;    // s16
-constexpr std::uint32_t kDeadFlag = 0x95Du;     // u8, set by Player_Die
-
-// Host-only scratch in the top of the 64 MB map, for vectors passed by
-// pointer to game functions. Slots rotate so several commands in one tick
-// do not overwrite each other's arguments before the calls run.
-constexpr std::uint32_t kScratchBase = 0x0BF00000u;
-constexpr std::uint32_t kScratchSlot = 0x20u;
-constexpr std::uint32_t kScratchSlots = 64u;
 
 struct Context {
     psprecomp::Runtime &runtime;
@@ -89,20 +59,11 @@ struct Context {
 
 bool g_god = false;
 bool g_infinite_ammo = false;
-std::uint32_t g_scratch_next = 0u;
 int g_exec_depth = 0;
 
 void execute_line(Context &ctx, const std::string &line);
 
 // --- parsing ----------------------------------------------------------------
-
-[[noreturn]] void fail(const std::string &message) { throw std::runtime_error(message); }
-
-std::string trim(const std::string &text) {
-    const std::size_t begin = text.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos) return {};
-    return text.substr(begin, text.find_last_not_of(" \t\r\n") - begin + 1u);
-}
 
 Args tokenize(const std::string &text) {
     Args words;
@@ -143,47 +104,6 @@ std::vector<std::string> split_commands(const std::string &line) {
     return commands;
 }
 
-bool try_parse_int(const std::string &text, std::int64_t &value) {
-    if (text.empty()) return false;
-    char *end = nullptr;
-    const bool negative = text[0] == '-';
-    const char *digits = text.c_str() + (negative || text[0] == '+' ? 1 : 0);
-    const bool hex = digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X');
-    const unsigned long long magnitude = std::strtoull(hex ? digits + 2 : digits, &end, hex ? 16 : 10);
-    if (end == nullptr || *end != '\0' || end == (hex ? digits + 2 : digits)) return false;
-    value = negative ? -static_cast<std::int64_t>(magnitude) : static_cast<std::int64_t>(magnitude);
-    return true;
-}
-
-std::int64_t parse_int(const std::string &text) {
-    std::int64_t value = 0;
-    if (!try_parse_int(text, value)) fail("not a number: " + text);
-    return value;
-}
-
-float parse_float(const std::string &text) {
-    char *end = nullptr;
-    const float value = std::strtof(text.c_str(), &end);
-    if (text.empty() || end == nullptr || (*end != '\0' && !(*end == 'f' && end[1] == '\0'))) fail("not a number: " + text);
-    return value;
-}
-
-// A guest address: a number, or a symbol name with an optional +/-offset
-// ("g_players+4", "Player_Die").
-std::uint32_t parse_address(const std::string &text) {
-    std::int64_t number = 0;
-    if (try_parse_int(text, number)) return static_cast<std::uint32_t>(number);
-    const std::size_t split = text.find_first_of("+-", 1u);
-    const std::string name = text.substr(0u, split);
-    std::uint32_t address = 0u;
-    if (!guest_symbol_address(name, address)) fail("unknown symbol: " + name);
-    if (split != std::string::npos) {
-        const std::int64_t offset = parse_int(text.substr(split + 1u));
-        address += static_cast<std::uint32_t>(text[split] == '-' ? -offset : offset);
-    }
-    return address;
-}
-
 bool parse_switch(const Args &args, bool current) {
     if (args.size() < 2u) return !current;
     const std::string &word = args[1];
@@ -192,100 +112,10 @@ bool parse_switch(const Args &args, bool current) {
     fail("expected on or off, got " + word);
 }
 
-std::string hex(std::uint32_t value) {
-    char buffer[16];
-    std::snprintf(buffer, sizeof(buffer), "0x%08X", value);
-    return buffer;
-}
-
-// --- guest memory -----------------------------------------------------------
-
-void require_range(const GuestMemory &memory, std::uint32_t address, std::uint32_t length) {
-    if (!memory.contains(address, length)) fail("address " + hex(address) + " is outside guest memory");
-}
-
-float load_float(const GuestMemory &memory, std::uint32_t address) {
-    const std::uint32_t bits = memory.load32(address);
-    float value;
-    std::memcpy(&value, &bits, sizeof(value));
-    return value;
-}
-
-void store_float(GuestMemory &memory, std::uint32_t address, float value) {
-    std::uint32_t bits;
-    std::memcpy(&bits, &value, sizeof(bits));
-    memory.store32(address, bits);
-}
-
-std::uint32_t scratch_vector(GuestMemory &memory, float x, float y, float z, float w) {
-    const std::uint32_t address = kScratchBase + (g_scratch_next++ % kScratchSlots) * kScratchSlot;
-    require_range(memory, address, 16u);
-    store_float(memory, address + 0u, x);
-    store_float(memory, address + 4u, y);
-    store_float(memory, address + 8u, z);
-    store_float(memory, address + 12u, w);
-    return address;
-}
-
-// The local player, or 0 outside a level.
-std::uint32_t local_player(const GuestMemory &memory) {
-    const std::uint32_t player = memory.load32(kPlayers);
-    return memory.contains(player, 0x960u) ? player : 0u;
-}
-
 std::uint32_t require_player(const Context &ctx) {
     const std::uint32_t player = local_player(ctx.memory);
     if (player == 0u) fail("no player (not in a level)");
     return player;
-}
-
-bool is_player(const GuestMemory &memory, std::uint32_t object) {
-    for (std::uint32_t i = 0; i < 4u; ++i)
-        if (memory.load32(kPlayers + i * 4u) == object) return true;
-    return false;
-}
-
-// Live objects in list order (the object manager's priority order).
-std::vector<std::uint32_t> live_objects(const GuestMemory &memory) {
-    std::vector<std::uint32_t> objects;
-    const std::uint32_t manager = memory.load32(kObjMgr);
-    if (!memory.contains(manager, 0x100u)) return objects;
-    std::uint32_t object = memory.load32(manager + kMgrListHead);
-    while (object != 0u && objects.size() < 4096u && memory.contains(object, 0x200u)) {
-        objects.push_back(object);
-        object = memory.load32(object + kObjNext);
-    }
-    return objects;
-}
-
-std::uint32_t find_object(const GuestMemory &memory, std::uint32_t id) {
-    for (const std::uint32_t object : live_objects(memory))
-        if (memory.load32(object + kObjId) == id) return object;
-    return 0u;
-}
-
-void position_of(const GuestMemory &memory, std::uint32_t object, float out[3]) {
-    const std::uint32_t base =
-        (memory.load32(object + kObjFlags) & kFlagCreature) != 0u ? kCreaturePosition : kObjPosition;
-    for (int i = 0; i < 3; ++i) out[i] = load_float(memory, object + base + static_cast<std::uint32_t>(i) * 4u);
-}
-
-void call_guest(std::uint32_t function, std::uint32_t a0 = 0u, std::uint32_t a1 = 0u, std::uint32_t a2 = 0u,
-                std::uint32_t a3 = 0u, std::uint32_t t0 = 0u, std::uint32_t t1 = 0u) {
-    GuestCall call{function, a0, a1, a2};
-    call.a3 = a3;
-    call.t0 = t0;
-    call.t1 = t1;
-    queue_guest_call(call);
-}
-
-std::filesystem::path executable_directory() {
-#if defined(_WIN32)
-    wchar_t buffer[MAX_PATH];
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (length != 0u && length < MAX_PATH) return std::filesystem::path(buffer).parent_path();
-#endif
-    return std::filesystem::current_path();
 }
 
 // --- commands ---------------------------------------------------------------
@@ -309,13 +139,23 @@ const Command *find_command(const std::string &name) {
 void cmd_help(Context &, const Args &args) {
     if (args.size() >= 2u) {
         const Command *command = find_command(args[1]);
-        if (command == nullptr) fail("unknown command: " + args[1]);
+        if (command == nullptr) {
+            for (const auto &[name, help] : lua_console_commands()) {
+                if (name != args[1]) continue;
+                console_printf("%s (added by a script)", name.c_str());
+                console_printf("  %s", help.c_str());
+                return;
+            }
+            fail("unknown command: " + args[1]);
+        }
         console_printf("%s %s", command->name, command->usage);
         console_printf("  %s", command->help);
         return;
     }
     for (std::size_t i = 0; i < kCommandCount; ++i)
         console_printf("%-9s %-34s %s", kCommands[i].name, kCommands[i].usage, kCommands[i].help);
+    for (const auto &[name, help] : lua_console_commands())
+        console_printf("%-9s %-34s %s", name.c_str(), "(script)", help.c_str());
     console_print("Commands can be chained with ';'. Up/Down: history, Tab: complete, PgUp/PgDn: scroll, Esc: close.");
 }
 
@@ -346,6 +186,7 @@ void run_file(Context &ctx, const std::filesystem::path &path, bool quiet_if_mis
 
 void cmd_exec(Context &ctx, const Args &args) {
     if (args.size() < 2u) fail("usage: exec <file>");
+    if (std::filesystem::path(args[1]).extension() == ".lua") return lua_console_run_file(args[1]);
     std::filesystem::path path(args[1]);
     if (path.is_relative() && !std::filesystem::exists(path)) path = executable_directory() / path;
     run_file(ctx, path, false);
@@ -360,12 +201,6 @@ void cmd_god(Context &ctx, const Args &args) {
 void cmd_infammo(Context &, const Args &args) {
     g_infinite_ammo = parse_switch(args, g_infinite_ammo);
     console_printf("infammo %s (reserve ammo stays full)", g_infinite_ammo ? "on" : "off");
-}
-
-void heal(GuestMemory &memory, std::uint32_t player) {
-    const auto maximum = static_cast<std::int16_t>(memory.load16(player + kMaxHealth));
-    if (maximum > 0 && load_float(memory, player + kHealth) < static_cast<float>(maximum))
-        store_float(memory, player + kHealth, static_cast<float>(maximum));
 }
 
 void cmd_heal(Context &ctx, const Args &) {
@@ -384,13 +219,6 @@ void cmd_pos(Context &ctx, const Args &) {
                    load_float(ctx.memory, player + kYaw) * kDegrees, load_float(ctx.memory, player + kPitch) * kDegrees,
                    load_float(ctx.memory, player + kHealth),
                    static_cast<std::int16_t>(ctx.memory.load16(player + kMaxHealth)));
-}
-
-void teleport(GuestMemory &memory, std::uint32_t player, const float target[3]) {
-    for (std::uint32_t i = 0; i < 3u; ++i) {
-        store_float(memory, player + kCreaturePosition + i * 4u, target[i]);
-        store_float(memory, player + kObjPosition + i * 4u, target[i]);
-    }
 }
 
 void cmd_tp(Context &ctx, const Args &args) {
@@ -431,13 +259,6 @@ void cmd_goto(Context &ctx, const Args &args) {
     position_of(ctx.memory, object, target);
     teleport(ctx.memory, player, target);
     console_printf("teleported to %.2f %.2f %.2f", target[0], target[1], target[2]);
-}
-
-const char *kind_of(std::uint32_t flags) {
-    if (flags & kFlagCreature) return "creature";
-    if (flags & kFlagItem) return "item";
-    if (flags & kFlagGimmick) return "gimmick";
-    return "object";
 }
 
 void cmd_ents(Context &ctx, const Args &args) {
@@ -497,37 +318,21 @@ void cmd_enemies(Context &ctx, const Args &) {
 void cmd_spawn(Context &ctx, const Args &args) {
     if (args.size() < 2u) fail("usage: spawn <enemy index | 0xTYPEWORD> [distance=60] [count=1]");
     const std::uint32_t player = require_player(ctx);
-    const std::uint32_t manager = ctx.memory.load32(kObjMgr);
-    if (!ctx.memory.contains(manager, 0x100u)) fail("no object manager");
-    const std::int64_t which = parse_int(args[1]);
-    std::uint32_t typeword = 0u;
-    if (which >= 0 && which < static_cast<std::int64_t>(kEnemyTypeCount))
-        typeword = ctx.memory.load32(kEnemyTypeWords + static_cast<std::uint32_t>(which) * 4u);
-    else if (which >= 0x10000)
-        typeword = static_cast<std::uint32_t>(which);
-    else
-        fail("enemy index is 0.." + std::to_string(kEnemyTypeCount - 1u) + ", or give a full typeword (type<<16|variant)");
-    // Entry 0 is the player's own type: a second Player with no controller,
-    // weapons or HUD crashes the game in Player_StateMain on its first update.
-    if ((typeword >> 16) == kPlayerType) fail("type 08 is the player; it cannot be spawned");
+    const std::uint32_t typeword = enemy_typeword(ctx.memory, parse_int(args[1]));
     const float distance = args.size() >= 3u ? parse_float(args[2]) : 60.0f;
     const int count = args.size() >= 4u ? static_cast<int>(std::clamp<std::int64_t>(parse_int(args[3]), 1, 32)) : 1;
     float origin[3];
     position_of(ctx.memory, player, origin);
     const float yaw = load_float(ctx.memory, player + kYaw);
-    // Forward is +Z at yaw 0 and +X at yaw 90 (measured: walking forward).
-    const float forward_x = std::sin(yaw), forward_z = std::cos(yaw);
+    float forward_x = 0.0f, forward_z = 0.0f;
+    forward_of(yaw, forward_x, forward_z);
     const float side_x = -forward_z, side_z = forward_x;
     for (int i = 0; i < count; ++i) {
         const float spread = (static_cast<float>(i) - static_cast<float>(count - 1) * 0.5f) * 20.0f;
         const float x = origin[0] + forward_x * distance + side_x * spread;
         const float z = origin[2] + forward_z * distance + side_z * spread;
         // Facing back at the player.
-        const std::uint32_t position = scratch_vector(ctx.memory, x, origin[1], z, 1.0f);
-        const std::uint32_t rotation = scratch_vector(ctx.memory, 0.0f, yaw + 3.14159265f, 0.0f, 0.0f);
-        const std::uint32_t id = ctx.memory.load32(kObjNextSerial);
-        ctx.memory.store32(kObjNextSerial, id + 1u);
-        call_guest(kFnObjMgrSpawnAt, manager, typeword, position, rotation, id);
+        const std::uint32_t id = spawn_at(ctx.memory, typeword, x, origin[1], z, yaw + 3.14159265f);
         console_printf("spawned %02X:%04X as id %u at %.1f %.1f %.1f", typeword >> 16, typeword & 0xFFFFu, id, x,
                        origin[1], z);
     }
@@ -637,6 +442,21 @@ void cmd_where(Context &, const Args &args) {
     console_printf("%s  %s", hex(address).c_str(), name.empty() ? "(unknown)" : name.c_str());
 }
 
+void cmd_lua(Context &, const Args &) {
+    // Reached only for a bare "lua": execute_line hands "lua <code>" over whole.
+    fail("usage: lua <code>   (or =<expression>)");
+}
+
+void cmd_luafile(Context &, const Args &args) {
+    if (args.size() != 2u) fail("usage: luafile <script>   (from " + lua_console_directory().string() + ")");
+    lua_console_run_file(args[1]);
+}
+
+void cmd_lua_reset(Context &ctx, const Args &) {
+    lua_console_start(ctx.runtime, true);
+    console_print("lua: restarted (scripts in " + lua_console_directory().string() + ")");
+}
+
 void cmd_devflags(Context &ctx, const Args &args) {
     if (args.size() == 5u)
         for (std::uint32_t i = 0; i < 4u; ++i)
@@ -670,17 +490,19 @@ const Command kCommands[] = {
     {"call", "<function> [args...]", "calls a game function (integer args only)", cmd_call, true},
     {"sym", "<prefix>", "lists named symbols", cmd_sym, true},
     {"where", "<address>", "names the function or data at an address", cmd_where, true},
+    {"lua", "<code>", "runs Lua; =<expression> prints a value (=game.pos())", cmd_lua, false},
+    {"luafile", "<script>", "runs a script from the lua folder", cmd_luafile, false},
+    {"lua_reset", "", "restarts Lua and reruns lua/autorun", cmd_lua_reset, false},
     {"devflags", "[b0 b1 b2 b3]", "shows or sets the developer switches", cmd_devflags, false},
 };
 const std::size_t kCommandCount = sizeof(kCommands) / sizeof(kCommands[0]);
-
 
 void execute_command(Context &ctx, const std::string &text) {
     const Args args = tokenize(text);
     if (args.empty()) return;
     const Command *command = find_command(args[0]);
     if (command == nullptr) {
-        console_print("unknown command: " + args[0] + " (help lists them)");
+        if (!lua_console_command(args)) console_print("unknown command: " + args[0] + " (help lists them)");
         return;
     }
     try {
@@ -691,6 +513,17 @@ void execute_command(Context &ctx, const std::string &text) {
 }
 
 void execute_line(Context &ctx, const std::string &line) {
+    // Lua is handed the rest of the line whole: its ';' and quotes are its own.
+    const std::string whole = trim(line);
+    if (whole.rfind("lua ", 0) == 0 || whole.rfind("=", 0) == 0) {
+        console_print("] " + whole);
+        try {
+            lua_console_eval(whole[0] == '=' ? "return " + whole.substr(1) : whole.substr(4));
+        } catch (const std::exception &error) {
+            console_print(std::string("error: ") + error.what());
+        }
+        return;
+    }
     for (const std::string &part : split_commands(line)) {
         const std::string command = trim(part);
         if (command.empty()) continue;
@@ -739,6 +572,8 @@ std::vector<std::string> console_command_names(const std::string &prefix) {
     std::vector<std::string> names;
     for (std::size_t i = 0; i < kCommandCount; ++i)
         if (std::string(kCommands[i].name).rfind(prefix, 0) == 0) names.emplace_back(kCommands[i].name);
+    for (const auto &[name, help] : lua_console_commands())
+        if (name.rfind(prefix, 0) == 0) names.push_back(name);
     std::sort(names.begin(), names.end());
     return names;
 }
@@ -765,6 +600,8 @@ void codedarms_console_tick(psprecomp::Runtime &runtime) {
     if (!started) {
         started = true;
         console_print("Coded Arms console. ` or F1 opens it; help lists the commands.");
+        // Scripts first, so autoexec.cfg can use the commands they add.
+        lua_console_start(runtime);
         std::filesystem::path autoexec = executable_directory() / "autoexec.cfg";
         if (const char *custom = std::getenv("PSPRECOMP_CONSOLE_AUTOEXEC"); custom != nullptr && *custom != '\0')
             autoexec = custom;
@@ -778,6 +615,12 @@ void codedarms_console_tick(psprecomp::Runtime &runtime) {
     std::string line;
     for (int budget = 64; budget > 0 && console_take_submitted(line); --budget) execute_line(ctx, line);
     apply_toggles(ctx);
+    lua_console_frame(runtime);
+}
+
+void console_execute(psprecomp::Runtime &runtime, const std::string &line) {
+    Context ctx{runtime, runtime.memory()};
+    execute_line(ctx, line);
 }
 
 } // namespace vcs
