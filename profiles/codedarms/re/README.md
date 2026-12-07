@@ -94,3 +94,30 @@ functions and switch cases are covered. Current result: ~6,200 functions,
 99.97% of .text. Known limits: 13 functions contain a `jr` the builder can't
 resolve (unusual switch shapes), and 6 functions overlap a neighbour for that
 reason.
+
+## Naming status
+
+Every function the builder finds has a name (6,224 functions, ~6,960
+symbols with globals, tables and vtables, December 2026). About 2,900 are
+"medium" (good inference, marked `medium:` in the comment); treat those as
+a strong hint, not a proof, and fix them when the code says otherwise.
+
+The proposal files keep the names together with longer notes. The most
+useful notes for modding are at the top of these files and in their
+`# ----` group headers:
+
+| Topic | File |
+|---|---|
+| Object manager, spawning, object fields | `proposals/w1_088E.txt`, `w1_0888.txt` |
+| Player, weapons, ammo tables | `proposals/w1_0889.txt`, `w2_0892.txt` |
+| Enemy AI scripts (ActSeq opcodes) | `proposals/w1_0888.txt`, `w3_089D.txt`, `w3_089F.txt` |
+| Boss base class; Boss1, Boss2, Boss3 | `proposals/w3_089C.txt`; `w3_0894.txt`; `w3_089A.txt`, `w3_089B.txt`; `w3_089D.txt`, `w4_boss3.txt` |
+| Scene flow: level entry, end reasons, retry, checkpoints | `proposals/w2_0890.txt` |
+| On-screen text (`Font_Printf`), message windows | `proposals/w2_088F.txt` |
+| Menu framework, menu text, pad repeat | `proposals/w3_0895.txt`, `w3_0896.txt` |
+| Dialogs (message box, yes/no, loadout menu) | `proposals/w3_089A.txt`, `w3_08A1.txt`, `w3_08A2.txt` |
+| Sound driver: playing sounds by code, SeData.bin | `proposals/w3_0898.txt` |
+| Save file CODED.ARM layout and checksum | `proposals/w3_089F.txt` (header) |
+| Rendering layers, camera, fog, models, LZSS | `proposals/w2_0887.txt`, `w2_0892.txt` |
+| Random level generator (RLV) | `proposals/w1_0882.txt`, `w2_0880.txt`, `w4_misc.txt` |
+| Ad hoc multiplayer session and packets | `proposals/w2_0891.txt`, `w2_0893.txt`, `w3_089F.txt` |

@@ -1,0 +1,196 @@
+# w3_0897 -- names for 0x08970000..0x0897FFFF (BulletEx thrown-item kinds, ObjType47 shockwave, first-person arms component, Creature30/Creature34 model components, Enemy base class + shared enemy actions, Creature34 actions/effects, room-graph task)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Vtables follow gameplay.txt: obj+0xC0 holds (array - 8) and that address is what is named kVtbl_*; slot N at kVtbl+8+4*N.
+# Factory cases verified from kGameObjectTypeSwitch (0x08A354DC): case 30 -> 0x08941F14 (Creature30), case 32 -> 0x0898FAA8, case 34 -> 0x08982408 (named Creature34 here), case 47 -> 0x08974D0C, case 55 -> BulletEx_Ctor.
+
+# ---- BulletEx (factory type 55, 0x360 bytes, Bullet subclass; thrown items: typeword 0x35xxxx, kind = item id into g_itemDefTable (0x38/entry)) ----
+# Fields beyond Bullet: +0x268 lifetime (item+0x10 frames, kinds 6/7 = 0x7530), +0x2A4 u8 throw power, +0x2A9 u8, +0x2AD u8 power mode, +0x2C0..+0x2CC,
+#   +0x2D0 vec4 tumble axis, +0x2E0 f32 tumble angle, +0x350 s16, +0x352..+0x354 u8. Kind states = PMF list D_08A671D4 (12 bytes each, forward order like
+#   g_bulletKindStates): kind 0 0x08971E18, 1 0x08971760, 2 0x089705F4, 3 0x0896FF30, 4 0x0896F86C, 5 0x0896F164, 6 0x0896EAEC, 7 0x0896E304,
+#   8 0x0896DA70, 9 0x0896D234, 10 0x0897110C (kind 1 spawns kind 10 = 0x35000A, and kind 10 is the only one without tumble and with a random-scatter launcher).
+0x08A887B8  data  kVtbl_BulletEx                   ; high: stored by BulletEx_Ctor / BulletEx_Dtor; 20 slots (0 Dtor, 1 Reset, 6 Setup, 7 Release, 11 0x0896C18C, 16 Bullet_TransformByJoint)
+0x08974774  func  BulletEx_Dtor                    ; high: slot 0 of kVtbl_BulletEx: restores vptr, Bullet_Dtor (0x088CAA90), optional operator_delete
+0x0897474C  func  BulletEx_Reset                   ; high: slot 1: Bullet_DtorBody (Bullet slot 1) then clears s16 +0x350
+0x089740B0  func  BulletEx_Setup                   ; high: slot 6 (msg 1): Bullet_Setup, flags, ObjList20_Add, AMMO model from g_itemDefTable[kind] (AmmoModel_Load), orientation from +0x10..+0x18, lifetime +0x268, per-kind launcher (switch D_08A35B6C[11]), state = runtime copy D_09BEBFA8[kind]
+0x08974080  func  BulletEx_Release                 ; high: slot 7 (msg 2): Bullet_Release then ObjList20_Remove(world +0x64)
+0x09BEBFA8  data  g_bulletExKindStates  0x84       ; medium: 11 x 12-byte state PMFs indexed by BulletEx kind; BulletEx_Setup copies entry to obj+0x68 (runtime copy of the list at 0x08A671D4)
+0x08973D70  func  BulletEx_CalcThrowVelocity       ; medium: (obj, aimDir, f12 power): arc from pitch (Vfpu_Sin, consts D_08A67258..D_08A67268), power clamped to 20 (x D_08A67268 when +0x2AD == 1) -> velocity +0x1D0 and unit dir +0x1B0; called by the 10 kind launchers
+0x08973EE8  func  Mtx44_FromAxisAngle              ; high: (unused, axis vec4 a1, out mtx a2, f12 angle): quaternion (sin/cos of angle/2, normalized axis) -> 4x4 rotation matrix, translation 0; used by the BulletEx launchers/tumble
+0x08973B9C  func  BulletEx_UpdateTumble            ; medium: advances the tumble angle +0x2E0 (rates D_08A6726C/D_08A67270/D_08A67274, wrapped to +-pi), rotation matrix about axis +0x2D0 (Mtx44_FromAxisAngle); called by 10 kind states (not kind 10)
+0x0897399C  func  BulletEx_LaunchKind0             ; high: BulletEx_Setup switch case 0: BulletEx_CalcThrowVelocity(power +0x2A4), random tumble axis/angle (GameRand_FloatSigned), Mtx44_FromAxisAngle
+0x0897379C  func  BulletEx_LaunchKind1             ; high: BulletEx_Setup switch case 1 (same pattern as BulletEx_LaunchKind0)
+0x08973340  func  BulletEx_LaunchKind2             ; high: BulletEx_Setup switch case 2 (same pattern)
+0x08973140  func  BulletEx_LaunchKind3             ; high: BulletEx_Setup switch case 3 (same pattern)
+0x08972F40  func  BulletEx_LaunchKind4             ; high: BulletEx_Setup switch case 4 (same pattern)
+0x08972D24  func  BulletEx_LaunchKind5             ; high: BulletEx_Setup switch case 5 (same pattern)
+0x08972B04  func  BulletEx_LaunchKind6             ; high: BulletEx_Setup switch case 6 (same pattern)
+0x089728E4  func  BulletEx_LaunchKind7             ; high: BulletEx_Setup switch case 7 (same pattern)
+0x089726D8  func  BulletEx_LaunchKind8             ; high: BulletEx_Setup switch case 8 (same pattern)
+0x089724C8  func  BulletEx_LaunchKind9             ; high: BulletEx_Setup switch case 9 (same pattern)
+0x08973540  func  BulletEx_LaunchKind10            ; high: BulletEx_Setup switch case 10: scatter launch: velocity = dir * D_08A67278, random vertical (0x08907750(2.0)+0.5), lifetime GameRand_Int(10)+4, random tumble angle (6.28); the sub-munition spawned by kind 1
+0x08971E18  func  BulletEx_StateKind0              ; medium: state PMF D_08A671DC (kind 0): flight with BulletEx_BounceOffSurface + BulletEx_UpdateTumble, on fuse end Sd_PlayAt + ObjMgr_RequestSpawn (blast object) then GameObject_Kill; static HitRecord D_09BEC030
+0x08971760  func  BulletEx_StateKind1              ; medium: state PMF D_08A671E8 (kind 1, cluster): same flight; on burst spawns sub-munitions with Bullet_Spawn(0x35000A = kind 10) in random directions (Math_Sin/Math_SinCos), then GameObject_Kill
+0x089705F4  func  BulletEx_StateKind2              ; medium: state PMF D_08A671F4 (kind 2): same flight; on burst particles 0x50 (ParticleMgr_Spawn/SpawnAttached), Bullet_Spawn, ObjMgr_RequestSpawn, GameObject_Kill
+0x0897110C  func  BulletEx_StateKind10             ; medium: state PMF D_08A67254 (kind 10, cluster sub-munition): flight/bounce without tumble, then Sd_PlayAt + ObjMgr_RequestSpawn (blast) and GameObject_Kill
+
+# ---- ObjType47 (factory type 47, ObjType45 subclass; expanding damage sphere / shockwave) ----
+0x08A88810  data  kVtbl_ObjType47                  ; high: stored by ObjType47_Ctor / ObjType47_Dtor; 20 slots
+0x08974D0C  func  ObjType47_Ctor                   ; high: kGameObjectTypeSwitch case 47: ObjType45_Ctor + vptr kVtbl_ObjType47
+0x08974CAC  func  ObjType47_Dtor                   ; high: slot 0: ObjType45_Dtor + optional operator_delete
+0x08974C48  func  ObjType47_Reset                  ; high: slot 1: ObjType45_Reset
+0x08974AD0  func  ObjType47_Setup                  ; high: slot 6 (msg 1): ObjType45_OnSetup; from the spawn record: pos s16/16 (+0xC..), dir s16/4096 -> +0x1B0, radius +0x18/128 -> +0x1C0, growth +0x1A -> +0x1C4 (x timescale), lifetime +0x1C -> s16 +0x1CE, damage s16 +0x1CC, u8 +0x1D0, owner +0x1C8; trail effect 0x088F8AE4 (0xFF80FFFF); state ObjType47_StateExpand
+0x08974AC8  func  ObjType47_Release                ; high: slot 7: empty
+0x0897494C  func  ObjType47_StateExpand            ; medium: state PMF D_08A6728C: radius +0x1C0 += +0x1C4 each frame; tests the local player (Player_GetLocal, PMF call) and sends msg 4 damage +0x1CC (Hit_PackPayload, GameMsg_Send2); kills itself when the lifetime +0x1CE runs out
+
+# ---- layout node arrays (0x60-byte records; {count +0, data +4}; used by the menu layout code, see MenuText_SetFrameFromPart) ----
+0x08974940  func  LayoutNodeArray_Ctor             ; medium: +4 = 0, returns this; called by 0x0896ABAC before LayoutNodeArray_Alloc
+0x0897486C  func  LayoutNodeArray_Alloc            ; medium: (arr, n): frees old data +4, +0 = n, +4 = new[n*0x60] zeroed
+0x089748DC  func  LayoutNodeArray_Dtor             ; medium: delete[] +4, count = 0, optional operator_delete (flag a1)
+0x08974854  func  LayoutNodeArray_Get              ; medium: (arr, i) -> data(+4) + i*0x60; callers MenuText_SetFrameFromPart and 0x08969B5C
+
+# ---- first-person arms / weapon view-model component (0x398 bytes, RenderComponent subclass created by FpArms_Ctor from Weapon_Create; weapon+0x40) ----
+# Fields: +4 PTMF update (FpArms_LoadArm until loaded, then FpArms_Update), +0x10 PTMF draw (FpArms_Draw), +0x42 u8 visible, +0x74 u8 loaded,
+#   +0x75 u8 (=1), +0x78 matrix*/node, +0x7C..+0x88 ctor args (a2,a1,a3,t0), +0x8C FileReq (arm pak), +0x98 model, +0x9C, +0xA0[8] gun models (count +0xE0),
+#   +0xC0[8] arm models (count +0xE4), +0xE8 arms MotionPlayer, +0xEC gun MotionPlayer (+0xC -> +0x20 frame count), +0xF0 f32 motion time, +0xF4 f32 last time (-1),
+#   +0x378/+0x380 u8, +0x384 = 7, +0x388 texture variant (t1; 1..3 -> ARMTP_I_ARM001B/C/D), +0x38C/+0x390/+0x394 sway/recoil values.
+0x08A88868  data  kVtbl_FpArms                     ; high: stored by FpArms_Ctor / FpArms_Dtor (array 0x08A88870: Component_Delete, FpArms_Dtor, 0x0891E174)
+0x08975FE4  func  FpArms_Ctor                      ; high: RenderComponent ctor (0x0891E384) + vptr kVtbl_FpArms, field init, ++g_fpArmsCount, FpArms_LoadTextures, PTMF +4 = FpArms_LoadArm (D_08A67298), +0x10 = FpArms_Draw (D_08A672A4); only caller Weapon_Create
+0x08975E74  func  FpArms_Dtor                      ; high: slot 1 of kVtbl_FpArms: FpArms_Unload, closes FileReqs, --g_fpArmsCount and frees the shared g_fpArmsCommonPak when it reaches 0, component dtor 0x0891E324, optional delete
+0x08975124  func  FpArms_Draw                      ; high: PTMF +0x10 (D_08A672A4): if loaded (+0x74) and visible (+0x42) draws the arm models +0xC0[] and gun models +0xA0[] through vtbl+0x10, second pass when Model_TestDataFlag1
+0x08975368  func  FpArms_Update                    ; high: PTMF +4 installed by FpArms_LoadModels (D_08A672B0): steps arms/gun MotionPlayers when time +0xF0 changed, sway/bob matrices (Mtx44_RotateX, Mtx44_Mul, 30/180 deg factors), FpArms_SetModelNodeParam, Component_SubmitToLayer
+0x08974EE0  func  FpArms_Unload                    ; high: clears loaded +0x74, deletes arms MotionPlayer +0xE8, closes FileReq +0x8C, deletes model +0x98 and the +0xA0[+0xE0] models; called by FpArms_LoadArm (reload) and FpArms_Dtor
+0x0897501C  func  FpArms_IsLoaded                  ; high: returns u8 +0x74; 13 callers (Weapon_UpdateArms, Weapon_SetArmsAnim, Player_UpdateCamera, ...)
+0x08974EA4  func  FpArms_GetMotionLength           ; high: frame count of the gun MotionPlayer (+0xEC -> +0xC -> u32 +0x20) as float; called by Weapon_GetArmsAnimValue
+0x08975024  func  FpArms_SetMotionTime             ; high: +0xF0 = f12; returns 1 when f12 >= FpArms_GetMotionLength (motion finished); Weapon_SetArmsAnim, Player_StateLoad
+0x08975078  func  FpArms_UpdateMotions             ; high: MotionPlayer_Update (vtbl+0xC) on the arms (+0xE8) and gun (+0xEC) players; called by Weapon_UpdateArms
+0x089750C8  func  FpArms_PlayMotion                ; high: (arms, motion): 0x0887C16C(player, motion, 999, -1.0) on both arms +0xE8 and gun +0xEC MotionPlayers, returns 1; Weapon_SetArmsAnim, Player_StateLoad
+0x08974D88  func  FpArms_SetModelNodeParam         ; medium: (arms, f12): value lerped (0x0887AAE4, 40/8) then Model_SetNodeParam(model, 0, 0, v) on each arm model +0xC0[+0xE4]; callers FpArms_Update and PlayerArm_Act15Update
+0x09BEC480  data  g_fpArmsCount        4           ; high: live FpArms instance count (++ in FpArms_Ctor, -- in FpArms_Dtor)
+0x09BEC484  data  g_fpArmsCommonPak    4           ; medium: shared 0x20-byte object created once by FpArms_LoadTextures (GAMECOMMON.BPX), read by FpArms_LoadModels/LoadArm, closed (FileReq_Close) and zeroed by FpArms_Dtor
+
+# ---- Creature30 model component (0x2B4+ bytes, RenderComponent subclass at Creature30 +0x430; created by Creature30 setup 0x08941BC0) ----
+# Fields: +4 PTMF update (Creature30Res_LoadAll), +0x10 PTMF draw (Creature30Res_Draw), +0x42 visible, +0x70 RagdollMotionPlayer, +0x74/+0x78/+0x7C body/part models,
+#   +0x90/+0xD0/+0x110 their world matrices, +0x150/+0x190 joint matrices, +0x180 vec, +0x1D0, +0x220 light set, +0x224 FileReq (enemy pak), +0x228 u8 loaded,
+#   +0x2AC/+0x2B0 per-anim root-motion key arrays, +0x340/+0x344 f32 part yaws.
+0x08A8887C  data  kVtbl_Creature30Res              ; high: stored by Creature30Res_Ctor / Creature30Res_Dtor (array 0x08A88884: Component_Delete, Creature30Res_Dtor, 0x0891E174)
+0x08976D3C  func  Creature30Res_Ctor               ; high: RenderComponent ctor + vptr kVtbl_Creature30Res, +0x220 = light arg, FileReq_Open(pak) -> +0x224, PTMF +4 = Creature30Res_LoadAll (D_08A67360), +0x10 = Creature30Res_Draw (D_08A6736C); only caller 0x08941BC0
+0x08976690  func  Creature30Res_Dtor               ; high: slot 1: deletes models/motion, FileReq_Close +0x224, component dtor 0x0891E324, optional delete
+0x089768F4  func  Creature30Res_LoadAll            ; high: PTMF D_08A67360: once the FileReq is ready loads "MDL.BPX","MOTION.BPX","BDB.BIN","MOTION_TR.BPX","MODEL.BPX","SHADOW_MODEL.BIN": RagdollMotionPlayer (0x088F8960), ModelBank, Model_CtorWithTexture x3, LightSet; sets +0x228
+0x08976830  func  Creature30Res_Draw               ; high: PTMF D_08A6736C: if visible (+0x42) and loaded (+0x228): identity matrix +0x90 while ragdolled (RagdollMotionPlayer_IsRagdoll), draws models +0x74/+0x78/+0x7C with matrices +0x90/+0xD0/+0x110 and light +0x220
+0x08976148  func  Creature30Res_GetDeadModelFile   ; high: (res, idx): "DEAD_MODEL.BPX" in FileReq +0x224 (FileReq_FindInPak) -> Pak_GetFileByIndex(idx), 0 if not ready; called 3x by Creature30_ActDying
+0x089761BC  func  Creature30Res_UpdatePartMatrices ; medium: builds the part matrices +0xD0/+0x110 from body matrix +0x90 with yaws +0x340/+0x344 (cos/sin) and fixed offsets, joint mats +0x150/+0x190; called by 0x08940738 (Creature30 main state)
+0x089765A0  func  Creature30Res_GetRootMotion       ; medium: same as EnemyRes_GetRootMotion on this layout: interpolates root key (+0x2B0[anim], key +0x70->+0x12A4, t +0x12A8) -> pos a1..a3, rot t0..t2
+0x08976678  func  Creature30Res_GetMatrix          ; high: returns this+0x90 (13 Creature30 callers)
+0x08976680  func  Creature30Res_IsLoaded           ; high: returns u8 +0x228
+0x08976688  func  Creature30Res_GetMotion          ; high: returns +0x70 (RagdollMotionPlayer); 8 Creature30 callers
+
+# ---- Creature34 model component (RenderComponent subclass; created by 0x0897AF48 from Creature34 0x08981F4C; loader = Enemy_LoadModel) ----
+# Fields: +4 PTMF update (Enemy_LoadModel), +0x10 PTMF draw (Creature34Res_Draw), +0x70 RagdollMotionPlayer (MDL/MOTION), +0x74 MotionPlayer (MOTION_TR part),
+#   +0x78/+0x7C models (+ shadow), +0x90 body matrix, +0xD0 part matrix, +0x110 ModelBank, +0x114 light set (ctor arg or new LightSet), +0x118 FileReq (pak),
+#   +0x11C u8 loaded, +0x1A0 root-motion keys, +0x22C/+0x230, +0x234 f32 part yaw, +0x238..+0x240.
+0x08A888F0  data  kVtbl_Creature34Res              ; high: stored by Creature34Res_Ctor / Creature34Res_Dtor (array 0x08A888F8: Component_Delete, Creature34Res_Dtor, 0x0891E174)
+0x0897AF48  func  Creature34Res_Ctor               ; high: RenderComponent ctor + vptr kVtbl_Creature34Res, +0x114 = light arg, FileReq_Open(pak) -> +0x118, PTMF +4 = Enemy_LoadModel (D_08A673EC), +0x10 = Creature34Res_Draw (D_08A673F8); only caller 0x08981F4C
+0x0897A75C  func  Creature34Res_Dtor               ; high: slot 1: deletes models/motions, FileReq_Close +0x118, component dtor, optional delete
+0x0897A8FC  func  Creature34Res_Draw               ; high: PTMF D_08A673F8: if visible and loaded (+0x11C) draws models +0x78/+0x7C (matrices +0x90/+0xD0, light +0x114); identity body matrix while ragdolled
+0x0897A464  func  Creature34Res_GetDeadModelFile   ; high: (res, idx): "DEAD_MODEL.BPX" in FileReq +0x118 -> Pak_GetFileByIndex(idx); called twice by Creature34_ActDying (0x0897DC88)
+0x0897A4D8  func  Creature34Res_UpdatePartMatrix   ; medium: part matrix +0xD0 = rotY(+0x234) with offset (0, 5.136, -3.354) x body matrix +0x90; called by 0x08980980 (Creature34 main state)
+0x0897A664  func  Creature34Res_GetRootMotion       ; medium: twin of Creature30Res_GetRootMotion with keys at +0x1A0
+0x0897A73C  func  Creature34Res_GetMatrix          ; high: returns this+0x90 (11 Creature34 callers)
+0x0897A744  func  Creature34Res_IsLoaded           ; high: returns u8 +0x11C
+0x0897A74C  func  Creature34Res_GetPartMotion      ; medium: returns +0x74 (MotionPlayer built from MOTION_TR.BPX by Enemy_LoadModel)
+0x0897A754  func  Creature34Res_GetMotion          ; high: returns +0x70 (RagdollMotionPlayer); 9 callers
+
+# ---- Enemy base class (kVtbl_Enemy 0x08A88890; subclasses Enemy20/21/22/23/25/28/32 and the 0x089F5xxx..0x089F8xxx ones) ----
+# Enemy fields (beyond Creature): +0x410 mtx, +0x440 vec4 (set each frame by Enemy_UpdateModelTransform), +0x450 action table (0x24/entry), +0x454 EnemyRes*,
+#   +0x458 child object (killed on release), +0x45C, +0x460 f32 dying timer, +0x468/+0x46C f32 params, +0x470/+0x474 f32 footstep motion times, +0x478 u16 footstep SE,
+#   +0x47A..+0x47F s8 action indices (Enemy_SetMotionIds): +0x47A idle, +0x47B flinch, +0x47C flinch recover, +0x47D dying, +0x47E death explosion, +0x47F vanish;
+#   +0x480/+0x481 s8 flinch motions, +0x482/+0x483 matching recover motions; +0x484 s8 variant (dying sounds), +0x485, +0x486, +0x487 attack active,
+#   +0x489/+0x48A footstep-played flags, +0x48B; Creature +0x400 u8 "flinching", +0x2E1 u8 motion finished, +0x2E8 RagdollMotionPlayer, +0x2C4 param table.
+0x0897A26C  func  Enemy_Reset                      ; high: slot 1 of kVtbl_Enemy: Creature_Reset, identity +0x410, clears +0x454/+0x450/+0x458 and the +0x460..+0x48B block, action indices +0x47A..+0x483 = -1
+0x08979EC4  func  Enemy_SetCulled                  ; high: slot 5 (base of Enemy20_SetCulled/Enemy25_SetCulled): culled -> Creature_ClearActSeqs, Creature_FreeShadow, Creature_StopAllLoopSfx; visible -> room cell (Creature_GetCellAtPos), Creature_AllocShadow, Creature_UpdateShadow
+0x08979FC4  func  Enemy_Release                    ; high: slot 7 (msg 2): GameObject_Kill(child +0x458), deletes the EnemyRes +0x454 (vtbl+8), Creature_Release
+0x089797E8  func  Enemy_OnDamage                   ; high: slot 9 (msg 4): Actor_PushHitId, friendly-fire check, item alerts, attribute effects (Creature_TryApplyAttr2/3, DOT), Actor_ApplyDamage, Creature_ApplyHitReaction; killed -> ragdoll impulses (0x088F8110) and action +0x47D (dying); else unless flinching (+0x400) action +0x47B (flinch)
+0x08979F74  func  Enemy_OnMsg5                     ; high: slot 10 (msg 5): payload type 0x15 -> +0x3D6 = 0 and, if hidden (+0xB7) GameObject_Kill, else action +0x47F (vanish)
+0x089784D4  func  Enemy_TransformByJoint           ; medium: slot 16 (overrides Actor_TransformByJointDefault; shared by all enemy vtables): point a2 * joint a1 matrix (EnemyRes motion +8) * body matrix -> a3
+0x08978388  func  Enemy_TransformByJoint2          ; medium: slot 17 (overrides Actor_TransformByJoint2Default; shared by all enemy vtables): joint-matrix transform of a point (vtfm4) then body matrix
+0x08976F3C  func  Enemy_SelectMoveAction           ; high: slot 21 of kVtbl_Enemy: returns 0 (subclasses override, e.g. Enemy20_SelectMoveAction)
+0x08978F24  func  Enemy_HitTestSegment             ; medium: hit-test PMF D_08A673D4 put at +0x11C by Enemy_SetParams: Math_SegmentHitsSphere + Segment_SphereIntersect against joint spheres (EnemyRes matrices), HitList_Add
+0x08978B4C  func  Enemy_HitTestSphere              ; medium: hit-test PMF D_08A673E0 put at +0x128 by Enemy_SetParams: Math_Dist3 / ObjMgr_HitTestActors against joint spheres, HitList_Add
+0x08977938  func  Enemy_UpdateModelTransform       ; medium: 18 enemy state-main callers: Creature_UpdateMotionBlend, root motion (EnemyRes_GetRootMotion) applied to pos +0x1E0 / rot +0x1F0, EnemyRes matrix from them, +0x440 dir, status effects (Creature_SpawnEffect68AtJoint, UpdateAttr2/3Effect), Actor_SelectLight -> res+0x110
+0x08979E50  func  Enemy_UpdateCellAndShadow        ; medium: every 16th frame (id +0xAC + world frame +0x16C): room cell +0xB4 = Creature_GetCellAtPos, Creature_UpdateShadow with EnemyRes model/matrix; callers Enemy23 states
+0x089785C0  func  Enemy_UpdateFootsteps            ; medium: plays SE +0x478 (Sd_PlayAt pos +0x1E0) once when the motion time +0x2C8 passes +0x470 and +0x474 (flags +0x489/+0x48A, direction by speed +0x2D0); Enemy21/0x089F6E68 walk code
+0x089796B8  func  Enemy_TurnToward                 ; medium: yaw +0x1F4 turned toward f12 by at most 5 deg * timescale (Math_AngleDelta); caller 0x0893D1D0
+0x089795A8  func  Enemy_TransformPointByJoint      ; medium: (enemy, out, joint, point*, outMtx): joint matrix (EnemyRes motion +8 + joint*0x40) x body matrix -> outMtx, out = outMtx * point; 10 callers (muzzle/attack points)
+0x0897948C  func  Enemy_TransformXyzByJoint        ; medium: like Enemy_TransformPointByJoint with the point in f12..f14 (w = 1)
+0x089792CC  func  Enemy_IsOnGround                 ; medium: downward ObjMgr_HitTestActors probe (mask 0x208) from the actor, checks the hit normal angle (< pi/2) via 0x08907088; used by Enemy25_ActLand and Enemy23
+0x0897801C  func  Enemy_SpawnDeathSpark            ; medium: particle 0x27 at a random joint (param table +0x2C4) of the EnemyRes pose; only caller Enemy_ActDying (cf. Creature30_SpawnDeathSpark)
+0x089786F8  func  Enemy_SpawnParticle              ; medium: (enemy, id): ParticleMgr_Spawn(id) with a frame built from +0x440; 4 enemy callers pass param-table particle ids (+0x2B4 -> +0x70)
+0x089788FC  func  Enemy_SpawnJointParticle         ; medium: EnemyRes pose joint 8 matrix x body matrix, model helper calls (0x088700A0..), then ParticleMgr_Spawn; callers 0x0892B15C, 0x089F5E94, 0x089F7508
+
+# ---- shared enemy actions (PMFs referenced from the action-PMF lists of many enemy classes, D_08A5E57C.. / D_08A5EE78.. / D_08A61648.. / D_08A74A9C..) ----
+0x0897779C  func  Enemy_ActEnterFlinch             ; medium: action enter (also tail of Enemy20_ActExit / Enemy25 exit): rot +0x10 -> +0x1F0 (wrapped), +0x400 = 1 (flinching), MotionCtl_Play random flinch motion +0x480/+0x481 (GameRand_Int 2), speed +0x2D0 = timescale
+0x08977734  func  Enemy_ActFlinch                  ; medium: action update: at motion end (+0x2E1) action +0x47C (recover) and plays motion +0x482 (after +0x480) or +0x483
+0x089776FC  func  Enemy_ActFlinchRecover           ; medium: action update: at motion end clears +0x400 and returns to the idle action +0x47A
+0x08977834  func  Enemy_ActMove                    ; medium: action update: Creature_Collide (radius +0x308), Creature_AvoidBlockedWaypoints, yaw +0x1F4 toward +0x30C at most 5 deg * timescale; at motion end SelectMoveAction (vt slot 21) or idle +0x47A
+0x089776A0  func  Enemy_ActEnterDying              ; medium: action enter: +0x1A0/+0x1A1 = 1, Creature_StopAllLoopSfx, dying loop sounds 0x10BF/0x10C4 (+0x35C/+0x35E) in g_creatureSfxVoicesA when +0x484 == 0 (same as Creature30_ActEnterDying)
+0x0897727C  func  Enemy_ActDying                   ; medium: action update: timer +0x460 (25..30 frames), Enemy_SpawnDeathSpark, loop sfx; then action +0x47E or explodes: Sd 0x106F, ragdoll on (RagdollMotionPlayer_SetBodiesFlag), DEAD_MODEL vlist emitter (Enemy_LoadDeadModel, Particle_SpawnVlistEmitter), fade
+0x08976FA8  func  Enemy_ActEnterExplode            ; medium: action enter: Sd_PlayAt 0x106F, ragdoll on, explosion particles at EnemyRes joint 8, DEAD_MODEL debris (Enemy_LoadDeadModel + Particle_SpawnVlistEmitter), Creature_StopAllLoopSfx, +0x304 = 34 * timescale
+0x08976F44  func  Enemy_ActDieFade                 ; medium: action update: Actor_FadeOutAlpha, counts +0x304 down, then Sd_PlayAt(0x1070) and GameObject_Kill (same as Creature30_ActDieFade)
+0x08977208  func  Enemy_ActDieFadeAtJoint          ; medium: like Enemy_ActDieFade but the 0x1070 sound plays at the ragdoll root joint (RagdollMotionPlayer_GetJointMatrix of +0x2E8)
+
+# ---- human motion map (Human_LoadMotions builds three 36-entry motion tables: +0xFC LOWER, +0x4FC UPPER, +0x8FC TR, indexed by action) ----
+0x0897B190  func  Human_GetLowerMotionIndex        ; high: (?, action, weaponId): s16 +0 of the action record; result indexes the "LOWER.BPX" file list -> +0xFC[action] (Human_LoadMotions+0xCC)
+0x0897B2B8  func  Human_GetUpperMotionIndex        ; high: same record, s16 +2 -> "UPPER.BPX" file list -> +0x4FC[action] (Human_LoadMotions+0xA4)
+0x0897B068  func  Human_GetTrMotionIndex           ; high: same record, s16 +4 -> "TR.BPX" file list -> +0x8FC[action] (Human_LoadMotions+0xF4)
+0x08A67A58  data  kHumanMotionMapByArmsType  0x18  ; high: 6 pointers (by Weapon_GetArmsType; weapons 0x18/0x1B/0x1E force type 5) to 31 x 6-byte {lower, upper, tr} s16 records for actions 0..30
+0x08A67A70  data  kHumanMotionMapByMotionSet 0x34  ; high: 13 pointers (by Weapon_GetMotionSet; weapons 0x18/0x1B/0x1E force set 12) to 6-byte {lower, upper, tr} records for actions 31..35
+
+# ---- room culler task (per-room render components shown/hidden by the room/zone containing the camera; created during level load) ----
+# Fields: +0x4C vptr, +0x50 state PTMF, +0x64, +0x68 optional 0x9C object (0x08A04414, when GameData +0x198E != 1), +0x6C/+0x70 RenderComponent*[count +0x74] per room (+0x42 visible),
+#   +0x78 u8 visible-room flags, +0x7C..+0x90, +0x94 s16 current zone (-1), +0x98, +0x9C door-link records (count +0xA0, {s16 zoneA, s16 zoneB, ...}),
+#   +0xA4 zones (0x100 bytes each: AABB min +0/max +0xC, +0x34 room id, +0x38 index into +0x80 s16 room lists (-1 terminated), +0x54 owned obj, +0x60/+0x64 lists),
+#   +0xA8 zone count, +0xAC/+0xB0 counts, +0xB4, +0xB8 = -1, +0xBC, +0xC4/+0xC8 per-zone visibility bitsets, +0xCC.
+0x08A88904  data  kVtbl_RoomCuller                 ; high: Task vtable stored at +0x4C by RoomCuller_Ctor (Task_Delete, RoomCuller_Dtor, Task_KillTree, Task_Kill, Task_SetPause, RoomCuller_Init, Task_DefaultPausedUpdate, RoomCuller_Exit, Task_KillVirtual)
+0x09BEC488  data  g_roomCuller         4           ; high: set by RoomCuller_Ctor, cleared by RoomCuller_Dtor
+0x0897B900  func  RoomCuller_Ctor                  ; medium: (task, comps[], comps2[], count): Task_ctor, g_roomCuller = this, state RoomCuller_Update (D_08A67AAC), copies the per-room component arrays (all hidden), RoomCuller_Build; caller Model_SetupJoints (level setup)
+0x0897B6BC  func  RoomCuller_Dtor                  ; high: Task vtable slot 1: delete[] of +0x6C/+0x70/+0x7C/+0x80/+0x98/+0x9C/+0x84/+0xC4/+0xCC and zone objects, Task_dtor, g_roomCuller = 0
+0x0897B6B4  func  RoomCuller_Init                  ; high: Task vtbl slot 5 (Task_DefaultInit position): returns 1
+0x0897B3E0  func  RoomCuller_Exit                  ; high: Task vtbl slot 7 (Task_DefaultExit position): returns 1
+0x0897B3E8  func  RoomCuller_Update                ; medium: state PTMF D_08A67AAC: point = render layer (g_renderLayers+0x8) +0x180 (camera eye); hides the current zone's rooms, finds the zone whose AABB (+0xA4, 0x100 stride) contains the point, then RoomCuller_RefreshVisible
+0x0897BEFC  func  RoomCuller_RefreshVisible        ; medium: shows the rooms of the current zone +0x94 and of zones reachable through open doors (g_doors/g_doorCount, g_roomRevealDelay) and lifts (RoomCuller_AddLiftZones), via RoomCuller_ShowLinkedZones
+0x0897BC0C  func  RoomCuller_AddLiftZones          ; medium: walks the level lifts (RlvLay_GetLifts, RlvRoom_GetCellRoomId, Level_GetRoomHeaderByteC/D) and adds the zones they connect
+0x0897BAD0  func  RoomCuller_ShowLinkedZones       ; medium: (culler, zone): for each door-link record (+0x9C, count +0xA0) touching zone, sets +0x42 = 1 on the room components (+0x6C/+0x70) of the other zone
+0x0897C58C  func  RoomCuller_Build                 ; medium: builds zones from the level grid (Level_GetGridSize/GetGridCell, Level_GetRoomCount/GetRoomEntry, RlvRoom_GetCellRoomId), zone AABBs (RoomCuller_GetBoxCorners), door links and visibility sets
+0x0897C474  func  RoomCuller_BuildDoorLinks        ; medium: new[] +0x9C of 16-byte records (count +0xB0): pairs of zones sharing a door cell (s8 +0x41 == 1, room ids +0x34/+0x48)
+0x0897D224  func  RoomCuller_BuildZoneSets         ; medium: per zone (count +0xB0): bitset pointer +0x64 = +0xC8 + i*stride, marks rooms of list +0x60, else RoomCuller_FindZoneNeighbours
+0x0897D6FC  func  RoomCuller_FindZoneNeighbours    ; medium: for zone (+0xA4 record): list +0x60 (s16, -1 terminated) and the room ids of neighbouring grid cells (Level_GetGridCell + RlvRoom_GetCellRoomId) -> s16 +0x48/+0x4A/+0x4C, flags u8 +0x40..+0x43; called by RoomCuller_BuildZoneSets
+0x0897D3B4  func  RoomCuller_MarkVisibleRooms      ; medium: memset +0x78 then copies the zone's room flags (+0x60 list, +0x64 bitset) into it
+0x0897D624  func  RoomCuller_GetBoxCorners         ; medium: (?, out, aabb): AABB grown by 1 unit on each side -> 8 corner points
+0x0897DB18  func  RoomCuller_CountGridCells        ; medium: walks the 3D level grid (Level_GetGridSize, Level_GetGridCell) and counts cells passing a flag test on byte +1; result sizes the zone array in RoomCuller_Build
+
+# ---- Creature34 (factory type 34, 0x4B0 bytes, Creature subclass, ctor 0x08982408 / vtable array 0x08A88938 in the next range): teleporting enemy ----
+# Behaviour (action table D_08A67D74): 0 idle (waits for alert +0x3DC, damage > 20 since +0x49C, or local player within 80) -> 1 vanish (25 frames colour flash, untargetable +0x1A0/+0x1A1)
+#   -> 2 relocate (picks a waypoint near the player, Creature_GetWaypoint, path +0x318..+0x324) -> 3 reappear (alpha +0x30C, shadow, cooldown +0x49A = 60) -> 0; 4 dying, 5 fade.
+#   Fields: +0x480 Creature34Res*, +0x49A s16 cooldown, +0x49C s16 health snapshot, +0x49E, +0x4A0..+0x4A2 u8 flags; param table +0x2B4 (+0x72 fx id, +0x84/+0x88 SEs).
+0x0897FF58  func  Creature34_TransformByJoint2     ; medium: vtable slot 17 (overrides Actor_TransformByJoint2Default): joint matrix of Creature34Res_GetMotion x Creature34Res_GetMatrix applied to a point
+0x0897EA2C  func  Creature34_ActIdle               ; medium: action 0 update: counts down +0x49A; when alerted (+0x3DC), hurt by more than 20 since +0x49C or the local player is within 80 (Math_Dist3) -> action 1 (vanish)
+0x0897EB04  func  Creature34_ActEnterIdle          ; high: empty action PMF (D_08A67D04)
+0x0897E988  func  Creature34_ActEnterVanish        ; medium: action enter: SE param+0x84, +0x4A0 = 0, +0x4A1 = 1, Creature34_SpawnWarpEffect (param+0x72) with static offset g_creature34VanishFxOffset
+0x0897E7FC  func  Creature34_ActVanish             ; medium: action 1 update: +0x304 frame counter, colour flash on light +0x14C (0x0887A518/0x0887A520) and fade +0x308; at 25: Creature_FreeShadow, untargetable (+0x1A0/+0x1A1), Creature_StopAllLoopSfx, SE, action 2
+0x0897E678  func  Creature34_ActEnterRelocate      ; medium: action enter: picks a destination waypoint near the local player (Creature_GetWaypoint, Math_YawTo, Math_SinCos, radius 120) and stores the path points +0x318..+0x324
+0x0897E2BC  func  Creature34_ActRelocate           ; medium: action 2 update: moves along the chosen path while hidden (ObjMgr_HitTestActors checks, 70/120 units), then pos +0x1E0, faces the local player (Math_YawTo -> +0x1F4) and action 3
+0x0897E27C  func  Creature34_ActEnterAppear        ; medium: action enter: SE param+0x88 at the creature, alpha +0x30C = 0xFF
+0x0897E064  func  Creature34_ActAppear             ; medium: action 3 update: fades colour back (0xFF808080), Creature34_SpawnWarpEffect (g_creature34AppearFxOffset), Creature_AllocShadow, cooldown +0x49A = 60*timescale, +0x49C = health, targetable again, action 0
+0x0897E034  func  Creature34_ActEnterDying         ; high: action enter: +0x402 = 0, +0x1A0/+0x1A1 = 1, loop sounds 0x10BF/0x10C4 in g_creatureSfxVoicesA (same as Creature30_ActEnterDying)
+0x0897DC88  func  Creature34_ActDying              ; medium: action 4 update: Creature34_SpawnDeathSpark every few frames (GameRand_Int 16), loop sfx; at the end Sd 0x106F, explosion particles at joint 8, DEAD_MODEL debris (Creature34Res_GetDeadModelFile + Particle_SpawnVlistEmitter), action 5
+0x0897DC24  func  Creature34_ActDieFade            ; high: action 5 update: Actor_FadeOutAlpha, counts +0x304 down, then Sd_PlayAt(0x1070) and GameObject_Kill (same as Creature30_ActDieFade)
+0x0897FD2C  func  Creature34_GetEffectPoint        ; medium: (this, idx, out): world position of effect point idx (table D_08A67AB0: local offset + joint) through Creature34Res motion/matrix (cf. Creature30_GetEffectPoint)
+0x0897EB0C  func  Creature34_SpawnStatusFx67       ; high: particle 0x67 at two random effect points (Creature34_GetEffectPoint); called by the Creature34 main state 0x08980980 (cf. Creature30_SpawnStatusFx67)
+0x0897F03C  func  Creature34_SpawnStatusFx2A       ; high: particle 0x2A at two random effect points; called by 0x08980980 (cf. Creature30_SpawnStatusFx2A)
+0x0897F56C  func  Creature34_SpawnStatusFx68       ; high: particle 0x68 at an effect point; called by 0x08980980 (cf. Creature30_SpawnStatusFx68)
+0x0897FAE4  func  Creature34_SpawnDeathSpark       ; high: particle 0x27 at an effect point; called by Creature34_ActDying (cf. Creature30_SpawnDeathSpark)
+0x0897F844  func  Creature34_SpawnWarpEffect       ; medium: (this, particleId, staticOffset): joint 8 matrix of Creature34Res x body matrix, model helpers (0x088700A0..), 0x088E5198, ParticleMgr_Spawn; from vanish/appear actions
+0x09BEC4E0  data  g_creature34VanishFxInit  1      ; medium: guard byte of the function-local static vec4 g_creature34VanishFxOffset (Creature34_ActEnterVanish)
+0x09BEC4F0  data  g_creature34VanishFxOffset 0x10  ; medium: static vec4 (0,0,0,1) passed to Creature34_SpawnWarpEffect by Creature34_ActEnterVanish
+0x09BEC500  data  g_creature34AppearFxInit  1      ; medium: guard byte of g_creature34AppearFxOffset (Creature34_ActAppear)
+0x09BEC510  data  g_creature34AppearFxOffset 0x10  ; medium: static vec4 passed to Creature34_SpawnWarpEffect by Creature34_ActAppear

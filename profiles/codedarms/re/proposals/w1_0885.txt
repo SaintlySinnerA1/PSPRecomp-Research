@@ -11,7 +11,7 @@
 0x08A87178  data  kVtbl_Cas2Layout                 ; high: stored at +0x4C by Cas2Layout_Ctor/CtorEx/CtorFromData and Cas2Layout_Dtor; slots Task_Delete, Cas2Layout_Dtor, ..., +0x1C Cas2Layout_Init, +0x24 Cas2Layout_Exit, +0x2C Cas2Layout_Update
 0x088515D8  func  Cas2Layout_Ctor                  ; high: Task_ctor + kVtbl_Cas2Layout; (this, cas2Name, tppName, partNames) opens two FileReqs (+0x4D8,+0x4DC); 22 callers: HudMenu_StateLoad, StageSelect_Ctor, BattleLog_StateLoad, TerminalMenu_StateLoad, MultiEntry_Ctor, Result_StateLoad...
 0x088514A0  func  Cas2Layout_CtorEx                ; high: same as Cas2Layout_Ctor via Task_ctorEx (priority t1) and FileReq flags t0
-0x088513C0  func  Cas2Layout_CtorFromData          ; medium: Task_ctor + kVtbl_Cas2Layout without FileReqs: (this, cas2Pak +0x4EC, tppData +0x4F0, partNames); used by PauseMenu_StateLoad/MapMenu_StateLoad etc. that already hold the data
+0x088513C0  func  Cas2Layout_CtorFromData          ; medium: Task_ctor + kVtbl_Cas2Layout without FileReqs: (this, cas2Pak +0x4EC, tppData +0x4F0, partNames); used by Database_StateLoadLayout/MapMenu_StateLoad etc. that already hold the data
 0x08851360  func  Cas2Layout_Dtor                  ; high: vtable slot +0xC of kVtbl_Cas2Layout; Task_dtor + optional delete
 0x08851358  func  Cas2Layout_Init                  ; medium: vtable slot +0x1C, returns 1
 0x088510D0  func  Cas2Layout_Exit                  ; high: vtable slot +0x24; deletes all parts (+0x4BC/+0x4C0/+0x4C4/+0x4CC), FileReq_Close +0x4D8/+0x4DC, deletes texture set +0x4C8

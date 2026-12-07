@@ -1,0 +1,177 @@
+# Coded Arms -- proposals for 0x089A0000..0x089AFFFF (multiplayer entry lobby, result screen states, exit-game dialog, msg/sys dialog singleton, ammo/item-icon model sets, Boss1-ish boss states + boss effects)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+
+# ---- multiplayer entry screen (MultiEntry task, CAS2_ENTRY.BPX) ----
+# Object (Task, vptr kVtbl_MultiEntry at +0x4C): +0x50 main PTMF (MultiEntry_StateMain -> MultiEntry_StateRun), +0x64 lobby sub-state PTMF,
+#   +0x70 Cas2Layout (CAS2_ENTRY/TPP_TERMINAL), +0x74 layout helper (0x0896B2F4), +0x78 MenuText, +0x7C (0x08A1708C, new 0xB4), +0x80 (0x08A12020, new 0x1A4),
+#   +0x84/+0x88 two text lists (new 0xA9C, 0x08A0F138, 4 rows), +0x8C/+0x90 child dialogs (closed by MultiEntry_StateCloseDialogs), +0x94 ctor arg,
+#   +0x9C/+0xA8 lobby step codes, +0xA4 = 1 when host, +0xB0 s16, +0xB4 player table new[0x138] = 4 x 0x4E (+0 u8, +1 s8 = -1, +0x42..+0x4C six s16 stats).
+# PTMFs are {delta, vindex (-1 = non-virtual, else vtable offset), func}.
+0x08A88AAC  data  kVtbl_MultiEntry                 ; high: stored at +0x4C by MultiEntry_Ctor / MultiEntry_Dtor; slots: Task_Delete, MultiEntry_Dtor, Task_KillTree, Task_Kill, Task_SetPause, MultiEntry_Init, Task_DefaultPausedUpdate, MultiEntry_Exit, Task_KillVirtual
+0x089A2154  func  MultiEntry_Dtor                  ; high: kVtbl_MultiEntry slot +0xC: restores vptr, Task_dtor, operator_delete if flag
+0x089A214C  func  MultiEntry_Init                  ; high: kVtbl_MultiEntry Init slot (+0x1C), returns 1
+0x089A138C  func  MultiEntry_Exit                  ; high: kVtbl_MultiEntry Exit slot (+0x24): MenuText_Delete(+0x78), kills layouts +0x70/+0x74 and +0x7C..+0x90 (vt+0x10 if still in g_proc_registry), LangText_Release, FontSystem_Release, delete[] +0xB4
+0x089A1B98  func  MultiEntry_StateRun              ; high: +0x50 PTMF set by MultiEntry_StateMain once loaded: __ptmf_scall(this+0x64) (runs the lobby sub-state), returns 1
+0x089A1368  func  MultiEntry_StateEnterHostLobby   ; high: 9 insns, default +0x64 sub-state of MultiEntry_Ctor: sets +0x64 = MultiEntry_StateHostLobby
+0x089A0AB8  func  MultiEntry_StateHostLobby        ; medium: +0x64 sub-state chosen by MultiEntry_Ctor when g_multiEntryIsHost && !g_multiEntryInRoom (step +0xA8 = 4); calls the host room handler 0x0899E3B4 ("PLAYER WAIT","PLAYER ACCEPT or Deny?"), BattleSetting_Ctor, help text 0x25/0x26 by g_multiEntryFromStory, player list rows with session names
+0x089A0388  func  MultiEntry_StateGuestLobby       ; medium: +0x64 sub-state chosen by MultiEntry_Ctor when !g_multiEntryIsHost && !g_multiEntryInRoom (step 0x12); calls the guest handler 0x0899DD4C ("OTHER PLAYER WAIT [%d]"), player rows ("%s" / "-----" for empty slots), Net_GetSession + NetSession_GetLocalPlayerIndex
+0x089A17E0  func  MultiEntry_StateCloseDialogs     ; medium: +0x64 sub-state used by the lobby states (8 PTMFs D_08A6C690..6E4): hides all layout parts/rows, waits for child dialogs +0x8C/+0x90 to finish (0x08A2D518 == 6), kills them, rebuilds the 4 rows and sets +0x50 = MultiEntry_StateRun
+0x089A25F0  func  MultiEntry_SetHost               ; high: g_multiEntryIsHost = a0 (u8); set by the terminal multiplayer menu 0x08993050 and GameFlow_StateSwitchToNetMode
+0x089A25E4  func  MultiEntry_SetFromStory          ; medium: g_multiEntryFromStory = a0; 1 only from GameFlow_StateSwitchToNetMode, 0 from the terminal menu
+0x089A25D8  func  MultiEntry_SetInRoom             ; medium: g_multiEntryInRoom = a0; 1 from GameFlow_StateBattleEnd (back from a match) and the host room handler after accepting players
+0x09E4B380  data  g_multiEntryIsHost   1           ; high: MultiEntry_Ctor: set -> +0xA4 = 1 and host sub-states (MultiEntry_StateHostLobby / 0x0899FB08), clear -> guest sub-states (MultiEntry_StateGuestLobby / 0x0899F344)
+0x09E4B381  data  g_multiEntryFromStory 1          ; medium: see MultiEntry_SetFromStory; read by the host lobby states (help text 0x26 instead of 0x25)
+0x09E4B382  data  g_multiEntryInRoom   1           ; medium: MultiEntry_Ctor picks the "room already open" sub-states (host 0x0899FB08 step 9, guest 0x0899F344 step 0x14) when set
+
+# ---- level / battle result screen (Result task, CAS2_RESULT.BPX) ----
+# Object (Task, vptr kVtbl_Result, size >= 0x68C; single instance g_resultTask): +0x50 PTMF Result_StateRun, +0x64 sub-state PTMF,
+#   +0x70 Cas2Layout (CAS2_RESULT/TPP_RESULT), +0x74 layout helper, +0x78 MenuText, +0x7C text list (new 0xA9C), +0x80 u8, +0x84,
+#   +0x88 mode (ctor arg, 0..10): 0 level clear (GameFlow_StateLevelClear), 1/7 stats, 2..6 sector complete, 8..10 multiplayer battle ranking,
+#   +0x8C local player rank (Result_SetLocalRank), +0x90 battle rule gd+0x1665, +0x94 rank entries 4 x 0x118 (name[0x100], +0x100..+0x110 five ints, +0x114 float hit rate), +0x684 entry count,
+#   +0x4F4 stats block 0x138 (Result_SetStats): +0x600/+0x604/+0x608 jack-in time, +0x614 areas investigated (abs), +0x618 areas total, +0x61C enemies deleted, +0x620 enemies total, +0x624 files decoded, +0x628 files total,
+#   +0x62C frame timer, +0x630 string, +0x670 u8 finished (read by the game flow), +0x671 fade enable, +0x674 fade target, +0x67C fade alpha 0..255, +0x680 fade step (15), +0x688 u8 time-rule battle (gd+0x1664 == 2).
+0x08A88AD8  data  kVtbl_Result                     ; high: stored at +0x4C by Result_Ctor / Result_Dtor; slots: Task_Delete, Result_Dtor, Task_KillTree, Task_Kill, Task_SetPause, Result_Init, Task_DefaultPausedUpdate, Result_Exit, Task_KillVirtual
+0x089A4CC4  func  Result_Ctor                      ; high: (this, mode) Task_ctor + vptr kVtbl_Result, +0x64 = Result_StateLoad, +0x88 = mode, g_resultTask = this, clear colour System+4 = 0xFF000000 (old kept in g_resultSavedClearColor), zeroes the stat counters; callers GameFlow_StateLevelClear (0), GameFlow_StateSectorClear, GameFlow_StateBattleResult (8)
+0x089A4C5C  func  Result_Dtor                      ; high: kVtbl_Result slot +0xC: clears g_resultTask, Task_dtor, operator_delete if flag
+0x089A4C54  func  Result_Init                      ; high: kVtbl_Result Init slot (+0x1C), returns 1
+0x089A4AC0  func  Result_Exit                      ; high: kVtbl_Result Exit slot (+0x24): LangText_Release, FontSystem_Release, kills layouts +0x70/+0x74, MenuText_Delete(+0x78), text list +0x7C
+0x089A4C34  func  Result_StateRun                  ; high: +0x50 PTMF set by Result_Ctor: __ptmf_scall(this+0x64), returns 1
+0x089A4E48  func  Result_GetInstance               ; high: returns g_resultTask (9 callers in GameScene states)
+0x09E4B394  data  g_resultTask         4           ; high: set by Result_Ctor, cleared by Result_Dtor, returned by Result_GetInstance
+0x09E4B398  data  g_resultSavedClearColor 4        ; medium: Result_Ctor saves System_Get()->+4 (clear colour) here before forcing black
+0x09E4B388  data  g_resultCountAreas   4           ; medium: Result_DrawStats count-up display value toward stats +0x614 (RSLT_INV_AREA); zeroed by Result_Ctor; confirm skips to the target; SE 0x1096 when all counters finish
+0x09E4B38C  data  g_resultCountFiles   4           ; medium: Result_DrawStats count-up value toward stats +0x624 (RSLT_DEC_FILE)
+0x09E4B390  data  g_resultCountEnemies 4           ; medium: Result_DrawStats count-up value toward stats +0x61C (RSLT_ENEMY_DEL)
+0x09E4B39C  data  g_resultInputDelay   4           ; medium: Result_StateStatsInput frame counter, input accepted after 5 frames, reset on confirm
+0x089A451C  func  Result_StateWaitLoad             ; medium: sub-state after Result_StateLoad: waits FontSystem_IsLoaded/LangText_IsLoaded and both layouts, MenuText (new 0x40), plays the mode jingle (SE 0x1002..0x1005 by mode switch), shows the mode's layout parts -> Result_StateSelectByMode
+0x089A4390  func  Result_StateSelectByMode         ; high: switch +0x88 (D_08A391D8): 0 -> Result_StateLevelClearIn (+0x671 = 1), 1/7 -> Result_StateStatsSetup, 2..6 -> Result_StateSectorComplete (clears gd+0x1A29/+0x1A2B), 8..10 -> Result_StateRankIntro; mode != 0 deletes the scene fade (RenderLayer_FadeCtl op 2)
+0x089A3F28  func  Result_StateSectorComplete       ; high: draws Result_DrawSectorComplete; after 10 s (System+0xC fps * 10 in +0x62C) or confirm (SE 0x102A) -> Result_StateStatsSetup
+0x089A3CD8  func  Result_StateStatsSetup           ; medium: shows stats layout parts (6, 7..0xB, 0x11..0x15) positioned by gd+0x198F, SE, help text 0x1F -> Result_StateStatsInput
+0x089A3BF0  func  Result_StateStatsInput           ; medium: Result_DrawStats each frame; after 5 frames (g_resultInputDelay) confirm -> SE 0x102A, Result_StateLevelClearIn; cancel -> help 0xC + SE 0x1044
+0x089A3B90  func  Result_StateLevelClearIn         ; medium: one frame: mode 0 -> Result_StepFade else Result_DrawStats, then -> Result_StateIdle
+0x089A3B20  func  Result_StateIdle                 ; high: final sub-state: +0x670 = 1 (finished), keeps drawing by mode (D_08A3916C): Result_DrawStats / Result_StepFade / Result_DrawRanking
+0x089A415C  func  Result_StateRankIntro            ; medium: battle modes: waits for intro part 0x16 anim (confirm skips, SE 0x102A), shows ranking parts 0x11..0x15/0x1D and rank part from +0x8C, map code via GameData_EncodeBattleSeed when +0x90 == 0 -> Result_StateRankInput
+0x089A4034  func  Result_StateRankInput            ; medium: Result_DrawRanking; confirm (SE 0x102A) or 30 s timeout -> Result_StateRankDone; cancel -> help 0x15 + SE 0x1044
+0x089A3FE8  func  Result_StateRankDone             ; high: Result_DrawRanking, +0x670 = 1, -> Result_StateIdle
+0x089A32D0  func  Result_StepFade                  ; high: when +0x671: +0x67C alpha += +0x680, clamp 0..255, draws fade +0x674 via 0x08A1D568 (variant by multiplayer gd+0x198E / level gd+0x1930)
+0x089A2950  func  Result_SetFade                   ; high: +0x67C = a1 (alpha), +0x680 = a2 (step); from GameScene states
+0x089A39B0  func  Result_SetLocalRank              ; high: +0x8C = a1; GameFlow_StateBattleResult passes GameData_GetBattleRank()
+0x089A39B8  func  Result_AddRankEntry              ; high: entry = this+0x94 + 0x118 * +0x684++: strcpy name (a3), +0x100 = a1, +0x104 = a2, +0x108 = t0, +0x10C = t1, +0x110 = t2, +0x114 = f12 (hit rate); per player from GameFlow_StateBattleResult
+0x089A3B14  func  Result_SetStats                  ; high: memcpy(this+0x4F4, a1, 0x138) (stats block read by Result_DrawStats); from GameFlow_SetResultTimes
+0x089A25FC  func  Result_CreateTextList            ; medium: called by Result_StateLoad: +0x7C = new 0xA9C text list (0x08A0F138), rows/columns configured per mode (switch D_08A390F4[11])
+
+# ---- multiplayer pause "EXIT GAME?" dialog (ExitGameDialog task, CAS2_LF.BPX / TPP_MENU.BPX) ----
+# Object (Task, vptr kVtbl_ExitGameDialog): +0x50 PTMF = virtual vt+0x30 (ExitGameDialog_Update), +0x64 sub-state PTMF, +0x70 Cas2Layout, +0x74 layout helper,
+#   +0x78 MenuText, +0x7C cursor (1 = YES), +0x80 result (2 pending, 1 yes/exit, 0 no), +0x84 u8 ready (layout loaded). Created by Hud_OpenPauseMenu into hud+0x78 in multiplayer.
+0x08A88B04  data  kVtbl_ExitGameDialog             ; high: stored at +0x4C by ExitGameDialog_Ctor / ExitGameDialog_Dtor; slots: Task_Delete, ExitGameDialog_Dtor, Task_KillTree, Task_Kill, Task_SetPause, ExitGameDialog_Init, Task_DefaultPausedUpdate, ExitGameDialog_Exit, Task_KillVirtual, ExitGameDialog_Vfunc2C (+0x2C), ExitGameDialog_Update (+0x30)
+0x089A53CC  func  ExitGameDialog_Ctor              ; high: "CAS2_LF.BPX","TPP_MENU.BPX": Task_ctor + vptr kVtbl_ExitGameDialog, +0x64 = ExitGameDialog_StateLoad, +0x80 = 2, Cas2Layout (+0x70), helper 0x0896B2F4 (+0x74), FontSystem_Acquire, LangText_AcquireSystemLanguage; from Hud_OpenPauseMenu
+0x089A536C  func  ExitGameDialog_Dtor              ; high: kVtbl_ExitGameDialog slot +0xC: restores vptr, Task_dtor, operator_delete if flag
+0x089A5364  func  ExitGameDialog_Init              ; high: kVtbl_ExitGameDialog Init slot (+0x1C), returns 1
+0x089A5238  func  ExitGameDialog_Exit              ; high: kVtbl_ExitGameDialog Exit slot (+0x24): LangText_Release, FontSystem_Release, MenuText_Delete(+0x78), kills +0x70/+0x74 if still registered
+0x089A535C  func  ExitGameDialog_Vfunc2C           ; high: kVtbl_ExitGameDialog slot +0x2C, returns 1
+0x089A533C  func  ExitGameDialog_Update            ; high: kVtbl_ExitGameDialog slot +0x30 (the +0x50 PTMF {0, 0x30, 0x4C}): __ptmf_scall(this+0x64), returns 1
+0x089A5124  func  ExitGameDialog_StateLoad         ; high: waits fonts/lang text/layouts loaded, MenuText (new 0x40) at +0x78, part anim 0xE, colours, +0x84 = 1 -> ExitGameDialog_StateInput
+0x089A503C  func  ExitGameDialog_StateInput        ; high: g_pad_snapshot+4 bits: 0x2000/0x8000/0xC move cursor +0x7C (SE 0x102D), 0x1 confirm (SE 0x102A) -> ExitGameDialog_StateDecided; ExitGameDialog_Draw each frame
+0x089A5004  func  ExitGameDialog_StateDecided      ; high: ExitGameDialog_Draw, +0x80 = (+0x7C == 1) (1 = exit, 0 = stay)
+0x089A4E54  func  ExitGameDialog_IsReady           ; high: returns u8 +0x84 (set by ExitGameDialog_StateLoad); polled by Hud_PollPauseMenuDone in multiplayer on hud+0x78
+0x089A4E5C  func  ExitGameDialog_GetResult         ; high: returns +0x80 (2 pending, 1 exit, 0 stay); polled by Hud_StateHidden / Hud_StateMain
+
+# ---- system utility dialogs (g_sysdialog_active: 0 none, 1 savedata, 2 msgdialog, 3 netconf) / message dialog singleton ----
+# MsgDialog object g_msgDialog (0x09E4B3B4): +0 vptr kVtbl_MsgDialog, +4 SceUtilityMsgDialogParams (0x244: +0x8 language, +0xC buttonSwap from SysParam,
+#   +0x20 base.result, +0x34 result, +0x38 mode (1 text, 0 error), +0x3C errorValue, +0x40 message[512], +0x240 options, +0x244 buttonPressed),
+#   +0x248 request (0xFEE = show text, < 0 = SCE error code to show), +0x24C last status/result, +0x250 state (0 idle, 1 running, 2 finished),
+#   +0x254 button set index into kMsgDialogOptions (0 OK, 1 Yes/No, 2 Yes/No default No), +0x258 answer (1 yes, 2 no, 0 back), +0x25C u8 (0 -> options |= 1), +0x25D u8 done flag.
+# To pop up a message (mod recipe): MsgDialog_ShowText(MsgDialog_GetInstance(), "text", 1, 1) then poll MsgDialog_IsOpen() / +0x258.
+0x089A55D8  func  SysDialog_TryBegin               ; high: if g_sysdialog_active == 0: g_sysdialog_active = a0 (dialog type), return 1; else 0. Callers: SaveData_* (type 1, as dispatched by SysDialog_Update) and MsgDialog_Show* (2)
+0x089A55C4  func  SysDialog_IsOtherThan            ; high: returns g_sysdialog_active != a0
+0x089A586C  func  MsgDialog_IsOpen                 ; high: returns g_sysdialog_active == 2 (via SysDialog_IsOtherThan(2)); polled by the boot/save menus 0x089F30A4..0x089F3E90
+0x089A5988  func  MsgDialog_GetInstance            ; high: static-local singleton (guard g_msgDialogInitGuard, object g_msgDialog, vptr kVtbl_MsgDialog, __register_global_object with MsgDialog_Dtor): bzero params 0x244, size 0x244, threads 0x11/0x2B/0x12/0x10
+0x089A5604  func  MsgDialog_Dtor                   ; high: kVtbl_MsgDialog slot +8 / atexit dtor registered by MsgDialog_GetInstance; restores vptr, operator_delete if flag
+0x089A5890  func  MsgDialog_ShowText               ; high: (this, text, u8 flag +0x25C, buttons +0x254): SysDialog_TryBegin(2), if idle: +0x248 = 0xFEE, strcpy(+0x40 message); MsgDialog_Update then starts sceUtilityMsgDialog in text mode; returns 1 if queued
+0x089A5924  func  MsgDialog_ShowError              ; high: (this, sceErrorCode): SysDialog_TryBegin(2), if idle +0x248 = code (MsgDialog_Update shows it in error mode, errorValue +0x3C); returns 1 if queued
+0x08A88B38  data  kVtbl_MsgDialog                  ; high: stored at g_msgDialog+0 by MsgDialog_GetInstance / MsgDialog_Dtor; slot +8 = MsgDialog_Dtor
+0x09E4B3B4  data  g_msgDialog          0x260       ; high: MsgDialog singleton object (see layout above); returned by MsgDialog_GetInstance
+0x09E4B3A4  data  g_msgDialogInitGuard 1           ; high: static-local guard byte of MsgDialog_GetInstance
+0x08A6D1D4  data  kMsgDialogOptions    0xC         ; high: {0x1, 0x10, 0x110} sceUtilityMsgDialog options by button set (+0x254): OK / YESNO / YESNO|DEFAULT_NO, read by MsgDialog_Update
+
+# ---- ammo / item-icon model sets (GAMECOMMON.BPX sub-paks) ----
+# AmmoModel set (new 0x58, gameScene+0xA4): +0 FileReq GAMECOMMON.BPX, +4 texture pack (TP.BPX), +8 Model*[20] (AMMO.BPX, names from AmmoModel_GetFileName), created lazily by AmmoModel_Load.
+# ItemIconModel set (new 0x30, from GameScene_StateInit): same layout with Model*[10] (ITEMICON_MODEL.BPX).
+0x089A5CCC  func  AmmoModel_Ctor                   ; high: "GAMECOMMON.BPX": +0 = FileReq_Open, +4 = 0, memset +8 (20 model slots, 0x50); from ShellCasing_Ctor and GameScene_StateInit (new 0x58)
+0x089A5BC0  func  AmmoModel_IsReady                ; high: FileReq_IsReady(+0) (0 when no request); polled by ShellCasing_StateLoad, EnforcerDemo_Init
+0x089A5BF0  func  AmmoModel_Dtor                   ; high: deletes texture pack +4 (vt+8), FileReq_Close(+0), deletes the 20 models (+0xD0 vptr slot +8), operator_delete if flag; ShellCasing_Dtor, GameScene_Release
+0x089A5F80  func  ItemIconModel_Ctor               ; high: "GAMECOMMON.BPX": +0 = FileReq_Open, memset +8 (10 model slots, 0x28); from GameScene_StateInit (new 0x30)
+0x089A5E74  func  ItemIconModel_IsReady            ; high: FileReq_IsReady(+0); polled by EnforcerDemo_Init
+0x089A5EA4  func  ItemIconModel_Dtor               ; high: like AmmoModel_Dtor with 10 models; from GameScene_Release
+
+# ---- Boss2 (EZ002, factory type 38) actions: kBoss2ActionTable (0x08A6D3E0, 18 x 0x24) update / enter PTMFs ----
+# The PTMF constants for the table live at 0x08A6D230.. as {update, enter} pairs in slot order (pair k = action k; checked against
+#   Boss2_StartWhenModelReady -> action 2 = wait for intro, AI flag 0x02000000 -> action 0x11 = death). Names follow the Boss1_Act* style.
+# Boss2 fields seen here: +0x1E0/+0x1F0..+0x1FC rotation quats, +0x2E1 u8 motion finished, +0x410 action sub-step, +0x464 frame counter,
+#   +0x7F4 f32 decaying value (-0.45/frame in action 14), +0x830/+0x8B0/+0x8BC turn params, +0x913 u8, +0x92A/+0x930 u8 gun fx flags, +0x92C dynamic light id,
+#   +0x970 two gun pods (WeakPointB, 0x28 each: +0 alive, +0xC/+0x14/+0x18 angles, +0x1C, +0x20 fire timer), +0x9C0 two gun aim records (0x30: +0 pitch, +4 yaw, +0x20 target),
+#   +0x9E0/+0xA10 f32 (pi/2 on shield spawn), +0xA20 two barrier ripple slots (0x60), +0xAE0 four laser beams (0x70), +0xCA0 32 spark pieces (0x40),
+#   +0x14A0 body phase (6 values, +0x14A4 previous), +0x2000[4] spawned shot objects (ObjType45 0x2D0003), +0x2010 objects, +0x2020..+0x2068 phase-rotation lerp,
+#   +0x2070 model, +0x20B8 barrier prim (R_B2_BARRIER1), +0x20C8/+0x20D8 laser prims, +0x20E8 spark prim (I_EZ002A_LZ).
+0x089ABD74  func  Boss2_ActIdle                    ; medium: action 0 update: turns toward the target (0x089B678C with +0x8B0/+0x8BC/+0x830) and 0x089B4D3C at 6 deg/frame
+0x089ABDBC  func  Boss2_ActEnterIdle               ; medium: action 0 enter: GameObject_Kill of the 4 spawned objects +0x2000[0..3] (like Boss1_ActEnterIdle)
+0x089ABD00  func  Boss2_ActTurnWait                ; medium: action 1 update: turns 6 deg/frame, after 80 frames (+0x464) -> action 0
+0x089ABD6C  func  Boss2_ActEnterTurnWait           ; high: action 1 enter: +0x464 = 0
+0x089ABCA8  func  Boss2_ActWaitIntro               ; high: action 2 update (set by Boss2_StartWhenModelReady): waits for GameData +0x1A33 (intro event done) -> action 3
+0x089ABCF8  func  Boss2_ActEnterWaitIntro          ; high: action 2 enter: empty
+0x089AB7CC  func  Boss2_ActIntro                   ; medium: action 3 update: motion 0x11, loop sound 0x12BE/0x12C1, particle 0x9C, sets AI mode 0x1D (0x089C8700), then action 0
+0x089ABC74  func  Boss2_ActEnterIntro              ; high: action 3 enter: identity rotations +0x1E0..+0x1EC and +0..+0xC, clears +0x910, +0x464, +0x410
+0x089AB4B0  func  Boss2_ActShootGunA               ; medium: action 4 update: motion 4, aims and fires gun pod 0 (0x089B41A8/0x089B3E64/0x089B38C0 with index 0), SE 0x12CA, -> action 5 or 0
+0x089AB6D0  func  Boss2_ActEnterShootGunA          ; medium: action 4 enter: SE 0x12C3 at the boss (Sd_PlayAt)
+0x089AB1E4  func  Boss2_ActShootGunB               ; medium: action 5 update: motion 8, same as Boss2_ActShootGunA with gun pod 1, then action 0
+0x089AB3B4  func  Boss2_ActEnterShootGunB          ; medium: action 5 enter: SE 0x12C3 at the boss
+0x089AAE7C  func  Boss2_ActAttack6                 ; medium: action 6 update: motion 0xC, 0x089B36B0/0x089B2CC0/0x089B3458(.., 0x32)/0x089B30E0 attack helpers, SE 0x12CA, then action 0
+0x089AB028  func  Boss2_ActEnterAttack6            ; medium: action 6 enter: SE 0x12C3, yaw toward the player (Math_YawTo, cos/sin)
+0x089AA4FC  func  Boss2_ActAttack7                 ; medium: action 7 update: multi-step (+0x410) turning attack with loop sound 0x12EF/0x12F0, sub-model joint 0x08A0FA4C, then action 0
+0x089AAD44  func  Boss2_ActEnterAttack7            ; medium: action 7 enter: yaw/angle setup toward the player (Math_YawTo, Math_WrapAngle, Math_AngleDelta)
+0x089A9DAC  func  Boss2_ActFlash                   ; medium: action 8 update: adds a dynamic level light (LevelLight_AddDynamic, Boss2_SetFlashLight), particles 0xA7/0xC8, loop sound 0x12CB/0x12CC, 0x089B5D34, removes the light and -> action 0
+0x089AA4F4  func  Boss2_ActEnterFlash              ; high: action 8 enter: +0x410 = 0
+0x089A9930  func  Boss2_ActTurnToPlayer            ; medium: action 9 update: turns toward the local player for up to 40 frames (+0x464) or until aligned, then motion 0xD and the queued next action
+0x089A9A64  func  Boss2_ActEnterTurnToPlayer       ; medium: action 9 enter: yaw setup toward the player (Math_YawTo, cos/sin)
+0x089A978C  func  Boss2_ActBarrage                 ; medium: action 10 update: 0x089B513C bullet pattern (Bullet_Spawn), motion 0xE, then action 1
+0x089A9884  func  Boss2_ActEnterBarrage            ; medium: action 10 enter: vec setup only
+0x089A9748  func  Boss2_ActPlayOnce11              ; high: action 11 update: waits for motion end (+0x2E1) then action 0
+0x089A9784  func  Boss2_ActEnterPlayOnce11         ; high: action 11 enter: +0x913 = 0
+0x089A837C  func  Boss2_ActShotSpawn               ; medium: action 12 update (switch D_08A392B4[6] steps): spawns shot objects ObjType45_Spawn(0x2D0003) into +0x2000, loop sound 0x12F9/0x12FA, SE 0x12BF/0x12C0/0x12FD, particles 0x9C, then action 0
+0x089A9740  func  Boss2_ActEnterShotSpawn          ; high: action 12 enter: +0x410 = 0
+0x089A7918  func  Boss2_ActDualShoot               ; medium: action 13 update: motions 4/5/8, both gun pods (0x089B41A8, 0x089B3E64 x2, 0x089B38C0), SE 0x12C3/0x12CA, loop 0x12EF, particle 0x9C, then action 0
+0x089A82B4  func  Boss2_ActEnterDualShoot          ; high: action 13 enter: +0x410 = 0 and other step fields
+0x089A7860  func  Boss2_ActRecover14               ; medium: action 14 update: +0x7F4 -= 0.45 per frame; at 0 resets +0x9E0/+0xA10 from D_08A6D6A8/D_08A6D6D0 and -> action 0
+0x089A7910  func  Boss2_ActEnter14                 ; medium: action 14 enter: tail call 0x089B4AAC (particles, may chain to action 0xF)
+0x089A779C  func  Boss2_ActShield15                ; medium: action 15 update: turns, 0x089B4770 (particle effect, returns done) -> action 0
+0x089A7804  func  Boss2_ActEnterShield15           ; medium: action 15 enter: +0x931 = 0, +0x9E0 = +0xA10 = pi/2, replaces object +0x2000 with a new ObjType45_Spawn(0x2D0003)
+0x089A73E8  func  Boss2_ActKnockback               ; medium: action 16 update (entered after a gun pod is destroyed via Boss2_StartKnockback and from 0x089B0AFC): turns (0x089B4D3C), 0x089B4770, sets AI mode 0x21 or 0x33 (0x089C8700), then action 0
+0x089A7560  func  Boss2_ActEnterKnockback          ; medium: action 16 enter: kills +0x2000 objects and spawns ObjType45(0x2D0003) around the boss (Vfpu_Cos/Sin, Math_YawTo to the player)
+0x089A5FE4  func  Boss2_ActDeath                   ; medium: action 17 update (AI flag 0x02000000 -> action 0x11): death sequence, sounds 0x12FF/0x1300/0x1301, particle 0x9F, gun fx Boss2_SpawnGunFx(0/1), sparks Boss2_SparkSpawn, 0x089C7544(0x14)
+0x089A7068  func  Boss2_ActEnterDeath              ; medium: action 17 enter: kills spawned objects, stops loop sounds 0x12EF/0x12FB, LevelLight_RemoveDynamic, GameMsg_Send2 message 5, SE 0x12CC/0x12C7, 0x089C6B54/0x089C7A18
+
+# ---- Boss2 per-frame effect / part updates (called in order by Boss2_Update) ----
+0x089AFE94  func  Boss2_UpdateGuns                 ; medium: Boss2_Update: two gun pods +0x970 (0x28 each, joint pairs D_08A6EDD4): angle easing, Bullet_Spawn with SE 0x12EE, muzzle particle 0x29, destroyed pods -> SE 0x12FE/particle 0xD, Boss2_SpawnGunFx, 0x089AF934
+0x089AF344  func  Boss2_UpdateGunAim               ; medium: Boss2_Update: per gun eases +0x9C0[i] pitch/yaw (+0/+4, limits D_08A6D690) toward the target and writes them to the sub-model joints (0x08A0FA18/0x08A0F944/0x08A0F92C); particles 0x9C/0xA0/0xA1, SE 0x12C2 when +0x930
+0x089AE45C  func  Boss2_UpdateBarrier              ; medium: Boss2_Update: shield/barrier objects +0x2000/+0x2010 (ObjMgr_FindById, GameObject_Kill, re-spawn), particle 0xAA, ripple slots +0xA20, builds the barrier prim via Boss2_BuildBarrierPrim
+0x089ADC5C  func  Boss2_BuildBarrierPrim           ; medium: from Boss2_UpdateBarrier: DynPrimComponent_BeginWrite/EndWrite on +0x20B8 (R_B2_BARRIER1) from the ripple slots (+0xA28/+0xA2C), GameRand_Float jitter
+0x089AE3FC  func  Boss2_BarrierStartRipple         ; high: (boss, slot, f12): if +0xA20 + slot*0x60 is free: active = 1, +4 = f12, clears +8..+0x20, +0x24 = 1.0, +0x54 = 0; returns 1 (3 callers in Boss2_ProcessAiEvents)
+0x089AD258  func  Boss2_UpdateLasers               ; medium: Boss2_Update: 4 beams +0xAE0 (0x70 each): origin from Boss2_GetLaserOrigin, Level raycast (0x089824CC), HitList, then Boss2_BuildLaserPrims (+0x20C8/+0x20D8)
+0x089ACC40  func  Boss2_BuildLaserPrims            ; medium: from Boss2_UpdateLasers: fills DynPrimComponents +0x20C8/+0x20D8 (BeginWrite/EndWrite) with beam quads, GameRand_Float flicker
+0x089AFDB8  func  Boss2_GetLaserOrigin             ; medium: (boss, outMtx, n): euler rotation + offset, then multiplies by joint D_08A6D6EC[n] of model +0x2070 (0x08A0FA4C); from Boss2_UpdateLasers
+0x089ACA78  func  Boss2_UpdateSparks               ; medium: Boss2_Update: moves the 32 spark pieces +0xCA0 (0x40 each) and draws them with Boss2_BuildSparkPrims
+0x089AC5B8  func  Boss2_BuildSparkPrims            ; medium: writes the spark quads into DynPrimComponent +0x20E8 (BeginWrite/EndWrite, cos/sin, GameRand_Float)
+0x089AC9C8  func  Boss2_SparkSpawn                 ; high: (boss, pos vec4, vel vec4): first free of 32 slots +0xCA0 (stride 0x40): active = 1, +0x10 pos, +0x20 vel, +0x30 = random angle (GameRand_Float 2pi), +0x34 = 0; returns slot or -1 (Boss2_ActDeath)
+0x089ABE20  func  Boss2_UpdatePhaseRotation        ; medium: Boss2_Update: when body phase +0x14A0 (0..5, switch D_08A392CC) changes, starts a quaternion lerp +0x2030 -> +0x2040.. (+0x2020 active, +0x2060 steps of 0.061 rad, +0x2064 step, +0x2068)
+0x089AF934  func  Boss2_StartKnockback             ; medium: from Boss2_UpdateGuns right after PlayerCamera_Shake: boss stagger helper 0x089C7558(4.0), sets rotation target +0x2040..+0x205C and +0x7F0..+0x818 (static vecs D_09E4BA08..), Creature_SetAction(16) (same shape as 0x089B0AFC)
+0x089AFB74  func  Boss2_SpawnGunFx                 ; medium: (boss, gun 0/1): particle vlist emitter (Particle_SpawnVlistEmitter) at sub-model joint D_08A6EE04[gun] of +0x2070; from Boss2_ActDeath and Boss2_UpdateGuns
+0x089AC4F8  func  Boss2_SetFlashLight              ; high: (boss, f12): if light +0x92C >= 0, LevelLight_SetDynamicColor grey 255*(0.5+0.5*f12) clamped 0..255; from Boss2_ActFlash
+0x089AD8C4  func  Boss2_HitTestQuads               ; medium: from Boss2_HitTestSegment: segment vs quads (Quad_SegmentIntersect), Math_* helper 0x08906AF4, HitList_Add + HitResult_Init
+
+# ---- small outlined helpers (shared by Boss2_ActShotSpawn and 0x08A17120) ----
+0x089A9718  func  MathThunk_Sin                    ; high: tail call Vfpu_Sin
+0x089A9720  func  MathThunk_Cos                    ; high: tail call Vfpu_Cos
+0x089A9728  func  Vec4_GetZPtr                     ; high: returns a0 + 8
+0x089A9730  func  Vec4_GetYPtr                     ; high: returns a0 + 4
+0x089A9738  func  Vec4_GetXPtr                     ; high: returns a0
+

@@ -1,0 +1,401 @@
+# Coded Arms -- proposals for 0x088F0000..0x088FFFFF (ragdoll physics + vec/quat math, object command interpreter, trigger areas, sound wrappers, font/text command system, message windows with <TAG> markup, boot loader EI_DEF/DG_DEF, game scene helpers)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+#
+# FONT SYSTEM OVERVIEW (for modding: drawing your own text)
+#   Two singleton FontTasks (0x7C bytes, vtable kVtbl_FontTask 0x08A87D70): g_font_master_task (0x09BE3180, task priority 0x7000)
+#   and g_font_second_task (0x09BE3184, priority 0x7200). FontSystem_Acquire() creates both (refcount master+0x74), FontSystem_Release() drops it.
+#   FontTask: +0x50 state PTMF (FontTask_Update loads GAMECOMMON.BPX -> FONT.BPX -> FONTINFO.BIN), +0x64 run PTMF, +0x70 Font*, +0x74 refcount, +0x78 u8 loaded.
+#   Font (0xC0, Component subclass, vtable kVtbl_Font 0x08A87D58): +0x42 u8 ready/visible, +0x4C FileReq*, +0x50[n] Texture* per page (n = +0xA0),
+#     +0x90 TextState* (below), +0x94 array, +0x98 int font-face count, +0x9C FontFace[+0x98] (0x2C each: +0x20 u16 cell width, +0x22 u16 cell height,
+#     +0x24 s8 proportional space width, +0x28 glyph table (0x18-byte entries, +0x11 s8 stride, +0x14 u8* per-glyph widths)), +0xA4 page-name table (0x24 each),
+#     +0xA8 MsgWin*[6] (message windows, updated each render by MsgWin_Update).
+#   TextState (font+0x90): +0 u8 r,+1 g,+2 b,+3 a; +4 u8 proportional flag; +5 s8 current face; +6 s16 pen x; +8 s16 pen y; +0xA s16 z (default 0xEFFF);
+#     +0xC/+0xE s16 line-start x/y; +0x10/+0x14 float scale x/y; +0x18 s16 extra line spacing; +0x20 u8* command buffer start; +0x24 u8* write ptr;
+#     +0x28 u8 scaled flag; +0x29 u8 crop flag; +0x2C..+0x38 float glyph crop rect (u0,v0,u1,v1; default 0,0,1,1); +0x3C..+0x48 int scissor x0,y0,x1,y1 (0,0,480,272); +0x4C u16 glyph count.
+#   Text is a per-frame COMMAND BUFFER: API calls append opcodes at TextState+0x24; Font_Render (component render slot) executes them with sceGu and resets the buffer.
+#   Opcodes: 1 SetPos(x16be,y16be) 2 SetZ(f32 aligned) 3 MovePos(dx16,dy16) 4 AddZ(f32) 5 SetRGB(r,g,b) 6 SetAlpha(a) 7 SetScale(f32 sx,sy) 8 SetFace(s8)
+#     9 Glyph(3 bytes) 0x0A newline 0x0B full-width space 0x0C SetProportional(u8) 0x0D SetLineSpacing(s8) 0x0E SetCropRect(4 f32) 0x0F SetScissor(4 f32).
+#   Strings are Shift-JIS; ASCII bytes 0x20..0x7F are converted to full-width SJIS glyphs (Font_AsciiToSjis). '\n' = new line.
+#   The master-font API functions take POINTERS to their values (e.g. Font_SetColor(const u32* abgr)), except Font_Printf(x, y, fmt, ...).
+#   HOW TO DRAW TEXT EACH FRAME (what Hud_DrawWeaponList etc. do, from any update/draw called every frame while fonts are loaded):
+#     u32 col = 0xFF0000FF /*a<<24|b<<16|g<<8|r*/;  s8 face = 0;  u8 prop = 1;
+#     Font_SetFace(&face); Font_SetProportional(&prop); Font_SetColor(&col); [Font_SetScale(&sx,&sy);] Font_Printf(x, y, "HP %d", hp);
+#   Guard: FontSystem_IsLoaded() != 0 (both font tasks loaded); every API call already no-ops while font+0x42 == 0.
+#
+# ---- font: command emitters / API (master font = g_font_master_task->+0x70) ----
+0x088FC7F0  func  Font_Printf                   ; high: (s16 x, s16 y, const char* fmt, ...) on the master font: Font_EmitSetPos(&x,&y), vsprintf into 0x10C-byte stack buffer, Font_PutString; no-op unless font+0x42; 101 callers (Hud_*, TitleTask_DrawMenu, MapMenu, Result_DrawStats). THE modding text call
+0x088FC8A8  func  Font_PrintfAtPen              ; high: (const char* fmt, ...) like Font_Printf without SetPos: continues at the current pen position (master font)
+0x088FC764  func  Font_SetPos                   ; high: (const s16* x, const s16* y) master font -> Font_EmitSetPos (opcode 1)
+0x088FC48C  func  Font_SetColor                 ; high: (const u32* rgba) master font: opcode 5 (r=byte0,g=byte1,b=byte2) + opcode 6 (a=byte3); 84 callers
+0x088FC3E4  func  Font_SetRGB                   ; high: (const u8* r, const u8* g, const u8* b) master font opcode 5
+0x088FC350  func  Font_SetAlphaDbg              ; high: (const u8* a) DebugPrintfAt(10,40,"Alpha:%d") then opcode 6 alpha (master font)
+0x088FC294  func  Font_SetScale                 ; high: (const float* sx, const float* sy) master font opcode 7 (TextState+0x10/+0x14; 1.0 = normal)
+0x088FC77C  func  Font_SetFace                  ; high: (const s8* face) clamps to font+0x98 count, stores TextState+5 and emits opcode 8 (master font); 81 callers
+0x088FC594  func  Font_SetProportional          ; high: (const u8* on) master font opcode 0xC: per-glyph widths (TextState+4) instead of fixed cell width
+0x088FC6C8  func  Font_SetZ                     ; high: (const float* z) master font opcode 2 (TextState+0xA, glyph vertex z)
+0x088FC5FC  func  Font_MovePosAddZ              ; medium: (const s16* dx, const s16* dy, const float* dz) master font: Font_EmitMovePos (opcode 3) + opcode 4 AddZ
+0x088FC1EC  func  Font_GetStringWidth           ; high: (str, const s8* face, const u8* prop, const float* scaleX) -> pixel width via Font_MeasureString (master font)
+0x088FC154  func  Font_CalcRightAlignX          ; high: (str, const s8* face, const int* x, const u8* prop, const float* scaleX) -> *x - width (master font)
+0x088FC198  func  Font_CalcCenterX              ; high: (str, const s8* face, const int* x, const u8* prop, const float* scaleX) -> *x - width/2 (master font)
+0x088FC214  func  Font_SetScissor               ; high: (const int* x0, y0, x1, y1) master font -> Font_EmitScissor (opcode 0xF, clamped to 480x272)
+0x088FC254  func  Font_SetCropRect              ; high: (const float* u0, v0, u1, v1) master font -> Font_EmitCropRect (opcode 0xE)
+0x088FCED4  func  Font_GetMaster                ; high: returns g_font_master_task->+0x70 (Font*)
+0x088FCEC4  func  Font_GetSecond                ; high: returns g_font_second_task->+0x70 (Font*)
+0x088FCBA8  func  FontSystem_IsLoaded           ; high: master+0x78 && second+0x78 (both fonts loaded); polled by Hud_StateLoadText, StageSelect_StateLoadText, ...
+0x088FCBE4  func  FontSystem_Release            ; high: --master+0x74; at 0 kills both font tasks (vtbl+0x10) and clears g_font_master_task / g_font_second_task; Hud_Exit + 28 menus
+0x088FCC70  func  FontSystem_Acquire            ; high: creates the two singleton FontTasks (new 0x7C, Task_ctorEx prio 0x7000 / 0x7200, vptr 0x08A87D70, Font component new 0xC0 vptr 0x08A87D58) on first use, then ++master+0x74; 30 callers (HudMenu_StateLoad, StageSelect_Ctor, OptionMenu_Ctor...)
+0x088FC93C  func  Text_ToFullWidthUtf8          ; medium: (out, in): ASCII -> full-width SJIS (Font_AsciiToSjis), then SJIS full-width letters/digits/kana/punct (table D_08A5CAA8 "，．：；...") -> 3-byte UTF-8 (82 60 'Ａ' -> EF BC A1); only caller 0x089F3800 (network code)
+#
+# ---- font: second font (g_font_second_task->+0x70) API, same opcodes ----
+0x088FC008  func  Font2_Printf                  ; high: (s16 x, s16 y, fmt, ...) same as Font_Printf on the second font
+0x088FC0C0  func  Font2_PrintfAtPen             ; high: (fmt, ...) second font, no SetPos
+0x088FBF7C  func  Font2_SetPos                  ; high: (const s16* x, const s16* y) second font -> Font_EmitSetPos
+0x088FBD70  func  Font2_SetColor                ; high: (const u32* rgba) second font opcodes 5+6
+0x088FBE78  func  Font2_SetProportional         ; high: (const u8*) second font opcode 0xC
+0x088FBEE0  func  Font2_SetZ                    ; high: (const float*) second font opcode 2
+0x088FBF94  func  Font2_SetFace                 ; high: (const s8*) second font opcode 8 (clamped to face count)
+0x088FBCD8  func  Font2_CalcRightAlignX         ; high: like Font_CalcRightAlignX on the second font
+0x088FBD1C  func  Font2_CalcCenterX             ; high: like Font_CalcCenterX on the second font
+#
+# ---- font: core (Font* this) ----
+0x088FA1AC  func  Font_EmitSetPos               ; high: (font, const s16* x, const s16* y): opcode 1 + x,y big-endian s16 into TextState+0x24 buffer
+0x088FA070  func  Font_EmitMovePos              ; high: (font, const s16* dx, const s16* dy): opcode 3 (relative pen move)
+0x088F9C80  func  Font_EmitScissor              ; high: (font, const int* x0,y0,x1,y1) clamps to 480/272, opcode 0xF + 4 floats -> TextState+0x3C..+0x48
+0x088F9DA8  func  Font_EmitCropRect             ; high: (font, const float* u0,v0,u1,v1) requires u0<=u1,v0<=v1; opcode 0xE -> TextState+0x2C..+0x38 (normalised sub-rect of each glyph cell, crops quad and UV)
+0x088F97EC  func  Font_PutString                ; high: (font, const char* sjis): per char, ASCII -> Font_AsciiToSjis then Font_PutSjisChar; SJIS lead bytes 0x81..0x9F/0xE0..0xFC take 2 bytes
+0x088F98AC  func  Font_VPrintf                  ; high: (font, fmt, ...) vsprintf + Font_PutString at current pen (used by MsgWin_DrawText)
+0x088F96B4  func  Font_PutSjisChar              ; high: (font, const u8* sjis): '\n' -> opcode 0xA; 0x8140 (full-width space) -> opcode 0xB; else Font_FindGlyph and opcode 9 + 3 glyph bytes, ++TextState+0x4C
+0x088F8D4C  func  Font_AsciiToSjis              ; high: (font, char c, u8 out[2]) -> 1: A-Z/a-z/0-9 -> 0x8260../0x8281../0x824F..; '\n' and punctuation mapped by a big compare chain to full-width SJIS
+0x088F9520  func  Font_FindGlyph                ; medium: (font, sjis, &x, &y, &page) looks the glyph up in the current face (TextState+5); returns found
+0x088F9384  func  Font_FindGlyphInFace          ; medium: (font, sjis, face, &x, &y, &page) same lookup for an explicit face (Font_MeasureString)
+0x088F9990  func  Font_MeasureString            ; high: (font, str, const s8* face, const u8* prop, const float* scaleX) -> width px: ' ' = space width (+0x24 prop / +0x20 fixed), glyph = per-glyph width or cell width, '\n' skipped
+0x088FB2D8  func  Font_ResetTextState           ; high: TextState defaults: colour FF,FF,FF,FF, pen 0, z 0xEFFF, scale 1.0/1.0, crop 0,0,1,1, scissor 0,0,480,272, glyph count 0
+0x088FB264  func  Font_Draw                     ; high: kVtbl_Font slot +0x10 (component draw PTMF {0,0x10}): clears the command buffer unless (D_09BB4524==0 && D_09BC5600->+0x32), then Component_Submit 0x08878614 (render layer +0x28 = 0xE)
+0x088FA2C8  func  Font_Render                   ; high: kVtbl_Font slot +0x14 (render callback): MsgWin_Update on the 6 windows (+0xA8), executes the command buffer (jump table D_08A34BE8[16]), batches glyph quads per page, sceGuDrawArray, then Font_ResetTextState
+0x088FB3C8  func  Font_Release                  ; high: FileReq_Close(+0x4C), frees +0x94, MsgWin_Delete x6 (+0xA8), deletes page textures +0x50[+0xA0], +0xA4, faces +0x9C (glyph tables +0x28), command buffer, TextState +0x90
+0x088FB970  func  Font_Dtor                     ; high: kVtbl_Font slot +0xC: vptr, Font_Release, Component dtor 0x08878760, optional delete
+0x088FB564  func  Font_LoadFontInfo             ; medium: (font, FONTINFO.BIN data) from FontTask_Update: allocates TextState/command buffer/faces/page tables, memcpy from the file, Font_ResetTextState; secondary fonts reuse the master's buffers (label Font_CopyMasterBuffers)
+#
+# ---- font: render opcode handlers (cases of Font_Render's jump table D_08A34BE8; not real functions) ----
+0x088FAE9C  func  FontRender_OpLoopEnd          ; high: case 0/default of D_08A34BE8: loops while ptr < TextState+0x24, then batches/draws glyph quads per page with sceGu (rest of Font_Render)
+0x088FAA38  func  FontRender_OpSetPos           ; high: opcode 1: pen x/y (+6/+8) and line start (+0xC/+0xE) from 2 big-endian s16
+0x088FAA84  func  FontRender_OpSetZ             ; high: opcode 2: TextState+0xA = (s16)float
+0x088FAABC  func  FontRender_OpMovePos          ; high: opcode 3: pen += (dx,dy), line start updated
+0x088FAB28  func  FontRender_OpAddZ             ; high: opcode 4: TextState+0xA += float
+0x088FAD30  func  FontRender_OpSetRGB           ; high: opcode 5: TextState+0..+2
+0x088FAD58  func  FontRender_OpSetAlpha         ; high: opcode 6: TextState+3
+0x088FAD68  func  FontRender_OpSetScale         ; high: opcode 7: +0x10/+0x14 floats, +0x28 = (scale != 1,1)
+0x088FA430  func  FontRender_OpSetFace          ; high: opcode 8: current face = next byte
+0x088FA43C  func  FontRender_OpGlyph            ; high: opcode 9: builds a textured quad (colour ABGR from +0..+3, z +0xA, scale, crop rect +0x2C..+0x38) and advances the pen
+0x088FAB70  func  FontRender_OpNewline          ; high: opcode 0xA: x = line start, y += cell height(+0x22)(*scaleY if scaled) + spacing +0x18
+0x088FAC10  func  FontRender_OpFullSpace        ; high: opcode 0xB: advance pen by space width (+0x24 proportional / +0x20 cell width) * scaleX
+0x088FAD0C  func  FontRender_OpSetProportional  ; high: opcode 0xC: TextState+4 = byte != 0
+0x088FAD20  func  FontRender_OpSetLineSpacing   ; high: opcode 0xD: TextState+0x18 = s8
+0x088FADC0  func  FontRender_OpSetCropRect      ; high: opcode 0xE: 4 floats -> +0x2C..+0x38, +0x29 = not (0,0,1,1)
+0x088FAE2C  func  FontRender_OpSetScissor       ; high: opcode 0xF: 4 floats -> int +0x3C..+0x48
+#
+# ---- font: tasks ----
+0x088FBC60  func  FontTask_Dtor                 ; high: kVtbl_FontTask slot +0xC: vptr, font component vtbl+8 (delete), Task_dtor, optional delete
+0x088FBC50  func  FontTask_Exit                 ; high: kVtbl_FontTask slot +0x24, returns 1
+0x088FBA28  func  FontTask_RunState             ; high: kVtbl_FontTask slot +0x2C (state PTMF {0,0x2C} installed after loading): __ptmf_scall on +0x64
+0x088FBA20  func  FontTask_StateIdle            ; high: FontTask +0x64 run PTMF (D_08A5CCE8): empty
+0x088FB9D8  func  FontTask_DrawSlot             ; medium: kVtbl_FontTask slot +0x30: resets the font's command buffer write ptr + Font_ResetTextState, then Proc_RunComponents
+0x08A87D70  data  kVtbl_FontTask                ; high: stored at FontTask+0x4C by FontSystem_Acquire / FontTask_Dtor; slots Task_Delete, FontTask_Dtor, ..., FontTask_Init(+0x1C), FontTask_Exit(+0x24), FontTask_RunState(+0x2C), FontTask_DrawSlot(+0x30)
+0x08A87D58  data  kVtbl_Font                    ; high: Font component vtable (FontSystem_Acquire, Font_Dtor): +8 0x0881A074, +0xC Font_Dtor, +0x10 Font_Draw, +0x14 Font_Render
+0x09BE3184  data  g_font_second_task    4       ; high: second singleton FontTask (prio 0x7200) created by FontSystem_Acquire; Font2_* API
+0x08A34BE8  data  kFontRenderOpTable    0x40    ; high: Font_Render opcode jump table, 16 entries (FontRender_Op*)
+0x088F9ECC  func  Font_EmitScale                ; high: (font, const float* sx, const float* sy) opcode 7
+0x088F9F74  func  Font_EmitColor                ; high: (font, const u32* rgba) opcodes 5 + 6
+0x088FA124  func  Font_EmitZ                    ; high: (font, const float* z) opcode 2
+0x088FA260  func  Font_EmitFace                 ; high: (font, const s8* face) clamps to +0x98, TextState+5, opcode 8
+0x088F9930  func  Font_GetLineHeight            ; high: (font, const s8* face, const float* scaleY) -> (int)(face cell height +0x22 * scaleY)
+#
+# ---- message windows (typewriter text boxes with <TAG> markup, owned by the master Font at +0xA8[6]) ----
+# MsgWin (0x6C): +0 user value, +4 s8 state (1 idle, 2 typing, 3 <WAIT> timer, 4 waiting at <RET>, 5 waiting at <PAGE>, 6 continue line, 7 next page, 8 done), +5 prev state,
+#   +6 u8 visible, +7 u8 skip-to-end, +8 u8 auto-advance at <RET> / +0xC float delay s, +0x10 u8 auto-advance at <PAGE> / +0x14 float delay,
+#   +0x18 x, +0x1C y, +0x20 s16, +0x24 box height?, +0x28 box width?, +0x2C u8 typewriter on, +0x2E/+0x30 u16 speed (chars/s, <SPEED>), +0x34 float timer,
+#   +0x38/+0x3C float chars shown, +0x44 int char count, +0x48 text buffer (0x1000), +0x4C/+0x50/+0x54/+0x58 text ptrs, +0x5C/+0x60/+0x64 MsgStyle* (0x18 each:
+#   +0 s8 face, +1 halign, +2 valign, +4 u32 colour, +8 u8 proportional, +0xC/+0x10 float scale, +0x14 s16 line spacing), +0x68 token array (0x2C each: +0 type
+#   1 RET 2 PAGE 5 SPEED 6 WAIT, +2 width, +4 height, +0xA/+0xC s16 x/y, +0x10 float wait).
+# Handle API: handle = MsgWin_Open(...) 0..5 or -1; status 1000 idle / 1001 typing / 1002 at RET / 1003 at PAGE / 1004 done; commands 2000 start, 2001 stop, 2002 next line, 2003 next page, 2004 skip.
+0x088FF594  func  MsgWin_Open                   ; high: allocates a free slot in Font+0xA8[6] (new 0x6C, MsgWin_Ctor), stores position/size/style args (face a0 clamped to face count, x a1, y a2, +0x24 a3, +0x28 t0, scale f12/f13, align t1/t2, colour t3, stack: proportional, spacing, typewriter, speed, user value, text), MsgWin_AppendText; returns handle or -1 (also -1 until FontSystem_IsLoaded)
+0x088FF514  func  MsgWin_Close                  ; high: (handle) MsgWin_FreeBuffers + delete, clears the Font+0xA8 slot
+0x088FF484  func  MsgWin_SetText                ; high: (handle, text) resets text ptrs/counters, restores default style (+0x60 -> +0x5C), state 1, MsgWin_AppendText
+0x088FF284  func  MsgWin_GetStatus              ; high: (handle) state -> 1000 idle, 1001 typing/wait, 1002 at <RET>, 1003 at <PAGE>, 1004 done, else -1 (jump table D_08A34C4C)
+0x088FF318  func  MsgWin_SendCommand            ; high: (handle, cmd) 2000 start (1/8 -> 2), 2001 stop (2/8 -> 1), 2002 next line (4 -> 6), 2003 next page (5 -> 7), 2004 skip (+7 = 1)
+0x088FF184  func  MsgWin_Show                   ; high: (handle) +6 = 1 (MsgWin_Update runs only while set)
+0x088FF144  func  MsgWin_Hide                   ; high: (handle) +6 = 0
+0x088FF0E8  func  MsgWin_SetAutoNextLine        ; high: (handle, u8 on, float delay) +8/+0xC: <RET> stops auto-advance after delay seconds
+0x088FF08C  func  MsgWin_SetAutoNextPage        ; high: (handle, u8 on, float delay) +0x10/+0x14: <PAGE> auto-advance
+0x088FF21C  func  MsgWin_SetPos                 ; high: (handle, x, y) +0x18/+0x1C then MsgWin_Layout
+0x088FF1C4  func  MsgWin_SetField20             ; medium: (handle, v) +0x20 (s16 read by layout) then MsgWin_Layout
+0x088FE6A0  func  MsgWin_Update                 ; high: called per window from Font_Render; skipped unless +6; 9-state machine (jump table D_08A34C28): typewriter advance by speed*dt (System_Get()+8), <WAIT> timer, <RET>/<PAGE> stops with auto-advance; then MsgWin_DrawText
+0x088FE428  func  MsgWin_DrawText               ; high: emits the visible part of the laid-out tokens with Font_EmitFace/Scale/Color/Z/SetPos + Font_VPrintf
+0x088FDA38  func  MsgWin_Layout                 ; high: tokenises the text (MsgWin_ParseTag, "<WAIT", "<SPEED"), measures words with Font_MeasureString/Font_GetLineHeight, wraps lines into the box, MsgWin_AlignLine; 5.6 KB stack
+0x088FCEE4  func  MsgWin_ParseTag               ; high: parses one markup tag: <RET> <PAGE> <FONT n>..</FONT> <RGBA r,g,b,a> <COLOR> <ALPHA> <SCALE> <HALIGN LEFT|RIGHT|CENTER> <VALIGN TOP|MIDDLE|BOTTOM> <SPEED> <WAIT> (atoi/atof)
+0x088FD90C  func  MsgWin_AlignLine              ; medium: sets token x/y (+0xA/+0xC) for one line from style halign (1 right, 2 centre) / valign (3,4,5) and window +0x18/+0x1C
+0x088FE140  func  MsgWin_AppendText             ; high: copies text into the window buffer at +0x50: SJIS kept, ASCII -> Font_AsciiToSjis, <...> tags and '&' escapes kept raw
+0x088FED90  func  MsgWin_Ctor                   ; medium: only caller MsgWin_Open (new 0x6C); MsgWin_InitBuffers
+0x088FEBD4  func  MsgWin_InitBuffers            ; high: new[0x1000] text buffer +0x48 (ptrs +0x4C..+0x58), three 0x18-byte MsgStyle (+0x5C/+0x60/+0x64: face 0, align 0/3, colour -1, scale 1.0), token array
+0x088FEB3C  func  MsgWin_FreeBuffers            ; high: frees the text buffer, styles and token array (MsgWin_Close, MsgWin_Delete)
+0x088FED3C  func  MsgWin_Delete                 ; high: (win, flags) MsgWin_FreeBuffers + optional delete; Font_Release on each +0xA8 slot
+0x088FEE38  func  Text_ReplaceVarTag            ; high: (out, in, name, const char* value): copies SJIS text, replaces "<%NAME>" tags whose name (spaces stripped) == name with sprintf("%s", value), other tags kept
+0x088FEE18  func  Text_SubstituteVar            ; high: wrapper of Text_ReplaceVarTag returning 1 (0x089C5850, 0x08A114B0)
+0x08A34C28  data  kMsgWinStateTable     0x24    ; high: MsgWin_Update state jump table (9)
+0x08A34C4C  data  kMsgWinStatusTable    0x24    ; high: MsgWin_GetStatus jump table (9)
+#
+# ---- sound wrappers (gated by g_sdMuted) ----
+0x09BE3178  data  g_sdMuted             1       ; high: u8; when set the Sd_*Checked wrappers do nothing (written by Sd_SetMuted from GameScene_Create/Update/Dtor)
+0x08A5C79C  data  g_sdHearDistance      4       ; high: float max distance for 3D sound volume falloff (Sd_Calc3DPanVol, set by Sd_SetHearDistance)
+0x088F7B9C  func  Sd_PlayChecked                ; high: (code, force): Sd_Play(code) if code && (force || !g_sdMuted); 501 callers (UI/HUD sounds)
+0x088F7834  func  Sd_PlayAt                     ; high: (code, const vec3* pos): Sd_Calc3DPanVol then Sd_PlayEx3(code, pan, vol) unless g_sdMuted; 241 callers
+0x088F7898  func  Sd_Calc3DPanVol               ; high: (s16* pan, s16* vol, const vec3* pos, halve): pan 1..128 (64 centre) from angle to camera D_09BC55DC (+0x180 eye, +0x190 target); vol 255 within 5 units, linear to 0 at g_sdHearDistance; halves vol if a3
+0x088F7A94  func  Sd_SetHearDistance            ; high: g_sdHearDistance = f12 (GameScene_Create/Update)
+0x088F7AA0  func  Sd_UpdateVolPan               ; medium: (code, vol, pan, -, panCentre): Sd_SetControlType3 0x0898714C(code, vol) + Sd_Control3(code, 2, (pan-panCentre)*2) unless g_sdMuted; doors/lifts moving
+0x088F7B1C  func  Sd_PlayPanVolChecked          ; high: (code, pan, vol): Sd_PlayEx3 unless g_sdMuted or code 0
+0x088F7B70  func  Sd_PlayCentered               ; high: tail Sd_PlayEx3(code, 0x40, 1)
+0x088F7B7C  func  Sd_PlayExNonZero              ; high: Sd_PlayEx(code, ...) if code != 0
+0x088F7BD4  func  Sd_IsMuted                    ; high: returns g_sdMuted
+0x088F7BE0  func  Sd_SetMuted                   ; high: g_sdMuted = a0
+#
+# ---- physics: rigid-body / ragdoll world (g_physWorld, created by ObjMgr_Ctor, stepped by ObjMgr_Update) ----
+# PhysBody (0x298, vptr kVtbl_PhysBody at +0x294): +4 mode (0 = follows parent/kinematic, else simulated), +0xC u8 sleeping (HumanMotion_SetBodiesFlag),
+#   +0xD u8 has-correction, +0x10[] child bodies (count +0x88), +0x8C vec3, +0x98/+0xA4 joint offsets, +0xB4 parent PhysBody*, +0xC4 anchor + +0xD0 length,
+#   +0xD4/+0xE0 anchor (local/world), +0xEC/+0xF8 angle limits max/min (clamped to +-pi), +0x104 float, +0x108 mass, +0x110 position, +0x11C previous position,
+#   +0x128 velocity, +0x138 impulse sum (+0x144 count), +0x148 force accumulator, +0x154 orientation quat, +0x164 quat, +0x178/+0x188 vec4 (+/-),
+#   +0x198 rotation matrix, +0x218 matrix copy, +0x258/+0x264 contact accumulators, +0x288 max impact, +0x290 field.
+0x09BE20B8  data  g_physWorld           4       ; high: PhysWorld* singleton (PhysWorld_Create / PhysWorld_Destroy)
+0x09BE20BC  data  g_physBodies          0x7D0   ; high: PhysBody*[500] registered bodies (PhysWorld_AddBody / PhysWorld_RemoveBody)
+0x09BE288C  data  g_physBodyCount       4       ; high: number of registered bodies
+0x09BDC670  data  g_physSinTable                ; medium: lookup table filled by PhysSinTable_Init (Taylor-series sin, 2*pi/4096 constants)
+0x08A5C660  data  g_randLcgSeed         4       ; high: seed of RandLcg_Range (LCG multiplier 0x0260BCD5, 7 rounds)
+0x08A87BA8  data  kVtbl_PhysWorld               ; high: stored by PhysWorld_Create; +8 PhysWorld_Dtor
+0x08A87B9C  data  kVtbl_PhysBody                ; high: stored at body+0x294 by PhysBody_Ctor / PhysBody_Dtor
+0x088F52C0  func  PhysWorld_Create              ; high: ObjMgr_Ctor: new PhysWorld (vptr 0x08A87BA8) -> g_physWorld, clears g_physBodies/g_physBodyCount, PhysSinTable_Init
+0x088F527C  func  PhysWorld_Destroy             ; high: ObjMgr_Dtor: virtual delete g_physWorld, clears it
+0x088F51CC  func  PhysWorld_Dtor                ; high: kVtbl_PhysWorld +8: clears g_physBodies[500] and g_physBodyCount, optional delete
+0x088F4820  func  PhysWorld_Step                ; medium: only caller ObjMgr_Update: per registered body integrates forces/velocity, joint/angle constraints, collisions (PhysWorld_CollideBody), writes matrices; 618 insns
+0x088F4134  func  PhysWorld_AddBody             ; high: puts the body in the first free g_physBodies slot (500), ++g_physBodyCount
+0x088F40C4  func  PhysWorld_RemoveBody          ; high: clears the body's g_physBodies slot, --g_physBodyCount
+0x088F46E0  func  PhysWorld_CollideBody         ; medium: per body and its children: PhysBody_CollideObjects, PhysBody_KeepParentDistance, body-vs-body pairs (PhysWorld_CollideBodyPair) over g_physBodies, ObjMgr_EndGatherNearby
+0x088F45C0  func  PhysWorld_CollideBodyPair     ; medium: PhysBody_TestPair on two bodies and their children, PhysBody_AddContactEx on hits
+0x088F41A4  func  PhysBody_CollideObjects       ; medium: ObjMgr_GatherNearby + ObjMgr_HitTestGathered around the body, HitList_* results -> PhysBody_AddContact
+0x088F30E4  func  PhysBody_TestPair             ; medium: (a, b..., other t0, flag t1): skips self/parent/child pairs and mode-1 bodies, sphere test between the two bodies
+0x088F2BA8  func  PhysBody_AddContact           ; medium: +0x258 += normal, +0x288 = max(impact), +0x264 -= push, velocity reflection
+0x088F2D34  func  PhysBody_AddContactEx         ; medium: like PhysBody_AddContact for body-vs-body contacts (236 insns)
+0x088F2A4C  func  PhysBody_ApplyCorrection      ; high: if +0xD: position += +0x264, returns 1
+0x088F2A84  func  PhysBody_KeepParentDistance   ; medium: vector from parent position (+0xB4)->+0x110, length/normalise, pulls the body back to its joint distance
+0x088F2070  func  PhysBody_SolveJoint           ; medium: (body, f12) for jointed simulated bodies (+0xB4, +4): position constraint against the parent anchor
+0x088F22F4  func  PhysBody_UpdateOrientation    ; medium: quat from matrix (+0x154 from +0x198), quat mul with +0x164, to/from Euler with angle limits (+0xEC/+0xF8), back to matrix
+0x088F1FB0  func  PhysBody_ConstrainToParent    ; medium: for kinematic jointed bodies: anchor +0xD4 rotated by parent +0x198 -> +0xE0, follows parent position
+0x088F35F0  func  PhysBody_AttachToParent       ; medium: (body, parent, f12..f14 anchor): PhysWorld_RemoveBody, +0xB4 = parent, anchor +0xC4 and its length +0xD0, matrices
+0x088F3BB4  func  PhysRagdoll_Create            ; medium: (count, PhysBody** out, desc table, f12): new + PhysBody_Ctor per joint, PhysBody_Init, parents/anchors/limits from the descriptor table; HumanMotion_InitRagdoll (22 joints, D_08A4E090) and EnemyRagdoll_Init
+0x088F3B78  func  PhysBody_Ctor                 ; high: vptr kVtbl_PhysBody at +0x294, PhysBody_InitFields, PhysWorld_AddBody
+0x088F3B1C  func  PhysBody_Dtor                 ; high: kVtbl_PhysBody +8: vptr, PhysWorld_RemoveBody, optional delete
+0x088F1D34  func  PhysBody_InitFields           ; high: clears flags/children/vectors, identity matrices (only caller PhysBody_Ctor)
+0x088F1CA0  func  PhysBody_ClearContacts        ; high: zeroes +0x258/+0x264/+0x270/+0x27C, +0x134, +0x288, +0x138
+0x088F3A40  func  PhysBody_Init                 ; medium: (body, mode, const vec3* pos, mass f12, f13): +4 mode, position/previous position, +0x108/+0x10C (mass <= 1e-5 treated as static)
+0x088F3370  func  PhysBody_AddForce             ; high: (body, const vec3* f): adds to +0x148 of the body or its nearest simulated (+4 != 0) ancestor; HumanMotion_AddJointImpulse
+0x088F3330  func  PhysBody_FlushForce           ; high: velocity +0x128 += force +0x148, force = 0
+0x088F32C8  func  PhysBody_ResolveImpulses      ; high: if +0x144: velocity = impulse sum +0x138 / count, clears both
+0x088F34D8  func  PhysBody_ResetMotion          ; high: velocity, force and +0x134 = 0
+0x088F34BC  func  PhysBody_SetVelocity          ; high: +0x128..+0x130 = *a1
+0x088F352C  func  PhysBody_GetVelocity          ; high: (out, body) out = +0x128
+0x088F3548  func  PhysBody_SetMatrix            ; high: (body, mtx) copies to +0x218 and +0x198, orientation quat +0x154 = PhysQuat_FromMtx44
+0x088F3934  func  PhysBody_GetMatrix            ; high: (out, body) copies the 0x40-byte matrix +0x198
+0x088F35BC  func  PhysBody_SetPosition          ; high: +0x110 and previous +0x11C = *a1
+0x088F399C  func  PhysBody_GetPosition          ; high: (out, body) out = +0x110
+0x088F3964  func  PhysBody_SetPrevPosition      ; high: +0x11C = *a1
+0x088F3980  func  PhysBody_GetPrevPosition      ; high: (out, body) out = +0x11C
+0x088F35AC  func  PhysBody_AddPosition          ; high: +0x110 += *a1 (tail PhysVec3_AddInPlace)
+0x088F35B4  func  PhysBody_AddPositionB         ; high: identical to PhysBody_AddPosition (second copy used by PhysWorld_Step)
+0x088F39F8  func  PhysBody_GetJointPosA         ; high: (out, body) position + +0x98
+0x088F39C0  func  PhysBody_GetJointPosB         ; high: (out, body) previous position + +0xA4
+0x088F3790  func  PhysBody_GetChild             ; high: (body, i) +0x10[i] if i < +0x88 else 0
+0x088F37B8  func  PhysBody_GetChildCount        ; high: returns +0x88
+0x088F39B8  func  PhysBody_GetMode              ; high: returns +4
+0x088F3B0C  func  PhysBody_SetSleeping          ; high: +0xC = a1 (HumanMotion_SetBodiesFlag passes !on)
+0x088F3B14  func  PhysBody_IsSleeping           ; high: returns u8 +0xC
+0x088F3B04  func  PhysBody_HasCorrection        ; high: returns u8 +0xD
+0x088F3874  func  PhysBody_SetAngleMax          ; high: (f12..f14) each clamped to <= pi -> +0xEC..+0xF4
+0x088F3804  func  PhysBody_SetAngleMin          ; high: (f12..f14) each clamped to >= -pi -> +0xF8..+0x100
+0x088F38E4  func  PhysBody_UpdateWorldAnchor    ; high: if parent +0xB4: +0xE0 = old +0xD4, then +0xD4 = anchor +0xC4 rotated by the parent matrix +0x198
+0x088F37C0  func  PhysBody_SetVec178            ; medium: +0x178 = vec4 a1, +0x188 = (-x,-y,-z,w)
+0x088F3A30  func  PhysBody_SetVec8C             ; high: +0x8C..+0x94 = f12..f14
+0x088F3AE4  func  PhysBody_GetCorrectionDir     ; high: (body, out) out = normalised +0x264 (HumanMotion_GetBodyPosition)
+0x088F3524  func  PhysBody_GetField134          ; high: returns float +0x134
+0x088F32B0  func  PhysBody_SetField104          ; high: +0x104 = f12
+0x088F32B8  func  PhysBody_GetField104          ; high: returns +0x104
+0x088F32C0  func  PhysBody_GetMass              ; medium: returns +0x108 (mass set by PhysBody_Init)
+0x088F1FA0  func  PhysBody_GetField290          ; high: returns +0x290
+0x088F1FA8  func  PhysBody_SetField290          ; high: +0x290 = a1 (HumanMotion_SetRagdoll)
+0x088F19A0  func  PhysSinTable_Init             ; medium: fills g_physSinTable with Taylor-series sin values (constants 2pi, 4096, 1/6, 1/120, 1/5040); PhysWorld_Create
+0x088F1C38  func  RandLcg_Range                 ; high: (n): g_randLcgSeed = seed * 0x0260BCD5 (x7), returns ((seed & 0xFFFF0) >> 4) % n; Human_Update, Player_Die
+0x088F0334  func  Mtx44_FromSegmentDir               ; medium: (a0, a1, const vec3* p0, const vec3* p1): dir = p1 - p0, then 0x088EFF4C(a0, a1, &dir) (SpringChain code 0x08920810)
+#
+# ---- physics: vector / matrix / quaternion helpers ----
+0x088F1144  func  PhysVec4_Set                  ; high: v = (f12,f13,f14,f15)
+0x088F1990  func  PhysVec3_Set                  ; high: v = (f12,f13,f14); 44 callers
+0x088F15A0  func  PhysVec3_AddInPlace           ; high: a += b, returns a
+0x088F1568  func  PhysVec3_SubInPlace           ; high: a -= b, returns a
+0x088F153C  func  PhysVec3_ScaleInPlace         ; high: v *= f12
+0x088F1510  func  PhysVec3_DivInPlace           ; high: v /= f12
+0x088F167C  func  PhysVec3_Add                  ; high: out = a + b
+0x088F1624  func  PhysVec3_Sub                  ; high: out = a - b
+0x088F15D8  func  PhysVec3_Scale                ; high: out = v * f12
+0x088F1960  func  PhysVec3_Dot                  ; high: returns a.b
+0x088F1910  func  PhysVec3_Length               ; high: sqrt(x2+y2+z2) (0 if 0)
+0x088F1784  func  PhysVec3_Normalize            ; high: in place, no-op for zero length
+0x088F16D4  func  PhysVec3_NormalizeGetLen      ; high: (v, float* len) normalises in place and stores the length
+0x088F1824  func  PhysVec3_Project              ; high: (out, axis, v): axis * dot(axis,v)/|axis|^2 (0 if |axis|^2 < 1e-5)
+0x088F0ED8  func  PhysVec4_Add                  ; high: out = a + b (4 floats)
+0x088F0F48  func  PhysVec4_Div                  ; high: out = v / f12 (4 floats)
+0x088F0FA8  func  PhysQuat_Mul                  ; high: out = a * b (quaternion product)
+0x088F1078  func  PhysQuat_Normalize            ; high: in place; zero length -> (0,0,0,1)
+0x088F0B78  func  PhysQuat_FromMtx44            ; high: (q, m) trace-based matrix -> quaternion (Shepperd)
+0x088F0DD4  func  PhysQuat_ToMtx44              ; high: (q, m) quaternion -> rotation matrix (s = 2/|q|^2)
+0x088F05E8  func  PhysQuat_FromEuler            ; high: (q, angles xyz) half-angle Vfpu_Sin/Vfpu_Cos products
+0x088F0380  func  PhysQuat_ToEuler              ; medium: (q, out angles) via atan2f/sqrt with gimbal-lock branch
+0x088F0948  func  PhysQuat_FromTwoVectors       ; medium: (q, a, b) rotation taking direction a to b (normalises both)
+0x088F14C8  func  PhysMtx44_Identity            ; high: 4x4 identity (15 callers)
+0x088F1414  func  PhysMtx44_Transpose           ; high: (in, out) transpose via a stack copy
+0x088F11A4  func  PhysMtx44_Mul                 ; medium: 4x4 product of a2 and a3 (copies a2 first, safe in place)
+0x088F1158  func  PhysMtx33_Copy                ; high: (src, dst) copies the 3x3 rotation part (rows of 0x10)
+0x088F1398  func  PhysMtx33_TransformVec        ; high: (-, out a1, m a2, v a3) out = 3x3 rotation of v
+#
+# ---- motion players: blend helpers + ragdoll-capable MotionPlayer subclass used by enemies (EnemyRes_LoadAll / Enemy_LoadModel) ----
+# RagdollMotionPlayer (MotionPlayer 0x12AC + ~0x68): +0x12AC u8, +0x12B0 int, +0x12B4 u8 ragdoll on, +0x12B8 PhysBody*[22], +0x1310; joint count = *(+0x10)+0x1C
+0x088F883C  func  MotionPlayer_StartBlend       ; high: (mp, motion, flag, speed f12): MotionPlayer_CapturePoseA(current), +0x68 = 1 (blending), MotionPlayer_CapturePoseB(motion, flag, speed); Creature_UpdateMotionBlend, Human_SelectMotion
+0x088F8834  func  MotionPlayer_SetBlendWeight   ; high: +0x64 = f12 (cross-fade weight)
+0x088F882C  func  MotionPlayer_EndBlend         ; high: +0x68 = 0
+0x08A87CFC  data  kVtbl_RagdollMotionPlayer     ; high: stored by RagdollMotionPlayer_Ctor/Dtor; slots +8 Dtor, +0xC RagdollMotionPlayer_Update, +0x10 MotionPlayer_BuildMatrices
+0x088F8960  func  RagdollMotionPlayer_Ctor      ; high: MotionPlayer_ctor + vptr 0x08A87CFC, clears +0x12AC..+0x1310 (22 body slots); EnemyRes_LoadAll, Enemy_LoadModel (+5 enemy loaders)
+0x088F88AC  func  RagdollMotionPlayer_Dtor      ; high: slot +8: deletes the 22 PhysBodies +0x12B8[] (vtbl at body+0x294), MotionPlayer_dtor, optional delete
+0x088F8658  func  RagdollMotionPlayer_Update    ; medium: slot +0xC: while ragdoll, reads body positions/matrices back into the joints (PhysBody_GetPosition/GetMatrix), else MotionPlayer update 0x0887B0A8
+0x088F851C  func  RagdollMotionPlayer_InitRagdoll ; medium: PhysRagdoll_Create for the skeleton's joints (EnemyRes_LoadAll x9), like HumanMotion_InitRagdoll
+0x088F8214  func  RagdollMotionPlayer_SetRagdoll ; medium: like HumanMotion_SetRagdoll: wakes bodies (PhysBody_SetSleeping), seeds from joint matrices (PhysBody_SetPosition/SetMatrix/ResetMotion/UpdateWorldAnchor), RagdollMotionPlayer_Update
+0x088F8184  func  RagdollMotionPlayer_IsRagdoll ; high: returns u8 +0x12B4 (EnemyRes_Draw and 4 enemy callers)
+0x088F8514  func  RagdollMotionPlayer_SetField12B0 ; high: +0x12B0 = a1 (enemy loaders)
+0x088F818C  func  RagdollMotionPlayer_SetBodiesFlag ; high: PhysBody_SetSleeping(!a1) on every joint body (like HumanMotion_SetBodiesFlag)
+0x088F8110  func  RagdollMotionPlayer_AddJointImpulse ; high: (mp, joint, f12..f14) PhysBody_AddForce on body +0x12B8[joint] (like HumanMotion_AddJointImpulse)
+0x088F7E5C  func  RagdollMotionPlayer_GetBodyPosition ; medium: (mp, joint, out vec4, f12): from PhysBody_GetCorrectionDir/GetField134/PhysBody_GetPosition; like HumanMotion_GetBodyPosition
+0x088F7F34  func  RagdollMotionPlayer_GetJointMatrix ; medium: (out, mp, joint): joint matrix from the body when ragdoll, else from the pose (+8 matrices, 0x40 per joint)
+#
+# ---- spawned helper objects ----
+# DelayedSound (factory type 0x3A, 0xE0 bytes): +0xD0 sound code, +0xD4 delay frames, +0xD8 owner id, +0xDC u8 positional
+0x08A87CB4  data  kVtbl_DelayedSound            ; high: stored by DelayedSound_Ctor/Dtor
+0x088F7CA8  func  DelayedSound_Spawn            ; high: (pos, owner, code, delay, positional): GameObject_Spawn(0x3A), ObjId_Alloc(0xB), copies pos, GameMsg_Send(1) + ObjMgr_AddObject; Human_UpdateFire, Human_SpawnType3AAhead
+0x088F7E1C  func  DelayedSound_Ctor             ; high: GameObject_CreateByType (new 0xE0): GameObject_Ctor + vptr 0x08A87CB4
+0x088F7DBC  func  DelayedSound_Dtor             ; high: slot 0: GameObject_Dtor + optional delete
+0x088F7D8C  func  DelayedSound_Reset            ; high: slot 1: GameObject_Reset, clears +0xD0..+0xD8
+0x088F7C6C  func  DelayedSound_OnSetup          ; high: slot 6: flags +0xA4 |= 0x20000, +0xB5 = 1, state DelayedSound_StateWait
+0x088F7C64  func  DelayedSound_OnRelease        ; high: slot 7: tail GameObject_OnRelease
+0x088F7BEC  func  DelayedSound_StateWait        ; high: counts +0xD4 down, then Sd_PlayAt(code, this) if +0xDC else Sd_PlayChecked(code, 0), GameObject_Kill
+# DynLight (factory type 0x39, 0xE0 bytes): +0xD0 colour, +0xD4 float radius/intensity, +0xD8 s16 lifetime frames (<0 = until outside the player cell)
+0x08A87D10  data  kVtbl_DynLight                ; high: stored by DynLight_Ctor/Dtor
+0x088F8AE4  func  DynLight_Spawn                ; medium: (pos, u32 colour, s16 frames (scaled by mgr+0x15C), room, parent, f12): GameObject_Spawn(0x39), ObjId_Alloc(0xA), ObjMgr_AddChild/AddObject; muzzle flashes (Human_EmitShotEvent, Human_UpdateFire), ObjType46 colour 0xFF80FFFF; type 0x39 objects are read by 0x0880FAE0
+0x088F8D0C  func  DynLight_Ctor                 ; high: GameObject_CreateByType (new 0xE0): GameObject_Ctor + vptr 0x08A87D10
+0x088F8CAC  func  DynLight_Dtor                 ; high: slot 0: GameObject_Dtor + optional delete
+0x088F8C7C  func  DynLight_Reset                ; high: slot 1: GameObject_Reset, clears +0xD0/+0xD4/+0xD8
+0x088F8AB0  func  DynLight_OnSetup              ; high: slot 6: flags +0xA4 |= 0x10000, state DynLight_StateStart
+0x088F8AA8  func  DynLight_OnRelease            ; high: slot 7: tail GameObject_OnRelease
+0x088F8A24  func  DynLight_StateStart           ; high: +0xB5 = 1, next state DynLight_StateCountdown; with lifetime < 0 pauses itself once outside the player cell
+0x088F89E4  func  DynLight_StateCountdown       ; high: --lifetime +0xD8, GameObject_Kill at 0
+#
+# ---- trigger areas (GameObject subclasses created by GameObject_CreateByType; +0xD0 trigger record, +0xD4 FileReq*[+0xDA], +0xE0 shape) ----
+# record (+0xD0): +2 s8 -> +0xD8, s16 list offsets at +8 (objects to spawn/load via 0x088EC808), +0xA (ids to kill), +0xC (ids to pause), ... lists of u16 ids at +0x14, 0xFFFF-terminated
+0x08A87C08  data  kVtbl_TriggerArea             ; high: stored by TriggerArea_Ctor/Dtor; slots Dtor, Reset, ..., OnSetup(6), OnRelease(7), TriggerArea_Fire(8)
+0x08A87BC0  data  kVtbl_TriggerCylinder         ; high: stored by TriggerCylinder_Ctor/Dtor
+0x08A87C50  data  kVtbl_TriggerBox              ; high: stored by TriggerBox_Ctor/Dtor
+0x088F6B1C  func  TriggerArea_Ctor              ; high: GameObject_Ctor + vptr 0x08A87C08 (base of TriggerCylinder/TriggerBox; also a factory type itself)
+0x088F6ABC  func  TriggerArea_Dtor              ; high: slot 0: GameObject_Dtor + optional delete
+0x088F6A88  func  TriggerArea_Reset             ; high: slot 1: GameObject_Reset + clears trigger fields
+0x088F6954  func  TriggerArea_OnSetup           ; high: slot 6: flags |= 0x8000, +0xD8 = record+2, opens the record's file list (0x088EC808) into new[] +0xD4 (count +0xDA); +0xB5 = 1 when none
+0x088F6870  func  TriggerArea_OnRelease         ; high: slot 7: FileReq_Close on +0xD4[+0xDA], frees it, deletes the record +0xD0 for ids >= 0x10000, GameObject_OnRelease
+0x088F6604  func  TriggerArea_Fire              ; high: slot 8 (msg 3), shared by all three vtables: for the record's id lists: start (0x088EC810), GameObject_Kill, GameObject_SetPause(1), and GameMsg_Send2 to listed objects
+0x088F65CC  func  TriggerCylinder_Ctor          ; high: TriggerArea_Ctor + vptr 0x08A87BC0 (GameObject_CreateByType)
+0x088F656C  func  TriggerCylinder_Dtor          ; high: slot 0
+0x088F6544  func  TriggerCylinder_Reset         ; high: slot 1 -> TriggerArea_Reset
+0x088F6500  func  TriggerCylinder_OnSetup       ; high: slot 6: TriggerArea_OnSetup, state TriggerCylinder_StateWatch
+0x088F6488  func  TriggerCylinder_OnRelease     ; high: slot 7 -> TriggerArea_OnRelease (+ delete of +0xE0 shape)
+0x088F6310  func  TriggerCylinder_StateWatch    ; medium: follows parent (+0xB9, +0x88 pos + +0x30), tests the watched object (mgr+0xD0+0x84) against a vertical cylinder (+0xE0: y range +4/+8, radius +0xC via 0x08906B34 2D distance), GameMsg_Send2 when inside
+0x088F6FBC  func  TriggerBox_Ctor               ; high: TriggerArea_Ctor + vptr 0x08A87C50 (GameObject_CreateByType)
+0x088F6F5C  func  TriggerBox_Dtor               ; high: slot 0
+0x088F6F34  func  TriggerBox_Reset              ; high: slot 1 -> TriggerArea_Reset
+0x088F6EF0  func  TriggerBox_OnSetup            ; high: slot 6: TriggerArea_OnSetup, state TriggerBox_StateWatch
+0x088F6E78  func  TriggerBox_OnRelease          ; high: slot 7 -> TriggerArea_OnRelease
+0x088F6D78  func  TriggerBox_StateWatch         ; medium: TriggerBox_ContainsObj on the watched object, GameMsg_Send2 when inside
+0x088F6B60  func  TriggerBox_ContainsObj        ; high: (trigger, obj): obj flag 0x80 and obj pos - trigger pos inside the box +0xE0 (max +4..+0xC, min +0x10..+0x18; Vfpu_Max/Min)
+#
+# ---- object command interpreter (GameObject+0x98 object, vptr 0x08A87BB4; params = 0x24-byte {s8 key, data} records, 0-terminated; key 'i' id (-1 = default object +0x3C), 'o' object, 't' vec/time, 'r' rotation deg, 's' scale/string, 'm' message; results at *(this+0x14)) ----
+0x09BE3060  data  g_objCmdTable                 ; high: 12-byte PTMF table indexed by command (ObjCmd_Dispatch); filled from the handler list 0x08A5C66C..0x08A5C774
+0x088F61A0  func  ObjCmd_Dispatch               ; high: vptr 0x08A87BB4 slot +8: __ptmf_scall(g_objCmdTable[a1], this, params a2)
+0x088F61C4  func  ObjCmd_Dtor                   ; high: vptr 0x08A87BB4, frees +0x18, optional delete; called by GameObject_OnRelease for +0x98
+0x088F623C  func  ObjCmd_FindParam              ; high: (this, params, s8 key) -> &record[+4] of the first 0x24-byte record with that key, 0 if none; 45 callers
+0x088F6278  func  ObjCmd_FindNameIndex          ; medium: (obj, name) index of name in the obj+4 resource name list (0x44-byte entries at +0x40, count +0xC), -1 if absent
+0x088F5B84  func  ObjCmd_SetPos                 ; high: target pos +0..+8 = 't'
+0x088F5A00  func  ObjCmd_MovePos                ; high: target pos += 't'
+0x088F5AD4  func  ObjCmd_GetPos                 ; high: result (*(this+0x14))+0x20.. = target pos
+0x088F5918  func  ObjCmd_SetRotDeg              ; high: target rot +0x10..+0x18 = 'r' * deg->rad
+0x088F573C  func  ObjCmd_AddRotDeg              ; high: target rot += 'r' * deg->rad
+0x088F583C  func  ObjCmd_GetRotDeg              ; high: result = target rot * 180/pi
+0x088F5680  func  ObjCmd_SetScale               ; high: target scale +0x20..+0x28 = 's'
+0x088F54FC  func  ObjCmd_AddScale               ; high: target scale += 's'
+0x088F55D0  func  ObjCmd_GetScale               ; high: result = target scale
+0x088F6024  func  ObjCmd_GetType                ; high: result = target +0xA0 (type word)
+0x088F60BC  func  ObjCmd_GetId                  ; high: result = target +0xAC (object id)
+0x088F6154  func  ObjCmd_FindObject             ; high: result+0x40 = ObjMgr_FindById('i')
+0x088F5DAC  func  ObjCmd_Kill                   ; high: GameObject_Kill(target)
+0x088F5CE4  func  ObjCmd_Pause                  ; high: GameObject_SetPause(target, 1, 't')
+0x088F5C48  func  ObjCmd_Resume                 ; high: GameObject_SetPause(target, 0)
+0x088F5E48  func  ObjCmd_SendMessage            ; high: GameMsg_Send2(msg 'm', from/to objects 'i'/'o', delay 't')
+0x088F5F6C  func  ObjCmd_SetIndexByName         ; medium: target +0x40 = ObjCmd_FindNameIndex(target, 's')
+0x088F5388  func  ObjCmd_BuildMatrix            ; medium: Mtx44_Identity, Mtx44_ApplyEulerRotation(rot +0x10), Mtx44_ScaleRows(scale +0x20), 0x08870108 (translation from pos)
+0x088F545C  func  Mtx44_ScaleRows               ; high: (m, const vec3* s) rows 0/1/2 (4 floats each) *= s.x/s.y/s.z
+0x088F5370  func  ObjCmd_Nop22                  ; high: empty handler (last entry of the command list 0x08A5C774)
+0x088F5378  func  ObjCmd_Nop21                  ; high: empty handler (0x08A5C768)
+0x088F5380  func  ObjCmd_Nop20                  ; high: empty handler (0x08A5C75C)
+0x088F5C40  func  ObjCmd_Nop9                   ; high: empty handler (0x08A5C6D8)
+0x088F5E40  func  ObjCmd_Nop5                   ; high: empty handler (0x08A5C6A8)
+#
+# ---- sound request queue process (g_system-side Proc, prio 0x4000) ----
+0x09BE3174  data  g_sdQueueProc         4       ; high: singleton set by SdQueueProc_Ctor, cleared by SdQueueProc_Dtor
+0x08A87C98  data  kVtbl_SdQueueProc             ; high: Proc vtable (Proc_Delete, SdQueueProc_Dtor, Proc_KillTree, Proc_Kill, Proc_SetPause)
+0x088F7128  func  SdQueueProc_Ctor              ; high: Proc_ctor(prio 0x4000) + vptr 0x08A87C98, +0xF0 count = 0, g_sdQueueProc = this, PTMF SdQueueProc_Flush; created by 0x08903DFC
+0x088F70C0  func  SdQueueProc_Dtor              ; high: clears g_sdQueueProc, Proc_dtor, optional delete
+0x088F6FF4  func  SdQueueProc_Flush             ; high: plays the +0xF0 queued requests (8 bytes at +0x50: u16 code, u16 pan, u8 vol, u8 active, u8 update): Sd_PlayEx3 / Sd_Control3 (vol-0x100, pan*2-0x80) / Sd_Play, then clears the count
+0x088F772C  func  Sd_PlayAtOrGlobal             ; high: (code, pos, global): global -> Sd_Play unless g_sdMuted, else Sd_Calc3DPanVol + Sd_PlayEx3 unless muted; reload/jump/pickup sounds
+0x088F77D4  func  Sd_PlayAtUnchecked            ; high: (code, pos): Sd_Calc3DPanVol + Sd_PlayEx3 even when g_sdMuted (used when stopping/ending loop sounds)
+#
+# ---- boot loader process (g_system+0x1C, created by System_ctor): loads the common definition data, then starts the logo sequence ----
+0x08A87DA4  data  kVtbl_BootLoader              ; high: Proc vtable stored by BootLoader_Ctor / BootLoader_Dtor
+0x088FFB94  func  BootLoader_Ctor               ; high: System_ctor (+0x1C): Proc_ctor prio 0x4000, vptr 0x08A87DA4, +0x54..+0x58 = 0, PTMF BootLoader_StateOpen
+0x088FFB18  func  BootLoader_Dtor               ; high: deletes the data pak +0x50 (0x0898E460), Proc_dtor, optional delete
+0x088FFAB4  func  BootLoader_StateOpen          ; high: new 0x2C data pak (0x0898E4C4) -> +0x50, next BootLoader_StateWait
+0x088FFA60  func  BootLoader_StateWait          ; high: waits for 0x089F30A4() then BootLoader_StateLoadDefs
+0x088FF7C4  func  BootLoader_StateLoadDefs      ; high: when the pak is loaded: takes files 0..9 into g_bulletParamTable / g_itemDefTable / g_defenseItemTable etc., "EI_DEF.BPX" and "DG_DEF.BPX", GameData init, FontSystem_Acquire if no font, 0x0891EB1C, creates BootSequence (new 0x58), next BootLoader_StateIdle
+0x088FF784  func  BootLoader_StateIdle          ; high: afterwards: if D_09BC7BA0, 0x089081AC(GameData_Get())
+0x08A87DC0  data  kVtbl_BootSequence            ; high: Proc vtable stored by BootSequence_Ctor / BootSequence_Dtor
+0x088FFCEC  func  BootSequence_Ctor             ; high: (this, u16 a1 -> +0x54): Proc_ctor prio 0x4000, vptr 0x08A87DC0, render layer setup (D_09BC5608), System_Get()->+4 = 0xFF000000 (clear colour), PTMF BootSequence_StateStart
+0x088FFC8C  func  BootSequence_Dtor             ; high: Proc_dtor + optional delete
+0x088FFC44  func  BootSequence_StateStart       ; high: Sd_PlayChecked(0x400, 0), 0x08A10408(), next BootSequence_StateLogo
+0x088FFBFC  func  BootSequence_StateLogo        ; high: new 0x64 KonamiLogoTask_Create, then kills itself (vtbl+0x10)
+#
+# ---- game scene helpers (a0 = g_gameScene) ----
+0x088FFD98  func  GameScene_IsIdle              ; medium: 1 if +0xF8 set and none of +0xFE/+0x100/+0xFF/+0xF5 (paused)/+0x104/+0x106 set and s16 +0xE8 == 0
+0x088FFF60  func  GameScene_ShowEventMessage    ; medium: (scene, msgId, a2): unless busy (+0xE8/+0xFF/+0xFE/+0x100): message object +0x94 (0x08A23F58/0x08A23960/0x08A23940), +0xEE = id, +0x100 = 1, SE 0x40D, hides reticle, g_system+0x12 |= 2 (freeze), state 0x0890141C; pickups, item use, room/trigger messages
+0x088FFE0C  func  GameScene_StateSubMenuClose   ; medium: scene state PTMF D_08A5D09C: waits on sub-menu +0xD4 (+0x294 == 2), kills it, clears render-layer flags (+0x32), Hud_ClosePauseMenu
+0x088FFF4C  func  GameScene_RestoreZoomOverlay  ; medium: (+0x8C)->+0x68 = +0xFC (0x089EAEF4); Player_UpdateZoom, Player_ResetZoom, Player_EquipWeapon, Player_StateWarpBegin
+0x088FFF58  func  GameScene_SetZoomOverlay      ; medium: (scene, on) (+0x8C)->+0x68 = on; Player_UpdateZoom
+#
+# ---- leftovers: physics solvers, stage sound tables ----
+0x088F2684  func  PhysBody_AlignToParent        ; medium: jointed simulated body: direction parent->body vs previous, PhysQuat_FromTwoVectors and PhysVec4_Add into the orientation (PhysWorld_Step)
+0x088F27F0  func  PhysBody_PullParentCorrection ; medium: takes the parent's correction +0x264 projected on the joint axis +0xB8 (PhysVec3_Project) into this body's position/velocity
+0x088F2914  func  PhysBody_PushCorrectionToParent ; medium: projects this body's correction (-+0x264) on the joint axis +0xB8, adds it to the parent's +0x264 and 0.25x to the parent's velocity +0x128
+0x088F27E8  func  PhysBody_NopHook              ; high: empty function called twice from PhysWorld_Step
+0x088F768C  func  Sd_PlayLocalOrAt              ; high: (codeLocal, code3D, pos, local): local -> Sd_Play(codeLocal) unless g_sdMuted, else Sd_Calc3DPanVol + Sd_PlayEx3(code3D); PlayerArm_DeathEnter
+0x088F7190  func  Sd_GetMaterialSeCode          ; medium: (material, variant) -> u16 code: material class from s8 table D_08A5CA78, row (0x30 bytes) per stage at D_08A5C808 (stage = GameData+0x166C % 9 + 1 when +0x198E == 1, else 0x089087E8); footsteps/impacts (Human_StateMain, Player_StateMain, Bullet_PlayImpact)
+0x088F72F8  func  Sd_GetStageSeCodeB           ; medium: per-stage u16 code from D_08A5C7EC / D_08A5C800 (same stage selection as Sd_GetMaterialSeCode); ExitGate_SpawnNearest, Player_WarpUpdateCamera, GameScene_Update
+0x088F73B8  func  Sd_GetStageSeCodeA           ; medium: u16 D_08A5C7D0[0x089087E8(GameData_Get())]
+0x088F73F0  func  Sd_GetStageLoopSeCode        ; medium: per-stage u16 code from D_08A5C7BC / D_08A5C7E4; Player_UpdateLoopSound, Player_StopLoopSound, Player_StateWarpEnd, GameScene_Update
+0x088F74A8  func  Sd_PrepareStageSounds        ; medium: only caller GameScene_Create: builds a list from the stage tables D_08A5C7A0/D_08A5C7B4 and EofTable_CollectField8, passes it to the sound driver 0x08987180

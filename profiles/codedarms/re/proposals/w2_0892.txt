@@ -1,0 +1,313 @@
+# Coded Arms -- proposals for 0x08920000..0x0892FFFF (spring-chain physics for props, movie player helpers, scene effect task, dynamic primitive component, player weapon/inventory manager + loadout tables, enemy AI states, item pickups, model vertex lighting, cloth/grass(GR) patches with fog, VFPU camera/projection)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+
+# ---- spring chain (mass-spring rope used by hanging DestructibleProps) ----
+# Object: new 0xB90, RenderComponent base, vptr kVtbl_SpringChain at +0. Fields: +0x28 = 5 (component prio), +0x70 u8 collide-with-actors flag,
+#   +0x74 mass (>=1e-5), +0x78 node count (2..10), +0x7C total length, +0x80 segment length (len/(n-1)), +0x84 radius (0.5*width),
+#   per node i (10 max, stride 0xC): +0x88 pos, +0x100 prev pos, +0x178 velocity, +0x1F0 force/impulse; +0x270[i] u8 broken flag; +0x27C+0x40*i node matrix; +0x4FC packed RGBA colour.
+0x08921650  func  SpringChain_Ctor                 ; medium: RenderComponent_ctor + vptr 0x08A87F70, SpringChain_Init(10 nodes, len 1), colour (0.1,0.1,0.1,1); created by DestructibleProp_SelectBehavior (new 0xB90)
+0x089215F0  func  SpringChain_Dtor                 ; high: vtable 0x08A87F70 slot 1; restores vptr, base dtor 0x0891E324, operator_delete
+0x08A87F70  data  kVtbl_SpringChain                ; medium: stored at +0 by SpringChain_Ctor
+0x08921488  func  SpringChain_Init                 ; medium: (this, nodes a1 clamped 2..10, f12 length, f13 mass, f14 width, f15..f17 anchor pos) lays nodes straight down from the anchor, zeroes vel/force, identity node matrices
+0x08921480  func  SpringChain_SetCollideActors     ; high: 2 insns: +0x70 = a1 (enables SpringChain_CollideActors in the step)
+0x08920F00  func  SpringChain_SetColor             ; high: clamps 4 floats to 0..1, *255, packs into +0x4FC
+0x08920D68  func  SpringChain_Update               ; high: tail call to SpringChain_Simulate; called each frame by DestructibleProp_StateFalling/StatePhysics
+0x08920810  func  SpringChain_Simulate             ; medium: damping 0.999, RK-style integration with 0.5 steps over the node array, segment length constraint, SpringChain_CollideActors when +0x70, rebuilds node matrices
+0x08920300  func  SpringChain_CollideActors        ; medium: per node ObjMgr_HitTestActors + HitList walk, pushes nodes out of actor volumes
+0x08920D70  func  SpringChain_GetEndMatrix         ; high: out a1 = matrix of last node (+0x27C+0x40*(n-1)) with translation = node pos (+0x88+0xC*(n-1)); props follow the chain end
+0x08920E08  func  SpringChain_BreakNearest         ; medium: finds node nearest to point (f12..f14) and sets its +0x270 flag; called from DestructibleProp_OnHit/OnMsg7Drop (shot/drop cuts the chain)
+0x08921300  func  SpringChain_ApplyImpulse         ; high: (point f12..f14, impulse f15..f17) impulse/mass(+0x74) * 0.05 * (1 - dist/maxdist) into each node's +0x1F0
+0x08921108  func  SpringChain_TestSegment          ; medium: segment (f12..f17) vs each chain link capsule (radius +0x84); returns 1 and writes hit point to *a1,*a2,*a3; used by DestructibleProp_CollideMesh
+
+# ---- movie player (sceMpeg) helpers ----
+# MovieTask fields: +0x16C read-thread args {+0 file, +4 sync_sema, +0xC -> status}, +0x17C sound-thread args, +0x22C 2 frame textures (0x60 each, 512x512 8888),
+#   +0x2EC texture objects, +0x2FC 2 ImageComponents, +0x308 volume (0x8000 = full), +0x30C fade-out step per frame.
+0x08A87F84  data  kVtbl_MovieTask                  ; high: stored at task+0x4C by MovieTask_Create
+0x08921DF0  func  MovieTask_Init                   ; high: Task vtable slot 5 override, returns 1
+0x089219C0  func  MovieTask_Exit                   ; high: Task vtable slot 7 override, returns 1
+0x08921DE8  func  MovieTask_UpdateNop              ; high: PTMF D_08A5E2C0 stored at task+0x50 by MovieTask_Create; returns 1 (real work is MovieTask_Update in the +0x18 draw PTMF)
+0x08921744  func  MovieTask_CreateFrameImages      ; high: called at the end of MovieTask_Create: 2x texture (512x512, fmt 3) + ImageComponent_ctor + Proc_AttachComponent into +0x2EC/+0x2FC
+0x0892211C  func  MovieTask_DrawFrame              ; high: GuDefaults_Restore, Texture_BindIndex, sceGuTexFilter/TexFunc, sceGumDrawArray of the decoded frame quad; called each frame by MovieTask_Update
+0x08922D40  func  MovieTask_StartFadeOut           ; high: task+0x30C = 0x8000 / frames(a1); MovieTask_Update subtracts it from the volume +0x308 and stops when < 0
+0x08922E68  func  Movie_RingbufferReadCallback     ; high: callback passed to sceMpegRingbufferConstruct by Movie_Open; reads packets via MovieFile_Read
+0x08923DE0  func  MovieReadThread_InitArgs         ; high: args+0 = file (task+0x1B0), status = 0; MovieTask_Update then sceKernelStartThread(g_movieReadThread, 0x10, args)
+0x08923D40  func  MovieReadThread_RequestStop      ; high: *(args+0xC) = 2; first thing Movie_Close does
+0x08923DA4  func  MovieReadThread_GetStatus        ; high: returns *(args+0xC) (1 = end of file, used by Movie_DecodeFrame to finish)
+0x08923DB0  func  MovieReadThread_WaitSync         ; high: sceKernelWaitSema(args+4 (sync_sema), 1, 0) when the ringbuffer runs dry
+0x08924264  func  MovieSoundThread_InitArgs        ; high: clears D_09BE8830/34 and the PCM queue indices; MovieTask_Update then starts g_movieSoundThread with it
+0x089240A8  func  MovieSoundThread_RequestStop     ; high: *(args+4) = 1; called by Movie_Close
+0x089240BC  func  MovieAudio_GetQueued             ; high: returns write index - read index of the PCM queue (+0x18/+0x14)
+0x0892414C  func  MovieAudio_GetBuffer             ; high: if queue not empty *a1 = buffers(+8)[*(+0xC)], else 0; Movie_DecodeFrame decodes ATRAC into it
+0x08924428  func  MovieAudio_SetVolume             ; high: g_movieVolume (u16) = a0; fed from MovieTask +0x308 during fade-out
+0x08923E50  func  Movie_StubInit                   ; high: empty function called by MovieTask_Create (args 1,5)
+0x08923E48  func  Movie_StubTerm                   ; high: empty function called by MovieTask_dtor
+0x09BE87D0  data  g_movieHasAudio      4           ; medium: written by Movie_Open; when 1 ATRAC audio is decoded and the sound thread is started
+0x09BE87FC  data  g_movieReadThread    4           ; high: thread id started by MovieTask_Update with the read args (+0x16C); created/deleted by Movie_Open/Movie_Close, suspended by Movie_Suspend
+0x09BE8800  data  g_movieSoundThread   4           ; high: thread id started with the sound args (+0x17C)
+0x09BE8808  data  g_movieTaskSerial    4           ; medium: incremented by every MovieTask_Create
+0x09BE8810  data  g_movieTask          4           ; high: current MovieTask, set by MovieTask_Create, cleared by MovieTask_dtor
+0x09BE8838  data  g_movieVolume        2           ; high: written by MovieAudio_SetVolume / MovieAudio_Init, read by Thread_MovieSound (0x8000 = full)
+
+# ---- scene effect task (particles, GAMECOMMON.BPX, CELLEFFECT.BPX) ----
+# Task (vptr kVtbl_GameEffectTask at +0x4C): +0x64 load state (0 none, 1 loaded, 2 set up), +0x68 frame counter, +0x6C request (1 load, 3 release), +0x70 load step,
+#   +0x74 ParticleMgr, +0x78/+0x80/+0x84 child procs, +0x7C cell-effect object (CELLEFFECT.BPX, 0x08A1A63C), +0x8C/+0x90 render components.
+0x08923478  func  GameEffectTask_Create            ; high: Task_ctor + vptr 0x08A87FB0, new 0x8C cell-effect object (+0x7C) as child, PTMF +0x50 = GameEffectTask_Update; created by scene setup 0x08903DFC
+0x08A87FB0  data  kVtbl_GameEffectTask             ; high: stored at +0x4C by GameEffectTask_Create
+0x08923418  func  GameEffectTask_Dtor              ; high: vtable slot 1: restores vptr, Task_dtor, operator_delete
+0x08923410  func  GameEffectTask_Init              ; high: Task slot 5 override, returns 1
+0x0892330C  func  GameEffectTask_Exit              ; high: Task slot 7: if set up (+0x64 == 2) ParticleMgr_Destroy, GameCommon_Close, deletes components +0x8C/+0x90
+0x089233A8  func  GameEffectTask_Update            ; high: PTMF +0x50; request +0x6C: 1 -> GameEffectTask_PollLoad, 3 -> count +0x68
+0x08923114  func  GameEffectTask_PollLoad          ; high: steps +0x70 through GameCommon_Open / GameCommon_IsReady / cell-effect load (0x08A1A310 "GAMECOMMON.BPX"); sets +0x64 = 1 when done
+0x089231F0  func  GameEffectTask_RequestLoad       ; high: if idle (+0x6C == 0 and +0x64 == 0): +0x6C = 1, +0x70 = 0
+0x089231E0  func  GameEffectTask_IsLoaded          ; high: returns +0x64 == 1; polled before GameEffectTask_Setup
+0x089232C0  func  GameEffectTask_Setup             ; high: GameCommon_LoadEffects, ParticleMgr_Create (+0x74, child), GameEffectTask_CreateRenderers, +0x64 = 2
+0x08922F8C  func  GameEffectTask_CreateRenderers   ; medium: creates render components +0x8C (0x0891FDB0) / +0x90 (0x08A1CBBC) and child procs +0x78/+0x80/+0x84, registers the 6 pointers D_09BC55CC..E0 into +0x80, then cell-effect setup (CELLEFFECT.BPX)
+0x089232A8  func  GameEffectTask_BeginRelease      ; medium: +0x6C = 3, +0x68 = 0, 0x0891F414(+0x78, 1)
+0x0892321C  func  GameEffectTask_Resume            ; high: ParticleMgr_Resume, ParticleMgr_SetRendererFlag79(1), cell effect enable; called when leaving pause
+0x0892325C  func  GameEffectTask_Pause             ; high: ParticleMgr_Pause, ParticleMgr_SetRendererFlag79(a1), cell effect disable; GameScene_EnterPause/StatePause
+
+# ---- dynamic primitive component (user-filled vertex buffer, double-buffered; boss beams/trails) ----
+# Component (vptr kVtbl_DynPrimComponent): +0x4C GU prim type (0..5), +0x50 vertex format (0: 16 B, 1: 32 B, 2: 24 B), +0x54 blend (0 normal, 1 add, 2 subtract),
+#   +0x58 max vertices, +0x5C ?, +0x60 texture, +0x64 lighting source (non-null -> GU_LIGHTING + its vtable call), +0x68 depth test, +0x69 depth mask,
+#   +0x6B written flag, +0x70 buffer bytes, +0x74 vertex count to draw, +0x7C/+0x80 raw arrays, +0x84/+0x88 16-aligned arrays, +0x8C current buffer.
+0x08923B04  func  DynPrimComponent_Ctor            ; high: Component_ctor + vptr 0x08A87FDC; args a1 prim, a2 vtx format, a3 count, t0, t1 texture, t2 light; PTMFs update/setup/draw; used by Boss2_LoadEffects
+0x08A87FDC  data  kVtbl_DynPrimComponent           ; high: stored by DynPrimComponent_Ctor
+0x08923A5C  func  DynPrimComponent_Dtor            ; high: vtable slot 1: frees both vertex arrays +0x7C/+0x80, base dtor 0x08878760, operator_delete
+0x0892352C  func  DynPrimComponent_AllocBuffers    ; high: vertex size by format +0x50 (16/32/24) * count +0x58 -> +0x70; two operator_new_array buffers, 16-aligned to +0x84/+0x88
+0x089236A4  func  DynPrimComponent_SetupGe         ; high: PTMF +0x10: TexFilter/TexFunc, clip planes on, cull off, lighting by +0x64, depth test/mask by +0x68/+0x69, alpha func, blend by +0x54, texture +0x60
+0x089239C8  func  DynPrimComponent_Draw            ; medium: PTMF +0x1C: when visible and render pass (D_09BB4528+0x30) == 6 draws via 0x088784F4 with the GE setup list D_08A5E350
+0x08923A14  func  DynPrimComponent_Update          ; medium: PTMF +4: clears written flag +0x6B and calls component update 0x08878614
+0x08923674  func  DynPrimComponent_BeginWrite      ; high: sets +0x6B, flips buffer index +0x8C (once per frame); callers then fill vertices and +0x74
+0x08923524  func  DynPrimComponent_EndWrite        ; medium: empty, called right after the vertex count +0x74 is stored (boss effect code 0x089AC5B8 etc.)
+
+# ---- player weapon manager (WeaponMgr, 0x200 bytes; player+0x4DC points at g_weaponMgrs[i]) ----
+# Weapon ids: 1..0x17 guns (have ammo, g_ammoParamTable index id-1), 0x18..0x21 limited-use weapons (charges in +0x10C, default 4, removed when empty),
+#   0x22..0x27 / 0x28..0x2D / 0x2E..0x33 defense/equipment items (one equipped per class in +0x180/+0x181/+0x182). Ammo pickup item = weapon id + 0x4E.
+# Layout: +0x00 u8[0x34][3] records {s8 id (>0 owned), s8 HUD group 1..5 (0 = not in the 5-slot ring), u8 version 0..5 ("ver.%d")},
+#   +0x9C s16 current record index (<0 -> default weapon +0x178), +0xA0 vptr (kVtbl_WeaponMgr / base kVtbl_WeaponMgrBase),
+#   +0xA4 s16[0x34] upgrade points (version-up when >= weaponParam+0x88+ver), +0x10C s8[0x34] charges / enabled, +0x140 s8[0x34] default group,
+#   +0x174 Weapon*[0x34] (Weapon_Create objects, 0x70 each), +0x178 default (unarmed) Weapon*, +0x17C owner, +0x180 u8[3] equipped items,
+#   +0x190 matrix, +0x1D0/+0x1E0 vec4 (switch blend), +0x1F0 s16 grouped weapon count, +0x1F2 s16 previous index, +0x1F4 s16 pending index (-1 none),
+#   +0x1F6 s8 state (1 switching, 3 rebuild, 4 idle unarmed, 5 idle armed, 6 disabled), +0x1F7/+0x1F8 arms params, +0x1F9, +0x1FA switch flag.
+0x09BE9090  data  g_weaponMgrs         0x800       ; high: WeaponMgr[4] (stride 0x200, WeaponMgr_GetGlobal); [0] = local player; static dtor 0x08927F84 destroys 4 with WeaponMgr_Dtor
+0x09BE8C70  data  g_weaponMgrCarry     0x200       ; medium: loadout carried between levels: copied into g_weaponMgrs[0] by WeaponMgr_PrepareForLevel, refreshed from the player by Player_RefreshWeapons/Player_Release (31 users via WeaponMgr_GetCarry)
+0x09BE8A60  data  g_weaponMgrLevelStart 0x200      ; medium: level-start snapshot: WeaponMgr_SaveLevelStart stores it, WeaponMgr_RestoreLevelStart copies it back into carry + g_weaponMgrs[0] (retry)
+0x09BE8850  data  g_weaponMgrSaved     0x200       ; medium: loadout in the save data: reset by WeaponMgr_ResetAllGlobals, loaded by WeaponMgr_LoadSaved, shown by SaveData_BuildDetailText (0x08907F10)
+0x09BE8E80  data  g_weaponMgrAltSaved  0x200       ; medium: second saved loadout (written by WeaponMgr_SaveCarryAlt with the save); used instead of g_weaponMgrSaved when GameData+0x1A29/+0x1A2B is set
+0x09BE9890  data  g_weaponMgrFlag9890  1           ; medium: byte cleared by WeaponMgr_ClearFlag9890 at game start (0x08904FB0, TitleTask_Create)
+0x09BE9894  data  g_ammoParamTable     4           ; high: pointer set by param loader 0x088FF7C4; 0x14-byte entries per gun (id-1, 23 guns): +0x8 s16 max ammo, +0xA s16 start ammo, +0xC s16 new-game ammo, +0xE/+0x10 s16 pickup amounts
+0x09BE317C  data  g_weaponDefTable     4           ; medium: pointer set by 0x088FF7C4; 8-byte entries per weapon id-1, +6 u8 max charges/stack (WeaponMgr_AddWeapon, WeaponMgr_CanTakeMore)
+0x09B92520  data  g_weaponParamTable   4           ; medium: pointer set by 0x088FF7C4; 0x90-byte entries per weapon id-1 (= Weapon +0x44 params): +0x5E clip size, +0x84..+0x87 reload timings, +0x87+ver/+0x88+ver upgrade thresholds
+0x09BE98A4  data  g_ammoReserve        0x5C        ; high: int[23] ammo per gun (id-1), returned by Ammo_GetReserveArray in single player; reset by Ammo_ResetAll
+0x09BE990C  data  g_ammoReserveMulti   0x5C        ; high: int[23], returned by Ammo_GetReserveArray when GameData+0x198E (multiplayer)
+0x09BE9974  data  g_ammoReserveSaved   0x5C        ; medium: ammo in the save data (Ammo_LoadSaved / Ammo_SaveAll)
+0x09BE99DC  data  g_ammoReserveLevelStart 0x5C     ; medium: level-start ammo snapshot (Ammo_SaveLevelStart / Ammo_RestoreLevelStart)
+0x08A87FEC  data  kVtbl_WeaponMgr                  ; high: stored at +0xA0 by WeaponMgr_Ctor; slot 0 = WeaponMgr_Dtor
+0x08A87FF8  data  kVtbl_WeaponMgrBase              ; medium: base vptr restored at the end of WeaponMgr_Dtor; slot 0 = WeaponMgrBase_Dtor
+0x0892707C  func  WeaponMgr_Ctor                   ; high: vptr kVtbl_WeaponMgr at +0xA0, clears all tables, current -1, owns record 1 (id 1, group 1, charges 1); g_dev_flags+3 -> WeaponMgr_DebugGiveAll
+0x08926EDC  func  WeaponMgr_Dtor                   ; high: kVtbl_WeaponMgr slot 0: Weapon_Dtor on the 0x34 list entries + default weapon, delete[] list
+0x089271B8  func  WeaponMgrBase_Dtor               ; high: kVtbl_WeaponMgrBase slot 0: restores base vptr, operator_delete
+0x08927F84  func  WeaponMgr_StaticDtor             ; high: __destroy_arr(g_weaponMgrs, WeaponMgr_Dtor, 0x200, 4); no callers (atexit-style)
+0x08926D84  func  WeaponMgr_Setup                  ; high: Human_Setup: new Weapon*[0x34] list +0x174, owner +0x17C, arms params +0x1F7/+0x1F8, WeaponMgr_CreateWeapons, default weapon
+0x08926FD4  func  WeaponMgr_DestroyWeapons         ; high: Human_Release: Weapon_Dtor every list entry + default weapon, delete[] list
+0x08926BFC  func  WeaponMgr_CreateWeapons          ; high: counts grouped weapons into +0x1F0, creates missing Weapon objects (new 0x70 + Weapon_Create) for owned ids 1..0x21, records equipped items +0x180..+0x182
+0x08926968  func  WeaponMgr_RebuildObjects         ; medium: Player_RebuildWeapons: WeaponMgr_CreateWeapons, shows only the current weapon's arms; creates/destroys the default weapon +0x178 as needed, resets switch state
+0x08926AA4  func  WeaponMgr_PruneUngrouped         ; medium: WeaponMgr_CompactGroups, clears +0x180, destroys Weapon objects not in a group; returns 1 if the current weapon was removed
+0x08926298  func  WeaponMgr_CompactGroups          ; high: renumbers the group byte of owned weapons 1..5 in ascending order
+0x089246FC  func  WeaponMgr_DebugGiveAll           ; high: only when g_dev_flags+3: fills all 0x34 records {id, group 0, version 5} and +0x10C flags = 1 (developer all-weapons)
+0x08927808  func  WeaponMgr_ResetAllGlobals        ; high: resets g_weaponMgrSaved/LevelStart/Carry/AltSaved/... records to the new-game loadout (weapon 1 only), WeaponMgr_DebugGiveAll when g_dev_flags+3; from param load 0x088FF7C4 and new game 0x08909EA8
+0x08925004  func  WeaponMgr_InitVersusPreset1      ; high: reset + fixed loadout; WeaponMgr_PrepareForLevel uses it for every player when GameData+0x166B == 1 (multiplayer weapon rule)
+0x08924EB8  func  WeaponMgr_InitVersusPreset2      ; high: same, GameData+0x166B == 2
+0x08924D70  func  WeaponMgr_InitVersusPreset3      ; high: same, GameData+0x166B == 3
+0x08924C24  func  WeaponMgr_InitVersusPreset4      ; high: same, GameData+0x166B == 4
+0x08925150  func  WeaponMgr_InitUpgradePoints      ; high: +0xA4[i] = g_weaponParamTable[id-1]+0x87+version for each owned record
+0x089272CC  func  WeaponMgr_PrepareForLevel        ; medium: single player: g_weaponMgrs[0] = carry (or alt save when GameData+0x1A29); multiplayer: per GameData+0x166B own loadout or preset 1..4 for all 4 players, charges for ids 0x18..0x21
+0x08927590  func  WeaponMgr_LoadForNewGame         ; medium: from game start 0x08904FB0: carry = saved (or alt), charges 4 for limited weapons, Ammo_FillNewGame, resets g_weaponMgrs
+0x089277B8  func  WeaponMgr_LoadSaved              ; high: carry = g_weaponMgrSaved (+ DebugGiveAll when g_dev_flags+3); from save load 0x08968EE4 together with Ammo_LoadSaved
+0x0892775C  func  WeaponMgr_SaveCarry              ; high: single player only: g_weaponMgrSaved = carry (save game 0x089692A0)
+0x089277A4  func  WeaponMgr_SaveCarryAlt           ; high: g_weaponMgrAltSaved = carry (save game 0x089692A0)
+0x08927204  func  WeaponMgr_RestoreLevelStart      ; high: carry and g_weaponMgrs[0] = g_weaponMgrLevelStart (level retry/restart)
+0x08927240  func  WeaponMgr_SaveLevelStart         ; high: carry and g_weaponMgrLevelStart = g_weaponMgrs[0]
+0x0892727C  func  WeaponMgr_CommitAll              ; high: carry, saved and level-start copies = g_weaponMgrs[0] (level clear)
+0x08927DE4  func  WeaponMgr_CopyState              ; high: (dst, src) copies records, current, upgrade points, charges, groups, equips, matrix, switch state (not the object pointers); 29 callers
+0x08927F04  func  WeaponMgr_CopyRecords            ; high: memcpy 0x9C records + current index
+0x08927DD4  func  WeaponMgr_CopyUpgradePoints      ; high: memcpy +0xA4, 0x68 bytes
+0x08927D58  func  WeaponMgr_CopyGroups             ; high: copies the group byte of all 0x34 records
+0x08927D4C  func  WeaponMgr_ClearRecords           ; high: memset(a0, 0, 0x9C)
+0x08927D3C  func  WeaponMgr_ClearCharges           ; high: memset(+0x10C, 0, 0x34)
+0x08927F40  func  WeaponMgr_GetGlobal              ; high: &g_weaponMgrs[a0] (stride 0x200)
+0x08927F60  func  WeaponMgr_GetCarry               ; high: returns &g_weaponMgrCarry
+0x08927F6C  func  WeaponMgr_GetLevelStart          ; high: returns &g_weaponMgrLevelStart
+0x08927F78  func  WeaponMgr_GetSaved               ; high: returns &g_weaponMgrSaved
+0x08927F54  func  WeaponMgr_GetAltSaved            ; high: returns &g_weaponMgrAltSaved
+0x08927750  func  WeaponMgr_ClearFlag9890          ; high: g_weaponMgrFlag9890 = 0
+0x08927588  func  WeaponMgr_StubNop                ; medium: empty, called by 0x0895AFA8 with WeaponMgr_GetCarry()
+0x08926BB4  func  WeaponMgr_GetCurrentWeapon       ; high: list[+0x9C] or NULL when no weapon selected
+0x08926BD8  func  WeaponMgr_GetActiveWeapon        ; high: list[+0x9C] or the default weapon +0x178; 75 callers (Human/Player/arms)
+0x08925BB8  func  WeaponMgr_CanSwitch              ; high: grouped count +0x1F0 > 0 (unarmed) or >= 2 (armed)
+0x08925B58  func  WeaponMgr_CurrentHasAmmo         ; high: current weapon infinite (+0x58) -> charges +0x10C != 0, else Weapon_GetReserve != 0
+0x08925B0C  func  WeaponMgr_SlotHasAmmo            ; high: same test for record index a1
+0x08925944  func  WeaponMgr_FindInNextGroup        ; high: (mgr, dir a1 0 next/1 prev, a2 require ammo) cycles the HUD group 1..5 from the current weapon's group; returns record index or -1
+0x08925884  func  WeaponMgr_SelectNextGroup        ; high: pending +0x1F4 = WeaponMgr_FindInNextGroup(0, 0)
+0x089258B4  func  WeaponMgr_SelectPrevGroup        ; high: pending +0x1F4 = WeaponMgr_FindInNextGroup(1, 0)
+0x089258E4  func  WeaponMgr_FindUsableWeapon       ; high: next weapon with ammo; if none and a1, any next weapon (PlayerArm_FireEnter / act updates when the clip is empty)
+0x0892587C  func  WeaponMgr_SetPending             ; high: +0x1F4 = a1
+0x08925834  func  WeaponMgr_BeginSwitch            ; high: +0x1F2 = pending, state +0x1F6 = 1, resets blend vec4s +0x1D0/+0x1E0, pending = -1, +0x1FA = 1
+0x089257A8  func  WeaponMgr_SetIdle                ; high: state = 5 (armed) or 4 (unarmed, current < 0); Player_StateStart
+0x089257C4  func  WeaponMgr_Disable                ; high: state = 6; Player_Die / Player_HandleMessage
+0x089257D4  func  WeaponMgr_Rebuild                ; high: state 3, WeaponMgr_Build until done, then state 4; Player_ResetActions
+0x08925C04  func  WeaponMgr_SetAllArmsVisible      ; high: Weapon_SetArmsVisible(a1) on all 0x34 weapons
+0x08925C74  func  WeaponMgr_ShowCurrentArmsOnly    ; high: Weapon_SetArmsVisible(i == current) on all weapons
+0x08926440  func  WeaponMgr_AreArmsReady           ; high: Weapon_IsArmsReady on all weapons and the default weapon; Human/Player_StateLoad wait for it
+0x08924B94  func  WeaponMgr_ReloadAll              ; high: group byte = default group +0x140[i], Weapon_Reload on every weapon, counts +0x1F0 (Player_Release / respawn)
+0x08924B34  func  WeaponMgr_RefillCharges          ; high: +0x10C[i] = 4 for ids 0x18..0x21, 1 otherwise
+0x08925E98  func  WeaponMgr_ConsumeCharge          ; high: decrements +0x10C[current]; returns 1 when it reaches 0 (PlayerArm_Act03Update)
+0x08925ED4  func  WeaponMgr_GetCurrentCharges      ; high: returns +0x10C[current] (17 callers in PlayerArm_Act03Update etc.)
+0x08925E28  func  WeaponMgr_UngroupEmptyItems      ; high: ids 0x18..0x21 with 0 charges leave their group, +0x1F0--; Player_RefreshWeapons
+0x08925CE0  func  WeaponMgr_DropEmptyItems         ; high: like WeaponMgr_UngroupEmptyItems and also Weapon_Dtor of the emptied weapons (single player) + default weapon, then WeaponMgr_CompactGroups; Player_UpdateWeaponSwitch
+0x08926338  func  WeaponMgr_AddWeapon              ; high: Player_OnPickup: id a1 -> record; new: version 0, charges 1 (5 for ids 0x18..0x21), returns 1; owned: charges += n clamped to g_weaponDefTable[id-1]+6, returns 0
+0x08926418  func  WeaponMgr_CanTakeMore            ; high: +0x10C[id] < g_weaponDefTable[id-1]+6
+0x08926168  func  WeaponMgr_AddToGroups            ; high: Player_OnPickup: if fewer than 5 groups used, puts weapon id a1 in the next group and creates its Weapon object; returns record index or -1
+0x08925EE4  func  WeaponMgr_EquipItem              ; medium: ids 0x22..0x27 / 0x28..0x2D / 0x2E..: un-groups the previously equipped item of that class (+0x180/+0x181/+0x182), groups and stores the new one (Player_OnPickup)
+0x089251C0  func  WeaponMgr_AddUpgradePoint        ; high: Player_UseItem (version-up item): +0xA4[current]++, when >= params(+0x44)+0x88+version and version < 5: version++, returns 1 ("LOG_NEXT_VER_UP")
+0x08925BE0  func  WeaponMgr_LocalOwns              ; high: g_weaponMgrs[0] record[a0].id == a0
+0x089264EC  func  WeaponMgr_GetHudSlotIds          ; high: writes id-1 of the weapon in each group 1..5 (local player, multiplayer index System+0x14) for Hud_SetWeaponSlots; GameScene_Update
+0x08926854  func  WeaponMgr_ListOwnedGuns          ; high: (out s16[], a1) ids of grouped guns of the local player (a1: from level-start copy, as ammo item ids id+0x4E); returns count; LevelPlacer_CalcAmmoQuotas
+0x089265E8  func  WeaponMgr_ListObtainedIds        ; medium: ids in g_weaponMgrLevelStart plus GameData_GetC flags 0x34..0x42 (0x089079F8); used by LevelPlacer_SpawnEnemy / PlaceFromPreset to skip pickups already owned
+0x08926728  func  WeaponMgr_ListLevelStartGuns     ; medium: (out, a1 group filter, a2 ammo filter) gun ids 1..0x17 of g_weaponMgrLevelStart; Player_OnPickup
+0x089264DC  func  WeaponMgr_HasItemStub            ; medium: returns 0; Player_UseItemA asks it for item 0x48 (feature stubbed out)
+0x089264E4  func  WeaponMgr_FindItemStub           ; medium: returns -1; Player_UseItemB
+
+# ---- ammo reserve arrays (int[23], index = gun id-1) ----
+0x089283F8  func  Ammo_GetReserveArray             ; high: g_ammoReserve, or g_ammoReserveMulti when GameData+0x198E; 14 callers
+0x08927FA0  func  Ammo_GetSlotPtr                  ; high: returns &a0[a1]
+0x08927FAC  func  Ammo_AddPickup                   ; high: (arr, ammo item id) arr[id-0x4F] += g_ammoParamTable[id-0x4F]+0x10, clamped to +0x8 max (Player_OnPickup)
+0x08928004  func  Ammo_IsBelowMax                  ; high: arr[id-0x4F] < g_ammoParamTable[id-0x4F]+0x8 (Player_WeaponMgrHook)
+0x08928034  func  Ammo_FillMax                     ; high: arr[i] = g_ammoParamTable[i]+0x8 for all 23 guns
+0x089280AC  func  Ammo_FillNewGame                 ; high: arr[i] = g_ammoParamTable[i]+0xC for all 23 guns
+0x08928124  func  Ammo_ResetGun                    ; high: arr[id-1] = g_ammoParamTable[id-1]+0xA (id 1..0x17); Player_OnPickup
+0x089281AC  func  Ammo_InitArray                   ; high: memset 0x5C, arr[0] = start ammo of gun 1; returns arr
+0x08928168  func  Ammo_DeleteArray                 ; high: operator_delete when a1 > 0 (dtor-style helper)
+0x08928324  func  Ammo_ResetAll                    ; high: all 4 ammo arrays = 0 except gun 1 start ammo (+0xA); with WeaponMgr_ResetAllGlobals
+0x089281F4  func  Ammo_LoadSaved                   ; high: g_ammoReserve = g_ammoReserveSaved (g_dev_flags+3: fill max)
+0x089282E0  func  Ammo_SaveAll                     ; high: saved and level-start copies = g_ammoReserve (level clear)
+0x089282C8  func  Ammo_SaveLevelStart              ; high: g_ammoReserveLevelStart = g_ammoReserve
+0x089282B0  func  Ammo_RestoreLevelStart           ; high: g_ammoReserve = g_ammoReserveLevelStart
+
+# ---- Enemy20 (factory type 20, new 0x520, Enemy subclass; vptr kVtbl_Enemy20 at +0xC0; action table D_08A5E5D4 (0x24/entry), action PMFs D_08A5E4F8..D_08A5E5C4) ----
+# Fields: +0x490..+0x4EC six vec4 (pos/dir work), +0x4F0 0x20 scratch, +0x510, +0x514/+0x516 s16 timers, +0x518 u8; +0x485 spawned-in flag, +0x487 fire/attack-active flag.
+0x0892A2AC  func  Enemy20_Ctor                     ; high: GameObject_CreateByType case 20 (new 0x520): Enemy_Ctor + vptr 0x08A88004, inits six vec4 +0x490..+0x4E0, clears +0x4F0..+0x518
+0x08A88004  data  kVtbl_Enemy20                    ; high: stored at +0xC0 by Enemy20_Ctor/Dtor; 22 slots (overrides 0,1,5,6,20,21)
+0x0892A24C  func  Enemy20_Dtor                     ; high: slot 0: restores vptr, Enemy_Dtor, optional operator_delete
+0x0892A1A4  func  Enemy20_Reset                    ; high: slot 1: base reset 0x0897A26C, re-inits the vec4s and timers
+0x089297A8  func  Enemy20_SetCulled                ; medium: slot 5: when culled stops loop sfx, clears +0x487, action 0, flushes pending event 13 (Creature_PostEvent13), then base 0x08979EC4
+0x0892A0C0  func  Enemy20_Setup                    ; high: slot 6 (msg 1): Enemy_Setup, Enemy_SetMotionIds(0,7,8,9,10,11,7), Enemy_SetParams(D_08A5E3B0, 6, 6), sound slots +0x348 = g_enemy20SoundSlots, state = Enemy20_StateLoad (D_08A5ECD8)
+0x08929F54  func  Enemy20_BuildActSeq              ; high: slot 20: picks an ActSeq script by mode (switch D_08A356F4[6]; scripts D_08A5E784/E810/E914/EAC4/E9CC/EBF8) using ObjMgr_CollectSameType; ActSeq_Alloc + ActSeq_Compile
+0x08928FE8  func  Enemy20_SelectMoveAction         ; medium: slot 21: random choice (0x08907858(2)) between actions 2 and 5
+0x08929EC8  func  Enemy20_StateLoad                ; high: state PMF: waits EnemyRes_IsLoaded, gets motion, action 0, then Enemy20_StateStart (D_08A5ECE4)
+0x08929D88  func  Enemy20_StateStart               ; high: state PMF (D_08A5ECEC): pauses while outside the player cell, waypoint, snap to ground, shadow, optional stun, then Enemy20_StateMain (D_08A5ECF8)
+0x0892909C  func  Enemy20_StateMain                ; medium: state PMF (D_08A5ECF8/D_08A5ED04): Creature_UpdateActSeq/UpdateDot, action update PMF, root motion, Enemy20_FireShot / Enemy20_MeleeHit when +0x487
+0x0892986C  func  Enemy20_FireShot                 ; medium: muzzle matrix from EnemyRes, Bullet_Spawn + Creature_PostShotEvent, muzzle particles (ParticleMgr_Spawn)
+0x08929C44  func  Enemy20_MeleeHit                 ; medium: hit test vs the local player, Hit_PackPayload + GameMsg_Send3 message 4 (damage) to the player
+0x08928C68  func  Enemy20_MoveStep                 ; medium: shared by the walk/run actions: velocity integration, Creature_CollideWalls/Creature_CollideCreatures, ground probe (Creature_ProbeVerticalTo), footstep sounds
+0x08928BE0  func  Enemy20_ActWalk                  ; medium: action update: Enemy20_MoveStep; AI bit 0x1 (+0x278) -> action 1; Creature_ApplyPadTurn toward +0x270
+0x08928AAC  func  Enemy20_ActRun                   ; medium: action update: Enemy20_MoveStep; without AI bit 0x1 -> action 0, else velocity toward target +0x230 at 1.5 * timescale
+0x0892853C  func  Enemy20_ActLeap                  ; medium: action update: vel.y += 2, velocity normalised * speed +0x378, collide walls/creatures, ground probe
+0x08928640  func  Enemy20_ActFall                  ; medium: action update: collide + ground probe; action 4 when landed
+0x089287C0  func  Enemy20_ActTurnToPlayer          ; medium: action update: turns toward the local player (Creature_ApplyPadTurn), sounds 0x11FF/0x1200, action 3 at motion end
+0x089284E0  func  Enemy20_ActPrepareAttack         ; medium: action update: at motion end sets voice ids +0x35C = 0x11F5 / +0x35E = 0x11FA, slots g_enemy20SoundSlotsB, action 6
+0x08928478  func  Enemy20_ActAttack                ; medium: action update: keeps loop sfx alive, +0x487 = 1 (attack active); at motion end stops sfx, action 0
+0x08928A20  func  Enemy20_ActEnterAppear           ; medium: action enter: +0x485 = 1, ObjId_AllocLocal -> +0x45C, timers +0x304/+0x308 from timescale, sound 0x11FF
+0x08928C60  func  Enemy20_ActExitAppear            ; high: action exit: +0x485 = 0
+0x08928434  func  Enemy20_ActExit                  ; medium: stops loop sfx slot 1 if +0x358 set, then 0x0897779C (like Enemy25_ActExit)
+0x08928534  func  Enemy20_ActNop                   ; high: empty action PMF (D_08A5E564)
+0x08928BD8  func  Enemy20_ActNop2                  ; high: empty action PMF (D_08A5E51C)
+0x0892A394  func  Enemy20_ClearSoundSlots          ; high: ObjMgr_Ctor: memset g_enemy20SoundSlots / g_enemy20SoundSlotsB (5 bytes each)
+0x09BE9A38  data  g_enemy20SoundSlots  5           ; high: slot array stored at +0x348 by Enemy20_Setup; cleared by Enemy20_ClearSoundSlots
+0x09BE9A40  data  g_enemy20SoundSlotsB 5           ; high: second slot array used by Enemy20_ActPrepareAttack (+0x358)
+
+# ---- Enemy21 (factory type 21, new 0x4A0, Enemy subclass; vptr kVtbl_Enemy21; action table D_08A5EED0, action PMFs D_08A5EDB8..D_08A5EE6C) ----
+0x0892B84C  func  Enemy21_Ctor                     ; high: GameObject_CreateByType case 21 (new 0x4A0): Enemy_Ctor + vptr 0x08A88064
+0x08A88064  data  kVtbl_Enemy21                    ; high: stored by Enemy21_Ctor/Dtor; 22 slots (overrides 0,1,6,20,21)
+0x0892B7EC  func  Enemy21_Dtor                     ; high: slot 0: restores vptr, Enemy_Dtor, optional operator_delete
+0x0892B7C4  func  Enemy21_Reset                    ; high: slot 1: base reset 0x0897A26C
+0x0892B6C0  func  Enemy21_Setup                    ; high: slot 6 (msg 1): Enemy_Setup, Enemy_SetMotionIds, Enemy_SetParams(D_08A5ED10, 30, 10), state = Enemy21_StateLoad (D_08A5F5E8), center callback PMF D_08A5F5DC
+0x0892B4F8  func  Enemy21_BuildActSeq              ; high: slot 20: ActSeq script by mode (switch D_08A3570C[6]; D_08A5F0A4/F21C/F2C4/F3C0/F4F8/D_08A560F0), ActSeq_Alloc + ActSeq_Compile
+0x0892AA5C  func  Enemy21_SelectMoveAction         ; medium: slot 21: by AI bits and angle to the target (30/73/135 deg) picks turn/attack actions 3/4/6 with MotionCtl_Play
+0x0892B470  func  Enemy21_StateLoad                ; high: waits EnemyRes_IsLoaded, motion, action 0, then Enemy21_StateStart (D_08A5F5F4)
+0x0892B354  func  Enemy21_StateStart               ; high: same pattern as Enemy20_StateStart; then Enemy21_StateMain (D_08A5F608)
+0x0892AED8  func  Enemy21_StateMain                ; medium: state PMF (D_08A5F608/D_08A5F614): ActSeq, DOT, action update, Enemy21_MeleeHit while attacking, Bullet when +0x487
+0x0892B15C  func  Enemy21_MeleeHit                 ; medium: hit test vs the local player, Hit_PackPayload + GameMsg_Send2 (damage)
+0x0892B69C  func  Enemy21_GetCenter                ; high: PTMF callback (D_08A5F5E4): copies vec4 *a1 -> *a0
+0x0892A3D0  func  Enemy21_ActAttack                ; medium: action update: Creature_MoveAndCollide, +0x487 between motion frames 27..37, sound; action 0 at motion end
+0x0892A4B4  func  Enemy21_ActSelfDestruct          ; medium: action update: Creature_MoveAndCollide, +0x486 from frame 20, GameObject_Kill at motion end
+0x0892A564  func  Enemy21_ActEnterExplode          ; medium: action enter: sound, GameObject_Kill, ObjType45_Spawn(0x2D0004) (explosion object)
+0x0892A5C0  func  Enemy21_ActTurn                  ; medium: action update: Creature_MoveAndCollide, yaw wrap (0x089072F4); action 0 at motion end
+0x0892A9D4  func  Enemy21_ActMove                  ; medium: action update: Creature_MoveAndCollide + 0x08907270
+0x0892AA34  func  Enemy21_ActEnterTurn             ; high: action enter: turn speed +0x464 = 1.0, +0x30C = yaw, Actor_SnapToGround(10) (same as Enemy25_ActEnterTurn)
+0x0892A664  func  Enemy21_ActEnterAttackA          ; medium: action enter (D_08A5EE3C): clears +0x489/+0x48A, attack timing 45/15 frames, speeds 2.0/3.0 from the target (ObjMgr_Get)
+0x0892A704  func  Enemy21_ActEnterAttackB          ; medium: action enter (D_08A5EE24): same as A with timing 30/10
+0x0892A890  func  Enemy21_ActEnterAttackC          ; medium: action enter (D_08A5EDF4): same family, timing 15/5
+0x0892A7A4  func  Enemy21_ActEnterAttackD          ; medium: action enter (D_08A5EE0C): MotionCtl_Play + attack timing (29/15 frames, angles 0.55/1.83 rad)
+0x0892A90C  func  Enemy21_ActEnterAttackE          ; medium: action enter (D_08A5EDDC): MotionCtl_Play + attack timing (angles 0.55/1.83 rad)
+0x0892A4AC  func  Enemy21_ActNop                   ; high: empty action PMF (D_08A5EE6C)
+
+# ---- item pickup object (factory type 49 = 0x31, new 0x1D0, Actor subclass; vptr kVtbl_ItemPickup) ----
+# Fields: +0x1B0 icon model component (ItemIconModel), +0x1B4, +0x1B8/+0x1C0 s32, +0x1C4 vcount when taken (respawn timer), +0x1C8 s16 item id, +0x1CA..+0x1CE flags (+0x1CD hidden).
+0x0892C7AC  func  ItemPickup_Ctor                  ; high: GameObject_CreateByType case 49 (new 0x1D0): Actor_Ctor + vptr 0x08A880C4
+0x08A880C4  data  kVtbl_ItemPickup                 ; high: stored by ItemPickup_Ctor/Dtor; 20-slot Actor-style vtable
+0x0892C74C  func  ItemPickup_Dtor                  ; high: slot 0: Actor_Dtor + optional operator_delete
+0x0892C6F0  func  ItemPickup_Reset                 ; high: slot 1: Actor_Reset, clears +0x1B0..+0x1CE
+0x0892BF2C  func  ItemPickup_SetCulled             ; high: slot 5: unless hidden (+0x1CD) icon component +0x42 = !culled
+0x0892C1C8  func  ItemPickup_Setup                 ; high: slot 6 (msg 1): Actor_OnSetup, ItemIconModel_Load (new 0x80) attached as +0x1B0, places the icon (ground probe ItemPickup_FindPlayerHit, cos/sin bob), state PMFs D_08A5F61C/D_08A5F628
+0x0892C148  func  ItemPickup_Release               ; high: slot 7 (msg 2): Actor_OnRelease, clears g_itemPickupTouched if it is this object
+0x0892BF50  func  ItemPickup_OnMsg5                ; high: slot 10: message kind 0x15 -> GameObject_Kill
+0x0892BE40  func  ItemPickup_StateStart            ; high: state PMF (D_08A5F630): pauses while outside the player cell (Level_GetCellAtPos), then ItemPickup_StateMain (D_08A5F63C)
+0x0892B8A4  func  ItemPickup_StateMain             ; medium: state PMF: touch test vs players (ItemPickup_FindPlayerHit, HitList), sets g_itemPickupTouched, Player_WeaponMgrHook pickup, Hud_ShowItemMessage, multiplayer net path
+0x0892BDE8  func  ItemPickup_StartRespawn          ; high: Player_OnPickup (multiplayer): hides the icon, +0x1CD = 1, +0x1C4 = vcount, state = ItemPickup_StateRespawnWait
+0x0892BD74  func  ItemPickup_StateRespawnWait      ; high: state PMF: after 5400 vcounts (90 s) shows the icon again, +0x1CD = 0, state = ItemPickup_StateMain
+0x0892BF88  func  ItemPickup_FindPlayerHit         ; medium: ObjMgr_HitTestActors around the item, walks HitList for a player; also used by 0x08A00CE8/0x08A01184
+0x0892C0E4  func  ItemPickup_GetCenter             ; high: PTMF callback (D_08A5F624): *a0 = *a1 + (0, 10, 0)
+0x0892B884  func  ItemPickup_HideTouched           ; high: g_itemPickupTouched->icon(+0x1B0)+0x42 = 0; called from 0x08A24784
+0x0892C5C4  func  ItemPickup_Spawn                 ; high: GameObject_Spawn(0x31) + g_objNextSerial++ + message 1 + ObjMgr_AddObject; Creature_Release drops, LevelPlacer places, ObjMgr_RestoreSnapshot (12 callers)
+0x09BE9A50  data  g_itemPickupTouched  4           ; medium: ItemPickup the local player touched last (written by ItemPickup_StateMain, cleared by ItemPickup_Release)
+
+# ---- joint-model vertex light cache (0x3C object per JointPspm model, built by Model_SetupJoints; vertex colours from the level lights) ----
+# Object: vptr kVtbl_JointLightCache at +0, +0x4 part descriptors (0x20 each, new[] with element ctor), +0x8 part count, +0x10/+0x18/+0x1C model data,
+#   +0x20 u8, +0x24, +0x28 colour-ref table (new[], +0x2C entries), +0x34 vertex count, +0x38 array.
+0x0892E368  func  JointLightCache_Ctor             ; high: Model_SetupJoints (new 0x3C): vptr 0x08A8811C, clears fields, JointLightCache_Build when parts given
+0x08A8811C  data  kVtbl_JointLightCache            ; high: stored by JointLightCache_Ctor / JointLightCache_Dtor
+0x0892E294  func  JointLightCache_Dtor             ; high: vtable slot: delete[] +0x4/+0x10/+0x38/+0x28, optional operator_delete
+0x0892D8F8  func  JointLightCache_Free             ; high: LevelModel_Dtor: delete[] +0x4 (array cookie -0x10), +0x10, +0x38, +0x28 and clears the counts
+0x0892DC8C  func  JointLightCache_Build            ; medium: (cache, part descs a1, count a2, a3) new[] part array (element ctor JointLightCache_PartCtor) + memcpy, walks the model meshes, JointLightCache_CountVertices / AllocColorTable, then JointLightCache_ShadeAll
+0x0892E268  func  JointLightCache_PartCtor         ; high: __construct_new_array element ctor for the 0x20-byte part entries (inits vec4 +0x10)
+0x0892D134  func  JointLightCache_CountVertices    ; medium: walks the mesh vertex blocks and accumulates the vertex count into +0x34
+0x0892D4F8  func  JointLightCache_AllocColorTable  ; medium: new[] +0x28 with +0x2C entries and fills {block, vertex ptr, count, ...} records
+0x0892D99C  func  JointLightCache_ShadeAll         ; medium: (re)allocates the colour buffers and runs JointLightCache_ShadePart for every part
+0x0892CAD4  func  JointLightCache_ShadePart        ; medium: per vertex of a part: position rotated by the part's quarter-turn (Vec3_RotateYQuarter), JointLightCache_ShadeVertex
+0x0892C818  func  JointLightCache_ShadeVertex      ; high: LevelLight_ShadeVertex(g_levelLight, pos, normal) for one vertex, normal rotated with Vec3_RotateYQuarter, writes the colour
+0x0892D880  func  Vec3_RotateYQuarter              ; high: (vec, n 0..3) rotates x/z by n*90 degrees about Y (swap/negate); also used by LightInfluence_CollectVerts
+
+# ---- fog sheets: animated, texture-scrolled fog patches built from level parts named GR*/gr*/RA_*/ra_* ----
+# RenderComponent subclass (new 0x100), vptr kVtbl_FogSheet; +0x42 enabled, +0x49 depth-mask flag, +0x70 texture set (GameCommonFx+0x174), +0x78 GE display list
+#   of 4x4 bezier patches with 4 bone weights (vtype 0xC783), +0x80 patch count. Draw: tex "FOG", alpha blend, PatchDivide 3x3, bone matrices = 4 animated
+#   matrices of g_gameCommonFx (+0x70..), texture offset scroll = g_gameCommonFx+0x68.
+0x0892EF5C  func  FogSheet_Ctor                    ; high: Model_SetupJoints (new 0x100): RenderComponent_ctor + vptr 0x08A88128, strncmp part names "GR"/"gr"/"RA_"/"ra_" of LevelModel_Get(), builds the patch display list (GeList_Ctor/Emit/DrawSpline), draw PTMF D_08A5F6A4 = FogSheet_Draw
+0x08A88128  data  kVtbl_FogSheet                   ; high: stored by FogSheet_Ctor / FogSheet_Dtor
+0x0892EE88  func  FogSheet_Dtor                    ; high: vtable slot 1: delete[] display list, RenderComponent dtor 0x0891E324, optional delete
+0x0892ECCC  func  FogSheet_Draw                    ; high: "FOG" texture from g_gameCommonFx, depth mask, GU_BLEND src-alpha, sceGuBoneMatrix x4, PatchPrim/PatchDivide(3,3), TexOffset scroll, sceGuCallList(+0x78); if g_renderFogFlag: sceGuFog(-500, 700, white)
+0x0892EB00  func  FogSheet_CalcPartExtent          ; medium: from the part bbox (min +0x8..+0x10, max +0x14..+0x1C) picks the long horizontal axis / extent for the patch grid
+0x0892E704  func  FogSheet_BuildPatchVerts         ; medium: fills one 4x4 control-point patch (cosf/sinf wave offsets, bone weights) for GeList_DrawSpline
+0x08A5F6B0  data  kFogSheetEnabled     1           ; high: u8 = 1 in data; FogSheet_Draw returns early when 0 (mod switch to hide all fog sheets)
+0x08A5F6B4  data  kFogSheetFogNear     4           ; high: float -500.0, sceGuFog near used by FogSheet_Draw
+0x08A5F6B8  data  kFogSheetFogFar      4           ; high: float 700.0, sceGuFog far used by FogSheet_Draw
+0x09BE9A58  data  g_renderFogFlag      1           ; medium: bss, never written by code (0 in retail): when 1 JointPspmComponent_Draw enables GU_CLIP_PLANES and FogSheet_Draw re-enables GU_FOG(-500..700) -- developer fog/clip switch
+
+# ---- DynMesh vertex generation (camera-facing primitives; class named in w2_0893) ----
+0x0892FF78  func  DynMesh_BuildVertices            ; high: camera rotation (D_09BB4528+0x40) transposed = billboard basis, Gu_GetMemoryAligned16(+0x80 bytes), then by kind +0x4C: 0 DynMesh_EmitLines, 1 DynMesh_EmitBillboards, 2 DynMesh_EmitBillboardsEx
+0x0892FDA8  func  DynMesh_EmitLines                ; medium: kind 0: per prim (+0x74 count, input +0x78 stride 0x30) 2 vertices (0x30 bytes out) via VfpuMat4_Apply, template g_dynMeshLineTmpl
+0x0892F9A4  func  DynMesh_EmitBillboards           ; medium: kind 1: per prim (input stride 0x30) a camera-facing quad as 6 vertices (0x90 bytes), corners from g_dynMeshQuadTmpl
+0x0892F588  func  DynMesh_EmitBillboardsEx         ; medium: kind 2: like DynMesh_EmitBillboards with 0x40-byte input records (extra UV/size fields), corners g_dynMeshQuadExTmpl
+0x09BE9A60  data  g_dynMeshLineTmpl    0x10        ; medium: scratch/template vec4 used by DynMesh_EmitLines
+0x09BE9A70  data  g_dynMeshQuadTmpl    0x40        ; medium: 4 corner vec4s used by DynMesh_EmitBillboards
+0x09BE9AB0  data  g_dynMeshQuadExTmpl  0x40        ; medium: 4 corner vec4s used by DynMesh_EmitBillboardsEx

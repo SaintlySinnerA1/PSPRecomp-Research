@@ -1,0 +1,329 @@
+# w3_0898 -- names for 0x08980000..0x0898FFFF (Konami "Sd" sound driver: request/control queues, code dispatch, SE/TrSE start, system commands 0x400.., sequencer + seq command table, RDC random SE; plus ragdoll/creature/GAMEDEF code at both ends)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Sound code ranges (Sd_GetCodeType 0x089843B0, low 24 bits of the code passed to Sd_Play/Sd_SetSound):
+#   0x0400..0x041F system commands (table kSdSystemCmdTable 0x08A69E0C, Sd_RunSystemCommand), 0x0420..0x0FFF type 1 too (table has 32 entries only)
+#   0x1000..0x1FFF SE-bank sound: bank = (code>>8)&0xF, index = code&0xFF -> g_sdSeBanks[bank] {entries,count}; 16-byte entry {+0 u8 priority,+1 u8,+2/+3 u8 channel range,+4 u8 track count,+8 flags (bit 0..1 = music that waits for the playing BGM to fade, bit2 = BGM class, 0x80 = ignore global fade),+0xC offset table -> per-track sequence data}
+#   0x2000..0x2FFF TrSE group sound (TrSeData.bin; 64 groups x 0x14 at g_sdTrSeGroups 0x09BF192C {+0 entries,+8 count,+0x10 u16 first code,+0x12 u16 last code}; entry 16 bytes like SE)
+#   0x3000..0x3FFF type 5, 0x4000..0x7FFF type 0 (both ignored by the dispatcher), 0xC000..0xFFFF type 7 (dropped), others 9 = "Other cords(%x) were set"
+# Code top byte (flags): 0x80000000 = stop/fade-out this code (p1 = fade time, default 0x140), 0x40000000 = positional: p1 angle, p2 distance (<=0xFFFF), p3 emitter/owner id
+#   (if a track with the same owner id plays, only its position is updated: SdTrack_UpdatePositionalByOwner).
+# Sd_SetSound queue entry (0x1C): +0 code(24b) +4 s16 p1 +6 s16 p2 (volume, -> track+0xA) +8 s16 p3 +0xC flags (code & 0xFF000000) +0x10/+0x14/+0x18 positional words.
+# Request (0x48, built from the queue): same first 0x10 bytes, +0x34/+0x38/+0x3C positional, +0x40 first track index, +0x44 entry flags.
+# Track (g_sd_tracks, 32 x 0x1F8): +0 u16 track/voice index, +4 code playing, +8 s16 p1, +0xA s16 volume (ctrl type 3), +0xE u16 priority, +0x12 u16 key-off request (1..3),
+#   +0x14 u16 wait ticks, +0x20 sequence data ptr, +0x28 flags (bit2 BGM), +0x2C tempo accumulator (+= g_sdTempoAdd), +0x4C volume*scale, +0x124 fade level (0x10000 = full), +0x128 fade step,
+#   +0x12C 4 x {cur,ticks,step,target} slides (SdTrack_SlideParamByCode), +0x16C 4 x {cur,target,step} control params (ctrl types 0..3), +0x19C group code (also matched by fade-by-code),
+#   +0x1C4/+0x1C8/+0x1CC positional angle/distance/owner, +0x1E0 p3, +0x1EC muted/disabled (SdTrack_IsDisabled), +0x1F0 start delay ticks (5).
+# Sd_SetControl entry (8): +0 u16 code, +2 u16 type (0 raw value, 1 value<<8 default 80 ticks, 2 value*80 default 80 ticks = pan, 3 = volume set immediately), +4 s16 value, +6 u16 ticks.
+# System commands (Sd_Play(0x400+n) or Sd_PlayEx(code, p1, p2, ..)): 0x400 stop all + reset, 0x401 stop BGM (p1 mode: 0/1 stop + drop pending, 2 drop pending, 0x8000 stop keep pending),
+#   0x402 pause BGM, 0x403 resume BGM, 0x404/0x406 g_sdOutputMode=0/1, 0x407/0x408/0x409 fade out BGM (p1 = time, default 300/800/2000; p2 mode as 0x401),
+#   0x40A/0x40F fade out everything except flag 0x80 tracks (p1 time, default 2000), 0x40B/0x40C tempo-related flags, 0x40D duck codes 0x15F3..0x162E down, 0x40E duck back up; others no-op.
+
+# ---- sound driver: globals ----
+0x09BEC550  data  g_sdMainQuit          4       ; medium: Thread_SdMain loops while 0, then exits/deletes itself
+0x09BEC554  data  g_sdMainLastTime      4       ; high: sceKernelGetSystemTimeLow of the last tick (Thread_SdMain 10 ms pacing)
+0x09BECA98  data  g_sdSetQueueHead      4       ; high: Sd_SetSound write index (48-entry ring g_sd_set_queue)
+0x09BECA9C  data  g_sdSetQueueTail      4       ; high: read index, advanced by SdMain_ProcessSetQueue
+0x09BECAA0  data  g_sdSetQueueLock      4       ; high: 1 while Sd_SetSound writes; SdMain_ProcessSetQueue skips the tick when set
+0x09BECC24  data  g_sdCtrlQueueHead     4       ; high: Sd_SetControl write index (48-entry ring g_sd_ctrl_queue)
+0x09BECC28  data  g_sdCtrlQueueTail     4       ; high: read index, advanced by SdMain_ProcessCtrlQueue
+0x09BECC2C  data  g_sdCtrlQueueLock     4       ; high: 1 while Sd_SetControl writes
+0x09BF0B30  data  g_sdPendingBgmReq     0x48    ; high: request saved when a music entry must wait; Thread_SdMain dispatches it (source 5) once no BGM-flag track plays; cleared by cmds 0x400/0x401/0x407
+0x09BF0B78  data  g_sdTickCount         4       ; high: incremented each Thread_SdMain tick; mixed into the RDC random pick
+0x09BF0B7C  data  g_sdBgmPaused         4       ; high: set by cmd 0x402 (SdCmd_PauseBgm), cleared by 0x403/0x400; SdSeq_TickAllTracks skips BGM-flag tracks while set
+0x09BF0B80  data  g_sdTempoAdd          4       ; medium: added to every BGM track's +0x2C accumulator each tick (SdSeq_TickAllTracks); cleared by cmd 0x40C
+0x09BF0B84  data  g_sdCmd40BFlag        4       ; medium: set to 0x80 by cmd 0x40B, cleared by 0x40C; never read
+0x09BF0B88  data  g_sdDuckLevel         4       ; medium: 0x10000..0x10 level applied to codes 0x15F3..0x162E (SdTrack_IsDuckedCode); ramped by SdMain_TickSequencer
+0x09BF0B8C  data  g_sdDuckStep          4       ; medium: -0x51E (cmd 0x40D) / +0x51E (cmd 0x40E) per tick
+0x09BF0B90  data  g_sdGlobalFadeLevel   4       ; high: 0x10000 while a global fade runs (SdTrack_FadeOutAllExcept), stepped by g_sdGlobalFadeStep; new sounds start at this level; 0 = no fade
+0x09BF0B94  data  g_sdGlobalFadeStep    4       ; high: -0x10000/(time/5) per tick
+0x09BF0B98  data  g_sdOutputMode        4       ; medium: 0 by cmd 0x404, 1 by cmd 0x406; read by 0x0898B29C / 0x0898B4DC (voice volume/pan calc)
+0x09BF0B9C  data  g_sdUseQueue          0x380   ; medium: 32 x 0x1C deferred requests (count g_sdUseQueueCount), replayed as source 3 by SdMain_ProcessUseQueue; "Use Buffer is an Overflow"
+0x09BF0F1C  data  g_sdCrxQueue          0x280   ; high: 0x14-byte requests pushed by sequence cmds 0xFA..0xFE ("Crx Buffer is an Overflow"), drained by SdMain_ProcessCrxQueue
+0x09BF119C  data  g_sdRdcQueue                  ; high: RDC (random choice) requests pushed by SdRdc_PushRequest ("Rdc Buffer is an Overflow"), drained by SdMain_ProcessRdcQueue
+0x09BF189C  data  g_sdUseQueueCount     4       ; high: entries in g_sdUseQueue (max 32)
+0x09BF18A0  data  g_sdCrxQueueCount     4       ; high: entries in g_sdCrxQueue
+0x09BF18A4  data  g_sdRdcQueueCount     4       ; high: entries in g_sdRdcQueue
+0x09BF18A8  data  g_sdRandIndex         4       ; medium: running index into kSdRandTable (SdRdc_PickRandomCode, seq cmd 0xCC)
+0x09BF18AC  data  g_sdSeBanks           0x80    ; high: 16 x {entries ptr, count} SE banks indexed by (code>>8)&0xF (Sd_StartSeBankSound); filled by SdLoad_ParseSeInfo
+0x09BF192C  data  g_sdTrSeGroups        0x500   ; high: 64 x 0x14 TrSE groups {+0 entries,+8 count,+0x10 u16 first code,+0x12 u16 last code} (Sd_GetTrSeGroupType, Sd_StartTrSe)
+0x08A683FC  data  kSdVolumeCurve        0x20    ; high: s16[15] volume multipliers (/128) indexed by the option volume level (SdTrack_ApplyOptionVolume)
+0x08A6841C  data  g_sdVolumeLevel0      4       ; medium: option level 0..14 (Sd_StoreVolumeLevel kind 0); SdTrack_ApplyOptionVolume applies it to tracks WITHOUT flags bit2. Engine.txt guessed kind 0 = BGM, which conflicts with this
+0x08A68420  data  g_sdVolumeLevel1      4       ; medium: option level 0..14 (Sd_StoreVolumeLevel kind 1); SdTrack_ApplyOptionVolume applies it to tracks WITH flags bit2 (BGM-class tracks: priority 255, fixed channels 0-4)
+0x08A691A4  data  kSdRdcGroups                  ; high: 8-byte RDC groups {+0 ptr to 6-byte {u16 code,..} choices, +4 u8 count, +5 u8 last pick} (SdRdc_PickRandomCode)
+0x08A6979C  data  kSdRdcGroupCount      2       ; high: u16 number of RDC groups ("exceeded the upper limit of RDC table")
+0x08A6A1D0  data  kSdRandTable          0x80    ; high: 128 random bytes used by SdRdc_PickRandomCode and seq cmd 0xCC
+0x08A69E0C  data  kSdSystemCmdTable     0x80    ; high: 32 handlers for codes 0x400..0x41F (Sd_RunSystemCommand indexes 0x08A68E0C + code*4)
+0x08A6B120  data  kSdSeqCmdTable        0x140   ; high: 80 handlers for sequence command bytes 0xB0..0xFF (SdSeq_RunCommand); unused bytes -> SdSeqCmd_Invalid
+
+# ---- sound driver: request path ----
+0x089843B0  func  Sd_GetCodeType                ; high: code range classifier: 0x400-0xFFF ->1 system, 0x1000-0x1FFF ->2 SE bank, 0x2000-0x2FFF -> Sd_GetTrSeGroupType (3/4), 0x3000-0x3FFF ->5, 0x4000-0x7FFF ->0, 0xC000-0xFFFF ->7, else 9 (invalid)
+0x089841A0  func  Sd_GetTrSeGroupType           ; high: "No_TrarsSE_Group(No %d) : Code = 0x%X", "upper limit of a BGM bank", "biggest channel"; scans g_sdTrSeGroups ranges, returns 4 if entry flags bit2 (BGM) else 3, -1 on error
+0x08985A60  func  Sd_DispatchRequest            ; high: (source 0 set-queue/1 rdc/2 crx/3 use/5 pending, req 0x48) switch on Sd_GetCodeType (table 0x08A35BB4): 1 -> Sd_RunSystemCommand, 2 -> Sd_StartSeBankSound, 3/4 -> Sd_StartTrSe, 0x80000000 flag -> fade-out code, 7 -> use queue; "Other cords(%x) were set", "Use Buffer is an Overflow"
+0x08986348  func  SdMain_ProcessSetQueue        ; high: drains g_sd_set_queue (Sd_SetSound ring) into 0x48-byte requests -> Sd_DispatchRequest(0, req)
+0x08985CC4  func  SdMain_ProcessCtrlQueue       ; high: drains g_sd_ctrl_queue (Sd_SetControl ring); for every track playing the code sets control param type 0..3 (+0x16C+type*12 target/step) or volume (type 3: +0xA, +0x4C)
+0x08985EC0  func  SdMain_ProcessCrxQueue        ; high: drains g_sdCrxQueue (switch 0x08A35BDC): type 0 play code (source 2, skipped during global fade), 1 fade-out code, 2..5 SdTrack_SlideParamByCode(type-2, code, ticks, target)
+0x089860AC  func  SdMain_ProcessRdcQueue        ; high: drains g_sdRdcQueue -> Sd_DispatchRequest(1, req) unless a global fade runs
+0x0898624C  func  SdMain_ProcessUseQueue        ; medium: replays g_sdUseQueue -> Sd_DispatchRequest(3, req) unless a global fade runs, then empties it
+0x089844F8  func  SdReq_DropType7Code           ; medium: clears req p1/p2/p3 and zeroes the code when its low 16 bits classify as type 7 (0xC000..0xFFFF); used by the use-queue case
+0x08985850  func  Sd_StartSeBankSound           ; high: codes 0x1000..0x1FFF: "doesn't have a SE bank(%d) table", "exceeded the upper limit of a SE bank(%d)"; music entries (flags&3) wait in g_sdPendingBgmReq while BGM plays (system cmd 0x406+(flags&3) fades it); allocates channels then SdTrack_StartSound
+0x089853F8  func  Sd_StartTrSe                  ; high: codes 0x2000..0x2FFF via g_sdTrSeGroups: "ERROR >> No_TrarsSE_Group", "upper limit of a BGM bank", "biggest channel"; same pending-BGM logic, then SdTrack_StartSound
+0x08984D3C  func  SdTrack_AllocChannels         ; high: picks free tracks in the entry's channel range: "exceeding a biggest channel", "an end CH than one of a star CH big", "a selection range is small"
+0x089851E8  func  SdTrack_StartSound            ; high: (req, entries, index) memsets one 0x1F8 track per sub-track (req+0x40 + i) and fills code/volume/p1/p3/positional/flags, seq ptr = base + offset[i], start delay 5, fade from g_sdGlobalFadeLevel
+0x08985134  func  SdTrack_UpdatePositionalByOwner ; medium: for 0x40000000-flag requests: tracks whose +0x1CC owner id equals req+0x3C get new +0x1C4/+0x1C8; returns count (nonzero = no new sound started)
+0x08984974  func  SdTrack_SlideParamByCode      ; medium: (param 0..3, code, ticks, target) sets +0x12C+param*16 {ticks,step,target} on every track playing code (seq Crx types 2..5)
+0x08984554  func  SdRdc_PickRandomCode          ; high: "Sound Driver Error: RDC", "exceeded the upper limit of RDC table. Group = %d"; (req, group, chance) random roll from kSdRandTable+tick, picks a choice != last pick from kSdRdcGroups -> SdRdc_PushRequest
+0x08984A3C  func  SdRdc_PushRequest             ; high: "Sound Driver Error: Rdc Buffer is an Overflow"; appends a request to g_sdRdcQueue
+0x08983ABC  func  SdTrack_ApplyOptionVolume     ; high: (track, &l, &r) scales both by kSdVolumeCurve[level]>>7, level = g_sdVolumeLevel1 if track+0x28 bit2 else g_sdVolumeLevel0
+0x089834D0  func  SdTrack_IsDuckedCode          ; medium: returns 1 when g_sdDuckLevel != 0 and track code is 0x15F3..0x162E
+0x08983BD8  func  Sd_LerpU8                     ; high: a + ((b - a) * (t & 0xFF) >> 8); 17 callers in the voice/LFO code
+0x08983A8C  func  SdTrack_IsNotTrSe             ; high: returns 0 when track+4 code is 0x2000..0x2FFF, else 1
+
+# ---- sound driver: main thread tick / track control ----
+0x08989EE0  func  SdMain_TickSequencer          ; high: per Thread_SdMain tick: ramps g_sdDuckLevel by g_sdDuckStep and g_sdGlobalFadeLevel by g_sdGlobalFadeStep (clears when done), then SdSeq_TickAllTracks + empty hook
+0x0898C01C  func  SdSeq_TickAllTracks           ; high: for the 32 tracks with seq data (+0x20): start delay +0x1F0, key-off request +0x12 -> SdIO_KeyOff, wait +0x14; BGM-flag tracks skipped while g_sdBgmPaused and advance +0x2C by g_sdTempoAdd; runs SdSeq_UpdateTrack
+0x08989ED8  func  SdTrack_IsDisabled            ; medium: returns track+0x1EC; every track loop skips tracks where it is nonzero (18 callers)
+0x089869D8  func  SdTrack_StopAllExcept         ; high: (flagMask) key-off + clear every track whose +0x28 flags do not intersect mask (+4 code = 0, +0x12 = 3); cmd 0x400 uses 0x40
+0x08986A78  func  SdTrack_FadeOutAllExcept      ; high: (time, flagMask) starts the global fade (g_sdGlobalFadeLevel = 0x10000, step -0x10000/(time/5)) on every playing track not in mask; cmds 0x40A/0x40F (mask 0x80)
+0x08986B74  func  SdTrack_StopAllBgm            ; high: key-off + clear every playing track with flags bit2 (BGM); cmd 0x401
+0x08986C08  func  SdTrack_FadeOutAllBgm         ; high: (time) fade step -0x10000/(time/5) on every playing BGM-flag track; cmds 0x407..0x409
+0x08986CDC  func  SdTrack_FadeOutByCode         ; high: (code, time) fade out tracks whose +4 code or +0x19C group code == code; used for 0x80000000-flag requests (stop sound)
+0x08986CD4  func  Sd_FadeOutCode                ; high: thunk -> SdTrack_FadeOutByCode (3 callers: dispatcher stop flag, Crx type 1)
+0x08986DBC  func  Sd_RunSystemCommand           ; high: (code, p1, p2) jumps through 0x08A68E0C + code*4 = kSdSystemCmdTable[code-0x400]
+0x08984188  func  Sd_SetOutputMode              ; medium: stores g_sdOutputMode (cmd 0x404 -> 0, cmd 0x406 -> 1)
+0x08984194  func  Sd_GetOutputMode              ; medium: returns g_sdOutputMode (SdVoice_CalcVolumePan: 1 centres the pan = mono?)
+
+# ---- sound driver: system commands (kSdSystemCmdTable, code 0x400+n) ----
+0x08987100  func  SdCmd_StopAllReset            ; high: code 0x400: SdTrack_StopAllExcept(0x40), clears g_sdBgmPaused, g_sdPendingBgmReq, duck and global fade state
+0x0898707C  func  SdCmd_StopBgm                 ; high: code 0x401 (p1 mode): 0/1 stop all BGM and drop the pending BGM, 2 drop pending only, 0x8000 stop and keep pending
+0x08986FE4  func  SdCmd_PauseBgm                ; high: code 0x402: g_sdBgmPaused = 1, key-off (+0x12 = 2) every playing BGM-flag track
+0x08986FD8  func  SdCmd_ResumeBgm               ; high: code 0x403: g_sdBgmPaused = 0
+0x08986FD0  func  SdCmd_SetOutputMode0          ; medium: code 0x404: Sd_SetOutputMode(0) (stereo?)
+0x08986FC8  func  SdCmd_Nop405                  ; high: code 0x405: empty
+0x08986FC0  func  SdCmd_SetOutputMode1          ; medium: code 0x406: Sd_SetOutputMode(1) (mono?)
+0x08986F24  func  SdCmd_FadeOutBgm              ; high: code 0x407 (p1 time default 300 = 0x12C, p2 mode like 0x401): SdTrack_FadeOutAllBgm + pending handling; Sd_StartSeBankSound uses 0x406+(flags&3)
+0x08986F10  func  SdCmd_FadeOutBgmMedium        ; high: code 0x408: SdCmd_FadeOutBgm with default time 800
+0x08986EFC  func  SdCmd_FadeOutBgmSlow          ; high: code 0x409: SdCmd_FadeOutBgm with default time 2000
+0x08986E58  func  SdCmd_FadeOutAll              ; high: codes 0x40A and 0x40F: SdTrack_FadeOutAllExcept(p1 or 2000, 0x80)
+0x08986EEC  func  SdCmd_SetFlag40B              ; medium: code 0x40B: g_sdCmd40BFlag = 0x80 (never read)
+0x08986ED8  func  SdCmd_ClearTempoAdd           ; medium: code 0x40C: clears g_sdCmd40BFlag and g_sdTempoAdd
+0x08986EA4  func  SdCmd_DuckDown                ; medium: code 0x40D: g_sdDuckLevel = 0x10000 if idle, step -0x51E (ducks codes 0x15F3..0x162E)
+0x08986E70  func  SdCmd_DuckUp                  ; medium: code 0x40E: step +0x51E (restores ducked codes)
+0x08986E50  func  SdCmd_Nop410                  ; high: code 0x410: empty
+0x08986E48  func  SdCmd_Nop411                  ; high: code 0x411: empty
+0x08986E40  func  SdCmd_Nop412                  ; high: code 0x412: empty
+0x08986E38  func  SdCmd_Nop413                  ; high: code 0x413: empty
+0x08986E30  func  SdCmd_Nop414                  ; high: code 0x414: empty
+0x08986E28  func  SdCmd_Nop415                  ; high: code 0x415: empty
+0x08986E20  func  SdCmd_Nop416                  ; high: code 0x416: empty
+0x08986E18  func  SdCmd_Nop417                  ; high: code 0x417: empty
+0x08986E10  func  SdCmd_Nop418                  ; high: code 0x418: empty
+0x08986E08  func  SdCmd_Nop419                  ; high: code 0x419: empty
+0x08986E00  func  SdCmd_Nop41A                  ; high: code 0x41A: empty
+0x08986DF8  func  SdCmd_Nop41B                  ; high: code 0x41B: empty
+0x08986DF0  func  SdCmd_Nop41C                  ; high: code 0x41C: empty
+0x08986DE8  func  SdCmd_Nop41D                  ; high: code 0x41D: empty
+0x08986DE0  func  SdCmd_Nop41E                  ; high: codes 0x41E/0x41F: empty
+
+# ---- sound driver: SdIO voice/effect command buffers (flushed each tick by SdIO_SetADSR) ----
+0x08987AF0  func  SdIO_ResetBuffers             ; high: called from SdIO_Init: memsets the voice cmd ring 0x09E32B64, ADSR shadow 0x09E33774, effect ring 0x09E338F4 and zeroes their indices / key masks
+0x089877E4  func  SdIO_QueueVolume              ; high: (voice 0..31, l, r, effL, effR) clamped +-0xFFF -> voice cmd ring type 1 (SdIO_SetVoice: "Volume(%d) set failed")
+0x089876E4  func  SdIO_QueuePitch               ; high: (voice, pitch 1..0x4000) -> voice cmd ring type 2 (SdIO_SetVoice "Pitch")
+0x08987944  func  SdIO_QueueVoice               ; high: (voice, addr, size) -> voice cmd ring type 0 (SdIO_SetVoice "Voice(%d) set failed"); used when a note starts
+0x08987A3C  func  SdIO_KeyOff                   ; high: ORs 1<<voice into key-off mask 0x09E33770 (Sas_SetKeyOff in the flush)
+0x08987A8C  func  SdIO_KeyOn                    ; high: ORs 1<<voice into key-on mask 0x09E3376C and key-off mask (retrigger; Sas_SetKeyOn in the flush)
+0x0898760C  func  SdIO_SetADSR1                 ; medium: (voice, attack 0..0x7F, decay 0..15, sustain level 0..15) packed ar<<8|dr<<4|sl into the voice's ADSR shadow, marks dirty
+0x0898756C  func  SdIO_SetSustainRate           ; medium: (voice, sr 0..0x7F) into bits 6..12 of ADSR2 shadow
+0x089874D0  func  SdIO_SetReleaseRate           ; medium: (voice, rr 0..0x1F) into bits 0..4 of ADSR2 shadow
+0x08987448  func  SdIO_QueueEffectType          ; high: effect ring type 0 (Sas_RevType in SdIO_SetEffect)
+0x08987390  func  SdIO_QueueEffectParam         ; high: (delay 0..0x7F, feedback 0..0x7F) effect ring type 1 (Sas_RevParam)
+0x089872D4  func  SdIO_QueueEffectVolume        ; high: (l, r 0..0x1000) effect ring type 2 (Sas_RevEVOL)
+0x09E32B64  data  g_sdIoVoiceCmds       0xC00   ; high: 128 x 0x18 {type 0 voice/1 volume/2 pitch, voice, a, b, c, d}; write idx 0x09E33764, read idx 0x09E33768
+0x09E33764  data  g_sdIoVoiceCmdHead    4       ; high: write index (SdIO_QueueVolume/Pitch/Voice)
+0x09E33768  data  g_sdIoVoiceCmdTail    4       ; high: read index (SdIO_SetVoice)
+0x09E3376C  data  g_sdIoKeyOnMask       4       ; high: voices to key on this tick
+0x09E33770  data  g_sdIoKeyOffMask      4       ; high: voices to key off this tick
+0x09E33774  data  g_sdIoAdsrShadow      0x100   ; high: per-voice ADSR1/ADSR2 words + dirty mask (SdIO_SetADSR1/SustainRate/ReleaseRate -> Sas_SetSimpleADSR)
+0x09E338F4  data  g_sdIoEffectCmds              ; high: effect command ring {type, a, b} (write idx 0x09E339B4, read idx 0x09E339B8)
+
+# ---- sound driver: loader helpers ----
+0x08988DE8  func  SdLoad_WakeIfPending          ; high: from Thread_SdMain each tick: if loader idle (0x09E339BC) and g_sdload_queue non-empty, marks busy and sceKernelWakeupThread(SDLOADMAINTHREAD)
+0x08988CE8  func  SdLoad_Stop                   ; high: sets the loader quit flag 0x09E339C4 and sceKernelSuspendThread(loader thread 0x08A6AAF8); from SdDriver_Exit
+0x08988830  func  SdLoad_LoadSystemInfoThunk    ; high: tail-calls SdLoad_LoadSystemInfo (SdLoad_FirstLoad)
+0x08988678  func  SdLoad_LoadWaveBankThunk      ; high: tail-calls SdLoad_LoadWaveBank (SdLoad_FirstLoad)
+0x08989150  func  SdLoad_ParseWaveInfo          ; high: called by SdLoad_LoadSystemInfo after the WaveData.bin header read: fills 128 x 0x10 g_sdWaveBanks entries from header+0x38 (+0 u16,+2 u16 present,+4 data addr,+8,+0xC)
+0x08988F30  func  SdLoad_ParseSeInfo            ; high: called after the SeData.bin read: fills g_sdSeBanks {entries, count} (16 banks)
+0x08988E44  func  SdLoad_ParseTrSeInfo          ; high: called after the TrSeData.bin read: fills g_sdTrSeGroups ranges (+0x10/+0x12 first/last code); the caller then runs SoundBuffer_Init
+0x08988534  func  SdWave_GetBankSpuAddr         ; high: (bank 0..127) returns g_sdWaveBanks[bank]+0xC if present (+2), used for every "Wave Bank[%2d] loaded to 0x%8X" print in SdLoad_FirstLoad
+0x08988604  func  SdWave_FreeBank               ; high: (bank) SpuMem_Free(g_sdWaveBankSpu[bank]) and clears it
+0x08988574  func  SdWave_FreeAllBanks           ; high: SpuMem_Free for banks 1..127
+0x089881AC  func  SdTrSe_FreeGroup              ; high: (group 0..63) SpuMem_Free(g_sdTrSeGroups[group].data) and clears it
+0x08983A2C  func  SdLoad_OnSystemInfoLoaded     ; medium: empty hook called at the end of SdLoad_LoadSystemInfo
+0x09BF1F4C  data  g_sdWaveBanks         0x800   ; high: 128 x 0x10 wave bank info from WaveData.bin (SdLoad_ParseWaveInfo); +2 present, +0xC SPU address
+0x09BF275C  data  g_sdWaveBankSpu       0x200   ; high: SPU allocation per wave bank (SdWave_FreeBank / SdWave_FreeAllBanks)
+
+# ---- sound driver: sequencer (per-track byte code; command bytes 0xB0..0xFF via kSdSeqCmdTable, handlers (track, &seqPtr, ..) return 0 to continue) ----
+0x0898B6C4  func  SdSeq_UpdateTrack             ; high: per-tick track update from SdSeq_TickAllTracks: applies control params (+0x16C..), duck, vibrato LFO (+0xE0/+0xE8/+0xEC, sine table 0x08A6A254), portamento (+0xF4..+0x10C), volume/pan calc + option volume, then SdSeq_Step while the +0x2C tempo accumulator >= 0x10000
+0x0898B0D8  func  SdSeq_Step                    ; high: one sequencer step: --note length +0x40; 0 -> SdSeq_ReadEvents else SdSeq_UpdateNote; then tempo slide (+0x30 tempo, +0x34 step, +0x38 ticks), volume slide (+0x50), pan slide (+0x68), pan2 slide (+0x1B0)
+0x0898AAA4  func  SdSeq_ReadEvents              ; high: reads the next note/rest events; bytes >= 0xB0 go to SdSeq_RunCommand; note start -> SdSeq_SetTone, SdIO_QueuePitch, SdIO_KeyOn
+0x0898A6E4  func  SdSeq_UpdateNote              ; medium: mid-note update: gate key-off (SdIO_KeyOff), pitch/vibrato recompute (SdIO_QueuePitch), release rate
+0x0898C120  func  SdSeq_RunCommand              ; high: (cmd, track, &ptr) kSdSeqCmdTable[cmd-0xB0]; else "This sequence code(%x) is injustice." and ends the track
+0x08989D5C  func  SdSeq_SetTone                 ; high: program change (track, tone, drumNote): drum table ("does not have a drum table", "upper limit of a drum. drumNo"), tone >= 0x80 uses wave bank track+0x1C else bank 0 ("does not have a Envelope table. WaveBank"); calls SdTone_SetupType1/SdTone_Setup by bank type
+0x0898A2AC  func  SdTone_Setup                  ; high: "doesn't have a wave bank(%x) data", "exceeding the upper limit of a wave. Sno"; sets voice sample (SdIO_QueueVoice) + ADSR from the bank's tone record
+0x0898A46C  func  SdTone_SetupType1             ; high: same as SdTone_Setup for wave banks of type 1 (g_sdWaveBanks[bank]+0 == 1), drum-aware
+0x08989FAC  func  SdWave_GetSampleSize          ; medium: (offsets, bank, index) size of sample index = next larger offset - offset (SdTone_Setup)
+0x0898A108  func  SdWave_GetSampleSizeType1     ; medium: same for type-1 banks (SdTone_SetupType1)
+0x0898B29C  func  SdVoice_CalcVolumePan         ; high: (track, &l, &r, vol) pan sum of +0x64/+0x14C/+0x184/+0x1D8/+0x78 clamped 0..0x2800 (0x1400 = centre) -> l/r via pan table 0x08A69E8C; positional depth from +0x1E0; g_sdOutputMode 1 centres
+0x0898B4DC  func  SdVoice_CalcVolumePanSurround ; medium: variant used when track+0x1A (seq cmd 0xEF) is set: cosf/sinf angle pan, tables 0x08A69EB8 / 0x08A69EE4
+0x08983A3C  func  SdTrack_SetRdcBank            ; medium: track+0x1E = a1 (seq cmd 0xF1); +0x1E<<8 is the RDC group base for seq cmd 0xF9
+0x0898DAB8  func  SdSeqCmd_EndTrack             ; high: byte 0xFF and every unused byte (0xB0..0xCB, 0xF0): key-off, +4 code = 0, +0x12 = 1 (track ends)
+0x0898C2AC  func  SdSeqCmd_RandomParam          ; high: byte 0xCC (type, range): random from kSdRandTable -> type 0 pitch +0xD4, 1 volume +0x60, 2 pan +0x78
+0x0898C24C  func  SdSeqCmd_AddPriority          ; medium: byte 0xCD (s8): track priority +0xE += value, clamped 0..255
+0x0898C1E0  func  SdSeqCmd_SetReverb            ; high: byte 0xCE (type+1, delay, feedback) -> SdIO_QueueEffectType / SdIO_QueueEffectParam
+0x0898C1B8  func  SdSeqCmd_CF                   ; medium: byte 0xCF (b, skip): track+0x80 = b
+0x0898D974  func  SdSeqCmd_SetTempo             ; high: byte 0xD0 (t): tempo +0x30 = t<<9 (max 0xFF00)
+0x0898D8B8  func  SdSeqCmd_TempoSlide           ; high: byte 0xD1 (ticks, t): +0x38 ticks, +0x3C target t<<9, +0x34 step
+0x0898D810  func  SdSeqCmd_SetPanTone           ; medium: byte 0xD2 (pan, tone): +0x64 = pan*80 (0..0x2800), key-off, SdSeq_SetTone
+0x0898D684  func  SdSeqCmd_SetVolPanTone        ; medium: byte 0xD3 (vol, pan, tone): +0x1F4 volume, +0x4C, pan, key-off, SdSeq_SetTone
+0x0898D558  func  SdSeqCmd_SetVolPanToneEx      ; medium: byte 0xD4: as 0xD3 plus +0x74 pan lock and +0x64 = byte<<8
+0x0898D7B8  func  SdSeqCmd_SetVolume            ; high: byte 0xD5 (vol): +0x1F4 = vol, +0x4C = vol scaled, stops the volume slide (+0x50 = 0)
+0x0898D450  func  SdSeqCmd_VolumeSlide          ; high: byte 0xD6 (ticks, vol): +0x50 ticks, +0x58 target, +0x54 step (clamped +-0x7F0)
+0x0898D400  func  SdSeqCmd_SetADSR1             ; high: byte 0xD7 (attack, decay, sustain level) -> SdIO_SetADSR1
+0x0898D3D0  func  SdSeqCmd_SetSustainRate       ; high: byte 0xD8 -> SdIO_SetSustainRate
+0x0898D398  func  SdSeqCmd_SetReleaseRate       ; high: byte 0xD9 -> track+0x18 and SdIO_SetReleaseRate
+0x0898D2F4  func  SdSeqCmd_Pan2Slide            ; medium: byte 0xDA (ticks, target): +0x1B0 ticks, +0x1B8 target, +0x1B4 step on the second pan +0x1AC (init 0x1400)
+0x0898D2C0  func  SdSeqCmd_DB                   ; medium: byte 0xDB (b, skip): track+0x1E4 = b
+0x0898D270  func  SdSeqCmd_DC                   ; medium: byte 0xDC (3 bytes) -> empty hook 0x08983A34
+0x0898D4DC  func  SdSeqCmd_PanSlide             ; high: byte 0xDE (ticks, pan): +0x68 ticks, +0x70 target, +0x6C step (clamped +-0x7F0)
+0x0898D77C  func  SdSeqCmd_SetPan               ; medium: byte 0xDD (lock, pan): +0x74 = lock, +0x64 = pan<<8, stops the pan slide
+0x0898D204  func  SdSeqCmd_DF                   ; medium: byte 0xDF (b): track+0xCC = b
+0x0898D1E4  func  SdSeqCmd_E0                   ; medium: byte 0xE0 (b): track+0xD0 = b*4
+0x0898D144  func  SdSeqCmd_Vibrato              ; high: byte 0xE1 (delay, rate, depth): +0xDA delay, +0xEC rate<<5, +0xE0 depth<<8, +0xDE, +0xF0 (LFO read by SdSeq_UpdateTrack with the sine table)
+0x0898D0F4  func  SdSeqCmd_VibratoDepth         ; medium: byte 0xE2 (b): +0xDE, recomputes +0xF0
+0x0898D09C  func  SdSeqCmd_E3_Lfo2              ; medium: byte 0xE3 (a, b, c): second LFO +0x11C, +0x120, clears +0x118/+0x11A
+0x0898D9B8  func  SdSeqCmd_Skip3                ; high: bytes 0xE4 and 0xF8: skip 3 parameter bytes
+0x0898D050  func  SdSeqCmd_Portamento           ; medium: byte 0xE5 (a, b, c): +0xF6, +0xF8, +0x100 = c<<8, +0x114 = 0 (pitch glide used by SdSeq_UpdateTrack +0xF4..+0x10C)
+0x0898D018  func  SdSeqCmd_PortamentoAuto       ; medium: byte 0xE6 (b): +0xF6 = 0, +0xF8 = b, +0x114 = 1
+0x0898CFFC  func  SdSeqCmd_LoopStart            ; high: byte 0xE7: +0x90 = seq ptr, clears loop counter +0x84 and per-pass adds +0x88/+0x8C
+0x0898CF54  func  SdSeqCmd_LoopEnd              ; high: byte 0xE8 (count, volAdd, pitchAdd): ++ +0x84, jumps back to +0x90 until count
+0x0898CF38  func  SdSeqCmd_LoopStart2           ; high: byte 0xE9: nested loop B start (+0xA0, counter +0x94)
+0x0898CE90  func  SdSeqCmd_LoopEnd2             ; high: byte 0xEA: nested loop B end
+0x0898CE80  func  SdSeqCmd_SetJumpMark          ; high: byte 0xEB: +0xB0 = seq ptr
+0x0898CE70  func  SdSeqCmd_JumpToMark           ; high: byte 0xEC: seq ptr = +0xB0 (endless BGM loop)
+0x0898CE5C  func  SdSeqCmd_RepeatStart          ; high: byte 0xED: +0xB8 = seq ptr, +0xB4 = 0
+0x0898CDF0  func  SdSeqCmd_RepeatJump           ; medium: byte 0xEE: 3-state repeat (+0xB4): saves the return ptr in +0xBC and jumps to +0xB8, second pass returns
+0x0898CDD4  func  SdSeqCmd_SetSurround          ; medium: byte 0xEF (b): +0x1A = b (selects SdVoice_CalcVolumePanSurround)
+0x0898D220  func  SdSeqCmd_SetRdcBank           ; medium: byte 0xF1 (bank, x, y) -> SdTrack_SetRdcBank
+0x0898DA54  func  SdSeqCmd_Rest                 ; high: byte 0xF2 (len): key-off (SdIO_QueueVolume 0), +0x12 = 1, +0x40 = len
+0x0898D9E4  func  SdSeqCmd_Tie                  ; medium: byte 0xF3 (len, gate): +0x40 note length, +0x46 gate, +0x44 computed (no key-off)
+0x0898CD68  func  SdSeqCmd_SetReverbRaw         ; high: byte 0xF4 (type, delay, feedback) -> SdIO_QueueEffectType / SdIO_QueueEffectParam
+0x0898CD24  func  SdSeqCmd_SetReverbVolume      ; high: byte 0xF5 (l, r) -> SdIO_QueueEffectVolume(l<<4, r<<4)
+0x0898CD14  func  SdSeqCmd_ReverbOn             ; medium: byte 0xF6: track+0x7C = 1 (effect send)
+0x0898CD08  func  SdSeqCmd_ReverbOff            ; medium: byte 0xF7: track+0x7C = 0
+0x0898CC84  func  SdSeqCmd_RandomSe             ; high: byte 0xF9 (group, chance): SdRdc_PickRandomCode(track, (+0x1E<<8)+group, chance)
+0x0898CB04  func  SdSeqCmd_CrxPlay              ; high: byte 0xFA: pushes Crx type 0 (play a code) from the CRX table ("exceeded the upper limit of CRX table", "Crx Buffer is an Overflow")
+0x0898C94C  func  SdSeqCmd_CrcStop              ; high: byte 0xFB: pushes Crx type 1 (fade out a code) from the CRC table ("upper limit of CRC table")
+0x0898C798  func  SdSeqCmd_CrfSlide0            ; high: byte 0xFC: pushes Crx type 2 (slide param 0 of a code) from the CRF table
+0x0898C5E4  func  SdSeqCmd_CrfSlide1            ; high: byte 0xFD: pushes Crx type 3 (slide param 1)
+0x0898C430  func  SdSeqCmd_CrfSlide2            ; high: byte 0xFE: pushes Crx type 4 (slide param 2)
+
+# ---- sound driver: empty user hooks (compiled-out callbacks; kept so the call sites read well) ----
+0x08983A34  func  SdHook_SeqCmdDC               ; high: empty; called by SdSeqCmd_DC with its 3 bytes
+0x08983A44  func  SdHook_CrxPush                ; high: returns 0; called by the 5 Crx seq commands (0xFA..0xFE) before queueing
+0x08983A4C  func  SdHook_RandomSe               ; high: empty; called by SdSeqCmd_RandomSe
+0x08983A54  func  SdHook_ToneSetup              ; high: empty; called by SdTone_Setup / SdTone_SetupType1
+0x08983A5C  func  Sd_StopBgmKeepPending         ; high: Sd_RunSystemCommand(0x401, 0x8000, 0) = SdCmd_StopBgm mode 0x8000; from Sd_StartTrSe when a music entry must replace the BGM
+0x08983A84  func  SdHook_SelectTracks           ; high: returns 0 (= use SdTrack_AllocChannels); in Sd_StartSeBankSound/Sd_StartTrSe a positive return would be the first track, negative = fail
+0x08983BA8  func  SdHook_AfterSeqTick           ; high: empty; end of SdMain_TickSequencer
+0x08983BB0  func  SdHook_AllowBgmSwitch         ; high: returns 1; asked by Sd_StartSeBankSound/Sd_StartTrSe before deferring a music entry
+0x08983BB8  func  SdHook_OnSetSound             ; high: empty; called by Sd_SetSound with (type, entry)
+0x08983BC0  func  SdHook_AfterDispatch          ; high: empty; end of Sd_DispatchRequest (source, result, type, req)
+0x08983BC8  func  SdHook_BeforeDispatch         ; high: empty; Sd_DispatchRequest for sources other than 5
+0x08983BD0  func  SdHook_DriverInit             ; high: returns 1; called from SdDriver_Init
+
+# ---- Creature34 (GameObject_CreateByType case 34, new 0x4B0, Creature subclass; same layout as Creature30: model component Creature34Res at +0x480, aim yaw/pitch +0x490/+0x494) ----
+0x08A88930  data  kVtbl_Creature34              ; high: stored at +0xC0 by Creature34_Ctor/Dtor; 21 slots (0 Dtor, 1 Reset, 5 SetCulled, 6 Setup, 7 Release, 9 OnHit, 10 OnKill, 16/17 TransformByJoint, 20 BuildActSeq)
+0x08A67D74  data  kCreature34Actions            ; high: action table (0x24-byte entries) passed to Creature_SetAction / Creature_HandleDamage by Creature34_OnHit/OnKill/StateLoad; action 4 = dying
+0x08982408  func  Creature34_Ctor               ; high: GameObject_CreateByType case 34: Creature_Ctor + vptr kVtbl_Creature34, two w=1.0 vec4s +0x410/+0x420, clears +0x484..+0x4A2, +0x4A0 = 1, memset +0x430 (0x50)
+0x089823A8  func  Creature34_Dtor               ; high: slot 0: vptr kVtbl_Creature34, Creature_Dtor, optional operator_delete
+0x08982318  func  Creature34_Reset              ; medium: slot 1: Creature_Reset then clears the Creature34 fields (memset)
+0x08981E00  func  Creature34_SetCulled          ; medium: slot 5: culled -> Creature_ClearActSeqs, Creature_FreeShadow, Creature_StopAllLoopSfx; shown -> Creature_AllocShadow (like Creature30_SetCulled)
+0x08981F4C  func  Creature34_Setup              ; high: slot 6 (msg 1): Creature_Setup, new(0x250) Creature34Res_Ctor -> +0x480 attached to the scene, world matrix from rot +0x1F0..+0x1F8 / pos +0x1E0, collision PTMFs +0x11C = Creature34_CollideSegment, +0x128 = Creature34_CollideSphere, first state +0x68 = Creature34_StateLoad
+0x08981EE0  func  Creature34_Release            ; medium: slot 7 (msg 2): Creature_StopAllLoopSfx + Creature_Release
+0x08981634  func  Creature34_OnHit              ; high: slot 9 (msg 4): tail call Creature_HandleDamage(.., 4, kCreature34Actions)
+0x08981E88  func  Creature34_OnKill             ; high: slot 10 (msg 5): culled (+0xB7) -> GameObject_Kill, else Creature_SetAction(4 = dying, kCreature34Actions)
+0x0898011C  func  Creature34_TransformByJoint   ; medium: slot 16: joint matrix of Creature34Res_GetMotion x Creature34Res_GetMatrix, transforms a point (like Creature30_TransformByJoint)
+0x089814C8  func  Creature34_BuildActSeq        ; high: slot 20: ObjMgr_CollectSameType, switch D_08A35B98[7] on AI mode, ActSeq_Alloc + ActSeq_Compile of scripts D_08A67E4C/D_08A68000/D_08A680B8/D_08A68188/D_08A68294 (like Creature30_BuildActSeq)
+0x08981448  func  Creature34_StateLoad          ; high: first state (PTMF D_08A683CC): waits for Creature34Res_IsLoaded, action 0, next state Creature34_StateStart (D_08A683D8)
+0x08981324  func  Creature34_StateStart         ; medium: state PTMF D_08A683D8: Creature_GetWaypoint, pauses itself while outside the player cell, Creature_AllocShadow, optional Creature_StartStun, then Creature34_StateMain (like Creature30_StateStart)
+0x08980980  func  Creature34_StateMain          ; medium: state PTMFs D_08A683E4/D_08A683F0: Creature_UpdateActSeq/UpdateDot, action PTMF, Creature_CollideCreatures, Creature34_UpdateAim, motion blend, Creature34Res_UpdatePartMatrix, Creature34_FireShot, loop sfx
+0x089802B4  func  Creature34_UpdateAim          ; medium: Math_Atan2 / Math_AngleDelta / Math_SinCos toward the target from AI bits +0x278: steps aim yaw +0x490 and pitch +0x494, body yaw +0x10 follows +0x490
+0x08980538  func  Creature34_FireShot           ; medium: from Creature34_StateMain: Bullet_Spawn from the muzzle matrix, muzzle particles (ParticleMgr_Spawn 8), flash light 0x088F7834 (like Creature30_FireShot)
+0x08981954  func  Creature34_CollideSegment     ; medium: collision PTMF +0x11C (D_08A683B4): segment vs sphere list D_08A67AB0 (0x088D357C), HitList_Add (like Creature30_CollideSegment)
+0x08981644  func  Creature34_CollideSphere      ; medium: collision PTMF +0x128 (D_08A683C0): sphere vs D_08A67AB0 points (Math_Dist3, ObjMgr_HitTestActors), HitList_Add (like Creature30_CollideSphere)
+
+# ---- Enemy32 (GameObject_CreateByType case 32, new 0x4D0, Enemy subclass; vptr kVtbl_Enemy32 at +0xC0; actions kEnemy32Actions (0x24/entry, 7 actions), params kEnemy32Params) ----
+# Action PTMF pairs {update, enter} at 0x08A6B6B8.. (7 pairs). +0x2E1 = motion finished, +0x304/+0x308 timers, +0x358 loop-sfx voice slots, +0x35C/+0x35E loop sound codes, +0x4B8 hover offset.
+0x08A8898C  data  kVtbl_Enemy32                 ; high: stored at +0xC0 by Enemy32_Ctor/Dtor; 22 slots (overrides 0,1,5,6,9,20,21; 7 Enemy_Release, 10 Enemy_OnMsg5)
+0x08A6B794  data  kEnemy32Actions               ; high: action table (0x24-byte entries, filled at startup) used by every Enemy32 Creature_SetAction
+0x08A6B4F0  data  kEnemy32Params                ; high: per-type float table passed to Enemy_SetParams by Enemy32_Setup
+0x09E34940  data  g_enemy32SoundSlots   5       ; medium: cleared by Enemy32_ClearSoundSlots (like g_enemy20SoundSlots)
+0x09E34948  data  g_enemy32SoundSlotsA  5       ; high: voice slots stored at +0x358 by Enemy32_ActEnterLoopSfxA (sounds 0x127B/0x1280)
+0x09E34950  data  g_enemy32SoundSlotsB  5       ; high: voice slots stored at +0x358 by Enemy32_ActEnterParticleLoopB (sounds 0x1285/0x128A)
+0x0898FAA8  func  Enemy32_Ctor                  ; high: GameObject_CreateByType case 32: Enemy_Ctor + vptr kVtbl_Enemy32, two w=1.0 vec4s +0x490/+0x4A0, clears +0x4B0..+0x4C4
+0x0898FA48  func  Enemy32_Dtor                  ; high: slot 0: vptr kVtbl_Enemy32, Enemy_Dtor, optional operator_delete
+0x0898F9DC  func  Enemy32_Reset                 ; medium: slot 1: Enemy_Reset then clears the Enemy32 fields
+0x0898F2F8  func  Enemy32_SetCulled             ; medium: slot 5: Enemy_SetCulled, stops loop sfx, Creature_SetAction(3) / Creature_PostEvent13 when shown again near the player
+0x0898F870  func  Enemy32_Setup                 ; high: slot 6 (msg 1): Enemy_Setup, Enemy_SetMotionIds(0,-1,-1,7,8,9,-1), Enemy_SetParams(kEnemy32Params), aim-point PMF +0x134 = Enemy32_GetAimPoint, first state +0x68 = Enemy32_StateLoad
+0x0898F5B4  func  Enemy32_OnHit                 ; medium: slot 9 (msg 4): Actor_HasHitId / Creature_OnItem1FAlert then Enemy_OnDamage
+0x0898F6A4  func  Enemy32_BuildActSeq           ; high: slot 20: ObjMgr_CollectSameType, switch D_08A35BF4[7] on AI mode, ActSeq_Alloc + ActSeq_Compile of scripts D_08A6B8FC/D_08A6B9AC/D_08A6BA60/D_08A6BB30/D_08A6BC3C/D_08A56180
+0x0898E9A0  func  Enemy32_SelectMoveAction      ; high: slot 21: returns 0 (no move actions)
+0x0898F810  func  Enemy32_GetAimPoint           ; medium: aim-point PMF (+0x134, D_08A6BCF4): copies the position vec4 (y + 0.0)
+0x0898F528  func  Enemy32_StateLoad             ; high: first state (D_08A6BD00): waits for EnemyRes_IsLoaded, motion, Creature_SetAction(0), next state Enemy32_StateStart
+0x0898F3A8  func  Enemy32_StateStart            ; medium: state D_08A6BD0C: GameScene, ground raycast, Creature_GetWaypoint, pauses while outside the player cell, Creature_AllocShadow, optional Creature_StartStun, then Enemy32_StateMain
+0x0898EFD0  func  Enemy32_StateMain             ; medium: states D_08A6BD18/D_08A6BD24: Creature_UpdateActSeq/UpdateDot, action PTMF, Enemy32_UpdateHover, wall/creature collision, Enemy_UpdateModelTransform, loop sfx, Enemy32_FireShot
+0x0898E9A8  func  Enemy32_UpdateHover           ; medium: from Enemy32_StateMain: random bob (GameRand_Float of params +0x15C) into +0x4B8, height +0x1E4 = params +0x160 + offset (flying enemy)
+0x0898EC80  func  Enemy32_FireShot              ; medium: from Enemy32_StateMain: Enemy_TransformPointByJoint muzzle, Math_TurnDirTowards local player, Bullet_Spawn, Creature_PostShotEvent, muzzle particles
+0x0898FB34  func  Enemy32_ClearSoundSlots       ; high: memsets g_enemy32SoundSlots/A/B (5 bytes each); called by ObjMgr_Ctor (like CreatureSfx_ResetVoices)
+0x0898E830  func  Enemy32_ActParticleLoopB      ; medium: action update: loop sfx slot 1, spawns particle params+0x74 for 10 frames, then timer +0x308 -> action 1, AI bit 0x80 / attr state -> action 4
+0x0898E918  func  Enemy32_ActEnterParticleLoopB ; medium: action enter: particle params+0x72, loop sounds 0x1285/0x128A in g_enemy32SoundSlotsB, timer = 45..89 * timescale
+0x0898E7DC  func  Enemy32_ActAnimThenAction2    ; medium: action update: when the motion ends (+0x2E1) Creature_SetAction(2)
+0x0898E818  func  Enemy32_ActEnterPlaySoundA    ; medium: action enter: Sd_PlayAt(params+0x86 sound, pos +0x1E0)
+0x0898E718  func  Enemy32_ActLoopSfxA           ; medium: action update: loop sfx slot 1, countdown +0x304 -> action 3 (AI bit 0x80 sets +0x487)
+0x0898E798  func  Enemy32_ActEnterLoopSfxA      ; medium: action enter: timer 6 s, loop sounds 0x127B/0x1280 in g_enemy32SoundSlotsA
+0x0898E690  func  Enemy32_ActRecoilEnd          ; medium: action update: when the motion ends Creature_SetAction(0)
+0x0898E6CC  func  Enemy32_ActEnterRecoil        ; medium: action enter: Sd_PlayAt(params+0x88 sound), velocity +0x2D0 = -params+0x158 (pushed back)
+0x0898E604  func  Enemy32_ActAnimThenWait       ; medium: action update: when the motion ends sets a 45..89 frame timer and Creature_SetAction(5)
+0x0898E678  func  Enemy32_ActEnterPlaySoundB    ; medium: action enter: Sd_PlayAt(params+0x86 sound)
+0x0898E5A8  func  Enemy32_ActWait               ; medium: action update: counts +0x308 down, then Creature_SetAction(6) unless attr state 2/3
+0x0898E5FC  func  Enemy32_ActEnterNop           ; high: empty action enter
+0x0898E520  func  Enemy32_ActRecoilEnd2         ; medium: action update: when the motion ends Creature_SetAction(0) (second copy)
+0x0898E55C  func  Enemy32_ActEnterRecoil2       ; medium: action enter: Sd_PlayAt(params+0x88 sound), velocity +0x2D0 = -params+0x158 (second copy)
+
+# ---- shadow manager helpers ----
+0x0898FFA4  func  ShadowMgr_DrawSlots           ; medium: called by ShadowTexComp_Draw: for each of the 20 active g_shadowSlots, alpha = scale*255 -> LightSet_SetAmbient, ShadowMgr_IsSlotVisible, Model_DrawCallList(owner, ptr, model +0x9C)
+0x0898FB84  func  ShadowMgr_IsSlotVisible       ; medium: (mgr, owner, ptr): room/cell test against the local player (Level_GetRlvb, RlvRoom_GetCellRoomId, Level_GetGridCell, GameScene +0xF9); returns 1 to draw
+0x089824B8  func  Creature34_ClearSoundSlots    ; high: memset g_creature34SoundSlots (5 bytes); called by ObjMgr_Ctor next to the other enemy sound-slot resets
+0x09BEC48C  data  g_creature34SoundSlots 5      ; medium: voice-slot bytes cleared by Creature34_ClearSoundSlots, address stored by Creature34_Setup
+
+# ---- game definition pak (GAMECOMMON.BPX holding GAMEDEF.BPX with the 10 *_PARAM.BIN tables) ----
+# Object (0x2C, BootLoader +0x50): +0 FileReq (GAMECOMMON.BPX), +4 10 cached file pointers (kGameDefFileNames order).
+0x08A6B4A8  data  kGameDefFileNames     0x28    ; high: char*[10] BULLET_PARAM, BULLET_SUPPLY, DEFENSE_PARAM, ENEMY_PARAM, GRENADE_PARAM, ITEM_PARAM, MED_UTL_PARAM, TRAP_PARAM, UPGRADE_PARAM, WEAPON_PARAM (.BIN) inside GAMEDEF.BPX
+0x0898E4C4  func  DefPak_Ctor                   ; high: (this) FileReq_Open("GAMECOMMON.BPX") into +0, clears the 10 cached file pointers; BootLoader_StateOpen
+0x0898E460  func  DefPak_Dtor                   ; high: FileReq_Close(+0), optional operator_delete; BootLoader_Dtor
+0x0898E430  func  DefPak_IsReady                ; high: FileReq_IsReady(+0) (0 when no request); BootLoader_StateLoadDefs
+0x0898E350  func  DefPak_GetParamFile           ; high: (this, idx 0..9): on first use caches Pak_FindFile(GAMEDEF.BPX, kGameDefFileNames[i]) for all 10, returns +4[idx]; 10 calls in BootLoader_StateLoadDefs
+0x0898E24C  func  DefPak_GetParamFileSize       ; high: (this, idx): Pak_GetFileSizeByName(GAMEDEF.BPX, kGameDefFileNames[idx]) (caches the pointers first)
+0x0898E168  func  DefPak_FindFile               ; medium: (this, name): FileReq_FindInPak(GAMECOMMON.BPX, name) after caching the param files; BootLoader_StateLoadDefs (EI_DEF.BPX / DG_DEF.BPX)
+
+# ---- math / motion helpers ----
+0x08982FF8  func  Math_NextPow2                 ; high: smallest power of two >= a0 (1 for a0 < 2); 4 callers
+0x0898301C  func  Math_YawPitchHDistTo          ; high: (outYaw*, outPitch*, from*, to*) (variant of Math_YawPitchTo 0x08906C58): yaw = Math_Atan2(dx, dz), pitch = Math_Atan2(-dy, horizontal distance); returns the horizontal distance; 11 callers
+0x08983138  func  Math_IsFacingPoint            ; medium: (from, to, f12 yaw): |Math_AngleDelta(Math_YawTo(from,to), yaw)| <= 0.0025 rad -> 1
+0x08983254  func  Math_DirToPitchYaw            ; high: (out vec3, dir): normalises dir; out.x = -asin(dir.y), out.y = Math_Atan2B(dir.x, dir.z), out.z = 0 (straight up/down special case); 12 callers (bullets)
+0x0898333C  func  Math_TurnAngleTowards         ; high: (f12 cur, f13 target, f14 maxStep): Math_WrapAngle(cur + clamp(Math_AngleDelta, +-|maxStep|)), snaps to target within 0.0001; 15 callers
+0x08983400  func  Math_AngleDeltaClamped        ; high: Math_AngleDelta(f12, f13) clamped to +-|f14|
+0x08983470  func  Math_AngleDeltaAbs            ; high: |Math_AngleDelta(f12, f13)|
+0x089824CC  func  HitList_GetNearestTo          ; high: (pos, hitList): HitList_Get of the record whose +0x10 position is nearest (Math_Dist3); 0 when empty; 14 callers
+0x089825A8  func  MotionPlayer_JointPointToWorld ; medium: (out, motion, worldMtx, joint, point): point x joint matrix (motion+8 + joint*0x40) x world matrix (vtfm4); 29 callers
+0x08982B50  func  MotionPlayer_SampleRootKey    ; medium: interpolates the current motion (+0x54 index, frame +0x12A4, frac +0x12A8) root key position/rotation into the out pointers; 089826D8 and two boss callers
+0x089826D8  func  MotionPlayer_BlendJointRotation ; medium: euler angles -> quats (Quat_FromMatrix of cos/sin matrices), Quat_Slerp, Quat_ToMatrix into a joint override, then MotionPlayer_SampleRootKey; Boss1_UpdateHeadAim

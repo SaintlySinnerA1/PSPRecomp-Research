@@ -132,7 +132,7 @@
 0x08A87DDC  data  kVtbl_GameScene                  ; medium: referenced by GameScene_Create and GameScene_Release; slot0 = GameScene_Dtor
 0x089046CC  func  GameScene_Get                    ; high: returns g_gameScene; 183 callers
 0x09BE3188  data  g_gameScene           4          ; high: in-level scene object (written only by GameScene_Create/Release); +0xA4 used as model bank, +0xF8 byte = level running
-0x08905BA8  func  GameFlow_StateTitle              ; medium: state PMF used by 4 flow tables; new(0x64) + TitleTask_Create
+0x08905BA8  func  GameFlow_StateRunScene           ; medium: state PMF used by 4 flow tables; new(0x64) + TitleTask_Create; runs the scene and, when it ends, dispatches on the GameData request flags (see w2_0890 END REASON)
 0x08936454  func  TerminalScene_Create             ; medium: vtable 0x08A8821C, sets g_terminalScene; its states open Entry/LoadFile/Option/StageSelect/NameEntry menus
 0x09BEA2FC  data  g_terminalScene       4          ; medium: written by TerminalScene_Create and its dtor 0x089363EC (vtable 0x08A8821C)
 0x08903984  func  EnforcerDemo_Init                ; high: "ENFORCERDEMOCAMERA.BPX", user IDs 0x08863FA8
@@ -161,12 +161,12 @@
 # ---- terminal / pause / option / load-save menus -----------------------------------
 0x08968BE8  func  TerminalMenu_StateLoad           ; high: "CAS2_TERMINAL.BPX","TPP_TERMINAL.BPX"
 0x089687C4  func  TerminalMenu_StateMain           ; high: "Terminal","Terminal_Menu00"
-0x089572DC  func  PauseMenu_StateLoad              ; high: "CAS2_PAUSE.BPX","TPP_PAUSE.BPX"
+0x089572DC  func  Database_StateLoadLayout              ; high: "CAS2_PAUSE.BPX","TPP_PAUSE.BPX"
 0x08966BE4  func  PauseMenu_StateMain              ; medium: "PauseMenu00","PauseMenu00Caption"; shared by 6 states
 0x08967040  func  PauseMenu_State2                 ; medium: "PauseMenu00","PauseMenu00Caption"; single state
 0x08964E78  func  OptionMenu_Ctor                  ; high: "CAS2_OPTION.BPX"; called from pause (0x0885FF30), terminal (0x08934C54)
 0x08964584  func  OptionMenu_StateMain             ; high: "OptionMenu00","ControlType","KeyConfig00..","FreeLook_*","Sound_BGM/SE","OptionLang00"
-0x089574C4  func  LoadFileMenu_Ctor                ; high: "CAS2_LF.BPX"; called from terminal (0x0893489C)
+0x089574C4  func  Database_Ctor                ; high: "CAS2_LF.BPX"; called from terminal (0x0893489C)
 0x0895786C  func  LoadFileMenu_DrawCommands        ; high: "LOAD_LOAD_CMD","LOAD_TERMINAL_CMD","LOAD_LOAD","LOAD_TERMINAL"
 0x08957ED0  func  LoadFileMenu_StateDelete         ; medium: "LoadFile_DELETE_TEXT"
 0x08958638  func  MapMenu_StateMain                ; high: "MAP_HACKED","PAD_NAVI_ZOOM","PAD_NAVI_MOEV","PAD_NAVI_ROT","MAP_LEVEL","%d / %d"

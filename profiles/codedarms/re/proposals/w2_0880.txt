@@ -1,0 +1,111 @@
+# w2_0880: 0x08800000..0x0881FFFF -- libgum leftovers, gum state globals, lighting/texture-set/model-component classes, VRAM capture effects, libc syscall stubs, RLV param-file parser + passage/area builder
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+
+# ---- libgum (rest of sceGum, non-VFPU build) ----
+0x08808660  func   sceGumRotateXYZ               ; medium: (const ScePspFVector3*): sinf/cosf of v.x,v.y,v.z, builds Rx*Ry*Rz (elem[0]=cy*cz, elem[1]=sx*sy*cz+cx*sz) and multiplies into current matrix; sits between sceGumLoadIdentity and sceGumPerspective
+0x08808A8C  func   sceGumRotateZYX               ; medium: twin of sceGumRotateXYZ (same 3 sin/cos of a vector), other multiplication order
+0x08809C54  func   Gum_ProjectPoint              ; medium: (out4, in3): transforms point by projection(stack 0 cur, D_09B91A88)*view(stack 1 cur, D_09B91A94)*model, out xyz = clip/w, out[3] = 1/w (one div.s with 1.0f D_08A39EAC); no direct callers (gap)
+0x0880A434  func   Gum_UploadCurrentMatrix       ; medium: stores g_gum_currentMatrix into g_gum_matrixStacks[mode].cur and sceGuSetMatrix(mode, cur) if non-null (no callers)
+0x0880A4A8  func   Gum_SaveContext               ; medium: copies matrix mode, current matrix and the 4 per-mode stack records/dirty flags into a caller buffer (+0 mode, +4 cur, +8 4x12 stacks, +0x38 4 dirty flags)
+0x0880A528  func   Gum_RestoreContext            ; medium: exact inverse of Gum_SaveContext (writes g_gum_matrixMode/g_gum_currentMatrix back)
+0x0880A5A8  func   sceGumRotateX                 ; high: (angle): sinf/cosf, temp matrix rows (1,0,0),(0,c,s),(0,-s,c) multiplied into current matrix
+0x0880A8D8  func   sceGumRotateY                 ; medium: same shape as sceGumRotateX with elem[0]=c, -s in X/Z rows (1.0f D_08A39EB4)
+0x0880AC20  func   sceGumRotateZ                 ; high: temp matrix (c,s,0),(-s,c,0) multiplied into current matrix
+0x09B91A78  data   g_gum_matrixMode     4        ; high: current gum matrix mode, read/written by sceGumMatrixMode and every gum op
+0x09B91A7C  data   g_gum_currentMatrix  4        ; high: ScePspFMatrix4* of the current mode (stack top)
+0x09B91A80  data   g_gum_matrixStacks   0x30     ; high: 4 modes (proj,view,model,texture) x 12 bytes, +8 = current matrix ptr (used by sceGumMatrixMode/UpdateMatrix); +0/+4 stack bounds from sceGumSetMatrixStack?
+0x09B91AB0  data   g_gum_dirty          0x10     ; high: per-mode dirty flags, sceGumUpdateMatrix uploads modes whose flag is set then clears it
+
+# ---- Proc / Component helpers ----
+0x08804000  func   Proc_PausedNop                ; high: empty PTMF target (D_08A55C4C..54) that Proc_SetPause installs at proc+0 while paused
+0x0881A074  func   Component_Delete              ; high: vtbl+8 slot of Component-derived vtables (vt_Component, kVtbl_EnemyRes, kVtbl_ModelComponent, HumanModel...): if this, vtbl+0xC(this, 1) = deleting dtor (37 vtables)
+0x0881BB10  func   Object_DeletingDtorStub       ; medium: (this, flag): operator_delete(this) if flag>0, no vptr/members (trivial class deleting dtor; no refs)
+
+# ---- lighting: LightSet + Light classes ----
+0x0881983C  func   LightSet_Ctor                 ; high: base ctor 0x0887A25C (vptr 0x08A87428) then vptr kVtbl_LightSet at +0x18, memset +0x1C..+0x10C (0xF0 cached GE list); 22 callers (HumanModel_InitResources, LevelModel_Ctor, Player_Ctor, Actor_Ctor, LightPreset_Create, Enemy_LoadModel, Boss*_LoadModels)
+0x088197DC  func   LightSet_Dtor                 ; high: vptr kVtbl_LightSet, base dtor 0x0887A160, optional operator_delete (vtable slot D_08A86F68)
+0x08819880  func   LightSet_Apply                ; high: vtable slot D_08A86F6C: if +0x1C (pre-built list) sceGuCallList it; else if u8 +0 enabled: sceGuEnable(LIGHTING), sceGuAmbient(+4), for 4 Light* at +8..+0x14: enabled -> by type (0 dir,1 point,2 spot) sceGuLight/LightAtt/LightSpot/LightColor(diffuse,specular) using Light vtbl (+0x18) +0x10 dir, +0x20 pos, +0x28 atten, +0x30 spot; null/disabled -> sceGuDisable(LIGHT0+i)
+0x08819B7C  func   Light_GetDirectionNop         ; medium: empty Light vtbl+0x10 (base/point light vtables 0x08A87438/0x08A874A0); LightSet_Apply calls +0x10 for the direction
+0x08819B74  func   Light_GetPositionNop          ; medium: empty Light vtbl+0x20 (base/directional vtables); LightSet_Apply calls +0x20 for the position
+0x08819B6C  func   Light_GetAttenuationNop       ; medium: empty Light vtbl+0x28 (base/directional vtables); +0x28(&a,&b,&c) feeds sceGuLightAtt
+0x08819B64  func   Light_GetSpotNop              ; medium: empty Light vtbl+0x30 (base/point/directional vtables); +0x30(&exp,&cutoff) feeds sceGuLightSpot
+0x08A86F60  data   kVtbl_LightSet                ; high: stored at LightSet+0x18 by LightSet_Ctor/Dtor; +8 LightSet_Dtor, +0xC LightSet_Apply
+0x08A87438  data   kVtbl_Light                   ; medium: Light base vtable (ctor/dtor 0x0887A210/0x0887A2E4); all of dir/pos/atten/spot getters are empty stubs
+0x08A8746C  data   kVtbl_SpotLight               ; medium: overrides direction, position, attenuation and spot getters (LightSet_Apply type 2)
+0x08A874A0  data   kVtbl_PointLight              ; medium: overrides position (+0x20) and attenuation (+0x28) only
+0x08A874D4  data   kVtbl_DirLight                ; medium: overrides direction (+0x10) only
+
+# ---- texture set (TexSet: texture pak + FILETBL.BPX name table) ----
+0x0881A014  func   TexSet_Ctor                   ; high: (this, pak): base ctor 0x0887DED4, vptr kVtbl_TexSet, +8/+0xC = 0, if pak: vtbl+0xC TexSet_Load(pak); 39 callers (Level_StateLoad, Human_LoadModel, HudTpp_StateLoad, FontTask_Update, MovieTask_Update...)
+0x08819FA0  func   TexSet_Dtor                   ; high: vptr kVtbl_TexSet, vtbl+0x10 TexSet_Unload, base dtor 0x0887DE88, optional delete
+0x08819C44  func   TexSet_Load                   ; high: "FILETBL.BPX": (this, pak): pak file 0 = texture header (+8 s16 count, 0x18-byte records at +0x10: +4 w, +6 h, +8 bpp, +0xA levels, +0xC stride, +0x10 pixel ofs, +0x14 clut ofs); TexSet +4 count, +8 entries (new[] count*0x60), +0xC FILETBL name pak. Entry: +0 pixels, +4 clut, +8 w, +0xA h, +0xC stride, +0xE PSM (bpp 4->T4, 8->T8, 16->5551, 32->8888), +0xF bpp, +0x10 levels, +0x14 clut entries (16/256), +0x1A clut fmt 3, +0x1B 0x20, +0x20 0x40-byte GE list
+0x08819BFC  func   TexSet_Unload                 ; high: vtbl+0x10: delete[] entries +8, clears +8/+4, returns 1
+0x08819BE0  func   TexSet_GetPixels              ; high: vtbl+0x14: (this, i) -> entries[i].+0 pixel pointer
+0x08819BC8  func   TexSet_GetEntry               ; high: (this, i) -> this+8 base + i*0x60 (17 callers: Texture_BindIndex, Model_EmitPart, HudTpp_StateLoad, Countdown_Load...)
+0x08819B84  func   TexSet_FindEntry              ; high: (this, name) -> Pak_FindIndex(FILETBL +0xC, name) -> entry*, or 0 (Boss2_LoadEffects, LevelMap_Load, Cas2Layout_SetPartAnim)
+0x08819E7C  func   TexSet_BuildEntryGeList       ; high: (texset, entry): GeList into entry+0x20 (0x40 bytes): TexMode, TexImage(w,h,stride,pixels), ClutMode/ClutLoad for T4/T8, RET; Dcache writeback
+0x08A86F70  data   kVtbl_TexSet                  ; high: +8 TexSet_Dtor, +0xC TexSet_Load, +0x10 TexSet_Unload, +0x14 TexSet_GetPixels
+
+# ---- ModelComponent (RenderComponent that draws one model) ----
+0x0881A208  func   ModelComponent_Ctor           ; high: (this, model, a2, a3): RenderComponent_ctor, vptr kVtbl_ModelComponent, +0x7C model, +0x74 a2 (matrix?), +0x78 a3, +0x70 0, +0x28 = 0x14, PTMFs from kPtmf_ModelComponent: +4 Update, +0x10 Draw, +0x1C PreSort; callers Door_Setup, ShellCasing_StateLoad, ...
+0x0881A1A8  func   ModelComponent_Dtor           ; high: vptr kVtbl_ModelComponent, RenderComponent dtor 0x0891E324, optional delete
+0x0881A174  func   ModelComponent_Update         ; high: PTMF +4 (D_08A3A6A8): if visible (+0x42) calls 0x08878614
+0x0881A09C  func   ModelComponent_Draw           ; high: PTMF +0x10 (D_08A3A6B4): if visible (+0x42) and model (+0x7C): vtbl+0x10(this, model, +0x74, +0x78, u8 +0x64)
+0x0881A0E0  func   ModelComponent_PreSort        ; medium: PTMF +0x1C (D_08A3A6C0): if visible: render pass (D_09BB4528+0x30) != 6 -> 0x088784AC sets sort key +0x3C from +0x70; pass 6 -> 0x088784F4 with model bounding sphere (model+0x20..+0x28, r 1.0)
+0x08A86F88  data   kVtbl_ModelComponent          ; high: +8 Component_Delete, +0xC ModelComponent_Dtor, +0x10 0x0891E174 (draw model)
+0x08A3A6A0  data   kPtmf_ModelComponent  0x24    ; high: 3 PTMFs copied by ModelComponent_Ctor to +4/+0x10/+0x1C (Update, Draw, PreSort)
+
+# ---- display / VRAM capture (screen effects) ----
+0x0881BA98  func   Display_GetFrontBufferAddr    ; high: returns g_display+0x1C (displayed framebuffer address); Movie_DecodeFrame
+0x0881BA34  func   Display_GetBackBufferAddr     ; high: (psm): the framebuffer not displayed: 0x04000000 <-> 0x04088000 for psm 3 (8888), 0x04000000 <-> 0x04044000 for 16-bit; Movie_Close/Movie_DecodeFrame
+0x0881B924  func   Display_SetDrawToBackBuffer   ; high: GE list FBP/FBW(512)/PSM 8888 to the back buffer, sceGuEnable(1), sceGuOffset(0x710,0x778), sceGuViewport(2048,2048,480,272), sceGuScissor(0,0,480,272); used after offscreen passes
+0x0881AE84  func   Vram_GetScratchAddr           ; high: returns g_vram_alloc+4 (0x09B91B2C, absolute VRAM address of the scratch area)
+0x0881AE30  func   ScreenFx_BindCaptureTexture   ; high: sceGuTexMode(g_vram_alloc+8 psm) + sceGuTexImage(0, +0x14 w, +0x18 h, +0xC stride, +4 addr): uses the VRAM scratch capture as texture
+0x0881AE90  func   ScreenFx_ClearCaptureTarget   ; high: (colour): render target = VRAM scratch (g_vram_alloc +0 ofs, +8 psm, +0xC width), viewport/scissor +0xC/+0x10, sprite filled with colour, then Display_SetDrawToBackBuffer (callers pass 0xFF000000)
+0x0881B0C4  func   ScreenFx_CaptureFramebuffer   ; medium: (sx, sy, sw, sh, dx, dy, dw, dh, ...): draws a rect of the current framebuffer (as a 512x512 8888 texture) into the VRAM scratch target with blend/filter options, then Display_SetDrawToBackBuffer (pause/transition backdrops: 0x0891F9C0, 0x089BD488, 0x08A1C7DC)
+
+# ---- C runtime glue (Sony libc syscalls) ----
+0x0881AE28  func   UserMain_PreMainHook          ; medium: empty function called by Thread_UserMain just before main()
+0x0881ACD8  func   Libc_NosysStub0               ; medium: returns -1; unreferenced libc syscall stub between _rename and _exit (unimplemented POSIX call)
+0x0881ACE0  func   Libc_NosysStub1               ; medium: returns -1; unreferenced libc syscall stub
+0x0881ACE8  func   Libc_NosysStub2               ; medium: returns -1; unreferenced libc syscall stub
+0x0881ACF0  func   Libc_NosysStub3               ; medium: returns -1; unreferenced libc syscall stub (just before _exit)
+0x0881AD44  func   Libc_NosysStub4               ; medium: returns -1; unreferenced libc syscall stub (after _exit)
+0x0881AD4C  func   Libc_NosysStub5               ; medium: returns -1; unreferenced libc syscall stub
+0x0881AD54  func   Libc_NosysStub6               ; medium: returns -1; unreferenced libc syscall stub
+0x0881AD5C  func   Libc_NosysStub7               ; medium: returns -1; unreferenced libc syscall stub
+0x0881AD64  func   Libc_NosysStub8               ; medium: returns -1; unreferenced libc syscall stub (just before clock)
+
+# ---- ParamFile: INI-style text parser used by all RLV *_LoadParams ----
+# Object 0x410C bytes: 32 sections x 0x208 (+0 name, +4 key count, +8 {key, value} string pairs x 64), +0x4100 section count, +0x4104 current section, +0x4108 owned text buffer
+0x0881C398  func   ParamFile_Ctor                ; high: clears +0x4100/+0x4104/+0x4108; every *_LoadParams does new(0x410C) + this
+0x0881C328  func   ParamFile_Dtor                ; high: (this, flag): delete[] text +0x4108, optional delete (6 callers, end of each *_LoadParams)
+0x0881BF1C  func   ParamFile_Parse               ; high: tokenises the text (Str_GetToken/Str_Len): '#' comments, "[Section]" ('['/']') opens a section (max 0x20), other lines become key/value pairs; called by ParamFile_LoadText and Rlv_ReadBinFile
+0x0881C140  func   ParamFile_LoadText            ; high: (this, text): new[] len+0x20 into +0x4108, Str_CopyLen, ParamFile_Parse (RlvLay_LoadParams)
+0x0881BE54  func   ParamFile_SelectSection       ; high: (this, name, nth): finds the nth section whose name Str_Equal, stores it in +0x4104, returns 1/0 ("RLV_Passage", "RLV_SimpleRoom"...)
+0x0881BD80  func   ParamFile_HasKey              ; high: (this, key, nth): 1 if the current section has the nth "key" with a value (67 callers, guards every parameter read)
+0x0881BCB0  func   ParamFile_GetString           ; high: (this, key, nth): value string of the nth "key" in the current section, or 0 (RlvRoot_Load, RlvLay/RlvLight_LoadParams)
+0x0881BB70  func   ParamFile_GetInt              ; high: (this, key, tokenIdx, nth): Str_GetToken(value, tokenIdx+1) then decimal atoi (67 callers: "rand_seed", "level_size" x/y/z...)
+
+# ---- RLV passage generator (RlvPassage, Level+0xE4) ----
+# Passage params (this+0): +4 rand_seed, +8/+0xC/+0x10 level_size X/Y/Z, +0x14.. passage_width, +0x2C.. passage_limit, +0x44 passage_num (control points), +0x48 t_cross_num, +0x50 passage_type (0..4), +0x58 passage_straight, +0x5C passage_height.
+# RlvPassage: +0 params, +4 cell grid, +8 IVec3 control points[], +0x10 elements (0x18 each), +0x1C element count, +0x20/+0x24 work grids, +0x28 PASS chunk, +0x38 chunk end
+0x0881CA5C  func   RlvPassage_InitParams         ; high: "PASS" tag + default values (level_size 8x8x0x1C, widths, limits 0x10, passage_num 4, ...); first call of Rlv_BuildPassages
+0x0881CAF4  func   RlvPassage_WriteRlvb          ; high: (passage, rlvb): strcpy "RLVB", +0x2C = 0x84 cell grid ofs, +0x30/+0x32/+0x34 u16 grid size, +0x3C, +0x48 PASS chunk ofs (= 0x84 + X*4*Y*Z), +0x4C next chunk ofs; memcpy cell grid to +0x84 and the PASS chunk after it (Rlv_BuildPassages)
+0x0881CC68  func   RlvPassage_WriteChunk         ; high: last step of RlvPassage_Generate: fills the PASS chunk (+0x28): element count/0x18-byte elements, control points (params+0x44), then an "AREA" sub-table per grid cell
+0x0881E658  func   RlvPassage_SetFixedPoints     ; medium: when g_level+0xE0 (saved params) is set: control points = (2,0,5),(2,0,9),(2,0,17),(2,0,21) instead of a random layout
+0x0881F438  func   RlvPassage_PlacePointsType0   ; medium: RlvPassage_Generate switch on params+0x50 passage_type == 0: random control points (Rlv_RandRange, level_size, passage_straight +0x58)
+0x0881F148  func   RlvPassage_PlacePointsType1   ; medium: passage_type 1 control-point layout
+0x0881EFB4  func   RlvPassage_PlacePointsType2   ; medium: passage_type 2 control-point layout
+0x0881EC68  func   RlvPassage_PlacePointsType3   ; medium: passage_type 3 control-point layout
+0x0881E6B0  func   RlvPassage_PlacePointsType4   ; medium: passage_type 4 control-point layout (table D_08A32F9C)
+0x0881D088  func   RlvPassage_ConnectType0       ; medium: called by the connect step (0x08820108) for passage_type 0; links control points with RlvPassage_ConnectRecursive
+0x0881CFCC  func   RlvPassage_ConnectType1       ; high: passage_type 1: RlvPassage_ConnectRecursive(points 0->1) and (points 2->3) (two separate passages)
+0x0881D1D8  func   RlvPassage_ConnectRecursive   ; medium: (this, idx, a, b, depth): picks a random intermediate point (Rlv_RandRange), carves with RlvPassage_CarveSegment, splits at midpoints (RlvPassage_Midpoint) and recurses; other types call it for consecutive control points
+0x0881D8F4  func   RlvPassage_CarveSegment       ; medium: walks from a to b one axis at a time in random order (Rlv_RandRange), OR-ing direction bits 1/2/4 into the work grid cells (Grid3_ElemPtr)
+0x0881E07C  func   RlvPassage_Midpoint           ; high: (this, out, a, b): out = IVec3_Add(a, b) / 2 (IVec3_DivScalar)
+0x0881E104  func   RlvPassage_MergePointsXZ      ; high: (this, a, b): sets a.x=b.x=(a.x+b.x)/2 and a.z=b.z=(a.z+b.z)/2, Y kept
+0x0881D408  func   RlvPassage_AddTCrosses        ; medium: step after connect, only if params+0x48 (t_cross_num) and elements exist: picks elements (+0x10, 0x18 each) with small extents, random cross branches carved with RlvPassage_CarveSegment
+0x0881E160  func   RlvPassage_BuildCells         ; medium: step before RlvPassage_WriteChunk: converts the carved direction bits (+0x20/+0x24 grids, bits 2/4) into per-cell wall/floor bytes (Grid3_ElemPtr)
+0x0881D8A4  func   IVec3_DivScalar               ; high: (out, in, d): out = in / d per component (integer div with break 7), returns 0; also LevelLight_CreatePassageLights
+0x0881CF88  func   IVec3_dtor                    ; high: trivial deleting dtor paired with IVec3_ctor in __construct_array/__destroy_arr (88 refs)

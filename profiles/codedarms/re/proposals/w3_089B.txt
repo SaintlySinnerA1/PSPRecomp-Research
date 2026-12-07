@@ -1,0 +1,193 @@
+# w3_089B -- names for 0x089B0000..0x089BFFFF (Boss2 (factory 38, EZ002 walker) class: vtable slots, laser/gun pods and damage parts, hit tests, locomotion, laser/missile attack helpers, arena cells; boss glow component; scene fade/load-progress task; match countdown task; exit gate model; noise overlay and rect flash components)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Object vtables follow gameplay.txt: obj+0xC0 holds (array - 8) and that address is named kVtbl_*; slot N at kVtbl+8+4*N (kVtbl_Boss2 = 0x08A88B44, slots at 0x08A88B4C).
+# Boss2 object (0x21D0 bytes, Boss_Ctor base) fields seen here:
+#   +0x188 health f32 (Creature), +0x278 AI event bits, +0x2E8 joint matrices (model +0xB4), +0x3CE s16 current action, +0x3D0 s16 action for ActSeq,
+#   +0x3DC s16 item-0x1F lure timer (Creature_OnItem1FAlert) / +0x220 lure pos, +0x420 world matrix, +0x7D0/+0x7D4 owned objects, +0x7E0 f32 damage scale (1.0),
+#   +0x90C u8 dying (health <= 0 -> AI mode 0x35), +0x924/+0x928 last body hit state / heavy flag, +0x92C dynamic light id (LevelLight), +0x93C u8 + +0x940 minion mode (0 none, 1 Boss2_SpawnReinforcements, 2 spawn queue),
+#   +0x950 laser pod[2] (0x10 each: +0 u8 alive, +4 f32 hp = 20% of max health, +8 hit-flash frames (2 on hit), +0xC u8 heavy hit) = damage parts 3,4; pod i = mount i,
+#   +0x970 gun pod[2] (0x28 each: +0 u8 alive, +4 state, +8 f32 hp = 20% of max health, +0x20 hit flash, +0x24 u8 heavy hit) = damage parts 5,6 (Boss2_UpdateGuns in w3_089A),
+#   +0x9C0 gun aim[2]x0x30 (pitch/yaw), +0xA20 barrier ripple[2]x0x60, +0xAE0 laser beam[4]x0x70 (+0 state, 1 = charging), +0xCA0 spark[32]x0x40, +0x14B0 burst-fire state (u8 active, +4/+0xC args, +8 count, +0x10 interval, +0x14 timer),
+#   +0x14D0 minion spawn queue [5]x0x20 (pos vec4 + dir vec4; count +0x1570), +0x1574 u8[12] collision part enabled, +0x2000 [4] / +0x2010 [2][2] spawned objects,
+#   +0x2020 u8 lerp active, +0x2030 lerped vec4 from +0x2040 to +0x2050 over +0x2060 frames (+0x2064 counter), +0x206C HitList (0x230), +0x2070 boss Model (sub-models, joint mats),
+#   +0x2074 s32[12] collision-part ids (kBoss2CollPartIds), +0x20A4/+0x20AC owned components, +0x21C0/+0x21C4 effect objects.
+
+# ---- Boss2 class (factory type 38) --------------------------------------------------------------------------------------------------
+0x089BCC94  func  Boss2_Dtor                       ; high: slot 0 of kVtbl_Boss2: restores vptr, __destroy_arr of the 7 member arrays (+0x14D0..+0x950), Boss_Dtor (0x089C9640), optional operator_delete
+0x089BC688  func  Boss2_InitFields                 ; high: slot 21 (Boss1 slot 21 likewise next to LoadModels): straight-line reset of +0x7E0 (=1.0)..+0x938, the weak-point arrays +0x950.., +0x14A0..+0x1579, +0x2000..+0x21C4 and g_boss2Lure*
+0x089BC154  func  Boss2_Release                    ; medium: slot 23: deletes +0x7D0/+0x7D4, components +0x20A4[2]/+0x20AC[2], kills spawned objects +0x2000[4]/+0x2010[2][2], kills model +0x2070, Boss2_ReleaseEffects, LevelLight_RemoveDynamic(+0x92C), HitList_Release(+0x206C), drops g_boss2MmRefCount (deletes g_boss2MmTexSet/g_boss2MmModel)
+0x089BC14C  func  Boss2_Slot24Nop                  ; high: slot 24, empty (jr ra)
+0x089BBC30  func  Boss2_OnKill                     ; medium: slot 10 (msg 5, Creature30_OnKill position), empty for Boss2 (jr ra)
+0x089BC0F0  func  Boss2_StartWhenModelReady        ; medium: slot 25: waits for model +0x2070 ready (0x0896BDF0), Boss2_InitModelAndEffects, +0x3D0 = 0, Creature_SetAction(2, kBoss2ActionTable); returns 1 when started
+0x089BBC98  func  Boss2_Update                     ; high: slot 26, the per-frame boss body: Boss2_ProcessAiEvents, health <= 0 -> +0x90C and AI mode 0x35 (0x089C8700; death script in Boss2_BuildActSeq), Boss2_UpdateWeakPointState, action PTMF +0x2EC, Boss2_UpdateLocomotion, lerp +0x2030, Creature_UpdateMotionBlend, the attack sub-updates (0x089AFE94..0x089ABE20), burst fire +0x14B0 -> Boss2_FireMissileVolley, minion spawn queue (+0x14D0, max 5 alive), lure flag/pos, light, hit FX
+0x089BBC38  func  Boss2_SetVisible                 ; medium: slot 27 (a1 flag): model +0x2070 +0x6A = a1, and forwards a1 to effect objects +0x21C0 (0x08A18200) / +0x21C4 (0x08A17750)
+0x089BA234  func  Boss2_BuildActSeq                ; high: slot 20 (Creature_BuildActSeq position): ObjMgr_CollectSameType, then by AI mode +0x3D0 (0 = start, 0x1D, 0x33 = lured, 0x35 = dying, switch D_08A39358[25] from 0x1D) ActSeq_Alloc + ActSeq_Compile of scripts D_08A6D740.. D_08A6E3D.
+0x089BA7A8  func  Boss2_OnHit                      ; high: slot 9 (msg 4, Creature30_OnHit position): ignores hits while dying (+0x90C), Actor_PushHitId, lure check (Creature_OnItem1FAlert -> Boss2_OnLured), finds the hit part via the 7-entry table D_08A6ED74 / D_08A6E98C, Boss2_ApplyPartDamage per part, hit particle 0x3E, sound 0x12F8; remembers the hit pos +0x810 and +0x820 = 5
+0x089BBAB0  func  Boss2_GetJointPosA               ; medium: slot 16 (Human_GetJointPosA position): joint kBoss2JointMap[a1 & 0xF] matrix (+0x2E8 +8) * world matrix +0x420 applied to point a2 -> a3; needs model ready (0x0896BDE8)
+0x089BB948  func  Boss2_GetJointPosB               ; medium: slot 17 (Human_GetJointPosB position): point a2 through joint kBoss2JointMap[a1 & 0xF] then world matrix +0x420 -> a3 (two-step transform)
+0x089BB5E4  func  Boss2_HitTestSegment             ; medium: hit-test PTMF at +0x110 and +0x11C (D_08A6E928/D_08A6E934, set in Boss2_LoadModels): segment vs 120-unit bounding sphere around +0x1E0, then the 12 enabled collision parts (+0x1574, CollModel_QuerySegment on part models +0x2074), nearest candidate from g_boss2HitCandidates -> HitList_Add + HitResult_Init
+0x089BB0F4  func  Boss2_HitTestSphere              ; medium: hit-test PTMF at +0x128 (D_08A6E940): Math_Dist3 to +0x1E0 < 120 + radius, then per enabled collision part (CollModel queries), HitList entries
+0x089BBBB8  func  Boss2_GetTargetPoint             ; medium: PTMF at +0x134 (D_08A6E94C; Actor default Actor_DefaultCopyVec4): out a0 = world position of joint D_08A6E960 of model +0x2070 via world matrix +0x420
+0x089B2518  func  Boss2_GetCollPartMatrix          ; medium: (boss, outJoints, outMtx, part): parts 9/10 use sub-model 0/1 joint matrix (0x08A0FA4C), others joints +0x2E8 and world matrix +0x420; from Boss2_HitTestSegment/Sphere
+0x089B2894  func  Boss2_ApplyPartDamage            ; high: (boss, part 0..6, hit) switch D_08A392FC[7]: parts 0-2 body -> Actor_ApplyDamage on +0x188 (state +0x924, heavy +0x928, then Boss_StartHitShake(kBoss2PartHitScale[part]) when nonzero); 3,4 weak point A (+0x954 + 0x10*i) and 5,6 weak point B (+0x978 + 0x28*i) via Actor_CalcDamagedHealth, hp clamped at 0; damage scaled by +0x7E0 and Creature_GetAttrDefensePercent; returns damage
+0x089B2748  func  Boss2_ApplyHitReaction           ; medium: unpacks the hit payload (pos s16*1/16, normal, dir) and calls Creature_ApplyHitReaction (scale 3.0, 0.05); returns 1 when the reaction is 2 (heavy hit)
+0x089B4578  func  Boss2_OnLured                    ; medium: from Boss2_OnHit when Creature_OnItem1FAlert accepted the item-0x1F lure: Creature_SetAction(kBoss2ActionTable), Boss_SetAiMode(0x33), Boss2_AbortAttacks, lerp +0x2030, loop SE 0x12FB check (Boss_IsLoopSePlaying)
+0x089B72E4  func  Boss2_ProcessAiEvents            ; medium: first call of Boss2_Update: copies player-tracking fields (+0x28C/+0x288/+0x254/+0x230/+0x240 -> +0x8B0..+0x860), then consumes AI event bits +0x278 (0x80, 0x4000000, 0x40000, 0x100, 0x8000000, 0x10000000, 0x800, ...) and picks reaction actions 4/5/6 (4 / 5 by laser pod +0x950 / +0x960 alive) or 0x11 = death action (bit 0x2000000)
+0x089BD46C  func  Boss2_LaserPod_ctor            ; high: element ctor of +0x950[2] (0x10 bytes): +0 = 1 (alive), +4/+8 = 0, +0xC = 0
+0x089BCDA0  func  Boss2_LaserPod_dtor            ; high: element dtor of +0x950[2]: operator_delete when flag > 0
+0x089BD438  func  Boss2_GunPod_ctor            ; high: element ctor of +0x970[2] (0x28 bytes): +0 = 1 (alive), +4..+0x20 = 0, +0x24 = 0
+0x089BCDE4  func  Boss2_GunPod_dtor            ; high: element dtor of +0x970[2]
+0x089BD3E0  func  Boss2_GunAim_ctor              ; medium: element ctor of +0x9C0[2] (0x30 bytes): two identity vec4 (w=1) +0/+0x10, +0x20 = 0
+0x089BCE28  func  Boss2_GunAim_dtor              ; high: element dtor of +0x9C0[2]
+0x089BD340  func  Boss2_BarrierRipple_ctor              ; medium: element ctor of +0xA20[2] (0x60 bytes): words +0..+0x20 = 0, vec4s w=1 at +0x24/+0x3C/+0x4C
+0x089BCE6C  func  Boss2_BarrierRipple_dtor              ; high: element dtor of +0xA20[2]
+0x089BD2A8  func  Boss2_LaserBeam_ctor              ; medium: element ctor of +0xAE0[4] (0x70 bytes): +0 = 0, four vec4s (w=1) +0x10..+0x4C, +0x54/+0x5C = 1.0
+0x089BCEB0  func  Boss2_LaserBeam_dtor              ; high: element dtor of +0xAE0[4]
+0x089BD244  func  Boss2_Spark_ctor              ; medium: element ctor of +0xCA0[32] (0x40 bytes): +0 = 0, vec4s (w=1) +0x10/+0x20, +0x30/+0x34 = 0
+0x089BCEF4  func  Boss2_Spark_dtor              ; high: element dtor of +0xCA0[32]
+0x089BD1F0  func  Boss2_SpawnSlot_ctor             ; medium: element ctor of the minion spawn queue +0x14D0[5] (0x20 bytes): pos vec4 (w=1) + dir vec4 (w=1)
+0x089BCF38  func  Boss2_SpawnSlot_dtor             ; high: element dtor of +0x14D0[5]
+
+# ---- Boss2 resources / lure -------------------------------------------------------------------------------------------------------------
+0x089B9DFC  func  Boss2_InitModelAndEffects        ; medium: from Boss2_StartWhenModelReady: model +0x2070 setup (vtbl+0x2C), sub-models 9..0xD via 0x08A0FCC8, collision-part ids +0x2074[12] from kBoss2CollPartIds (0x0896B5B8, -1 if none), Boss2_LoadEffects, Boss2_LoadMmModel, joints +0x2E8, minion mode +0x940 from Boss_GetMinionType (type 0x1D -> 1 = Boss2_SpawnReinforcements, 0x21 -> 2 = spawn queue +0x14D0)
+0x089B2BE8  func  Boss2_LoadMmModel                ; high: "EZ002_MM": first user creates g_boss2MmTexSet (TexSet_Ctor on the model bank pak) and g_boss2MmModel (Model_Ctor 0xE0 of ModelBank_FindModel "EZ002_MM"); refcount g_boss2MmRefCount
+0x089B9FB0  func  Boss2_IsLured                    ; high: returns g_boss2LureActive; Bullet_Kind48_CoreUpdate/Falling then steer to Boss2_GetLurePos
+0x089B9F64  func  Boss2_GetLurePos                 ; high: if g_boss2LureActive copies g_boss2LurePos to a0 and returns 1, else 0 (Bullet_Kind48_CoreUpdate uses (180,0,180) then)
+0x09E4B614  data  g_boss2MmRefCount       4        ; high: ++ by Boss2_LoadMmModel, -- by Boss2_Release (frees the shared EZ002_MM model at 0)
+0x09E4B618  data  g_boss2MmTexSet         4        ; high: TexSet (0x10) created by Boss2_LoadMmModel, deleted by Boss2_Release
+0x09E4B61C  data  g_boss2MmModel          4        ; high: Model (0xE0) "EZ002_MM" created by Boss2_LoadMmModel, deleted by Boss2_Release (vtbl at +0xD0)
+0x09E4B620  data  g_boss2LureActive       1        ; high: set by Boss2_Update while lure timer +0x3DC > 0, cleared by Boss2_InitFields; read by Boss2_IsLured
+0x09E4B630  data  g_boss2LurePos          0x10     ; high: vec4 copy of boss +0x220 (item-0x1F alert pos) while lured; Boss2_GetLurePos
+0x09E4B640  data  g_boss2HitCandidates    0x300    ; medium: 0x40-byte entries (+0 part id, +0x20 hit pos, +0x30 normal) collected by Boss2_HitTestSegment/Sphere; nearest to the player wins
+0x08A6D3E0  data  kBoss2ActionTable                ; high: Creature_SetAction table of Boss2 (Boss2_StartWhenModelReady action 2, Boss2_ProcessAiEvents 4/5/6/0x11, death 0x11)
+0x08A6D710  data  kBoss2JointMap          0x40     ; high: s32[16] joint index for Boss2_GetJointPosA/B (index a1 & 0xF)
+0x08A6EB5C  data  kBoss2CollPartIds       0x30     ; medium: 12 words, nonzero -> collision part id resolved into +0x2074[i] by Boss2_InitModelAndEffects
+0x08A6ECFC  data  kBoss2PartHitScale      0x1C     ; medium: f32[7] per damage part; nonzero entries trigger Boss_StartHitShake(value) in Boss2_ApplyPartDamage
+
+# ---- Boss2 per-frame sub-updates (called from Boss2_Update) ---------------------------------------------------------------------------
+0x089B7BE8  func  Boss2_UpdateWeakPointState       ; high: mirrors the alive flags of the 4 weak points (+0x950, +0x960, +0x970, +0x998) into bits 1/2/4/8 of +0x290
+0x089B86D0  func  Boss2_UpdateLocomotion           ; medium: after the action PTMF: velocity from +0x1C0 -> +0x1E0, ground probe fan (angle/offset table D_08A6EC20, 16 pairs, Level_RaycastObj), footstep camera shake + sound 0x12FD when moving (+0x90E), leg solve Boss2_SolveLeg x4, body tilt +0x890..+0x898 (Math_WrapAnglePtr), ObjType45_Spawn(0x2D0003) object at +0x200C
+0x089B623C  func  Boss2_SolveLeg                   ; medium: called 4x by Boss2_UpdateLocomotion (a3 side 0/1): mount matrix (Boss2_GetMountLocalMatrix), ground point, Vfpu_Asin angles -> out angles (x,y,0) for one leg
+0x089B6500  func  Boss2_StartTurnLerp              ; medium: from Boss2_UpdateLocomotion: yaw to the target (+0x8F4, Math_YawTo/Math_AngleDelta), resets +0x14A0 state, starts the +0x2030 lerp (+0x2020 = 1, 5 frames)
+0x089B7FF0  func  Boss2_UpdateModelPose            ; medium: after Creature_UpdateMotionBlend: extra joint rotations (cos/sin of +0x8C8 and the tilt angles) applied to the model joints via 0x08982B50 (model +0x2070, joints +0x2E8)
+0x089B1388  func  Boss2_UpdateLaserPods          ; medium: per weak point A (+0x950[2]): hit-flash timer +8 countdown with sub-model light/flash (0x08A0FC8C/0x08A0FC50/0x08A0FCC8), when hp +4 <= 0: sub-model swap (D_08A6EDAC/EDB4/EDBC/EDC4), explosion particle 0x29, debris Boss2_SpawnDebris, sound 0x12FE, camera shake (D_08A6ECEC..), Boss2_StartBreakStagger, collision parts 3..8 off (+0x1577..)
+0x089B0AFC  func  Boss2_StartBreakStagger          ; medium: from Boss2_UpdateLaserPods when a weak point breaks: knock-back dir +0x810 (cos/sin * 6), Boss_StartHitShake(4.0), lerp +0x2030 over 3 frames, Creature_SetAction(0x10, kBoss2ActionTable)
+0x089B0D3C  func  Boss2_SpawnDebris                ; medium: particle vlist emitter 0xE2 (Particle_SpawnVlistEmitter) at +0x450 using sub-model matrix (0x08A0FC40); from Boss2_UpdateLaserPods and action 0x089A5FE4
+0x089B1C2C  func  Boss2_UpdateWeakPointFx          ; medium: for each alive weak point (+0x950, +0x960, +0x970, +0x998) Boss2_SpawnWeakPointFx(i) while damaged (+0x460 stage)
+0x089B18A4  func  Boss2_SpawnWeakPointFx           ; medium: (boss, pos, i): smoke/spark particles 0xAB / 0xC5 / 0xC7 chosen by damage stage +0x460 (3 / 6)
+0x089B1F4C  func  Boss2_ReleaseEffects             ; medium: from Boss2_Release: deletes the effect components created by Boss2_LoadEffects (+0x20B8[2][2], +0x20C8[4], +0x20D8[4], ...)
+0x089B43B0  func  Boss2_UpdateLuredWobble          ; medium: while lured (+0x912): sine wobble +0x8A0..+0x8A8 (periods by stage +0x460), counts down lure timer +0x3DC, then clears +0x912/wobble and weak point B timers +0x980/+0x9A8
+0x089B7D80  func  Boss2_UpdatePartPositions        ; medium: moves the 7 boss part objects (hit zones / lock-on points, +0x4E8[0..6]) to joint / sub-model world positions via Boss_SetPartPos / Boss_HasPart (joints 9 and 0x13)
+0x089B6C6C  func  Boss2_UpdateContactDamage        ; medium: body spheres (radii 60/40/30/20/10, offsets) vs the local player via its hit PTMF (__ptmf_scall), damage scaled by +0x7E0 (clamp 0x7FFF), Hit_PackPayload + GameMsg_Send2 (msg 4)
+0x089B7C90  func  Boss2_UpdateLightAndHitFlash     ; medium: Actor_ComputeLight, body hit-flash countdown +0x924/+0x928 (0x089C8560), sub-models 0/7/8 light/flash (0x0896B4C0, 0x08A0FC50)
+0x089B9A1C  func  Boss2_SpawnReinforcements        ; medium: minion mode +0x940 == 1: while fewer than 2 are alive (Boss_CountObjectsOfType) spawns Boss_GetMinionType() at Boss2_RandomSpawnPos facing the player (ObjMgr_SpawnAtWithLocalId)
+0x089B98C8  func  Boss2_RandomSpawnPos             ; medium: (out, idx, spread f12): random point (GameRand_FloatSigned) inside spawn rect kBoss2SpawnRects[idx]
+0x08A6EB8C  data  kBoss2SpawnRects                 ; medium: 4 floats per entry (x0/z0/x1/z1) read by Boss2_RandomSpawnPos / Boss2_SpawnReinforcements
+
+# ---- Boss2 attacks / movement helpers (called from the Boss2 action functions 0x089A5FE4..0x089AFE94) -------------------------------------
+0x089B678C  func  Boss2_Locomote                   ; medium: (boss, mode 0..7, targetPos, speed f12, flag): turn yaw +0x1F4 toward the target with ramped turn speed +0x8C4 (max +0x8B4 * 0.157), 1.1x speed when +0x904, sets moving +0x918/+0x919, mode switch D_08A39338[8] with sub-state +0x91C; 24 callers
+0x089B4D3C  func  Boss2_StepYaw                    ; medium: ramps turn speed +0x8CC (6 deg steps) and moves +0x8C8 toward the target angle (0x08983470/0x0898333C)
+0x089B2CC0  func  Boss2_PickSidestepPos            ; medium: before the laser attacks: tries 9 directions (static angle table g_boss2StepAngles) at distance 50 (30 when +0x904) around the boss, Boss2_IsMoveClear, picks the best -> out a2 (own position if none)
+0x089B9FBC  func  Boss2_IsMoveClear                ; medium: Level_RaycastObj then Level_SphereCastObj (radius 60) between two points; 1 if free
+0x09E4B9B8  data  g_boss2StepAngles       0x24     ; medium: 9 floats built once (guard g_boss2StepAnglesInit) by Boss2_PickSidestepPos
+0x09E4B9DC  data  g_boss2StepAnglesInit   1        ; medium: init guard of g_boss2StepAngles
+0x089B4AAC  func  Boss2_StartJump                  ; medium: vertical velocity +0x7F4 = 0.9 (+0x7F0/+0x7F8 = 0), airborne +0x92A = 1, Creature_SetAction(0xF), dust particle 0x9C; from actions 0x089A7910/0x089A837C
+0x089B4770  func  Boss2_UpdateJumpLanding                 ; medium: gravity on +0x7F4 (-0.03, min -0.9) vs ground height +0x8C0, landing: +0x92A/+0x931 flags, dust particle 0x9C, kills object +0x2000
+0x089B25AC  func  Boss2_AbortAttacks               ; medium: +0x90E = 1, cancels the weak point B / cannon states (+0x970[i], +0xAE0[4]) and their sounds (0x12EF, 0x12C4), clears burst fire +0x14B0, stops 0x12CC/0x12C7 and the D_08A6D700 sounds; from Boss2_OnLured and action 0x089A7560
+0x089B1320  func  Boss2_GetMountWorldMatrix        ; high: (boss, outMtx, mount): Boss2_GetMountLocalMatrix then * world matrix +0x420; 7 callers (cannon fire/charge, action 0x089AD258)
+0x089B0F64  func  Boss2_GetMountLocalMatrix        ; high: (boss, outMtx, mount): offset/rotation from kBoss2Mounts[mount] (0x14-byte rows), rotate (-pi/2, pi), times joint matrix +0x2E8 [row +0xC]
+0x08A6D668  data  kBoss2Mounts                     ; high: 0x14-byte rows {f32 rx, ry, rz (+0..+8, euler of the mount), s32 joint (+0xC), ?} indexed by mount, read by Boss2_GetMountLocalMatrix
+0x089B1110  func  Boss2_GetMountMidMatrix          ; high: average of the mount 0 and mount 1 world matrices (sum then VfpuMat4_Scale 0.5) -> a1; used by the dual-cannon attack
+0x089B12F0  func  Boss2_Mtx44Copy                  ; high: copies 16 words a1 -> a0, returns a0 (local copy of Mtx44_Copy); Boss2_GetMountMidMatrix
+0x089B36B0  func  Boss2_TwinLaser_StartCharge     ; medium: action 0x089AAE7C: MotionCtl_Play 0xA, target = player pos +0x870, +0x905 = 1, +0x908 = 4, cannon slot +0xAE0 = 1 (charging), loop SE 0x12C4/0x12C5 (Boss_PlayLoopSe)
+0x089B3458  func  Boss2_TwinLaser_UpdateCharge    ; medium: action 0x089AAE7C: tracks the player, charge particle 0xA4 at +0x21B0 using Boss2_GetMountMidMatrix, aim +0x870/+0x860
+0x089B30E0  func  Boss2_TwinLaser_Fire            ; medium: action 0x089AAE7C: from Boss2_GetMountMidMatrix fires Bullet_Spawn type 0x34002E (kind 46 piercing beam) sub-kind 5, stops charge sounds of slots +0xAE0/+0xB50, muzzle particle 0xA5, sounds 0x12C8/0x12C6, MotionCtl_Play 0xB
+0x089B41A8  func  Boss2_PodLaser_StartCharge      ; medium: (boss, mount, ...) actions 0x089A7918/0x089AB1E4/0x089AB4B0: motion D_08A6ED34/3C, target = player pos +0x870, loop sounds 0x12C6/0x12C7 and 0x12C4/0x12C5, +0x905 = 1
+0x089B3E64  func  Boss2_PodLaser_UpdateCharge     ; medium: (boss, mount, ?, frames): charge particle 0xA3 at +0x21B0 from Boss2_GetMountWorldMatrix(mount), tracks the player (+0x870/+0x860)
+0x089B38C0  func  Boss2_PodLaser_Fire             ; medium: (boss, mount, ...): Bullet_Spawn type 0x34002E (kind 46 piercing beam) from mount matrix (D_08A6D678 offsets), muzzle particle 0xA5, sounds 0x12C8/0x12C6, motion D_08A6ED44
+0x089B513C  func  Boss2_FireMissileVolley          ; medium: (boss, pattern 0..7, shot index) switch D_08A39318[8] with static spread tables (D_09E4B970.., guards D_09E4B97C/98C/9B4), arena cells kBoss2ArenaCells, Bullet_Spawn type 0x340030 (kind 48 homing missile) and a second type, sound 0x12CF; driven by the burst state +0x14B0 in Boss2_Update and by action 0x089A978C
+0x089B4E34  func  Boss2_RotateByEuler              ; medium: from Boss2_FireMissileVolley: rotation matrix from euler a2[0..2] (cosf/sinf) applied to a1 (missile launch offset)
+0x089B5D34  func  Boss2_FireAimedShot              ; medium: (boss, side 0/1, flag) action 0x089A9DAC: ground point below (Level_RaycastObj 320), side tables D_08A6ED18/D_08A6ED1C, Bullet_Spawn type 0x34002F (kind 47, steers at the local player), recoil lerp +0x2030 (5 frames), camera shake, sound 0x12CD
+0x089BA0AC  func  Boss2Arena_FindCell              ; high: returns the index 0..8 of the kBoss2ArenaCells rectangle that contains pos a0 (x/z), 4 (centre) if none; ActCmds 0x089F17A4.. and Boss2_FireMissileVolley
+0x089BA1F8  func  Boss2Arena_GetCellCenter         ; high: (out, cell): out = (kBoss2ArenaCellCenters[cell].x, 0, .z, 1)
+0x08A6E9E0  data  kBoss2ArenaCells        0x90     ; high: 9 x {minX, minZ, maxX, maxZ} floor cells of the boss-2 arena (3x3), read by Boss2Arena_FindCell
+0x08A6EA70  data  kBoss2ArenaCellCenters  0x48     ; high: 9 x {x, z} cell centres read by Boss2Arena_GetCellCenter
+
+# ---- Boss glow component (Boss +0x7D0, created by Boss_Setup; see w3_089C) ---------------------------------------------------------
+0x089BD87C  func  BossGlowFx_Ctor                  ; high: Component_ctor + vptr kVtbl_BossGlowFx, +0x4C level f32 = 1.0, +0x50 colour = -1, layer +0x28 = 0xC, PTMFs +4 = BossGlowFx_Submit, +0x10 = BossGlowFx_Draw; new(0x54) by Boss_Setup -> boss +0x7D0
+0x089BD488  func  BossGlowFx_Draw                  ; high: draw PTMF (D_08A6EF20): if level +0x4C > 0, ScreenFx_CaptureFramebuffer(0,0,480,272 -> 128x64) then draws it back over the screen as a 2-vertex sprite with additive blend, colour +0x50 scaled by the level (screen glow/bloom)
+0x089BD814  func  BossGlowFx_Submit                ; high: update PTMF (D_08A6EF14): tail call Component_SubmitToLayer
+0x089BD81C  func  BossGlowFx_Dtor                  ; high: slot 1 of kVtbl_BossGlowFx: Component_dtor + optional operator_delete
+0x08A88BBC  data  kVtbl_BossGlowFx                 ; high: vptr stored by BossGlowFx_Ctor / BossGlowFx_Dtor
+
+# ---- scene fade / load-progress task (GameScene +0x108, created by GameScene_StateInit) ---------------------------------------
+# fields: +0x50 state PTMF, +0x64 step PTMF, +0x74 text state (6 = released), +0x78 s32 fade level 0..255, +0x7C s32 fade step per frame, +0x80 s8 progress percent 0..100
+0x089BDBF0  func  SceneFade_Ctor                   ; high: Task_ctor + vptr kVtbl_SceneFade, step PTMF +0x64 = SceneFade_StepFirst, FontSystem_Acquire + LangText_AcquireSystemLanguage, state +0x50 = SceneFade_StateLoadText; called by GameScene_StateInit
+0x089BDB18  func  SceneFade_StateLoadText          ; high: state PTMF D_08A6EF38: waits FontSystem_IsLoaded and LangText_IsLoaded, then state +0x50 = SceneFade_StateRun
+0x089BDAF8  func  SceneFade_StateRun               ; high: state PTMF D_08A6EF44: __ptmf_scall of the step PTMF +0x64, returns 1
+0x089BDA9C  func  SceneFade_StepFirst              ; high: step PTMF D_08A6EF2C (first frame): just sets +0x64 = SceneFade_StepDraw
+0x089BD9C0  func  SceneFade_StepDraw               ; medium: step PTMF D_08A6EF50: level +0x78 += step +0x7C clamped 0..255, then draws the overlay/progress (0x08A1D568 with percent +0x80, level, variant by GameData +0x198E/+0x1930)
+0x089BD90C  func  SceneFade_Start                  ; high: (fade, level, step): +0x78 = level, +0x7C = step; GameScene_StateFadeIn passes (0xFF, -25)
+0x089BD91C  func  SceneFade_IsDone                 ; high: (fade, dir): dir > 0 -> level == 0xFF, dir < 0 -> level == 0; GameScene_StateFadeInWait
+0x089BD96C  func  SceneFade_SetProgress            ; high: (fade, percent): <0 -> 0, >100 -> 100, else raises +0x80 only (monotonic); called by the scene load states (GameScene_StateFadeIn sets 100)
+0x089BDB88  func  SceneFade_Init                   ; high: vtable +0x1C (Task init), returns 1
+0x089BDAC0  func  SceneFade_Exit                   ; high: vtable +0x24: LangText_Release, FontSystem_Release, +0x74 = 6
+0x089BDB90  func  SceneFade_Dtor                   ; high: vtable +0xC: Task_dtor + optional operator_delete
+0x08A88BCC  data  kVtbl_SceneFade                  ; high: Task vptr stored by SceneFade_Ctor / SceneFade_Dtor
+
+# ---- match-start countdown task (child of LevelStartFx, "GAMECOMMON.BPX" -> Countdown_Load) -------------------------------------------
+# fields: +0x64 state (0 load, 1 idle, 2 delay, 3 begin, 4 ticking, 5 done), +0x68 frame counter, +0x6C delay frames, +0x70 remaining ticks (seconds * 20),
+#   +0x74 u8 loaded, +0x78/+0x7C alpha, +0x80 u8 flag, +0x84/+0x88 digit scale/alpha, +0x8C FileReq, +0x90 SpriteList, +0x98 ImageComponent
+0x089BE6EC  func  Countdown_Ctor                   ; high: Task_ctor + vptr kVtbl_Countdown, clears +0x64..+0x98, state 1, FileReq_Open "GAMECOMMON.BPX" -> +0x8C, state PTMF +0x50 = Countdown_StateRun; created by LevelStartFx_Ctor
+0x089BE664  func  Countdown_StateRun               ; high: state PTMF D_08A6EF5C: Countdown_Step, returns 1
+0x089BE46C  func  Countdown_Step                   ; high: switch D_08A393BC[6] on +0x64: 0 waits FileReq_IsReady -> Countdown_Load (+0x74 = 1), 2 delay (+0x68 < +0x6C) -> 3, 3 Countdown_Begin, 4 Countdown_Tick
+0x089BE558  func  Countdown_Start                  ; high: (cd, seconds, delayFrames): +0x6C = delay - 1 (state 2 if > 0 else 3), +0x70 = seconds * 20, hides the image (+0x98 +0x42 = 0); LevelStartFx_Step passes 5 seconds
+0x089BE2A4  func  Countdown_Begin                  ; high: sprites 0..3 of +0x90 mode 2, image +0x98 visible, state 4, alpha +0x7C = 255
+0x089BDC84  func  Countdown_Tick                   ; medium: state 4: alpha fades by 25.5 per frame, every 20 ticks (+0x70 % 20) beep SE 0x10C9 (Sd_PlayChecked) and digit pop (scale +0x84 toward 230 * 0.3, alpha +0x88), digit sprites from +0x90; at 0 -> state 0 / done flag +0x80
+0x089BE684  func  Countdown_Init                   ; high: vtable +0x1C, returns 1
+0x089BE5B0  func  Countdown_Exit                   ; high: vtable +0x24: deletes image +0x98 and sprite list +0x90, FileReq_Close(+0x8C)
+0x089BE68C  func  Countdown_Dtor                   ; high: vtable +0xC: Task_dtor + optional operator_delete
+0x08A88BF8  data  kVtbl_Countdown                  ; high: Task vptr stored by Countdown_Ctor / Countdown_Dtor
+
+# ---- exit gate (goal) model component (ExitGate_OnSetup) -----------------------------------------------------------------------------
+# fields: +0x70 gate Model, +0x74 "ONOFF" lamp Model, +0x78 TexSet, +0x7C MotionPlayer, +0x88 BDB.BIN, +0x90 owner matrix, +0x94 FileReq GAMECOMMON.BPX, +0x98 LightSet, +0x1A4 kind (0..2 -> GOAL_A/B/C_00.BPX), +0x1A8 u8 lit
+0x089BEBBC  func  ExitGateModel_Ctor               ; high: (this, kind, mtx): RenderComponent_ctor + vptr kVtbl_ExitGateModel, LightSet_Ctor +0x98, FileReq_Open "GAMECOMMON.BPX" -> +0x94, PTMFs +4 = ExitGateModel_StateLoad, +0x10 = ExitGateModel_Draw
+0x089BE864  func  ExitGateModel_StateLoad          ; high: once the pak is ready: kGoalModelPaks[kind] ("GOAL_A_00.BPX".."GOAL_C_00.BPX"), "MOTION.BPX"/"BDB.BIN" MotionPlayer (new 0x12AC), "MDL.BPX" TexSet + Model, "ONOFF_MDL.BPX" lamp Model; then update PTMF = ExitGateModel_Submit
+0x089BE830  func  ExitGateModel_Submit             ; high: update PTMF D_08A6EFDC: Component_SubmitToLayer while visible (+0x42)
+0x089BE7B0  func  ExitGateModel_Draw               ; high: draw PTMF D_08A6EF94: draws gate model +0x70 and, while lit (+0x1A8), the ONOFF lamp model +0x74 with matrix +0x90 / light +0x98 (vtable +0x10)
+0x089BE7A8  func  ExitGateModel_SetLit             ; high: +0x1A8 = a1 (ONOFF lamp on); ExitGate_SetOpen / ExitGate_StateInit
+0x089BEA94  func  ExitGateModel_Dtor               ; high: vtable +0xC: deletes the models/TexSet/MotionPlayer, FileReq_Close(+0x94), LightSet dtor (0x088197DC), RenderComponent dtor (0x0891E324), optional operator_delete
+0x08A88C24  data  kVtbl_ExitGateModel              ; high: vptr stored by ExitGateModel_Ctor / ExitGateModel_Dtor
+0x08A6EFD0  data  kGoalModelPaks          0xC      ; high: char*[3] "GOAL_A_00.BPX", "GOAL_B_00.BPX", "GOAL_C_00.BPX" indexed by exit-gate kind (+0x1A4)
+
+# ---- noise overlay component ("NOISE.BPX" static/scanline overlay; created by 0x089C22D8) ------------------------------------------
+# fields: +0x4C TexSet g_noiseBpx, +0x54 u8 running, +0x58..+0x64, +0x68 colour (0xFF64C850), +0x6C, +0x70 f32 alpha, +0x78 cells[10 rows x 31] (8 bytes: u32 on bit, f32 jitter -6..+6),
+#   +0xA28 scroll counter, +0xA2C f32[10] row offsets, +0xA54 streaks[32] (0x18 bytes: +0 u8 active, +0xC u8 alpha, +0x10 frame, +0x14 age, 15-frame fade)
+0x089BF8A0  func  NoiseOverlay_Ctor                ; high: Component_ctor + vptr kVtbl_NoiseOverlay, colour 0xFF64C850, __construct_array of 0x136 cells (8 bytes) and 32 streaks (0x18), random cell grid (Rand_Next), texture g_noiseBpx -> +0x4C, PTMFs +4 = NoiseOverlay_Update, +0x10 = NoiseOverlay_Draw
+0x089BF3C0  func  NoiseOverlay_Dtor                ; high: vtable +0xC: __destroy_arr of streaks and cells, Component_dtor, optional operator_delete
+0x08A88C38  data  kVtbl_NoiseOverlay               ; high: vptr stored by NoiseOverlay_Ctor / NoiseOverlay_Dtor
+0x089BFB7C  func  NoiseOverlay_Cell_ctor           ; high: element ctor of the +0x78 cell array (8 bytes zeroed)
+0x089BF454  func  NoiseOverlay_Cell_dtor           ; high: element dtor of the +0x78 cell array
+0x089BFB58  func  NoiseOverlay_Streak_ctor         ; high: element ctor of the +0xA54 streak array (0x18 bytes, alpha +0xC = 0xFF)
+0x089BF498  func  NoiseOverlay_Streak_dtor         ; high: element dtor of the +0xA54 streak array
+0x089BF4E4  func  NoiseOverlay_Start               ; high: +0x54 = 1, clears +0x58..+0x64 and re-randomises the cell grid (Rand_Next); called twice by 0x089C3690
+0x089BF4DC  func  NoiseOverlay_Stop                ; high: +0x54 = 0; 0x089C27AC / 0x089C3624 / 0x089C3690
+0x089BF854  func  NoiseOverlay_Update              ; high: update PTMF D_08A6F024: while running and visible: Component_SubmitToLayer, NoiseOverlay_FadeStreaks, NoiseOverlay_ScrollRows
+0x089BEDEC  func  NoiseOverlay_FadeStreaks         ; high: for each active streak: frame toggle +0x10, alpha +0xC = 255 - age*255/7, age +0x14 up to 15 then inactive
+0x089BF1A4  func  NoiseOverlay_ScrollRows          ; medium: every few frames (Rand_Next % 10, +0xA28) shifts the cell rows up one (copies +0x80.. -> +0x78..) and fills the last row randomly; spawns streaks
+0x089BF6B8  func  NoiseOverlay_Draw                ; high: draw PTMF D_08A6F030: Gu state setup, NoiseOverlay_DrawBackdrop, NoiseOverlay_DrawCells, NoiseOverlay_DrawStreaks
+0x089BEE9C  func  NoiseOverlay_DrawBackdrop        ; medium: untextured, alpha-blended full-screen quad (colour +0x68, alpha +0x70; sceGumDrawArray)
+0x089BF030  func  NoiseOverlay_DrawCells           ; medium: textured (TexSet entry 4 of +0x4C) grid of cell quads using the UV table D_08A6F03C, 0x26C vertices
+0x089BECA8  func  NoiseOverlay_DrawStreaks         ; medium: textured (TexSet entry 4) quads for the active streaks, colour +0x68 with per-streak alpha
+
+# ---- rectangle flash component (used by LevelStartFx / NoiseFx noise rectangles) ----------------------------------------------------------
+# fields: +0x4C capacity, +0x54 active list head (sentinel, links +0x1C/+0x20), +0x70 free list, +0x78 / +0x94 second sentinel, +0x98 node array (0x24 bytes: +0 x, +4 y, +8 w, +0xC h, +0x10 age, +0x14 RGB, +0x17 alpha)
+0x089BFFD0  func  RectFx_Ctor                      ; high: (this, capacity): Component_ctor + vptr kVtbl_RectFx, list sentinels, operator_new_array + __construct_new_array of 0x24-byte nodes (ctor 0x089C01B4); LevelStartFx_Step, NoiseFx_Ctor, 0x08A1A904
+0x089BFF0C  func  RectFx_Dtor                      ; high: vtable +0xC: __destroy_new_array of the nodes, Component_dtor, optional operator_delete
+0x089BFF8C  func  RectFx_Node_dtor                 ; high: element dtor of the node array (__destroy_new_array / __construct_new_array of RectFx_Ctor)
+0x08A88C48  data  kVtbl_RectFx                     ; high: vptr stored by RectFx_Ctor / RectFx_Dtor
+0x089BFDCC  func  RectFx_AddRect                   ; high: (this, rgb a1, x f12, y f13, w f14, h f15): tail call RectFx_AddRectImpl; LevelStartFx_StepNoise, NoiseFx_StepNoise, 0x08A1A6B8
+0x089BFD0C  func  RectFx_AddRectImpl               ; high: takes a node from the free list (+0x70) unless it is the sentinel, links it into the active list, stores rect f12..f15, age 0 and colour bytes; returns 1, 0 when full
+0x089BFE08  func  RectFx_Update                    ; high: update PTMF D_08A6F08C: Component_SubmitToLayer, per active node alpha ramps up over 2 frames then down to frame 10 (+0x17), then returns the node to the free list
+0x089BFDD4  func  RectFx_DrawIfVisible             ; high: draw PTMF D_08A6F098: RectFx_Draw while visible (+0x42)
+0x089BFB8C  func  RectFx_Draw                      ; high: untextured flat-shaded quads for every active node (sceGuColorMaterial/Material, blend, sceGumDrawArray)

@@ -1,0 +1,326 @@
+# w3_08A1 -- names for 0x08A10000..0x08A1FFFF (Boss2 model set, boot overlay, save-data records, MsgDialog yes/no prompt, name entry keyboard, multi-entry character preview, boss effects, cell effects/item pickup FX, pad-navi help bar, screen capture FX, staff roll, item log messages)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Task vtables: object +0x4C holds kVtbl_X, slots at kVtbl+8: Task_Delete, Dtor, KillTree, Kill, SetPause, Init(+0x1C), PausedUpdate, Exit(+0x24), KillVirtual, ...
+
+# ---- Boss2 model set (derived BossModelSet, created by Boss2_LoadModels, stored at Boss2 +0x2070) ----
+0x08A10014  func  Boss2ModelSet_Ctor               ; medium: only caller Boss2_LoadModels: BossModelSet_Ctor + vptr kVtbl_Boss2ModelSet (0x08A89270); arrays +0x130 [2]x0x90 and +0x250 [2]x0x60, s32 -1 table +0xD8..+0x110, state PTMF +0x50 = D_08A76880 (0x08A0FE9C)
+0x08A10254  func  Boss2ModelSet_PartACtor          ; high: __construct_array element ctor (0x90 bytes) for Boss2ModelSet +0x130: u8 +0 = 1, +4/+8 = 0, u8 +0xC = 0, two identity matrices +0x10/+0x50
+0x08A101F4  func  Boss2ModelSet_PartBCtor          ; high: __construct_array element ctor (0x60 bytes) for Boss2ModelSet +0x250: vec4 +0 = (0,0,0,1), u8 +0x10 = 0, identity matrix +0x20
+0x08A89270  data  kVtbl_Boss2ModelSet              ; medium: stored at +0x4C by Boss2ModelSet_Ctor; slots (0x08A89278) Task_Delete, 0x08A0FEF8 dtor, .., BossModelSet_Init, .., BossModelSet_Exit, .., 0x08A0FD0C, 0x08A0FD04
+
+# ---- boot loading overlay (component in g_boot_overlay) ----
+0x08A102E4  func  BootOverlay_Draw                 ; high: PTMF D_08A77294 of the Boot_CreateLoadingOverlay component: if visible (+0x42) and +0x70 set: GuDefaults_Restore(+BlendFunc), redraw splash 0x08A0F7F0(+0x70)
+0x08A10340  func  BootOverlay_Submit               ; high: PTMF D_08A77288: Component_SubmitToLayer when visible (+0x42)
+0x08A10374  func  BootOverlay_Dtor                 ; high: vtable slot (0x08A892B0) of kVtbl_BootOverlay: deletes +0x70 via its vtable, RenderComponent_dtor, optional delete
+0x08A10408  func  Boot_DestroyLoadingOverlay       ; high: BootSequence_StateStart: deletes g_boot_overlay through its vtable slot +0xC and clears it
+0x08A892A4  data  kVtbl_BootOverlay                ; high: stored at +0 by BootOverlay_Dtor / Boot_CreateLoadingOverlay
+
+# ---- CODED.ARM save image / SaveRecord helpers (layout documented in the SaveFile proposal header) ----
+0x08A10894  func  SaveImage_Ctor                   ; high: SaveFile_Ctor(+0xA0): +0 size = 0x6DB0, +4 index 0, __construct_array of 1 SaveRecord (SaveRecord_Ctor/SaveRecord_Dtor, 0x6D90) at +0x10, SaveRecord_Reset, 8-bit byte-sum checksum of 0..0x6DA0 -> +0x6DA0
+0x08A10514  func  SaveImage_Reset                  ; high: SaveRecord_Reset(+0x10 + index*0x6D90), size/index header, checksum -> +0x6DA0; New Game in TitleTask_StateExit and failed loads in SaveFile_StateLoad
+0x08A10668  func  SaveImage_VerifyChecksum         ; high: byte sum of 0..0x6DA0 == u32 +0x6DA0 (SaveFile_StateLoad after loading CODED.ARM)
+0x08A10778  func  SaveImage_UpdateChecksum         ; high: stores the byte sum of 0..0x6DA0 at +0x6DA0 and returns it (SaveFile_CaptureRecord before saving)
+0x08A10884  func  SaveImage_IsSizeValid            ; high: *(u32*)image == 0x6DB0 (SaveFile_StateLoad)
+0x08A10A1C  func  SaveRecord_Ctor                  ; high: __construct_array element ctor of the 0x6D90 record: GameOptions_Init(+0), GameData_Init x3 (+0x1E8/+0x1C20/+0x3658), WeaponMgr_Ctor x3 (+0x5090/+0x5290/+0x5490), Ammo_InitArray x3 (+0x5690/+0x56EC/+0x5748)
+0x08A10A8C  func  SaveRecord_Reset                 ; high: fills a record with defaults: copies of freshly built GameOptions (0x1E8), GameData (0x1A38 x3), WeaponMgr (WeaponMgr_CopyState x3), ammo (0x5C x3); zeroes the gimmick/actor snapshots +0x57A4 (0x4B0) / +0x5C54 (0x1130)
+
+# ---- MenuDialog: yes/no / OK message box task (0x1A4 bytes; NETMES texts), used by pause, terminal, multiplayer menus ----
+# Object: +0x4C kVtbl_MenuDialog, +0x50 update PTMF (0x08A772A8), +0x64 page PTMF (MenuDialog_StateLoad -> MenuDialog_StateWaitText -> MenuDialog_StateMain),
+#   +0x70 MenuSprites (new 0xA9C, MenuSprites_Ctor; sprites 0 frame, 1..4 buttons), +0x74 answer (0 none, 1 yes/ok, 2 no), +0x78 cursor (1 yes, 2 no), +0x7C message id (0..47, -1 none),
+#   +0x80 MsgWin handle, +0x8C u8 shown, +0x8D u8 ready, +0x90/+0x94 window x/y (0x37,0x40), +0x98 z (20000), +0x9C, +0xA0 timer, +0xA4 char[] name substituted into messages 2/3/0x29/0x2A.
+# Callers: MenuDialog_Open(dlg, msgId) then MenuDialog_SetShown(dlg, 1); poll +0x74.
+0x08A12020  func  MenuDialog_Ctor                  ; high: 8 callers (PauseMenu_Ctor, TerminalMenu_StateLoad, MultiTerminal_Ctor, MultiEntry_Ctor, ..): Task_ctorEx(0x7100) + kVtbl_MenuDialog, page PTMF MenuDialog_StateLoad, +0x7C = -1, +0x78 = 1, empty name +0xA4, pos (0x37,0x40), z 20000
+0x08A11FC0  func  MenuDialog_Dtor                  ; high: slot 1 of kVtbl_MenuDialog (also called by the derived dtor 0x08A2DD68): Task_dtor + optional delete
+0x08A11FB8  func  MenuDialog_Init                  ; high: kVtbl_MenuDialog slot +0x1C (shared with the derived vtable 0x08A896E8), returns 1
+0x08A11F58  func  MenuDialog_Exit                  ; high: slot +0x24: MsgWin_Close(+0x80) if open, LangText_Release, FontSystem_Release
+0x08A11F98  func  MenuDialog_Update                ; high: slot 9 (+0x2C): __ptmf_scall of the page PTMF +0x64, returns 1
+0x08A11BA4  func  MenuDialog_StateLoad             ; high: page PTMF D_08A772A4: FontSystem_Acquire, LangText_AcquireSystemLanguage, new text-sprite list +0x70 (5 sprites: frame 480x272 @z10000, buttons at x 0xB7/0x77/0xF7) -> MenuDialog_StateWaitText
+0x08A11AB0  func  MenuDialog_StateWaitText         ; high: page PTMF D_08A777F4: once FontSystem/LangText are loaded opens the MsgWin (+0x80 = MsgWin_Open(0, x +0x90, y +0x94, w 0x177, colour 0xFFACFF77)), auto next line, +0x8D = 1 -> MenuDialog_StateMain
+0x08A1181C  func  MenuDialog_StateMain             ; high: page PTMF D_08A77800: while shown: per-message input (switch D_08A39C5C[48]) on g_pad_snapshot+0x10 (port 0 word +0x10): RIGHT 0x2000 / LEFT 0x8000 move cursor +0x78 (SE 0x102D/0x102E), other bits (0xC, 0x1) answer -> +0x74 = cursor (SE 0x1030 for no); OK-only messages set +0x74 = 1 (SE 0x102A); then MenuDialog_DrawButtons
+0x08A1113C  func  MenuDialog_DrawButtons           ; high: draws "YES"/"NO" (or "OK") with Font2_CalcCenterX/Font2_Printf over button sprites 2..4, highlight colour for cursor +0x78; blink counter D_09E56AB8
+0x08A114B0  func  MenuDialog_SetMessageText        ; high: text for message +0x7C from LangText "NETMES" (id table D_08A7772C[48]; fallback "HELPTEXT_LABEL"); messages 2/3/0x29/0x2A get "%s<RET>%s" with the name +0xA4; Text_SubstituteVar("DECIDE"), MsgWin_SetText + command 2000 (start)
+0x08A1160C  func  MenuDialog_Open                  ; high: (dlg, msgId) 17 callers (PauseMenu_PageSelect msg 1 quit, TerminalMenu_HandleInput, MultiEntry lobby states..): if ready and id changed: +0x7C = id, MenuDialog_SetMessageText, per-message button set (switch D_08A39B9C: yes/no -> cursor 1/2, OK), MenuDialog_LayoutWindow
+0x08A11030  func  MenuDialog_SetShown              ; high: (dlg, u8 show) 56 callers: on show re-opens message +0x7C (MenuDialog_Open) and MsgWin_Show; on hide hides sprites 0..4 and MsgWin_Hide; clears answer +0x74
+0x08A10C70  func  MenuDialog_LayoutWindow          ; medium: per-message (switches D_08A39A1C/D_08A3995C[48]) frame sprite size (heights 0x43/0x65/0x7D/0xB9), MsgWin_SetPos, button sprite x 0xB7/0x77/0xF7 (sub_08A0D000), hides buttons; reads GameData/GameOptions
+0x08A10C68  func  MenuDialog_SetName               ; high: strcpy(dlg+0xA4, a1): name inserted into the player-name messages (2 callers in 0x08A12964)
+0x08A892B8  data  kVtbl_MenuDialog                 ; high: stored at +0x4C by MenuDialog_Ctor; slots (0x08A892C0) Task_Delete, MenuDialog_Dtor, .., MenuDialog_Init, .., MenuDialog_Exit, .., MenuDialog_Update
+0x08A7772C  data  kMenuDialogMsgLabels      0xC0   ; high: const char*[48] NETMES label per dialog message id (copied to the stack by MenuDialog_SetMessageText)
+
+# ---- NameKeyboard: on-screen keyboard task for the player name (NameEntry_Ctor, mode 0) and the battle user-ID/CODE (BattleSetting_Ctor, mode 1) ----
+# Object: +0x4C kVtbl_NameKeyboard (0x08A892E8), +0x50 update PTMF (NameKeyboard_StateWaitLoad), +0x64 page PTMF, +0x70 Cas2Layout CAS2_NAMEENTRY/TPP_NAMEENTRY, +0x74 Cas2LineLayout,
+#   +0x80 result (1 done, 6 accepted, 8 cancelled), +0x85 u8 visible, +0x86 u8 active, +0x88/+0x8C/+0x90 fade params, +0x98 mode (0 name, 1 code),
+#   +0x9C / +0xB8 EntryCursorBox (key cursor / field cursor), +0xA0/+0xA4 cursor column/row, +0xC0 default char, +0xC4 text length,
+#   +0xD8 s16 SJIS chars[], +0xCC ASCII copy (6), +0x11A formatted ID, +0x12B lower-case ASCII for the NG-word check, +0x140 MenuDialog, +0x144 sub-state, +0x148 timer.
+0x08A15480  func  NameKeyboard_Ctor                ; high: (this, mode) from NameEntry_Ctor and BattleSetting_Ctor: Task_ctor + kVtbl_NameKeyboard, two EntryCursorBox (+0x9C depth 5, +0xB8), text buffers ("00000000" default code), Cas2Layout "CAS2_NAMEENTRY.BPX"/"TPP_NAMEENTRY.BPX" +0x70, Cas2LineLayout +0x74, MenuDialog +0x140
+0x08A153CC  func  NameKeyboard_Dtor                ; high: slot 1 of kVtbl_NameKeyboard: Task_dtor + optional delete
+0x08A153C4  func  NameKeyboard_Init                ; high: slot +0x1C, returns 1
+0x08A15024  func  NameKeyboard_Exit                ; high: slot +0x24: MenuText_Delete, kills layouts/dialog if still in g_proc_registry, LangText_Release, FontSystem_Release
+0x08A151B0  func  NameKeyboard_StateWaitLoad       ; high: update PTMF D_08A7BBE0: waits FontSystem/LangText and the layouts, sets part anims/visibility/colour/alpha, new MenuText, hides the dialog (MenuDialog_SetShown 0)
+0x08A15190  func  NameKeyboard_RunPage             ; high: PTMF D_08A7BBEC: __ptmf_scall of the page PTMF +0x64
+0x08A15000  func  NameKeyboard_PageStart           ; high: first page PTMF D_08A7BBCC: switches +0x64 to NameKeyboard_PageMain
+0x08A14644  func  NameKeyboard_PageMain            ; high: page PTMF D_08A7BBF8: by sub-state +0x144: 0 input (NameKeyboard_HandleInput), 1 confirm (NameKeyboard_UpdateConfirm), 2/3/4 error dialogs (MenuDialog msgs 0x2B/0x2D/0x2C after 5 frames) -> result +0x80
+0x08A12A8C  func  NameKeyboard_HandleInput         ; high: 1.7 KB: MenuPad_GetRepeat, key grid cursor (NameKeyboard_MoveCursor), typing/backspace (SE 0x1044/0x102E), EntryCursorBox_MoveTo, draws the entered text and the "CODE"/"user ID"/"%02d" labels with MenuText/Font, accept -> NameKeyboard_Submit
+0x08A120F0  func  NameKeyboard_MoveCursor          ; high: (this, buttons) UP 0x1000 / DOWN 0x4000 / RIGHT 0x2000 / LEFT 0x8000 move the key cursor +0xA0 (col) / +0xA4 (row) with wrap-around over the key grid (row widths D_08A7BC9C)
+0x08A14518  func  NameKeyboard_Submit              ; high: empty or all-blank text -> error sub-state 4; mode 0: NG-word check (NameKeyboard_ContainsNgWord -> SE 0x1031, sub-state 3), else strcpy(GameOptions+0x1C2 player name, +0xD8), sub-state 1 (confirm)
+0x08A12964  func  NameKeyboard_UpdateConfirm       ; high: after 5 frames opens MenuDialog msg 2 (name) or 3 (code) with the text (MenuDialog_SetName), answer 1 -> result 6, 2 -> back to input
+0x08A14D68  func  NameKeyboard_ContainsNgWord      ; high: converts the SJIS text +0xD8 to lower-case ASCII +0x12B (full-width letters/digits) and runs NameKeyboard_MatchNgWord over kNgWordList
+0x08A14AF0  func  NameKeyboard_MatchNgWord         ; high: recursive matcher of the ASCII text against kNgWordList (D_08A7917C, first entry "$hit"); '$'->'s', '@'->'a', case-insensitive, skips non-alphanumerics
+0x08A14ED8  func  NameKeyboard_FormatId            ; medium: copies the text chars into +0x11A inserting separator chars (D_08A79B24/D_08A79B2C) after the 4th char; result passed to MenuDialog_SetName in code mode
+0x08A14FA0  func  NameKeyboard_GetAsciiText        ; high: copies the low bytes of the 6 s16 chars +0xD8 to +0xCC and returns +0xCC (BattleSetting code entry 0x089FCFA4/0x089FD6E8)
+0x08A14998  func  NameKeyboard_ResetText           ; medium: from BattleSetting_Ctor: fills the s16 text buffer +0xD8 with the default char +0xC0 / clears it per mode
+0x08A14854  func  NameKeyboard_SetActive           ; high: (this, u8 on) +0x86: on -> sub-state 0, result 1, fade params 1.0/1.0/0.5, +0x14C = 5; off -> fade params 0.3/0.1/0.02 and hides the dialog +0x140
+0x08A148F8  func  NameKeyboard_SetVisible          ; high: (this, u8) +0x85: EntryCursorBox_SetVisible on +0x9C/+0xB8, layout parts 0/5/6 visible
+0x08A892E8  data  kVtbl_NameKeyboard               ; high: stored at +0x4C by NameKeyboard_Ctor; slots (0x08A892F0) Task_Delete, NameKeyboard_Dtor, .., NameKeyboard_Init, .., NameKeyboard_Exit
+0x08A7917C  data  kNgWordList                      ; high: const char*[] of banned words checked against player names (first "$hit"); NameKeyboard_MatchNgWord -- edit to allow/ban names
+
+# ---- EntryCursorBox: animated outline box render component (0x1D0 bytes, up to 5 recursive child boxes +0x80[5] for a trail) used by NameKeyboard ----
+# Fields: +0x70/+0x74/+0x78 alpha anim, +0x7C alpha, +0xD4 follow speed (<=1), +0xD8 rect x,y,w,h, +0xE8 target rect, +0xF8 u8 arrived, +0xFC velocity[4], +0x10C 4 fill verts (0x10: colour, x, y, z; colour 0xFF48B3EB), +0x14C outline verts.
+0x08A166E4  func  EntryCursorBox_Ctor              ; high: (this, depth, f12 phase) RenderComponent_ctor + kVtbl_EntryCursorBox, default 10x10 rect, colour 0xFF48B3EB, creates child boxes recursively (new 0x1D0) while depth > 0
+0x08A16630  func  EntryCursorBox_Dtor              ; high: vtable slot (0x08A89320): deletes children, RenderComponent_dtor, optional delete
+0x08A158E0  func  EntryCursorBox_Draw              ; high: PTMF D_08A7BD04: sceGumDrawArray of the box quads with additive blend, no depth write
+0x08A160D4  func  EntryCursorBox_Update            ; medium: recursive per-frame: alpha anim +0x70..+0x78, EntryCursorBox_UpdateVerts, Component_SubmitToLayer when visible
+0x08A16628  func  EntryCursorBox_UpdateThunk       ; high: tail call to EntryCursorBox_Update (NameKeyboard_HandleInput)
+0x08A15A4C  func  EntryCursorBox_UpdateVerts       ; high: rebuilds the 8 outline vertices +0x150..+0x1C4 from the corner points +0x94..+0xB0
+0x08A15B38  func  EntryCursorBox_SetRect           ; high: (x, y, w, h) sets rect +0xD8 and target +0xE8 immediately, recursive on children
+0x08A15C68  func  EntryCursorBox_MoveTo            ; high: (x, y, w, h) sets target +0xE8, velocity = delta*speed, +0xF8 arrived when all deltas < 1; recursive (children lag behind)
+0x08A15B30  func  EntryCursorBox_IsArrived         ; high: returns u8 +0xF8
+0x08A1642C  func  EntryCursorBox_SetSpeed          ; high: +0xD4 = min(f12, 1.0); children get progressively slower speeds (0.2 steps) recursively
+0x08A15E84  func  EntryCursorBox_SetZ              ; high: writes f12 into the z of all fill/outline vertices, recursive
+0x08A15F7C  func  EntryCursorBox_SetAlpha          ; medium: f12 -> +0x74 and the alpha of the vertex colours
+0x08A15F10  func  EntryCursorBox_SetChildrenAlpha  ; medium: EntryCursorBox_SetAlpha on the 5 children, +0x7C = f12
+0x08A15AE8  func  EntryCursorBox_SetVisible        ; high: (this, u8) component +0x42 and the same on the children
+0x08A89314  data  kVtbl_EntryCursorBox             ; high: stored at +0 by EntryCursorBox_Ctor/Dtor (slots 0x0881A074, EntryCursorBox_Dtor, 0x0891E174)
+
+# ---- EntryModelView: 3D player-model preview task of the multiplayer entry screen (MultiEntry_Ctor) ----
+# Object: +0x4C kVtbl_EntryModelView, +0x50 update PTMF, +0x64 HumanModel*[4] (new 0xA30), +0x74..+0x80 (+0x80 = 60.0), +0x84 u8[4] slot shown, +0x88 s32[4] per-slot value,
+#   +0x98 u8 models loaded, +0x9C RenderLayer (0x1F0, layer 0x12, child of D_09BC55DC), +0xAC ScreenFxTask, +0xB0 ScreenFxComponent.
+0x08A1708C  func  EntryModelView_Ctor              ; high: only caller MultiEntry_Ctor: Task_ctor + kVtbl_EntryModelView, clears the 4 model slots, +0x80 = 60.0, +0x84[4] = 1
+0x08A17018  func  EntryModelView_Dtor              ; high: slot 1: RenderLayer_SetDrawOrder(D_09BC55DC, 0x5000), Task_dtor, optional delete
+0x08A16C9C  func  EntryModelView_Init              ; high: slot +0x1C: ScreenFxComponent + ScreenFxTask, RenderLayers_SetViewMode(6), new RenderLayer +0x9C with FOV, 4x HumanModel_Ctor (+0x64[i]) attached to it, update PTMF = EntryModelView_Update
+0x08A16C00  func  EntryModelView_Exit              ; high: slot +0x24: deletes the 4 HumanModels, RenderLayer_DeleteChildren(D_09BC55DC), deletes ScreenFxComponent +0xB0
+0x08A16A18  func  EntryModelView_Update            ; high: PTMF D_08A7BD20: when all HumanModel_IsLoaded: plays motion 0x23 (upper+lower) at speed +0x78, HumanMotion_Update, root matrix via HumanModel_SampleRootMatrix + Mtx44_RotateY (turning models), hides slots with +0x84[i] == 0
+0x08A169D0  func  EntryModelView_SetSlotsShown     ; high: copies u8[4] from a1 into +0x84..+0x87 (MultiEntry_Ctor, MultiEntry_DrawBattleSettings, MultiEntry_StateCloseDialogs)
+0x08A169F4  func  EntryModelView_SetSlotValues     ; medium: copies s32[4] from a1 into +0x88..+0x94 (8 MultiEntry lobby/room states; per-player value e.g. team/colour)
+0x08A89328  data  kVtbl_EntryModelView             ; high: stored at +0x4C by EntryModelView_Ctor/Dtor; slots (0x08A89330) Task_Delete, EntryModelView_Dtor, .., EntryModelView_Init, .., EntryModelView_Exit
+
+# ---- BossParticleFx: billboard particle task (DynMesh) -- Boss2 "R_B2_BALL_EFC" (Boss2 +0x21C0, new 0x1B0, max 0x320) and Boss1 death "R_B1_DIE" ----
+# Object: +0x4C kVtbl_BossParticleFx, +0x50 update PTMF, +0x64 u8 visible, +0xB0 owner/layer arg, +0xB4 particle array (new[]), +0x11C active list head, +0x18C free list head (+0x130 sentinel).
+# Particle: +0 pos vec4, +0x10 velocity vec4, +0x20 accel vec4, +0x34 age, +0x38/+0x3C life, +0x40..+0x54 size/colour floats, +0x5C/+0x60 list links.
+0x08A18460  func  BossParticleFx_Ctor              ; high: (this, a1, tex, maxCount, a4) from Boss2_LoadEffects ("R_B2_BALL_EFC", 0x320) and Boss1_LoadDeathEffect ("R_B1_DIE"): Task_ctor + kVtbl_BossParticleFx, __construct_new_array particles, DynMesh_Ctor + DynMesh_SetPrimCount, Proc_AttachComponent, Component_SetFixedDepth
+0x08A18400  func  BossParticleFx_Dtor              ; high: slot 1 of kVtbl_BossParticleFx: Task_dtor + optional delete
+0x08A183F8  func  BossParticleFx_Init              ; high: slot +0x1C, returns 1
+0x08A1832C  func  BossParticleFx_Exit              ; high: slot +0x24: __destroy_new_array of the particle array
+0x08A183D8  func  BossParticleFx_UpdateThunk       ; high: update PTMF D_08A7BD38 -> BossParticleFx_Update
+0x08A18038  func  BossParticleFx_Update            ; medium: integrates active particles (vel/accel, age vs life), returns dead ones to the free list, writes the DynMesh quads (DynMesh_MarkDirty, DynMesh_SetPrimCount); paused while GameScene is paused
+0x08A18208  func  BossParticleFx_Spawn             ; high: (this, pos*, vel*, accel*, life, life2, f12..f17 params) takes a particle from the free list (+0x18C) into the active list (+0x11C); -1 if none free. Boss1_ActDying, Boss2_ActDeath, Boss2_ActShotSpawn
+0x08A18200  func  BossParticleFx_SetVisible        ; high: +0x64 = a1 (Boss1_SetVisible, Boss2_SetVisible)
+0x08A18900  func  BossParticleFx_ParticleCtor      ; high: __construct_new_array element ctor (Vec4_ctor x3, zeroed fields)
+0x08A18394  func  BossParticleFx_ParticleDtor      ; high: __destroy_new_array element dtor (optional operator_delete)
+0x08A89380  data  kVtbl_BossParticleFx             ; high: stored at +0x4C by BossParticleFx_Ctor; slots (0x08A89388) Task_Delete, BossParticleFx_Dtor, .., BossParticleFx_Init, .., BossParticleFx_Exit
+
+# ---- BossDebrisFx: tumbling fragment task (DynPrimComponent) -- Boss2 "R_B2_HAHEN"/"R_B2_HAHEN_B" (Boss2 +0x21C4, new 0x250, 0x96 pieces) ----
+# Object: +0x4C kVtbl_BossDebrisFx, +0x50 update PTMF, +0x64 u8 visible, +0xB0 arg, +0xB4 piece array (0xC0 each: matrix, pos/vel/spin vec4s, colour 0xFF), +0x180 sentinel, +0x22C free list, +0x230 count.
+0x08A17AF0  func  BossDebrisFx_Ctor                ; high: (this, a1, tex, count) from Boss2_LoadEffects ("R_B2_HAHEN(_B)", 0x96): Task_ctor + kVtbl_BossDebrisFx, two transform blocks (BossDebrisFx_InitBlock), __construct_new_array pieces (0xC0), DynPrimComponent_Ctor, Proc_AttachComponent, Component_SetFixedDepth
+0x08A17A90  func  BossDebrisFx_Dtor                ; high: slot 1 of kVtbl_BossDebrisFx: Task_dtor + optional delete
+0x08A17A88  func  BossDebrisFx_Init                ; high: slot +0x1C, returns 1
+0x08A179BC  func  BossDebrisFx_Exit                ; high: slot +0x24: __destroy_new_array of the pieces
+0x08A17A68  func  BossDebrisFx_UpdateThunk         ; high: update PTMF D_08A7BD2C -> BossDebrisFx_Update
+0x08A17120  func  BossDebrisFx_Update              ; medium: per piece: move, spin (Math_WrapAngle, cos/sin), build quads with DynPrimComponent_BeginWrite/EndWrite; skipped while GameScene paused
+0x08A17758  func  BossDebrisFx_Spawn               ; high: (this, pos, vel, ..., f12..f19) takes a free piece (+0x22C list), sets Mtx44_Identity + Mtx44_ApplyEulerRotation + Mtx44_AddTranslation; Boss2_ActDeath
+0x08A17750  func  BossDebrisFx_SetVisible          ; high: +0x64 = a1 (Boss2_SetVisible)
+0x08A17ED0  func  BossDebrisFx_PieceCtor           ; high: __construct_new_array element ctor (0xC0): Mtx44 identity, Quat_SetIdentity, BossDebrisFx_SetVec4
+0x08A17A24  func  BossDebrisFx_PieceDtor           ; high: __destroy_new_array element dtor (optional operator_delete)
+0x08A17FA4  func  BossDebrisFx_InitBlock           ; high: identity matrix + default vec4s (scale 1, colour 0xFF), self-linked list +0xAC/+0xB0
+0x08A17F90  func  BossDebrisFx_SetVec4             ; high: stores f12..f15 to a0[0..3]
+0x08A89354  data  kVtbl_BossDebrisFx               ; high: stored at +0x4C by BossDebrisFx_Ctor; slots (0x08A8935C) Task_Delete, BossDebrisFx_Dtor, .., BossDebrisFx_Init, .., BossDebrisFx_Exit
+
+# ---- MenuScrollBar: 5-sprite scroll bar (not a task; vptr at +0) used by BattleLog, BattleSetting and multiplayer list menus ----
+# Fields: +0 kVtbl_MenuScrollBar, +0x10 ImageComponent (layer 0xE), +0x14 SpriteList(5), +0x20 track length, +0x24 x, +0x28 y, +0x2C width, +0x30 thumb offset, +0x34 thumb length, +0x38 item count, +0x3C visible count.
+0x08A18E18  func  MenuScrollBar_Ctor               ; high: vptr kVtbl_MenuScrollBar, default geometry (0x7B,0x18,0x76,10,..), SpriteList_ctor(5) +0x14, ImageComponent_ctor +0x10, Sprite_SetQuadVerts per sprite, MenuScrollBar_Layout; BattleLog_StateLoadText, BattleSetting_Ctor, 0x08A27720, 0x08A2A644
+0x08A18D78  func  MenuScrollBar_Dtor               ; high: only slot of kVtbl_MenuScrollBar: deletes the ImageComponent and SpriteList through their vtables, optional delete
+0x08A18D30  func  MenuScrollBar_SetGeometry        ; high: (sb, x, y, w, trackLen, itemCount, visibleCount): thumb length +0x34 = trackLen*.. ratio, then MenuScrollBar_Layout; 14 callers
+0x08A18CA4  func  MenuScrollBar_SetPos             ; high: (sb, f12 0..1 clamped): thumb offset +0x30 = (trackLen - thumbLen) * f12, relayout when changed (BattleLog_UpdateScroll)
+0x08A18A44  func  MenuScrollBar_Layout             ; high: rebuilds the 5 sprite quads (track ends, track, thumb) from x/y/width/offset/length (table D_08A7BD3C)
+0x08A189A4  func  MenuScrollBar_SetAlpha           ; high: (sb, u8 alpha) replaces the alpha byte of the 4 vertex colours of all 5 sprites
+0x08A893AC  data  kVtbl_MenuScrollBar              ; high: stored at +0 by MenuScrollBar_Ctor/Dtor
+
+# ---- CellFx: item-use / status screen effects from "CELLEFFECT.BPX" (task 0x8C made by GameEffectTask_Create, = GameScene_GetFxTask7C) ----
+# CellFx task: +0x4C kVtbl_CellFx, +0x50 update PTMF (CellFx_StateLoad), +0x64 load state (0 idle, 1 loading GAMECOMMON, 2 loaded), +0x68 u8 set up, +0x6C FileReq "GAMECOMMON.BPX",
+#   +0x70 TexSet (CELLEFFECT.BPX), +0x74 texture entry 0, +0x78 effect child[5] indexed by type: 0 CellFxType0 (0x21C), 1 CellFxType1 (0x80, random rects), 2/3 CellFxType23 (0x8C, variants 0/1), 4 CellFxType4 (0x84).
+# Children derive from CellFxBase (0x08A89480): +0x64 u8 paused, +0x68 colour (ABGR, default red 0xFF0000FF), +0x70 state (0 off, 1 running, 2 fading), +0x74 timer, +0x78 arg;
+#   their vtable slot +0x2C = Stop, +0x30 = IsActive.
+# Modding: CellFx_Play(GameScene_GetFxTask7C(), type, colour, arg) shows the effect; Player_UseItem uses types 2/3/4 with per-item colours (0xFF006FFF, 0xFF1CFFFF, 0xFFF4F0FF, ..) and type 0 (0xFF80FF80).
+0x08A1A63C  func  CellFx_Ctor                      ; high: only caller GameEffectTask_Create (new 0x8C): Task_ctor + kVtbl_CellFx, clears +0x64..+0x88, update PTMF D_08A7BD94 = CellFx_StateLoad
+0x08A1A5DC  func  CellFx_Dtor                      ; high: slot 1 of kVtbl_CellFx: Task_dtor + optional delete
+0x08A1A5D4  func  CellFx_Init                      ; high: slot +0x1C, returns 1
+0x08A1A514  func  CellFx_Exit                      ; high: slot +0x24: deletes the TexSet +0x70, FileReq_Close(+0x6C)
+0x08A1A578  func  CellFx_StateLoad                 ; high: update PTMF D_08A7BD9C: state +0x64 == 1 -> FileReq_IsReady(+0x6C) -> 2
+0x08A1A310  func  CellFx_OpenCommonFile            ; high: GameEffectTask_PollLoad: if +0x64 == 0: +0x64 = 1, FileReq_Open("GAMECOMMON.BPX") -> +0x6C
+0x08A1A300  func  CellFx_IsNotLoading              ; high: returns +0x64 != 1 (GameEffectTask_PollLoad waits on it)
+0x08A1A1B0  func  CellFx_Setup                     ; high: GameEffectTask_CreateRenderers: +0x68 = 1, TexSet from "CELLEFFECT.BPX" in the GAMECOMMON pak (+0x70, entry 0 -> +0x74), creates the 5 children (CellFxType0/1/23 x2/4) as child procs +0x78..+0x88
+0x08A1A40C  func  CellFx_Play                      ; high: (fx, type 0..4, colour or 0 for default, arg): starts child +0x78[type] (types 2/3 = CellFxType23 variant 0/1); 23 callers in Player_UseItem, Player_ApplyGameDataItems, Human_Update
+0x08A1A3D4  func  CellFx_Stop                      ; high: (fx, type): child +0x78[type] vtable +0x2C (Stop); Player_StateMain, Player_UseItem
+0x08A1A374  func  CellFx_StopAll                   ; high: vtable +0x2C (Stop) on the 5 children; network player states 0x08A09D98/0x08A0A6C0
+0x08A1A15C  func  CellFx_SetPaused                 ; high: (fx, u8) +0x64 of the 5 children (GameEffectTask_Pause/Resume)
+0x08A89420  data  kVtbl_CellFx                     ; high: stored at +0x4C by CellFx_Ctor; slots (0x08A89428) Task_Delete, CellFx_Dtor, .., CellFx_Init, .., CellFx_Exit
+0x08A1AA0C  func  CellFxBase_Ctor                  ; high: Task_ctor + kVtbl_CellFxBase; called first by the 4 child ctors
+0x08A1A9AC  func  CellFxBase_Dtor                  ; high: slot 1 of kVtbl_CellFxBase, chained from the 4 child dtors: Task_dtor + optional delete
+0x08A1A9A4  func  CellFxBase_SetPaused             ; high: +0x64 = a1
+0x08A89480  data  kVtbl_CellFxBase                 ; high: stored at +0x4C by CellFxBase_Ctor/Dtor (default Task Init/Exit)
+0x08A195B8  func  CellFxType0_Ctor                 ; high: (this, tex) CellFxBase_Ctor + kVtbl_CellFxType0, cell array (__construct_array 0xC each), SpriteList + ImageComponent (+0x214/+0x218), update PTMF
+0x08A194F8  func  CellFxType0_Dtor                 ; high: slot 1 of kVtbl_CellFxType0: __destroy_arr cells, CellFxBase_Dtor, optional delete
+0x08A194F0  func  CellFxType0_Init                 ; high: slot +0x1C, returns 1
+0x08A1945C  func  CellFxType0_Exit                 ; high: slot +0x24: deletes the sprite list +0x218 and image component +0x214
+0x08A19294  func  CellFxType0_Stop                 ; high: slot +0x2C: state +0x70 = 0, clears all cells (+0x7C.., 0xC each), hides the image +0x214
+0x08A19284  func  CellFxType0_IsActive             ; high: slot +0x30: +0x70 == 1
+0x08A19348  func  CellFxType0_Start                ; high: (this, colour): +0x68 colour, state 1, timers 0, clears the cell table (CellFx_Play type 0)
+0x08A194D0  func  CellFxType0_UpdateThunk          ; high: update PTMF D_08A7BD84 -> CellFxType0_Update
+0x08A1914C  func  CellFxType0_Update               ; medium: advances the timer and spawns/updates cells (CellFxType0_UpdateSprites)
+0x08A18F80  func  CellFxType0_UpdateSprites        ; medium: writes the cell sprites (SpriteList_Get) from the cell table with colour +0x68
+0x08A19700  func  CellFxType0_CellCtor             ; high: __construct_array element ctor (zeroes a 0xC cell)
+0x08A19574  func  CellFxType0_CellDtor             ; high: __destroy_arr element dtor (optional operator_delete)
+0x08A893B8  data  kVtbl_CellFxType0                ; high: stored at +0x4C by CellFxType0_Ctor; slots (0x08A893C0) .., +0x2C CellFxType0_Stop, +0x30 CellFxType0_IsActive
+0x08A1A904  func  CellFxType1_Ctor                 ; high: (this, tex) CellFxBase_Ctor + kVtbl_CellFxType1, RectFx_Ctor component (new) attached (+0x7C)
+0x08A1A8A4  func  CellFxType1_Dtor                 ; high: slot 1: CellFxBase_Dtor, optional delete
+0x08A1A89C  func  CellFxType1_Init                 ; high: slot +0x1C, returns 1
+0x08A1A830  func  CellFxType1_Exit                 ; high: slot +0x24: releases the RectFx component
+0x08A1A7FC  func  CellFxType1_Stop                 ; high: slot +0x2C: state +0x70 = 2 (fade out), timer 0
+0x08A1A7EC  func  CellFxType1_IsActive             ; high: slot +0x30: +0x70 == 1
+0x08A1A810  func  CellFxType1_Start                ; high: (this, colour, arg): +0x68, state 1, +0x78 = arg, shows RectFx +0x7C (CellFx_Play type 1)
+0x08A1A87C  func  CellFxType1_UpdateThunk          ; high: update PTMF D_08A7BDC8 -> CellFxType1_Update
+0x08A1A6B8  func  CellFxType1_Update               ; medium: random noise rectangles in colour +0x68 (GameRand_Int, RectFx_AddRect) like NoiseFx
+0x08A8944C  data  kVtbl_CellFxType1                ; high: stored at +0x4C by CellFxType1_Ctor; slots (0x08A89454) .., +0x2C CellFxType1_Stop, +0x30 CellFxType1_IsActive
+0x08A1A030  func  CellFxType23_Ctor                ; high: (this, tex) CellFxBase_Ctor + kVtbl_CellFxType23, SpriteList + ImageComponent (+0x84/+0x88); two instances (CellFx types 2 and 3)
+0x08A19FD0  func  CellFxType23_Dtor                ; high: slot 1: CellFxBase_Dtor, optional delete
+0x08A19FC8  func  CellFxType23_Init                ; high: slot +0x1C, returns 1
+0x08A19F34  func  CellFxType23_Exit                ; high: slot +0x24: deletes sprite list / image component
+0x08A19ED8  func  CellFxType23_Stop                ; high: slot +0x2C: state +0x70 = 0, hides image +0x84
+0x08A19EC8  func  CellFxType23_IsActive            ; high: slot +0x30: +0x70 == 1
+0x08A19EEC  func  CellFxType23_Start               ; high: (this, colour, u8 variant): +0x68, +0x78 variant, state 1; variant 0: +0x7C/+0x80 = 6/0, variant 1: 0x4C/0x2C (sprite rows); shows +0x84 hidden until update
+0x08A19FA8  func  CellFxType23_UpdateThunk         ; high: update PTMF D_08A7BD90 -> CellFxType23_Update
+0x08A19714  func  CellFxType23_Update              ; medium: 0.5 KB animation of the band sprites (SpriteList_Get) with colour +0x68
+0x08A893EC  data  kVtbl_CellFxType23               ; high: stored at +0x4C by CellFxType23_Ctor; slots (0x08A893F4) .., +0x2C CellFxType23_Stop, +0x30 CellFxType23_IsActive
+0x08A1AEA4  func  CellFxType4_Ctor                 ; high: (this, tex) CellFxBase_Ctor + kVtbl_CellFxType4, SpriteList + ImageComponent (+0x7C)
+0x08A1AE44  func  CellFxType4_Dtor                 ; high: slot 1: CellFxBase_Dtor, optional delete
+0x08A1AE3C  func  CellFxType4_Init                 ; high: slot +0x1C, returns 1
+0x08A1ADA8  func  CellFxType4_Exit                 ; high: slot +0x24: deletes sprite list / image component
+0x08A1AD74  func  CellFxType4_Stop                 ; high: slot +0x2C: state +0x70 = 0, hides image +0x7C
+0x08A1AD64  func  CellFxType4_IsActive             ; high: slot +0x30: +0x70 == 1
+0x08A1AD88  func  CellFxType4_Start                ; high: (this, colour, arg): +0x68, state 1, +0x78 = arg, image +0x7C hidden until update (CellFx_Play type 4, default green 0xFF00FF00)
+0x08A1AE1C  func  CellFxType4_UpdateThunk          ; high: update PTMF D_08A7BDD4 -> CellFxType4_Update
+0x08A1AA60  func  CellFxType4_Update               ; medium: animates the type-4 sprites (SpriteList_Get) with colour +0x68
+0x08A894B4  data  kVtbl_CellFxType4                ; high: stored at +0x4C by CellFxType4_Ctor; slots (0x08A894BC) .., +0x2C CellFxType4_Stop, +0x30 CellFxType4_IsActive
+
+# ---- SysParam (singleton from SysParam_GetInstance) ----
+# Fields: +0 u8 game language (0 Japanese, 1 English = system language != 0), +4 system language (sceUtility param 8), +8 sceImpose language,
+#   +0xC button preference (param 9, forced 1), +0x10 date format (param 4), +0x14 time format (param 5).
+0x08A1AFC8  func  SysParam_Dtor                    ; high: dtor registered by SysParam_GetInstance (atexit): optional operator_delete
+0x08A1B0F8  func  SysParam_IsSystemLangNotJapanese ; high: returns +4 (sceUtility system language) != 0; GameOptions_Init uses it for the default game language
+0x08A1B10C  func  SysParam_SetLanguage             ; high: (sp, lang) +0 = lang != 0, maps it (switch D_08A39D1C[6]) to the impose language +8, sceImposeSetLanguageMode(+8, +0xC); SysParam_ctor, GameOptions_SetLanguage, LoadFileMenu_StateWaitLoad
+
+# ---- PadNavi: bottom-of-screen button help bar ("PAD_NAVI_*" texts), lazy singleton task g_padNavi ----
+# Object (0x84): +0x4C kVtbl_PadNavi, +0x50 update PTMF (PadNavi_Update), +0x64 page PTMF (PadNavi_StateInit -> PadNavi_Draw), +0x70 y/z (20), +0x74 u8,
+#   +0x78 MenuSprites (new 0xA9C, MenuSprites_Ctor; bar sprite at y 0xF9, 0x1E9 x 0x18), +0x7C help set id (switch in PadNavi_Draw), +0x80 u8 visible.
+# Usage (96 callers): PadNavi_SetMode(PadNavi_GetInstance(), id); PadNavi_SetVisible(PadNavi_GetInstance(), 1).
+0x08A1C670  func  PadNavi_GetInstance              ; high: lazy singleton g_padNavi (0x09E56AE4): new 0x84, Task_ctorEx(0x6000) + kVtbl_PadNavi, runs PadNavi_StateInit at once, update PTMF PadNavi_Update; 96 menu callers
+0x08A1C608  func  PadNavi_Dtor                     ; high: slot 1 of kVtbl_PadNavi: clears g_padNavi, Task_dtor, optional delete
+0x08A1C600  func  PadNavi_Init                     ; high: slot +0x1C, returns 1
+0x08A1C57C  func  PadNavi_Exit                     ; high: slot +0x24: kills the sprite list +0x78 if still in g_proc_registry
+0x08A1C55C  func  PadNavi_Update                   ; high: update PTMF D_08A7BDF0: __ptmf_scall of the page PTMF +0x64
+0x08A1C424  func  PadNavi_StateInit                ; high: page PTMF D_08A7BDE4: new text-sprite list +0x78 (bar sprite), re-inserted by priority, hidden (+0x80 = 0) -> page PadNavi_Draw
+0x08A1B28C  func  PadNavi_Draw                     ; high: page PTMF D_08A7BDFC: when visible draws the help items for set +0x7C (LangText "SYSTEM" PAD_NAVI_BACKPAGE/NEXTPAGE/DELETE_FILE/DETAIL/CHNGE/KEYCONFIG/CHG_OK/DEFAULT/SCROLL/SELSEC/PAGE_CHG/SORT/PREV/NEXT/ROT/FORWARD with glyphs) via PadNavi_DrawItem/DrawHelp/DrawCancel/DrawDecide
+0x08A1BDB4  func  PadNavi_DrawItem                 ; high: (glyph, label) Font_PrintfAtPen of the button glyph then the label, spacing via Font_MovePosAddZ per game language (31 calls from PadNavi_Draw)
+0x08A1BF38  func  PadNavi_DrawHelp                 ; high: "PAD_NAVI_HELP" item (LangText "SYSTEM")
+0x08A1C0DC  func  PadNavi_DrawCancel               ; high: "PAD_NAVI_CANCEL" item with glyph "△○"
+0x08A1C280  func  PadNavi_DrawDecide               ; high: "PAD_NAVI_DECIDE" item
+0x08A1B218  func  PadNavi_SetMode                  ; high: +0x7C = a1 (help set shown by PadNavi_Draw); 43 callers (StageSelect, BattleLog, OptionMenu, PauseMenu, TerminalMenu, MultiTerminal, ..)
+0x08A1B220  func  PadNavi_SetVisible               ; high: (navi, u8) +0x80; shows/hides bar sprite 0 of +0x78; 52 callers
+0x08A894E8  data  kVtbl_PadNavi                    ; high: stored at +0x4C by PadNavi_GetInstance; slots (0x08A894F0) Task_Delete, PadNavi_Dtor, .., PadNavi_Init, .., PadNavi_Exit
+0x09E56AE4  data  g_padNavi            4           ; high: PadNavi* singleton (PadNavi_GetInstance / PadNavi_Dtor)
+
+# ---- ScreenCaptureComp: render component that grabs a framebuffer rect into the capture texture and redraws it scaled (scope-zoom and result/caption FX) ----
+# Fields: +0 kVtbl_ScreenCaptureComp, +4 prepare PTMF (Component_SubmitToLayer), +0x10 draw PTMF, +0x4C id (-1), +0x50 source rect x,y,w,h (0,0,480,272),
+#   +0x60/+0x64 capture size (480x272), +0x68 dest rect x,y,w,h, +0x78/+0x7C capture size rounded (w to 64), +0x80/+0x84 power-of-two texture size.
+0x08A1CBBC  func  ScreenCaptureComp_Ctor           ; high: Component_ctor + kVtbl_ScreenCaptureComp, full-screen 480x272 rects, Math_NextPow2 texture size, PTMFs D_08A7C04C (submit) / D_08A7C058 (draw); GameEffectTask_CreateRenderers (+0x90), 0x08A1ECAC
+0x08A1CB5C  func  ScreenCaptureComp_Dtor           ; high: kVtbl_ScreenCaptureComp slot: Component_dtor + optional delete
+0x08A1CB54  func  ScreenCaptureComp_Submit         ; high: PTMF D_08A7C054: tail call Component_SubmitToLayer
+0x08A1C7DC  func  ScreenCaptureComp_Draw           ; high: PTMF D_08A7C060: ScreenFx_ClearCaptureTarget, ScreenFx_CaptureFramebuffer(source rect +0x50 -> capture size), ScreenFx_BindCaptureTexture, draws the texture into dest rect +0x68 (no depth, blend), sceGumDrawArray
+0x08A1C7C8  func  ScreenCaptureComp_SetSourceRect  ; high: f12..f15 -> +0x50..+0x5C
+0x08A1C75C  func  ScreenCaptureComp_SetCaptureSize ; high: (f12 w, f13 h) -> +0x60/+0x64, +0x78 = w rounded up to 64, +0x7C = h, +0x80/+0x84 = Math_NextPow2
+0x08A1C748  func  ScreenCaptureComp_SetDestRect    ; high: f12..f15 -> +0x68..+0x74
+0x08A89514  data  kVtbl_ScreenCaptureComp          ; high: stored at +0 by ScreenCaptureComp_Ctor/Dtor
+
+# ---- ZoomTransFx: scope zoom transition task (GameEffectTask_CreateRenderers; Player_UpdateZoom starts it) ----
+# Object: +0x4C kVtbl_ZoomTransFx, +0x50 update PTMF, +0x64 zoom from, +0x68 zoom to, +0x6C current, +0x70 frame, +0x74 active, +0x78 layer count, +0x7C RenderLayer*[17], +0xC0 ScreenCaptureComp.
+0x08A1D228  func  ZoomTransFx_Ctor                 ; high: (this, captureComp) from GameEffectTask_CreateRenderers: Task_ctor + kVtbl_ZoomTransFx, +0x64..+0x6C = 1.0, clears layer list +0x7C[17], +0xC0 = captureComp (hidden), update PTMF ZoomTransFx_UpdateThunk
+0x08A1D1C8  func  ZoomTransFx_Dtor                 ; high: slot 1 of kVtbl_ZoomTransFx: Task_dtor + optional delete
+0x08A1D1C0  func  ZoomTransFx_Init                 ; high: slot +0x1C, returns 1
+0x08A1D198  func  ZoomTransFx_Exit                 ; high: slot +0x24, returns 1
+0x08A1D1A0  func  ZoomTransFx_UpdateThunk          ; high: update PTMF D_08A7C06C -> ZoomTransFx_Update
+0x08A1CCC4  func  ZoomTransFx_Update               ; medium: while active (+0x74): interpolates zoom +0x6C between +0x64 and +0x68 over the frames +0x70, RenderLayer_SetProjScaleX on every registered layer, drives the capture component (ScreenCaptureComp_SetSourceRect/SetCaptureSize/SetDestRect); clears +0x74 when done
+0x08A1D140  func  ZoomTransFx_AddLayer             ; high: (fx, layer) appends to +0x7C[+0x78] (max 17), returns 1/0; 6 calls in GameEffectTask_CreateRenderers (the layers D_09BC55CC..E0)
+0x08A1D184  func  ZoomTransFx_Start                ; high: (fx, f12 from, f13 to) +0x74 = 1, +0x64/+0x68; Player_UpdateZoom on zoom in/out
+0x08A1D178  func  ZoomTransFx_IsActive             ; high: returns +0x74 != 0 (Player_UpdateZoom waits for it)
+0x08A89524  data  kVtbl_ZoomTransFx                ; high: stored at +0x4C by ZoomTransFx_Ctor/Dtor; slots (0x08A8952C) Task_Delete, ZoomTransFx_Dtor, .., ZoomTransFx_Init, .., ZoomTransFx_Exit
+
+# ---- battle code text (custom base32) / loading info ----
+0x08A1D2F4  func  Base32Code_Decode                ; high: (out, str) decodes a string over the alphabet "ABC2DEF3GHJ4KLM5NPQ6RST7UVW8XYZ9" (5 bits per char) into bytes; GameData_DecodeBattleSeed
+0x08A1D46C  func  Base32Code_Encode                ; high: (out, bytes, n) inverse of Base32Code_Decode with the same alphabet; GameData_EncodeBattleSeed, GameData_PushBattleHistory
+0x08A7C070  data  kBase32CodeAlphabet              ; high: "ABC2DEF3GHJ4KLM5NPQ6RST7UVW8XYZ9" (no 0/1/I/O) used by Base32Code_Encode/Decode for the battle code
+0x08A1D568  func  LoadingInfo_Draw                 ; high: draws the "Now Loading" panel: LangText SYSTEM "CtrlInst_NowLoadingBase", percentage "%03d", "SECTOR%02d %s LEVEL" / "SECTOR%02d INFINITY LEVEL" (GameData_GetStageClass / GameData_GetStoryStageSet), "%02d"; Result_StepFade, 0x089BD9C0
+
+# ---- SwarmModelComp: render component that loads its own "MODEL.BPX" pak (SwarmUnit model, new 0xA0 in SwarmUnit_Setup) ----
+# Fields: +0 kVtbl_SwarmModelComp, +0x70 TexSet, +0x74/+0x78 ctor args (pak name / matrix), +0x7C..+0x88, +0x8C Model (0xE0), +0x90 FileReq, +0x94 u8 loaded (SwarmUnit_StateWaitModel polls it).
+0x08A1DCD8  func  SwarmModelComp_Ctor              ; high: (this, name, mtx, ..) only caller SwarmUnit_Setup: RenderComponent_ctor + kVtbl_SwarmModelComp, PTMFs D_08A7C16C (load) / D_08A7C178 (draw) / D_08A7C184 (depth), FileReq_Open -> +0x90
+0x08A1DBD4  func  SwarmModelComp_Dtor              ; high: kVtbl_SwarmModelComp slot: deletes model/TexSet/bank, FileReq_Close(+0x90), RenderComponent_dtor, optional delete
+0x08A1DA78  func  SwarmModelComp_Load              ; high: PTMF D_08A7C174: when FileReq_IsReady: Pak_FindFile "MODEL.BPX", ModelBank_ctor, TexSet_Ctor (+0x70), Model_CtorWithTexture (+0x8C), +0x94 = 1; then Component_SubmitToLayer
+0x08A1D884  func  SwarmModelComp_Draw              ; medium: PTMF D_08A7C180: draws the model with the level ambient (LightSet_GetAmbient, Model_TestDataFlag1) in g_currentRenderLayer
+0x08A1D9E4  func  SwarmModelComp_CalcDepth         ; medium: PTMF D_08A7C18C: Component_CalcViewDepth of the matrix position -> Component_SetDepthFromInt
+0x08A89550  data  kVtbl_SwarmModelComp             ; high: stored at +0 by SwarmModelComp_Ctor/Dtor
+
+# ---- EndingCaptionFx: level-end band/caption effect (GameScene +0xC4; created in GameScene_StateLoadEffects, started by GameScene_StateEnding) ----
+# Object (0x88): +0x4C kVtbl_EndingCaptionFx, +0x50 update PTMF, +0x64 band side (0 top / 1 bottom, 48 px), +0x68 u8 dark (colour 0xFF000000 vs 0xFFF0F0F0 +0x78),
+#   +0x6C state (0 idle, 1 start, 2 caption, 3 fade, 4 done), +0x70 timer, +0x74 = -1, +0x7C ScreenZoomFxComponent (layer 0xB), +0x80 SpriteList, +0x84 ImageComponent (layer 0x10).
+0x08A1E2E0  func  EndingCaptionFx_Ctor             ; high: only caller GameScene_StateLoadEffects: Task_ctor + kVtbl_EndingCaptionFx, ScreenZoomFxComponent (+0x7C, left/right 0) + 1-sprite ImageComponent (+0x80/+0x84), update PTMF
+0x08A1E280  func  EndingCaptionFx_Dtor             ; high: slot 1 of kVtbl_EndingCaptionFx: Task_dtor + optional delete
+0x08A1E278  func  EndingCaptionFx_Init             ; high: slot +0x1C, returns 1
+0x08A1E1BC  func  EndingCaptionFx_Exit             ; high: slot +0x24: deletes the components +0x7C/+0x84 and the sprite list +0x80
+0x08A1E258  func  EndingCaptionFx_UpdateThunk      ; high: update PTMF D_08A7C1A4 -> EndingCaptionFx_Update
+0x08A1DF94  func  EndingCaptionFx_Update           ; medium: state machine +0x6C: 1 hide + RenderLayer_FadeCtl(D_09BC5608) -> 2, 2 EndingCaptionFx_AnimCaption, 3 RenderLayer_StartFade(colour +0x78) for 12 frames -> 4 (hides components)
+0x08A1DDE8  func  EndingCaptionFx_AnimCaption      ; medium: animates the caption sprite (SpriteList_Get) and plays its SE (Sd_PlayChecked); returns 1 when finished
+0x08A1E108  func  EndingCaptionFx_Start            ; high: (fx, side, u8 dark) from GameScene_StateEnding: +0x64/+0x68, state 1, colour +0x78, ScreenZoomFxComponent_SetTop/SetBottom 48 px on the chosen side
+0x08A1E0E4  func  EndingCaptionFx_IsIdle           ; high: state +0x6C is 0 or 4 (GameScene_StateExit waits on it)
+0x08A89564  data  kVtbl_EndingCaptionFx            ; high: stored at +0x4C by EndingCaptionFx_Ctor; slots (0x08A8956C) Task_Delete, EndingCaptionFx_Dtor, .., EndingCaptionFx_Init, .., EndingCaptionFx_Exit
+
+# ---- CaptureGlitchFx: screen-capture distortion task used by NoiseFx and RespawnNoiseFx (0x88; GameEffectTask_CreateRenderers, RespawnNoiseFx_Ctor) ----
+# Object: +0x4C kVtbl_CaptureGlitchFx, +0x50 update PTMF, +0x64 state (0 off, 1..3 running, 4 done), +0x68..+0x78 rect (0,0,480,272), +0x7C ScreenCaptureComp, +0x80 SpriteList, +0x84 ImageComponent.
+0x08A1ECAC  func  CaptureGlitchFx_Ctor             ; high: Task_ctor + kVtbl_CaptureGlitchFx, ScreenCaptureComp_Ctor (+0x7C), 1-sprite ImageComponent (+0x80/+0x84), update PTMF D_08A7C1A8; GameEffectTask_CreateRenderers, RespawnNoiseFx_Ctor
+0x08A1EC4C  func  CaptureGlitchFx_Dtor             ; high: slot 1 of kVtbl_CaptureGlitchFx: Task_dtor + optional delete
+0x08A1EC44  func  CaptureGlitchFx_Init             ; high: slot +0x1C, returns 1
+0x08A1EB88  func  CaptureGlitchFx_Exit             ; high: slot +0x24: deletes +0x7C, +0x84 and the sprite list +0x80
+0x08A1EC24  func  CaptureGlitchFx_UpdateThunk      ; high: update PTMF D_08A7C1B0 -> CaptureGlitchFx_Update
+0x08A1E45C  func  CaptureGlitchFx_Update           ; medium: per state picks random capture/source/dest rects (ScreenCaptureComp_SetSourceRect/SetCaptureSize/SetDestRect) and sprite strips to tear the screen; paused with GameScene
+0x08A1EB4C  func  CaptureGlitchFx_Start            ; high: state 1, rect (0,0,480,272), hides the components, Sd_PlayChecked(0x1090); NoiseFx_StepNoise, RespawnNoiseFx_StepNoiseBurst
+0x08A1EB34  func  CaptureGlitchFx_Stop             ; high: state 0, hides +0x7C/+0x84; NoiseFx_Start(Ex), RespawnNoiseFx_Update
+0x08A1EB10  func  CaptureGlitchFx_IsActive         ; high: state +0x64 not 0 and not 4
+0x08A89590  data  kVtbl_CaptureGlitchFx            ; high: stored at +0x4C by CaptureGlitchFx_Ctor; slots (0x08A89598) Task_Delete, CaptureGlitchFx_Dtor, .., CaptureGlitchFx_Init, .., CaptureGlitchFx_Exit
+
+# ---- StaffRoll: ending credits task (new 0x2090 in GameFlow_StateWaitEndingMovie, stored in GameFlow +0x5C) ----
+# Object: +0x4C kVtbl_StaffRoll, +0x50 update PTMF (StaffRoll_Update), +0x64 page PTMF, +0x80 Cas2Layout "CAS2_LF.BPX"/"TPP_TITLE.BPX", +0x84 u8 done (GameFlow_StateStaffRoll polls it),
+#   +0x8C line count, +0x90.. per-line scroll y (f32). Text lines from D_08A7CD60 (credits strings at 0x08A7C1DC.., "CODED ARMS", "Producer ", ...).
+0x08A1F5D0  func  StaffRoll_Ctor                   ; high: only caller GameFlow_StateWaitEndingMovie: Task_ctor + kVtbl_StaffRoll, FontSystem_Acquire, LangText, counts the credit lines (D_08A7CD60), Cas2Layout "CAS2_LF.BPX"/"TPP_TITLE.BPX" +0x80, Sd_RequestBankLoad(6), page StaffRoll_PageWaitLayout
+0x08A1F570  func  StaffRoll_Dtor                   ; high: slot 1 of kVtbl_StaffRoll: Task_dtor + optional delete
+0x08A1F568  func  StaffRoll_Init                   ; high: slot +0x1C, returns 1
+0x08A1F440  func  StaffRoll_Exit                   ; high: slot +0x24: kills the layout if registered, LangText_Release, FontSystem_Release, FileReq_Close, re-enables Power auto-off
+0x08A1F420  func  StaffRoll_Update                 ; high: update PTMF D_08A7D968: __ptmf_scall of the page PTMF +0x64
+0x08A1F3B0  func  StaffRoll_PageWaitLayout         ; high: page D_08A7D95C: when the layout is loaded: part 0 anim bank 0xE hidden -> StaffRoll_PageWaitSound
+0x08A1F348  func  StaffRoll_PageWaitSound          ; high: page D_08A7D974: when Menu_IsSoundLoaded: plays the credits music (Sd_PlayChecked 0x101C), Power +0x11 = 0 (no auto power-off) -> StaffRoll_PageScroll
+0x08A1EF84  func  StaffRoll_PageScroll             ; high: page D_08A7D980: scrolls the credit lines upward (speed D_08A7D9A0), draws them with StaffRoll_DrawLine, moves layout part 0 with the last line; when it reaches the top -> StaffRoll_PageEnd
+0x08A1F0D8  func  StaffRoll_DrawLine               ; high: formats one credit line (sprintf into D_09E56AE8), centred title (Font_CalcCenterX) or "role / name" columns (Font2_CalcRightAlignX), Font_Printf
+0x08A1EEA4  func  StaffRoll_PageEnd                ; high: page D_08A7D9AC: debug "STAFFROLL END", waits for a button (g_pad_snapshot+4 bit 0) or 5 s (System_Get()+0xC fps x5), reverses the layout anim, fades the music (Sd_PlayExNonZero 0x40F, 2000 ms) -> StaffRoll_PageDone
+0x08A1EE98  func  StaffRoll_PageDone               ; high: page D_08A7D9B8: +0x84 = 1 (finished)
+0x08A895BC  data  kVtbl_StaffRoll                  ; high: stored at +0x4C by StaffRoll_Ctor; slots (0x08A895C4) Task_Delete, StaffRoll_Dtor, .., StaffRoll_Init, .., StaffRoll_Exit
+0x08A7CD60  data  g_staffRollText      4           ; medium: pointer to the credit strings (initial 0x08A7C1DC); read by StaffRoll_Ctor (line count) and StaffRoll_DrawLine -- edit to change the credits
+
+# ---- HUD item log (HudLog object, see w3_08A2) ----
+0x08A1F734  func  HudLog_FormatItemMessage         ; high: (log, item, arg) only caller Hud_ShowItemMessage: builds the HUD log line for an item event from LangText "NETMES" LOG_DECODE / LOG_AMMO / LOG_NEXT_VER_UP / LOG_NOT_DECODE / LOG_NOT_HEL_UP / LOG_NOT_AMO_MAX / LOG_NOT_VER_UP / LOG_NOT_VIRUS / LOG_CBX_FULL / LOG_SLOT_EMPTY / LOG_GET_MARK / LOG_ARM_BUST / LOG_UTL_TIME / LOG_DFN_BUST / LOG_NO_DAMAGE / LOG_BULT_FREE / LOG_INVISIBLE / LOG_LVSCAN / LOG_HEL_UP_150.. with Item_GetNameText / Library_GetCategoryText ("%s%s") into D_09E56BEC / D_09E56CF0

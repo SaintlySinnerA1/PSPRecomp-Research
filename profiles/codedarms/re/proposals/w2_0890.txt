@@ -1,0 +1,313 @@
+# Coded Arms -- proposals for 0x08900000..0x0890FFFF (GameScene state machine + level load/exit, GameFlow top-level proc, GameData/GameOptions helpers, math utils, title)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+#
+# GAME SCENE (g_gameScene, 0x10C bytes, Proc subclass, vtable kVtbl_GameScene). State = PTMF at +0x0 (12 bytes); +0x74 saved PTMF
+# (pause menu returns there). Fields: +0x80 ObjMgr*, +0x84 particle mgr, +0x8C radar/compass obj (sub_089EAEF4), +0x90 yes/no dialog obj,
+# +0xB4 Hud*, +0xC0 battle obj (multi), +0xC4 result/caption obj (sub_08A1E108), +0xCC NoiseFx, +0xD0 (sub_0892321C/5C pause/resume),
+# +0xD4 obj whose +0x294 (1/2) ends the scene (088FFE0C), +0xD8 vcount last, +0xDC vcount (play-time accumulator), +0xE0 s32 battle time
+# limit left (vcounts = gd+0x1668 minutes*3600), +0xE8 s16 END REASON, +0xEA s16 end delay frames, +0xEC s16 dialog kind, +0xF2 time
+# limit seconds, +0xF4 u8 =1, +0xF5 paused, +0xF6 continue flag (gd+0x1A29 copy -> Player_ApplyGameDataItems), +0xF7 net-ended latch,
+# +0xF8 level running, +0xFA return-to-title on dtor, +0xFB update ran, +0xFC radar mode (options+0x1E6), +0xFE dialog open,
+# +0xFF/+0x100 busy flags, +0x101 ending, +0x102 result shown, +0x103/+0x104 exit-gate accepted, +0x105 frozen.
+# END REASON (+0xE8) -> GameScene_Dtor sets a GameData request flag that GameFlow_StateRunScene (really "dispatch after scene") reads:
+#   1 -> gd+0x1A26 (Player_HandleMessage warp A; stores health/weapon in gd+0xB8/+0xBC/+0xBD) -> flow 0x0890574C
+#   2 -> gd+0x1A27 (warp B, same bookkeeping)                                               -> flow 0x0890549C
+#   3 -> gd+0x1A28 (Escape Gate YES)                                                        -> flow 0x089050CC
+#   4 -> gd+0x1A2A (set by 0x088FFE0C when scene+0xD4->+0x294 == 2)                          -> flow 0x0890587C
+#   7 -> gd+0x1A29 + Player_SaveToGameData + ObjMgr_SaveSnapshot (story; net link lost/suspend) -> flow 0x08904FB0/0x08904C60
+#   8/9 quit from pause menu (gd+0x1A2C) -> flow 0x089058A8;  5 = player death (gd+0xC8 death count++), 6 = battle time up.
+#   none of the above in story -> GameFlow kills itself and creates TitleTask (back to title).
+# Scene state chain (level entry): GameScene_StateInit -> EnforcerDemo_Init(load level/players) -> StateLoadArms -> StateWaitLoadStep1
+#   -> StateLoadLevelData -> StateWaitLoadStep2 -> StateLoadEffects -> StateWaitLoadStep3 -> StateFadeIn -> StateFadeInWait
+#   -> StateNetSync(multi) -> GameScene_StateLoadDone -> StateLevelStartFx -> StateWaitStartFx -> StateWaitStartFxDone
+#   -> GameScene_Update (one-shot "level begin", heap_fpsnodeupdate) -> StatePlay / StatePlayBattle / StateStartDelay.
+# Exit: StatePlay -> (reason set) StateEnding -> StateExit -> 0x088FFE0C (teardown, Proc kill) -> GameScene_Dtor.
+
+# ---- game scene: states (PTMF tables 0x08A5CE84..0x08A5D0D8) ----
+0x08903DFC  func  GameScene_StateInit              ; high: initial scene PTMF (GameScene_Create stores D_08A5CE84 -> fn at +8); frame interval 3, ObjMgr_Create(scene+0x80), ObjSpawner, model/fx procs; -> EnforcerDemo_Init (D_08A5CE90)
+0x089038B4  func  GameScene_StateLoadArms          ; medium: PTMF D_08A5CEF4: GameFlow_Get + GameScene_RequestModelFiles (FP arms/level model list), LoadingScreen_AdvanceStep -> GameScene_StateWaitLoadStep1 or StateLoadLevelData
+0x08903858  func  GameScene_StateWaitLoadStep1     ; medium: PTMF D_08A5CF00: waits LoadingScreen_IsStepPending == 0 -> GameScene_StateLoadLevelData
+0x08902ED8  func  GameScene_StateLoadLevelData     ; medium: PTMF D_08A5CF0C/18/24: waits ObjMgr_UpdateCheckReady + FileReq_IsReady; Waypoint_Load, GameScene_PlacePlayers, GameScene_SpawnStageExit, Hud_SetTimeLimit(-1), Player_LoadFromGameData, ObjMgr_RestoreSnapshot -> StateWaitLoadStep2/StateLoadEffects
+0x08902E7C  func  GameScene_StateWaitLoadStep2     ; medium: PTMF D_08A5CF50: waits loading-screen step -> GameScene_StateLoadEffects
+0x08902C9C  func  GameScene_StateLoadEffects       ; medium: PTMF D_08A5CF5C/68/74: ShellCasing_CreatePool, NoiseFx_Ctor (0x80), 0x160/0x88 procs added as children -> StateWaitLoadStep3 / StateFadeIn
+0x08902C40  func  GameScene_StateWaitLoadStep3     ; medium: PTMF D_08A5CF80: waits loading-screen step -> GameScene_StateFadeIn
+0x089028E8  func  GameScene_StateFadeIn            ; medium: PTMF D_08A5CF8C/98/A4: starts screen fade (sub_089BD96C 100 / sub_089BD90C 0xFF,-25) -> GameScene_StateFadeInWait; checks net end (GameScene_CheckNetSessionEnd)
+0x089026CC  func  GameScene_StateFadeInWait        ; medium: PTMF D_08A5CFE0: applies camera fog to layers 2..12, frame interval 1; story -> GameScene_StateLoadDone, multi -> GameScene_StateNetSync
+0x08902590  func  GameScene_StateNetSync           ; medium: PTMF D_08A5CFEC: multiplayer; Pdp_Recv loop until peers ready, frame interval 3 -> GameScene_StateLoadDone
+0x08902990  func  GameScene_StateLoadDone          ; medium: not a table state, called by StateNetSync/StateFadeInWait: ObjPool_Preallocate, Player_ResetActions/SetFlag959, LoadingScreen_Release, sets fade colour and next PTMF (StateLevelStartFx or the D_08A5CFA8/B4/C0 -> 0x08902104 path)
+0x08902104  func  GameScene_StateWaitFadeDone      ; medium: PTMF D_08A5CFB0/BC/C8: ObjMgr_Update until fade done (vfunc), then runs GameScene_Update (level begin)
+0x08902020  func  GameScene_StateLevelStartFx      ; medium: PTMF D_08A5CFD4: new LevelStartFx (0x94) child + LevelStartFx_Start, Player_ResetActions -> GameScene_StateWaitStartFx
+0x08901F48  func  GameScene_StateWaitStartFx       ; medium: PTMF D_08A5D01C: ObjMgr_Update until LevelStartFx_IsReady, Player_SetFlag959 -> GameScene_StateWaitStartFxDone
+0x08901ED4  func  GameScene_StateWaitStartFxDone   ; medium: PTMF D_08A5D028: ObjMgr_Update until LevelStartFx_IsDone, LoadingScreen_Release, then GameScene_Update (level begin)
+0x08901900  func  GameScene_StateStartDelay        ; medium: PTMF D_08A5CFF8 (set by GameScene_Update when sub_08907EF4): runs StatePlay, counts scene+0xEA (30) down, then GameScene_EnterPause with a tutorial message from D_08A5D050 -> StatePlay
+0x089019E8  func  GameScene_StatePlay              ; high: PTMF D_08A5CFFC/D_08A5D060/D_08A5D0B4 (set by GameScene_Update in story, and after every pause): clears g_system+0x12 bit 2, ObjMgr_Update(scene+0x80); end reason +0xE8 != 0 -> GameScene_StateEnding; else GameScene_OpenPauseMenu (Start)
+0x08901178  func  GameScene_StatePlayBattle        ; medium: PTMF D_08A5D008 (GameScene_Update in multiplayer): ObjMgr_Update, battle time limit +0xE0 counted in vcounts, Hud_SetCountdown, SE 0x10CA at the end; time up -> reason 6 -> GameScene_StateEnding
+0x08900FA0  func  GameScene_StateEnding            ; medium: PTMF D_08A5D044/D_08A5D07C: ObjMgr_Update while +0xEA counts down; then by reason: 5 (death) NoiseFx_StartEx, 1 result caption (sub_08A1E108 +0xC4), else caption(1,1); fade, SE 0x40F -> GameScene_StateExit
+0x08900C68  func  GameScene_StateExit              ; medium: PTMF D_08A5D02C/70/88/A0: waits NoiseFx idle, closes pause menu, hides HUD, new 0x298 obj (sub_08A2E60C) -> 0x088FFE0C (scene teardown)
+0x08901B28  func  GameScene_OpenPauseMenu          ; high: from StatePlay/StatePlayBattle on Start (Pad_GetSystem): SE 0x1059, freezes procs, Player_SaveToGameData + ObjMgr_SaveSnapshot, Hud_OpenPauseMenu, saves current PTMF to +0x74 -> GameScene_StatePauseMenu
+0x08900724  func  GameScene_StatePauseMenu         ; high: PTMF D_08A5D038: story only ObjMgr_PostUpdate (world frozen), multi keeps ObjMgr_Update; hud+0x950 == 1 (quit) -> gd+0x1A2C=1, reason 8 (story)/9 (multi) -> StateExit; Hud_PollPauseMenuDone -> restore PTMF +0x74; battle timer still runs (reason 6)
+0x089004E8  func  GameScene_StatePauseWait         ; medium: PTMF D_08A5D064 (set by GameScene_StatePause): waits the options/pause HUD (Hud_CloseOptions), Player_RebuildWeapons, frame interval 3 -> GameScene_StatePlay
+0x08900090  func  GameScene_OpenYesNoDialog        ; medium: a1 = dialog kind (+0xEC); refused while +0xE8/+0xFF/+0xFE/+0x100; opens dialog scene+0x90 (sub_08A21F7C/08A2262C), freezes procs (g_system+0x12|=2) -> GameScene_StateYesNoDialog; ExitGate_StateWait/SetOpen/StateInit call it
+0x08901504  func  GameScene_StateYesNoDialog       ; medium: PTMF D_08A5D0C4: waits dialog+0x90, answer dialog+0x7C (1 = yes); switch kind (D_08A34C98[8]): 0,1 ExitGate_SetSignal(2), 2..4 ExitGate_SetSignal(1 yes / 2 no) and on yes +0x103/+0x104, 7 sets gd+0x1A36
+0x08A34C98  data  kGameSceneDialogSwitch  0x20     ; medium: 8-entry jump table of GameScene_StateYesNoDialog
+0x0890141C  func  GameScene_StateResume            ; medium: PTMF D_08A5D0D0 (set by 0x088FFF60): resumes play after a menu: SE 0x40E, sub_0892321C(+0xD0), Hud_ShowReticle, restores radar
+0x089001A8  func  GameScene_EnterPauseForLevel     ; medium: ExitGate_StateWait: GameScene_EnterPause(scene, table[gd+0x1930]) (a1 = s16 table indexed by level number)
+0x08901D34  func  GameScene_CheckNetSuspend        ; medium: returns 1 to freeze the scene; only while +0xF8 running and no menu/dialog; story + options+0x1E5 (ad-hoc link): session+0x3592 -> 1, sub_08918C78 -> reason 7 -> GameScene_StateExit
+0x089012BC  func  GameScene_CheckNetSessionEnd     ; medium: multiplayer: session+0x3580 in {0,10,11,30} latches +0xF7; then sets gd+0x1A2C, closes pause menu, fade -> GameScene_StateExit; returns 1 when ending
+0x08A34C70  data  kGameSceneEndReasonSwitch  0x28  ; high: 10-entry jump table of GameScene_Dtor on scene+0xE8 (1->gd+0x1A26, 2->+0x1A27, 3->+0x1A28, 4->+0x1A2A, 7->+0x1A29)
+
+# ---- game scene: level setup helpers ----
+0x089032F0  func  GameScene_PlacePlayers           ; medium: from StateLoadLevelData: Level_GetPlayerStart for each player, fills the start-point table g_levelStartPoints; uses GameData_GetSectorTheme
+0x09BE318C  data  g_levelStartPoints  0x58         ; medium: u8 count at +0, then 0x20-byte records {vec4 pos, s32} at 0x09BE3190/0x09BE31B0/0x09BE31D0 written by GameScene_PlacePlayers
+0x08903200  func  GameScene_SpawnStageExit         ; medium: from StateLoadLevelData: ObjMgr_SpawnAtWithSerial from table D_08A56214 + ExitGate_SpawnStageExit (story only, when GameData_GetLevelDefFlag)
+0x08903C08  func  GameScene_CreatePlayers          ; high: from EnforcerDemo_Init: LevelObj_Ctor(type 7, 0x1E0) then new Player (0x970) Player_Ctor for the local player (ObjId_AllocLocal) and remote players (ObjId_Alloc), GameMsg 1 (setup), ObjMgr_AddObject, ObjMgr_CreateMarkers
+0x089046D8  func  GameScene_RequestModelFiles      ; medium: builds a name list (level obj +0x1D4, EOF table field8 entries -> D_09BC7E8C[i*0xC0]+0xA0, FpArms_GetFileName for every owned weapon) and hands it to the model cache 0x089C6370 ("DG_","BOSS_"); also Player_RebuildWeapons
+0x08900C14  func  Hud_RefreshWeaponSlots           ; medium: memset 10 x -1, sub_089264EC fills owned weapon ids, Hud_SetWeaponSlots(scene hud, 5 ids); 4 callers on weapon pickup/switch
+
+# ---- game flow: top-level proc that owns the GameScene (g_gameFlow, 0x64 bytes) ----
+# GameFlow (Proc, vtable kVtbl_GameFlow): +0x0 state PTMF (initial GameFlow_StateEnterLevel, D_08A5D148), +0x50 child scene slot
+# (passed to GameScene_Create; 0 once the scene is gone), +0x54 result-screen task (sub_089A4CC4, 0x68C; +0x80 done), +0x58 movie task
+# (sub_08A054F0 -> MovieTask_Create; +0x78 done), +0x5C ending/staff-roll task (sub_08A1F5D0, 0x2090; +0x84 done), +0x60 s16 delay,
+# +0x62 u8 last sector cleared (ending), +0x63 u8 sector count changed.
+# NOTE: the proposed name GameFlow_StateRunScene (0x08905BA8) is really the "scene running / dispatch on end" state: when +0x50 is 0 it
+# reads the GameData request flags gd+0x1A27/26/28/2A/2C/29 set by GameScene_Dtor and jumps to the states below; with none set in
+# story mode it kills the flow and creates TitleTask (back to the title screen).
+0x089061B4  func  GameFlow_Create                  ; high: new 0x64 Proc (Proc_ctor 0x4000), vtable 0x08A87DF8, stores g_gameFlow, inits the model cache (sub_089C6638), initial PTMF from D_08A5D148 (-> GameFlow_StateEnterLevel); called by 0x0893339C (terminal/title states)
+0x08906138  func  GameFlow_dtor                    ; high: slot 1 of kVtbl_GameFlow (table 0x08A87E00); closes the model cache (sub_089C65A0), clears g_gameFlow, Proc_dtor
+0x089061A8  func  GameFlow_Get                     ; high: returns g_gameFlow; callers Player_RebuildWeapons, GameScene_StateLoadArms
+0x09BE31F0  data  g_gameFlow            4          ; high: GameFlow proc, written only by GameFlow_Create/GameFlow_dtor
+0x08A87DF8  data  kVtbl_GameFlow                   ; high: Proc vtable of GameFlow (array 0x08A87E00: Proc_Delete, GameFlow_dtor, Proc_KillTree, Proc_Kill, Proc_SetPause)
+0x09BE31F4  data  g_gameFlowNetResume   1          ; medium: set by GameFlow_StateSwitchToNetMode, cleared by GameFlow_StateEnterLevel (then sets options+0x1E5 = 1) and GameFlow_StateQuit
+0x08905DE8  func  GameFlow_StateEnterLevel         ; high: initial GameFlow PTMF (D_08A5D150): story: resets level number gd+0x1930 unless continuing (gd+0x1A29) or g_dev_flags+1; GameData_InitLevelSeed; continue -> GameData_RestoreCheckpoint, else GameData_SaveCheckpoint; new GameScene (0x10C) GameScene_Create -> GameFlow_StateRunScene (scene dispatch)
+0x089055B8  func  GameFlow_StateNextLevel          ; high: PTMF D_08A5D204 after a level clear: delay +0x60, GameData_InitLevelSeed, GameData_SaveCheckpoint (checkpoint = start of the new level), new GameScene -> scene dispatch
+0x0890574C  func  GameFlow_StateLevelClear         ; high: PTMF D_08A5D174 for end reason 1 (gd+0x1A26): gd+0x1930 level number += 1, sub_08907AE8, result screen task (sub_089A4CC4 mode 0) in +0x54 -> GameFlow_StateLevelClearWait
+0x089056E8  func  GameFlow_StateLevelClearWait     ; medium: PTMF D_08A5D1EC: waits result screen +0x54->+0x80, delay fps*5 -> GameFlow_StateLevelClearFadeOut
+0x08905680  func  GameFlow_StateLevelClearFadeOut  ; medium: PTMF D_08A5D1F8: SE 0x40F fade, delay fps*2+5 -> GameFlow_StateNextLevel
+0x0890587C  func  GameFlow_StateRetry              ; medium: PTMF D_08A5D18C for end reason 4 (gd+0x1A2A, set by 0x088FFE0C on a continue/retry answer): delay 5 -> GameFlow_StateRestartLevel
+0x089057DC  func  GameFlow_StateRestartLevel       ; high: PTMF D_08A5D1D4: GameData_InitLevelSeed, GameData_RestoreCheckpoint (gd = gdC, i.e. state at level start), new GameScene -> scene dispatch (same level again)
+0x089050CC  func  GameFlow_StateEscape             ; high: PTMF D_08A5D180 for end reason 3 (Escape Gate, gd+0x1A28): GameData_AddHistoryEntry(gd,1), SE 0x40F fade -> GameFlow_StateEscapeToTerminal
+0x08905034  func  GameFlow_StateEscapeToTerminal   ; high: PTMF D_08A5D270: clears gd+0x1A29, level number gd+0x1930 and gd+0x1938[sector]; GameData_CommitAll; TerminalScene_Create(1); kills the flow
+0x0890549C  func  GameFlow_StateSectorClear        ; high: PTMF D_08A5D168 for end reason 2 (gd+0x1A27): GameData_AddHistoryEntry(gd,2), gd+0x199E[sector]=1 (file decoded), sectors-cleared gd+0x1990 (==3 -> ending +0x62 else +0x63), result screen task, GameFlow_SetResultTimes -> GameFlow_StateSectorClearWait
+0x08905438  func  GameFlow_StateSectorClearWait    ; medium: PTMF D_08A5D21C: waits result screen +0x54->+0x80, delay fps*5 -> GameFlow_StateSectorClearFadeOut
+0x08905390  func  GameFlow_StateSectorClearFadeOut ; medium: PTMF D_08A5D228: waits result +0x670, SE 0x40F fade, delay -> GameFlow_StateSectorClearCommit
+0x08905200  func  GameFlow_StateSectorClearCommit  ; high: PTMF D_08A5D234: kills result task, clears gd+0x1A29/gd+0x1938[sector], GameData_CommitAll; movie task (sub_08A054F0 kind 2/3, or 4 = ending) in +0x58 -> GameFlow_StateWaitMovie / GameFlow_StateWaitEndingMovie, or straight to GameFlow_StateReturnToTerminal
+0x0890519C  func  GameFlow_StateWaitMovie          ; medium: PTMF D_08A5D24C: waits movie +0x58->+0x78, kills it -> GameFlow_StateReturnToTerminal
+0x08905148  func  GameFlow_StateReturnToTerminal   ; high: PTMF D_08A5D258/64: gd+0x1930 = 0, TerminalScene_Create(1), kills the flow
+0x089049BC  func  GameFlow_StateWaitEndingMovie    ; medium: PTMF D_08A5D240: waits ending movie +0x58->+0x78, then new 0x2090 staff-roll task (sub_08A1F5D0, "CAS2_LF.BPX") in +0x5C -> GameFlow_StateStaffRoll
+0x08904910  func  GameFlow_StateStaffRoll          ; medium: PTMF D_08A5D2A0: waits staff roll +0x5C->+0x84, fade out -> GameFlow_StateStaffRollFadeOut
+0x08904880  func  GameFlow_StateStaffRollFadeOut   ; medium: PTMF D_08A5D2AC: counts +0x60, kills the staff-roll task -> GameFlow_StateEndingToTerminal
+0x08904834  func  GameFlow_StateEndingToTerminal   ; medium: PTMF D_08A5D2B8: TerminalScene_Create(1), kills the flow
+0x089058A8  func  GameFlow_StateQuit               ; high: PTMF D_08A5D198 for a quit from the pause menu (gd+0x1A2C): story -> clears level, TitleTask_Create (title); multi -> back to story via checkpoint (net resume) or TerminalScene_Create(3)
+0x08904FB0  func  GameFlow_StateSwitchToNetMode    ; medium: PTMF D_08A5D1B0 (story scene ended with gd+0x1A29 while session+0x3597): gd+0x198E = 1 (multiplayer), g_gameFlowNetResume = 1, TerminalScene_Create(6), kills the flow
+0x08904C60  func  GameFlow_StateBattleResult       ; medium: PTMF D_08A5D1A4/BC (multiplayer scene end): result screen task mode 8, copies player names/scores (strcpy, GameData battle stats 0x08907F78..0x08908038), GameData_GetC -> GameFlow_StateBattleResultWait
+0x08904BFC  func  GameFlow_StateBattleResultWait   ; medium: PTMF D_08A5D27C: waits result +0x54->+0x80 -> GameFlow_StateBattleResultFadeOut
+0x08904B40  func  GameFlow_StateBattleResultFadeOut ; medium: PTMF D_08A5D288: fade + SE 0x40F -> GameFlow_StateBattleEnd
+0x08904A60  func  GameFlow_StateBattleEnd          ; medium: PTMF D_08A5D294: net session cleanup (sub_0891CD30/0891CFD8), TerminalScene_Create, kills the flow
+0x08905A58  func  GameFlow_SetResultTimes          ; medium: helper of GameFlow_StateSectorClear: reads GameData play time (vcount based, /3600 -> minutes) and passes it to the result screen (sub_089A3B14)
+
+# ---- game data (progress record, g_gameData 0x09BE3444; B/C copies; 0x1A38 bytes copied) ----
+# GameData fields seen here: +0x10 s32 level seed, +0x44 s32 rooms visited total, +0x48 play time (vcounts), +0x4C/+0x4E s16 + +0x50 RTC
+# stamp (cleared per level), +0x58 4 x 0x18 battle score rows (+0x58,+0x5C,+0x60 score,+0x64 time (0x7FFFFFFF = none),+0x68 s16,
+# +0x6A s16 kills,+0x6C s16 deaths), +0xB8 f32 saved health, +0xBC s8 saved weapon, +0xBD warp flag, +0xC0 play time accumulator,
+# +0xC8 death count, +0xCC history log 10 x 0x14 (date, type, sector, level, level count, kind 1 escape/2 sector clear),
+# +0x194/+0x198 battle kills/deaths totals (cap 100000), +0x19C/+0x1A8/+0x1B4 [mode] battles played/won/lost, +0x1660 battle seed,
+# +0x1664 battle rule (1 score, 2 time, else +0x68), +0x1665 seed mode, +0x1666 battle field (stage set-1), +0x1668 time limit min,
+# +0x166C/+0x166D seed parts, +0x167C 20 x 0x1C battle history, +0x18DC 5 LCG states (+0x1993 index), +0x18EC LCG,
+# +0x18F0 seed copy, +0x18F4 6 x s32 EOF ids (+0x199B count), +0x1930 s32 LEVEL NUMBER in sector, +0x1934 s16 levels in sector,
+# +0x1936 s16 best level in sector 7, +0x1938 s32[8] per sector, +0x198E s8 GAME MODE (0 story, 1 multiplayer), +0x198F s8 SECTOR (0..7,
+# 7 = endless), +0x1990 s8 sector tier reached, +0x1991 s8 clear rank, +0x1999 rooms visited this level, +0x199E u8[8] files decoded per
+# sector, +0x19A6 u8[50] story rooms visited, +0x19D8 u8[50] battle rooms visited, +0x1A0A u8[] hint shown, +0x1A13 u8[14] key items
+# (item id-0x34), +0x1A24 level-def flag, +0x1A26..+0x1A2C scene end requests, +0x1A29 continue/suspended, +0x1A32 hints enabled.
+0x08908E30  func  GameData_Init                    ; medium: sub_08A0C930(this+0x1C0) + GameData_Reset(this); 3 calls each from save-data setup 0x089F45AC/0x08A10A1C (one per record)
+0x08908F48  func  GameData_DeletingDtor            ; medium: unreferenced (gap) deleting dtor matching GameData_Init: sub_08A0C8EC(this+0x1C0,-1) then operator_delete if a1>0
+0x08908A1C  func  GameData_RestoreCheckpoint       ; high: memcpy(g_gameData, g_gameDataC, 0x1A38); used by GameFlow_StateRestartLevel / StateEnterLevel (continue) / StateQuit
+0x08908A34  func  GameData_SaveCheckpoint          ; high: memcpy(g_gameDataC, g_gameData, 0x1A38); GameFlow_StateNextLevel / StateEnterLevel = progress at the start of a level
+0x08908A4C  func  GameData_CommitAll               ; high: copies g_gameData into g_gameDataB and g_gameDataC (0x1A38); after escape / sector clear
+0x08908A90  func  GameData_RestoreFromCheckpointC  ; medium: from 0x08934CFC (terminal): clears gd+0x1A2A/+0x1A29/+0x1A24 (and level unless g_dev_flags+1), restores max health +0x1978 and key items +0x1A13 (14 bytes) +0x1A21 from g_gameDataC
+0x08908B00  func  GameData_RestoreField1958FromB   ; medium: memcpy(gd+0x1958, gdB+0x1958, 0x20); single caller 0x08968EE4 (terminal menu)
+0x08906040  func  GameData_InitLevelSeed           ; high: story: seed = a1 ? gd+0x10 (continue) : GameData_NextRandom(gd,4) -> gd+0x18F0/+0x10, then level def select sub_089C4D14(sector +0x198F, level +0x1930, multi, seed); multi: seed gd+0x1660, set (0x166C%9)+(0x166D%3)*9
+0x08908244  func  GameData_NextRandom              ; high: LCG x = x*0x19660D + 0x3C6EF35F + frame counter on gd+0x18DC[a1], then x >>= 1; returns it
+0x089081AC  func  GameData_NextRandomCycled        ; high: same LCG on gd+0x18DC[gd+0x1993], index cycles 0..4
+0x089082B4  func  GameData_SeedRandom              ; high: sceRtcGetCurrentClockLocalTime -> the 5 LCG states gd+0x18DC..+0x18EC
+0x0890819C  func  GameData_AddPlayTime             ; high: gd+0xC0 += a1 (vcount delta from the scene states)
+0x08908090  func  GameData_AddHistoryEntry         ; medium: shifts the 10 x 0x14 log at gd+0xCC, new entry = RTC date, type (3 in sector 7 else kStageSetClass), sector, level, gd+0x1934, a1 kind (1 escape, 2 sector clear)
+0x08908308  func  GameData_IsRoomVisited           ; high: story gd+0x19A6[a1], multiplayer gd+0x19D8[a1]; used by LevelMap_Load
+0x0890832C  func  GameData_MarkRoomVisited         ; high: sets the same flag; story first visit also ++gd+0x1999 and ++gd+0x44 (Player_UpdateRoomId)
+0x089083A4  func  GameData_ClearRoomsVisited       ; high: gd+0x1999 = 0, memset(gd+0x19A6, 0, 50)
+0x08908394  func  GameData_ClearBattleRoomsVisited ; high: memset(gd+0x19D8, 0, 50)
+0x089084D8  func  GameData_IsTierComplete          ; high: tier a1: 0 -> file 0 (gd+0x199E), 1 -> files 1..3, 2 -> files 4..6, 3 -> file 7 decoded
+0x08908460  func  GameData_UpdateSectorTier        ; high: gd+0x1990 = highest complete tier + 1 (0..3) via GameData_IsTierComplete
+0x08907AE8  func  GameData_UpdateClearRank         ; medium: gd+0x1991 = min(rank): sector 7 by level depth (>=40:0, >=30:1, >=20:2, >=10:3), else 4/5/6 by complete tier
+0x08908744  func  GameData_GetStageClass           ; high: sector 7 -> 3, else kStageSetClass[stage set] (0..2)
+0x089083D0  func  GameData_InitSectorLevelCount    ; high: story: gd+0x1934 = kSectorLevelCount[GameData_GetStageClass] (3/6/13/99 levels)
+0x089083B8  func  GameData_GetLevelCountForClass   ; high: returns kSectorLevelCount[a1]
+0x08A5D2C4  data  kStageSetClass        0xA        ; high: s8[10] stage set -> class {0,1,2,2,1,2,2,1,2,2}
+0x08A5D2D0  data  kSectorLevelCount     0x8        ; medium: s16[4] = {3,6,13,99}: levels per sector by class (99 = endless sector 7)
+0x0890881C  func  GameData_GetStoryStageSet        ; high: switch on sector gd+0x198F (D_08A354BC[8]): stage/graphics set id, levels >=6 or >=10 switch to the next set; sector 7 uses g_levelDefStageSet
+0x08A354BC  data  kGameDataSectorSwitch  0x20      ; high: jump table of GameData_GetStoryStageSet
+0x089087E8  func  GameData_GetStageSet             ; high: multiplayer -> battle field gd+0x1666 + 1, story -> GameData_GetStoryStageSet; 22 callers (doors, lifts, exit gates)
+0x0890879C  func  GameData_GetSectorVariant        ; medium: sector 4/5/6 -> 0/1/2, sector 7 -> g_levelDefStageSet; used for loop-sound/exit selection
+0x089088D4  func  GameData_GetLevelDefFlag         ; medium: multiplayer -> 0, story -> gd+0x1A24 (copied from g_levelDefFlag at level start); 53 callers (doors, lifts, scene fades: set = black fade + stage exit spawned)
+0x09E4BB00  data  g_levelDefFlag        1          ; medium: written by the level-def selector 0x089C4D14 ("%s.RLVDEFBIN"), copied to gd+0x1A24
+0x09E4BB08  data  g_levelDefStageSet    4          ; medium: written by 0x089C4D14; stage set used by sector 7 / overrides in GameData_GetStoryStageSet
+0x08907EDC  func  GameData_IsHintShown             ; medium: returns gd+0x1A0A[a1]; GameScene_EnterPause / doors show a one-time hint pause
+0x08907EE8  func  GameData_SetHintShown            ; medium: gd+0x1A0A[a1] = a2
+0x08907EF4  func  GameData_AreHintsEnabled         ; medium: multiplayer -> 0, else gd+0x1A32 (set in GameFlow_StateEnterLevel when level < 3 and sector 0)
+0x089079F8  func  GameData_HasKeyItem              ; medium: returns gd+0x1A13[item-0x34]
+0x08907A08  func  GameData_SetKeyItem              ; medium: gd+0x1A13[item-0x34] = 1 (Player_UseItem)
+0x08907A1C  func  GameData_CollectLevelEofIds      ; medium: from GameScene_Create: unique EOF table field-8 ids (< 0x4E) into gd+0x18F4 (count gd+0x199B), last other id into gd+0x190C
+0x08907F10  func  GameData_CountFilesDecoded       ; medium: counts entries > 0 in a 52 x 3-byte table (sub_08927F54 or sub_08927F78 by gd+0x1A2B); SaveData_BuildDetailText "Files decoded: %d"
+0x08908734  func  GameData_ClearLevelStamp         ; medium: memset(gd+0x4C, 0, 12) (GameScene_Create then writes the RTC stamp there)
+0x089086EC  func  GameData_ResetBattleScores       ; high: memset(gd+0x58, 0, 0x60), row times +0x64/+0x7C/+0x94/+0xAC = 0x7FFFFFFF
+0x08908588  func  GameData_GetBattleRank           ; high: rank of player a1 among active session players (+0x1E91) by rule gd+0x1664: 2 lower time +0x64, 1 higher +0x60, else higher s16 +0x68
+0x08908038  func  GameData_AddBattleKillsDeaths    ; medium: gd+0x194 += a1, gd+0x198 += a2, capped 100000
+0x08907FF8  func  GameData_IncBattlesPlayed        ; medium: ++gd+0x19C[rule gd+0x1664] (cap 100000), at the start of the battle result
+0x08907FB8  func  GameData_IncBattlesWon           ; medium: ++gd+0x1A8[rule] when the local player ranks first
+0x08907F78  func  GameData_IncBattlesLost          ; medium: ++gd+0x1B4[rule] otherwise
+0x08907978  func  GameData_CopyBattleData          ; medium: copies +0x194 (0x14CC), +0x58 (0x60), +0x167C (0x230), +0x1660 (0x1C) from a1 to a0 (gdC <- gd after battles)
+0x08907BB4  func  GameData_PushBattleHistory       ; medium: shifts the 20 x 0x1C records at gd+0x167C, writes seed +0x1660, +0x166C/+0x166D, RTC date and encoded seed text (+0xD)
+0x08907CF8  func  GameData_GetBattleSeed           ; medium: by seed mode gd+0x1665: 0/1 new LCG value (gd+0x18EC), 2 fixed gd+0x1660, 3 history record gd+0x167C[gd+0x166A]
+0x08907E00  func  GameData_EncodeBattleSeed        ; medium: packs seed +0x1660 and nibbles +0x166C/+0x166D into 5 bytes -> text via sub_08A1D46C
+0x08907E6C  func  GameData_DecodeBattleSeed        ; medium: inverse: sub_08A1D2F4 text -> seed (4 bytes) + two nibbles
+0x089088F0  func  GameData_CopyBlock18BCToHead     ; medium: memcpy(gd, gd+0x18BC, 0x10); always right before Player_SaveToGameData (GameScene_Dtor, GameScene_StatePause, GameScene_OpenPauseMenu)
+
+# ---- game options (g_gameOptions 0x09BE3250, 0x1E8 bytes, saved with the three GameData records) ----
+# +0x00 active pad config (0x5A bytes: +0x00..+0x4F 4 control types x 10 u16 button masks, +0x50 free-look accel 50, +0x51 sensitivity 8,
+# +0x52 control type, +0x53 lock-on 1, +0x54 invert Y, +0x55..+0x58), +0x5A 4 per-player pad configs (0x5A each), +0x1C2 player name
+# (default D_08A5D2EC), +0x1E2/+0x1E3 u8 = 12 (BGM/SE volume?), +0x1E4 language (SysParam), +0x1E5 ad-hoc link flag, +0x1E6 radar mode (=1).
+0x08908F3C  func  GameOptions_Get                  ; high: returns &g_gameOptions (0x09BE3250); 79 callers (pad config, name, +0x1E5/+0x1E6)
+0x09BE3250  data  g_gameOptions         0x1E8      ; high: options block (layout in the header above); the save buffer holds it at +0x6E50 before the 3 GameData records (0x089F45AC)
+0x08908E88  func  GameOptions_Init                 ; high: +0x1E2/+0x1E3 = 12, +0x1E5 = 0, +0x1E6 = 1, +0x1E4 = system language (SysParam_GetInstance), default name to +0x1C2, PadConfig_InitDefaults for the active and the 4 player configs
+0x08908928  func  PadConfig_InitDefaults           ; high: fills a 0x5A pad config: 4 x 10 u16 button masks (0x40,0x4000,0x10,0x1000,0x2000,0x8000,8,1,2,4), +0x50 = 50, +0x51 = 8, +0x53/+0x56..+0x58 = 1, +0x52/+0x54/+0x55 = 0
+0x089088FC  func  GameOptions_StorePlayerPadConfig ; high: memcpy(opts+0x5A+a1*0x5A, opts, 0x5A): saves the active pad config into player slot a1 (g_system+0x14)
+
+# ---- math helpers (angles in radians, wrapped to [-pi, pi]; yaw = atan2(dx, dz)) ----
+0x08907588  func  Math_Atan2                       ; high: f12 = y, f13 = x; r = sqrt(y*y+x*x), Vfpu_Asin(y/r) or Vfpu_Acos(x/r) by octant, wrapped to [-pi,pi]; 93 callers
+0x0890748C  func  Math_Atan2Int                    ; medium: integer atan2 (a0, a1) through the 512-entry float table D_08A34CB8 (+pi/2 offsets); Player_ReadPad analog stick angle
+0x08A34CB8  data  kAtanTable                       ; medium: float table indexed by (min*512/max), used by Math_Atan2Int
+0x08907380  func  Math_WrapAngle                   ; high: returns f12 wrapped into [-pi, pi] (+-2pi loops); 109 callers
+0x089072F4  func  Math_WrapAnglePtr                ; high: *a0 wrapped into [-pi, pi] in place
+0x08907270  func  Math_AddAngles                   ; high: Math_WrapAngle(f12 + f13)
+0x089071EC  func  Math_SubAngles                   ; high: Math_WrapAngle(f12 - f13)
+0x08906B7C  func  Math_AngleDelta                  ; high: f13 - f12 brought into [-pi, pi] (one +-2pi step); 145 callers (aiming)
+0x08907400  func  Math_SinCos                      ; high: *a1 = Vfpu_Cos(f12), *a0 = sqrt(1-c*c) with the sign of f12 (sin)
+0x0890747C  func  Math_Cos                         ; high: tail call Vfpu_Cos
+0x08907484  func  Math_Sin                         ; high: tail call Vfpu_Sin
+0x08906AF4  func  Math_Dist3                       ; high: |b - a| of two vec3 (a0, a1); 91 callers
+0x08906B50  func  Math_DistXZ                      ; high: horizontal distance sqrt(dx*dx + dz*dz) of two vec3; 63 callers (doors, ActCmd)
+0x08906B34  func  Math_Dist2D                      ; high: sqrt((f15-f13)^2 + (f14-f12)^2)
+0x08906D38  func  Math_YawTo                       ; high: Math_Atan2(b.x-a.x, b.z-a.z); 72 callers
+0x08906D28  func  Math_YawTo2D                     ; high: Math_Atan2(f15-f13, f14-f12)... (x/z given as floats)
+0x08906CEC  func  Math_PitchTo                     ; high: Math_Atan2(-(b.y-a.y), horizontal distance)
+0x08906C58  func  Math_YawPitchTo                  ; high: *a1 = yaw, *a0 = pitch from a2 to a3; 19 callers (ActCmd_AimAt*)
+0x089069E0  func  Math_YawPitchDistTo              ; high: like Math_YawPitchTo and returns the 3D distance (Creature_CheckTargetCandidate)
+0x08906A8C  func  Math_YawDistXZTo                 ; high: *a0 = yaw from a1 to a2, returns horizontal distance
+0x08906BDC  func  Math_YawPitchOfDir               ; high: *a1 = yaw, *a0 = pitch of direction vector a2 (Bullet_SteerTowards)
+0x08906660  func  Math_TurnDirTowards              ; medium: rotates direction a0 towards a1 by at most f12 (yaw) and f13 (pitch) radians, writes the new unit vector to a0
+0x08907154  func  Math_AngleFromDot                ; high: acos-like: c = dot(a0,a1)/f12 clamped to [-1,1], Math_Atan2(sqrt(1-c*c), c)
+0x08907088  func  Math_AngleBetweenVecs            ; high: angle between vec3 a0 and a1 (dot / (|a|*|b|), clamped, atan2)
+0x089064F4  func  Math_SegmentHitsSphere           ; high: VFPU: closest point of segment a0->a1 to centre a2 within radius f12 -> 1; 47 callers (bullets, Human render pass)
+0x089065B8  func  Math_InsertionSortByKey          ; high: sorts int a2[] and float keys a3[] in [a0..a1] ascending by key (ObjMgr_CollectSameType, sub_088CC214)
+
+# ---- game RNG (second LCG, separate from Rand_Next) ----
+0x08907918  func  GameRand_Next                    ; high: seed = seed*0x19660D + 0x3C6EF35F + counter++; stores seed>>1, returns the full value; 64 callers
+0x089078C0  func  GameRand_NextAbs                 ; high: same step, returns |value|
+0x08907858  func  GameRand_Int                     ; high: unsigned value % a0 (0 if a0 <= 0); 120 callers
+0x089077F0  func  GameRand_IntSigned               ; high: signed value % a0 (can be negative)
+0x08907750  func  GameRand_Float                   ; high: (unsigned value % (f12*10000)) * 0.0001 -> [0, f12); 62 callers
+0x089076B0  func  GameRand_FloatSigned             ; high: signed variant -> (-f12, f12); 123 callers (shell casings, effects)
+0x08907964  func  GameRand_Seed                    ; high: seed = a0, counter = 0; called by the level-def selector 0x089C4D14 so level generation is reproducible
+0x08A5D2C0  data  g_gameRandSeed        4          ; high: GameRand state
+0x09BE31F8  data  g_gameRandCounter     4          ; high: GameRand increment counter
+
+# ---- camera sub-viewport / projection ----
+0x08906E78  func  Camera_SetSubViewport            ; medium: from PlayerCamera_StateMain: sceGuScissor/Offset/Viewport from camera rect +0x1D0..+0x1DC (4096 centred), builds and stores the projection matrix in g_subViewMtx, sets g_subViewActive
+0x08906E6C  func  Camera_ClearSubViewport          ; medium: g_subViewActive = 0 (PlayerCamera_StateMain)
+0x08906D54  func  Camera_ProjectPoint              ; medium: transforms point a1 by g_subViewMtx (if g_subViewActive) or a2+0xC0, divides by w (w < 0.0001 -> 1.0) into screen coordinates; caller 0x088EED54
+0x09BE3200  data  g_subViewMtx          0x40       ; medium: matrix written by Camera_SetSubViewport (sceGumStoreMatrix)
+0x09BE3240  data  g_subViewActive       1          ; medium: set/cleared by Camera_SetSubViewport / Camera_ClearSubViewport
+
+# ---- per-player pad input record (0x20 bytes) ----
+# +0x0 port/owner, +0x4/+0x5 s8 analog x/y (raw-0x80), +0x8 buttons held (game bits), +0xC previous, +0x10 newly pressed,
+# +0x14 analog direction bits (|x|,|y| >= 46: 0x2000 right, 0x8000 left, 0x4000 down, 0x1000 up), +0x18 previous, +0x1C newly set.
+# Game bits from PSP buttons: SELECT->0x100, START->0x200, UP->0x1000, RIGHT->0x2000, DOWN->0x4000, LEFT->0x8000, L->0x10, R->0x40,
+# TRIANGLE->0x8, CIRCLE->0x4, CROSS->0x1, SQUARE->0x2 (these are the bits the 0x5A pad config masks refer to).
+0x089064D4  func  PadInput_Init                    ; high: +0 = a1, clears +4/+5 and +8/+C/+10; called from Player_Setup
+0x08906490  func  PadInput_Delete                  ; high: deleting dtor (operator_delete if a1 > 0); Player_Release
+0x089062D4  func  PadInput_Read                    ; high: sceCtrlPeekBufferPositive -> analog +4/+5, remaps buttons to game bits (+8 held, +0x10 pressed), analog direction bits (+0x14/+0x1C); called from Player_StateMain
+0x08906248  func  PadInput_UpdateAnalogDirs        ; high: analog part of PadInput_Read only (dead zone 46); used for network players (0x08A08B88)
+
+# ---- particle draw batches (one per particle renderer A/B/C; Component subclasses) ----
+# Batch layout: +0x42 u8 enabled, +0x5C 16-byte group records (<= 246: texture/blend ids +0x5C/+0x60, s16 +0x64.., first vertex +0x66,
+# count +0x68), +0xFD0 vertex count, +0xFD4 group count, +0xFD8, +0xFDC/+0xFE0/+0xFE4 cached texture/blend/tex-scale (-1 = none).
+# Vtables (stored ptr = array-8): slot0 Component_Delete, slot1 dtor, slot2 Finish (writeback + submit 0x08878614), slot3 Draw.
+0x0890C4E0  func  ParticleBatch_Ctor               ; high: Component_ctor + vtable 0x08A87E7C; base ctor of the three batch classes
+0x0890C480  func  ParticleBatch_Dtor               ; high: slot 1 of kVtbl_ParticleBatch (0x08A87E84), chained from the A/B/C dtors
+0x0890C478  func  ParticleBatch_FinishNop          ; high: slot 2 of kVtbl_ParticleBatch, empty
+0x0890C470  func  ParticleBatch_DrawNop            ; high: slot 3 of kVtbl_ParticleBatch, empty
+0x08A87E7C  data  kVtbl_ParticleBatch              ; high: base batch vtable (array 0x08A87E84: Component_Delete, Dtor, FinishNop, DrawNop)
+0x0890C45C  func  ParticleBatch_ResetGuCache       ; high: +0xFDC/+0xFE0/+0xFE4 = -1 (forces texture/blend/texscale re-send); 9 callers
+0x0890C314  func  ParticleBatch_SetBlend           ; high: sceGuBlendFunc by blend mode (add / alpha / sub), skipped when equal to the cached +0xFE0
+0x0890C3A8  func  ParticleBatch_SetTexScaleOffset  ; high: sceGuTexOffset + sceGuTexScale, cached
+0x0890C41C  func  ParticleBatch_BindTexture        ; high: Texture_BindIndex when different from the cached +0xFDC
+0x0890B9F4  func  ParticleBatchB_Ctor              ; high: ParticleRendB_StateInit: ParticleBatch_Ctor, vtable 0x08A87E4C, element array (0x18-byte elems, ParticleBatchB_ElemCtor), aligned vertex/index buffers, ParticleBatchB_BuildIndices
+0x0890B940  func  ParticleBatchB_Dtor              ; high: slot 1 of kVtbl_ParticleBatchB: frees the three arrays, ParticleBatch_Dtor
+0x0890AF84  func  ParticleBatchB_Finish            ; high: slot 2: Dcache_WritebackAll and submit (0x08878614)
+0x0890ACA8  func  ParticleBatchB_Draw              ; high: slot 3: GuDefaults_Init, display lists D_08A5D554/D_08A5D578, per group bind texture/blend/texscale and sceGumDrawArray(prim 3, 0x119F)
+0x0890B7A4  func  ParticleBatchB_Reset             ; high: +0xFD0/+0xFD4/+0xFD8 = 0 + ParticleBatch_ResetGuCache (ParticleRendB_Prepare/Update)
+0x0890B72C  func  ParticleBatchB_BeginGroup        ; high: appends a 16-byte group record (max 246) with the current vertex index (ParticleRendB_Prepare/Update)
+0x0890AFE4  func  ParticleBatchB_AddParticle       ; medium: builds the oriented quad/vertices of one particle (VFPU, 466 insns) into the vertex buffer (ParticleRendB_Prepare/Update)
+0x0890B7B4  func  ParticleBatchB_BuildIndices      ; medium: one-time static index/vertex pattern fill for batch B (from the ctor)
+0x0890BB54  func  ParticleBatchB_ElemCtor          ; high: array element ctor (0x18 bytes: +8 = -1, rest 0) for __construct_new_array
+0x08A87E4C  data  kVtbl_ParticleBatchB             ; high: vtable (array 0x08A87E54: Component_Delete, ParticleBatchB_Dtor, _Finish, _Draw)
+0x0890C1AC  func  ParticleBatchA_Ctor              ; high: ParticleRendA_StateInit: ParticleBatch_Ctor, vtable 0x08A87E64, 0x60-byte elems (ParticleBatchA_ElemCtor), 0x14-byte vertex elems, ParticleBatchA_BuildVertices
+0x0890C0F0  func  ParticleBatchA_Dtor              ; high: slot 1 of kVtbl_ParticleBatchA
+0x0890BDBC  func  ParticleBatchA_Finish            ; high: slot 2: if enabled (+0x42) and vertices, terminates the group list and submits (0x08878614)
+0x0890BB78  func  ParticleBatchA_Draw              ; high: slot 3: per group texture/blend/texscale + draw
+0x0890C024  func  ParticleBatchA_Reset             ; high: counters = 0 + ParticleBatch_ResetGuCache
+0x0890BFBC  func  ParticleBatchA_BeginGroup        ; high: appends a group record (no limit check)
+0x0890BE00  func  ParticleBatchA_AddParticle       ; medium: writes one particle's vertices (ParticleRendA_Prepare/Update)
+0x0890C034  func  ParticleBatchA_BuildVertices     ; medium: one-time vertex template fill (0.5f offsets) + Dcache_WritebackAll (from the ctor)
+0x0890C2E4  func  ParticleBatchA_ElemCtor          ; high: 0x60-byte element ctor (Mtx44_ctor + Vec4_ctor)
+0x0890C2C8  func  ParticleBatchA_VertexCtor        ; high: 0x14-byte element ctor (zeroes)
+0x08A87E64  data  kVtbl_ParticleBatchA             ; high: vtable (array 0x08A87E6C)
+0x0890C918  func  ParticleBatchC_Ctor              ; high: ParticleRendC_StateInit: ParticleBatch_Ctor, vtable 0x08A87E94, 0x50-byte elems (ParticleBatchC_ElemCtor)
+0x0890C894  func  ParticleBatchC_Dtor              ; high: slot 1 of kVtbl_ParticleBatchC
+0x0890C6D8  func  ParticleBatchC_Finish            ; high: slot 2 (same as ParticleBatchA_Finish)
+0x0890C530  func  ParticleBatchC_Draw              ; high: slot 3: per group texture/blend/texscale + draw
+0x0890C884  func  ParticleBatchC_Reset             ; high: counters = 0 + ParticleBatch_ResetGuCache
+0x0890C800  func  ParticleBatchC_BeginGroup        ; high: appends a group record (max 246)
+0x0890C71C  func  ParticleBatchC_AddParticle       ; medium: writes one particle's vertices (ParticleRendC_Prepare/Update)
+0x0890CA28  func  ParticleBatchC_ElemCtor          ; high: 0x50-byte element ctor (Mtx44_ctor)
+0x08A87E94  data  kVtbl_ParticleBatchC             ; high: vtable (array 0x08A87E9C)
+
+# ---- model mesh face emitters (ModelNodeHandler_Dispatch cases; same pattern as ModelMesh_*Vt1E3 named in 0x0891xxxx) ----
+0x0890CA50  func  ModelMesh_DrawFacesVt7C1         ; high: ModelNodeHandler_Dispatch case node id 0x7C1; GeList_Emit VTYPE/BASE/VADDR/IADDR/PRIM words, BEZIER via the patch helper; index tables D_08A4A9E0/D_08A3AFE0/D_08A4C150/D_08A42CE0
+0x0890CF0C  func  ModelMesh_IsFaceDownwardVt7C1    ; high: twin of ModelMesh_IsFaceDownwardVt1E3: edge cross product, normal.y < -0.5; vertex stride 0x18, pos +0xC
+0x0890D134  func  ModelMesh_TrySetupPatchVt7C1     ; medium: twin of ModelMesh_TrySetupPatchVt1E3 (normal equality check, GeList_PatchDivide)
+0x0890D5CC  func  ModelMesh_DrawFacesVt1FF         ; high: ModelNodeHandler_Dispatch case 0x1FF; same structure
+0x0890DA88  func  ModelMesh_IsFaceDownwardVt1FF    ; high: twin of ModelMesh_IsFaceDownwardVt1E3; stride 0x24, pos +0x18
+0x0890DCB0  func  ModelMesh_TrySetupPatchVt1FF     ; medium: twin of ModelMesh_TrySetupPatchVt1E3
+0x0890E160  func  ModelMesh_DrawFacesVt1FE         ; high: ModelNodeHandler_Dispatch case 0x1FE; same structure
+0x0890E604  func  ModelMesh_IsFaceDownwardVt1FE    ; high: twin of ModelMesh_IsFaceDownwardVt1E3; stride 0x20, pos +0x14
+0x0890E824  func  ModelMesh_TrySetupPatchVt1FE     ; medium: twin of ModelMesh_TrySetupPatchVt1E3
+0x0890ECD4  func  ModelMesh_DrawFacesVt1A2         ; high: ModelNodeHandler_Dispatch case 0x1A2; same structure
+0x0890F190  func  ModelMesh_IsFaceDownwardVt1A2    ; high: twin of ModelMesh_IsFaceDownwardVt1E3; stride 0x14, pos +0x8
+0x0890F3B8  func  ModelMesh_TrySetupPatchVt1A2     ; medium: twin of ModelMesh_TrySetupPatchVt1E3 without the normal check (layout has no normals)
+0x0890F850  func  ModelMesh_DrawFacesVt1C2         ; high: ModelNodeHandler_Dispatch case 0x1C2; same structure
+0x0890FD0C  func  ModelMesh_IsFaceDownwardVt1C2    ; high: twin of ModelMesh_IsFaceDownwardVt1E3; stride 0x18, pos +0xC
+0x0890FF34  func  ModelMesh_TrySetupPatchVt1C2     ; medium: twin of ModelMesh_TrySetupPatchVt1E3
+
+# ---- title task leftovers / misc ----
+# TerminalScene_Create(a1) modes seen from here: 0 Load Game single, 2 Load Game multi, 4 New Game single, 5 New Game multi,
+# 1 back from a level (escape / sector clear / ending), 3 after quitting multiplayer, 6 story -> multiplayer switch.
+0x08909EA8  func  TitleTask_StateExit              ; high: PTMF D_08A5D448/54: kills the title task; result +0x54: 0 -> KonamiLogoTask_Create (attract loop), 2 -> Load Game: TerminalScene_Create(0 single / 2 multi), New Game: save-data reset (GameData_ResetAll, language into options +0x1E4) and TerminalScene_Create(4 single / 5 multi)
+0x0890A0A0  func  TitleTask_StateExitDelay         ; medium: PTMF D_08A5D43C: counts +0x50 down then -> TitleTask_StateExit
+0x0890A7FC  func  SaveData_IsFound                 ; medium: returns g_saveDataFound; TitleTask_StatePressStart preselects "Load Game" (g_titleGameSelect = 1) when set
+0x09E4C598  data  g_saveDataFound       1          ; medium: written by the "CODED.ARM" save loader 0x089F30A4
+0x08901B1C  func  GameScene_GetFxTask7C            ; medium: returns scene+0xD0 -> +0x7C (0x8C task made by 0x08923478 / 0x08A1A63C); Player_UseItem, Player_StateMain, Human_Update
+0x08901B10  func  GameScene_GetFxTask80            ; medium: returns scene+0xD0 -> +0x80; Player_UpdateZoom
+0x0890314C  func  GameScene_SpawnBattleRuleObject  ; medium: multiplayer with rule gd+0x1664 == 1 only: spawns an object (0x08A01664 -> GameObject_Spawn) 20 units off the first player's position; from GameScene_StateLoadLevelData
+0x0890C878  func  ParticleBatchC_SetParams         ; high: +0xFEC = a1, +0xFF0 = a2 (ParticleRendC_StateInit)
+0x089079E4  func  GameData_GetSectorResultParam    ; medium: returns kSectorResultParam[a1] (s8 {1,4,3,3,9,10,9,11}); GameFlow_SetResultTimes and 0x0895C868 (par value per sector?)
+0x08A5D2D8  data  kSectorResultParam    8          ; medium: s8[8] per sector, read by GameData_GetSectorResultParam

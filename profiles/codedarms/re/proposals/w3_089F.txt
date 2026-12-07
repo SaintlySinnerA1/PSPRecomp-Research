@@ -1,0 +1,314 @@
+# w3_089F -- names for 0x089F0000..0x089FFFFF (CODED.ARM save-file task, prop item drops, boss action commands, enemies 27/31/33, PTP peer link, battle settings screen)
+#
+# ==== CODED.ARM save file layout (from SaveFile_Ctor 0x089F45AC, SaveFile_StateSave 0x089F3800, SaveFile_StateLoad 0x089F3B28, 0x08A10778/0x08A10668/0x08A10884/0x08A10894) ====
+# The file is one plain memory image of SaveFile+0xA0, 0x6DB0 bytes, written/read through sceUtilitySavedata (SaveReq_RequestSave/RequestLoad,
+# save dir ms0:/PSP/SAVEDATA/ULUS10019000, file "CODED.ARM"). NO encryption, NO compression; only an 8-bit additive checksum.
+#   file+0x0000 u32  size = 0x6DB0 (checked on load by 0x08A10884: *(u32*)file == 0x6DB0)
+#   file+0x0004 u32  record index (always 0; the code multiplies it by 0x6D90 but the file only holds one record)
+#   file+0x0008 8 bytes unused (0)
+#   file+0x0010 0x6D90 bytes SaveRecord (ctor 0x08A10A1C, dtor 0x089F44AC):
+#       rec+0x0000 0x01E8  GameOptions        = g_gameOptions (0x09BE3250; GameOptions_Get). +0x1C2 player name (also used as the save title, via Text_ToFullWidthUtf8),
+#                                               +0x50..+0x55 pad config, +0x1E2 SE volume / +0x1E3 BGM volume (applied on load with Sd_SetVolumeLevel(1, +0x1E2) / (0, +0x1E3)), +0x1E4 language, +0x1E5 net standby
+#       rec+0x01E8 0x1A38  GameData (current)  = g_gameData  (0x09BE3444; GameData_Get)   -- progress: sectors, files decoded, play time, max health +0x1978, ...
+#       rec+0x1C20 0x1A38  GameData B          = g_gameDataB (0x09BE4E88; GameData_GetB) -- committed copy (GameData_CommitAll)
+#       rec+0x3658 0x1A38  GameData C          = g_gameDataC (0x09BE68CC; GameData_GetC) -- level-start checkpoint (GameData_SaveCheckpoint)
+#                          (each GameData has a C++ sub-object at +0x1C0 with dtor 0x08A0C8EC; byte +0x198E of the live g_gameData (multiplayer flag) is preserved across a load)
+#       rec+0x5090 0x0200  WeaponMgr state    = g_weaponMgrAltSaved   (WeaponMgr_GetAltSaved;   copied with WeaponMgr_CopyState)
+#       rec+0x5290 0x0200  WeaponMgr state    = g_weaponMgrSaved      (WeaponMgr_GetSaved)
+#       rec+0x5490 0x0200  WeaponMgr state    = g_weaponMgrLevelStart (WeaponMgr_GetLevelStart)
+#       rec+0x5690 0x005C  int[23] ammo       = g_ammoReserve           (0x09BE98A4)
+#       rec+0x56EC 0x005C  int[23] ammo       = g_ammoReserveSaved      (0x09BE9974)
+#       rec+0x5748 0x005C  int[23] ammo       = g_ammoReserveLevelStart (0x09BE99DC)
+#       rec+0x57A4 0x04B0  g_objSnapshotGimmicks (0x09BDB06C) -- level gimmick/door state snapshot
+#       rec+0x5C54 0x1130  g_objSnapshotActors   (0x09BDB51C) -- level actor/pickup snapshot
+#       rec+0x6D84 0x000C  padding
+#   file+0x6DA0 u32  checksum = (sum of the bytes file[0x0000..0x6D9F]) & 0xFF  (computed by 0x08A10778 before saving, verified by 0x08A10668 on load)
+#   file+0x6DA4 12 bytes padding
+# To edit a save: change the record, then recompute the 8-bit byte sum of the first 0x6DA0 bytes into the u32 at +0x6DA0.
+# Load failure (bad size or checksum) shows "Save data is corrupted." (g_saveMsgTexts[2]) and resets the image (0x08A10514).
+# SaveFile object (0xDBF0 bytes, singleton g_saveFile 0x09E4C588, Task, vtable kVtbl_SaveFile 0x08A88EEC):
+#   +0x50 update PTMF (-> SaveFile_Update), +0x64 state PTMF, +0x78 u8 idle (1 = last job finished), +0x79 u8 quiet save (no "saving" icon, no title),
+#   +0x7A u8 last job succeeded, +0x7B u8 save data present (after a load), +0x7C u8 delete job running, +0x80 pending command (1 load, 2 save, 3 delete),
+#   +0x84 load step, +0x88 save step, +0x8C delete step, +0x90 Cas2Layout* (TPP_PAUSE.BPX in CAS2_LF.BPX: the "now saving" icon), +0x94 FileReq "CAS2_LF.BPX",
+#   +0x98 FileReq "GAMECOMMON.BPX", +0xA0 file image (0x6DB0, above), +0x6E50 SaveRecord backup (restored into the image when a save fails), +0xDBE0 u32 from SaveReq +0x34.
+#   Boot check (SaveFile_BootCheck, step g_saveBootStep): MS present?, CODED.ARM exists? (-> g_saveDataFound), 0x28000 (160 KB) free?, else the warning dialogs.
+
+# ---- CODED.ARM save-file task ----------------------------------------------------------------------------
+0x089F4774  func  SaveFile_GetInstance             ; high: lazy singleton: g_saveFile ?: operator new(0xDBF0) + SaveFile_Ctor; 23 callers (title, load/save menus, pause menu, terminal, net states)
+0x089F45AC  func  SaveFile_Ctor                    ; high: Task_ctor + vptr kVtbl_SaveFile, state PTMF D_08A73A78 -> SaveFile_StateLoadRes, image 0x08A10894(+0xA0), default SaveRecord at +0x6E50 (GameOptions_Init, 3x GameData_Init, 3x WeaponMgr_Ctor, 3x Ammo_InitArray), g_saveMsgTexts by SysParam language, FileReq_Open "CAS2_LF.BPX" (+0x94) / "GAMECOMMON.BPX" (+0x98), update PTMF D_08A73A84 -> SaveFile_Update
+0x089F432C  func  SaveFile_Dtor                    ; high: kVtbl_SaveFile slot 1: destroys the backup SaveRecord +0x6E50 and the image record (__destroy_arr with SaveRecord_Dtor), Task_dtor, optional delete
+0x089F4324  func  SaveFile_Init                    ; high: kVtbl_SaveFile slot 5 (Init), returns 1
+0x089F4270  func  SaveFile_Exit                    ; high: kVtbl_SaveFile slot 7 (Exit): kills the layout +0x90 if still in g_proc_registry, FileReq_Close +0x94/+0x98
+0x089F4250  func  SaveFile_Update                  ; high: update PTMF (D_08A73A84): __ptmf_scall(this+0x64) = run the current state, returns 1
+0x089F4180  func  SaveFile_StateLoadRes            ; high: state PTMF D_08A73A78: waits both FileReqs, Pak_FindFile "TPP_PAUSE.BPX" in CAS2_LF.BPX, new Cas2Layout (0x4F4) -> +0x90, then SaveFile_StateWaitLayout
+0x089F4110  func  SaveFile_StateWaitLayout         ; high: state PTMF D_08A73A90: when layout +0x4E8 (loaded) is set: part 0 anim 0xE, hidden, -> SaveFile_StateIdle
+0x089F403C  func  SaveFile_StateIdle               ; high: state PTMF (4 refs): dispatches the pending command +0x80: 1 -> SaveFile_StateLoad, 2 -> SaveFile_StateSave, 3 -> SaveFile_StateDelete; none -> hides the icon
+0x089F3B28  func  SaveFile_StateLoad               ; high: state PTMF D_08A73AA8: step +0x84 (switch D_08A397B0[13]): SaveReq_RequestLoad("CODED.ARM", +0xA0, 0x6DB0), checks size (0x08A10884) and checksum (0x08A10668): ok -> +0x7A = 1; bad -> "Save data is corrupted." dialog + reset (0x08A10514); MS errors 0x80110306/308/301; +0x7B = result
+0x089F3800  func  SaveFile_StateSave               ; high: state PTMF D_08A73AB4: step +0x88 (switch D_08A39788[10]): SaveFile_CaptureRecord, title = player name (GameOptions+0x1C2 via Text_ToFullWidthUtf8), SaveData_BuildDetailText, SaveReq_RequestSave("CODED.ARM", +0xA0, 0x6DB0); on failure restores the record from the +0x6E50 backup; MS-change handling via SaveReq_RequestMsEvent
+0x089F3E90  func  SaveFile_StateDelete             ; high: state PTMF D_08A73AC0: step +0x8C (switch D_08A397E4[7]): SaveReq_RequestDelete(1, -1), error dialog (MsgDialog_ShowError) on failure, clears +0x7C, back to idle
+0x089F3604  func  SaveFile_CaptureRecord           ; high: backs the record up to +0x6E50, then fills it from the live globals: g_gameOptions (0x1E8), g_gameData/B/C (0x1A38 each), 3 WeaponMgr states, 3 ammo arrays, g_objSnapshotGimmicks/Actors; then checksum 0x08A10778(+0xA0)
+0x089F348C  func  SaveFile_ApplyRecord             ; high: copies the loaded record back into g_gameOptions, g_gameData/B/C (keeping gd+0x198E), Sd_SetVolumeLevel from options +0x1E3/+0x1E2, WeaponMgr_CopyState x3, ammo arrays, object snapshots; from TitleTask_StateExit and LoadFileMenu_StateWaitLoad
+0x089F3760  func  SaveFile_GetImage                ; high: returns this+0xA0 (the 0x6DB0 CODED.ARM file image); TitleTask_StateExit, LoadFileMenu_StateWaitLoad
+0x089F3768  func  SaveFile_IsIdle                  ; high: returns u8 +0x78 (1 when the last load/save/delete job finished); 11 callers poll it
+0x089F37D4  func  SaveFile_RequestLoad             ; high: if no command pending: +0x80 = 1, +0x78 = +0x7A = 0; LoadFileMenu_Ctor
+0x089F37A4  func  SaveFile_RequestSave             ; high: if no command pending: +0x80 = 2, +0x78 = +0x7A = +0x79 = 0; SaveMenu_Ctor
+0x089F3770  func  SaveFile_RequestDelete           ; medium: if no command pending: +0x80 = 3 (SaveFile_StateDelete -> SaveReq_RequestDelete), +0x7C = 1, +0x78 = +0x7A = 0; PauseMenu_PageOpenSubMenu, TerminalMenu_HandleInput, MultiTerminal_SubTopMenu
+0x089F30A4  func  SaveFile_BootCheck               ; high: boot-time poll (BootLoader_StateWait, returns 1 when done): step g_saveBootStep (switch D_08A39744[17]): SaveReq_RequestCheckExists("CODED.ARM") -> g_saveDataFound, SaveReq_RequestGetSizes(0x28000), MsgDialog_ShowText "Memory Stick Duo is not found / insufficient space ... 160 KB" warnings, retries 30 frames while suspending (Power_IsSuspendOrResume)
+0x089F2CD0  func  SaveFile_SetMsgLanguage          ; high: (lang) copies the 3 save warning texts into g_saveMsgTexts: 0 -> kSaveMsgTextsJp, 1 -> kSaveMsgTextsEn; from GameOptions_SetLanguage, TitleTask_StateExit, LoadFileMenu_StateWaitLoad
+0x089F44AC  func  SaveRecord_Dtor                  ; high: (rec, flag) destructor of the 0x6D90 save record: ammo arrays (0x08928168), 3 WeaponMgr_Dtor (+0x5090/+0x5290/+0x5490), GameData sub-objects (0x08A0C8EC), optional delete; used by __construct_array in 0x08A10894 and by SaveFile_Dtor
+0x09E4C588  data  g_saveFile           4           ; high: SaveFile* singleton (SaveFile_GetInstance)
+0x08A88EEC  data  kVtbl_SaveFile                   ; high: stored at +0x4C by SaveFile_Ctor/Dtor; slots Task_Delete, SaveFile_Dtor, .., SaveFile_Init (5), .., SaveFile_Exit (7)
+0x09E4C58C  data  g_saveMsgTexts       0xC         ; high: const char*[3] {no Memory Stick, insufficient space (160 KB), "Save data is corrupted."}, set per language by SaveFile_SetMsgLanguage / SaveFile_Ctor / SaveFile_BootCheck
+0x08A73A50  data  kSaveMsgTextsEn      0xC         ; high: English pointers: "Memory Stick Duo(TM) is not found...", "There is insufficient space...", "Save data is corrupted."
+0x08A738B8  data  kSaveMsgTextsJp      0xC         ; high: Japanese versions of kSaveMsgTextsEn (SysParam language 0)
+0x09E4C5A4  data  g_saveBootStep       4           ; high: step of SaveFile_BootCheck (0..16)
+0x09E4C5A8  data  g_saveBootRetryTimer 4           ; medium: frame counter in SaveFile_BootCheck (waits 30 frames while the power state is suspending/resuming)
+0x09E4C5A0  data  g_saveCorruptShown   1           ; medium: set by SaveFile_StateLoad when the save is corrupted (bad size/checksum, errors 0x80110306/0x80110308); at the end of the load it is cleared and the task goes to SaveFile_StateDelete (PTMF D_08A73AD8), i.e. a corrupted CODED.ARM gets deleted
+0x08A73A74  data  g_saveFirstLoad      4           ; medium: nonzero until the first SaveFile_StateLoad (passed as a SaveReq_RequestLoad option, then cleared)
+0x08A73BB0  data  kSaveFileName                    ; high: "CODED.ARM"
+
+# ---- PTP peer links (ad-hoc multiplayer transport; g_ptpPeer singleton, owned by the net session at +0x354C) ----
+# PtpPeer (static object g_ptpPeer 0x09E4C850, ~0x9BA0 bytes): +0x0 owner (net session; *(+0)+0 = local MAC), +0x1188 PtpLink[32] (stride 0x450),
+#   +0x9B88 PTPPeerThread id, +0x9B8C "PTPPeerSema" id, +0x9B90 PTP listen socket (-1 = none), +0x9B94 s32 peer count / status (<0 -> close),
+#   +0x9B98 u8 port/channel id, +0x9B99 u8 is host, +0x9B9A u8 active, +0x9B9B u8 closed/idle, +0x9B9C u8 transfer enabled.
+# PtpLink (0x44C, vtable kVtbl_PtpLink at +0x448): +0x0 peer MAC[6], +0x6 send buffer[0x200] (payload at +0xE, 0x1F8 bytes),
+#   +0x206 receive buffer[0x200] (payload at +0x20E, up to 0x1F7 bytes), +0x408/+0x410 u64 tick stamps (SysParam_GetTick), +0x428 PTP socket (-1),
+#   +0x42C s16, +0x42E/+0x42F u8, +0x430 send state (0/5 = cannot send), +0x438 send step (3 idle, 0 = queued), +0x43C receive state (1 busy, 2 message ready),
+#   +0x440 connection state (2 = connected), +0x444 u8 socket open, +0x446 u8 send pending, +0x447 u8.
+0x09E4C850  data  g_ptpPeer            0x9BA0      ; high: PtpPeer object returned by PtpPeer_GetInstance (static local, guard g_ptpPeerGuard, atexit PtpPeer_Dtor); link array at +0x1188 (0x09E4D9D8)
+0x09E4C840  data  g_ptpPeerGuard       1           ; high: static-init guard byte of PtpPeer_GetInstance
+0x08A89038  data  kVtbl_PtpLink                    ; high: stored at link +0x448 by PtpLink_Ctor/PtpLink_Dtor; slot 0 = PtpLink_Dtor
+0x089FA3AC  func  PtpPeer_GetInstance              ; high: static-local singleton: __construct_array(+0x1188, PtpLink_Ctor, PtpLink_Dtor, 0x450, 32), thread/sema/socket ids = -1, flags, PtpLink_Reset x32, __register_global_object(PtpPeer_Dtor); Net_ctor and Net_Abort
+0x089FA294  func  PtpPeer_Dtor                     ; high: atexit dtor of g_ptpPeer: if active resets the 32 links and closes the listen socket (sceNetAdhocPtpClose), __destroy_arr(PtpLink_Dtor), optional delete
+0x089FA3A4  func  PtpPeer_SetOwner                 ; high: +0 = a1 (the net session); only caller Net_ctor
+0x089F9FE8  func  PtpPeer_Open                     ; high: (peer, port, isHost): unless already active on the same port: resets all 32 links, closes the listen socket, then +0x9B9A active = 1, +0x9B99 = isHost, +0x9B98 = port, +0x9B9C = 1; NetSession_ResetPeers, NetSession_OpenGameLink
+0x089F9F20  func  PtpPeer_CloseAll                 ; high: if active: resets the 32 links (PtpLink_Reset), closes the listen socket (sceNetAdhocPtpClose, -1), clears active/+0x9B9C; NetSession_ClosePeerLink(2)
+0x089FA14C  func  PtpPeer_UpdateStatus             ; medium: (peer, status): +0x9B94 = status, +0x9B9B = 0; returns 0 without a local MAC; when active and status < 0 closes everything (as PtpPeer_CloseAll) and returns 1; NetSession_UpdateLobby (drops dead peers)
+0x089FA0FC  func  PtpPeer_ClearReceived           ; medium: for each of the 32 links whose receive state +0x43C == 2 (message consumed) sets it back to 0; NetSession_StateMain per frame
+0x089F9BE8  func  PtpPeer_ReadMsg                  ; high: (peer, mac, out, size): finds the link by MAC (32 x 0x450), under the PTPPeerSema copies the received payload +0x20E (size, default 0x1F7) unless receive state +0x43C == 1; returns 1 if copied; NetSession_ProcessGameMsg / ProcessLobbyMsgs
+0x089F9D74  func  PtpPeer_QueueSend                ; high: (peer, mac, data, size): finds the link by MAC, under the sema bzero + memcpy into the send payload +0xE (0x1F8), +0x446 = 1, +0x447 = 0, +0x438 = 0; fails if send state +0x430 is 0 or 5; NetSession_SendMsg
+0x089F9B14  func  PtpPeer_IsLinkConnected          ; high: (peer, mac): link with that MAC is open (+0x444) and connected (+0x440 == 2); NetSession_RecvFromPlayers/UpdateLobby and 3 net states
+0x089F9A44  func  PtpPeer_CloseLink                ; high: (peer, mac): if active finds the link with that MAC and resets it (PtpLink_Reset) when open; returns 1; NetSession_ProcessLobbyMsgs (3x)
+0x089F99BC  func  PtpPeer_GetConnectedLink         ; medium: (peer, index): link[index] if connected (+0x440 == 2) and its MAC is set, else resets it and returns 0; NetSession_UpdateLobby
+0x089F9828  func  PtpPeer_SuspendThread            ; high: sceKernelSuspendThread(+0x9B88 PTPPeerThread) if created; Net_Abort (exit callback)
+0x089F8E50  func  PtpLink_Ctor                     ; high: +0x448 = kVtbl_PtpLink, socket -1, +0x444 = 0, PtpLink_Reset; __construct_array element ctor (PtpPeer_GetInstance), also from PtpPeer_VblankWake/Thread_PtpPeer
+0x089F9698  func  PtpLink_Dtor                     ; high: kVtbl_PtpLink slot 0: restores vptr, optional delete; __destroy_arr element dtor
+0x089F8D94  func  PtpLink_Reset                    ; high: closes the PTP socket +0x428 if open (sceNetAdhocPtpClose), clears MAC and both 0x200 buffers, socket = -1, tick stamps = SysParam_GetTick, states (+0x438 = 3, +0x446/+0x447 = 1, rest 0); 14 callers (PtpPeer_Exchange..)
+
+# ---- level map draw component (LevelMap_Load) ----
+0x08A89044  data  kVtbl_LevelMapDrawComp           ; high: stored at +0 by LevelMapDrawComp_Ctor/Dtor (RenderComponent-derived: slots Component_Delete-like 0x0881A074, LevelMapDrawComp_Dtor, RenderComponent_Draw)
+0x089FA608  func  LevelMapDrawComp_Ctor            ; high: (this, owner, a2, a3): RenderComponent_ctor + vptr kVtbl_LevelMapDrawComp, +0x84 owner, +0x7C/+0x80 args, scroll +0x70/+0x74 = 0, layer +0x28 = 0x14, update PTMF -> LevelMapDrawComp_Update, draw PTMF -> LevelMapDrawComp_Draw; 2 calls from LevelMap_Load
+0x089FA5A8  func  LevelMapDrawComp_Dtor            ; high: kVtbl_LevelMapDrawComp slot: restores vptr, RenderComponent_dtor, optional delete
+0x089FA574  func  LevelMapDrawComp_Update          ; high: update PTMF (D_08A75BB0): if visible (+0x42) Component_SubmitToLayer
+0x089FA4D8  func  LevelMapDrawComp_Draw            ; high: draw PTMF (D_08A75BBC): if visible and owner set: sceGuDisable(7), sceGuOffset(2048 - scrollX +0x70, 2048 - scrollY +0x74), calls owner vtable +0x10 (owner, +0x7C, +0x80, u8 +0x64), restores offset 0x710/0x778
+
+# ---- battle settings screen (multiplayer host: MultiEntry_StateHostRoom / MultiEntry_StateHostLobby create it with mode 0 = rules, 1 = battle field) ----
+# BattleSetting (Task, 0x194 bytes, vtable kVtbl_BattleSetting): +0x50 update PTMF (BattleSetting_StateLoad -> BattleSetting_StateMain -> BattleSetting_StateRun),
+#   +0x64 page PTMF, +0x70 FileReq "CAS2_OPTION.BPX", +0x74 FileReq "GAMECOMMON.BPX", +0x78 Cas2LineLayout "CAS2_ENTRY.BPX", +0x7C MenuText, +0x80 Cas2Layout "TPP_PAUSE.BPX",
+#   +0x84 text list (4 rows), +0x88 text list (0x28 rows), +0x8C cursor box, +0x90 NameKeyboard (seed-code entry), +0x9C seed mode cursor (GameData_GetSeedMode),
+#   +0xA0/+0xA4 item cursors, +0xAC/+0xB0 history cursor/scroll, +0xB4 battle rule, +0xB8 weapon rule, +0xBC time-limit index, +0xC0 kill-limit index (copies of
+#   GameData +0x1664/+0x166B/+0x1668/+0x1667 edited on the page), +0xC4 mode (ctor arg), +0xC8 u8 input enabled. SE: 0x102D cursor, 0x102E value change, 0x1030 confirm, 0x1044 cancel.
+0x08A89058  data  kVtbl_BattleSetting              ; high: stored at +0x4C by BattleSetting_Ctor/Dtor; slots Task_Delete, BattleSetting_Dtor, .., BattleSetting_Init (5), .., BattleSetting_Exit (7)
+0x089FEBC0  func  BattleSetting_Dtor               ; high: kVtbl_BattleSetting slot 1: Task_dtor + optional delete
+0x089FEBB8  func  BattleSetting_Init               ; high: kVtbl_BattleSetting slot 5 (Init), returns 1
+0x089FE2DC  func  BattleSetting_Exit               ; high: kVtbl_BattleSetting slot 7 (Exit): kills the layouts +0x78/+0x80, MenuText +0x7C, NameKeyboard +0x90, text lists +0x84/+0x88, FileReq_Close +0x70/+0x74, font/text releases
+0x089FEC20  func  BattleSetting_StateLoad          ; high: update PTMF D_08A75CD4 (set by BattleSetting_Ctor): waits both FileReqs, FileReq_FindInPak "TPP_PAUSE.BPX", new Cas2Layout -> +0x80, then BattleSetting_StateMain
+0x089FE568  func  BattleSetting_StateRun           ; high: update PTMF D_08A75D0C (set at the end of BattleSetting_StateMain): __ptmf_scall(this+0x64) = run the current page, returns 1
+0x089FEB10  func  BattleSetting_PageInit           ; high: first page PTMF (ctor, D_08A75CC8): mode +0xC4 == 0 -> BattleSetting_ShowRulesPage + BattleSetting_PageRules; 1 -> +0x9C = GameData_GetSeedMode, BattleSetting_ShowFieldPage + BattleSetting_PageField
+0x089FDC24  func  BattleSetting_PageRules          ; high: page PTMF D_08A75CEC: cursor +0xA0 over battle rule / weapon rule / time limit / kill limit (SE 0x102D/0x102E), confirm (0x1030) writes GameData_SetBattleRule/SetWeaponRule/SetTimeLimitIndex/SetKillLimitIndex
+0x089FD6E8  func  BattleSetting_PageField          ; high: page PTMF (D_08A75CF8 and the return PTMFs of the sub-pages): seed-mode cursor +0x9C (GameData_SetSeedMode, SE 0x102D); confirm opens BattleSetting_PageSelectField / BattleSetting_PageSeedCode / BattleSetting_PageHistory; 0x1044 cancel
+0x089FD23C  func  BattleSetting_PageSelectField    ; high: page PTMF D_08A75D10: map / variant / part-2 choice (GameData_SetBattleMap, SetBattleMapVariant, SetBattleSeedPart2, cursors +0xA0/+0xA4), back to BattleSetting_PageField
+0x089FCFA4  func  BattleSetting_PageSeedCode       ; high: page PTMF D_08A75D1C: 8-character seed code typed with the NameKeyboard +0x90 (NameKeyboard_GetAsciiText -> GameData_SetSeedCode), back to BattleSetting_PageField
+0x089FCC20  func  BattleSetting_PageHistory        ; high: page PTMF D_08A75D28: list of the 20 battle-history records (cursor +0xAC, scroll +0xB0, GameData_SelectHistorySeed, BattleSetting_DrawHistoryList), back to BattleSetting_PageField
+0x089FB598  func  BattleSetting_ShowRulesPage      ; medium: shows/places the CAS2_ENTRY line-layout parts (+0x78) and the frame (BattleSetting_LayoutFrame) for the rules page, BattleSetting_SetupRulesList; from BattleSetting_PageInit
+0x089FB37C  func  BattleSetting_ShowFieldPage      ; medium: (this, seedMode) layout parts for the battle-field page, BattleSetting_ShowSelectField, BattleSetting_SetupHistoryList; BattleSetting_PageInit and BattleSetting_PageField
+0x089FB170  func  BattleSetting_ShowSelectField    ; medium: layout parts + BattleSetting_SetupFieldList for the map/variant selection; BattleSetting_ShowFieldPage, BattleSetting_PageSelectField
+0x089FAC70  func  BattleSetting_LayoutFrame        ; medium: sets visibility/colour/time/position of the TPP_PAUSE layout +0x80 parts (30 calls) for the current page; 4 callers
+0x089FAB58  func  BattleSetting_SetupRulesList     ; medium: configures the text list +0x88 (rows, colours 0xFF37A7FF / 0x80000000) for the rules page; BattleSetting_ShowRulesPage, BattleSetting_PageRules (4x)
+0x089FA9FC  func  BattleSetting_SetupFieldList     ; medium: configures the text list +0x88 (2 columns at x 0xB0, row height 0x12) for the field selection; 5 callers
+0x089FA6C4  func  BattleSetting_SetupHistoryList   ; medium: configures the text list +0x88 (23 cell calls) for the history / seed pages; 5 callers
+0x089FC704  func  BattleSetting_GetHelpIndex       ; medium: help-text index for the page: mode 1 by seed mode +0x9C (0 -> 1, 1 -> 3, 2/3 -> 0), mode 0 by battle rule +0xB4 (0 -> 4, 1/2 -> 3); 11 callers
+0x089FC18C  func  BattleSetting_DrawRulesValues    ; medium: prints the rule values ("%s", "--------", GameData_GetTimeLimitMinutes / GetKillLimit, Cas2LineLayout_SetLineColor); from BattleSetting_PageRules
+0x089FBC24  func  BattleSetting_DrawFieldValues    ; medium: prints map / variant / seed parts ("%s", "--------", GameData_GetBattleMap/Variant/SeedPart2, seed code), uses BattleSetting_SetupFieldList; 4 callers
+0x089FB7B8  func  BattleSetting_DrawHistoryList    ; high: prints the battle-history rows: date "%02d-%02d-%02d:%02d" (BattleHistory_GetMonth/Day/Hour/Minute), field "%s %02d" (GetMap/GetMapVariant), seed (BattleHistory_FormatSeedCode), "-----" for empty
+0x089FC7B0  func  BattleSetting_DrawHelpText       ; medium: centered "%s" help line (MenuText_PrintfCentered, colour/face) for the sub-pages; PageHistory, PageSeedCode, PageSelectField
+0x089FC918  func  BattleSetting_DrawFieldHelpText  ; medium: same as BattleSetting_DrawHelpText for BattleSetting_PageField
+0x089FCAB8  func  BattleSetting_DrawRulesHelpText  ; medium: same, with MenuText_PrintfCenteredNoReveal; BattleSetting_PageRules
+
+# ---- Enemy31 (GameObject_CreateByType case 31, new 0x4B0, Enemy subclass, vtable kVtbl_Enemy31; turning gunner that tracks with Creature_ApplyPadTurn, fires bursts) ----
+# fields: +0x304/+0x308 burst timers (frames * timescale ObjMgr+0x15C), +0x487 u8 fire request (Enemy31_FireShot), +0x356 s8 sound variant.
+0x08A88F18  data  kVtbl_Enemy31                    ; high: stored at +0xC0 by Enemy31_Ctor/Dtor; 22 slots (overrides 0,1,6,20,21)
+0x08A73F1C  data  kEnemy31Actions                  ; high: Creature_SetAction table (7 x 0x24, PTMFs filled at startup) used by every Enemy31 action
+0x08A73BF0  data  kEnemy31Params                   ; medium: per-type float table passed to Enemy_SetParams by Enemy31_Setup
+0x089F5E28  func  Enemy31_Ctor                     ; high: GameObject_CreateByType case 31 (new 0x4B0): Enemy_Ctor + vptr kVtbl_Enemy31
+0x089F5DC8  func  Enemy31_Dtor                     ; high: slot 0 of kVtbl_Enemy31 -> Enemy_Dtor + optional delete
+0x089F5D88  func  Enemy31_Reset                    ; high: slot 1: Enemy_Reset + clears the subclass fields
+0x089F5E80  func  Enemy31_ResetGlobals             ; high: memset(g_enemy31Slots, 0, 5); called by ObjMgr_Ctor (like Enemy33_ResetGlobals)
+0x09E4C7AC  data  g_enemy31Slots       5           ; medium: 5-byte per-level array whose address Enemy31_Setup takes; cleared by Enemy31_ResetGlobals
+0x089F5CA0  func  Enemy31_Setup                    ; high: slot 6: Enemy_Setup, Enemy_SetMotionIds, Enemy_SetParams(kEnemy31Params), state = Enemy31_StateLoad (D_08A74674)
+0x089F5B0C  func  Enemy31_BuildActSeq              ; high: slot 20: ObjMgr_CollectSameType, ActSeq_Alloc/ActSeq_Compile of one of the scripts D_08A74084..D_08A7458C by mode (switch D_08A39800)
+0x089F5368  func  Enemy31_SelectMoveAction         ; high: slot 21: AI bit 0x80 (+0x278) -> Creature_SetAction(2), returns 1 if set
+0x089F5A80  func  Enemy31_StateLoad                ; high: state PMF D_08A7467C: waits EnemyRes_IsLoaded, action 0, then Enemy31_StateStart
+0x089F597C  func  Enemy31_StateStart               ; high: state PMF D_08A74688: waypoint, pause outside the player cell, matrix, Creature_AllocShadow, stun, then Enemy31_StateMain
+0x089F5838  func  Enemy31_StateMain                ; high: state PMF D_08A74694/D_08A746A0: Creature_UpdateActSeq, Creature_UpdateDot, action PMF, Enemy_UpdateModelTransform, loop sfx, Enemy31_FireShot when +0x487, Enemy_SpawnParticle
+0x089F53A8  func  Enemy31_FireShot                 ; medium: muzzle via Enemy_TransformPointByJoint, aim at the local player (Math_TurnDirTowards), Bullet_Spawn, muzzle particle (statics D_09E4C7B1..D_09E4C7CC) + Sd_PlayAt
+0x089F519C  func  Enemy31_CalcTurnToTarget         ; medium: angle delta (Math_AngleDelta / Math_WrapAnglePtr) from the facing to the target; used by the tracking actions
+0x089F4B3C  func  Enemy31_TrackTarget              ; medium: (enemy, mode): Creature_ApplyPadTurn toward the target with Enemy31_CalcTurnToTarget and pitch (Math_PitchTo); returns nonzero when aligned; 3 action callers
+0x089F4E74  func  Enemy31_MoveStep                 ; medium: Math_SinCos step along the yaw, Creature_CollideWalls, Creature_CollideCreatures, Creature_ProbeVerticalTo; from Enemy31_ActMoveA/B
+0x089F5018  func  Enemy31_ActMoveA                 ; medium: action update: Creature_ApplyPadTurn + Enemy31_MoveStep; ends with Creature_SetAction(1)
+0x089F5160  func  Enemy31_ActEnterMoveA            ; medium: action enter: Sd_PlayAt(0x1261 + variant +0x356)
+0x089F4D08  func  Enemy31_ActMoveB                 ; medium: action update: turn (Vfpu_Min clamp) + Enemy31_MoveStep; ends with Creature_SetAction(0)
+0x089F4E38  func  Enemy31_ActEnterMoveB            ; medium: action enter: Sd_PlayAt(0x125C + variant +0x356)
+0x089F4A1C  func  Enemy31_ActRaiseGun              ; medium: action update: Enemy31_TrackTarget, SE 0x126D, MotionCtl_Play(2) and Creature_SetAction(3) after 12 frames
+0x089F4B24  func  Enemy31_ActEnterRaiseGun         ; medium: action enter: Sd_PlayAt(param +0x86)
+0x089F4978  func  Enemy31_ActAim                   ; medium: action update: Enemy31_TrackTarget(1); when aligned -> action 4 with burst timers +0x304 = 30 and +0x308 = 3 frames
+0x089F4A08  func  Enemy31_ActEnterAim              ; medium: action enter: motion speed +0x2D0 = 1.0, MotionCtl_Play(2)
+0x089F48E0  func  Enemy31_ActFireBurst             ; medium: action update: keeps tracking, sets fire request +0x487 every 3 frames (+0x308), -> action 5 when +0x304 runs out
+0x089F4880  func  Enemy31_ActCooldown              ; medium: action update: runs the motion time +0x2C8 down by the frame step; below 0 -> action 6
+0x089F47C8  func  Enemy31_ActRecover               ; medium: action update: flag +0x304 once past frame 12, at motion end (+0x2E1) -> action 0
+0x089F4834  func  Enemy31_ActEnterRecover          ; medium: action enter: Sd_PlayAt(param +0x88) and Sd_PlayAt(0x126E)
+
+# ---- Enemy27 (GameObject_CreateByType case 27, new 0x4A0, Enemy subclass, vtable kVtbl_Enemy27; walker with a gun and a melee hit, can self-destruct) ----
+0x08A88F78  data  kVtbl_Enemy27                    ; high: stored at +0xC0 by Enemy27_Ctor/Dtor; 22 slots (overrides 0,1,6,20,21)
+0x08A74AF4  data  kEnemy27Actions                  ; high: Creature_SetAction table used by every Enemy27 action and Enemy27_Setup
+0x08A746B0  data  kEnemy27Params                   ; medium: per-type float table passed to Enemy_SetParams by Enemy27_Setup
+0x089F7468  func  Enemy27_Ctor                     ; high: GameObject_CreateByType case 27 (new 0x4A0): Enemy_Ctor + vptr kVtbl_Enemy27
+0x089F7408  func  Enemy27_Dtor                     ; high: slot 0 of kVtbl_Enemy27 -> Enemy_Dtor + optional delete
+0x089F73DC  func  Enemy27_Reset                    ; high: slot 1: Enemy_Reset + subclass field clears
+0x089F72D8  func  Enemy27_Setup                    ; high: slot 6: Enemy_Setup, Enemy_SetMotionIds, Enemy_SetParams(kEnemy27Params), state = Enemy27_StateLoad (D_08A7526C)
+0x089F7148  func  Enemy27_BuildActSeq              ; high: slot 20: ActSeq script by mode (ObjMgr_CollectSameType, ActSeq_Alloc/Compile), alert sound
+0x089F6578  func  Enemy27_SelectMoveAction         ; high: slot 21: from AI bits, distance and Math_AngleDelta to the local player picks actions 1..7 (MotionCtl_Play), returns 1 if set
+0x089F70BC  func  Enemy27_StateLoad                ; high: state PMF D_08A75274: waits EnemyRes_IsLoaded, action 0, then Enemy27_StateStart
+0x089F6FB8  func  Enemy27_StateStart               ; high: state PMF D_08A75280: waypoint, pause outside the player cell, matrix, shadow, stun, then Enemy27_StateMain
+0x089F6E68  func  Enemy27_StateMain                ; high: state PMF D_08A7528C/D_08A75298: Creature_UpdateActSeq, Creature_UpdateDot, action PMF, Enemy_UpdateModelTransform, Enemy_UpdateFootsteps, Enemy27_FireShot / Enemy27_MeleeHit
+0x089F69C8  func  Enemy27_FireShot                 ; medium: muzzle matrix (Mtx44 ops + joint), Math_TurnDirTowards the local player, Bullet_Spawn, muzzle particle (statics D_09E4C7D0..D_09E4C7EC) + sound
+0x089F6CF4  func  Enemy27_MeleeHit                 ; medium: hit test toward the local player (HitList), Hit_PackPayload + GameMsg_Alloc/GameMsg_Send2 damage message
+0x089F5E94  func  Enemy27_ActSpecialFx             ; medium: action update: Creature_MoveAndCollide, Enemy_SpawnJointParticle at a fixed frame (statics D_09E4C7F0..D_09E4C80C), action 0 at motion end
+0x089F6098  func  Enemy27_ActFireStart             ; medium: action update: fire request +0x487 once at frame 20, at motion end -> action 8 with shot count +0x304 = 10
+0x089F6000  func  Enemy27_ActFireLoop              ; medium: action update: fire request at frame 4 each loop, --count +0x304, -> action 9 when 0
+0x089F5F94  func  Enemy27_ActFireEnd               ; medium: action update: at motion end +0x485 = 1, Sd_PlayAt(param +0x88), -> action 10
+0x089F6128  func  Enemy27_ActSelfDestruct          ; medium: action update: Creature_MoveAndCollide; at the end Sd_PlayAt + GameObject_Kill, else action 0
+0x089F61D8  func  Enemy27_ActEnterExplode          ; medium: action enter: ObjType45_Spawn(0x2D0005) (explosion) and GameObject_Kill
+0x089F623C  func  Enemy27_ActTurnB                 ; medium: action update: Creature_MoveAndCollide, yaw wrap (Math_WrapAnglePtr), action 0 at motion end
+0x089F64EC  func  Enemy27_ActTurn                  ; medium: action update: Creature_MoveAndCollide; slot-23 check, yaw += +0x260 (0x08907270) while AI bit 0x10000 (same as Enemy28_ActTurn)
+0x089F654C  func  Enemy27_ActEnterTurn             ; medium: action enter: +0x485 = 0, turn speed +0x464 = 1.0, +0x30C = yaw, Actor_SnapToGround(10.0)
+0x089F62E0  func  Enemy27_ActEnterIdle             ; medium: action enter: footstep params (+0x478 = param +0x7A, +0x470 = 19.0, +0x474 = 57.0), motion speed = timescale
+0x089F6330  func  Enemy27_ActEnterWalk             ; medium: action enter: footstep params like Enemy27_ActEnterIdle with another timing, motion speed = timescale
+0x089F6380  func  Enemy27_ActEnterWalkBack         ; medium: action enter: footsteps 6/19, speed +0x378 = param +0x10 * 0.5667 * timescale, motion speed negated, reverse flag +0x2E0 = 1
+0x089F6414  func  Enemy27_ActEnterRun              ; medium: action enter: footsteps + speed +0x378 from param +0x10 * timescale (ObjMgr_Get)
+0x089F6494  func  Enemy27_ActEnterStrafe           ; medium: action enter: footsteps 6/19, speed +0x378 = param +0x10 * 0.5667 * timescale, +0x308 = radius +0x250
+0x089F6120  func  Enemy27_ActEnterNop              ; medium: empty action enter (jr ra)
+
+# ---- Enemy33 (GameObject_CreateByType case 33, new 0x4A0, Enemy subclass, vtable kVtbl_Enemy33) ----
+0x08A88FD8  data  kVtbl_Enemy33                    ; high: stored at +0xC0 by Enemy33_Ctor/Dtor; 22 slots (overrides 0,1,2,6,20,21)
+0x08A755B8  data  kEnemy33Actions                  ; high: Creature_SetAction table used by the Enemy33 actions and Enemy33_Setup
+0x08A752A0  data  kEnemy33Params                   ; medium: per-type float table passed to Enemy_SetParams by Enemy33_Setup
+0x089F884C  func  Enemy33_Ctor                     ; high: GameObject_CreateByType case 33 (new 0x4A0): Enemy_Ctor + vptr kVtbl_Enemy33
+0x089F87EC  func  Enemy33_Dtor                     ; high: slot 0 of kVtbl_Enemy33 -> Enemy_Dtor + optional delete
+0x089F87C4  func  Enemy33_Reset                    ; high: slot 1: Enemy_Reset
+0x089F86E8  func  Enemy33_Setup                    ; high: slot 6: Enemy_Setup, Enemy_SetMotionIds, Enemy_SetParams(kEnemy33Params), uses g_enemy33Slots, state = Enemy33_StateLoad (D_08A75B64)
+0x089F83B4  func  Enemy33_SuspendState             ; high: slot 2 override: GameObject_SuspendState only while action +0x3CE < 5 and alive (+0x1A2 == 0)
+0x089F857C  func  Enemy33_BuildActSeq              ; high: slot 20: ActSeq script by mode (ObjMgr_CollectSameType, ActSeq_Alloc/Compile)
+0x089F74A4  func  Enemy33_SelectMoveAction         ; high: slot 21: returns 0 (no move actions)
+0x089F84F0  func  Enemy33_StateLoad                ; high: state PMF D_08A75B6C: waits EnemyRes_IsLoaded, action 0, then Enemy33_StateStart
+0x089F83EC  func  Enemy33_StateStart               ; high: state PMF D_08A75B78: waypoint, pause outside the player cell, matrix, shadow, stun, then Enemy33_StateMain
+0x089F82A0  func  Enemy33_StateMain                ; high: state PMF D_08A75B84/D_08A75B90: Creature_UpdateActSeq, Creature_UpdateDot, action PMF, Enemy_UpdateModelTransform, Creature_UpdateLoopSfxAlive
+0x089F8884  func  Enemy33_ResetGlobals             ; medium: memsets the three 5-byte arrays g_enemy33Slots (0x09E4C810), 0x09E4C818, 0x09E4C820; called by ObjMgr_Ctor (like Enemy22_ResetGlobals)
+0x09E4C810  data  g_enemy33Slots       5           ; medium: 5-byte array whose address Enemy33_Setup takes; cleared with 0x09E4C818/0x09E4C820 by Enemy33_ResetGlobals
+0x089F8094  func  Enemy33_ActChase                 ; medium: action update: Creature_MoveAndCollide toward the local player (Math_Dist3/Math_AngleDelta), SE 0x12AD, -> action 2 or 5
+0x089F7AAC  func  Enemy33_ActApproach              ; medium: action update: Creature_MoveAndCollide/Collide, distance to the local player picks action 5 or 0
+0x089F7BA8  func  Enemy33_ActEnterApproach         ; medium: action enter: MotionCtl_Play + Sd_PlayAt, speed from timescale
+0x089F7C58  func  Enemy33_ActTurn                  ; medium: action update: Creature_Collide, yaw toward the target (Math_AngleDelta, 0x08907270), Enemy33_PlayTurnMotion, -> action 4
+0x089F7E68  func  Enemy33_PlayTurnMotion           ; medium: picks MotionCtl_Play 2 or 3 by the turn direction; only caller Enemy33_ActTurn
+0x089F7E08  func  Enemy33_ActEnterTurn             ; medium: action enter: +0x490 = 0, speed +0x378 = 2.0*ts, +0x308 = 0.05*ts2, +0x30C = 3.0*ts, motion speed = ts
+0x089F7FF4  func  Enemy33_ActMove                  ; medium: action update: Creature_MoveAndCollide, at motion end sound and Creature_SetAction(3)
+0x089F8070  func  Enemy33_ActEnterMove             ; medium: action enter: Sd_PlayAt(0x12A2)
+0x089F7508  func  Enemy33_ActDie                   ; medium: action update (350 insns): Enemy_LoadDeadModel, particle 0x29 (ParticleMgr_Spawn), ObjMgr_RequestSpawn of a follow-up object, -> action 6
+0x089F7A80  func  Enemy33_ActEnterDie              ; medium: action enter: timer +0x304 = 60 frames (timescale), +0x308 = 8
+0x089F74AC  func  Enemy33_ActVanish                ; medium: action: Sd_PlayAt(0x1070) and GameObject_Kill
+0x089F8084  func  Enemy33_ActNop                   ; medium: empty action update
+0x089F808C  func  Enemy33_ActEnterNop              ; medium: empty action enter
+0x089F8298  func  Enemy33_ActEnterNopB             ; medium: empty action enter (second table entry)
+
+# ---- AI action-script commands, opcodes 76..111 (ActSeq_ExecOpcode cases -> ActCmd_Init*; node fields: +0x40.. args, +0x68 state PTMF set by begin handlers,
+#      +0x90 handler PTMF, +0xB0 s16 next action id, +0xB4 u8 done; runner: +0xD0 scratch, +0xF0 ActSeq (+0xA0 point list, +0xAE count), +0xF4 node, +0xF8 owner Creature;
+#      owner AI block +0x230: +0x230 move target, +0x240 look point, +0x254 move speed, +0x258 rate, +0x278 AI bits, +0x288 turn speed, +0x28C move mode, +0x2A0, +0x3FF u8 move finished).
+#      Opcodes 96..111 drive Boss2 (EZ002: Boss2Arena_FindCell / Boss2Arena_GetCellCenter / Boss_RandChance); the handlers of 79..95 live in 0x089EE08C..0x089EFE5C (next range down). ----
+0x089F0D70  func  ActCmd_InitFacePlayer            ; high: opcode 76: node +0x70 = turn speed, handler PTMF D_08A72E7C -> ActCmd_FacePlayer
+0x089F09DC  func  ActCmd_FacePlayer                ; high: opcode 76 handler: owner turn speed +0x288 = node +0x70, target yaw node +0x48 = Math_YawTo(owner, local player); AI bits |= 1 (|= 0x10000 while |delta| > 0.001); ActRunner_StepCmd
+0x089F0D40  func  ActCmd_InitFollowPointList       ; high: opcode 77: speed node +0x70, segment speeds +0x44/+0x48, handler D_08A72E88 -> ActCmd_FollowPointListBegin
+0x089F0978  func  ActCmd_FollowPointListBegin      ; high: opcode 77 handler: runner +0xD0 = point count (ActSeq +0xAE) - 1 (none -> done), state D_08A72F48 -> ActCmd_FollowPointList
+0x089F0894  func  ActCmd_FollowPointList           ; medium: walks the ActSeq point list (+0xA0[] vec4*) backwards: target = point + y offset node +0x58, speed (+0x44 last / +0x48) * +0x70 via 0x089EDF98; done after point 0
+0x089F0D18  func  ActCmd_InitPathToOpenDirection   ; high: opcode 78: node +0x40 = a1, handler D_08A72E94 -> ActCmd_PathToOpenDirection
+0x089F0344  func  ActCmd_PathToOpenDirection       ; medium: opcode 78 handler: casts rays (ObjMgr_HitTestActors mask 0x208) at the yaw offsets g_actProbeYawOffsets (0, +-30, +-60, +-90 deg), picks a random clear one (GameRand_Int), then Waypoint_FindNearest + PathFinder_Request(.., 200) and state ActCmd_FollowPath; done if all blocked
+0x09E4C564  data  g_actProbeYawOffsets 0x1C        ; high: f32[7] {0, pi/6, pi/3, pi/2, -pi/6, -pi/3, -pi/2} filled on first use by ActCmd_PathToOpenDirection
+0x09E4C580  data  g_actProbeYawOffsetsInit 1       ; high: static-init guard of g_actProbeYawOffsets
+0x089F0CF0  func  ActCmd_InitOp79                  ; medium: opcode 79: node +0x40 = a1, handler -> 0x089EFE5C
+0x089F0CC4  func  ActCmd_InitOp80                  ; medium: opcode 80: node +0x64 = a1, +0x80 = a2, handler -> 0x089EF8EC
+0x089F0C98  func  ActCmd_InitOp81                  ; medium: opcode 81: node +0x70 = f12, +0x40 = f13, handler -> 0x089EF65C
+0x089F0C74  func  ActCmd_InitOp82                  ; medium: opcode 82: no args, handler -> 0x089EF540
+0x089F0C3C  func  ActCmd_InitOp83                  ; medium: opcode 83: node +0x70 = f12, +0x58, +0x40 = a1, handler -> 0x089EF4C0
+0x089F0C18  func  ActCmd_InitOp84                  ; medium: opcode 84: no args, handler -> 0x089EF02C
+0x089F0BF0  func  ActCmd_InitOp85                  ; medium: opcode 85: node +0x64 = a1, handler -> 0x089EEFD0
+0x089F0BB0  func  ActCmd_InitOp89                  ; medium: opcode 89: vec4 +0x40..+0x4C (f12..f15), +0x50, +0x54 = a1, handler -> 0x089EEE1C
+0x089F0B6C  func  ActCmd_InitOp90                  ; medium: opcode 90: vec4 +0x40..+0x4C, +0x50 = 5, +0x54 = 0, +0x58 = a1, handler -> 0x089EEC60
+0x089F0B40  func  ActCmd_InitOp91                  ; medium: opcode 91: node +0x64 = a1, +0x70 = f12, handler -> 0x089EE778
+0x089F0B18  func  ActCmd_InitOp92                  ; medium: opcode 92: node +0x40 = a1, handler -> 0x089EE5EC
+0x089F0AF0  func  ActCmd_InitOp93                  ; medium: opcode 93: node +0x40 = a1, handler -> 0x089EE3DC
+0x089F0AC8  func  ActCmd_InitOp94                  ; medium: opcode 94: node +0x44 = f12, handler -> 0x089EE228
+0x089F0AA0  func  ActCmd_InitOp95                  ; medium: opcode 95: node +0x64 = 0, handler -> 0x089EE08C
+0x089F1024  func  ActCmd_SteerToPoint              ; medium: (runner, vec4 target, f12 speed, f13 radius, a2, a3): owner AI target +0x230 = target, speed +0x254, move mode +0x28C = 4..7 by the two flags; returns 1 while the XZ distance >= radius + |speed| (not there yet)
+0x089F2B38  func  ActCmd_InitOp96                  ; medium: opcode 96: node +0x40 = f12, +0x48 = f13, handler D_08A732C0 -> ActCmd_WaypointCrossBegin
+0x089F2820  func  ActCmd_WaypointCrossBegin        ; medium: opcode 96 handler: ActCmd_CalcWaypointCrossPoint, then state D_08A73380 -> ActCmd_WaypointCross
+0x089F2750  func  ActCmd_WaypointCross             ; medium: state of opcode 96: ActCmd_SteerToPoint toward the computed point, recomputes it (ActCmd_CalcWaypointCrossPoint) on arrival, ActRunner_StepCmd
+0x089F0D98  func  ActCmd_CalcWaypointCrossPoint    ; medium: (runner, out): from the owner waypoint (Creature_GetWaypoint) and the node point builds a segment, Segment_PlaneIntersectB against the waypoint planes, returns the crossing point (Math_Dist3 < 0.1 = reached); ActCmd_WaypointCrossBegin / ActCmd_WaypointCross
+0x089F2B10  func  ActCmd_InitMoveToHeightA         ; medium: opcode 97: node +0x44 = f12 (height), handler -> ActCmd_MoveToHeightABegin
+0x089F26DC  func  ActCmd_MoveToHeightABegin        ; medium: opcode 97 handler: unless moving (+0x3FF): AI target = (owner x, node +0x44, owner z), rate 1.0, AI bit 2, state -> ActCmd_WaitMoveDoneA
+0x089F26A0  func  ActCmd_WaitMoveDoneA             ; medium: done (+0xB4) when the owner's move-finished flag +0x3FF is set
+0x089F2AE8  func  ActCmd_InitMoveToHeightB         ; medium: opcode 98: node +0x44 = f12, handler -> ActCmd_MoveToHeightBBegin
+0x089F2640  func  ActCmd_MoveToHeightBBegin        ; medium: opcode 98 handler: owner turn speed 1.0, AI target = (x, node +0x44, z), AI bit 4, state -> ActCmd_WaitMoveDoneB
+0x089F2604  func  ActCmd_WaitMoveDoneB             ; medium: identical to ActCmd_WaitMoveDoneA (owner +0x3FF)
+0x089F2AB4  func  ActCmd_InitSetAiMode             ; medium: opcode 99: node +0x64 = packed modes, +0x40 = a3, handler -> ActCmd_SetAiModeBegin
+0x089F259C  func  ActCmd_SetAiModeBegin            ; medium: opcode 99 handler: owner +0x288 = 1.0, +0x28C = node +0x64 & 0xFFFF, +0x2A0 = (+0x64 >> 16) | (+0x40 << 8), AI bit 0x800000, state -> ActCmd_WaitMoveDoneC
+0x089F2560  func  ActCmd_WaitMoveDoneC             ; medium: identical to ActCmd_WaitMoveDoneA (owner +0x3FF)
+0x089F2A7C  func  ActCmd_InitTurnToPoint           ; medium: opcode 100: point +0..+0xC (f12..f14, a word), handler -> ActCmd_TurnToPointBegin
+0x089F2514  func  ActCmd_TurnToPointBegin          ; medium: opcode 100 handler: owner look point +0x240 = node point, state D_08A733B0 -> ActCmd_TurnToPoint
+0x089F2430  func  ActCmd_TurnToPoint               ; medium: owner AI target +0x230 = node point (mode 1, speed 0, turn 1.0); done when |Math_YawTo - yaw +0x14| <= 0.0025; also the state of ActCmd_TurnToPlayerOrPoint
+0x089F2A54  func  ActCmd_InitTurnToPlayerOrPoint   ; medium: opcode 101: node +0x64 = a1, handler -> ActCmd_TurnToPlayerOrPoint
+0x089F23AC  func  ActCmd_TurnToPlayerOrPoint       ; medium: opcode 101 handler: node +0x64 == 0 -> node point = local player position; then state D_08A733BC -> ActCmd_TurnToPoint
+0x089F2A24  func  ActCmd_InitBoss2Circle           ; medium: opcode 102: node +0x70 = f12, +0x64 = a1, +0x40 = a2, handler -> ActCmd_Boss2Circle
+0x089F2250  func  ActCmd_Boss2Circle               ; medium: opcode 102 handler: point on a circle around the local player (Math_YawTo, cos/sin, 10.0 steps, node +0x70 speed), counter node +0x40
+0x089F29FC  func  ActCmd_InitBoss2MoveToNextCell   ; medium: opcode 103: node +0x40 = a1, handler -> ActCmd_Boss2MoveToNextCell
+0x089F1D8C  func  ActCmd_Boss2MoveToNextCell       ; medium: opcode 103 handler: Boss2Arena_FindCell of the boss and the player, switch D_08A396E0[9] on the cell picks a neighbouring cell, Boss2Arena_GetCellCenter, PathFinder_Request -> ActCmd_FollowPath
+0x089F29D4  func  ActCmd_InitBoss2PathToCellA      ; medium: opcode 104: node +0x40 = a1, handler -> ActCmd_Boss2PathToCellA
+0x089F1BFC  func  ActCmd_Boss2PathToCellA          ; medium: opcode 104 handler: arena cell of the player -> random target cell from table D_08A733D4, Boss2Arena_GetCellCenter, Waypoint_FindNearest + PathFinder_Request -> ActCmd_FollowPath
+0x089F29AC  func  ActCmd_InitBoss2PathToCellB      ; medium: opcode 105: node +0x40 = a1, handler -> ActCmd_Boss2PathToCellB
+0x089F1A6C  func  ActCmd_Boss2PathToCellB          ; medium: opcode 105 handler: like ActCmd_Boss2PathToCellA with table D_08A73470
+0x089F2984  func  ActCmd_InitBoss2PathToCellC      ; medium: opcode 106: node +0x40 = a1, handler -> ActCmd_Boss2PathToCellC
+0x089F1920  func  ActCmd_Boss2PathToCellC          ; medium: opcode 106 handler: like ActCmd_Boss2PathToCellA with table D_08A7350C (no random pick)
+0x089F295C  func  ActCmd_InitBoss2PathToCellD      ; medium: opcode 107: node +0x40 = a1, handler -> ActCmd_Boss2PathToCellD
+0x089F17A4  func  ActCmd_Boss2PathToCellD          ; medium: opcode 107 handler: like ActCmd_Boss2PathToCellA with table D_08A7353C (cell from yaw via Math_WrapAngle)
+0x089F2938  func  ActCmd_InitBoss2PickAttack       ; medium: opcode 108: no args, handler -> ActCmd_Boss2PickAttack
+0x089F15C0  func  ActCmd_Boss2PickAttack           ; medium: opcode 108 handler: by XZ distance to the local player (< 100, < 200) and Boss_RandChance(0.3 / 0.4) / GameRand_Next writes the next action id node +0xB0 (0x21, 0x24, 0x2A, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x34), done
+0x089F2910  func  ActCmd_InitBoss2Retreat          ; medium: opcode 109: node +0x64 = a1, handler -> ActCmd_Boss2RetreatBegin
+0x089F1524  func  ActCmd_Boss2RetreatBegin         ; medium: opcode 109 handler: ActCmd_Boss2CalcRetreatPoint into the node point, state D_08A7368C -> ActCmd_Boss2Retreat
+0x089F1414  func  ActCmd_Boss2Retreat              ; medium: steers to the node point (Math_DistXZ); within 80 sets next action 0x2E and finishes; refreshes the point with ActCmd_Boss2CalcRetreatPoint
+0x089F12AC  func  ActCmd_Boss2CalcRetreatPoint     ; medium: snaps the direction from the local player to the boss to the nearest of 4 diagonals (+-45 / +-135 deg) and returns the point 800 units away
+0x089F28E4  func  ActCmd_InitBoss2Wander           ; medium: opcode 110: node +0x40 = f12, +0x48 = f13, handler D_08A73370 -> ActCmd_Boss2WanderBegin
+0x089F1280  func  ActCmd_Boss2WanderBegin          ; medium: opcode 110 handler: node +0x80 = 0, state D_08A73698 -> ActCmd_Boss2Wander
+0x089F114C  func  ActCmd_Boss2Wander               ; medium: when the countdown node +0x80 <= 0 picks a random point (40..320, 0, 40..320) and a new countdown (40 + GameRand_Int); ActCmd_SteerToPoint toward it, countdown while not there
+0x089F28BC  func  ActCmd_InitSetTurnSpeed          ; medium: opcode 111: node +0x70 = f12, handler -> ActCmd_SetTurnSpeed
+0x089F10E8  func  ActCmd_SetTurnSpeed              ; medium: opcode 111 handler: owner turn speed +0x288 = node +0x70, AI bit 0x08000000, done
+
+# ---- enemy wave spawner (EnemyWave, factory type 62; continues the EnemyWave_* names of the next range) ----
+0x089FF980  func  EnemyWave_StateSpawnLoop         ; medium: state PMF D_08A75F80/D_08A75F8C/D_08A75FA4 (set by EnemyWave_StateStart): EnemyWave_UpdateWallSparks, EnemyWave_ProbeWaypoints, player cell checks (Level_GetCellAtPos), kills itself when the wave ends (SE 0xBB8), clears the pools (memset 0x1900 x2), EnemyWave_SpawnFromPools, SE 0x1072, EnemyWave_SpawnNextEnemy
+0x089FFDFC  func  EnemyWave_StateCountdown         ; medium: state PMF D_08A75F98: EnemyWave_ProbeWaypoints, --timer +0x4D7A; at 0 plays the stage SE (Sd_GetStageSeCodeA -> +0x4D74) and returns to EnemyWave_StateSpawnLoop
+0x089FFE7C  func  EnemyWave_ProbeWaypoints         ; medium: tests one collected waypoint per call (+0xD0 list, count +0x4D7C, index +0x4D80) with a 70-unit ray (ObjMgr_HitTestActors mask 0x208) and marks it usable
+0x089FFFD8  func  EnemyWave_SpawnNextEnemy         ; medium: round-robin pool +0x4D60, GameRand_Int pick from the pool counts +0x4D6C.., spawns it at a waypoint via EnemyWave_SpawnEnemy
+0x089FF0B8  func  EnemyWave_UpdateWallSparks       ; medium: every +0x4D7E frames casts random rays (GameRand_FloatSigned, ObjMgr_HitTestActors) and spawns particle 0xF9 oriented on the hit surface (Mtx44_RotateX/Z); from EnemyWave_StateSpawnLoop
+
+# ---- destructible-prop item drops ----
+0x089F2C48  func  PropDrop_BuildItemList           ; medium: GameScene_StateInit: new[0x42] g_propDropItems, collects the item ids 0x18..0x21 found in the 0x34 3-byte records of WeaponMgr_GetGlobal(0) (s16 list, 0-terminated)
+0x089F2C14  func  PropDrop_FreeItemList            ; high: GameScene_Release: delete[] g_propDropItems, clears it
+0x089F2B64  func  PropDrop_SpawnRandomItem         ; medium: (pos, a1, a2): if g_propDropItems is not empty spawns a random entry (GameRand_Int) with ItemPickup_Spawn and sets pickup +0x1A3 = 1; returns 1; DestructibleProp_Release
+0x09E4C584  data  g_propDropItems      4           ; medium: s16* item-id list built by PropDrop_BuildItemList (ids 0x18..0x21 the player owns), used by PropDrop_SpawnRandomItem

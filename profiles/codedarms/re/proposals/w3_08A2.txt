@@ -1,0 +1,231 @@
+# w3_08A2 -- names for 0x08A20000..0x08A3FFFF (end of .text, all game code: HUD item log, GameScene yes/no gate dialog, event/pick-up message, PluginMenu (weapon/defense loadout) + its cursors, text slots and item model viewer, shared help dialog, Game Over (RETRY/EXIT), tutorial messages, boss name/health gauge)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Task classes here follow the usual pattern: vptr at +0x4C (kVtbl_X: +0xC dtor, +0x1C Init returns 1, +0x24 Exit), update PTMF at +0x50 (__ptmf_scall(+0x64)), state PTMF at +0x64.
+
+# ---- HudLog: HUD item/pick-up message log (0xB14-byte task at Hud+0x90; created by HudMenu_StateLoad; "LOG_*" texts from NETMES via 0x08A1F734) ----
+#   +0x70 Cas2Layout ("CAS2_MSG.BPX"/"TPP_MENU.BPX"), +0x7C typewriter char count (2 per frame), +0x80 log state (0 idle, 1 new line, 2 scroll, 3 hold, 4 fade),
+#   +0x84 current weapon id (from Hud+0xAC), +0x88 fade alpha (255 -> 0 by 25/frame), +0x8C extra arg, +0x90 u8 "queue empty",
+#   +0x91 4 shown lines x 0x80 (line 0 newest), +0x291 scratch line, +0x311 16 queued lines x 0x80. Lines are drawn at x=11, y=218-16*line.
+0x08A895E8  data  kVtbl_HudLog                     ; high: stored at +0x4C by HudLog_Ctor; slots +0xC HudLog_Dtor, +0x1C HudLog_Init, +0x24 HudLog_Exit
+0x08A21E58  func  HudLog_Ctor                      ; high: Task_ctorEx(prio 0x7100) + kVtbl_HudLog, FontSystem_Acquire, LangText_AcquireSystemLanguage, clears the 4 shown lines (+0x91), 16 queued lines (+0x311) and +0x291, +0x8C = -1; update PTMF HudLog_Update, state HudLog_StateLoad; only caller HudMenu_StateLoad (operator_new 0xB14, stored at Hud+0x90)
+0x08A21DF8  func  HudLog_Dtor                      ; high: slot +0xC of kVtbl_HudLog: Task_dtor + optional operator_delete
+0x08A21DF0  func  HudLog_Init                      ; high: slot +0x1C of kVtbl_HudLog, returns 1
+0x08A21D60  func  HudLog_Exit                      ; high: slot +0x24 of kVtbl_HudLog: LangText_Release, FontSystem_Release, deletes the layout +0x70 if still in g_proc_registry
+0x08A21D40  func  HudLog_Update                    ; high: update PTMF (D_08A7DA10): __ptmf_scall(this+0x64), returns 1
+0x08A21CC8  func  HudLog_StateLoad                 ; high: first state: new Cas2Layout("CAS2_MSG.BPX","TPP_MENU.BPX") at +0x70, next HudLog_StateWaitLayout
+0x08A21C58  func  HudLog_StateWaitLayout           ; high: waits layout+0x4E8 (loaded), part 0 anim 0xE and hidden, next HudLog_StateRun
+0x08A215CC  func  HudLog_StateRun                  ; high: draws the 4 lines (HudLog_DrawLine) then the log state machine +0x80: pull next queued line (+0x311 queue, SE 0x1097, part 0 visible), scroll lines down, hold for 51 frames (g_hudLogHoldTimer, SE 0x1098), fade +0x88 by 25/frame and clear
+0x08A215C4  func  HudLog_StateIdle                 ; medium: empty state PTMF (D_08A7DA50) installed by HudLog_SetActive(0)
+0x08A21528  func  HudLog_SetActive                 ; medium: (log, on): on -> state HudLog_StateRun and part 0 visible if a message is active (+0x80); off -> part 0 hidden, state HudLog_StateIdle; callers Hud_HideAll, Hud_OpenPauseMenu, Hud_ClosePauseMenu
+0x08A21520  func  HudLog_SetWeapon                 ; medium: +0x84 = a1 (Hud+0xAC current weapon id; 0x08A1F734 indexes g_weaponParamTable with it); only caller Hud_ShowItemMessage
+0x08A21A88  func  HudLog_DrawLine                  ; high: (log, line, text): Font_Printf at x=11, y=218-16*line, white with alpha 255 (lines 0..1) or fade +0x88; line 0 is revealed 2 bytes per frame (+0x7C, SJIS aware) and returns 1 when complete
+0x09E56CEC  data  g_hudLogHoldTimer    4           ; high: frames a log line is held (state 3 of HudLog_StateRun, up to 51)
+
+# ---- YesNoDialog: GameScene gate/boss confirmation dialog (0x4AC-byte task at GameScene+0x90, created by EnforcerDemo_Init; opened by GameScene_OpenYesNoDialog) ----
+#   +0x70 Cas2Layout ("CAS2_MSG.BPX"; parts 0..6, part +0x84 = icon), +0x7C answer (1 = YES, 2 = NO), +0x80 kind 0..7, +0x84 icon part, +0x88 u8 open,
+#   +0x8C alpha (255 -> 0 by 64 when closing), +0x90 u8 closed/done (GameScene_StateYesNoDialog waits on it), +0x94 has YES/NO choice (0 = OK only),
+#   +0x98 cursor (1 YES, 2 NO; default NO), +0x9C/+0xA0/+0xA4 three text lines (NETMES "MSG_*"), +0xA8 0xA9C sprite list for the 3 buttons.
+#   Kinds (YesNoDialog_SetKind): 0 MSG_LV_GATE_LOCKED, 1 MSG_TERMINAL_GATE_LOCKED, 2 MSG_LV_GATE, 3 MSG_TERMINAL_GATE, 4/5 MSG_RETURN_GATE (YES on 4 asks 5), 6 MSG_GATE_OPEN, 7 boss gate (MSG_BOSS_KURON/KICHI/ISEKI by sector).
+0x08A89614  data  kVtbl_YesNoDialog                ; high: stored at +0x4C by YesNoDialog_Ctor; slots +0xC YesNoDialog_Dtor, +0x1C YesNoDialog_Init, +0x24 YesNoDialog_Exit
+0x08A23868  func  YesNoDialog_Ctor                 ; high: Task_ctorEx(0x7100) + kVtbl_YesNoDialog, +0x90 = 1 (closed), +0x98 = 2, FontSystem_Acquire, LangText_AcquireSystemLanguage, clears the reveal counters; update PTMF YesNoDialog_Update, state YesNoDialog_StateLoad; EnforcerDemo_Init (new 0x4AC -> GameScene+0x90)
+0x08A23808  func  YesNoDialog_Dtor                 ; high: slot +0xC of kVtbl_YesNoDialog: Task_dtor + optional operator_delete
+0x08A23800  func  YesNoDialog_Init                 ; high: slot +0x1C of kVtbl_YesNoDialog, returns 1
+0x08A23714  func  YesNoDialog_Exit                 ; high: slot +0x24 of kVtbl_YesNoDialog: LangText_Release, FontSystem_Release, deletes child tasks still in g_proc_registry
+0x08A236F4  func  YesNoDialog_Update               ; high: update PTMF (D_08A7DCC8): __ptmf_scall(this+0x64), returns 1
+0x08A2367C  func  YesNoDialog_StateLoad            ; high: new Cas2Layout("CAS2_MSG.BPX","TPP_MENU.BPX") at +0x70, next YesNoDialog_StateInitLayout
+0x08A234E4  func  YesNoDialog_StateInitLayout      ; high: waits layout loaded (+0x4E8), parts 0..6 anim 0xE hidden, new 0xA9C sprite list +0xA8 with 3 button sprites at x 0xB7/0x75/0xF5, y 0xC4; next YesNoDialog_StateWaitOpen
+0x08A22D6C  func  YesNoDialog_StateWaitOpen        ; high: idle until +0x90 is cleared by YesNoDialog_Open, then SEs 0x40D/0x1092/0x1099/0x109B/0x109D, parts alpha 0, next YesNoDialog_StateInput
+0x08A22FFC  func  YesNoDialog_StateInput           ; high: fades in (g_yesNoDialogAlpha +64), YesNoDialog_Draw, blinks the cursor button (g_yesNoDialogBlink % 20), LEFT/RIGHT move +0x98 (SE 0x102D), confirm (SE 0x102A): kind 4 + YES -> YesNoDialog_StateNextQuestion, else +0x7C = +0x98 and YesNoDialog_StateClose
+0x08A22F8C  func  YesNoDialog_StateNextQuestion    ; high: SE 0x109B, YesNoDialog_SetKind(5) (second return-gate question), YesNoDialog_Draw, back to YesNoDialog_StateInput
+0x08A22E2C  func  YesNoDialog_StateClose           ; high: YesNoDialog_Draw while +0x8C alpha drops by 64; at 0: SEs 0x109A/0x109C/0x40E, +0x90 = 1, all parts hidden, back to YesNoDialog_StateWaitOpen
+0x08A21F7C  func  YesNoDialog_SetKind              ; high: (dlg, kind): 8-case switch D_08A39DFC sets +0x80 kind, +0x84 icon part, NETMES texts +0x9C/+0xA0/+0xA4 ("MSG_LV_GATE_LOCKED", "MSG_TERMINAL_GATE", "MSG_RETURN_GATE", "MSG_GATE_OPEN", "MSG_BOSS_KURON".. by GameData_GetSectorVariant), +0x94 choice, +0x98 default, part 0 colour; GameScene_OpenYesNoDialog, YesNoDialog_StateNextQuestion
+0x08A2262C  func  YesNoDialog_Open                 ; high: (dlg, show): +0x88 = show, parts 0..6 reset, icon part +0x84 / parts 0, 6 visible, colours the 3 button sprites for OK-only or YES/NO, +0x8C = 255, +0x90 = 0 (starts YesNoDialog_StateWaitOpen); GameScene_OpenYesNoDialog
+0x08A228E0  func  YesNoDialog_Draw                 ; high: prints the 3 text lines centered at y 0x77/0x92/0xA5 with typewriter counters g_yesNoDialogReveal[0..2] (2 bytes/frame, SE 0x109A while typing) and the "YES"/"NO" or "OK" labels
+0x08A39DFC  data  kYesNoDialogKindSwitch  0x20     ; high: 8-entry jump table of YesNoDialog_SetKind
+0x09E56EF0  data  g_yesNoDialogReveal      0xC     ; high: 3 typewriter byte counters (upper/lower/third line) of YesNoDialog_Draw, reset by YesNoDialog_Open/Ctor
+0x09E56EFC  data  g_yesNoDialogAlpha       4       ; high: fade-in alpha 0..255 (+64 per frame) of YesNoDialog_StateInput
+0x09E56F00  data  g_yesNoDialogBlink       4       ; medium: frame counter; cursor button blinks while (n % 20) < 10
+0x09E56F04  data  g_yesNoDialogTextBuf             ; medium: sprintf buffer for the line being printed (YesNoDialog_Draw)
+
+# ---- EventMsg: GameScene event/pick-up message window (0xA4-byte task at GameScene+0x94, created by EnforcerDemo_Init; shown by GameScene_ShowEventMessage) ----
+#   +0x70 Cas2Layout "CAS2_MSG.BPX" (parts 0..5; part +0x8C = icon), +0x74 ScreenZoomFxComponent, +0x78 Database viewer child (Database_Ctor = Database ctor),
+#   +0x84 message kind 0..6 (0..2 item get -> opens the Database page of the item afterwards), +0x88 u8 open request, +0x89 u8 closed/done, +0x8C icon part,
+#   +0x90/+0x94/+0x98 text lines, +0xA0 item id (EventMsg_SetItem). Texts: MSG_GET_ARM/MSG_GET/MSG_GET_CBX/MSG_GET_DFN, MSG_VERSION_UP(_CHAF), MSG_HEALTH_MAXUP, MSG_TIME_LIMIT, MSG_SYSTEM_OVERLOAD.
+0x08A89640  data  kVtbl_EventMsg                   ; high: stored at +0x4C by EventMsg_Ctor; slots +0xC EventMsg_Dtor, +0x1C EventMsg_Init, +0x24 EventMsg_Exit
+0x08A24E54  func  EventMsg_Ctor                    ; high: Task_ctorEx(0x7100) + kVtbl_EventMsg, +0x89 = 1 (closed), +0xA0 = 1, FontSystem_Acquire, LangText_AcquireSystemLanguage, clears g_eventMsgReveal/g_eventMsgZoom, update PTMF EventMsg_Update, state EventMsg_StateLoad; EnforcerDemo_Init (new 0xA4 -> GameScene+0x94)
+0x08A24DF4  func  EventMsg_Dtor                    ; high: slot +0xC of kVtbl_EventMsg: Task_dtor + optional operator_delete
+0x08A24DEC  func  EventMsg_Init                    ; high: slot +0x1C of kVtbl_EventMsg, returns 1
+0x08A24CD8  func  EventMsg_Exit                    ; high: slot +0x24 of kVtbl_EventMsg: LangText_Release, FontSystem_Release, deletes children still in g_proc_registry
+0x08A24CB8  func  EventMsg_Update                  ; high: update PTMF (D_08A7DFC8): __ptmf_scall(this+0x64), returns 1
+0x08A24BE8  func  EventMsg_StateLoad               ; high: new Cas2Layout("CAS2_MSG.BPX","TPP_MENU.BPX") at +0x70 and a ScreenZoomFxComponent (+0x74, Proc_AttachComponent, SetExpand); next EventMsg_StateInitLayout
+0x08A24B5C  func  EventMsg_StateInitLayout         ; high: waits layout loaded (+0x4E8), parts 0..5 anim 0xE hidden; next EventMsg_StateWaitOpen
+0x08A24AC8  func  EventMsg_StateWaitOpen           ; high: idle until +0x89 is cleared (EventMsg_Open), then resets the reveal counters, zoom fx visible, SE 0x40D/0x1064; next EventMsg_StateZoomIn
+0x08A24A38  func  EventMsg_StateZoomIn             ; high: g_eventMsgZoom += 0.05 up to 1, then g_eventMsgScale -= 0.1; writes zoom to fx +0x4C; next EventMsg_StateShowWindow
+0x08A24910  func  EventMsg_StateShowWindow         ; high: hides the zoom fx, RenderLayer_StartFade, icon part +0x8C and part 0 visible (parts 4/5 for kinds 5/6), sets g_eventMsgDelay; next EventMsg_StateDelay
+0x08A24848  func  EventMsg_StateDelay              ; high: counts g_eventMsgDelay down, then part 3 visible and SE 0x1071 (kinds 5/6) or 0x1099, 0x109B, 0x109D; next EventMsg_StateWaitConfirm
+0x08A24784  func  EventMsg_StateWaitConfirm        ; high: EventMsg_Draw(255) until confirm (pad word D_09BC7B94 bit 0), then ItemPickup_HideTouched, SE 0x109A/0x109C, alpha 1; kinds 0..2 -> EventMsg_StateFadeToDatabase, else EventMsg_StateFadeOut
+0x08A24668  func  EventMsg_StateFadeToDatabase     ; high: fades g_eventMsgAlpha by 0.05 (EventMsg_Draw); below the threshold opens the Database page of item +0xA0 (new 0x11C, Database_Ctor) at +0x78; next EventMsg_StateFadeOut
+0x08A24514  func  EventMsg_StateFadeOut            ; high: fades g_eventMsgAlpha to 0 (EventMsg_Draw), hides all parts, then 7-case switch D_08A39E38 on kind: item kinds -> EventMsg_StateWaitDatabase, others -> EventMsg_StateClose
+0x08A244B4  func  EventMsg_StateWaitDatabase       ; medium: waits for the Database child (+0x78) to report ready (+0x94), hides all parts; next EventMsg_StateWaitDatabaseClose
+0x08A24464  func  EventMsg_StateWaitDatabaseClose  ; medium: waits for the Database child +0x98 == 6 (closed); next EventMsg_StateClose
+0x08A24374  func  EventMsg_StateClose              ; high: SEs 0x1065/0x40E/0x1094/0x109A/0x109C, deletes the Database child, +0x89 = 1, hides all parts; back to EventMsg_StateWaitOpen
+0x08A23960  func  EventMsg_SetMessage              ; high: (msg, kind): 7-case switch D_08A39E1C builds the lines from NETMES ("MSG_GET_ARM","MSG_GET","MSG_VERSION_UP","MSG_HEALTH_MAXUP","MSG_TIME_LIMIT_LOWER00","MSG_SYSTEM_OVERLOAD_LOWER00"..) with Item_GetNameText / Item_GetAttackAtVersion into D_09E57318/D_09E57518; GameScene_ShowEventMessage
+0x08A23940  func  EventMsg_Open                    ; high: +0x88 = a1, g_eventMsgZoom = 0, g_eventMsgScale = 1.0, +0x89 = 0 (starts EventMsg_StateWaitOpen); GameScene_ShowEventMessage
+0x08A23F58  func  EventMsg_SetItem                 ; high: +0xA0 = a1 (item id shown in the Database page); GameScene_ShowEventMessage
+0x08A23F60  func  EventMsg_Draw                    ; high: (msg, alpha): prints the 3 lines centered with typewriter counters g_eventMsgReveal[0..2] (2 bytes/frame, SE 0x109A while typing)
+0x08A39E1C  data  kEventMsgKindSwitch      0x1C    ; high: 7-entry jump table of EventMsg_SetMessage
+0x08A39E38  data  kEventMsgCloseSwitch     0x1C    ; high: 7-entry jump table of EventMsg_StateFadeOut
+0x09E57104  data  g_eventMsgReveal         0xC     ; high: 3 typewriter counters of EventMsg_Draw
+0x09E57110  data  g_eventMsgZoom           4       ; high: float 0..1 zoom progress of EventMsg_StateZoomIn
+0x08A7DF3C  data  g_eventMsgScale          4       ; medium: float, 1.0 at open, -0.1 per frame after the zoom (EventMsg_StateZoomIn)
+0x08A7E020  data  g_eventMsgAlpha          4       ; high: float window alpha 1 -> 0 (EventMsg_StateFadeOut / FadeToDatabase)
+0x09E57114  data  g_eventMsgDelay          4       ; medium: frames before the text starts (EventMsg_StateShowWindow -> EventMsg_StateDelay)
+
+# ---- shared help dialog: one lazily created MenuDialog (derived vtable) used for SQUARE help in menus ----
+0x09E579CC  data  g_sharedMenuDialog       4       ; high: MenuDialog* created on demand by SharedMenuDialog_Get (0x1A4 bytes, kVtbl_SharedMenuDialog)
+0x08A896E0  data  kVtbl_SharedMenuDialog           ; high: derived MenuDialog vtable stored by SharedMenuDialog_Get; slot +0xC SharedMenuDialog_Dtor
+0x08A2DCFC  func  SharedMenuDialog_Get             ; high: returns g_sharedMenuDialog, creating it (operator_new 0x1A4 + MenuDialog_Ctor + kVtbl_SharedMenuDialog) on first use; 79 callers (every menu with a help key)
+0x08A2DC28  func  SharedMenuDialog_PollClosed      ; high: (dlg): returns 1 if dlg+0x8C (shown) is 0; else if the shared dialog has an answer (+0x74) hides it (MenuDialog_SetShown 0) and returns 1, otherwise 0; 23 menu input handlers gate on it
+0x08A2DBF8  func  MenuDialog_OpenAndShow           ; high: (dlg, msgId): MenuDialog_Open + MenuDialog_SetShown(1); 43 callers, e.g. help msg 5 Database, 6 BattleLog, 0xB PluginMenu
+0x08A2DD68  func  SharedMenuDialog_Dtor            ; high: slot +0xC of kVtbl_SharedMenuDialog: MenuDialog_Dtor + optional delete
+
+# ---- PluginMenu: weapon/defense loadout ("plug-in") menu, opened as a sub-window from the pause menu (PauseMenu+0xC8), terminal (TerminalScene+0x74) and multiplayer lobby ----
+#   Task_ctor + kVtbl_PluginMenu, 0xFE0+ bytes. Texts: LangText "SYSTEM" "PluginMenu_Top_Plugins/Attachment/Library/AmmoAttr" (+0x88..+0x94), "PluginMenu_Sel_Attach/Detach/Move" (+0x98..+0xA0),
+#   "PluginMenu_Info_Attack/Defense/OptKey/Time" (+0xA4..+0xB0). +0x70 sub-step, +0x74 FileReq, +0x7C result (6 = closed; PauseMenu_PollDone also tests 1 / 0xD), +0x80/+0x81 flags,
+#   +0xB4 PluginText slots, +0xB8..+0xD4 equipped-panel sprite lists, +0xE8..+0x104 carry index per equipped slot (5 weapon slots, 3 defense slots),
+#   +0x108 8 equipped rows x 0x34 (+0 item, +0xC category text, +0x10 ammo, +0x14 attack/defense, +0x20 version, +0x24/+0x28 upgrade points, +0x30 carry index),
+#   +0x2A8 ScrollCursor over the equipped rows (+0x2B0 index), +0x2EC ListCursor, +0x30C..+0x324 spare-panel sprites, +0x338 spare count, +0x33C spare carry indices[52], +0x40C same sorted,
+#   +0x4DC 52 spare rows x 0x34, +0xF6C ScrollCursor over the spare rows, +0xF98 WrapCursor for the spare sort mode (index +0xFA0: 0 none, 1 by name), +0xFC4 WrapCursor for the action pop-up, +0xFB0 action count, +0xFB4.. action ids, +0xFC0 button sprite list.
+#   Flow: StateLoad -> StateLoadText -> StateInit -> StateSelectSlot <-> StateSelectAction -> StateSelectSpare (attach) / StateSelectMoveTarget (move) ; close -> StateClosing -> StateIdle.
+0x08A8966C  data  kVtbl_PluginMenu                 ; high: stored at +0x4C by PluginMenu_Ctor/PluginMenu_Dtor; slots +0xC PluginMenu_Dtor, +0x1C PluginMenu_Init, +0x24 PluginMenu_Exit
+0x08A2D6E4  func  PluginMenu_Ctor                  ; high: Task_ctor + kVtbl_PluginMenu, clears the row tables, builds the embedded cursors (kVtbl_PluginScrollCursor at +0x2A8/+0xF6C, kVtbl_PluginWrapCursor at +0xF98/+0xFC4), FontSystem_Acquire, LangText_AcquireSystemLanguage, update PTMF PluginMenu_Update, state PluginMenu_StateLoad; callers TerminalScene_StateOpenMsgBox, PauseMenu_PageOpenSubMenu, MultiEntry_State*Room/Lobby
+0x08A2D5A4  func  PluginMenu_Dtor                  ; high: slot +0xC of kVtbl_PluginMenu: restores the base cursor vtables, FontSystem_Release, LangText_Release, Task_dtor, optional delete
+0x08A2D59C  func  PluginMenu_Init                  ; high: slot +0x1C of kVtbl_PluginMenu, returns 1
+0x08A2D520  func  PluginMenu_Exit                  ; high: slot +0x24 of kVtbl_PluginMenu: hides the shared help dialog, returns PluginMenu_Shutdown()
+0x08A2D55C  func  PluginMenu_Update                ; high: update PTMF (D_08A7E868): __ptmf_scall(+0x64) then PluginText_Draw(+0xB4); returns 1
+0x08A2D518  func  PluginMenu_GetResult             ; high: returns +0x7C (6 = closed); polled by TerminalScene_StateMsgBoxWait, PauseMenu_PollDone, PauseMenu_StateMain, MultiEntry_StateCloseDialogs
+0x08A2D510  func  PluginMenu_IsIdle                ; medium: returns 1 (stub); PauseMenu_PollDone calls it on the +0xC8 sub-window when the result is 0xD
+0x08A2D42C  func  PluginMenu_StateLoad             ; high: first state: PluginMenu_CreateEquippedPanel, PluginMenu_CreateSparePanel, 3-button sprite list +0xFC0, list-window setup 0x08A1B220/0x08A1B218(.., 0xD); next PluginMenu_StateLoadText
+0x08A2C94C  func  PluginMenu_StateLoadText         ; high: waits FontSystem_IsLoaded/LangText_IsLoaded, reads the "SYSTEM" "PluginMenu_*" texts into +0x88..+0xB0 and the text table, new PluginText (+0xB4, kPluginMenuTextDefs); next PluginMenu_StateInit
+0x08A2C800  func  PluginMenu_StateInit             ; high: refreshes both lists (PluginMenu_RefreshEquippedRows/RefreshSpareRows), shows text slots 0..4, draws both panels; next PluginMenu_StateSelectSlot
+0x08A2BF78  func  PluginMenu_StateSelectSlot       ; high: main state (7 PTMF refs): UP/DOWN move the equipped-slot cursor (SE 0x102D/0x102E) refreshing the spare list, SQUARE help (MenuDialog_OpenAndShow 0xB, SE 0x1044), confirm -> PluginMenu_BuildActionMenu + PluginMenu_StateSelectAction (SE 0x102A), cancel -> PluginMenu_StateClosing (SE 0x1030); debug: with g_dev_flags+3 set it can change the weapon version (Item_SetVersion)
+0x08A2B7DC  func  PluginMenu_StateSelectAction     ; high: Attach/Detach/Move pop-up (+0xFB0 entries): Attach -> PluginMenu_StateSelectSpare, Detach -> ItemCarry_ClearGroup + refresh, Move -> PluginMenu_StateSelectMoveTarget; cancel -> PluginMenu_StateSelectSlot
+0x08A2AFA0  func  PluginMenu_StateSelectSpare      ; high: cursor over the spare list (+0xF6C; LEFT/RIGHT drive the wrap cursor +0xF98 whose index +0xFA0 is the sort mode), confirm attaches: ItemCarry_ClearGroup(old) + ItemCarry_SetGroup(new, slot); back to PluginMenu_StateSelectSlot
+0x08A2AB0C  func  PluginMenu_StateSelectMoveTarget ; high: picks a destination slot with the equipped cursor, confirm -> PluginMenu_SwapSlots + refresh (SE 0x102A); back to PluginMenu_StateSelectSlot
+0x08A2D3D0  func  PluginMenu_StateClosing          ; high: PluginMenu_Shutdown until it returns done, then PluginMenu_StateIdle
+0x08A2CBB8  func  PluginMenu_StateIdle             ; medium: empty state PTMF (D_08A7E888/894/8A0) after closing
+0x08A2CBC0  func  PluginMenu_Shutdown              ; high: step-wise release over several frames (sub-step +0x70): FileReq_Close, waits item viewers (ItemViewer_IsLoading), deletes sprite lists/viewers/PluginText (+0xB4), sets +0x7C = 6; returns 1 when finished
+0x08A2A644  func  PluginMenu_CreateEquippedPanel   ; high: sprite lists +0xB8 (0x40 text-sprite 0x08A18E18) and 0xA9C lists +0xBC..+0xD4 for the 8 equipped rows, item model viewer (ItemViewer_Ctor) at +0x2BC
+0x08A27720  func  PluginMenu_CreateSparePanel      ; high: same for the spare list: sprite lists +0x30C..+0x324, item model viewer at +0xF84
+0x08A2A500  func  PluginMenu_BuildEquippedList     ; high: scans the 0x34 carry records (WeaponMgr_GetCarry, 3 bytes: id, group, ..): group 1..5 guns (Item_GetCategory 0/1) -> +0xE8+(group-1)*4, defense categories 2/3/4 -> +0xFC/+0x100/+0x104
+0x08A2A308  func  PluginMenu_RefreshEquippedRows   ; high: PluginMenu_BuildEquippedList then fills the 8 rows at +0x108 (category text, ammo, attack or defense, version, upgrade points) via ItemCarry_*/Item_* getters
+0x08A274A0  func  PluginMenu_BuildSpareList        ; high: (menu, slot): unequipped carry records matching the slot type (slot 0..4 guns, 5/6/7 defense categories 2/3/4; limited guns 0x18..0x21 only if owned) -> +0x33C[+0x338]; copies/sorts into +0x40C by +0xFA0
+0x08A254A4  func  PluginMenu_SortSpareListByName   ; high: bubble sort of the spare indices by Item_GetNameText (strcmp) into +0x40C
+0x08A27258  func  PluginMenu_RefreshSpareRows      ; high: PluginMenu_BuildSpareList then fills the spare rows at +0x4DC (same row layout as the equipped rows)
+0x08A27A00  func  PluginMenu_BuildActionMenu       ; high: for the selected equipped slot builds the pop-up entries +0xFB0/+0xFB4..: Attach (spares exist), Detach (slot used), Move (other slot used); texts PluginMenu_Sel_* into text slots 5..7
+0x08A2A908  func  PluginMenu_SwapSlots             ; high: (menu, a, b): swaps two 0x34 equipped rows and their carry groups (ItemCarry_ClearGroup/ItemCarry_SetGroup)
+0x08A27C40  func  PluginMenu_DrawEquippedPanel     ; high: 2482 insns: draws the 8 equipped rows ("%s%s ver.%d", "%3d", "%02d/%02d", "--") with icons (Item_GetIconChar), cursor sprites, info texts and the item model viewer (ItemViewer_SetItem/SetVisible)
+0x08A25678  func  PluginMenu_DrawSparePanel        ; high: 1784 insns: same for the scrolling spare list (+0xF6C cursor, "----------", "--/--")
+0x08A2DB7C  func  PluginMenu_SetTextf              ; high: (slot, fmt, ...): vsprintf into kPluginMenuTextDefs[slot].text (stride 0x14, buffer pointer at +0x10)
+0x08A7E21C  data  kPluginMenuTextDefs              ; high: 0x14-byte text slot records (s16 face +0, s16 align +2 (2 = right), s16 x +4, s16 z +8, u32 RGBA +0xC, char* text +0x10), -1 terminated; PluginMenu_StateLoadText stores the label texts in their +0x10
+
+# ---- PluginText: small table-driven text printer owned by PluginMenu (+0xB4, 0xC bytes: +0 defs, +4 state array 0x20 per slot, +8 count) ----
+0x08A253C8  func  PluginText_Ctor                  ; high: (this, defs): counts records until s16 -1, operator_new_array + __construct_new_array(PluginText_InitSlot, 0x20) into +4
+0x08A2547C  func  PluginText_InitSlot              ; high: element ctor: clears the 0x20-byte slot, scale +0x1C = 1.0
+0x08A2535C  func  PluginText_Dtor                  ; high: operator_delete_array(+4), optional delete; from PluginMenu_Shutdown
+0x08A251F4  func  PluginText_Hide                  ; high: slot[a1].visible (+0) = 0; 12 callers in the PluginMenu draw/state code
+0x08A25208  func  PluginText_Show                  ; high: (this, slot, f12, f13): visible = 1, RGBA floats +4..+0x10 from the def colour, +0x18 = f12, +0x1C = f13; 38 callers
+0x08A24F40  func  PluginText_Draw                  ; high: prints every visible slot "%s" with Font_SetFace/SetProportional/SetZ/SetRGB/SetAlphaDbg/SetScale, right alignment via Font_CalcRightAlignX; from PluginMenu_Update
+
+# ---- PluginMenu list cursors (embedded objects with tiny vtables) ----
+#   base: +0 vptr, +4 count, +8 index, +0xC previous index; scroll: +0x10 first visible, +0x14 last visible, +0x18 visible rows, +0x1C/+0x20 previous window, +0x24 margin.
+0x08A896B0  data  kVtbl_PluginListCursor           ; high: base cursor vtable (+8 dtor, +0xC HandleInput, +0x10 SetIndex, +0x14 HasMoved) written by PluginMenu_Ctor
+0x08A89698  data  kVtbl_PluginScrollCursor         ; high: derived scrolling cursor (PluginMenu +0x2A8/+0xF6C)
+0x08A896C8  data  kVtbl_PluginWrapCursor           ; high: derived wrap-around cursor (PluginMenu +0xF98/+0xFC4)
+0x08A2DB30  func  PluginListCursor_Dtor            ; high: slot +8 of kVtbl_PluginListCursor: resets vptr, optional delete
+0x08A2DAD0  func  PluginScrollCursor_Dtor          ; high: slot +8 of kVtbl_PluginScrollCursor
+0x08A2DA70  func  PluginWrapCursor_Dtor            ; high: slot +8 of kVtbl_PluginWrapCursor
+0x08A2AF04  func  PluginListCursor_HandleInput     ; high: (cur, buttons, prevMask, nextMask): saves +0xC, moves +8 by -1/+1 clamped to 0..count-1
+0x08A2AF68  func  PluginListCursor_SetIndex        ; high: saves +0xC, +8 = a1 clamped to 0..count-1 (also the wrap cursor's SetIndex)
+0x08A2AEF0  func  PluginListCursor_HasMoved        ; high: returns +8 != +0xC (shared by all three vtables)
+0x08A2B6E4  func  PluginScrollCursor_HandleInput   ; high: like the base but scrolls the window +0x10/+0x14 keeping +0x24 rows of margin
+0x08A2B530  func  PluginScrollCursor_SetIndex      ; high: clamps the index and recentres the visible window (+0x10 first, +0x14 last, +0x18 rows, +0x24 margin)
+0x08A2B664  func  PluginWrapCursor_HandleInput     ; high: -1/+1 with wrap-around (past the end -> 0, before 0 -> +0x14)
+
+# ---- ItemViewer: rotating item model preview used by PluginMenu (task, kVtbl_ItemViewer; one 0x38-byte slot at +0x64) ----
+#   slot: +0 item id, +4/+8/+0xC model files (Database_GetItemModelFiles), +0x10/+0x14 part pos, +0x20, +0x24 alpha, +0x28 Cas2Layout, +0x2C/+0x2D/+0x2E flags, +0x30 load state;
+#   viewer: +0x9C/+0xA0/+0xA4 position (ctor f12..f14), +0xA8, +0xAC alpha, +0xB0 visible, +0xB4 current item, +0xB8 previous item, +0xBC pending count, +0xC0.. pending item queue.
+0x08A8973C  data  kVtbl_ItemViewer                 ; high: stored at +0x4C by ItemViewer_Ctor/Dtor; slots +0xC ItemViewer_Dtor, +0x1C ItemViewer_Init, +0x24 ItemViewer_Exit
+0x08A2EE24  func  ItemViewer_Ctor                  ; high: (this, x, y, z): Task_ctor + kVtbl_ItemViewer, __construct_array(ItemViewerSlot_Ctor, ItemViewerSlot_Dtor, 0x38, 1) at +0x64, pos +0x9C..+0xA4, visible, items -1, update PTMF ItemViewer_Update; PluginMenu_CreateEquippedPanel/CreateSparePanel
+0x08A2EDA8  func  ItemViewer_Dtor                  ; high: slot +0xC of kVtbl_ItemViewer: __destroy_arr(ItemViewerSlot_Dtor), Task_dtor, optional delete
+0x08A2EDA0  func  ItemViewer_Init                  ; high: slot +0x1C of kVtbl_ItemViewer, returns 1
+0x08A2EC28  func  ItemViewer_Exit                  ; high: slot +0x24 of kVtbl_ItemViewer, returns 1
+0x08A2EC30  func  ItemViewer_Update                ; high: update PTMF (D_08A7EBE8): processes the pending item queue (ItemViewerSlot_SetItem / ItemViewerSlot_Release), applies +0xB0 visibility to part 0, ItemViewerSlot_Step
+0x08A2EB5C  func  ItemViewer_SetItem               ; high: (viewer, item): if changed: ItemViewer_CancelItem(old), ItemViewer_RequestItem(new); +0xB8 = previous; PluginMenu draw functions
+0x08A2E878  func  ItemViewer_RequestItem           ; medium: starts loading item a1 in the slot (ItemViewerSlot_SetItem) or queues it in +0xC0.., copies +0xA8/+0xAC into the slot +0x20/+0x24 and the part position
+0x08A2E7AC  func  ItemViewer_CancelItem            ; medium: removes item a1 from the pending queue, or releases the slot showing it (ItemViewerSlot_Release)
+0x08A2E718  func  ItemViewer_SetVisible            ; high: +0xB0 = a1, slot +0x2D, part 0 of the slot layout shown/hidden (restarts its anim time)
+0x08A2E700  func  ItemViewer_SetAlpha              ; medium: +0xAC = f12 and slot alpha +0x24 (= +0x88) = f12
+0x08A2E70C  func  ItemViewer_SetFieldA8            ; medium: +0xA8 = f12 (copied to slot +0x20 on the next request) and slot +0x24 = f12
+0x08A2EBE0  func  ItemViewer_IsLoading             ; high: returns 1 while the slot layout (+0x8C) exists and is not loaded (+0x4E8 == 0); PluginMenu_Shutdown waits on it
+0x08A2F5A4  func  ItemViewerSlot_Ctor              ; high: array element ctor: item -1, +0x1C -1, +0x20/+0x24 = 1.0, flags, state 0
+0x08A2F4D8  func  ItemViewerSlot_Dtor              ; high: array element dtor: deletes the layout +0x28 if still in g_proc_registry, resets fields, optional delete
+0x08A2F210  func  ItemViewerSlot_Release           ; high: deletes the slot layout (+0x28) once loaded (else state 7 = release when loaded), item -1, state 0
+0x08A2F354  func  ItemViewerSlot_SetItem           ; high: (slot, item): same item -> state 4; else releases the layout and Database_GetItemModelFiles(item, +4, +8, +0xC), state 1
+0x08A2EEE0  func  ItemViewerSlot_Step              ; high: 10-state switch D_08A39E54 on +0x30: create Cas2Layout from the model files, wait load, set anim 0xE / pos +0x10/+0x14 / alpha +0x24 / offset, show; release states
+0x08A39E54  data  kItemViewerSlotStateSwitch 0x28  ; high: 10-entry jump table of ItemViewerSlot_Step
+
+# ---- GameOverScreen: "GAME OVER" + RETRY/EXIT task (0x298 bytes, created by GameScene_StateExit) ----
+#   +0x70 Cas2Layout "CAS2_MSG.BPX", +0x75 u8 finished, +0x84 fade-in alpha (+15/frame to 255), +0x88 title text (" G A M E  O V E R" spaced), +0x28C button sprite list,
+#   +0x290 cursor (0 = left/RETRY, 1 = right/EXIT; LEFT/RIGHT on D_09BC7BA0, SE 0x102D), +0x294 result (cursor 0 -> 2, cursor 1 -> 1).
+0x08A89710  data  kVtbl_GameOverScreen             ; high: stored at +0x4C by GameOverScreen_Ctor; slots +0xC GameOverScreen_Dtor, +0x1C GameOverScreen_Init, +0x24 GameOverScreen_Exit
+0x08A2E60C  func  GameOverScreen_Ctor              ; high: Task_ctorEx(0x7100) + kVtbl_GameOverScreen, +0x88 = "       G       A       M       E ... O V E R", FontSystem_Acquire, LangText_AcquireSystemLanguage, Sd_RequestBankLoad(4), RenderLayer_StartFade; update PTMF GameOverScreen_Update, state GameOverScreen_StateLoad; GameScene_StateExit (new 0x298)
+0x08A2E5AC  func  GameOverScreen_Dtor              ; high: slot +0xC of kVtbl_GameOverScreen: Task_dtor + optional delete
+0x08A2E5A4  func  GameOverScreen_Init              ; high: slot +0x1C of kVtbl_GameOverScreen, returns 1
+0x08A2E4B8  func  GameOverScreen_Exit              ; high: slot +0x24 of kVtbl_GameOverScreen: LangText_Release, FontSystem_Release, deletes children still in g_proc_registry
+0x08A2E498  func  GameOverScreen_Update            ; high: update PTMF (D_08A7EAFC): __ptmf_scall(this+0x64), returns 1
+0x08A2E35C  func  GameOverScreen_StateLoad         ; high: new Cas2Layout("CAS2_MSG.BPX","TPP_MENU.BPX") at +0x70 and a 2-button sprite list +0x28C; next GameOverScreen_StateWaitLoad
+0x08A2E2B8  func  GameOverScreen_StateWaitLoad     ; high: waits Menu_IsSoundLoaded and the layout, parts 0..1 anim 0xE, plays the game-over SE 0x1004; next GameOverScreen_StateMain
+0x08A2E118  func  GameOverScreen_StateMain         ; high: RenderLayer_FadeCtl, GameOverScreen_Draw, blinks the selected button (g_gameOverBlink % 20), fades +0x84 in, GameOverScreen_HandleInput
+0x08A2DDC8  func  GameOverScreen_HandleInput       ; high: once faded in: RIGHT 0x2000 / LEFT 0x8000 move +0x290 (SE 0x102D), confirm (bit 0) sets +0x294, SE 0x102A + 0x40F; next GameOverScreen_StateDone
+0x08A2E0EC  func  GameOverScreen_StateDone         ; high: GameOverScreen_Draw and +0x75 = 1 (finished)
+0x08A2DEC8  func  GameOverScreen_Draw              ; high: prints the spaced "GAME OVER" title (+0x88) centered and the "RETRY" / "EXIT" button labels (0x088FC198/0x088FC7F0 at y 0x90)
+0x09E579D0  data  g_gameOverBlink          4       ; medium: frame counter of GameOverScreen_StateMain (selected button highlighted while n % 20 < 10)
+
+# ---- TutorialMsg: tutorial message window (0x88-byte task at GameScene+0x98, created by EnforcerDemo_Init; shown via GameScene_EnterPause) ----
+#   +0x70 Cas2Layout "CAS2_MSG.BPX" (parts 0/1), +0x74 u8 ready, +0x7C current message id, +0x80 MsgWin (MsgWin_Open at 50,103 w 480 h 135), +0x85 u8 closed.
+#   Messages (NETMES): 0 TTRL_LV1_START, 1 TTRL_LV1_RETURN, 2 TTRL_LV1_DOAR, 3 TTRL_LV1_GATE, 4 TTRL_LV2_START, 5 TTRL_LV2_GATE, 6 TTRL_LV3_GATE_ROOM, 7 TTRL_LV3_END, 8 TTRL_DAMAGE.
+0x08A89768  data  kVtbl_TutorialMsg                ; high: stored at +0x4C by TutorialMsg_Ctor; slots +0xC TutorialMsg_Dtor, +0x1C TutorialMsg_Init, +0x24 TutorialMsg_Exit
+0x08A2FC74  func  TutorialMsg_Ctor                 ; high: Task_ctor + kVtbl_TutorialMsg, +0x7C/+0x80 = -1, +0x85 = 1 (closed), FontSystem_Acquire, LangText_AcquireSystemLanguage, update PTMF TutorialMsg_Update, state TutorialMsg_StateLoad; EnforcerDemo_Init (new 0x88 -> GameScene+0x98)
+0x08A2FC14  func  TutorialMsg_Dtor                 ; high: slot +0xC of kVtbl_TutorialMsg: Task_dtor + optional delete
+0x08A2FC0C  func  TutorialMsg_Init                 ; high: slot +0x1C of kVtbl_TutorialMsg, returns 1
+0x08A2FB60  func  TutorialMsg_Exit                 ; high: slot +0x24 of kVtbl_TutorialMsg: MsgWin_Close(+0x80), LangText_Release, FontSystem_Release, deletes the layout
+0x08A2FB40  func  TutorialMsg_Update               ; high: update PTMF (D_08A7ECE4): __ptmf_scall(this+0x64), returns 1
+0x08A2FA30  func  TutorialMsg_StateLoad            ; high: MsgWin_Open(0, 50, 103, 480, 135, colour 0xFFACFF77) -> +0x80 (auto next line), new Cas2Layout("CAS2_MSG.BPX","TPP_MENU.BPX") at +0x70, +0x74 = 1; next TutorialMsg_StateInitLayout
+0x08A2F9A4  func  TutorialMsg_StateInitLayout      ; medium: waits the layout, part anims, hidden; next TutorialMsg_StateWaitOpen
+0x08A2F8E8  func  TutorialMsg_StateWaitOpen        ; high: idle until +0x85 is cleared (TutorialMsg_Show), then parts 0/1 visible at alpha 1, SE 0x106E; next TutorialMsg_StateOpenAnim
+0x08A2F858  func  TutorialMsg_StateOpenAnim        ; high: when part 1's animation reaches its duration: MsgWin_SendCommand(+0x80, 2000) starts the text, SE 0x1093; next TutorialMsg_StateWaitConfirm
+0x08A2F7BC  func  TutorialMsg_StateWaitConfirm     ; high: while MsgWin_GetStatus != 0x3E9 (text done): SE 0x1094; confirm (D_09BC7BA0 bit 0) clears the text, g_tutorialMsgAlpha = 255; next TutorialMsg_StateFadeOut
+0x08A2F6D8  func  TutorialMsg_StateFadeOut         ; high: g_tutorialMsgAlpha -= 30 on parts 0/1; at 0 +0x85 = 1, parts hidden; back to TutorialMsg_StateWaitOpen
+0x08A2F5F8  func  TutorialMsg_Show                 ; high: (msg, id): if ready (+0x74) and id != +0x7C: picks "TTRL_*" label id from the table D_08A7ECB4, LangText "NETMES" text -> MsgWin_SetText(+0x80), +0x85 = 0; GameScene_EnterPause
+0x08A7ECB4  data  kTutorialMsgLabels       0x24    ; high: const char*[9] "TTRL_LV1_START".."TTRL_DAMAGE" (copied to the stack by TutorialMsg_Show)
+0x08A7ED20  data  g_tutorialMsgAlpha       4       ; high: float 255 -> 0 window alpha of TutorialMsg_StateFadeOut
+
+# ---- BossGauge: boss name + health gauge HUD task (0x98 bytes at Boss+0x7D8, created by Boss_Setup) ----
+#   +0x64 boss index (name label from D_08A7ED98: MSG_BOSS_KURON/KICHI/ISEKI), +0x68 u8 ready, +0x69 u8 visible, +0x6C state (0 loading, 1 idle/hidden, 2 shown, 3 fading out over 10 frames),
+#   +0x70 frame counter, +0x74 damage hold frames (12), +0x78 alpha, +0x7C max value (default 100.0), +0x80 current value, +0x84 displayed ratio (eases 0.025/frame),
+#   +0x88 recently lost part (drains 0.0125/frame), +0x8C target ratio, +0x90 ImageComponent, +0x94 SpriteList(3). Hidden while g_players[0]+0x95F or GameScene+0xF5 is set.
+0x08A89794  data  kVtbl_BossGauge                  ; high: stored at +0x4C by BossGauge_Ctor; slots +0xC BossGauge_Dtor, +0x1C BossGauge_Init, +0x24 BossGauge_Exit
+0x08A30694  func  BossGauge_Ctor                   ; high: Task_ctor + kVtbl_BossGauge, alpha 1.0, max 100.0, FontSystem_Acquire, LangText_AcquireSystemLanguage, BossGauge_CreateSprites, update PTMF BossGauge_Update; only caller Boss_Setup
+0x08A30634  func  BossGauge_Dtor                   ; high: slot +0xC of kVtbl_BossGauge: Task_dtor + optional delete
+0x08A3062C  func  BossGauge_Init                   ; high: slot +0x1C of kVtbl_BossGauge, returns 1
+0x08A30588  func  BossGauge_Exit                   ; high: slot +0x24 of kVtbl_BossGauge: deletes the ImageComponent +0x90 and SpriteList +0x94, LangText_Release, FontSystem_Release
+0x08A3060C  func  BossGauge_Update                 ; high: update PTMF (D_08A7ED68): BossGauge_Step, returns 1
+0x08A30154  func  BossGauge_Step                   ; high: state +0x6C (waits FontSystem/LangText -> idle; fade-out alpha 1 - n/10), eases the displayed ratio toward the target, drains the lost part after the damage hold, toggles the image component, BossGauge_Draw
+0x08A2FD14  func  BossGauge_Draw                   ; high: positions the 3 gauge sprites (SpriteList_Get) from the ratios and alpha +0x78, prints the boss name (NETMES label D_08A7ED98[+0x64]) at (7, 11)
+0x08A30028  func  BossGauge_CreateSprites          ; high: new SpriteList(3) -> +0x94, new ImageComponent (0x58) -> +0x90 attached with Proc_AttachComponent, initial sprite setup
+0x08A30508  func  BossGauge_Start                  ; high: (gauge, f12 max (0 -> 100), a1 boss index): +0x64 = index, visible, state 2, resets the ratios, BossGauge_SetValue(max); Boss_ShowHealthGauge
+0x08A303E4  func  BossGauge_SetValue               ; high: (gauge, f12 value): clamps to 0..max (+0x7C); on a drop the lost part goes to +0x88 and a 12-frame hold +0x74; +0x8C = value/max; Boss_SetHealthGauge
+0x08A304C8  func  BossGauge_FadeOut                ; high: if ready and not idle: state 3, counter 0, alpha 1 (fades out over 10 frames); Boss_EndBattle
+0x08A303DC  func  BossGauge_SetVisible             ; high: +0x69 = a1; Boss_SetCulled
+0x08A7ED98  data  kBossGaugeNameLabels     0xC     ; medium: const char*[3] NETMES labels of the boss names, indexed by BossGauge +0x64 (Boss_ShowHealthGauge passes D_08A71704[type])

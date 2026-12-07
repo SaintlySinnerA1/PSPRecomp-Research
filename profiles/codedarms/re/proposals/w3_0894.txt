@@ -1,0 +1,164 @@
+# w3_0894 -- names for 0x08940000..0x0894FFFF (Creature30 enemy, level gimmick resources (lifts/doors/anim objects), Boss1 (factory 37) AI/actions/damage, stage select helpers)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Object vtables follow gameplay.txt: obj+0xC0 holds (array - 8) and that address is named kVtbl_*; slot N at kVtbl+8+4*N.
+# Action tables (Creature_SetAction): 0x24-byte descriptors {+0 update PTMF, +0xC enter PTMF, +0x18 motion desc}; the PTMFs are zero in the image and the
+#   12-byte PTMF constants sit just before each table in (update, enter) pairs, action 0 first (checked on Boss1: pair 19 increments the phase,
+#   pair 20 is the death action, both match the indices Boss1_Update / Boss1_OnHit pass).
+
+# ---- Creature30 (factory type 30, 0x450 bytes; see w2_0893 for its actions) ------------------------------------------------
+# fields: +0x420 vec4 base pos (copy of +0x10 at setup), +0x430 own model (Model with joint mats), +0x434 motion speed scale, +0x438 yaw offset,
+#   +0x43C f32 turret/head yaw (clamped +-60 deg), +0x440/+0x442 s16 timers, +0x444 u8 turn-sound playing; states D_08A626A8 -> D_08A626C0 -> D_08A626D4/E0
+0x08941F14  func  Creature30_Ctor                  ; high: GameObject_CreateByType case 30: Creature_Ctor + vptr kVtbl_Creature30 (0x08A884F4)
+0x08A884F4  data  kVtbl_Creature30                 ; high: stored by Creature30_Ctor / Creature30_Dtor; 21 slots (overrides 0,1,5,6,7,9,10,16,17,20)
+0x08941EB4  func  Creature30_Dtor                  ; high: slot 0: vptr kVtbl_Creature30, Creature_Dtor, optional operator_delete
+0x08941E50  func  Creature30_Reset                 ; medium: slot 1: Creature_Reset then clears +0x410..+0x444 (two identity w=1.0 vec4s at +0x410/+0x420)
+0x08941A68  func  Creature30_SetCulled             ; medium: slot 5: when culled clears act seqs, frees shadow and hides model +0x430 (+0x42); when shown re-allocs/updates the shadow
+0x08941BC0  func  Creature30_Setup                 ; medium: slot 6 (msg 1): Creature_Setup, new(0x350) model 0x08976D3C -> +0x430 attached to the scene, world matrix from rot +0x1F0..+0x1F8 and pos +0x1E0, collision PTMFs +0x11C/+0x128, first state +0x68 = Creature30_StateLoad
+0x08941B5C  func  Creature30_Release               ; medium: slot 7 (msg 2): deletes model +0x430 (vtable slot 2) then Creature_Release
+0x0894129C  func  Creature30_OnHit                 ; high: slot 9 (msg 4): tail call Creature_HandleDamage(.., 3, action table D_08A620DC) (action 3 = dying)
+0x08941B04  func  Creature30_OnKill                ; medium: slot 10 (msg 5): if culled/hidden (+0xB7) GameObject_Kill, else Creature_SetAction 3 (dying); clears +0x3D6
+0x08941130  func  Creature30_BuildActSeq           ; medium: slot 20: ObjMgr_CollectSameType, switch D_08A357DC[7] on AI mode, ActSeq_Alloc + ActSeq_Compile of scripts D_08A62190/344/3FC/4CC/5D8/D_08A56180
+0x089415BC  func  Creature30_CollideSegment        ; medium: collision PTMF +0x11C (D_08A62690): segment vs the 16 effect-point spheres D_08A61DB0 (Math_SegmentHitsSphere, Segment_SphereIntersect), records HitList entries
+0x089412AC  func  Creature30_CollideSphere         ; medium: collision PTMF +0x128 (D_08A6269C): sphere vs effect points (Math_Dist3, ObjMgr_HitTestActors), records HitList entries
+0x08940F84  func  Creature30_StateLoad             ; medium: state PMF D_08A626A8: waits for model +0x430 ready (0x08976680), +0x2E8 = joint matrices, action 0, +0xB5 active = 1, next state D_08A626C0 (Creature30_StateStart)
+0x08940E4C  func  Creature30_StateStart            ; medium: state PMF D_08A626C0: Creature_PickOpenYaw4, waypoint, pauses itself while outside the player cell (GameObject_SetPause), shadow, optional Creature_StartStun, then Creature30_StateMain
+0x08940738  func  Creature30_StateMain             ; medium: state PMF D_08A626D4/D_08A626E0: Creature_UpdateActSeq/UpdateDot, action update PTMF, motion blend, model matrix, status FX (Creature30_SpawnStatusFx*), Creature30_FireShot, light, shadow
+0x08940098  func  Creature30_FireShot              ; medium: called by Creature30_StateMain: Bullet_Spawn from the muzzle joint, muzzle particle 8, flash light 0x088F8AE4 (0xFF80FFFF, radius 80), shot sound
+0x08940508  func  Creature30_UpdateTurretYaw       ; medium: called by Creature30_ActWalk/Run/Turn: Creature_ApplyPadTurn, turret yaw +0x43C steps toward the aim (10 deg steps, clamp 60 deg), turn sound while moving (+0x444), keeps +0x10 = +0x420
+
+# ---- AI action-script command (generic, used by ActSeq_ExecOpcode) ------------------------------------------------------------
+0x089410E8  func  ActCmd_InitTurnToPlayerHead      ; medium: ActSeq_ExecOpcode case (between TurnToPlayer and TurnToTargetObj): node +0x90 = D_08A626B4 (ActCmd_TurnToPlayerHead), optional flag 0x400 in +0xA0
+0x08941004  func  ActCmd_TurnToPlayerHead          ; medium: like ActCmd_TurnToPlayer but aims at the local player pos +13.0 y (head): 0x08906C58 yaw/pitch -> ActCmd +0x40..+0x4C, ActCmd_TurnStep, ActRunner_StepCmd when reached
+
+# ---- level gimmick resources (LevelObj+0x1B0; built once per level by LevelGimmicks_Init) -----------------------------------
+# layout: +0 owner, +4 level pak, +8 TexSet (TP.BPX), +0xC lift Model, +0x10 door Model, +0x14..+0x20 lift arrow Models MARK_N/E/W/S, +0x24 anim-object
+#   entries (0x58 bytes each, +0x3C motion player, +0x44 u8 loop, +0x48..+0x54 params, +0x4C f32 frame), +0x1624 anim-object count, +0x1628 lift records
+#   (36 bytes), +0x1F28 door records, +0x4E94 s16 index map, +0x511C, +0x5220 lift collision (COLL.BPX C.BIN), +0x67E8 destructible-prop records
+0x08943F64  func  LevelGimmicks_Init               ; high: (this, owner, pak) from Level_CreateGimmicks: clears the tables, ++g_levelGimmicksCount, "MDL.BPX"/"MODEL.BPX"/"TP.BPX" TexSet +8, then Lift_LoadModels, LevelGimmicks_LoadDoors, LevelGimmicks_LoadAnimObjects, LevelGimmicks_LoadGoalPoints, LevelGimmicks_LoadPmPos
+0x08943DB0  func  LevelGimmicks_Release            ; medium: from LevelObj_OnRelease: --g_levelGimmicksCount, operator_delete of the loaded models/arrays
+0x09BEAE00  data  g_levelGimmicksCount   4         ; medium: incremented by LevelGimmicks_Init, decremented by LevelGimmicks_Release
+0x08943A70  func  LevelGimmicks_LoadDoors          ; high: "MDL.BPX"/"MODEL.BPX" door Model -> +0x10; RlvRamp_GetDoors records -> +0x1F28 (pos rotated by Rlv_RotateOffset90, room id), door style from LevelGimmicks_GetDoorMotionSet
+0x08941F98  func  LevelGimmicks_GetDoorMotionSet   ; medium: (gd, out[8 words]) fills 4 motion/part ids by GameData_GetSectorVariant (0/1/2) and GameData_GetLevelDefFlag (e.g. 5,9,4,13 / 4,8,3,12 / 2,10,1,14), angles 180/270
+0x089428A4  func  LevelGimmicks_LoadAnimObjects    ; high: "MOTION_AO.BPX","AOD_POS.BPX","AO_" models with "MOTION.BPX"/"BDB.BIN"/"COLL.BIN": builds the 0x58-byte entries at +0x24 (count +0x1624), MotionPlayer_ctor, CollModel_Relocate
+0x08942170  func  LevelGimmicks_LookupAnimObjParams ; high: (?, entry, name) strcmp against table D_08A627D4 ("AO_A_J_03_000"..., 0x18-byte rows) -> entry +0x44 loop flag, +0x48..+0x54 params (default 40)
+0x08A627D4  data  kAnimObjParams                   ; high: 0x18-byte rows {char* "AO_x_x_xx_xxx", u8 loop, 4 words}; null-terminated; read by LevelGimmicks_LookupAnimObjParams
+0x089426E0  func  LevelGimmicks_LoadGoalPoints     ; medium: RlvRamp_GetGoalPoints into a local array, room ids (RlvRoom_GetCellRoomId) -> tables
+0x08942344  func  LevelGimmicks_LoadPmPos          ; high: "PM_POS.BPX": RlvLay var entries of a type (RlvLay_CountVarEntriesOfType/GetVarEntries) rotated by Rlv_RotateOffset90 into position records
+0x08942694  func  PmPosArray_Delete                ; medium: array-delete helper passed to __construct_new_array/__destroy_new_array by LevelGimmicks_LoadPmPos (operator_delete when count > 0)
+0x089426D8  func  PmPosEntry_ctor                  ; medium: trivial "return this" element ctor passed by LevelGimmicks_LoadPmPos
+0x08942218  func  LevelGimmicks_UpdateAnimObjects  ; medium: per frame from LevelObj_StateRun: for each of +0x1624 entries (0x58 bytes) advances frame +0x4C by 1.0 and sets it on the motion object (+0x3C, vtable slot) until the motion length, wraps to 0
+0x089420E0  func  LevelGimmicks_GetModelName       ; high: (gimmicks, outName, idx): "MDL.BPX"/"MODEL.BPX" Pak_GetEntry(idx) name copied up to the '.'; from DestructiblePropEx_Setup
+0x08942304  func  LevelGimmicks_GetAnimObj         ; medium: returns this + 0x24 + idx*0x58 (entry idx); from destructible-prop setup (DestructibleProp_InitBody, 0x0884F64C, 0x0884DDAC)
+0x08942324  func  LevelGimmicks_GetDoorModel       ; high: returns +0x10 (door Model set by LevelGimmicks_LoadDoors); Door_Setup
+0x0894233C  func  LevelGimmicks_GetLiftModel       ; high: returns +0xC (lift Model set by Lift_LoadModels); Lift_Setup
+0x0894232C  func  LevelGimmicks_GetLiftMark        ; high: returns +0x14[i] (MARK_N/E/W/S.BIN models set by Lift_LoadModels); Lift_Setup calls it for i = 0..3
+0x08942210  func  LevelGimmicks_GetLiftColl        ; high: returns +0x5220 (lift "COLL.BPX" C.BIN collision set by Lift_LoadModels); Lift_Setup
+0x08A620DC  data  kCreature30Actions               ; high: action table passed to Creature_SetAction by every Creature30 action/state (0x24-byte descriptors)
+
+# ---- Boss1 (factory type 37, 0x8D0 bytes, Boss subclass, models EZ001A/EZ001B) ------------------------------------------------
+# Boss base state flow (kVtbl slots, called from the 0x089C8xxx Boss states): 21 InitFields (ctor/reset), 22 LoadModels (Setup), 23 ReleaseResources
+#   (Release), 24 nop, 25 LoadDeathEffect (load state; ends with action 1), 26 Update (every frame from the main state), 27 SetVisible (start state).
+# Boss1 fields: +0x188 f32 health (Actor_ApplyDamage), +0x278 AI pad bits from the ActSeq scripts (read by Boss1_SelectAction), +0x28C target perch id,
+#   +0x2EC action update PTMF, +0x3CE s16 current action, +0x3D0 s16 AI mode (script selector, set via 0x089C8700), +0x410 action sub-step,
+#   +0x7E0 vec4 jump velocity (gravity -0.75/frame on +0x7E4), +0x7F0 rot speed, +0x800 vec4 jump landing pos, +0x810 vec4 landing rot, +0x830 turn rate,
+#   +0x834 jump apex, +0x83C u8 lean side, +0x844 f32 recent damage (>10 -> flinch action 17, decays 1/frame), +0x848 flinch cooldown (60),
+#   +0x84C f32 damage taken on this perch (>20, >15 on perch 3 -> forced relocate), +0x850 current perch (0..4), +0x854 previous perch, +0x85D..+0x860 relocate flags,
+#   +0x868 motion variant, +0x86C dynamic light id (LevelLight_AddDynamic), +0x874 phase (0 -> 1 via action 19), +0x878 int phase-2 health threshold
+#   (= 30% of the starting health), +0x87C, +0x87F rebuild-AI flag, +0x880 u8 dead, +0x881 u8 invulnerable (1 until the intro ends), +0x882 hit voice,
+#   +0x884 hit-flash frames, +0x88C f32 damage scale (1.0), +0x890 {u8 pending, int kind 1/2} minion spawn request, +0x8A8/+0x8AC glow light level,
+#   +0x8B0 obj*[4] spawned effect objects (killed when idling), +0x8B8/+0x8BC ObjType45 dust objects, +0x8C0 boss model (+0xB4 joint matrices),
+#   +0x8C4 joint mats, +0x8C8 TexSet (EFFECT.BPX), +0x8CC R_B1_DIE effect task.
+0x0894FA9C  func  Boss1_Dtor                       ; high: slot 0 of kVtbl_Boss1: vptr, Boss_Dtor (0x089C9640), optional operator_delete
+0x0894F908  func  Boss1_InitFields                 ; medium: slot 21 (called by Boss ctor/reset 0x089C9308): clears +0x7E0..+0x8CC, +0x86C = -1, +0x881 invulnerable = 1, +0x88C = 1.0, registers 15 sound ids D_08A638C8 (0x089C6E0C)
+0x08A638C8  data  kBoss1SoundIds                   ; medium: 15 words passed one by one to 0x089C6E0C by Boss1_InitFields
+0x0894F608  func  Boss1_ReleaseResources           ; medium: slot 23 (from Boss Release 0x089C8784): LevelLight_RemoveDynamic(+0x86C), GameObject_Kill of +0x8B0[0..3], releases model +0x8C0, TexSet +0x8C8, effect +0x8CC
+0x0894F600  func  Boss1_Slot24Nop                  ; high: slot 24: empty
+0x0894F0A4  func  Boss1_Update                     ; medium: slot 26 (every frame from the Boss main state): Boss1_SelectAction, Boss1_UpdateDamageReactions, action update PTMF +0x2EC, dust ObjType45 while walking, Boss1_UpdateHeadAim, hit-zone joints 0x12/.. (0x089C7398), Boss1_StompDamagePlayer, phase change: health < +0x878 in phase 0 and idle -> action 19, hit flash (g_lightPresets), Boss1_CalcGlowTarget, Boss1_UpdateGlowLight, minion spawn request +0x890 -> Boss1_SpawnMinionsNearPlayer / Boss1_SpawnMinionsAtCorners
+0x0894F06C  func  Boss1_SetVisible                 ; medium: slot 27 (Boss start state): model +0x8C0 +0x6A = a1, same for the effect task +0x8CC (0x08A18200)
+0x0894F064  func  Boss1_OnMsg5Nop                  ; high: slot 10 (msg 5): empty
+0x0894D3EC  func  Boss1_BuildActSeq                ; high: slot 20: ObjMgr_CollectSameType, picks an ActSeq script by AI mode +0x3D0 (0, 8, 0xB/0xC/0xD, 0x1C, switch D_08A357F8[19]) and phase +0x874 / +0x87C, ActSeq_Alloc + ActSeq_Compile (scripts D_08A63904..D_08A65080)
+0x0894DD30  func  Boss1_OnHit                      ; medium: slot 9 (msg 4): ignored when health <= 0, dead +0x880 or invulnerable +0x881; Actor_PushHitId, unpacks hit pos/dir, Creature_OnItem1EAlert (voice 0x135D, AI mode 0xB/0xC/0xD by perch), hit sphere test against kBoss1HitSpheres, Boss1_ApplyDamage (x1.0 weak zone, x0.8 others), Creature_ApplyHitReaction, heavy hits -> action 18 (stagger)
+0x08949020  func  Boss1_ApplyDamage                ; medium: (boss, zone 0..4, hit, scale f12): per-zone value from params +0x2B4 (+0x28/+0x34/+0x40/+0x4C), x damage scale +0x88C, Actor_ApplyDamage; returns health lost
+0x08949160  func  Boss1_GetHitZone                 ; medium: joint id -> zone 1..4 via kBoss1HitZoneJoints (zone 1: joints 3/0x23, 2: 0x35, 3: 5, 4: 6), 0 otherwise
+0x08A6529C  data  kBoss1HitZoneJoints              ; medium: joint lists read by Boss1_GetHitZone: {3,0x23} {0x35} {5} {6}
+0x08A62A10  data  kBoss1HitSpheres                 ; medium: hit-sphere records (offset, radius, +0x14 joint) used by Boss1_OnHit, Boss1_CollideSphere/Segment and Boss1_TransformByJoint*
+0x0894B3C0  func  Boss1_UpdateDamageReactions      ; medium: per frame (Boss1_Update): recent damage +0x844 > 10 -> action 17 (flinch, cooldown +0x848 = 60); perch damage +0x84C > 20 (15 on perch 3) -> relocate AI mode 0x19/0x1A; health <= 0 -> +0x880 = 1 and AI mode 0x1C (death script)
+0x0894B61C  func  Boss1_SelectAction               ; medium: per frame: turns AI pad bits +0x278 (0x08000000 hold, 0x04000000, 0x01000000, 0x20000000, 0x800000, 0x400000, 0x200000, 0x10000000 ...) into actions 16, 20 (death), 5/6 (jump), 3, 7, 15, 8/10 (reposition), 9 (walk), 11 (shoot); clears the consumed bits; AI modes 0x15/0x16
+0x0894BC40  func  Boss1_CalcGlowTarget             ; medium: counts the boss's live bullets (types 0x34002A..0x34002C, 0.7 each) plus player proximity (< 100) into +0x8AC (0..1), 0x089C6B00
+0x08948F10  func  Boss1_UpdateGlowLight            ; medium: eases +0x8A8 toward +0x8AC (x0.1) and sets the dynamic light +0x86C colour (255/200/100 scale) via LevelLight_SetDynamicColor
+0x0894BDFC  func  Boss1_UpdateHeadAim              ; medium: per frame: yaw toward the target (Math_WrapAngle, cos/sin) applied to a joint override (0x089826D8)
+0x0894AE48  func  Boss1_StompDamagePlayer          ; medium: per frame: foot joints 0x11/0x19 (0x089825A8) vs the local player (Math_DistXZ, radii 15..50), sends a hit message (Hit_PackPayload, GameMsg_Send2)
+0x089494E4  func  Boss1_CalcAimAngles              ; medium: (boss, out yaw/pitch, target): Math_Atan2 from the model joint to the target relative to rot +0x1F4/+0x1F0; used by the shooting actions and Boss1_SelectAction
+0x0894EFEC  func  Boss1_GetAimPoint                ; medium: PTMF D_08A650D8 (registered by Boss1_LoadModels via 0x089C7430): world point = model joint offset D_08A650F0 (lock-on/aim point)
+0x0894EA54  func  Boss1_CollideSegment             ; medium: collision PTMF +0x110/+0x11C (D_08A650B4/D_08A650C0): segment vs kBoss1HitSpheres (Math_SegmentHitsSphere, Segment_SphereIntersect), Boss1_GetHitZone, HitList_Add
+0x0894E6A0  func  Boss1_CollideSphere              ; medium: collision PTMF +0x128 (D_08A650CC): sphere vs kBoss1HitSpheres (Math_Dist3), Boss1_GetHitZone, HitList_Add
+0x0894EEE8  func  Boss1_TransformByJoint           ; medium: slot 16 (overrides Actor_TransformByJointDefault): point through joint matrix (0x0896BDE8) of a kBoss1HitSpheres joint
+0x0894ED84  func  Boss1_TransformByJoint2          ; medium: slot 17 (overrides Actor_TransformByJoint2Default): same with the joint index argument
+0x08949210  func  Boss1_LocalToWorld               ; medium: rotation (Mtx44_ApplyEulerRotation) + translation matrix with a +-20 side offset chosen by +0x83C, transforms a point; used by the collision PTMFs
+0x089493E8  func  Boss1_JumpPointToWorldA          ; medium: same rotation+translation transform for the jump launch (Boss1_JumpLaunch)
+0x089492EC  func  Boss1_JumpPointToWorldB          ; medium: second transform of Boss1_JumpLaunch (landing side)
+0x08949658  func  Boss1_AlignToGround              ; medium: rays from 80 above to 160 below at yaw +0x1F4 (Level_RaycastObj, D_08A65284) -> ground normal (0x089824CC, 0x0898301C) -> body pitch/roll; from Boss1_MoveStep / Boss1_TurnOnPerch
+0x08949C80  func  Boss1_MoveStep                   ; medium: 10 callers (walk/shoot/idle actions): plays or blends the move motion (MotionCtl_Play/Change), turns toward the target (Math_AngleDelta), Boss1_AlignToGround
+0x0894CCD4  func  Boss1_PickClearYaw               ; medium: 7 callers: scans yaws in 30 deg steps (5 deg tolerance) with 60-unit Level_RaycastObj rays, returns a clear heading
+0x0894D164  func  Boss1_IsPathClear                ; medium: from Boss1_CheckRunPath: 39/40-unit rays + Level_SphereCastObj radius 38 + two side rays (21 units) -> blocked?
+0x089498F0  func  Boss1_CheckRunPath               ; medium: from Boss1_ActRun: probes ahead and down (10/-160) with Level_RaycastObj and Boss1_IsPathClear
+0x0894C970  func  Boss1_PickWaypointNearPlayer     ; medium: random directions around the local player, Level_RaycastObj + Waypoint_FindNearest, caches 10 candidates in D_08A65110; also used by 0x089EF65C
+0x0894AD54  func  Boss1_PrepareJump                ; medium: clears velocity +0x7E0, target rot +0x810/+0x814 toward the perch +0x28C (LevelObj), apex +0x834, Boss1_PickClearYaw
+0x0894A9A8  func  Boss1_JumpLaunch                 ; medium: computes launch velocity (+0x7E0, gravity -0.75, apex) and rot speed toward the landing perch, take-off sound 0x1352, then Boss1_JumpFlight
+0x0894A438  func  Boss1_JumpFlight                 ; medium: ballistic flight (+0x7E4 -= 0.75); on landing snaps to +0x800/+0x810, dust ObjType45 (D_08A651F8), PlayerCamera_Shake (g_boss1CamShake), +0x854 = old perch, +0x850 = +0x28C
+0x0894A2FC  func  Boss1_TurnOnPerch                ; medium: after landing turns to face the arena (Math_AngleDelta, rate +0x830 0.3) with Boss1_AlignToGround, plays the turn motion
+0x08A65240  data  g_boss1CamShake        0x30      ; medium: three {x,y,f32 0.9,int frames 16/10/20} shake parameter sets written/read by Boss1 jump/stomp actions before PlayerCamera_Shake
+0x0894C2F4  func  Boss1_SpawnMinionsNearPlayer     ; medium: request kind 2 (+0x890): ObjMgr_SpawnAtWithLocalId of type 0x089C84E4() at random points around the local player (D_08A651A0 table), capped by a live count (0x089C8518)
+0x0894C620  func  Boss1_SpawnMinionsAtCorners      ; medium: request kind 1: ObjMgr_SpawnAtWithLocalId at the arena corners D_08A65160 ((15|385),160,(15|385)), capped by a live count (0x089C8518)
+0x08A65160  data  kBoss1MinionCorners              ; medium: 4 vec4 spawn points used by Boss1_SpawnMinionsAtCorners
+0x09BEBF10  data  g_boss1ModelFile      4          ; medium: "EZ001A.BPX" or "EZ001B.BPX" chosen by Boss1_LoadModels (variant from 0x089C84CC)
+0x08A63488  data  kBoss1Actions         0x2F4      ; high: 21 action descriptors (0x24 each) passed to Creature_SetAction by every Boss1 action; motion ids at +0x1A
+
+# ---- Boss1 actions (index = kBoss1Actions slot; update / enter PTMF) ------------------------------------------------------
+0x08948CE4  func  Boss1_ActIdle                    ; medium: action 0 update: Boss1_MoveStep, probes ahead (Level_RaycastObj), chooses AI mode 9 or 0xE
+0x08948EAC  func  Boss1_ActEnterIdle               ; medium: action 0 enter: GameObject_Kill of the 4 effect objects +0x8B0
+0x08948C8C  func  Boss1_ActWaitIntro               ; medium: action 1 update (set by Boss1_LoadDeathEffect): waits for GameData +0x1A33 (intro event done) -> action 2
+0x08948CDC  func  Boss1_ActEnterWaitIntro          ; high: action 1 enter: empty
+0x08948B7C  func  Boss1_ActIntro                   ; medium: action 2 update: plays motion 0x13, clears invulnerable +0x881, AI mode 8, then action 0
+0x08948C60  func  Boss1_ActEnterIntro              ; medium: action 2 enter: clears rot +0x1F0..+0x1F8 and +0x464
+0x089488E8  func  Boss1_ActSidestep                ; medium: action 3 update: back to action 0 at motion end
+0x08948924  func  Boss1_ActEnterSidestep           ; medium: action 3 enter: rays 30/80 units at +-90 deg (Level_RaycastObj) pick the free side, plays the side motion (GameRand_Int)
+0x089488A4  func  Boss1_ActPlayOnce4               ; medium: action 4 update: back to action 0 at motion end (motion 0)
+0x089488E0  func  Boss1_ActEnterNop4               ; high: action 4 enter: empty
+0x0894874C  func  Boss1_ActJump                    ; medium: action 5 update: wind-up motion 0x15, Boss1_JumpLaunch, Boss1_JumpFlight, Boss1_TurnOnPerch, then action 0
+0x08948834  func  Boss1_ActEnterJump               ; medium: action 5 enter: Boss1_PrepareJump, wind-up motion 0x1D or 0x14 by perch +0x850
+0x08948698  func  Boss1_ActLeap                    ; medium: action 6 update: Boss1_JumpFlight then Boss1_TurnOnPerch, then action 0
+0x0894871C  func  Boss1_ActEnterLeap               ; medium: action 6 enter: Boss1_PrepareJump + Boss1_JumpLaunch at once (jump without wind-up)
+0x08948648  func  Boss1_ActPlayOnce7               ; medium: action 7 update: back to action 0 at motion end (motion 0x1C)
+0x08948684  func  Boss1_ActEnterNop7               ; high: action 7 enter: empty
+0x08948310  func  Boss1_ActReposition              ; medium: action 8 update: toward the player / a waypoint near him (Boss1_PickWaypointNearPlayer, Creature_GetWaypoint), picks walk 9, shoot 11 or jump 5, AI mode 0x15
+0x0894862C  func  Boss1_ActEnterReposition         ; medium: action 8 enter: clears +0x464 and step +0x410
+0x08947C68  func  Boss1_ActWalk                    ; medium: action 9 update: Boss1_MoveStep with heavy footsteps: sounds 0x1355/0x1356, particle 0x9D at the foot offsets D_08A65210/D_08A65230, dust ObjType45, PlayerCamera_Shake
+0x089482E8  func  Boss1_ActEnterWalk               ; medium: action 9 enter: +0x464 = 0, walk motion speed +0x2D0 = 2.0 (2.5 in phase 2, +0x874 != 0)
+0x08946FE0  func  Boss1_ActRun                     ; medium: action 10 update: charges along a checked path (Boss1_CheckRunPath, 0x089C9130), motion 0x14/1, sound 0x1353/0x1355/0x1356, particles 0x9C/0x9D, camera shake; ends in action 9 or 0
+0x08947C50  func  Boss1_ActEnterRun                ; medium: action 10 enter: step +0x410 = 0, roar sound 0x135C
+0x08946A44  func  Boss1_ActShoot                   ; medium: action 11 update: turns to the player (Boss1_MoveStep, Boss1_PickClearYaw), motion 8/9, muzzle particle 0x98 at joint 0x12, Bullet_Spawn type 0x34002A, sound 0x1357, then action 0
+0x08946FD8  func  Boss1_ActEnterShoot              ; medium: action 11 enter: step +0x410 = 0
+0x08946594  func  Boss1_ActShootStanding           ; medium: action 12 update: aims from joint 0x12 (Math_DistXZ/AngleDelta), Bullet_Spawn type 0x34002A, sound 0x1357, then action 0
+0x08946A3C  func  Boss1_ActEnterShootStanding      ; medium: action 12 enter: +0x464 = 0
+0x08945C48  func  Boss1_ActChargeShot              ; medium: action 13 update: charge effect particle 0x9E + loop sounds 0x1359/0x135A at joint 0x12 while turning (Boss1_CalcAimAngles), then particle 0x98 + Bullet_Spawn 0x34002A + sound 0x1357, motion 0x13, action 0
+0x0894658C  func  Boss1_ActEnterChargeShot         ; medium: action 13 enter: step +0x410 = 0
+0x08944F58  func  Boss1_ActChargeBarrage           ; medium: action 14 update: like Boss1_ActChargeShot but while walking (Boss1_MoveStep), several shots, motions 2/4/6 -> 5/7, ends with action 0
+0x08945C34  func  Boss1_ActEnterChargeBarrage      ; medium: action 14 enter: step +0x410 = 0, +0x468 = +0x2A0, +0x464 = 0
+0x08944EA8  func  Boss1_ActTaunt                   ; medium: action 15 update: Boss1_MoveStep in place, action 0 at motion end
+0x08944F0C  func  Boss1_ActEnterTaunt              ; medium: action 15 enter: random voice from kBoss1TauntSounds (GameRand_Int 3) via Sd_PlayAt
+0x08A652B4  data  kBoss1TauntSounds                ; medium: u16 sound ids {0x135C,0x135D,0x135F} picked by Boss1_ActEnterTaunt
+0x08944E50  func  Boss1_ActHold                    ; medium: action 16 update: waits for AI bit 0x08000000 (+0x278) to clear -> action 0
+0x08944E94  func  Boss1_ActEnterHold               ; medium: action 16 enter: sound 0x135F
+0x08944C90  func  Boss1_ActFlinch                  ; medium: action 17 (set by Boss1_UpdateDamageReactions) update: motion 0xF then action 0 and an AI mode (0xA/0xE) by +0x3D0 and phase
+0x08944DC4  func  Boss1_ActEnterFlinch             ; medium: action 17 enter: kills the effect objects +0x8B0, sound 0x135F, stops loop sound 0x1359 (0x089C6CCC)
+0x08944A64  func  Boss1_ActStagger                 ; medium: action 18 (set by Boss1_OnHit) update: recovery motion 0xD/0xB by +0x868, then action 0 and AI mode 0xA/0xE
+0x08944BC4  func  Boss1_ActEnterStagger            ; medium: action 18 enter: kills the effect objects, motion 0xC/0xA, motion speed +0x2CC = -1.0 / +0x2D0 = 1.5, sound 0x135F, stops loop 0x1359
+0x089449D4  func  Boss1_ActPhaseChange             ; medium: action 19 (set by Boss1_Update when health < 30%) update: at motion end ++phase +0x874 (AI mode 0x13 in phase 1), +0x87F = 1, action 0
+0x08944A4C  func  Boss1_ActEnterPhaseChange        ; medium: action 19 enter: clears +0x882, roar sound 0x135E
+0x089440F4  func  Boss1_ActDying                   ; medium: action 20 update: explosion particles 0x97 and vlist emitter 0xE1 at random joints, R_B1_DIE effect (0x08A18208), loop sounds 0x1360/0x1361, then 0x089C7938 and GameObject_Kill
+0x08944930  func  Boss1_ActEnterDying              ; medium: action 20 enter: clears +0x402/+0x464, 0x089C6B54, loop sound 0x1360, kills the effect objects, 0x089C856C(0xFF), +0x890 = 0, 0x089C7A18
+
+# ---- stage select -------------------------------------------------------------------------------------------------------------
+0x0894FCF4  func  StageSelect_RefreshMapParts      ; medium: 7 callers in StageSelect_StateMain/StateLoadText: hides layout parts 8..0x17 (Cas2Layout_SetPartVisible) then shows/positions/fades the parts for selection +0x90 (+0xB8/+0xB9)
+0x0894FF98  func  StageSelect_DrawCaption          ; medium: from StageSelect_StateMain: MenuText_SetFace/SetColor/SetFrameFromPart then MenuText_PrintfCentered("%s")

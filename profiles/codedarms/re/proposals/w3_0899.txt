@@ -1,0 +1,190 @@
+# w3_0899 -- names for 0x08990000..0x0899FFFF (drop-shadow manager, intro movie proc, multiplayer terminal menu, power/UMD helpers, save-data manager + request queue, multiplayer lobby room helpers)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Task vtables (stored ptr = table - 8): slot 0 Task_Delete, 1 dtor, 5 Init (vt+0x1C, state 0), 7 Exit (vt+0x24, state 3); run state = PTMF at +0x50 (Task_Step).
+# PTMFs are 12 bytes {delta, vindex, func}; "PTMF D_X" below names the struct whose func word is at X+8.
+
+# ---- drop-shadow manager (g_shadowMgr, created by Model_SetupJoints) ------------------------------------
+# ShadowMgr (Task, 0xA0+): +0x50 state PTMF, +0x64/+0x68 load flags, +0x6C float 100000.0 (max floor height for the projector), +0x70 next free-slot search index,
+#   +0x74 used slot count, +0x78 ShadowTexComp*, +0x80 FileReq (GAMECOMMON.BPX), +0x84 texture (TP.BPX), +0x88 Model*[n] receivers, +0x8C Mtx44[n] receiver matrices,
+#   +0x90 receiver source ptrs, +0x94 receiver count n (ctor a3), +0x98 ShadowRecvComp*[n], +0x9C render-state object (0x10C).
+# Slot table g_shadowSlots: 20 x 12 bytes {+0 owner ptr (0 = free), +4 ptr (its +0x34 float = height used as projection top), +8 float scale}.
+0x08990948  func  ShadowMgr_Ctor                   ; high: Task_ctor + vptr kVtbl_ShadowMgr, writes g_shadowMgr, state PTMF D_08A6BD30 -> ShadowMgr_StateLoad; builds g_shadowClut alpha ramp, clears g_shadowSlots, new ShadowTexComp (0x180) attached; (this, receiverModels, receiverMtx, count); 3 callers in Model_SetupJoints
+0x08990728  func  ShadowMgr_Dtor                   ; high: kVtbl_ShadowMgr slot 1: delete[] receiver arrays, FileReq_Close(+0x80), clears g_shadowMgr, Task_dtor
+0x08990720  func  ShadowMgr_Init                   ; high: kVtbl_ShadowMgr slot 5 (Init), returns 1
+0x08990440  func  ShadowMgr_Exit                   ; high: kVtbl_ShadowMgr slot 7 (Exit), returns 1
+0x08990448  func  ShadowMgr_StateLoad              ; high: state PTMF D_08A6BD30: FileReq_Open "GAMECOMMON.BPX", Pak_FindFile "MODEL_COMMON.BPX" and "TP.BPX" (shadow texture, CLUT = g_shadowClut), Model_Ctor per receiver, ShadowRecvComp_Ctor per receiver
+0x08990100  func  ShadowMgr_AllocSlot              ; high: (mgr, owner, ptr, f12 scale) -> first free g_shadowSlots index (0..19) or -1; +0x74++ ; Creature_AllocShadow passes scale 1.0
+0x089900C8  func  ShadowMgr_FreeSlot               ; high: (mgr, idx) clears g_shadowSlots[idx] to {0,0,1.0}, +0x74--; Creature_FreeShadow/Release
+0x08990194  func  ShadowMgr_ProjectOnReceivers     ; high: (mgr, vec3 pos, f12 radius): highest active slot height (clamped by +0x6C), then for every receiver whose AABB (+8..+0x1C) overlaps pos +- 1.42*r sets up ShadowRecvComp (+0x78 model, +0x80 pos, +0x90/+0x94 = 2r, +0xA0 = 1/2r, +0xB4 = -1/2r) and draws it (ShadowRecvComp_Draw); from ShadowTexComp_Draw
+0x08A889EC  data  kVtbl_ShadowMgr                  ; high: stored at +0x4C by ShadowMgr_Ctor/Dtor; slots Task_Delete, ShadowMgr_Dtor, Task_KillTree, Task_Kill, Task_SetPause, ShadowMgr_Init, Task_DefaultPausedUpdate, ShadowMgr_Exit, Task_KillVirtual
+0x09E34960  data  g_shadowClut         0x400       ; high: 256 x u32 CLUT built by ShadowMgr_Ctor (alpha (0xC0 - 6*i) << 24 for i < 32, else 0); bound as the TP.BPX palette in ShadowMgr_StateLoad
+0x09E34D60  data  g_shadowSlots        0xF0        ; high: 20 x 12-byte shadow slots (see header); ShadowMgr_AllocSlot/FreeSlot/ProjectOnReceivers, ShadowTexComp_Draw
+0x09E34E50  data  g_shadowQuadVerts                ; medium: vertex block filled by ShadowTexComp_Ctor and used by ShadowTexComp_BuildQuadList (textured quad corners)
+# Receiver component (RenderComponent subclass, 0xE0): +0x28 layer, +0x64 u8 needs-clip, +0x70..+0x78 model/src/owner, +0x7C u8 active, +0x80 vec4 centre, +0x90/+0x94 size, +0xA0/+0xB4 texgen scales, +0xD0..+0xD8 matrices
+0x089913E8  func  ShadowRecvComp_Ctor              ; high: RenderComponent_ctor + vptr kVtbl_ShadowRecvComp, update PTMF D_08A6BD68 -> ShadowRecvComp_Update, draw PTMF D_08A6BD74 -> ShadowRecvComp_Draw; from ShadowMgr_StateLoad
+0x08991388  func  ShadowRecvComp_Dtor              ; high: kVtbl_ShadowRecvComp slot 1: RenderComponent_dtor + optional delete
+0x08991354  func  ShadowRecvComp_Update            ; high: update PTMF (D_08A6BD68): Component_SubmitToLayer
+0x0899130C  func  ShadowRecvComp_Draw              ; high: draw PTMF (D_08A6BD74) and ShadowMgr_ProjectOnReceivers: sceGuEnable + ShadowRecvComp_DrawProjected
+0x0899104C  func  ShadowRecvComp_DrawProjected     ; medium: gum push/load receiver matrix, ShadowRecvComp_FrustumTest, draws the receiver model with projected shadow texture (blend func), clears +0x7C
+0x08990C94  func  ShadowRecvComp_FrustumTest       ; medium: transforms the 8 AABB corners by the view-proj matrix (D_09BB4528+0xC0); returns 0 when all outside one plane, 1 otherwise; +0x64 = 1 when partially clipped
+0x08A88A18  data  kVtbl_ShadowRecvComp             ; high: stored by ShadowRecvComp_Ctor/Dtor; slots Component_Delete, ShadowRecvComp_Dtor, RenderComponent_Draw
+# Shadow texture component (0x180): +0x10 draw PTMF, +0x74 render-state object, +0x78 owner ShadowMgr, +0x7C..+0x84 GE lists
+0x08991AB8  func  ShadowTexComp_Ctor               ; high: RenderComponent_ctor + vptr kVtbl_ShadowTexComp, draw PTMF D_08A6BD80 -> ShadowTexComp_Draw, fills g_shadowQuadVerts, GeList_Ctor/Emit; created by ShadowMgr_Ctor (+0x78)
+0x08991A24  func  ShadowTexComp_Dtor               ; high: kVtbl_ShadowTexComp slot 1: RenderComponent_dtor + optional delete
+0x0899152C  func  ShadowTexComp_Draw               ; medium: draw PTMF (D_08A6BD80): renders the shadow blobs of active g_shadowSlots into an offscreen texture (sceGuOffset/Viewport/Scissor, TexSync/Flush), then ShadowMgr_ProjectOnReceivers per slot
+0x08991CB0  func  ShadowTexComp_BuildQuadList      ; medium: GE display list: TexFunc/TexMode/TexImage + DrawArray over g_shadowQuadVerts; from ShadowTexComp_Ctor
+0x08A88A2C  data  kVtbl_ShadowTexComp              ; high: stored by ShadowTexComp_Ctor/Dtor; slots Component_Delete, ShadowTexComp_Dtor, RenderComponent_Draw
+
+# ---- intro movie proc (between the Konami logo and the title) -----------------------------------------
+0x08992010  func  IntroMovieProc_Ctor              ; high: Proc_ctor + vptr kVtbl_IntroMovieProc; +0x50 = new MovieTask (0x88, MovieTask_Create 0x08A054F0) with +0x80 = 0x201, optional 0x08A051AC; state PTMF D_08A6BD90 -> IntroMovieProc_StateWaitMovie; only caller KonamiLogoTask_StateFadeout
+0x08991FB0  func  IntroMovieProc_Dtor              ; high: kVtbl_IntroMovieProc slot 1: Proc_dtor + optional delete
+0x08991F14  func  IntroMovieProc_StateWaitMovie    ; high: when movie +0x78 (finished) is set: RenderLayer_StartFade(layer, 1, System+0xC/2 frames) -> IntroMovieProc_StateFadeOut
+0x08991E90  func  IntroMovieProc_StateFadeOut      ; high: waits RenderLayer_FadeCtl(op 3) == 0 -> IntroMovieProc_StateStartTitle
+0x08991DD8  func  IntroMovieProc_StateStartTitle   ; high: kills the movie task if still in g_proc_registry, kills itself (vt+0x10) and creates the title (new 0x64, TitleTask_Create)
+0x08A88A40  data  kVtbl_IntroMovieProc             ; high: stored at +0x4C by IntroMovieProc_Ctor/Dtor; slots Proc_Delete, IntroMovieProc_Dtor, Proc_KillTree, Proc_Kill, Proc_SetPause
+
+# ---- multiplayer terminal menu (MultiTerminal task, CAS2_MULTITERMINAL.BPX; created by TerminalScene_StateOpenMenu when GameData+0x198E) ----
+# Object (Task, 0xE0+, vptr kVtbl_MultiTerminal): +0x50 main state PTMF (StateLoad -> StateMain -> StateRun / StateWaitSubMenu), +0x64 sub-state PTMF,
+#   +0x78 Cas2Layout CAS2_MULTITERMINAL (parts 0..5 = menu item highlights), +0x7C its helper (0x0896B2F4), +0x80 MenuText (typewriter help line), +0x84 Cas2Layout CAS2_TERMINAL,
+#   +0x88 its helper, +0x8C MenuText (menu labels), +0x90 net object (new 0x1A4, 0x08A12020; +0x74 status 1/2), +0x94 text list 6 rows, +0x98 text list 40 cells (10 rows x 4 cols, search list),
+#   +0x9C ctor arg (parent scene), +0xA0 u8 child menu closed, +0xA1 u8, +0xA4 request code read by TerminalScene (1 = top menu, 6 = open DATABASE/SAVE/OPTION/BATTLELOG child, 8 = ...),
+#   +0xA8 u8, +0xAC cursor-sound timer, +0xC4 search list new[0x30C] = 10 x 0x4E {+0 s8 rank (-1 = empty), +1 char name[0x41], +0x42..+0x4C six s16 stats clamped to 999},
+#   +0xC8 list cursor, +0xD0 u8 mode chosen at the top menu (1 = CALL STANDBY, 0 = SEARCH PLAYER), +0xD1 s8 connect step, +0xD4 frame counter, +0xD8 s16 list scroll, +0xDA s8,
+#   +0xDC LangText table "MultiTerminal", +0xE0..+0xF4 six item label strings, +0xF8[6] item help strings.
+# Top-menu cursor (g_multiTerminalCursor) items: 0 TERMINAL_CALL_STANDBY (NetMenu_StartJoin, +0xD0 = 1), 1 TERMINAL_SEARCH_PLAYER (NetMenu_StartHost, +0xD0 = 0),
+#   2 DATABASE, 3 SAVE, 4 OPTION, 5 BATTLELOG_MULTI (2..5: +0xA4 = 6 and main state -> MultiTerminal_StateWaitSubMenu while TerminalScene runs the child menu).
+0x089953A0  func  MultiTerminal_Ctor               ; high: Task_ctor + vptr kVtbl_MultiTerminal, sub-state PTMF D_08A6BF5C -> MultiTerminal_SubInit, +0x9C = a1, +0xC4 = new[0x30C] search list (10 x 0x4E, rank -1), +0x90 = new 0x1A4 (0x08A12020), state PTMF D_08A6BF68 -> MultiTerminal_StateLoad; only caller TerminalScene_StateOpenMenu
+0x08995340  func  MultiTerminal_Dtor               ; high: kVtbl_MultiTerminal slot 1: Task_dtor + optional delete
+0x08995338  func  MultiTerminal_Init               ; high: kVtbl_MultiTerminal slot 5 (Init), returns 1
+0x08994888  func  MultiTerminal_Exit               ; high: kVtbl_MultiTerminal slot 7 (Exit): MenuText_Delete +0x80/+0x8C, kills layouts +0x78/+0x7C/+0x84/+0x88, LangText/FontSystem release, delete[] +0xC4, kills +0x90/+0x94/+0x98
+0x08A88A5C  data  kVtbl_MultiTerminal              ; high: stored at +0x4C by MultiTerminal_Ctor/Dtor; slots Task_Delete, MultiTerminal_Dtor, Task_KillTree, Task_Kill, Task_SetPause, MultiTerminal_Init, Task_DefaultPausedUpdate, MultiTerminal_Exit, Task_KillVirtual
+0x08994DD0  func  MultiTerminal_StateRun           ; high: main state PTMF (D_08A6BF80/D_08A6BF8C) set by MultiTerminal_StateMain: __ptmf_scall(this+0x64) (runs the sub-state), returns 1
+0x08994D2C  func  MultiTerminal_StateWaitSubMenu   ; high: main state PTMF (D_08A6BFC8.., 7 refs) while a child menu runs: hides parts/rows; when +0xA0 (child closed) is set clears it, +0xA4 = 1, redraws the top menu and returns to MultiTerminal_StateRun
+0x08994864  func  MultiTerminal_SubInit            ; high: initial sub-state (ctor): sets +0x64 = D_08A6BF98 -> MultiTerminal_SubTopMenu
+0x08994020  func  MultiTerminal_SubTopMenu         ; high: sub-state (5 PTMF refs): up/down moves g_multiTerminalCursor (MultiTerminal_OnCursorChange), confirm switch D_08A35C58 on the cursor (see header; SE 0x102A), cancel SE 0x1044; draws MultiTerminal_DrawTopMenu + MultiTerminal_UpdateCursorSound
+0x08993050  func  MultiTerminal_SubConnect         ; high: "CONNECT WAIT","ADD WAIT","REQUEST ACCEPT WAIT [%d]","OTHER PLAYER WAIT [%d]","NETWORK REQUEST DENIED","NETWORK ERROR!!!","NETWORK DISCONNECT WAIT"; steps +0xD1 on NetMenu_GetLobbyState; on success MultiEntry_SetHost/SetFromStory(0)/SetInRoom, +0xA4 request, main state -> MultiTerminal_StateWaitSubMenu; error -> SE 0x1030, NetMenu_Leave
+0x08993674  func  MultiTerminal_SubSearchList      ; high: "LIST VIEW", "%03d/%03d", "------", "---/---": list of found players (MultiTerminal_RefreshSearchList into +0xC4, cursor +0xC8, scroll +0xD8), select -> MultiTerminal_SubConnect, cancel/error -> NetMenu_Leave and back to MultiTerminal_SubTopMenu
+0x08992D0C  func  MultiTerminal_SubWaitNetObject   ; medium: sub-state PTMF D_08A6BFA4: polls net object +0x90 status +0x74 (1 -> +0xA4 = 8, 2 -> 0x08A11030 and back to MultiTerminal_SubTopMenu) while drawing the top menu
+0x08992854  func  MultiTerminal_HideAllParts       ; high: hides layout +0x78 parts 0..5, helper +0x7C, layout +0x84 parts 0..7, helper +0x88; 7 callers
+0x0899256C  func  MultiTerminal_ShowTopMenu        ; high: HideAllParts then shows the frame parts and the highlight part for g_multiTerminalCursor (switch D_08A35C10[6]), sets up the 6-row text list +0x94 (colours 0xFFACFF77 / 0x7F567F3B); 8 callers
+0x08992F54  func  MultiTerminal_OnCursorChange     ; high: switch on g_multiTerminalCursor (D_08A35C40[6]): restarts the item part anim and plays the item SE (0x103A, 0x1034, 0x1036, 0x1038, 0x1032), +0xAC = 0; 9 callers
+0x08992D9C  func  MultiTerminal_UpdateCursorSound  ; medium: per-cursor timer +0xAC (switch D_08A35C28[6]) replays the item SE (0x103B/0x1035/0x1037/0x1039/0x1033) at fixed frame counts
+0x089928E4  func  MultiTerminal_DrawTopMenu        ; high: prints the six item labels +0xE0..+0xF4 ("%s"), blinks the selected row (g_multiTerminalBlink % 20), help text +0xF8[cursor] and title +0xDC via MenuText (font 0x1D, size 0x46)
+0x089920C4  func  MultiTerminal_RefreshSearchList  ; high: copies the 10 session peer entries (session+0x18D4 + i*0x8C, present when +0x84 == 2) into +0xC4: rank s8 peer+0x52, name sprintf(peer+6), stats s16 peer+0x28/+0x26/+0x2C/+0x2A/+0x30/+0x2E clamped to 999; from MultiTerminal_SubSearchList
+0x089922D4  func  MultiTerminal_SetupListCells     ; medium: configures the 10x4 cell text list +0x98 (column x 0x4E/0xDF/0x12C/..., row height 0x13); from MultiTerminal_SubConnect and MultiTerminal_SubSearchList
+0x09E350D0  data  g_multiTerminalCursor 4          ; high: top-menu cursor 0..5 (switch index in MultiTerminal_ShowTopMenu/OnCursorChange/SubTopMenu); static so it survives re-entering the terminal
+0x09E350D4  data  g_multiTerminalBlink  4          ; high: frame counter incremented by MultiTerminal_DrawTopMenu, selected row blinks while (n % 20) < 10
+
+# ---- power / UMD singletons ------------------------------------------------------------------------
+# g_power (0x09E350E8): +0 vptr kVtbl_Power, +4 callback id (-1), +8 last scePower callback flags (stored by Power_Callback through its cookie),
+#   +0xC timestamp (sceKernelGetSystemTimeLow at resume), +0x10 u8 resuming (flag 0x20000 seen), +0x11 u8, +0x12 u8 = 1 (Power_Tick enables).
+0x08995770  func  Power_Dtor                       ; high: kVtbl_Power slot / atexit dtor registered by Power_GetInstance and Power_Callback (__register_global_object(&g_power, this fn)): restores vptr, optional delete
+0x08995874  func  Power_IsSuspendOrResume          ; high: (g_power) returns (+8 callback flags & 0x30000) != 0 (PSP_POWER_CB_SUSPENDING|RESUMING); polled by Movie_DecodeFrame, SaveMgr_ExecCommand (sets SaveMgr +0xA8EC) and the CODED.ARM loader 0x089F30A4
+0x08A88A88  data  kVtbl_Power                      ; high: vptr stored into g_power by Power_GetInstance/Power_Callback; table D_08A88A90 = {Power_Dtor}
+0x089974FC  func  Umd_Dtor                         ; high: kVtbl_Umd slot / atexit dtor registered by Umd_GetInstance: restores vptr 0x08A88A94, optional delete
+0x08A88A94  data  kVtbl_Umd                        ; high: vptr of g_umd set by Umd_GetInstance; table D_08A88A9C = {Umd_Dtor}
+
+# ---- save-data manager (g_savemgr 0x09E40A80, SaveMgr_ctor) -----------------------------------------------
+# SaveMgr layout (offsets from SaveMgr_ctor and the commands below):
+#   +0x0 vptr kVtbl_SaveMgr, +0x8 0x1B80-byte buffer, +0x1B88 SceIoDirent* (CmdReadDir), +0x1B90 SceIoStat (CmdStat), +0x1C00 SceUtilitySavedataParam (+0x1C1C base.result,
+#   +0x1C30 mode, +0x1C74.. data buf/size; icon buffers new[0x7800] +0x22DC, new[0x26000] +0x22E0, +0x22E4.. set up by SaveData_PrepareParam), +0x224C ICON0 data ptr
+#   (= kSaveDefaultIcon0Png), +0x2250/+0x2254 its size 0x32FB, +0x225C -> +0x2260 "NewData" (new-save title), +0x22FC user data buffer ptr, +0x2308 u64* size out (CmdStat),
+#   +0x231C save-dir suffix (20 bytes, "000".. from kSaveSlotSuffixes[slot]), +0x2330 file name (13 bytes, e.g. "CODED.ARM"), +0x233D second path (64, source/dest of the copy commands),
+#   +0x237D save dir "ms0:/PSP/SAVEDATA/ULUS10019" + suffix (64), +0x23BD full file path dir + "/" + name (64), +0x23FD title "Player's Data" (0x80), +0x247D detail
+#   "CODED ARMS Player's Save Data" (0x400), +0x287D 0x8000 copy buffer.
+#   Status block at +0xA880..: +0xA888 MS callback id (-1), +0xA88C async result, +0xA890/+0xA894 u64 MS free bytes, +0xA898, +0xA89C fd, +0xA8A0/+0xA8A4 fds (copy),
+#   +0xA8A8 size, +0xA8AC seek offset, +0xA8B0 open mode / whence, +0xA8BC normalized error code, +0xA8C0 s16 Dread result, +0xA8CC pending command (0 = idle),
+#   +0xA8D0 result category (0 ok, 1 power/busy, 5 no memory stick, ...), +0xA8D4 command step (0x2D = finished, 0x17 = waiting async), +0xA8E0 MS state (2 = inserted),
+#   +0xA8E4 u8 done, +0xA8E8/+0xA8E9 u8 save options (SaveData_Save), +0xA8EC u8 power suspend seen, +0xA8ED u8.
+# SaveMgr_ExecCommand commands (+0xA8CC, switch D_08A39060): 1 SaveData_Save, 2 CmdCheckMs, 3 CmdOpenFile, 4 CmdCloseFile, 5 sceIoLseek, 6 sceIoGetstat, 7 CmdReadFile, 8 SaveData_Load,
+#   9 SaveData_Delete, 10 CmdWriteFile, 11 CmdFinish11, 12 CmdReadDir, 13 CmdRemoveFile, 14/15 unsupported (error 0x8011030B), 16 CmdMakeDir, 17 CmdChdirSaveDir, 18 CmdRemoveDirTree,
+#   19 CmdClearError, 20 CmdCopyIn, 21 CmdCopyOut, 22 SaveData_GetSizes.
+0x08A88AA0  data  kVtbl_SaveMgr                    ; high: stored at +0 by SaveMgr_ctor; table D_08A88AA8 = {SaveMgr_dtor}
+0x08A35CC0  data  kSaveDefaultIcon0Png  0x32FB     ; high: embedded PNG ("\x89PNG\r\n\x1a\n"); SaveMgr_ctor stores it at +0x224C with size 0x32FB at +0x2250/+0x2254 (ICON0 fallback)
+0x08A38FBC  data  kSaveSlotSuffixes                ; high: 20-byte strings "000","001","002",...; SaveMgr_RequestSave/Load copy kSaveSlotSuffixes[slot] to +0x231C (save dir ULUS10019xxx)
+0x0899B0D8  func  SaveMgr_SetError                 ; high: (this, code) 55 callers: maps sceIo/sceUtilitySavedata error codes (0x8011xxxx, 0x8001xxxx) to +0xA8BC code and +0xA8D0 category; code >= 0 with MS state 2 -> (0,0); power flags +0xA8EC/+0xA8ED -> 0x80110305 cat 1; else 0x80110301 cat 5
+0x08997A20  func  SaveData_PrepareParam            ; medium: (mgr, mode, ..) fills SceUtilitySavedataParam at +0x1C00 ("000" name list, mode +0x1C30, +0x1C74/+0x1C78 = -0x10) and (re)allocates icon buffers new[0x7800] +0x22DC / new[0x26000] +0x22E0; from SaveData_Load and SaveData_Save
+0x08997C28  func  SaveData_CheckResult             ; high: if param base.result (+0x1C1C) < 0 -> SaveMgr_SetError; from SaveData_UpdateDialog
+0x08999F20  func  SaveData_LoadIconFile            ; high: async file read (Umd_GetInstance/Umd_GetState, sceIoOpenAsync/LseekAsync/ReadAsync/CloseAsync, step switch D_08A39034[11]) of "disc0:/PSP_GAME/USRDIR/icon/ICON0.PNG", ICON1.PMF, SND0.AT3, PIC1.PNG (or "host1:d:/WORK/PSP/icon/..." dev paths); 8 calls from SaveData_Save
+0x08998510  func  SaveMgr_OpenFileMode             ; high: (this, path, mode) maps game modes (1/2/3 as is, 0x2002 -> 0x202 WRONLY|CREAT, default 0x203) and tail-calls the async open 0x08A307F8 (perm 0x21A4)
+0x08999B10  func  SaveMgr_CmdCheckMs               ; high: command 2: sceIoDevctl("mscmhc0:", 0x02025806) inserted check -> +0xA8E0, then sceIoDevctl("ms0:", 0x02425818) free space (__muldi3 clusters*sectors*bytes) -> +0xA890/+0xA894; no MS -> 0x80110301 cat 5
+0x089999CC  func  SaveMgr_CmdOpenFile              ; high: command 3: SaveMgr_OpenFileMode(+0x23BD path, +0xA8B0 mode) -> fd +0xA89C, waits async (step 0x17), errors via SaveMgr_SetError
+0x089998DC  func  SaveMgr_CmdCloseFile             ; high: command 4: sceIoClose(+0xA89C), sceKernelDcacheWritebackAll
+0x08999734  func  SaveMgr_CmdReadFile              ; high: command 7: sceIoGetstat then sceIoRead(fd +0xA89C, +0x22FC buffer, +0xA8A8 size)
+0x08999570  func  SaveMgr_CmdWriteFile             ; high: command 10: sceIoGetstat then sceIoWrite(fd +0xA89C, +0x22FC buffer, +0xA8A8 size)
+0x0899951C  func  SaveMgr_CmdFinish11              ; medium: command 11: no I/O; when step is 0x2D applies SaveMgr_SetError(+0xA88C) and finishes
+0x08999398  func  SaveMgr_CmdReadDir               ; high: command 12: sceIoDopen(+0x23BD) -> +0xA8A0, sceIoDread into +0x1B88 dirent (result s16 +0xA8C0), sceIoDclose
+0x089992D8  func  SaveMgr_CmdRemoveFile            ; high: command 13: sceIoRemove(+0x23BD)
+0x08999E48  func  SaveMgr_MakeDirIfMissing         ; high: (this, path) sceIoGetstat, sceIoMkdir if missing; used by command 16
+0x089991F0  func  SaveMgr_CmdChdirSaveDir          ; high: command 17: builds "ms0:/PSP/SAVEDATA/ULUS10019" + "000" and sceIoChdir to it
+0x08998D9C  func  SaveMgr_CmdRemoveDirTree         ; high: command 18: sceIoChdir, Dopen/Dread loop skipping "." and "..", sceIoRemove each file (path + "/" + name), sceIoRmdir
+0x08998D08  func  SaveMgr_CmdClearError            ; medium: command 19: no I/O; when the async result +0xA88C >= 0 clears +0xA8D0/+0xA8BC, else SaveMgr_SetError
+0x0899892C  func  SaveMgr_CmdCopyIn                ; high: command 20: copies the file at +0x233D (sceIoOpen RDONLY) to +0x23BD (SaveMgr_OpenFileMode 0x2002) in 0x8000 chunks through +0x287D
+0x08998570  func  SaveMgr_CmdCopyOut               ; high: command 21: copies +0x23BD (read) to +0x233D (sceIoOpen 0x202 WRONLY|CREAT) in 0x8000 chunks through +0x287D
+0x0899CDEC  func  SaveMgr_PollMsEvent              ; high: reads g_ms_state (MemStick_Callback: 1 inserted, 2 removed; cleared after use); on insert re-checks sceIoDevctl("mscmhc0:", 0x02025801) == 4 and sets +0xA8E0 = 2 / 0; returns 1 if the MS changed; SaveReq request 16
+0x08996E70  func  SaveMgr_GetMsFreeSpace           ; high: returns the u64 at +0xA890/+0xA894 (free bytes from SaveMgr_CmdCheckMs); caller CODED.ARM loader 0x089F30A4
+# Command setters: each returns 0 if a command is already pending (+0xA8CC != 0), else stores the arguments, +0xA8CC = cmd, clears +0xA8D4/+0xA88C/+0xA8D0/+0xA8BC.
+0x0899C6C0  func  SaveMgr_RequestSave              ; high: command 1: (mgr, fileName, data, size, ?, slot, opt1, opt2): +0x231C = kSaveSlotSuffixes[slot], +0x237D = dir, +0x2330 = name, +0x23BD = path, +0x22FC = data, +0xA8A8 = size, +0xA8E8/+0xA8E9 options
+0x0899C5A4  func  SaveMgr_RequestCheckMs           ; high: command 2 (SaveMgr_CmdCheckMs); first step of most SaveReq handlers; 10 callers
+0x0899C490  func  SaveMgr_RequestOpenFile          ; high: command 3: (mgr, name, mode) +0x2330 = name, +0x23BD = dir/name, +0xA8B0 = mode (1 read, 2 write, 0x2002 create)
+0x0899C3D8  func  SaveMgr_RequestCloseFile         ; high: command 4
+0x0899C308  func  SaveMgr_RequestSeek              ; high: command 5: +0xA8AC = offset, +0xA8B0 = whence
+0x0899C214  func  SaveMgr_RequestStat              ; high: command 6: (mgr, name, u64* sizeOut) +0x2308 = sizeOut, path +0x23BD
+0x0899C118  func  SaveMgr_RequestReadFile          ; high: command 7: +0x22FC = buffer, +0xA8A8 = size
+0x0899BF34  func  SaveMgr_RequestLoad              ; high: command 8 (SaveData_Load): same argument layout as SaveMgr_RequestSave (slot suffix, dir, name, path, buffer +0x22FC, size)
+0x0899BD68  func  SaveMgr_RequestDelete            ; high: command 9 (SaveData_Delete): builds "ms0:/PSP/SAVEDATA/ULUS10019" + "000" paths
+0x0899BC88  func  SaveMgr_RequestWriteFile         ; high: command 10: +0x22FC = buffer, +0xA8A8 = size
+0x0899BBA4  func  SaveMgr_RequestRemoveFile        ; high: command 13: +0x23BD = dir + "/" + name
+0x0899BB28  func  SaveMgr_RequestCmd14             ; medium: command 14 (unsupported in SaveMgr_ExecCommand: error 0x8011030B category 3); only caller SaveReq_DoCmd14
+0x0899B9CC  func  SaveMgr_RequestGetSizes          ; high: command 22 (SaveData_GetSizes): builds the "ms0:/PSP/SAVEDATA/ULUS10019000" path, size arg
+0x0899C620  func  SaveMgr_SetDetail                ; high: bzero +0x247D (0x400) and strcpy the savedata detail text; from SaveReq_RequestSave
+0x0899C670  func  SaveMgr_SetTitle                 ; high: bzero +0x23FD (0x80) and strcpy the savedata title; from SaveReq_RequestSave
+
+# ---- save request queue (g_saveReq 0x09E35110): high-level save/load requests used by the CODED.ARM save code 0x089F30A4/0x089F3800/0x089F3B28/0x089F3E90 ----
+# SaveReq layout: +0 SaveMgr*, +4 char name[13], +0x14 data ptr, +0x24 size (or bytes needed), +0x28 arg (offset), +0x2C slot / size, +0x30 error code (copied from SaveMgr +0xA8BC),
+#   +0x38 result category (SaveMgr +0xA8D0), +0x3C handler step, +0x40 request type (0 = idle; switch D_08A35C70[18]), +0x44 u8 result (1 = ok / found / changed), +0x45 u8,
+#   +0x46/+0x47 u8 save options, +0x48 u8, +0x49 u8.
+# Requests: 1 generic wait, 2 CheckExists, 3 Stat, 4 ReadFile, 5 WriteFile, 6 Load, 7 Save, 8 Delete, 9 GetSizes, 10 RemoveFile, 11 CreateFile, 12 SaveDefault, 13 Cmd14, 14 no-op,
+#   15 CheckMs, 16 SaveMgr_PollMsEvent, 17 CheckFreeSpace. Each handler issues SaveMgr_Request* commands step by step (+0x3C) and returns 1 when finished.
+0x08997378  func  SaveReq_GetInstance              ; high: static-local singleton (guard D_09E350FC, object g_saveReq, SaveReq_Ctor + __register_global_object(SaveReq_Dtor)); 4 callers (CODED.ARM save code)
+0x08996DF8  func  SaveReq_Ctor                     ; high: +0 = SaveMgr_GetInstance(), clears +0x14..+0x3C, +0x44, +0x46 = 1, +0x47, +0x49, bzero name +4 (13)
+0x08996DB4  func  SaveReq_Dtor                     ; high: atexit dtor registered by SaveReq_GetInstance; optional delete
+0x08996E90  func  SaveReq_Update                   ; high: if SaveMgr has a pending command runs SaveMgr_ExecCommand; else dispatches +0x40 (switch D_08A35C70[18]) to the SaveReq_Do* handler, clears +0x40/+0x3C when it finishes; returns 1 when idle; 7 callers
+0x09E35110  data  g_saveReq            0x4C        ; high: SaveReq singleton (see header), returned by SaveReq_GetInstance
+0x09E350FC  data  g_saveReqGuard       1           ; high: static-init guard byte of SaveReq_GetInstance
+0x08997318  func  SaveReq_RequestCheckExists       ; high: if idle: strcpy(+4, name), +0x40 = 2; caller 0x089F30A4
+0x089970B4  func  SaveReq_RequestGetSizes          ; high: if idle: +0x24 = a1, +0x2C = a2, +0x40 = 9
+0x0899712C  func  SaveReq_RequestDelete            ; high: if idle: +0x49 = a1, +0x2C = a2, +0x40 = 8
+0x0899716C  func  SaveReq_RequestSave              ; high: if idle: strcpy(+4, name), +0x14 data, +0x24 size, +0x28, +0x46/+0x47 options, +0x2C slot, SaveMgr_SetDetail/SaveMgr_SetTitle from the stack args, +0x40 = 7; caller 0x089F3800
+0x0899724C  func  SaveReq_RequestLoad              ; high: if idle: strcpy(+4, name), +0x20 = 0, +0x14 data, +0x24 size, +0x28, +0x46/+0x47/+0x48, +0x2C slot, +0x40 = 6; caller 0x089F3B28
+0x089970F4  func  SaveReq_RequestMsEvent           ; high: if idle: +0x40 = 16 (SaveMgr_PollMsEvent result in +0x44); callers 0x089F3800, 0x089F3B28
+0x08996C3C  func  SaveReq_DoCheckExists            ; high: request 2: CheckMs, SaveMgr_RequestOpenFile(name, 1 = read) and close; +0x44 = opened
+0x08996B2C  func  SaveReq_DoStat                   ; high: request 3: SaveMgr_RequestStat(name)
+0x089967D4  func  SaveReq_DoReadFile               ; high: request 4: CheckMs, open (1), stat, seek(+0x28), SaveMgr_RequestReadFile(+0x24 ..), close
+0x089964BC  func  SaveReq_DoWriteFile              ; high: request 5: CheckMs, open (2, else create 0x2002), seek(+0x28), SaveMgr_RequestWriteFile(+0x24 ..), close
+0x08996338  func  SaveReq_DoLoad                   ; high: request 6: CheckMs then SaveMgr_RequestLoad(name +4, data +0x14, size +0x24, +0x28, slot +0x2C, +0x46, +0x47)
+0x089961C4  func  SaveReq_DoSave                   ; high: request 7: CheckMs then SaveMgr_RequestSave(name +4, data +0x14, size +0x24, +0x28, slot +0x2C, +0x46, +0x47)
+0x089960C4  func  SaveReq_DoDelete                 ; high: request 8: SaveMgr_RequestDelete(.., +0x2C)
+0x0899599C  func  SaveReq_DoGetSizes               ; high: request 9: SaveMgr_RequestGetSizes(+0x2C)
+0x08995F98  func  SaveReq_DoRemoveFile             ; high: request 10: CheckMs then SaveMgr_RequestRemoveFile(name)
+0x08995EAC  func  SaveReq_DoCreateFile             ; high: request 11: SaveMgr_RequestOpenFile(name +4, 0x2002 create) then close
+0x08995D2C  func  SaveReq_DoSaveDefault            ; medium: request 12: CheckMs then SaveMgr_RequestSave(name, data +0x14, size +0x24, 0, .., opt1 = 1, opt2 = 0) (fixed options)
+0x08995C8C  func  SaveReq_DoCmd14                  ; medium: request 13: SaveMgr_RequestCmd14 (unsupported command, always fails)
+0x08995BD8  func  SaveReq_DoCheckMs                ; high: request 15: SaveMgr_RequestCheckMs; category 5 (no MS) -> error, else +0x44 = (category != 6)
+0x08995ABC  func  SaveReq_DoCheckFreeSpace         ; high: request 17: SaveMgr_RequestCheckMs, then +0x44 = (u64 free bytes +0xA890 >= +0x24); not enough -> category 7, error 0x80110383 (NO_SPACE)
+
+# ---- multiplayer entry lobby helpers (MultiEntry task, see w3_089A.txt for the object layout) -----------------------------------
+# Player table MultiEntry+0xB4 (4 x 0x4E): +0 u8 ready (NetSession_PlayerHasFlag10), +1 s8 rank (-1 = empty), +2 char name[0x40], +0x42..+0x4C six s16 battle stats.
+# Session room members: session+0x1E4C + i*0x48 {+6..+0x10 six s16 stats, +0x12 name, +0x3E s8 rank, +0x3F s8 table slot, +0x45 u8 present}; local profile at session+0x1870 (+0x2C rank byte at +0x189C).
+0x0899FB08  func  MultiEntry_StateHostRoom         ; medium: +0x64 sub-state (PTMF D_08A6C628/D_08A6C6E8) picked by MultiEntry_Ctor when host && g_multiEntryInRoom (w3_089A): runs MultiEntry_UpdateHostRoom, NetMenu_CountJoinedPeers, BattleSetting_Ctor on the settings command, player rows (MultiEntry_RefreshPlayerTable, MultiEntry_DrawBattleSettings, MultiEntry_DrawPlayerRanks)
+0x0899F344  func  MultiEntry_StateGuestRoom        ; medium: +0x64 sub-state (PTMF D_08A6C640/D_08A6C6F4) picked by MultiEntry_Ctor when guest && g_multiEntryInRoom: runs MultiEntry_UpdateGuestRoom, rows "%s" / "-----", NetSession_GetLocalPlayerIndex, MultiEntry_DrawBattleSettings, MultiEntry_DrawPlayerRanks
+0x0899E3B4  func  MultiEntry_UpdateHostRoom        ; high: host room step machine on +0xA8 (switch D_08A390BC[14]): "PLAYER WAIT", "PLAYER ACCEPT or Deny? CROSS:YES SQUARE:NO", "RESPONSE WAIT", "ROOM CLOSE(D/ WAIT)", "SET READY!!", "EXIT READY!!", "GAME START WAIT", "FINISH PROCESS", "NETWORK ERROR!!!"; NetMenu_AnswerSelectedPeer/RequestSelectedPeer/SendToJoinedPeers/EnterLobby/SetupGame/RequestGameStart, writes g_multiEntryInRoom
+0x0899DD4C  func  MultiEntry_UpdateGuestRoom       ; high: guest room step machine on +0x9C: "OTHER PLAYER WAIT [%d]", "ROOM CLOSE WAIT [%d]", "ROOM CLOSED", "SET READY!!", "NETWORK REQUEST DENIED", "EXIT READY!!", "GAME START WAIT", "FINISH PROCESS", "NETWORK ERROR!!!", "DISCONNECT WAIT"; NetMenu_IsSyncTimedOut/SetupGame/RequestGameStart/Leave
+0x0899EB18  func  MultiEntry_DrawBattleSettings    ; high: prints the match settings with MenuText: battle rule (GameData_GetBattleRule), field (GameData_GetBattleMap/Variant), time "%s %02d:00" (GameData_GetTimeLimitMinutes), kills "%s %2d" (GameData_GetKillLimit) or "%s --", weapon rule, seed code "%s-%s" (GameData_GetSeedCode), "%03d/%03d" stats; MultiEntry_ShowBattleRuleParts; blink g_multiEntryBlink
+0x0899D0FC  func  MultiEntry_RefreshPlayerTable    ; high: clears the 4 rows of +0xB4 then fills them from the session room members (session+0x1E4C + i*0x48, present +0x45): ready flag (NetSession_PlayerHasFlag10), rank, name sprintf(+0x12), stats (+8,+6,+0xC,+0xA,+0x10,+0xE)
+0x0899D3A8  func  MultiEntry_InitPlayerTableLocal  ; medium: clears +0xB4 and fills row 0 from the local session profile (session+0x1870: rank s8 +0x189C, name sprintf, stats); callers MultiEntry_Ctor and MultiEntry_StateHostLobby
+0x0899D750  func  MultiEntry_DrawPlayerRanks       ; medium: for the 4 rows with rank != -1 prints the rank "%d" (0x0895DBD8, MenuText_SetColor 0xFFACFF77, 0x0895DBC8(3), 0x0895D94C)
+0x0899D84C  func  MultiEntry_SetupPlayerRows       ; medium: configures the 4-row text list +0x88 (cells x 0xC / 0x66, widths 0x56 / 0x129, height 0x1D); callers MultiEntry_StateCloseDialogs, MultiEntry_StateMain
+0x0899D9A0  func  MultiEntry_ShowRoomParts         ; medium: shows CAS2_ENTRY layout parts 6/9 (and hides 8/0xA) plus helper +0x74 parts 0/1 depending on the lobby step; 4 callers (both room updaters, StateCloseDialogs, StateMain)
+0x0899DAE8  func  MultiEntry_ShowBattleRuleParts   ; high: hides layout parts 0..4 then shows part 0/1/2 for GameData_GetBattleRule() and the seed/map parts (GameData_GetSeedMode, GameData_GetBattleMap)
+0x09E4B384  data  g_multiEntryBlink    4           ; medium: frame counter read/incremented by MultiEntry_DrawBattleSettings (selection blink)

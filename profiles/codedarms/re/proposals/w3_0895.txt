@@ -1,0 +1,265 @@
+# w3_0895 -- names for 0x08950000..0x0895FFFF (menu screens: stage select, battle log, database/library, pause menu, load-file menu, map menu; MenuText printer; item/library text; GameData menu accessors; lobby wrappers; option-menu helpers)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Task vtables: kVtbl_X = table - 8 (slot +8 Task_Delete, +0xC dtor, +0x1C Init, +0x24 Exit, +0x2C update); menus keep a state PTMF and use Cas2Layout parts.
+
+# ---- MenuText: 0x40-byte text printer used by every menu (new 0x40 + MenuText_Init(this, layout)) ----
+#   +0x00 layout (Cas2Layout-like; +0x4F4 part-model table used by MenuText_SetFrameFromPart), +0x04 font (0 master, 1 second), +0x08 s8 face,
+#   +0x0C x origin, +0x10 y origin, +0x14 z (int, converted to float), +0x18 colour RGBA (default 0xFFACFF77), +0x1C u8 proportional (1),
+#   +0x20 column step px, +0x24 row step px, +0x28/+0x2C extra frame values, +0x30 typewriter active, +0x34 chars per frame, +0x38 chars shown, +0x3C total.
+#   Print functions take (this, col, row, fmt, ...): x = +0xC + col*+0x20, y = +0x10 + row*+0x24; when typewriter is active the text is cut at +0x38 chars
+#   (SJIS aware) and a 0x81A1 block cursor is appended.
+0x0895DC94  func  MenuText_Init                    ; high: (this, layout): +0 layout, clears fields, colour 0xFFACFF77, proportional 1, +0x38/+0x3C = 1000; 16 callers right after operator_new(0x40) (BattleLog, Database, TerminalMenu, StageSelect...)
+0x0895DC50  func  MenuText_Delete                  ; medium: (this, flags): optional operator_delete (deleting dtor shape); 20 callers in menu Exit slots
+0x0895DBD8  func  MenuText_SetFrameFromPart        ; medium: (this, part, node): node = layout+0x4F4[part]->+4 + node*0x60; copies node +0x40/+0x44/+0x48 -> x/y/z (+0xC/+0x10/+0x14), +0x4C -> +0x20 col step, +0x54 -> +0x24 row step, +0x50 -> +0x28, +0x58 -> +0x2C; 151 callers
+0x0895DBC0  func  MenuText_SetColor                ; high: +0x18 = a1 (RGBA, later passed to Font_SetColor/Font2_SetColor); 208 callers
+0x0895DBC8  func  MenuText_SetFace                 ; high: +0x8 = a1 (passed to Font_SetFace/Font2_SetFace); 114 callers
+0x0895DBD0  func  MenuText_SetFont                 ; high: +0x4 = a1 (0 master font Font_*, 1 second font Font2_*)
+0x0895DBAC  func  MenuText_SetCropRect             ; high: thunk Font_SetCropRect(a1..t0), this unused
+0x0895DB98  func  MenuText_SetReveal               ; medium: +0x30 = 0, +0x34 = a1 (chars per frame), +0x3C = +0x38 = a2 (fully shown)
+0x0895DB58  func  MenuText_UpdateReveal            ; high: typewriter step: if +0x30: +0x38 += +0x34, at +0x3C clamp and clear +0x30
+0x0895D94C  func  MenuText_Printf                  ; high: (this, col, row, fmt, ...) vsprintf, typewriter cut, left aligned at origin + col/row steps; Font_SetFace/SetProportional/SetZ/SetColor/SetPos/PrintfAtPen (or Font2_*); 177 callers
+0x0895D184  func  MenuText_PrintfCentered          ; high: like MenuText_Printf but x from Font_CalcCenterX / Font2_CalcCenterX; 73 callers
+0x0895D458  func  MenuText_PrintfRight             ; high: like MenuText_Printf but x from Font_CalcRightAlignX / Font2_CalcRightAlignX; 41 callers
+0x0895D72C  func  MenuText_PrintfOffset            ; medium: (this, col, row, dx, dy, fmt, ...): left aligned with an extra pixel offset, typewriter cut
+0x0895CFAC  func  MenuText_PrintfCenteredNoReveal  ; medium: centered print without the typewriter cut (single caller 0x089FCAB8)
+
+# ---- menu pad input (g_pad_snapshot 0x09BC7B90, port 0: +0 = pad+0x104 held, +4 = +0x114 pressed (CROSS|START 0x201 confirm), +8 = +0x134,
+#      +0xC/+0x10/+0x14/+0x18 = +0x154/+0x164/+0x184/+0x1A4 auto-repeat words; menus test UP 0x1000 / DOWN 0x4000 / LEFT 0x8000 / RIGHT 0x2000 / L 0x10 / R 0x40 on them) ----
+0x0895CF24  func  MenuPad_GetButtons               ; medium: (out a0, out a1, out a2) = g_pad_snapshot +0 (held), +8, +4 (pressed)
+0x0895CF4C  func  MenuPad_GetRepeat                ; medium: (out a0..a3) = g_pad_snapshot +0xC, +0x14, +0x18, +0x10; 30 menu callers; StageSelect_StateMain ORs a3|a2 for UP/DOWN and a3|a1 for L/R/LEFT/RIGHT
+0x0895CF80  func  Menu_IsSoundLoaded               ; medium: returns !Sd_IsLoading(); menus wait on it before starting (TerminalMenu_StateMain, LoadFileMenu_StateDelete)
+0x0895CFA4  func  Menu_SdRequestBankLoad           ; medium: tail call Sd_RequestBankLoad (single caller 0x0890AB90)
+
+# ---- StageSelect GameData wrappers (gd+0x1930 = level number in sector) ----
+0x08959488  func  StageSelect_GetLevelNumber       ; high: returns GameData+0x1930 (level number); StageSelect_StateMain only
+0x089594A8  func  StageSelect_SetLevelNumber       ; high: GameData+0x1930 = (s16)a0; StageSelect_StateMain (debug level select "Level %03d/%03d")
+0x089594D8  func  StageSelect_GetLevelCountForClass ; high: GameData_GetLevelCountForClass(gd, a0); StageSelect_StateMain
+0x0895C868  func  StageSelect_GetSectorResultParam ; medium: (tier 0..3, sub 0..2) -> sector index (0 | 1..3 | 4..6 | 7, same grouping as GameData_IsTierComplete) -> GameData_GetSectorResultParam; StageSelect_Ctor x8
+0x0895C950  func  StageSelect_GetSectorRecord      ; medium: (tier, sub) -> same sector index -> s32 GameData+0x1958[idx] (8 per-sector values, see GameData_RestoreField1958FromB); StageSelect_Ctor x8
+0x0895BC0C  func  GameData_GetFirstIncompleteTier  ; high: first tier 0..3 for which GameData_IsTierComplete is 0, else -1; StageSelect_Ctor, terminal menus
+0x0895BBE8  func  Menu_GetLevelDefFlag             ; high: GameData_GetLevelDefFlag(GameData_Get()) wrapper (pause/terminal menus 0x089650B4/0x08965964/0x08965ECC)
+
+# ---- versus battle settings (GameData +0x1664 rule 0..2, +0x1665 seed mode, +0x1666 field = map*3 + variant, +0x1667 kill limit, +0x1668 time limit,
+#      +0x1669 second seed part, +0x166A selected history record, +0x166B weapon rule 0..4, +0x166C/+0x166D decoded seed parts, +0x166E 8-char seed code) ----
+0x0895BB30  func  GameData_SetBattleRule           ; high: gd+0x1664 = a0 clamped to 0..2 (rule; 0 = kill limit +0x1667 applies, see Player_UpdateHud); BattleSetting menus
+0x0895BB94  func  GameData_GetBattleRule           ; high: returns gd+0x1664 (0..2)
+0x0895BA28  func  GameData_SetWeaponRule           ; high: gd+0x166B = a0 clamped 0..4 (WeaponMgr_InitVersusPreset1..4 by this value)
+0x0895BAB4  func  GameData_GetWeaponRule           ; high: returns gd+0x166B (0..4); 13 callers
+0x0895B6E8  func  GameData_SetSeedMode             ; high: gd+0x1665 = a0 (seed mode used by GameData_GetBattleSeed)
+0x0895B710  func  GameData_GetSeedMode             ; high: returns gd+0x1665
+0x0895B6A0  func  GameData_SetBattleSeedPart2      ; medium: gd+0x1669 = a0 (copied to +0x166D by NetSession_SetupGame like field +0x1666 -> +0x166C)
+0x0895B6C8  func  GameData_GetBattleSeedPart2      ; medium: returns gd+0x1669
+0x0895B65C  func  GameData_GetBattleMap            ; high: gd+0x1666 / 3 (battle field = map*3 + variant)
+0x0895B5B0  func  GameData_GetBattleMapVariant     ; high: gd+0x1666 % 3
+0x0895B5EC  func  GameData_SetBattleMap            ; high: gd+0x1666 = a0*3 + (gd+0x1666 % 3)
+0x0895B538  func  GameData_SetBattleMapVariant     ; high: gd+0x1666 = (gd+0x1666 / 3)*3 + a0
+0x0895B730  func  GameData_GetTimeLimitMinutes     ; high: gd+0x1668 validated against kTimeLimitChoices {3,4,5,6} (reset to 4 if not found), returns the value
+0x0895B8BC  func  GameData_GetTimeLimitIndex       ; high: index of gd+0x1668 in kTimeLimitChoices (fixes invalid to index 1)
+0x0895B880  func  GameData_SetTimeLimitIndex       ; high: gd+0x1668 = kTimeLimitChoices[a0]
+0x0895B7D8  func  GameData_GetKillLimit            ; high: gd+0x1667 validated against kKillLimitChoices {3,5,8,10} (reset to 5), returns the value; Player_UpdateHud ends rule-0 battles at kills >= gd+0x1667
+0x0895B990  func  GameData_GetKillLimitIndex       ; high: index of gd+0x1667 in kKillLimitChoices
+0x0895B954  func  GameData_SetKillLimitIndex       ; high: gd+0x1667 = kKillLimitChoices[a0]
+0x08A662A8  data  kTimeLimitChoices      4         ; high: s8 {3,4,5,6} minutes for gd+0x1668
+0x08A662B0  data  kKillLimitChoices      4         ; high: s8 {3,5,8,10} for gd+0x1667
+0x0895B324  func  GameData_SelectHistorySeed       ; high: (idx): gd+0x166A = idx, copies history record idx seed text (+0xD) into gd+0x166E, GameData_DecodeBattleSeed -> gd+0x166C = a%9, +0x166D = b%3
+0x0895B42C  func  GameData_GetSeedCode             ; high: copies the 8-char seed code gd+0x166E into a0 and terminates it
+0x0895B47C  func  GameData_SetSeedCode             ; high: gd+0x166E = 8 chars of a0, GameData_DecodeBattleSeed -> +0x166C/+0x166D
+# battle history records (GameData+0x167C, 20 x 0x1C, GameData_PushBattleHistory): +0 seed, +4 s8 field (+0x166C), +5 s8 (+0x166D), +6 s16 year,
+#   +8 month, +9 day, +0xA hour, +0xB minute, +0xC second, +0xD seed text. Accessors take the record index; drawn by 0x089FB7B8 ("%02d-%02d-%02d:%02d", "%s %02d").
+0x0895B2C0  func  BattleHistory_GetYear            ; high: s16 record+6
+0x0895B27C  func  BattleHistory_GetMonth           ; high: s8 record+8 (first value of "%02d-%02d-%02d:%02d")
+0x0895B238  func  BattleHistory_GetDay             ; high: s8 record+9
+0x0895B1F4  func  BattleHistory_GetHour            ; high: s8 record+0xA
+0x0895B1B0  func  BattleHistory_GetMinute          ; high: s8 record+0xB
+0x0895B148  func  BattleHistory_GetMap             ; high: record+4 / 3 (printed with "%s %02d")
+0x0895B0E8  func  BattleHistory_GetMapVariant      ; high: record+4 % 3
+0x0895B088  func  BattleHistory_GetSeedPart2       ; medium: record+5 % 3 (printed as "%s")
+0x0895AFCC  func  BattleHistory_FormatSeedCode     ; high: (char** out, idx): record+0xD 8 chars -> sprintf(*out, "%s-%s", first 4, last 4)
+0x0895B304  func  GameData_GetSelectedHistory      ; high: returns gd+0x166A (MultiEntry_Ctor, BattleSetting_Ctor)
+
+# ---- game options (GameOptions_Get = g_gameOptions 0x09BE3250: +0x50 free-look accel, +0x51 sensitivity, +0x52 control type, +0x53/+0x55 lock-on mode,
+#      +0x54 invert Y, +0x1C2 nick name, +0x1E2 SE volume, +0x1E3 BGM volume (Sd_SetVolumeLevel kind 1/0; BGM/SE per OptionMenu_PageSound in w3_0896), +0x1E4 language, +0x1E5 network standby) ----
+0x0895CA30  func  GameOptions_SetControlType       ; high: opts+0x52 = a0
+0x0895CA60  func  GameOptions_GetControlType       ; high: returns opts+0x52 (OptionMenu_Ctor)
+0x0895CB58  func  GameOptions_SetFreeLookAccel     ; high: opts+0x50 = a0 (pad config +0x50 free-look acceleration)
+0x0895CB88  func  GameOptions_GetFreeLookAccel     ; high: returns opts+0x50
+0x0895CBB0  func  GameOptions_SetSensitivity       ; high: opts+0x51 = a0 (free-look sensitivity)
+0x0895CBE0  func  GameOptions_GetSensitivity       ; high: returns opts+0x51
+0x0895CC08  func  GameOptions_SetInvertY           ; high: opts+0x54 = a0
+0x0895CC38  func  GameOptions_GetInvertY           ; high: returns opts+0x54
+0x0895CC60  func  GameOptions_SetLockOnMode        ; medium: a0 0..4 -> opts+0x53 (lock on) / +0x55 pairs {0,0},{2,0},{2,1},{1,0},{1,1}
+0x0895CD04  func  GameOptions_GetLockOnMode        ; medium: inverse of GameOptions_SetLockOnMode from +0x53/+0x55
+0x0895CA88  func  GameOptions_SetBgmVolume         ; medium: opts+0x1E3 = a0, Sd_SetVolumeLevel(0, a0)
+0x0895CAC8  func  GameOptions_GetBgmVolume         ; medium: returns opts+0x1E3
+0x0895CAF0  func  GameOptions_SetSeVolume          ; medium: opts+0x1E2 = a0, Sd_SetVolumeLevel(1, a0)
+0x0895CB30  func  GameOptions_GetSeVolume          ; medium: returns opts+0x1E2
+0x0895CDC4  func  GameOptions_SetLanguage          ; high: SysParam language (0x08A1B10C), opts+0x1E4 = a0, 0x089F2CD0(a0)
+0x0895CE1C  func  GameOptions_GetLanguage          ; high: returns opts+0x1E4; 16 callers
+0x0895CE44  func  GameOptions_SetNetStandby        ; medium: (on, apply): opts+0x1E5 = on; with apply: on -> NetSession_Start(session, 0, opts+0x1C2), off -> NetSession_Leave; returns 1 if it did either
+0x0895CF04  func  GameOptions_GetNetStandby        ; medium: returns opts+0x1E5
+# key config: control type t uses ten u16 button masks at opts + t*20; 16 physical buttons (index -> bit via OptionPad_ButtonBit)
+0x0895BE10  func  OptionPad_ButtonBit              ; high: (type, button 0..15) -> pad bit (6 UP 0x1000, 7 RIGHT 0x2000, 8 LEFT 0x8000, 9 DOWN 0x4000, 0xA TRIANGLE 8, 0xB CIRCLE 4, 0xC SQUARE 2, 0xD CROSS 1, 0xE R 0x40, 0xF L 0x10; 0..3 analog dirs), -1 otherwise
+0x0895BC6C  func  OptionPad_ActionToMaskSlot       ; medium: (type, action code) -> index 0..9 of the button mask in opts + type*20, -1 if none (per control type)
+0x0895BF00  func  OptionPad_ResetDefaults          ; medium: (type): for the 16 buttons writes the defaults D_08A66268/78/88/98[type] into the masks via OptionPad_ActionToMaskSlot/OptionPad_ButtonBit
+0x0895C474  func  OptionPad_GetButtonAction        ; medium: (type, button) -> action code assigned to that button (fixed analog/dpad slots per type, else searches the masks)
+0x0895C410  func  OptionPad_GetButtonActionShown   ; medium: OptionPad_GetButtonAction, swapping codes 6/7 when invert Y (opts+0x54); 16 callers in key-config drawer 0x089626EC
+0x0895C120  func  OptionPad_FindButtonForAction    ; medium: (type, action) -> button index whose action matches
+0x0895C014  func  OptionPad_AssignAction           ; medium: (type, button, action): if different, swaps the masks of the button and the one holding the action (key config)
+
+# ---- lobby / net-session wrappers used by the multiplayer menus (each does Net_GetSession() then calls the session function) ----
+0x0895952C  func  NetMenu_IsAdhocError             ; high: Adhocctl_IsErrorStateThunk(Net_GetSession())
+0x08959550  func  NetMenu_RequestGameStart         ; high: NetSession_RequestGameStart(session)
+0x08959574  func  NetMenu_IsSyncTimedOut           ; high: NetSession_IsSyncTimedOut(session) & 0xFF
+0x0895959C  func  NetMenu_SetupGame                ; high: NetSession_SetupGame(session, ...)
+0x089595D0  func  NetMenu_SendToJoinedPeers        ; high: NetSession_SendToJoinedPeers(session)
+0x089595F8  func  NetMenu_EnterLobby               ; high: NetSession_EnterLobby(session)
+0x0895961C  func  NetMenu_AnswerSelectedPeer       ; high: NetSession_AnswerSelectedPeer(session)
+0x08959640  func  NetMenu_RequestSelectedPeer      ; high: NetSession_RequestSelectedPeer(session)
+0x08959664  func  NetMenu_RequestPeerAt            ; high: NetSession_RequestPeerAt(session, a0)
+0x08959698  func  NetMenu_CountJoinedPeers         ; high: NetSession_CountJoinedPeers(session)
+0x089596BC  func  NetMenu_Leave                    ; high: NetSession_Leave(session); 10 callers (menu exit paths)
+0x089596E0  func  NetMenu_GetLobbyState            ; high: returns s8 session+0x3580 (lobby state id, index into g_netStateTable)
+0x08959700  func  NetMenu_StartHost                ; high: NetSession_Start(session, 1, GameOptions+0x1C2 nick)
+0x08959740  func  NetMenu_StartJoin                ; high: NetSession_Start(session, 0, GameOptions+0x1C2 nick)
+
+# ---- item info for HUD / library / item menus. Item ids: 1..0x17 guns, 0x18..0x21 limited weapons, 0x22..0x33 defense (3 classes), 0x34..0x65 others.
+#      Most take a pointer to the id. "carry" = WeaponMgr_GetCarry() records rec[id] = {s8 owned id, s8 HUD group, u8 version}, +0xA4 s16[] upgrade points, +0x10C s8[] charges ----
+0x0895A580  func  Item_GetCategory                 ; high: (const s8* id) -> 0 gun 1..0x17, 1 limited 0x18..0x21, 2/3/4 defense 0x22/0x28/0x2E.., 5 0x34..0x43, 6 0x44..0x48, 7 0x49..0x4E, 8 0x4F..0x65, -1; 19 callers (library, item menu, Library_GetCategoryText)
+0x0895A6C4  func  Item_GetWeaponIndex              ; high: (const int* id) switch D_08A359DC: id 2..0x21 -> id-1, else 0 (index into g_weaponParamTable)
+0x0895A7FC  func  Item_IdFromWeaponIndex           ; high: (const int* idx) switch D_08A35A64: 0..0x20 -> idx+1; HUD weapon slots store the 0-based index
+0x0895A95C  func  Item_GetWeaponName               ; high: Item_GetNameText(Item_IdFromWeaponIndex(idx)); Hud_SetWeapon, Hud_AnnounceWeapon
+0x0895A934  func  Item_GetWeaponNameUpper          ; high: Item_GetNameTextUpper(Item_IdFromWeaponIndex(idx)); Hud_AnnounceWeapon
+0x08959CB8  func  Item_GetIconChar                 ; high: (const int* id) switch D_08A358AC[52] -> icon glyph code of the HUD/menu font: guns 'a'+id-1.., limited 'm'..'w', defense '0'..'3' by class; Hud_DrawWeaponList prints it with "%s"
+0x08959A24  func  Item_GetAttributes               ; medium: (const s8* id, int** out) -> count: gun g_bulletParamTable[id-1]+0x10, limited g_itemDefTable[id-0x18]+0x12, defense the (up to 2) of five resist values g_defenseItemTable[id-0x22]+0xE..+0x16 above 100
+0x08959C58  func  Item_GetAmmoReserve              ; high: (const s8* id) gun -> Ammo_GetSlotPtr(Ammo_GetReserveArray(), id-1)[0], else -1
+0x08959FC8  func  Item_GetDefenseValue             ; high: (const s8* id) defense items: s16 g_defenseItemTable[id-0x22]+2+ver*2 (ver from carry), else -1
+0x0895A088  func  Item_GetAttackAtVersion          ; high: (const s8* id, const int* ver): gun s16 bullet[id-1]+2+ver*2 * u8 +0x11, limited s16 itemDef[id-0x18]+2+ver*2 * u8 +0x13, else -1
+0x0895A1A8  func  Item_GetAttack                   ; high: same as Item_GetAttackAtVersion with the version from the carry record
+0x08959D7C  func  Item_GetUpgradePointsSpan        ; medium: (const int* id) weapons: g_weaponParamTable[idx] +0x88+ver - +0x87+ver (points for the current version step), 0 at version 5
+0x08959E6C  func  Item_GetUpgradePoints            ; medium: (const int* id) weapons: carry+0xA4[id] - g_weaponParamTable[idx]+0x87+ver (points earned in the current step)
+0x089593C0  func  Item_SetVersion                  ; medium: (const int* id, const int* ver) weapons: carry rec[id]+2 = ver, carry+0xA4[id] = threshold +0x87+ver (0 for ver 0); from 0x08A2BF78
+0x08959F90  func  ItemCarry_GetVersion             ; high: (const int* id) carry rec[id]+2 (u8 version, "ver.%d")
+0x08959780  func  ItemCarry_ClearGroup             ; high: (const int* id) carry rec[id]+1 = 0 (D_08A662B8)
+0x089597C0  func  ItemCarry_SetGroup               ; high: (const int* id, const int* grp) carry rec[id]+1 = *grp (HUD weapon ring group)
+0x08959808  func  ItemCarry_GetAttributes          ; medium: Item_GetAttributes(&carry rec[*a0].id, a1)
+0x08959864  func  ItemCarry_GetAmmoReserve         ; medium: Item_GetAmmoReserve of carry rec[*a0].id
+0x0895AE74  func  ItemCarry_GetRecordInfo          ; high: (const int* rec, out id, out name (Item_GetNameText), out version, out category, out charges +0x10C, out group) -> 1 if owned; rec < 0x34
+0x0895A2E8  func  ItemCarry_FindItem               ; high: (const int* id) -> record index 0..0x33 whose owned id == *id, else -1 (via ItemCarry_GetRecordInfo)
+0x0895AF88  func  ItemCarry_GetRecordCount         ; high: returns 0x34
+0x0895AFA8  func  ItemCarry_Touch                  ; medium: WeaponMgr_StubNop(WeaponMgr_GetCarry()); terminal menus 0x08968EE4/0x089953A0
+
+# ---- common menu task pattern (StageSelect, BattleLog, Database, LoadFileMenu, MapMenu, ...): Task with +0x50 update PTMF = X_Update
+#      (__ptmf_scall on the state PTMF at +0x64, returns 1); states are PTMF records {0, -1, func} (12 bytes) in .data next to the class;
+#      a state switches by copying a record into +0x64..+0x6C. Fields usually: +0x70 Cas2Layout (CAS2_*.BPX), +0x74 TPP sprite layer,
+#      +0x78 MenuText, +0x7C/+0x80/+0x84 sprite lists (new 0xA9C, 0x08A0F138) or child procs, a result/close code the parent polls (6 = closed).
+#      To open a menu: new + its Ctor, Proc_AddChild/ProcList_InsertByPriority; Exit (vtable +0x24) kills children via vtable +0x10 when still in g_proc_registry,
+#      LangText_Release + FontSystem_Release (Ctor did FontSystem_Acquire + LangText_AcquireSystemLanguage).
+
+# ---- StageSelect (CAS2_STAGESELECT.BPX; vtable 0x08A885C8). +0x70 Cas2Layout, +0x74 TPP layer, +0x78 MenuText, +0x7C proc, +0x84 result (6 closed),
+#      +0x8C horizontal scroll px (4 pages at x 0/480/960/1440), +0x90 s8 page, +0x92.. s8 cursor per page, +0x96/+0x97 flags, +0xBA..+0xD9 s8 level numbers, +0xE0/+0xF4 name strings ----
+0x08A885C8  data  kVtbl_StageSelect                ; high: stored by StageSelect_Ctor and StageSelect_Dtor; slots Task_Delete, StageSelect_Dtor, .., StageSelect_Init (+0x1C), .., StageSelect_Exit (+0x24)
+0x08952498  func  StageSelect_Dtor                 ; high: slot +0xC of kVtbl_StageSelect: vptr, Task_dtor, optional delete
+0x08952490  func  StageSelect_Init                 ; high: slot +0x1C, returns 1
+0x08951E98  func  StageSelect_Exit                 ; high: slot +0x24: 0x08A1B220(0x08A1C670(), 0), MenuText_Delete +0x78, kills +0x70/+0x74/+0x7C (vtable +0x10 if in g_proc_registry), LangText_Release, FontSystem_Release, +0x84 = 6
+0x0895202C  func  StageSelect_Update               ; high: +0x50 update PTMF (D_08A6556C): __ptmf_scall(this+0x64 state), returns 1
+0x08951E74  func  StageSelect_StateEnterMain       ; high: state PTMF D_08A65558: state = StageSelect_StateMain (D_08A65574)
+0x08950EBC  func  StageSelect_PlacePages           ; medium: shows layout parts 0..7 and offsets them by page (0, 480, 960, 1440) minus scroll +0x8C; from StageSelect_StateMain
+0x08950D24  func  StageSelect_DrawPageCaptions     ; high: (this, alpha): MenuText face 1, colour alpha<<24|0xACFF77, frame part 3 node 3, prints "%s %02d/%02d" (name +0xE0, level +0xBA.., count +0xCA..) centred on each of the 4 pages
+0x08950390  func  StageSelect_DrawPages            ; medium: per page: cursor sprites (+0x7C sprite list, 0x08A0E50C/0x08A0D980/0x08A0CAE8), blink (g_stageSelectBlink % 20), MenuText "%s" entries; from StageSelect_StateMain
+0x09BEBF1C  data  g_stageSelectBlink     4         ; medium: frame counter incremented by StageSelect_DrawPages (cursor blink, mod 20)
+
+# ---- BattleLog (CAS2_BATTLELOG.BPX; vtable 0x08A885F4; opened by TerminalScene_StateOpenBattleLog). +0x70 Cas2Layout, +0x74 TPP layer, +0x78 MenuText,
+#      +0x7C scroll-bar component (0x08A18E18, attached with Proc_AttachComponent), +0x80/+0x84 sprite lists, +0x88 u8 loaded, +0x8C result (6 = closed) ----
+0x08A885F4  data  kVtbl_BattleLog                  ; high: stored by BattleLog_Ctor / BattleLog_Dtor
+0x08954A54  func  BattleLog_Ctor                   ; high: Task_ctor + kVtbl_BattleLog, clears fields, FontSystem_Acquire, LangText_AcquireSystemLanguage, resets g_battleLogScroll*, 0x08A1B218(0x08A1C670(), 0xB or 0x11), update PTMF BattleLog_Update, state BattleLog_StateLoad; from TerminalScene_StateOpenBattleLog
+0x089549F4  func  BattleLog_Dtor                   ; high: slot +0xC of kVtbl_BattleLog
+0x089549EC  func  BattleLog_Init                   ; high: slot +0x1C, returns 1
+0x089547E8  func  BattleLog_Exit                   ; high: slot +0x24: MenuText_Delete, kills children, LangText_Release, FontSystem_Release
+0x089549CC  func  BattleLog_Update                 ; high: +0x50 update PTMF (D_08A65834): __ptmf_scall(+0x64)
+0x08954568  func  BattleLog_StateLoadText          ; high: state D_08A65840: waits FontSystem_IsLoaded, LangText_IsLoaded, layout +0x70+0x4E8 and TPP +0x74+0x510 loaded; new MenuText (+0x78), part anims (single vs multi by GameData+0x198E), BattleLog_CreateSprites, scroll bar +0x7C; next BattleLog_StateMain
+0x08954500  func  BattleLog_StateMain              ; high: state D_08A6584C: story -> BattleLog_HandleInputSingle + BattleLog_DrawSingle, multiplayer -> BattleLog_HandleInputMulti + BattleLog_DrawMulti; then BattleLog_UpdateScroll
+0x089528A8  func  BattleLog_CreateSprites          ; medium: two 0xA9C sprite lists (+0x84 with 0x28 sprites, +0x80 with 4) set up via 0x08A0EDC0/0x08A0E50C/0x08A0D980/0x08A0CAE8 from tables D_08A657E4/D_08A65908
+0x089540B8  func  BattleLog_HandleInputSingle      ; high: unless closed: DOWN/UP (pad repeat words) scroll target g_battleLogScrollTarget by -/+21 (limits -84..0, SE 0x102D); CIRCLE/TRIANGLE -> SE 0x1030 and +0x8C = 6 (close); SQUARE -> 0x08A2DBF8(.., 6) + SE 0x1044
+0x08953430  func  BattleLog_HandleInputMulti       ; medium: multiplayer variant: same keys, also moves layout parts (Cas2Layout_SetPartPos, table D_08A658C8)
+0x08954230  func  BattleLog_UpdateScroll           ; medium: eases g_battleLogScrollY toward g_battleLogScrollTarget in 4 steps (state/step/delta globals), repositions sprite rows (0x08A0D000, 0x089697B4) and the scroll bar (0x08A18CA4)
+0x08953EFC  func  BattleLog_FormatClearRank        ; high: GameData+0x1991 (clear rank 0..9) -> "S","A".."I" (else "Z") into g_battleLogRankText; rank S appends "S/%d" with best level gd+0x1936+1; BattleLog_DrawSingle/Multi
+0x09BEBF20  data  g_battleLogScrollY     4         ; medium: float current scroll (BattleLog_UpdateScroll)
+0x09BEBF24  data  g_battleLogScrollTarget 4        ; high: float target scroll, +-21 per row, clamped -84..0 (BattleLog_HandleInputSingle)
+0x09BEBF28  data  g_battleLogScrollState 4         ; medium: 0 start / 1 moving / 2 done; zeroed on each key press
+0x09BEBF2C  data  g_battleLogScrollStep  4         ; medium: step counter of the 4-step ease
+0x09BEBF30  data  g_battleLogScrollDelta 4         ; medium: float (target - current) / 4
+0x09BEBF34  data  g_battleLogRankText    0x40      ; medium: text buffer filled by BattleLog_FormatClearRank (size guessed)
+
+# ---- Database / library viewer (vtable 0x08A88620). NOTE: its ctor is the symbol "Database_Ctor" 0x089574C4 (opened from the terminal menu
+#      entry 4 via TerminalScene_StateOpenDatabase and from 0x08A24668) and its layout-load state is the symbol "Database_StateLoadLayout" 0x089572DC
+#      (it reuses CAS2_PAUSE/TPP_PAUSE from GAMECOMMON.BPX); both names are misleading -- the class is the Database ("Database_Title00").
+#      States (PTMF records 0x08A65CD0..0x08A65D44): idle Database_StateIdle -> Database_StateLoadLayout -> Database_StateInit -> Database_StateList
+#      -> (CROSS on an entry) Database_StateOpenDetail -> Database_StateDetail -> Database_StateCloseDetail -> Database_StateList.
+#      Fields: +0x70 FileReq CAS2_LF.BPX, +0x84 FileReq GAMECOMMON.BPX, +0x74/+0x80 Cas2Layouts, +0x78 TPP layer, +0x7C MenuText, +0x88 item picture
+#      Cas2Layout (Database_GetItemModelFiles CAS2_M_*/TPP_M_*), +0x8C/+0x90 sprite lists, +0x94 u8 busy, +0x98 frame counter, +0xA4 cursor,
+#      +0xA8 s16 selected item id, +0xB0 float fade alpha, +0xB4 MsgWin (note text). Item order tables D_08A65C98/D_08A65CB0/D_08A65CBC.
+0x08A88620  data  kVtbl_Database                   ; high: stored by 0x089574C4 (symbol Database_Ctor) and Database_Dtor; slots Task_Delete, Database_Dtor, .., Database_Init (+0x1C), .., Database_Exit (+0x24)
+0x08957464  func  Database_Dtor                    ; high: slot +0xC of kVtbl_Database: Task_dtor + optional delete
+0x0895745C  func  Database_Init                    ; high: slot +0x1C, returns 1
+0x08956C6C  func  Database_Exit                    ; high: slot +0x24: SE 0x1094, kills +0x74/+0x78/+0x80/+0x88/+0x8C, MenuText_Delete +0x7C, FileReq_Close +0x70/+0x84, MsgWin_Close +0xB4, LangText_Release, FontSystem_Release
+0x08956EFC  func  Database_Update                  ; high: +0x50 update PTMF (D_08A65D14 record): __ptmf_scall(+0x64), returns 1
+0x08956C64  func  Database_StateIdle               ; high: empty state PTMF D_08A65CD0 installed by the ctor before Database_StateLoadLayout is chosen
+0x08956894  func  Database_StateList               ; high: state D_08A65CF4/D_08A65D3C: MenuPad_GetRepeat UP/DOWN/LEFT/RIGHT move cursor +0xA4 over the item tables (SE 0x1031), SQUARE help (0x08A2DBF8(.., 5), SE 0x1044), CROSS: Database_GetItemModelFiles(+0xA8) -> new Cas2Layout_Ctor (0x4F4) at +0x88, SE 0x102A, next Database_StateOpenDetail; draws Database_DrawList / Database_DrawListFrames
+0x08956638  func  Database_StateOpenDetail         ; high: state D_08A65D00/D_08A65D18: fades +0xB0, Database_BuildItemDetail, shows detail parts, Database_DrawDetailFrames, MenuText_SetReveal(+0x7C, 2, 20), item picture anim; next Database_StateDetail
+0x08955EE0  func  Database_StateDetail             ; high: state D_08A65D24: item detail page: MsgWin_GetStatus/SendCommand(2000) on +0xB4, prints "%s%s ver.%d", "%02d/%02d", "---", "%03d" stats with MenuText; cancel -> SE 0x1093, next Database_StateCloseDetail
+0x08955D1C  func  Database_StateCloseDetail        ; high: state D_08A65D30: fades out +0xB0, deletes the picture layout +0x88, shows the list again (Database_DrawListFrames, Database_DrawList); next Database_StateList
+0x08954B8C  func  Database_BuildItemDetail         ; high: for item +0xA8: Item_GetNameText, Item_GetCategory + Library_GetCategoryText, ItemCarry_GetVersion, Item_GetAttributes, Item_GetAmmoReserve, ItemCarry_FindItem, Item_GetAttack, Item_GetDefenseValue, Library_GetNoteText -> MsgWin_SetText/Show on +0xB4, upgrade points (Item_GetUpgradePoints/Span), SE 0x1093
+0x0895564C  func  Database_DrawList                ; high: draws the entry list: per entry name ("%s%s", "%s%s ver.%d", "%03d") or "????????.???" when not obtained; uses item tables D_08A65C98/D_08A65CB0, blink g_databaseListBlink
+0x08955054  func  Database_DrawListFrames          ; medium: list panel frames on sprite list +0x8C (0x08A0E50C rects, 0x08A0D980 colours 0xFFACFF77/0x7F567F3B)
+0x08954D7C  func  Database_DrawDetailFrames        ; medium: detail panel frames on sprite list +0x90 (colours 0xFF37A7FF/0xFF48B4EB/0xFFACFF77), animated by g_databaseDetailAnim
+0x09BEBF74  data  g_databaseListBlink    4         ; medium: RW only by Database_DrawList (frame counter)
+0x09BEBF78  data  g_databaseDetailAnim   4         ; medium: RW only by Database_DrawDetailFrames (frame counter)
+
+# ---- LoadFileMenu: the save-data "load file" screen at the title (vtable 0x08A8864C, new 0xB0, created by TerminalScene_StateOpenFileSelect).
+#      (Not the class of the symbol "Database_Ctor" 0x089574C4, which is the Database ctor; LoadFileMenu_DrawCommands 0x0895786C and the
+#      proposed LoadFileMenu_StateDelete 0x08957ED0 do belong here.) States 0x08A65E44..0x08A65EB8:
+#      StateOpenFiles -> StateCreateLayout -> 0x08957ED0 -> StateWaitLoad -> StateCommands (LOAD / TERMINAL) -> StateDone.
+#      Fields: +0x70 Cas2Layout (CtorFromData, TPP_PAUSE.BPX from GAMECOMMON), +0x78 FileReq CAS2_LF.BPX, +0x7C FileReq GAMECOMMON.BPX,
+#      +0x80 sprite list (2 sprites), +0x88 result polled by the terminal scene (6 continue/load, 8 no save data, 0xA go to terminal), +0x8C command cursor.
+0x08A8864C  data  kVtbl_LoadFileMenu               ; high: stored by LoadFileMenu_Ctor / LoadFileMenu_Dtor
+0x089583C8  func  LoadFileMenu_Ctor           ; high: Task_ctorEx(prio 0x7100) + kVtbl_LoadFileMenu, clears +0x70..+0x88, starts the save-data load job (0x089F37D4 on 0x089F4774()), update PTMF LoadFileMenu_Update, state LoadFileMenu_StateOpenFiles; from TerminalScene_StateOpenFileSelect
+0x08958368  func  LoadFileMenu_Dtor                ; high: slot +0xC of kVtbl_LoadFileMenu
+0x08958360  func  LoadFileMenu_Init                ; high: slot +0x1C, returns 1
+0x08958244  func  LoadFileMenu_Exit                ; high: slot +0x24: LangText_Release, FontSystem_Release, kills +0x70/+0x80, FileReq_Close +0x78/+0x7C
+0x08958224  func  LoadFileMenu_Update              ; high: +0x50 update PTMF (D_08A65E50 record): __ptmf_scall(+0x64), returns 1
+0x089580B8  func  LoadFileMenu_StateOpenFiles      ; high: state D_08A65E44: FontSystem_Acquire, LangText_AcquireSystemLanguage, sprite list +0x80 (2 rects), FileReq_Open "CAS2_LF.BPX" (+0x78) and "GAMECOMMON.BPX" (+0x7C); next LoadFileMenu_StateCreateLayout
+0x08957FE8  func  LoadFileMenu_StateCreateLayout   ; high: state D_08A65E5C: when both FileReqs are ready: Pak_FindFile(GAMECOMMON, "TPP_PAUSE.BPX"), new Cas2Layout_CtorFromData (part names D_08A65E38) at +0x70; next 0x08957ED0
+0x08957D4C  func  LoadFileMenu_StateWaitLoad       ; medium: state D_08A65E74: polls the save-data job (0x089F3768); no data (+0x7B == 0) -> result 8 + StateDone; else applies language (SysParam, LangText_LoadLanguage) and either result 6 + StateDone or shows parts and goes to LoadFileMenu_StateCommands
+0x08957D08  func  LoadFileMenu_StateCommands       ; high: state D_08A65E80: when FontSystem_IsLoaded and LangText_IsLoaded -> LoadFileMenu_HandleCommands
+0x08957BB0  func  LoadFileMenu_HandleCommands      ; high: UP/DOWN (pad repeat +0x10) move cursor +0x8C 0..1 (SE 0x102D), CROSS (SE 0x102C): cursor 1 -> result 0xA, cursor 0 -> result 6, then StateDone; draws LoadFileMenu_DrawCommands
+0x08957824  func  LoadFileMenu_StateDone           ; high: state D_08A65E8C/E98/EA4/EB0: hides sprites 0 and 1 of +0x80 (0x08A0CAE8(.., i, 4, 0)); parent polls +0x88
+
+# ---- MapMenu: the level-map page of the in-game pause menu (vtable 0x08A88678; created by PauseMenu_PageOpenSubMenu into pause +0xC4).
+#      States 0x08A660CC..0x08A66128: StateOpenFiles -> MapMenu_StateLoad -> StateLoadText -> StateNext -> StateSetupCompass -> StateEnter -> MapMenu_StateMain.
+#      Fields: +0x78 FileReq GAMECOMMON.BPX, +0x7C Cas2Layout (CAS2_PAUSE map parts, 0x33/0x35 compass), +0x80 TPP layer, +0x84 sprite list (8),
+#      +0x88 previous g_levelMapTask, +0x8D u8 / +0x90 set when entering main. ----
+0x08A88678  data  kVtbl_MapMenu                    ; high: stored by MapMenu_Ctor / MapMenu_Dtor
+0x089592BC  func  MapMenu_Ctor                     ; high: Task_ctor + kVtbl_MapMenu, clears +0x78..+0x88, FontSystem_Acquire, LangText_AcquireSystemLanguage, saves g_levelMapTask in +0x88, 0x089EAEF4/0x089EAEFC, new level-map task (0x089E8D08) for the pause view, update PTMF MapMenu_Update, state MapMenu_StateOpenFiles; caller PauseMenu_PageOpenSubMenu
+0x0895925C  func  MapMenu_Dtor                     ; high: slot +0xC of kVtbl_MapMenu
+0x08959254  func  MapMenu_Init                     ; high: slot +0x1C, returns 1
+0x089590D4  func  MapMenu_Exit                     ; high: slot +0x24: LangText_Release, FontSystem_Release, FileReq_Close +0x78, kills +0x84/+0x7C/+0x80 when still in g_proc_registry
+0x08959234  func  MapMenu_Update                   ; high: +0x50 update PTMF (D_08A660D8 record): __ptmf_scall(+0x64), returns 1
+0x0895905C  func  MapMenu_StateOpenFiles           ; high: state D_08A660CC: when FontSystem_IsLoaded: FileReq_Open "GAMECOMMON.BPX" at +0x78; next MapMenu_StateLoad
+0x08958E54  func  MapMenu_StateLoadText            ; high: state D_08A660F0: waits FontSystem_IsLoaded/LangText_IsLoaded and layouts; part anims on +0x80 (0x08969878/0x08969780) and +0x7C (Cas2Layout_SetPartAnim/Visible/Offset); next MapMenu_StateNext
+0x08958E30  func  MapMenu_StateNext                ; high: state D_08A660FC: only switches to MapMenu_StateSetupCompass (D_08A66108)
+0x08958D70  func  MapMenu_StateSetupCompass        ; medium: state D_08A66108: layout parts 0x33 (anim 0xD, offset) and 0x35 (anim 0xE), part rect (0x7E,0x10,0x15A,0xE2) = map viewport; next MapMenu_StateEnter
+0x08958CF8  func  MapMenu_StateEnter               ; high: state D_08A66114: MapMenu_CreateSprites, 0x08A1B220(0x08A1C670(), 1), 0x08A1B218(.., 0x1E), +0x8D/+0x90 = 1; next MapMenu_StateMain (D_08A66120)
+0x0895846C  func  MapMenu_CreateSprites            ; medium: new 0xA9C sprite list at +0x84 with 8 rects (0x08A0EDC0/0x08A0E50C/0x08A0D980/0x08A0CAE8)
+0x09E4C538  data  g_levelMapTask         4         ; medium: written by the level-map task ctor 0x089E8D08 (this) and dtor 0x089E873C (0); read by Hud_OpenPauseMenu/Hud_ClosePauseMenu/Hud_OpenOptions and MapMenu_Ctor
+
+# ---- option-menu drawing helpers (callers are OptionMenu pages in 0x0896xxxx: 0x089608A8 sound ("%03d/%03d"), 0x08960FD8 free look ("%03d/100"),
+#      0x08961974 key config (button glyphs), 0x089626EC control type, 0x08963304 top/network page). Option object: +0x78 Cas2Layout, +0x7C TPP layer, +0x84 sprite list ----
+0x0895F1B0  func  OptionDraw_SoundSliders          ; medium: positions/colours the two volume slider parts from GameOptions_GetSeVolume / GameOptions_GetBgmVolume (Cas2Layout_SetPartPos/Color/Time/Alpha); sound page 0x089608A8 and 0x08963304
+0x0895F6C0  func  OptionDraw_FreeLookSliders       ; high: same for the free-look sliders from GameOptions_GetSensitivity / GameOptions_GetFreeLookAccel; free-look page 0x08960FD8 and 0x0895FD4C
+0x0895FC14  func  OptionDraw_FreeLookParts         ; medium: hides parts 0x3D..0x45 then shows one by option +0xBA (0..3) with +0xBC (part 0x3D+n) / +0xBE (0x42/0x43), 0x44, 0x45; free-look page x7
+0x0895FD4C  func  OptionDraw_FreeLookPanel         ; medium: free-look panel shown from 0x08963304: OptionDraw_FreeLookParts, OptionDraw_FreeLookSliders, OptionDraw_FreeLookCursor, part colours/positions
+0x0895DD00  func  OptionDraw_SoundCursor           ; medium: highlight rect (w 0x4B, h 0x12) on the option sprite list with colours 0xFF37A7FF/0x80000000; callers sound page 0x089608A8 x2, 0x08963304
+0x0895DE1C  func  OptionDraw_FreeLookCursor        ; medium: same shape as OptionDraw_SoundCursor (w 0x5F); callers free-look page 0x08960FD8 x2, OptionDraw_FreeLookPanel
+0x0895DF38  func  OptionDraw_KeyConfigCursor       ; medium: two highlight rects (0x6A,w 0x9B / 0x12F,w 0x82) for the key-config rows; callers key-config page 0x08961974 x8, 0x089626EC
+0x0895EDD0  func  OptionDraw_KeyConfigButtons      ; high: prints the PSP button glyph strings ("◆②","◇①","㊤⑩","㊨⑬","㊧⑫","㊦⑪") next to each action with MenuText (left/right/centred), part visibility/offset; key-config page 0x08961974
+

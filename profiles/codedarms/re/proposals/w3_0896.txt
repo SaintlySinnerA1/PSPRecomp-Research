@@ -1,0 +1,184 @@
+# w3_0896: functions 0x08960000..0x0896FFFF (options menu, pause menu, Terminal menu, Cas2LineLayout, pak/model helpers, BulletEx kind states)
+
+# ---- options menu (OptionMenu, Task, new 0x?? by Hud_OpenOptions / terminal 0x08934C54) ----
+# OptionMenu object: +0x4C vptr kVtbl_OptionMenu, +0x50 task state PTMF (StateLoad -> StateSetup -> OptionMenu_StateMain (text load) -> StateRunPage),
+#   +0x64 page PTMF (run by OptionMenu_StateRunPage; first page OptionMenu_PageTop), +0x70 FileReq "GAMECOMMON.BPX", +0x74 FileReq "CAS2_OPTION.BPX",
+#   +0x78 Cas2Layout (CAS2_OPTION + TPP_PAUSE from GAMECOMMON, 0x47 parts, names D_08A6670C), +0x7C Cas2LineLayout (parts D_08A66880, 5 parts),
+#   +0x80 MenuText (MenuText_Init), +0x84 text-sprite list (new 0xA9C, 0x08A0F138, 20 entries), +0x88 net message window (new 0x19C, 0x089C614C),
+#   +0x8C u8 = 1, +0x94 ctor arg (opened from: 2 = in-game pause), +0x9C ad-hoc state, +0x9E s16 top-page cursor,
+#   +0xA0 s16 control type (g_gameOptions+0x52), +0xBC lock-on mode, +0xBE invert Y (+0x54), +0xC0 sensitivity (+0x51), +0xC2 acceleration (+0x50),
+#   +0xC6 SE volume (+0x1E2), +0xC8 BGM volume (+0x1E3).  Option setters live at 0x0895CA30.. (set ctrl type +0x52 0x0895CA30, BGM 0x0895CA88,
+#   SE 0x0895CAF0, accel 0x0895CB58, sens 0x0895CBB0, invert 0x0895CC08, lock-on 0x0895CC60, language 0x0895CDC4 (+0x1E4, also SysParam), ad-hoc 0x0895CE44 (+0x1E5)).
+0x08A886A4  data  kVtbl_OptionMenu                 ; high: stored at +0x4C by OptionMenu_Ctor and OptionMenu_Dtor; slots (+8) Task_Delete, OptionMenu_Dtor, .., +0x1C OptionMenu_Init, +0x24 OptionMenu_Exit
+0x08964E18  func  OptionMenu_Dtor                  ; high: slot 1 of kVtbl_OptionMenu: restores vptr, Task_dtor, optional operator_delete
+0x08964E10  func  OptionMenu_Init                  ; medium: kVtbl_OptionMenu slot +0x1C (Task init), returns 1
+0x08964330  func  OptionMenu_Exit                  ; high: kVtbl_OptionMenu slot +0x24: closes FileReqs +0x70/+0x74, releases text tables (0x0891E988/0x088FCBE4), kills child layouts if still in g_proc_registry
+0x08964D08  func  OptionMenu_StateLoad             ; high: first state PTMF (ctor, D_08A668D4): waits FileReq "CAS2_OPTION.BPX"/"GAMECOMMON.BPX" and net window +0x88, builds Cas2LineLayout +0x7C (Cas2LineLayout_CtorFromData) and Cas2Layout +0x78 with "TPP_PAUSE.BPX" -> OptionMenu_StateSetup
+0x08964BD8  func  OptionMenu_StateSetup            ; high: state PTMF D_08A668E0: once both layouts are ready (+0x4E8 / +0x510 loaded flags) creates +0x80, sets anim bank 0xE on all 0x47 layout parts / 5 line parts, hides them -> OptionMenu_StateMain
+0x08964564  func  OptionMenu_StateRunPage          ; high: state PTMF D_08A66904 set at the end of OptionMenu_StateMain: __ptmf_scall of the page PTMF at +0x64, returns 1
+0x0896430C  func  OptionMenu_PageInit              ; high: initial page PTMF (ctor +0x64, D_08A668C8): just sets +0x64 = OptionMenu_PageTop (D_08A66910)
+0x08963304  func  OptionMenu_PageTop               ; high: top option list (cursor s16 +0x9E): enters PageControlType / PageFreeLook / PageSound, toggles language (0x0895CDC4 + LangText_LoadLanguage then re-runs OptionMenu_StateMain to reload text) and ad-hoc link (+0x1E5, net message window, "DisConnect Waiting!!")
+0x089626EC  func  OptionMenu_PageControlType       ; high: left/right cycles control type +0xA0 (0..3, saved by 0x0895CA30 -> g_gameOptions+0x52, SE 0x102E); lists each action's button glyphs for the type; triangle -> OptionMenu_PageKeyConfig, back -> OptionMenu_PageTop
+0x08961974  func  OptionMenu_PageKeyConfig         ; medium: button glyph strings ("㊤⑩" etc), sprintf, GameOptions_Get pad config button masks; entered from OptionMenu_PageControlType (custom key assignment)
+0x08960FD8  func  OptionMenu_PageFreeLook          ; high: "%03d/100"; edits lock-on (0x0895CC60), invert Y (0x0895CC08, +0x54), sensitivity (0x0895CBB0, +0x51), acceleration (0x0895CB58, +0x50)
+0x089608A8  func  OptionMenu_PageSound             ; high: "%03d/%03d"; edits BGM (0x0895CA88, +0x1E3) / SE (0x0895CAF0, +0x1E2) volume levels via Sd_SetVolumeLevel
+0x08960664  func  OptionMenu_ShowTopPage           ; medium: hides all layout/line parts, shows top-list parts 0..4 and cursor part 0x46 at the cursor row, sets text window, OptionMenu_DrawTopValues; called when returning to the top page (pages + OptionMenu_StateMain)
+0x089601CC  func  OptionMenu_DrawTopValues         ; medium: (menu, a1, a2): shows/positions/colours the value parts of the top list for language (0x0895CE1C, +0x1E4) and ad-hoc flag (0x0895CF04, +0x1E5), highlights cursor row +0x9E
+
+# ---- pause menu hub (PauseMenu, Task created by Hud_OpenPauseMenu at hud+0x74) ----
+# PauseMenu object: +0x4C vptr kVtbl_PauseMenu, +0x50 task state PTMF (PauseMenu_StateLoadFiles -> 0x08967040 setup/text -> PauseMenu_StateRunPage),
+#   +0x64 page PTMF (PauseMenu_PageNop at ctor, then PauseMenu_PageSelect), +0x70 FileReq "GAMECOMMON.BPX", +0x74/+0x78 layouts, +0x84 dialog window (new 0x1A4, 0x08A12020),
+#   +0x88 u8 close request, +0x89 u8, +0x8C page sub-state / result, +0x90 fade timer, +0x94 u8, +0x96 s16 cursor (selected item), +0x98 blink timer,
+#   sub-windows (all 0 when idle): +0xC4 MapMenu (0x089592BC, new 0x94), +0xC8 message box (0x08A2D6E4, result 0x08A2D518), +0xCC OptionMenu (OptionMenu_Ctor(1)), +0xD0 SaveMenu.
+0x08A886D0  data  kVtbl_PauseMenu                  ; high: stored at +0x4C by PauseMenu_Ctor / PauseMenu_Dtor; slots Task_Delete, PauseMenu_Dtor, .., +0x1C PauseMenu_Init, +0x24 PauseMenu_Exit
+0x08967450  func  PauseMenu_Ctor                   ; high: only caller Hud_OpenPauseMenu: Task_ctor + kVtbl_PauseMenu, FontSystem_Acquire, LangText_AcquireSystemLanguage, FileReq "GAMECOMMON.BPX" +0x70, state PauseMenu_StateLoadFiles, page PauseMenu_PageSelect, dialog window +0x84
+0x089673F0  func  PauseMenu_Dtor                   ; high: slot 1 of kVtbl_PauseMenu: Task_dtor + optional operator_delete
+0x089673E8  func  PauseMenu_Init                   ; medium: kVtbl_PauseMenu slot +0x1C, returns 1
+0x08966444  func  PauseMenu_Exit                   ; high: kVtbl_PauseMenu slot +0x24: FileReq_Close, releases text tables (0x0891E988/0x088FCBE4), kills child tasks still in g_proc_registry
+0x08967304  func  PauseMenu_StateLoadFiles         ; high: first state PTMF (D_08A66CBC): waits GAMECOMMON.BPX, builds Cas2Layout ("CAS2_PAUSE.BPX" + "TPP_PAUSE.BPX", Cas2Layout_CtorFromData) and Cas2LineLayout_CtorFromData -> 0x08967040
+0x08966EF8  func  PauseMenu_StateRunPage           ; high: state PTMF (D_08A66CE8/D_08A66CF4): __ptmf_scall of the page PTMF +0x64, returns 1
+0x089662BC  func  PauseMenu_PageNop                ; high: empty page PTMF installed first by PauseMenu_Ctor (D_08A66CA4)
+0x08965070  func  PauseMenu_IsIdle                 ; high: returns 1 when none of the sub-windows +0xC4/+0xC8/+0xCC/+0xD0 exists (Hud_PauseMenuIsIdle)
+0x089662C4  func  PauseMenu_RequestClose           ; high: sets the close flags of the open sub-windows (+0xC4->+0x8C, msgbox +0xC8->+0x81, OptionMenu +0xCC->+0x8C, SaveMenu +0xD0->+0x7C) and own +0x88 = 1 (Hud_PauseMenuRequestClose)
+0x08966320  func  PauseMenu_PollDone               ; high: Hud_PollPauseMenuDone: 1 when the active sub-window finished (+0xC4/+0xCC ->+0x90 == 1, msgbox result 1 or 0xD, SaveMenu +0x80 == 1 and save done) or page result +0x8C is 1 / 0xC
+0x08965ECC  func  PauseMenu_PageSelect             ; medium: main pause list: up/down moves cursor +0x96 (SE 0x102D, skips entries via Menu_GetLevelDefFlag), select (SE 0x102A) starts a fade and goes to PauseMenu_PageOpenSubMenu; quit item opens dialog +0x84 (0x08A1160C msg 1) -> PauseMenu_PageQuitConfirm; draws with PauseMenu_DrawText
+0x08965D40  func  PauseMenu_PageQuitConfirm        ; medium: page D_08A66D28 after dialog +0x84 opened with message 1 (from PauseMenu_PageSelect): answer 1 -> +0x8C = 3, 0.5 s fade out (0x088711B8), Sd_SetMuted(1), sound 0x40F fade 2000 ms, state -> PauseMenu_PageCloseSubMenus; answer 2 -> back to the list
+0x089657AC  func  PauseMenu_PageOpenSubMenu        ; medium: after the fade: hides the list and creates the sub-window for the cursor: +0xC8 message box (0x08A2D6E4), +0xC4 MapMenu (0x089592BC), +0xCC OptionMenu_Ctor(1), +0xD0 SaveMenu_Ctor; then PauseMenu_PageEnterSubMenu
+0x0896532C  func  PauseMenu_PageEnterSubMenu       ; medium: page PTMF D_08A66D78: by cursor +0x96 picks one of the six sub-window run PTMFs (0x08966BE4, D_08A66D84..D_08A66DC8) after the fade (0x088711B8)
+0x089667DC  func  PauseMenu_PageCloseSubMenus      ; medium: waits for each open sub-window to finish (+0x90 / msgbox result / +0x80), kills it via vtable and clears +0xC4..+0xD0, re-shows the list layout -> PauseMenu_PageFadeIn
+0x08966F18  func  PauseMenu_PageFadeIn             ; medium: shows the list text window (0x08A1B218 0x1C/0x1D), runs the fade (0x08871248 mode 2), then the run state D_08A66CE8; draws with PauseMenu_DrawText
+0x08965964  func  PauseMenu_DrawText               ; medium: "%s"/"%s%s": prints the pause item captions and help text with the menu font (0x088FC214 / 0x0895D94C / 0x08969574), highlight colour by cursor +0x96, blink timer +0x98; calls PauseMenu_UpdateItemSprites
+0x089650B4  func  PauseMenu_UpdateItemSprites      ; medium: only from PauseMenu_DrawText: per item text-sprite colours (0xFF37A7FF selected / 0x80000000) and positions through 0x08A0E50C/0x08A0D980/0x08A0CAE8
+
+# ---- Terminal hub menu (TerminalMenu, Task created by TerminalScene_StateOpenMenu at scene+0x54, single player) ----
+# TerminalMenu object: +0x4C vptr kVtbl_TerminalMenu, +0x50 state PTMF (TerminalMenu_StateRunPage), +0x64 page PTMF (TerminalMenu_StateLoad -> TerminalMenu_StateMain -> TerminalMenu_PageMain),
+#   +0x70 Cas2Layout "CAS2_TERMINAL.BPX"/"TPP_TERMINAL.BPX" (parts 2..7 = the six tiles, 8 = frame), +0x74 Cas2LineLayout (parts D_08A66F30), +0x78 MenuText,
+#   +0x80 result read by the TerminalScene (1 = tile chosen, 8 = quit to title), +0x84 u8 "sub-menu closed" (set by TerminalScene_*Close states),
+#   +0x85 u8 dialog open, +0x88 tile SE repeat timer, +0xA4 text-sprite list (6 tile labels), +0xA8 dialog window (0x08A12020).
+# Selected tile = g_terminalMenuCursor (0x09BEBF98, survives the menu): TerminalScene_StateMenuSelect switches on it (TerminalMenu_GetCursor):
+#   0 StageSelect (mission), 1 message box, 2 SaveMenu, 3 OptionMenu, 4 LoadFileMenu, 5 BattleLog.
+0x08A886FC  data  kVtbl_TerminalMenu               ; high: stored at +0x4C by TerminalMenu_Ctor / TerminalMenu_Dtor; slots Task_Delete, TerminalMenu_Dtor, .., +0x1C TerminalMenu_Init, +0x24 TerminalMenu_Exit
+0x08968EE4  func  TerminalMenu_Ctor                ; high: from TerminalScene_StateOpenMenu (single player): Task_ctor + kVtbl_TerminalMenu, page TerminalMenu_StateLoad, GameData_RestoreField1958FromB, WeaponMgr helpers 0x089277B8/0x089281F4, FontSystem_Acquire, state TerminalMenu_StateRunPage
+0x08968E84  func  TerminalMenu_Dtor                ; high: slot 1 of kVtbl_TerminalMenu: Task_dtor + optional operator_delete
+0x08968E5C  func  TerminalMenu_Init                ; medium: kVtbl_TerminalMenu slot +0x1C, returns 1
+0x08968CE0  func  TerminalMenu_Exit                ; high: kVtbl_TerminalMenu slot +0x24: releases text tables, MenuText +0x78 (0x0895DC50), kills +0x74/+0xA8/+0xA4/+0x70 children still in g_proc_registry
+0x08968E64  func  TerminalMenu_StateRunPage        ; high: state PTMF D_08A66F44 (ctor): __ptmf_scall of the page PTMF +0x64, returns 1
+0x08968FC0  func  TerminalMenu_GetCursor           ; high: returns g_terminalMenuCursor; TerminalScene_StateMenuSelect switches on it (6 tiles)
+0x08968568  func  TerminalMenu_PageMain            ; high: page PTMF set by TerminalMenu_StateMain and by every return path: shows layout parts 0,1,8 and the selected tile part (switch on g_terminalMenuCursor), TerminalMenu_HandleInput, tile SE / labels / help text
+0x089680AC  func  TerminalMenu_HandleInput         ; high: moves g_terminalMenuCursor over the 2x3 tile grid (SE 0x102D, TerminalMenu_OnCursorChanged); confirm: tile 0 blocked by GameData_GetFirstIncompleteTier/Dev_Flag3 -> dialog 0x27 (TerminalMenu_PageMessage), else +0x80 = 1 (SE 0x102A) -> TerminalMenu_PageHidden; cancel (SE 0x1044) -> quit dialog TerminalMenu_PageQuitConfirm
+0x08967590  func  TerminalMenu_PageMessage         ; medium: page D_08A66F80: waits for the info dialog +0xA8 to close (+0x74 == 1) while still animating tiles, then back to TerminalMenu_PageMain
+0x08967618  func  TerminalMenu_PageQuitConfirm     ; medium: page D_08A66F68: yes/no dialog +0xA8; answer 1 -> SE, +0x80 = 8 (TerminalScene exits to the title), answer 2 / cancel -> TerminalMenu_PageMain
+0x089676DC  func  TerminalMenu_PageHidden          ; medium: page D_08A66F74/D_08A66F8C while a sub-menu runs: hides all tiles/labels; when the scene sets +0x84 clears it, +0x80 = 1?, TerminalMenu_OnCursorChanged and back to TerminalMenu_PageMain
+0x08967E30  func  TerminalMenu_OnCursorChanged     ; high: switch on g_terminalMenuCursor: restarts the selected tile animation (layout part 2..7, time 0) and plays its SE (0x1032..0x1038), resets the repeat timer +0x88
+0x08967C2C  func  TerminalMenu_RepeatTileSe        ; high: switch on g_terminalMenuCursor: after 60 frames, every 30 frames (+0x88) replays the selected tile's SE (0x1033/0x1035/..)
+0x08967F50  func  TerminalMenu_UpdateTileLabels    ; medium: blink counter g_terminalMenuBlink (0x09BEBF9C); sets the six tile label text sprites (+0xA4, 0x08A0D980/0x08A0CAE8) dimming tiles locked by GameData_GetFirstIncompleteTier
+0x08967810  func  TerminalMenu_DrawTileHelp        ; medium: "SYSTEM" LangText + switch D_08A35AE8 on g_terminalMenuCursor: prints the selected tile's caption/help text with Font_Printf
+0x09BEBF98  data  g_terminalMenuCursor  4          ; high: selected Terminal tile 0..5 (written by TerminalMenu_HandleInput, read by TerminalMenu_GetCursor -> TerminalScene_StateMenuSelect)
+0x09BEBF9C  data  g_terminalMenuBlink   4          ; medium: frame counter read/written only by TerminalMenu_UpdateTileLabels
+
+# ---- save menu (SaveMenu, Task: terminal SAVE tile via TerminalScene_StateOpenSave, and pause menu +0xD0) ----
+# SaveMenu object: +0x4C vptr kVtbl_SaveMenu, +0x50 state PTMF SaveMenu_StateRunPage, +0x64 page PTMF, +0x78 Cas2Layout "CAS2_LF.BPX"/"TPP_MENU.BPX",
+#   +0x7C u8 close request (PauseMenu_RequestClose), +0x7D u8, +0x80 progress (1 = save started, 6 = finished; TerminalScene_StateSaveWait / PauseMenu_PollDone).
+0x08A88728  data  kVtbl_SaveMenu                   ; high: stored at +0x4C by SaveMenu_Ctor / SaveMenu_Dtor; slots Task_Delete, SaveMenu_Dtor, .., +0x1C SaveMenu_Init, +0x24 SaveMenu_Exit
+0x089692A0  func  SaveMenu_Ctor                    ; medium: TerminalScene_StateOpenSave and PauseMenu_PageOpenSubMenu: Task_ctor + kVtbl_SaveMenu; in the terminal (TerminalScene_Exists) WeaponMgr_SaveCarry, else WeaponMgr_SaveCarryAlt + gd+0x1A29/+0x1A2B = 1; starts the save (0x089F37A4 on 0x089F4774()); page SaveMenu_PageLoad
+0x08969240  func  SaveMenu_Dtor                    ; high: slot 1 of kVtbl_SaveMenu: Task_dtor + optional operator_delete
+0x08969238  func  SaveMenu_Init                    ; medium: kVtbl_SaveMenu slot +0x1C, returns 1
+0x089691AC  func  SaveMenu_Exit                    ; medium: kVtbl_SaveMenu slot +0x24: kills the layout +0x78 if still in g_proc_registry
+0x0896918C  func  SaveMenu_StateRunPage           ; high: state PTMF D_08A670D4: __ptmf_scall of page PTMF +0x64
+0x08969114  func  SaveMenu_PageLoad                ; high: first page (ctor, D_08A670C8): new Cas2Layout "CAS2_LF.BPX"/"TPP_MENU.BPX" (parts D_08A670C0) at +0x78 -> SaveMenu_PageWaitLayout
+0x08969098  func  SaveMenu_PageWaitLayout          ; high: when the layout is loaded (+0x4E8): part 0 anim bank 0xE, hidden, g_saveMenuDelay = 20 -> SaveMenu_PageDelay
+0x08969040  func  SaveMenu_PageDelay               ; high: counts g_saveMenuDelay down; at <0: +0x7D = 1, +0x80 = 1 -> SaveMenu_PageWaitSave
+0x08968FD8  func  SaveMenu_PageWaitSave            ; medium: polls 0x089F3768(0x089F4774()) (save-data job done), then shows layout part 0 -> SaveMenu_PageDone
+0x08968FCC  func  SaveMenu_PageDone                ; high: page D_08A67104: +0x80 = 6 (finished)
+0x09BEBFA0  data  g_saveMenuDelay       4          ; high: frame countdown (20) used only by SaveMenu_PageWaitLayout / SaveMenu_PageDelay
+
+# ---- Cas2LineLayout (Task; CAS2 layout drawn as untextured line sprites, no TPP; sibling of Cas2Layout) ----
+# Used next to a Cas2Layout by the Terminal (CAS2_TERMINAL), options (CAS2_OPTION), pause (CAS2_PAUSE), map, stage select, battle log, multi entry, result, name entry...
+# Object (0x524): +0x4C vptr kVtbl_Cas2LineLayout, +0x50 task state PTMF, +0x64 part count, +0x68 part-name list (null terminated), +0x4C4 command count,
+#   +0x4CC line-style table (40 x 0x2C), +0x4D0 load/run state PTMF, +0x4DC CAS2 pak data, +0x4E4 Cas2Part*[n] (0x68, Cas2Part_ctor), +0x4E8 ImageComponent*[n],
+#   +0x4EC SpriteList*[n] (0x78 sprites), +0x4F4 per-part LayoutNodeArray (node positions, read by MenuText_SetFrameFromPart), +0x4F8 CAS2 file name, +0x500 FileReq, +0x50C load step (0 file,1 parts,2 ready,3 done),
+#   +0x510 u8 loaded flag (menus wait on it), +0x514 default colour 0xFFACFF77, +0x518..+0x520 = 20/40/120.
+0x08A88754  data  kVtbl_Cas2LineLayout             ; high: stored at +0x4C by Cas2LineLayout_Ctor / Cas2LineLayout_CtorFromData / Cas2LineLayout_Dtor; slots Task_Delete, Dtor, .., +0x1C Init, +0x24 Exit, +0x2C Update
+0x0896B2F4  func  Cas2LineLayout_Ctor              ; high: (this, cas2Name, partNames, fileFlags): Task_ctorEx prio 0x1001 + kVtbl_Cas2LineLayout, FileReq_Open(cas2Name) at +0x500, state PTMF Cas2LineLayout_StateAlloc; 13 callers (TerminalMenu_StateLoad "CAS2_TERMINAL.BPX", StageSelect_Ctor, BattleLog_StateLoad, MultiEntry_Ctor, Result_StateLoad, NameEntry_Ctor, BattleSetting_Ctor..)
+0x0896B1F8  func  Cas2LineLayout_CtorFromData      ; high: (this, cas2Pak, partNames): like Cas2LineLayout_Ctor without a FileReq (pak stored at +0x4DC); Database_StateLoadLayout, MapMenu_StateLoad, OptionMenu_StateLoad, PauseMenu_StateLoadFiles
+0x0896B198  func  Cas2LineLayout_Dtor              ; high: slot 1 of kVtbl_Cas2LineLayout: Task_dtor + optional operator_delete
+0x0896B190  func  Cas2LineLayout_Init              ; medium: kVtbl_Cas2LineLayout slot +0x1C, returns 1
+0x0896AEF0  func  Cas2LineLayout_Exit              ; high: kVtbl_Cas2LineLayout slot +0x24: Cas2Part_dtor of every part, FileReq_Close +0x500, frees the node arrays (LayoutNodeArray_Dtor) and the per-part arrays
+0x0896B170  func  Cas2LineLayout_Update            ; high: kVtbl_Cas2LineLayout slot +0x2C: __ptmf_scall of +0x4D0, returns 1
+0x0896ADCC  func  Cas2LineLayout_StateAlloc        ; high: first +0x4D0 PTMF (both ctors): counts part names into +0x64, allocates/clears +0x4E4/+0x4E8/+0x4EC/+0x4F4 -> Cas2LineLayout_StateLoad (mirror of Cas2Layout_StateAlloc)
+0x0896ABAC  func  Cas2LineLayout_StateLoad         ; high: +0x4D0 PTMF: step +0x50C: waits the FileReq (pak -> +0x4DC), creates per part a SpriteList(0x78) + ImageComponent (render layer 0xE, Proc_AttachComponent), node arrays (LayoutNodeArray_Alloc 20), line styles; sets +0x510 = 1 -> Cas2LineLayout_StateMain
+0x08969B5C  func  Cas2LineLayout_StateMain         ; high: +0x4D0 PTMF: per visible part Cas2Part_Update, then rebuilds its line sprites (SpriteList_Get) node by node via Cas2LineLayout_EmitNodeLines / _EmitNodeLinesDefault, then Cas2LineLayout_ApplyCommands when +0x4C4
+0x08969988  func  Cas2LineLayout_ApplyCommands     ; high: switch D_08A35B48[9] calling the Cas2Part setters (SetNodeColor/Alpha/Params/UVRect/Quad, SetAllParam8/C/Params): same command set as Cas2Layout_ApplyCommands
+0x08969878  func  Cas2LineLayout_SetPartAnim       ; high: (layout, part, animBank, anim): creates part +0x4E4[part] on demand (Pak_FindFile of name +0x68[part] in +0x4DC, new 0x68 Cas2Part_ctor), anim from g_renderLayers[bank] child, alpha 1, dirty; twin of Cas2Layout_SetPartAnim; 23 callers
+0x08969854  func  Cas2LineLayout_SetPartVisible    ; high: part +0x4E4[a1] -> +0x54 = a2 when the part exists; twin of Cas2Layout_SetPartVisible; 83 callers
+0x08969370  func  Cas2LineLayout_AllocLineStyles   ; medium: from Cas2LineLayout_StateLoad: +0x4C8 = 0, +0x4CC = 40 pointers into a 40 x 0x2C table (colours 0x77/0xFF/0xAC/0xFF, -1, flag +0x28 = 1)
+0x0896A3C0  func  Cas2LineLayout_EmitNodeLines     ; medium: Cas2LineLayout_StateMain path when both node flags (+0x11/+0x13) are set: copies the node vertices (memcpy) and emits its outline through Cas2LineLayout_EmitQuadEdges
+0x08969F98  func  Cas2LineLayout_EmitNodeLinesDefault ; medium: the other Cas2LineLayout_StateMain path: copies vertices, emits two edge sets via Cas2LineLayout_EmitQuadEdges
+0x0896A6BC  func  Cas2LineLayout_EmitQuadEdges     ; medium: compares the quad's vertex coordinates (+0xC/+0x3C, +0x10/+0x40, ...) to find distinct edges and emits each with Cas2LineLayout_InitLineSprite (10 call sites)
+0x0896AAD4  func  Cas2LineLayout_InitLineSprite    ; medium: (sprite, v0, v1): SpriteRec_InitBlock08 + Sprite_SetQuadVerts defaults, then endpoint A pos +0x34..+0x3C / colour +0x30 and endpoint B +0x4C..+0x54 / colour +0x48 from the two vertices
+# Cas2LineLayout part setters (mirror the Cas2Layout_SetPart* family; part = +0x4E4[a1], dirty flag +0x5D)
+0x08969454  func  Cas2LineLayout_SetPartRect       ; high: part+0x5E/+0x60/+0x62/+0x64 = four s16 (a2..t1); twin of Cas2Layout_SetPartRect (StageSelect_StateLoadText)
+0x08969780  func  Cas2LineLayout_SetPartOffset     ; high: part+0x38/+0x3C/+0x40 = f12..f14, dirty; twin of Cas2Layout_SetPartOffset
+0x089697B4  func  Cas2LineLayout_SetPartPos        ; high: part+0x2C/+0x30/+0x34 = f12..f14, dirty; twin of Cas2Layout_SetPartPos
+0x089697E8  func  Cas2LineLayout_SetPartTime       ; high: part+0x10 = f12 (animation time); twin of Cas2Layout_SetPartTime
+0x0896980C  func  Cas2LineLayout_SetAllPartsVisible ; high: every existing part +0x54 = a1; twin of Cas2Layout_SetAllPartsVisible
+0x08969434  func  Cas2LineLayout_GetPartNodes      ; medium: returns +0x4F4[a1] (the part's LayoutNodeArray of 0x60-byte node records) or 0; used by MenuText_SetFrameFromPart to place text on a layout node
+0x08969574  func  Cas2LineLayout_SetLineColor      ; medium: (layout, part, k1, k2, k3, f12..f15 r,g,b,a 0..255): finds the line-style entry keyed (part,k1,k2,k3) in +0x4CC (adds one, +++0x4C8, if missing) and stores the colour as ints +0x10..+0x1C; 24 callers (menus: values like 167,55 / 127,86)
+0x089696BC  func  Cas2LineLayout_SetLineColorPacked ; high: unpacks the RGBA u32 in t1 into four floats and tail-calls Cas2LineLayout_SetLineColor (ExitGameDialog_Draw, net message windows)
+0x08969484  func  Cas2LineLayout_SetLineParam      ; medium: same keyed line-style lookup/insert as Cas2LineLayout_SetLineColor, stores t1 at entry +0x20 (default -1)
+
+# ---- BossModelSet (Task holding a boss/enemy model pak: MDL + MOTION + MOTION_TR + SHMDL + COLL + DEAD_MODEL) ----
+# Created by Boss1/2/3_LoadModels (pak "EZ00xA.BPX"/"EZ00xB.BPX") and the derived class at 0x08A0FEF8/0x08A10014 (vtable 0x08A89270 reuses Init/Exit).
+# Object: +0x4C vptr kVtbl_BossModelSet, +0x50 state PTMF BossModelSet_StateMain, +0x64 FileReq (pak), +0x68 u8 bank loaded, +0x69 u8 models built,
+#   +0x6A/+0x6B u8 = 1, +0x6C ctor a2 (matrix for ModelComponent +0x74), +0x70 pak file name (strcpy), +0x88 model count, +0x8C ModelBank (MDL.BPX),
+#   +0x90 ModelBank (SHMDL.BPX shadow models), +0x94 TexSet, +0x98 ctor a3 (ModelComponent +0x78), +0x9C Model[n] (0xE0 each), +0xA0 ModelComponent*[n],
+#   +0xA4 motion count, +0xAC/+0xB0 MOTION.BPX / MOTION_TR.BPX file arrays, +0xB4 RagdollMotionPlayer (0x1314), +0xB8 COLL.BPX pak (+0xBC count),
+#   +0xC0 DEAD_MODEL.BPX pak (+0xC4 count), +0xC8/+0xCC/+0xD0 shadow models, +0xD4 per-model 8-byte entries {u8 flag, int}.
+0x08A88784  data  kVtbl_BossModelSet               ; medium: stored at +0x4C by BossModelSet_Ctor / BossModelSet_Dtor; slots Task_Delete, Dtor, .., +0x1C Init, +0x24 Exit, +0x2C BossModelSet_Load, +0x30 BossModelSet_Unload
+0x0896C09C  func  BossModelSet_Ctor                ; medium: (this, pakName, a2, a3): Task_ctor + kVtbl_BossModelSet, clears +0x64..+0xD4, strcpy name to +0x70, state BossModelSet_StateMain; callers Boss1_LoadModels, Boss3_LoadModels (x2), 0x08A10014
+0x0896C03C  func  BossModelSet_Dtor                ; high: slot 1 of kVtbl_BossModelSet (also chained from the derived dtor 0x08A0FEF8): Task_dtor + optional delete
+0x0896C034  func  BossModelSet_Init                ; medium: kVtbl_BossModelSet / derived slot +0x1C, returns 1
+0x0896BE40  func  BossModelSet_Exit                ; medium: kVtbl_BossModelSet / derived slot +0x24: calls own vtable +0x30 (BossModelSet_Unload), returns 1
+0x0896BDF8  func  BossModelSet_OpenFile            ; high: +0x64 = FileReq_Open(new 0x20, name +0x70); called right after BossModelSet_Ctor by Boss1/2/3_LoadModels
+0x0896BE68  func  BossModelSet_StateMain           ; medium: state PTMF D_08A67174: waits the FileReq, loads "MDL.BPX" into ModelBank +0x8C and sets +0x68; once +0x68 and +0x69 are set applies the level ambient colour (LightSet_GetAmbient) to the models per +0x6A/+0x6B
+0x0896B944  func  BossModelSet_Load                ; high: vtable slot +0x2C: sets +0x69, TexSet, "MOTION.BPX"/"MOTION_TR.BPX" -> RagdollMotionPlayer +0xB4, one Model (Model_Load) + ModelComponent per MDL entry, "SHMDL.BPX" shadow models, "COLL.BPX" (+0xB8), "DEAD_MODEL.BPX" (+0xC0)
+0x0896B688  func  BossModelSet_Unload              ; high: vtable slot +0x30 (also from 0x08A0FD04): deletes components, models (Model_DeletingDtor), entries, motion player, shadow (0x089900C8 g_shadowMgr), FileReq_Close
+0x0896BDD4  func  BossModelSetEntry_Ctor           ; high: __construct_new_array element ctor for +0xD4 (8 bytes): byte 0 = 1, +4 = 0
+0x0896B900  func  BossModelSetEntry_Dtor           ; medium: __destroy_new_array element dtor for +0xD4 entries (optional operator_delete)
+0x0896BDF0  func  BossModelSet_IsBankLoaded        ; high: returns u8 +0x68 (MDL bank ready); Boss1_LoadDeathEffect, 0x089BC0F0, 0x089E3664 poll it
+0x0896BDE8  func  BossModelSet_IsBuilt             ; high: returns u8 +0x69 (set by BossModelSet_Load)
+0x0896B670  func  BossModelSet_GetModel            ; high: returns &+0x9C[a1] (0xE0-byte Model)
+0x0896B668  func  BossModelSet_FindModel           ; high: ModelBank_FindModel(+0x8C, name)
+0x0896B640  func  BossModelSet_FindShadowModel     ; high: ModelBank_FindModel(+0x90 SHMDL bank, name) or -1
+0x0896B424  func  BossModelSet_SetModelColor       ; high: RenderComponent_SetColor(+0xA0[a1], a2)
+0x0896B43C  func  BossModelSet_SetAllModelsColor   ; high: RenderComponent_SetColor on all +0x88 components
+0x0896B53C  func  BossModelSet_SetModelMatrix      ; medium: component +0xA0[a1] -> +0x74 = a2 (ModelComponent_Ctor's matrix argument)
+0x0896B4C0  func  BossModelSet_SetModelParam       ; medium: entry +0xD4[a1].+4 = a2 and component +0xA0[a1] -> +0x78 = a2
+0x0896B4E8  func  BossModelSet_SetAllModelsParam   ; medium: BossModelSet_SetModelParam for every model
+0x0896B554  func  BossModelSet_SetModelFlag        ; medium: entry +0xD4[a1] byte 0 = a2 (default 1; 22 callers in boss code, show/hide?)
+0x0896B568  func  BossModelSet_GetCollFile         ; high: Pak_GetFileByIndex(+0xB8 "COLL.BPX", a1) or 0
+0x0896B590  func  BossModelSet_GetDeadModelFile    ; high: Pak_GetFileByIndex(+0xC0 "DEAD_MODEL.BPX", a1) or 0 (Boss1_LoadDeathEffect)
+0x0896B5B8  func  BossModelSet_FindCollBin         ; high: Pak_FindIndex(+0xB8 COLL pak, name + ".BIN")
+0x0896B5FC  func  BossModelSet_FindDeadModelBin    ; high: Pak_FindIndex(+0xC0 DEAD_MODEL pak, name + ".BIN")
+
+# ---- BulletEx (factory type 55, kVtbl at 0x08A887B8; bouncing projectile kinds 0..10, kind = +0xA0 low half, type 0x35xxxx) ----
+# Per-kind update PTMFs: BulletEx_Setup (0x089740B0) copies PTMF g_bulletExKindStates[kind] (0x09BEBFA8, named in w3_0897) to +0x68. Its source descriptors are the
+# 11 PTMFs at 0x08A671D4..0x08A67257 (0x08A671D4 0x08971E18, 1E0 0x08971760, 1EC 0x089705F4, 1F8 0x0896FF30, 204 0x0896F86C, 210 0x0896F164, 21C 0x0896EAEC,
+# 228 0x0896E304, 234 0x0896DA70, 240 0x0896D234, 24C 0x0897110C). Kind numbers below assume descriptor index == kind (supported by kind 9: OnHit special-cases
+# 0x350009 with +0x27C, and 0x0896D234 is the state that uses +0x27C heavily). All kinds share: sweep (BulletEx_SweepObjects), BulletEx_NearestHitNormal,
+# BulletEx_BounceOffSurface (damping 0.9 / 0.9995, 0.25), BulletEx_UpdateOrientation, Actor_SelectLight, BulletEx_SpawnParticle46, impact + ObjMgr_RequestSpawn + GameObject_Kill.
+# Fields: +0x1D0 velocity, +0x260/+0x264/+0x268 timers, +0x27C linked object id (kind 9), +0x2A3/+0x2A9/+0x2AC/+0x2AE flags, +0x2C0..+0x2CC quat, +0x340 spin, +0x352/+0x354 u8.
+0x0896C18C  func  BulletEx_OnHit                   ; high: slot 11 of the BulletEx vtable (data 0x08A887EC; Bullet_OnHit in kVtbl_Bullet): unless +0xB6, impact effect (BulletEx_SpawnImpactEffect, g_itemDefTable[kind]+0x2C), sound +0x32 (0x088F7834), damage params (+0x20/+0x24/+0x28, kind 9 uses +0x27C), ObjMgr_RequestSpawn, GameObject_Kill
+0x0896C9B4  func  BulletEx_SweepObjects            ; medium: HitList_Reset then for each candidate object (alive +0xB5, not +0xB7, class +0xA2 != 0x18) runs its segment hit-test PTMF +0x11C on (start a1, end a2); skips the owner (+0x26C == obj+0xAC); 11 kind states
+0x0896C3A0  func  BulletEx_NearestHitNormal        ; high: (list, from, dir, out): nearest unflagged HitList entry to a2 (Math_Dist3, start 10000.0), copies its normal +0x20, flipped by D_08A67280 when facing the direction a3, normalized into *t0; returns 0 if none
+0x0896C54C  func  BulletEx_UpdateOrientation       ; medium: Vfpu_Asin/cos/sin of the velocity -> pitch/yaw, spin +0x340, tumble axis +0x2D0 and angle +0x2E0 (0x08973EE8 rotation), sets +0x352; 10 kind states after the bounce
+0x0896CF3C  func  BulletEx_SpawnImpactEffect       ; medium: (bullet, effectId, pos, normal): particle effect aligned to the surface normal (Math_Atan2 yaw/pitch, matrix 0x08879AE8) via ParticleMgr_Spawn; BulletEx_OnHit + 9 kind states (effect = g_itemDefTable[kind]+0x2C)
+0x0896CD14  func  BulletEx_SpawnEffect             ; medium: (bullet, pos, src, out, f12 scale, effectId s4): unaligned ParticleMgr_Spawn of effect s4 at the bullet; kinds 3..6, 8
+0x0896CB38  func  BulletEx_SpawnParticle46         ; medium: ParticleMgr_Spawn of effect 0x46 at the bullet position (identity orientation); called at the end of every kind state (trail/smoke?)
+0x0896D234  func  BulletEx_StateKind9               ; medium: PTMF descriptor 0x08A67240 (index 9): bouncing projectile linked to object +0x27C (ObjMgr_FindById), sends GameMsg (GameMsg_Alloc/SetPayloadEnd/Send2) instead of exploding
+0x0896DA70  func  BulletEx_StateKind8               ; medium: PTMF descriptor 0x08A67234 (index 8): bouncing projectile, fuse +0x260/+0x264, impact + spawn (0x088F7834, ObjMgr_RequestSpawn), BulletEx_SpawnEffect
+0x0896E304  func  BulletEx_StateKind7               ; medium: PTMF descriptor 0x08A67228 (index 7): bouncing projectile with looping sound (Bullet_UpdateLoopSound), impact + spawn
+0x0896EAEC  func  BulletEx_StateKind6               ; medium: PTMF descriptor 0x08A6721C (index 6): like kind 7 plus BulletEx_SpawnEffect
+0x0896F164  func  BulletEx_StateKind5               ; medium: PTMF descriptor 0x08A67210 (index 5): bouncing projectile with looping sound and a static HitRecord block 0x09BEC3E0
+0x0896F86C  func  BulletEx_StateKind4               ; medium: PTMF descriptor 0x08A67204 (index 4): bouncing projectile, static HitRecord block 0x09BEC340
+0x0896FF30  func  BulletEx_StateKind3               ; medium: PTMF descriptor 0x08A671F8 (index 3): bouncing projectile, static HitRecord block 0x09BEC2A0

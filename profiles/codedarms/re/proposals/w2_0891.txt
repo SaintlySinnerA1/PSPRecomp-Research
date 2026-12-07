@@ -1,0 +1,231 @@
+# Coded Arms -- proposals for 0x08910000..0x0891FFFF (model mesh face emitters per vertex type, ad hoc networking / lobby, module loading, text/message resources (FTI.BIN, *.BPX), render components)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+
+# ---- model mesh faces (per-vertex-type emitters called by ModelNodeHandler_Dispatch) ----
+# Each vertex type has 3 functions: DrawFaces(a0 handler, a1 GeList, a2 node, a3 vertex buf, t0 cull flag):
+#   node +0 prim kind (5 = one triangle strip: VTYPE|0x1000 (u16 idx), BASE/VADDR, PRIM 5 count node+8),
+#   else node +0x10 face count, node +0x14/+0x18 offsets -> per-face bitmask at node+off+0x50 (bit set = quad, else triangle);
+#   skips degenerate faces (equal positions); if cull flag==1 skips faces whose normal.y < -0.5 (IsFaceDownward);
+#   TrySetupPatch returns 1 for a flat (all normals equal) face that is big enough -> GeList_PatchDivide + BEZIER 4x4
+#   with index table g_meshTriPatchIdx / g_meshQuadPatchIdx, else flat PRIM triangles(3) / fan(4) with g_meshTriIdx / g_meshQuadIdx.
+#   (= large flat polygons are tessellated by the GE as bezier patches to avoid clipping/affine-warp artefacts.)
+# Vertex type in the name is the GE VTYPE: 0x1E3 = f32 uv + f32 normal + f32 pos (stride 0x20, pos +0x14);
+#   0x19F = f32 uv + 8888 color + f32 pos (0x18, pos +0xC); 0x1C1 = u8 uv + s16 normal + f32 pos (0x14, pos +8);
+#   0x19E = u16 uv + color + pos (0x14, pos +8); 0x19D = u8 uv + color + pos (0x14, pos +8).
+0x08910EF0  func  ModelMesh_DrawFacesVt1E3          ; high: ModelNodeHandler_Dispatch case node id 0x1E3; emits VTYPE/BASE/VADDR/IADDR/PRIM/BEZIER words via GeList_Emit; vertex stride 0x20
+0x08911394  func  ModelMesh_IsFaceDownwardVt1E3     ; high: cross product of two edges (pos +0x14), normalised, returns 1 when normal.y < -0.5; only used when cull flag t0==1
+0x089115B4  func  ModelMesh_TrySetupPatchVt1E3      ; medium: returns 0 unless all face normals (+8..+0x10) are equal; then measures edges and calls GeList_PatchDivide -> caller emits BEZIER instead of flat PRIM
+0x089103CC  func  ModelMesh_DrawFacesVt19F          ; high: ModelNodeHandler_Dispatch case 0x19F; same structure as ModelMesh_DrawFacesVt1E3, stride 0x18
+0x08910888  func  ModelMesh_IsFaceDownwardVt19F     ; high: same as ModelMesh_IsFaceDownwardVt1E3 with stride 0x18, pos +0xC
+0x08910AB0  func  ModelMesh_TrySetupPatchVt19F      ; medium: same as ModelMesh_TrySetupPatchVt1E3 minus the normal check (layout has no normals)
+0x08911A64  func  ModelMesh_DrawFacesVt1C1          ; high: ModelNodeHandler_Dispatch case 0x1C1; stride 0x14
+0x08911F20  func  ModelMesh_IsFaceDownwardVt1C1     ; high: same as ModelMesh_IsFaceDownwardVt1E3, stride 0x14, pos +8
+0x08912148  func  ModelMesh_TrySetupPatchVt1C1      ; medium: same as ModelMesh_TrySetupPatchVt1E3 ; normal check on s16 normals +2..+6
+0x089125E0  func  ModelMesh_DrawFacesVt19E          ; high: ModelNodeHandler_Dispatch case 0x19E; stride 0x14
+0x08912A9C  func  ModelMesh_IsFaceDownwardVt19E     ; high: same as ModelMesh_IsFaceDownwardVt1E3, stride 0x14, pos +8
+0x08912CC4  func  ModelMesh_TrySetupPatchVt19E      ; medium: same as ModelMesh_TrySetupPatchVt1E3 minus the normal check (layout has no normals)
+0x08913104  func  ModelMesh_DrawFacesVt19D          ; high: ModelNodeHandler_Dispatch case 0x19D; stride 0x14
+0x089135C0  func  ModelMesh_IsFaceDownwardVt19D     ; high: same as ModelMesh_IsFaceDownwardVt1E3, stride 0x14, pos +8
+0x089137E8  func  ModelMesh_TrySetupPatchVt19D      ; medium: same as ModelMesh_TrySetupPatchVt1E3 minus the normal check (layout has no normals)
+0x08A4A9E0  data  g_meshTriIdx                      ; medium: built by ModelNodeHandler_Ctor; u16[3] per face index -> flat triangle (PRIM 0x4030003)
+0x08A4C150  data  g_meshQuadIdx                     ; medium: built by ModelNodeHandler_Ctor; u16[4] per face index -> flat quad as fan (PRIM 0x4040004)
+0x08A3AFE0  data  g_meshTriPatchIdx                 ; medium: built by ModelNodeHandler_Ctor; u16[16] (0x20 bytes) per face -> 4x4 BEZIER for a triangle face; also walked by ModelNodeHandler_Dispatch default case
+0x08A42CE0  data  g_meshQuadPatchIdx                ; medium: built by ModelNodeHandler_Ctor; u16[16] per face -> 4x4 BEZIER for a quad face
+
+# ---- random-level object placer (enemies / ammo / spare spots), runs in Level_StateLoad after the Rlv generators ----
+# LevelPlacer: 0x56C-byte object new'd by Level_StateLoad (only when the level has a preset script level+0x115C), stored at level+0x100 and in g_levelPlacer.
+#   +0 RLV root (level+0x10C; +0x84 room chunk -> +4, chunk offsets +0x48 -> +0x3C, +0x4C -> +0x40 room table, +0x50 -> +0x44, +0x68 -> +0x48;
+#      u16 grid dims +0x30/+0x32/+0x34), +8 arg t0, +0xC room count (room table bytes +0xC + +0xD), +0x10 / +0x14 per-cell byte grids (dims product),
+#   +0x24 preset script (records with type word +4, list ends with the string "eof"), +0x28 owned weapon count, +0x2C weapon ids, +0x30 ammo quotas,
+#   +0x54 IVec3[100], +0x50C room count+3, +0x51C IVec3[200]* per room (candidate cells), +0x528/+0x534 per-room used/total counts,
+#   +0x550 list of spawned enemies (+0x554 count; one random entry gets obj+0x1CC = 1), +0x564 IVec3* spare cells (+0x568 count).
+0x08917F10  func  LevelPlacer_ctor                  ; high: Level_StateLoad: new(0x56C) + this ctor, result stored level+0x100; stores this in g_levelPlacer, Rlv_SetRandSeed(arg+0xC), allocs per-cell grids (+0x10/+0x14) and per-room IVec3[200] arrays (+0x51C...)
+0x08917A80  func  LevelPlacer_Run                   ; high: Level_StateLoad (when level+0xE0 == 0): MarkReservedCells, CollectRoomCells, CalcAmmoQuotas, PlaceFromPreset, PlaceAmmo, then picks a random spawned enemy (+0x550 list) and sets its +0x1CC flag, CollectSpareCells, FreeWork
+0x08917B08  func  LevelPlacer_FreeWork              ; high: frees all temporary arrays of the placer (operator_delete_array / __destroy_new_array of the IVec3 lists); also called by the dtor
+0x08917E4C  func  LevelPlacer_dtor                  ; high: from Level_dtor: destroys arrays, LevelPlacer_FreeWork, clears g_levelPlacer, operator_delete
+0x089142B4  func  LevelPlacerElem_dtor              ; medium: element dtor passed to __destroy_new_array by LevelPlacer_FreeWork / LevelPlacer_dtor (delete when flag > 0)
+0x08916538  func  LevelPlacer_MarkReservedCells     ; medium: first step of LevelPlacer_Run; walks start/goal points, lifts, slopes, s-slopes and doors (RlvRamp_/RlvLay_ getters, RlvRoom_FindAt) and writes bytes into the cell grid +0x10/+0x14
+0x08915B20  func  LevelPlacer_CollectRoomCells      ; medium: second step; uses terraces, bridges, dead ends (RlvRamp_Get*), RlvRoom_FindIdContaining, Grid3_ElemPtr; fills the per-room candidate cell lists +0x51C with counts +0x534/+0x540
+0x08914020  func  LevelPlacer_CalcAmmoQuotas        ; medium: skipped when GameData+0x198E == 1; gets the owned weapon ids (0x08926854), +0x28 = count, +0x2C ids, +0x30 = ceil(param * table[id-0x4F] (D_09BE9894, 0x14-byte entries: +0xE, +0x10) / count)
+0x08914B08  func  LevelPlacer_PlaceFromPreset       ; high: walks the preset script (+0x24) until "eof"; record type 0xC/0xD/0xE pick rooms; spawns enemies via LevelPlacer_SpawnEnemy and pickups via 0x0892C5C4; sets D_09E563FC
+0x089142F8  func  LevelPlacer_SpawnEnemy            ; high: GameObject_Spawn(kEnemyTypeWords[i] >> 16), +0xA0 typeword, +0xAC = g_objNextSerial++, pos = (cell + 0.5) * 40 (y = cell.y * 40), optional +0x1A5 = 1, message 1 (setup), ObjMgr_AddObject; records the enemy in the placer list
+0x08914678  func  LevelPlacer_PlaceAmmo             ; medium: uses the quotas +0x28/+0x2C/+0x30 and the room cell lists, spawns pickups with 0x0892C5C4 at random free cells (Rlv_RandRange)
+0x08913D98  func  LevelPlacer_CollectSpareCells     ; high: copies every still-unused candidate cell of every room (+0x51C lists, used +0x528 < total +0x534) into +0x564 (count +0x568)
+0x08913D68  func  LevelPlacer_GetSpareCell          ; high: (out IVec3, placer, idx) copies +0x564[idx] (12-byte entries)
+0x08913C28  func  LevelPlacer_GetSpareSpots         ; high: (vec4 out[]) for each spare cell of g_levelPlacer writes world pos ((x+0.5)*40, y*40, (z+0.5)*40, 1); returns count; used by 0x08A01184
+0x09BE8330  data  g_levelPlacer         4           ; high: set by LevelPlacer_ctor, cleared by LevelPlacer_dtor, read by LevelPlacer_GetSpareSpots / CollectSpareCells
+0x08A56214  data  kEnemyTypeWords                   ; medium: u32 object typewords (type << 16 | variant); Creature_Setup searches obj+0xA0 in it, LevelPlacer_SpawnEnemy spawns from it
+
+# ---- language text resource (<LANG>.BPX pak containing FTI.BIN: named tables of named strings) ----
+# LangText: 0x184-byte Task, vptr kVtbl_LangText, singleton g_langText (ref-counted). +0x64 state PTMF (idle 0x0891E4A0 / load 0x0891E4C8),
+#   +0x70 refcount, +0x74 FileReq of the .BPX, +0x78 u8 loaded, +0x79 file name, +0x17C table count (FTI.BIN +3), +0x180 tables:
+#   0x208 bytes each: +0 s8 name length, +1 name, +0x202 u16 entry count, +0x204 entries = packed [s8 len][name][u32 data offset].
+# Typical use: t = LangText_FindTable("NETMES"); e = LangText_FindEntry(t, "Requesting"); s = LangText_GetText(t, e).
+0x09BE858C  data  g_langText            4           ; high: the LangText task; written by LangText_Load/Acquire/Release, read by every LangText_ accessor
+0x08A87EDC  data  kVtbl_LangText                    ; high: stored by LangText_Load/LangText_Acquire/LangText_dtor; slots +0xC dtor, +0x1C Init, +0x24 Exit, +0x2C Update, +0x30 Draw
+0x0891E818  func  LangText_FindTable                ; high: strcmp of a0 against each table name (+0x180[i] + 1, 0x208 stride, count +0x17C); returns index or -1; 205 callers
+0x0891E754  func  LangText_FindEntry                ; high: (table, name) strcmp over the packed entry list of table (+0x202 count, +0x204 data); returns entry index or -1; 314 callers
+0x0891E8B0  func  LangText_GetText                  ; high: (table, entry) -> LangText_GetEntryData(g_langText, table, entry); 290 callers
+0x0891E3FC  func  LangText_GetEntryData             ; high: walks the packed entries of table to index a2, reads the u32 offset and returns a pointer into the table data
+0x0891E8C4  func  LangText_IsLoaded                 ; high: returns g_langText+0x78
+0x0891ED54  func  LangText_Get                      ; high: returns g_langText
+0x0891E8D4  func  LangText_LoadLanguage             ; high: switch on language 0..5 -> LangText_Load("JAPANESE.BPX","ENGLISH.BPX","DEUTSCHE.BPX","FRANCAIS.BPX","ITALIANO.BPX","ESPANOL.BPX")
+0x0891E9E4  func  LangText_Load                     ; high: if g_langText already holds this file returns 1; else kills the old one, new(0x184) Task_ctor + kVtbl_LangText, strcpy name +0x79, FileReq_Open, state = load
+0x0891EB1C  func  LangText_AcquireSystemLanguage    ; high: SysParam_GetInstance()->language (0..5) -> sprintf "%s" of the language BPX name -> LangText_Acquire; 30 callers
+0x0891EC30  func  LangText_Acquire                  ; high: if g_langText exists refcount +0x70++, else creates it like LangText_Load (refcount 1)
+0x0891E988  func  LangText_Release                  ; high: refcount +0x70--, at 0 calls vtable +0x10 (KillTree) and clears g_langText; called by Hud_Exit and 28 others
+0x0891E4C8  func  LangText_StateLoad                ; high: waits FileReq_IsReady(+0x74), FileReq_FindInPak(name) -> Pak_FindFile "FTI.BIN", reads table count and copies the 0x208-byte table headers, sets +0x78 = 1 and the idle state
+0x0891E4A0  func  LangText_StateIdle                ; high: empty state PTMF (D_08A5DB70) set after loading
+0x0891E4A8  func  LangText_Update                   ; high: kVtbl_LangText slot +0x2C: __ptmf_scall(this+0x64), returns 1
+0x0891E498  func  LangText_Draw                     ; medium: kVtbl_LangText slot +0x30: tail call Proc_RunComponents
+0x0891E698  func  LangText_Exit                     ; high: kVtbl_LangText slot +0x24: delete[] tables +0x180, FileReq_Close(+0x74)
+0x0891E6EC  func  LangText_Init                     ; medium: kVtbl_LangText slot +0x1C, returns 1
+0x0891E6F4  func  LangText_dtor                     ; high: kVtbl_LangText slot +0xC: vptr, Task_dtor, optional operator_delete
+
+# ---- render component (base of drawable components) ----
+0x08A87EC8  data  kVtbl_RenderComponent             ; high: stored by RenderComponent_ctor / RenderComponent_dtor; slots +8 0x0881A074, +0xC RenderComponent_dtor, +0x10 RenderComponent_Draw
+0x0891E174  func  RenderComponent_Draw              ; high: default draw slot of 22 component vtables: AlphaFuncGuard, sceGuAlphaFunc(GREATER,0x80 or 0), +0x48 u8 blend enable, +0x49 u8 depth-mask, +0x44 depth func, +0x60 RGBA color -> sceGuTexFunc(MODULATE)/TexEnvColor/ModelColor, Model_DrawCallList
+0x0891E31C  func  RenderComponent_SetColor          ; high: this+0x60 = a1 (the RGBA used by RenderComponent_Draw); 8 callers (Actor_SelectLight...)
+0x0891E324  func  RenderComponent_dtor              ; high: vptr 0x08A87EC8, Component dtor 0x08878760, optional delete; 21 callers (derived dtors)
+
+# ---- JointPspm model component (one per joint model of a level, created by Model_SetupJoints) ----
+# RenderComponent subclass, vptr kVtbl_JointPspmComponent: +0x10 draw PTMF (JointPspmComponent_Draw), +0x28 = 5 (layer), +0x42 u8 enabled,
+#   +0x64 u8 needs-clip flag (set by the cull test), +0x70/+0x74/+0x78 ctor args (draw args), +0x80 vec4[8] bounding-box corners (from model+4),
+#   +0x104 Model* (new 0xE0, Model_CtorFromDesc), +0x108 arg t1.
+0x08A87F10  data  kVtbl_JointPspmComponent          ; high: stored by JointPspmComponent_ctor / _dtor; slots +8 0x0881A074, +0xC JointPspmComponent_dtor, +0x10 RenderComponent_Draw
+0x0891F270  func  JointPspmComponent_ctor           ; high: only caller Model_SetupJoints; RenderComponent_ctor + vptr 0x08A87F10, draw PTMF D_08A5DC08 (JointPspmComponent_Draw), new Model (0xE0) from desc -> +0x104, copies its 8 bbox corners to +0x80
+0x0891F1AC  func  JointPspmComponent_dtor           ; high: vtable slot +0xC: vptr 0x08A87F10, frees the model, RenderComponent_dtor, optional delete
+0x0891F108  func  JointPspmComponent_Draw           ; high: draw PTMF: if +0x42 and JointPspmComponent_CullTest: optional sceGuEnable(GU_CLIP_PLANES) when D_09BE9A58 == 1, vtable +0x10 draw(+0x104 model, +0x78, +0x74, +0x64)
+0x0891ED60  func  JointPspmComponent_CullTest       ; medium: transforms the 8 bbox corners (+0x80) by the camera matrix (D_09BB4528+0xC0), tests them against the view frustum (x*0.12, y*0.068 slopes, w > 0); returns visible, sets +0x64 when the box crosses a plane
+
+# ---- full-screen zoom/glow overlay component (additive copy of the frame, rectangle expanded outward) ----
+# vptr kVtbl_ScreenZoomFxComponent; +0x28 = 0xC (layer), +0x42 u8 enabled, +0x4C float intensity (0 = off), +0x60 RGBA (default -1),
+#   +0x50/+0x54/+0x58/+0x5C float left/right/top/bottom expansion in pixels (default 48.0). Draw: 480x272 of the display buffer (0x0881BA98(3)) as a
+#   sprite from (-left, -top) to (480+right, 272+bottom) with additive blend, colour scaled by intensity. Used by LevelStartFx, 0x08A1E2E0, 0x08A24BE8, 0x089C8938.
+0x08A87F50  data  kVtbl_ScreenZoomFxComponent       ; high: stored by ScreenZoomFxComponent_ctor / _dtor
+0x0891F91C  func  ScreenZoomFxComponent_ctor        ; high: Component_ctor + vptr 0x08A87F50, intensity 1.0, expansions 48.0, colour -1, layer 0xC, PTMFs D_08A5DC20 (update) / D_08A5DC2C (draw)
+0x0891F8BC  func  ScreenZoomFxComponent_dtor        ; high: vtable slot: vptr, Component dtor 0x08878760, optional delete
+0x0891F874  func  ScreenZoomFxComponent_Update      ; medium: update PTMF: tail call of the default component update 0x08878614
+0x0891F54C  func  ScreenZoomFxComponent_Draw        ; high: draw PTMF: sceGuTexImage 512x512 of display buffer 3, additive sceGuBlendFunc, sprite (-[+0x50], -[+0x58]) .. (480+[+0x54], 272+[+0x5C]) with colour +0x60 * intensity +0x4C
+0x0891F894  func  ScreenZoomFxComponent_SetLeft     ; high: +0x50 = f12 (left expansion; vertex x = -left)
+0x0891F88C  func  ScreenZoomFxComponent_SetRight    ; high: +0x54 = f12 (vertex x = 480 + right)
+0x0891F884  func  ScreenZoomFxComponent_SetTop      ; high: +0x58 = f12 (vertex y = -top)
+0x0891F87C  func  ScreenZoomFxComponent_SetBottom   ; high: +0x5C = f12 (vertex y = 272 + bottom)
+0x0891F89C  func  ScreenZoomFxComponent_SetExpand   ; high: all four expansions = 480 * f12 (LevelStartFx_SubStepA, 0x08A24BE8)
+
+# ---- second screen-effect component + its controller task (used by 0x08922F8C and 0x08A16C9C) ----
+0x08A87F60  data  kVtbl_ScreenFxComponent           ; high: stored by ScreenFxComponent_ctor / _dtor
+0x0891FDB0  func  ScreenFxComponent_ctor            ; high: Component_ctor + vptr 0x08A87F60, +0x4C = 1.0, PTMFs D_08A5DC38 (update ScreenFxComponent_Update) / D_08A5DC44 (draw ScreenFxComponent_Draw)
+0x0891FD50  func  ScreenFxComponent_dtor            ; high: vtable slot: vptr, Component dtor 0x08878760, optional delete
+0x0891FD48  func  ScreenFxComponent_Update          ; medium: update PTMF: tail call 0x08878614 (default component update)
+0x0891F9C0  func  ScreenFxComponent_Draw            ; medium: draw PTMF: frame-buffer effect via 0x0881AE90 / 0x0881B0C4 (Display_Get, TexScale/TexOffset) / 0x0881AE30, sceGumDrawArray; writes D_09B91B30..40
+0x08A87F24  data  kVtbl_ScreenFxTask                ; high: stored by ScreenFxTask_ctor / _dtor
+0x0891F4D4  func  ScreenFxTask_ctor                 ; high: Task_ctor + vptr 0x08A87F24, +0x64 frame counter, +0x68 running, +0x6C duration, +0x70 = 1.0, state PTMF D_08A5DC14 (ScreenFxTask_StateMain); +0x74 = controlled component (set by caller)
+0x0891F474  func  ScreenFxTask_dtor                 ; high: vtable slot +0xC: vptr, Task_dtor, optional delete
+0x0891F46C  func  ScreenFxTask_Init                 ; medium: vtable slot +0x1C, returns 1
+0x0891F42C  func  ScreenFxTask_Exit                 ; medium: vtable slot +0x24, returns 1
+0x0891F434  func  ScreenFxTask_StateMain            ; medium: state PTMF: while +0x68 == 1 counts +0x64 up and writes the component (+0x74) intensity +0x4C
+0x0891F414  func  ScreenFxTask_Start                ; high: (task, a1) +0x6C = a1, +0x68 = 1, component(+0x74)+0x42 = 1 (enable)
+
+# ---- ad hoc network session (g_net_session, Proc vptr 0x08A87EAC) : lobby / matchmaking state machine ----
+# Session fields (Net_ctor/handlers): +0 proc state PTMF (NetSession_StateMain), +0x50 outgoing PTP message buffer (0x1F8: +0x50 u8 type, +0x51 payload),
+#   +0x1870 0x64-byte local profile (+0x1870/+0x1872 s16, +0x187C nick, +0x189C u8 from GameData+0x1991), +0x18BE 8-byte id (NetSession_MakeIdFromMac),
+#   +0x18CC selected peer index, +0x18D4 peer table 10 x 0x8C (+0 MAC, +0x52 s8, +0x7C s16 index, +0x84 peer state: 0 free, 2/3/4/5 handshake, 5 = joined),
+#   +0x1E4C player table 4 x 0x48 (+0x3C u16 send timer, +0x40, +0x45 u8 active = +0x1E91), +0x1F70 u64[4] last-receive tick per player,
+#   +0x3490 local MAC, +0x3550 local MAC string, +0x3538 adhocctl handler id?, +0x353C lobby state PTMF, +0x3548 NetMessage window (0x089C614C; 0x089C5850 show msg n of "NETMES"),
+#   +0x354C PTP peer object, +0x356C peer count, +0x357C s16 state timer, +0x357E u16 sync timer, +0x3580 lobby state id (index into g_netStateTable),
+#   +0x3584 host flag (NetSession_Start a1), +0x3588 u8 state sub-step, +0x3589 s8 player count, +0x358A s8 local player index, +0x358B s8,
+#   +0x358E u8 'left' flag, +0x3592 u8, +0x3593 u8 ONLINE IN GAME (GameMsg_Replicate checks it), +0x3594 u8 session requested, +0x3595 u8 message window shown, +0x3596 u8 adhocctl error seen.
+# GameData+0x198E (s8) = network game flag: set to 1 by NetState_GameStart; LevelPlacer_CalcAmmoQuotas and several states test it.
+# State ids: table g_netStateTable[id] (12-byte PTMFs); handler for id = data PTMF D_08A5D7E0 + id*0xC (data order 0..0x1F; medium: consistent with every
+#   setter, e.g. Adhocctl_ExitGameMode -> 9 = NetState_WaitDisconnected, NetState_Leave -> 9, Adhocctl_Scan -> 2).
+0x09BE8348  data  g_netStateTable       0x180       ; high: PTMF[32] indexed by session+0x3580; NetSession_SetState copies entry id into +0x353C; every lobby state setter loads its entry
+0x0891D1E0  func  NetSession_SetState               ; high: (session, id): +0x3580 = id, timer +0x357C = 0, +0x3588 = 0, PTMF +0x353C = g_netStateTable[id]; ids 0x11 and 0x1E first close the PTP peer link (0x08918AC8)
+0x0891A80C  func  NetSession_StateMain              ; high: initial proc state PTMF (D_08A5D960, set by Net_ctor): +0x3592 = 1, NetSession_UpdateLobby, calls lobby state PTMF +0x353C, PtpPeer poll (0x089FA0FC), NetSession_CheckAdhocctlError for states >= 0xC, closes the message window when hidden
+0x0891A320  func  NetSession_UpdateLobby            ; medium: per frame: drops dead peers (0x089FA14C), NetSession_RecvFromPlayers in game states, discovery: NetSession_FindOrAddPeer + NetSession_SendMsg types 1/2 (host/guest), 5, then NetSession_ProcessLobbyMsgs
+0x08919AA8  func  NetSession_ProcessLobbyMsgs       ; medium: only caller NetSession_UpdateLobby; reads queued PTP messages (0x089F9BE8) and switches the lobby state (0xC, 0xF, 0x10, 0x11, 0x12, 0x13, 0x15) by message type; strcpy of peer names
+0x08919978  func  NetSession_RecvFromPlayers        ; medium: for every other player (+0x3589 count, skip local +0x358A) polls the PTP peer (0x089F9B14) and calls NetSession_ProcessGameMsg
+0x0891927C  func  NetSession_ProcessGameMsg         ; medium: receives one PTP message (0x089F9BE8), switch on type: player table (0x120 bytes), game settings (GameData), replies with types 9/0xA/0xF/0x11/0x12 via NetSession_SendMsg
+0x0891A89C  func  NetSession_OnPdpPacket            ; medium: only caller Pdp_Recv: switch (6 cases) on +0x3591 handshake step: copies player table (0x120), local index +0x358A/+0x358B, count +0x3589, game settings 0x5A bytes
+0x08918DC4  func  NetSession_SendMsg                ; high: (session, peer, type, a3, t0): bzero +0x50 (0x1F8), switch on type (22 cases) copying the payload (profile +0x1870 0x2E bytes, +0x189E, id +0x18BE, player table +0x1E4C 0x120, GameData+0x1660 0x1C...), queues it with 0x089F9D74 (PTP send under sema); 21 callers
+0x08919268  func  NetSession_SendToPeer             ; high: (session, peerEntry, type): peer+0x7E = 0, tail call NetSession_SendMsg(a3=0, t0=0)
+0x08919180  func  NetSession_BroadcastEvery         ; high: (session, type, interval, a3, t0): for each active player (+0x1E4C entries with +0x45) except the local one, adds the frame step to +0x3C and sends type when it exceeds interval
+0x08918BB8  func  NetSession_FindOrAddPeer          ; high: (session, mac) memcmp over the 10 peer entries +0x18D4; else takes the first free one (+0x84 == 0), copies the MAC, +0x52 = -1, peer count +0x356C++; returns entry or 0
+0x08918C78  func  NetSession_CountJoinedPeers       ; high: counts peer entries with state +0x84 == 5
+0x08918CB0  func  NetSession_CountPeersInState      ; high: (session, state) counts peer entries with +0x84 == state
+0x08918D94  func  NetSession_CountActivePlayers     ; high: counts player entries with +0x1E91+i*0x48 set; used by Player_UpdateHud and GameScene_Update
+0x08918AD0  func  NetSession_ResetPeers             ; high: clears counters, memsets the peer table (0x578) and numbers the entries 0..9, re-reads the local MAC (sceNetGetLocalEtherAddr/EtherNtostr), resets the PTP peer (0x089F9FE8, !host)
+0x08918824  func  NetSession_MakeIdFromMac          ; medium: (session, out8) packs the 6-byte local MAC +0x3490 into a u64 and derives 8 bytes with __umoddi3/__udivdi3 by 0x24 (base-36 style id); used by message type 2
+0x0891897C  func  NetSession_AnswerPeer             ; medium: (session, peerIdx): peer state 3 -> send type 6 and NetSession_SetState(0xC); state 5 (+0x3584 set) -> send type 7, peer state = 2
+0x08918A28  func  NetSession_RequestPeer            ; medium: (session, peerIdx): peer state 2 -> send type 3 (request), peer state = 4, +0x18CC = idx; peer state 3 (request received) -> send type 4 (reply)
+0x08918AC0  func  NetSession_ClosePeerLink          ; medium: tail call 0x089F9F20(session+0x354C) (PTP close); used before disconnecting
+0x08918AC8  func  NetSession_ClosePeerLink2         ; medium: identical tail call 0x089F9F20(session+0x354C); 15 callers (state changes, NetSession_SetState for 0x11/0x1E)
+0x0891846C  func  NetSession_CheckAdhocctlError     ; high: if adhocctl event flag bit 0: clears it; errors 0x80410A06/0x80410A0A/0x80410B03 -> Adhocctl_BeginRequest + NetSession_SetState(0xA); sets +0x3596
+0x089187C8  func  NetSession_AbortOnError           ; high: if state == 0xA: Adhocctl_ClearErrorState, NetSession_SetState(0x16), +0x358E = 1
+0x0891D044  func  NetSession_Start                  ; high: (session, host): +0x3584 = host, +0x3597 = GameData+0x198E, copies nick strings, resets counters and the player/peer tables (memsets 0x578/0x120/0x260), Adhocctl_ResetCtx, state 4 (connect); callers GameScene_Update and lobby menus
+0x0891CD30  func  NetSession_BeginGame              ; medium: from scene code 0x08904A60: sceNetAdhocctlGetParameter, profile reset, NetMsgQueue_Init (0x08936A58), stamps every player's last-receive tick (SysParam_GetTick), state 0x1B or 0x16
+0x0891CFD8  func  NetSession_Leave                  ; high: 6 callers (scene exit paths): unless state 0xB: Net_CloseSockets and NetSession_SetState(0x16)
+0x0891C994  func  NetSession_SetupGame              ; medium: from lobby 0x0895959C: GameData settings (0x08907CF8, 0x08907858(9)), clears +0x18CC..+0x18D8, uses the player count / local index
+0x0891C8F0  func  NetSession_EnterLobby             ; high: tail of lobby menu 0x089595F8: NetSession state 0xC (in session) via g_netStateTable[0xC]
+0x0891C924  func  NetSession_RequestGameStart       ; high: from lobby menu 0x08959550: state 0x1D (NetState_GameStart)
+0x0891CB84  func  NetSession_AnswerSelectedPeer     ; high: tail call NetSession_AnswerPeer(session, +0x18CC)
+0x0891CB8C  func  NetSession_RequestSelectedPeer    ; high: NetSession_RequestPeer(session, +0x18CC) then state 0x12
+0x0891CBE4  func  NetSession_RequestPeerAt          ; medium: (session, idx) from lobby 0x08959664: if peer idx is in use (+0x18D4+idx*0x8C+0x84) NetSession_RequestPeer then state 0xE (NetState_Requesting); returns 1
+0x0891CC6C  func  NetSession_SendToJoinedPeers      ; medium: from lobby 0x089595D0: if NetSession_CountPeersInState(5) send type 8, state 0x14
+0x0891C958  func  NetSession_IsSyncTimedOut         ; high: returns +0x357E >= 25
+0x0891C968  func  NetSession_PlayerHasFlag10        ; medium: (session, p) returns bit 0x10 of the byte at +0xA50 + p*0x98 + p (per-player sync block, see NetSession_SyncBarrier)
+0x0891881C  func  Adhocctl_IsErrorStateThunk        ; high: tail call Adhocctl_IsErrorState (from 0x0895952C)
+
+# lobby state handlers (PTMFs in g_netStateTable, id = index)
+0x0891C7F0  func  NetState_Idle                     ; medium: id 0: when +0x3594 (session requested) is set -> id 0xB
+0x0891C754  func  NetState_Scanning                 ; medium: id 2 (Adhocctl_Scan is id 1 and moves here): empty, progress comes from the adhocctl handlers
+0x0891C74C  func  NetState_Wait03                   ; medium: id 3: empty handler
+0x0891C670  func  NetState_Connect                  ; medium: id 4 (set by NetSession_Start): adhocctl error -> 0xA; Adhocctl_Connect -> 5 (or 6)
+0x0891C494  func  NetState_WaitConnected            ; medium: id 5: adhocctl error -> 0xA; Adhocctl_Poll + Adhocctl_GetState; once connected NetSession_ResetPeers and moves on (0x16 / next)
+0x0891C48C  func  NetState_Wait06                   ; medium: id 6: empty handler
+0x0891C398  func  NetState_Reconnect                ; medium: id 7: sceNetAdhocctlGetState, Adhocctl_Connect -> 8; timer +0x357C -> 6
+0x0891C1F8  func  NetState_WaitReconnected          ; medium: id 8: like NetState_WaitConnected; -> 0xA, 6, 0x11/0x1E
+0x0891C03C  func  NetState_WaitDisconnected         ; high: id 9 (target of Adhocctl_ExitGameMode / NetState_Leave): waits until sceNetAdhocctlGetState == 0 (disconnected) -> 0; shows message 0xC meanwhile
+0x0891BE7C  func  NetState_Error                    ; medium: id 0xA: shows the adhocctl error (Adhocctl_Poll), timer, then -> 0x16 with +0x358E = 1
+0x0891C834  func  NetState_Init                     ; high: id 0xB (Net_ctor's first state): if GameData+0x198E == 0 or scene+0x1E5 == 0 -> 0 (idle) else -> 8
+0x0891BE74  func  NetState_InSession                ; medium: id 0xC: clears +0x3592 (lobby/session established)
+0x0891BE6C  func  NetState_Wait0D                   ; medium: id 0xD: empty handler
+0x0891BD9C  func  NetState_Requesting               ; medium: id 0xE (after NetSession_RequestPeerAt): shows NETMES message 6 for peer +0x18CC; -> 0x16 when it ends
+0x0891BB80  func  NetState_ReceivedRequest          ; medium: id 0xF: shows message 7 (request from peer +0x18CC), answers with NetSession_AnswerPeer / NetSession_RequestPeer -> 0x12
+0x0891BAE0  func  NetState_Accepted                 ; medium: id 0x10: shows message 8, -> 0xC
+0x0891B9FC  func  NetState_Rejected                 ; medium: id 0x11: closes link, Net_CloseSockets, sceNetAdhocctlDisconnect, message 9, -> 0x16
+0x0891B9A0  func  NetState_WaitPeerAnswer           ; medium: id 0x12 (after NetSession_RequestSelectedPeer / NetState_ReceivedRequest): shows message 0xA
+0x0891B998  func  NetState_Wait13                   ; medium: id 0x13: empty handler
+0x0891B940  func  NetState_Restart                  ; medium: id 0x14: -> 0x15
+0x0891B874  func  NetState_Reconnecting             ; medium: id 0x15: closes link, Net_CloseSockets, sceNetAdhocctlDisconnect, -> 7 (reconnect)
+0x0891B780  func  NetState_Leave                    ; high: id 0x16 (target of every error path): closes link, Net_CloseSockets, sceNetAdhocctlDisconnect, message 0xC, -> 9
+0x0891B770  func  NetState_InGame                   ; high: id 0x17 (after NetState_GameStart): +0x3593 = 1 (online-in-game flag read by GameMsg_Replicate)
+0x0891B5D4  func  NetState_SyncSendInfo             ; medium: id 0x18: game-start handshake, broadcasts type 9 every 20 frames (NetSession_BroadcastEvery), -> 0x1C / 0x1E
+0x0891B498  func  NetState_SyncRecv                 ; medium: id 0x19: polls the PTP peer, NetSession_ProcessGameMsg, -> 0x1A (or 9/0xD/0x1E)
+0x0891B310  func  NetState_SyncWaitAll              ; medium: id 0x1A: waits for every player (+0x3589/+0x358A/+0x358B), -> 0x1C / 0x1E
+0x0891B1A8  func  NetState_SyncSendReady            ; medium: id 0x1B (NetSession_BeginGame): broadcasts type 0xB every 20 frames, -> 0x1C
+0x0891B0B0  func  NetState_SyncWaitStart            ; medium: id 0x1C: broadcasts type 0xD every 20 frames, counts +0x357E while players are active (NetSession_IsSyncTimedOut at 25)
+0x0891AE88  func  NetState_GameStart                ; high: id 0x1D: sends type 0x10 to each active player and an 8-byte Pdp_Send, sets GameData+0x198E = 1 (network game), stamps +0x1F70 ticks, -> 0x17
+0x0891AC9C  func  NetState_ConnectionLost           ; medium: id 0x1E: aborts the scene (0x089F4774/0x089F3768/0x088FFD98), closes link, shows message 4, -> 0x16 with +0x358E = 1
+
+# ---- adhocctl context (D_09BE84C8, 0x84 bytes; second handler Adhocctl_EventState) ----
+# g_adhocctlCtx: +0 state (0 idle, 4 error, 8 request pending; Adhocctl_EventState updates it), +8 error code / request arg. g_adhocctlEventFlags bit0 error, bit1 connect...
+0x09BE84C8  data  g_adhocctlCtx         0x84        ; high: passed to Adhocctl_AddHandler as the handler arg of Adhocctl_EventState; +0 state, +8 error (Adhocctl_EventState note)
+0x09BE8334  data  g_adhocctlEventFlags  4           ; high: ORed by Adhocctl_EventFlags (bit0 ERROR, bit1 CONNECT...), consumed by Adhocctl_TakeError / NetSession_CheckAdhocctlError
+0x09BE8338  data  g_adhocctlLastError   4           ; high: error code stored by Adhocctl_EventFlags on ERROR
+0x089187B4  func  Adhocctl_ClearEventFlags          ; high: g_adhocctlEventFlags = g_adhocctlLastError = 0 (Net_ctor)
+0x08918698  func  Adhocctl_TakeError                ; high: if g_adhocctlEventFlags bit 0: clears it and returns g_adhocctlLastError, else 0
+0x0891D808  func  Adhocctl_ResetCtx                 ; high: memset(g_adhocctlCtx, 0, 0x84)
+0x0891D5F0  func  Adhocctl_ClearErrorState          ; high: if g_adhocctlCtx.state == 4 (error) -> 0
+0x0891D620  func  Adhocctl_IsErrorState             ; high: returns g_adhocctlCtx.state == 4
+0x0891D634  func  Adhocctl_BeginRequest             ; high: returns 0x80000001 if the ctx is not set up (D_09BE854C == 0), 0x80000021 if busy (state != 0); else +8 = a0, state = 8
+0x0891D5B0  func  Adhocctl_Poll                     ; high: returns 0x80000001 if not set up (D_09BE854C), else Adhocctl_UpdateMessage(&g_adhocctlCtx) and 0
+0x0891DAB8  func  Adhocctl_UpdateMessage            ; medium: Adhocctl_HandleMsgResult then switch (9) on ctx state: shows the matching NETMES message in the session's message window (0x089C5850/0x089C5288/0x089C5090)
+0x0891DBCC  func  Adhocctl_HandleMsgResult          ; medium: reads the message window result (+0x7C) and resets ctx states 4..8 to 0 when acknowledged
+0x0891DC98  func  Adhocctl_ShowErrorMessage         ; high: maps ctx error 0x80410B0F / 0x80410B0E / 0x80410B03 (WLAN off) to NETMES messages 3/4 in the session window
+0x0891DDAC  func  Adhocctl_ShowStatusMessage        ; medium: message 0xD or 0 depending on GameData+0x198E / session state, window position D_08A5D9CC (36.0 / 48.0)
+0x0891C128  func  NetSession_OpenGameLink           ; high: from NetState_WaitReconnected: sceNetAdhocctlGetParameter(+0x34A4), Pdp_Create (fail -> returns 0x1E), stamps +0x1F70 ticks, clears player slot fields, PTP peer setup (0x089F9FE8); returns next state 0x18 (+0x358D) or 0x19 with +0x3591 = 1
+0x08918970  func  Net_SetConfigD7D4                 ; medium: stores a0 into D_08A5D7D4 (only writer; called by NetSession_Start with a System value)
+
+# ---- spring chain (rope/chain physics drawable, ctor SpringChain_Ctor 0x08921650 in the next range) ----
+0x0891FE2C  func  SpringChain_Draw                  ; medium: draw PTMF D_08A5DC60 installed by SpringChain_Ctor: GE state (ambient, shade model, front face, blend), sceGumPushMatrix/LoadIdentity, sceGumDrawArray of the node strip, GuDefaults_Restore

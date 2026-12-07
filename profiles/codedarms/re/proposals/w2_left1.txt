@@ -1,0 +1,164 @@
+# w2_left1 -- wave-2 leftovers of 0x08820000..0x0886FFFF and 0x08880000..0x088EFFFF (RLV generator steps, HUD part helpers, model/wave helpers, AI/human, player, collision primitives, camera, object system)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes. Names of neighbours are those of proposals/*.txt.
+
+# ---- HUD part helpers (HUD = Player+0x868, +0x70 main Cas2Layout "CAS2_MENU.BPX"; part 0x11 = second reticle-coloured part, part 0x12 = lock-on target marker) ----
+0x0885F308  func  Hud_SetPart11Color               ; medium: packed RGBA a1 -> 4 floats /255 -> Cas2Layout_SetPartColor/SetPartAlpha on part 0x11; PlayerCamera_UpdateHud passes the reticle colour (0xFFC0FF40 normal, 0xFF4060FF when camera +0x163 hit flag)
+0x0885F43C  func  Hud_SetLockMarkerColor           ; medium: same as Hud_SetPart11Color for part 0x12 (lock-on marker), from PlayerCamera_UpdateHud
+0x0885F570  func  Hud_ShowLockMarker               ; medium: Cas2Layout_SetPartVisible(part 0x12, a1); PlayerCamera_UpdateHud shows it (1) once a target object (camera +0x130, ObjMgr_FindById, range 400) passes the visibility test, else 0
+0x0885F598  func  Hud_SetLockMarkerPos             ; medium: Cas2Layout_SetPartPos(part 0x12, (float)a1, (float)a2, 0) -- screen position of the locked target
+0x0885F720  func  Hud_ShowPart11                   ; medium: Cas2Layout_SetPartVisible(part 0x11, a1); 8 callers (Player_StateWarpBegin, Player_UpdateHud, Player_StateLoad, PlayerCamera_UpdateHud, GameScene_EnterPause...)
+0x0885F748  func  Hud_SetPart11Pos                 ; medium: Cas2Layout_SetPartPos(part 0x11, (float)a1, (float)a2, 0); from PlayerCamera_UpdateHud
+0x0885F718  func  Hud_SetField1B80                 ; medium: hud+0x1B80 = a1 (next to +0x1B70 reticle type / +0x1B74 reticle shown); from Player_UpdateAimParams and Player_StateLoad
+0x0885FB80  func  Hud_SetTargetName                ; medium: strcpy(hud+0x968, a1); PlayerCamera_UpdateHud passes the net-session player entry (stride 0x48) of the aimed-at player (+0x949 index, flag 0x80 in +0xA4), or the empty string D_09BC9940
+0x0885FB00  func  Hud_SetPlayerNames               ; medium: strcpy of up to 4 player names to +0x138/+0x338/+0x538/+0x738 (0x200 each, 3rd/4th optional); GameScene_Update (0x089021EC) passes net session +0x1E5E/+0x1EA6/+0x1EEE.. (player entries, stride 0x48)
+0x0885FB88  func  Hud_SetPartVisible               ; medium: Cas2Layout_SetPartVisible(+0x70, part a1, a2); callers 0x088CBF5C/0x088CC004 (radar / status icons)
+0x0885FBB0  func  Hud_SetPartVisiblePlus5          ; medium: same for part a1+5; callers 0x088CBFB0/0x088CC10C
+0x0885FBD8  func  Hud_SetPartPos                   ; medium: Cas2Layout_SetPartPos(part a1, (float)a2, (float)a3, 0); caller 0x088CC004
+0x0885FC10  func  Hud_SetPartPosPlus5              ; medium: same for part a1+5; caller 0x088CC10C
+0x08861428  func  Hud_NopLockOnHookA               ; high: empty function (jr ra) called 5x by PlayerCamera_UpdateHud
+0x08861430  func  Hud_NopLockOnHookB               ; high: empty function called once by PlayerCamera_UpdateHud
+0x08861138  func  Hud_SetLevelInfoExtra            ; medium: g_hudLevelInfo+0x8/+0xC = a1/a2; Player_UpdateHud passes gameData s16 +0x4E and +0x198A; nobody reads them
+0x0886114C  func  Hud_SetMapExplored               ; medium: g_hudLevelInfo+0x10/+0x14 = a1/a2 (gameData s8 +0x1999 / +0x1998); MapMenu_StateMain prints 100*(+0x10)/(+0x14) as "%d%" (map explored percentage)
+0x08862264  func  Hud_SetLocalRank                 ; medium: hud+0x93C = a1; Player_UpdateHud passes 0x08908588(gd, idx) = number of players with a better score (rank)
+0x08860C14  func  Hud_PauseMenuRequestClose        ; medium: if pause menu open (+0x96) and +0x74 task: 0x089662C4 sets close flags on its 4 sub-windows (+0xC4..+0xD0) and +0x88 = 1; from scene states 0x089004E8/0x08900724
+0x088609B8  func  Hud_PauseMenuIsIdle              ; medium: 0 if pause menu closed; single player (gd+0x198E == 0): 0x08965070(+0x74) = 1 when no sub-window (+0xC4..+0xD0) is open
+0x0886212C  func  Hud_SetMultiLayout               ; medium: +0x1B76 = a1; shows/hides multiplayer parts 0x25..0x27; when on deletes the single-player parts (list D_08A53D68, parts 0..9, 0x18, 0x19), clears the 28 gauge segments and hides HudTpp groups; from Hud_ClosePauseMenu and 0x08A0A6C0
+0x088620AC  func  Hud_RestartMultiPartAnim         ; medium: (hud, which, v): which 1 -> part 0x26 time 0, which 2 -> part 0x27 time 0; +0x1B78 = v; from net code 0x08A09854/0x08A09A94
+
+# ---- model / layout / sprite / wave helpers ----
+0x0886B600  func  Model_GetScratchListBuffer       ; high: returns &D_09B94380; Model_Init uses it as the temporary GeList buffer (GeList_Ctor(buf, size)) then memcpy's the built list out
+0x09B94380  data  g_modelScratchList               ; medium: shared 0x20000-byte scratch buffer for building model display lists (Model_GetScratchListBuffer)
+0x0886B5F8  func  Model_GetScratchListSize         ; high: returns 0x20000; passed with Model_GetScratchListBuffer to GeList_Ctor by Model_Init and 3 other list builders
+0x0886B5F0  func  Model_NopPrepareData             ; high: empty function called by Model_Init (and 2 others) with the model data right after storing it at +0
+0x0886B534  func  Model_BuildBBoxCorners           ; medium: from Model_Init (model+4, data): writes the 8 corners (2x2x2 combos of data min +0x8..+0x10 / max +0x14..+0x1C) as 4 pairs of vec3
+0x0886B4EC  func  ModelData_AnyNodeField48Set      ; medium: walks the data's node chain (count u16 +0x36, first +0x38, next offset +0x28), returns 1 if any node +0x48 != 0; Model_Init picks its allocation path on it
+0x0886B5C0  func  Model_TestDataFlag1              ; medium: returns (model->data(+0) && data u16 +0x30 & 1); 19 callers (HumanModel_Render, EnemyRes_Draw, DestructibleProp_Setup) choose a second render pass (+0x49) on it
+0x088501CC  func  Cas2Layout_SetPartReverseStep    ; medium: layout part a1 (Part* +0x4BC[a1]) +0x1C step = -1.0 / f12 (plays the part animation backwards over f12 time)
+0x08850F8C  func  SpriteRec_InitBlock08            ; medium: writes {0,0,1,0,0,1} (ints) at sprite record +8; called right before Sprite_SetQuadVerts by 7 sprite builders (Cas2Layout_StateMain, HudTpp_InitSprites, KonamiLogoTask_Update..)
+0x0885EAC8  func  Wave_CopyPcmChannel              ; medium: alternative of Wave_DecodeVagChannel for channels with flag 0x100 (Wave_MixChannels): byte-copies 0x38 bytes (28 s16 samples) of raw PCM per block from g_waveCh[ch] buf +0 / pos +0x20 / size +4, zero-pads and stops (+0x1C = 0) at the end unless looping
+0x0886D674  func  Rec16_TrivialCtor                ; high: returns a0; element ctor passed to __construct_array with size 0x10 (13 callers: WaypointGraph_LinkRlv, Lift_LoadModels, 0x08916538, 0x0897BC0C..)
+0x0886D630  func  Rec16_TrivialDtor                ; high: matching element dtor (delete if a1 > 0); 26 callers via __destroy_arr size 0x10
+0x0886C314  func  WaypointGraph_LinkNodePair       ; medium: only caller WaypointGraph_LinkByName (per name match): rotates the piece offsets by 0/90/180/270 (0x5A/0xB4/0x10E), marks grid cells (Grid3_ElemPtr), writes link bytes +0x20..+0x22, RlvGrid_FindBlockAbove for the height
+0x088413E4  func  Vtbl87440_Slot1Nop               ; high: empty function in slot 1 of the two vtables at 0x08A87440 and 0x08A874A8 (class family of 0x0887A2xx)
+
+# ---- DestructibleProp behaviour states (kDestructiblePropStates PTMFs picked by DestructibleProp_SelectBehavior from the lay part name) ----
+# Hazard-volume fields: +0x1F8 param record (+0x44 s16[] damage per +0x26D level, +0x50 u8, +0x74 u16 loop SE, +0x7E u8 hit kind), +0x1FC ObjType45 child = hit-source id,
+#   +0x22C vcount at last tick, +0x234/+0x238 x min/max, +0x23C/+0x240 y min/max, +0x244/+0x248 z min/max (AABB), +0x24C/+0x250/+0x254 sweep angle/params,
+#   +0x262 s16 re-hit cooldown (30 frames * world+0x15C), +0x264 loop SE handle, +0x271 u8 hazard active.
+0x0884DA88  func  DestructibleProp_StateDamageVolume ; medium: kDestructiblePropStates+0x60 PTMF: every player (Player_Get 0..3, +0x598 alive, +0x19D on ground) inside the AABB +0x234..+0x248 not yet hit by child +0x1FC gets message 4 (Hit_PackPayload, damage param+0x44[+0x26D]); 30-frame cooldown +0x262 then a fresh ObjType45 hit id
+0x0884CB10  func  DestructibleProp_StateKillVolume   ; medium: kDestructiblePropStates+0x8C PTMF: same AABB/player test as StateDamageVolume but sends damage 1000 (0x3E8, power 100) and plays SE 0x11BE -- instant-kill zone
+0x0884CDA8  func  DestructibleProp_StatePulseHazard  ; medium: kDestructiblePropStates+0x80 PTMF: on/off cycle timed by sceDisplayGetVcount deltas / System+0x10 (+0x22C, +0x271 active), toggles its particle emitters (ParticleMgr_SetEmitterFlag), loop SE, damages players caught in its hit list (message 4)
+0x0884D3A8  func  DestructibleProp_StateSweepHazard  ; medium: kDestructiblePropStates+0x74 PTMF: like StatePulseHazard plus a direction swept by angle +0x24C/+0x254 (sincos 0x089072F4/0x08907400) for the emitter and hit test
+0x0884DDAC  func  DestructibleProp_StateSphereHazard ; medium: kDestructiblePropStates+0x54 PTMF: LevelObj/scene checks, timer +0x230, damages players whose position passes Sphere_Overlap, re-arms via ObjType45_Spawn after a 30-frame cooldown
+
+# ---- creature / human helpers (Creature fields: see w1_0888.txt header; 0x08907270 = angle add wrapped to +-pi, 0x089071EC = angle sub wrapped, 0x08907400 = sincos) ----
+0x08883644  func  Creature_PickOpenYaw8            ; medium: casts 8 rays (45 deg steps, mask 0x208, ObjMgr_HitTestActors) from pos +0x1E0 raised 10 units, lengths 200 -> 40 (5 passes, -40 each); returns a random clear yaw (Rand 0x08907858) or 0; Player_StateWait uses it for the spawn facing
+0x088834A8  func  Creature_PickOpenYaw4            ; medium: same as Creature_PickOpenYaw8 with 4 rays (90 deg steps), length 41, height +15; from 0x08940E4C
+0x0888380C  func  Creature_IsFriendlyFireHit       ; medium: (creature, hit): returns 1 when hit payload s8 +0x24 (attacker player slot) < 0 and the damage typeword +0 is a bullet (0x34xxxx) of kind < 0x2A or > 0x3A, or a 0x2E shot whose source (+0x1C >> 16) is neither 0x2A nor 0x17; Creature_HandleDamage skips all damage when set (enemies do not hurt each other)
+0x08887EEC  func  Creature_GetAttrDefensePercent   ; medium: (creature, defense rec, attr u8): attr 0..4 -> u8 rec[2 + 2*attr], else 0; Human_GetDefense (creature params +0x28 record) and 9 enemy damage handlers
+0x0888559C  func  Creature_ProbeVerticalTo         ; medium: (creature, pos, target, f12 up, f13 down): vertical ray (mask 0x208) from pos toward target.y extended by f12/f13; on a hit pos.y = target.y and returns 1 (up) / 2 (down), else 0; 7 callers (weapon / net code 0x0892853C..)
+0x08885B74  func  Creature_PushOtherAside          ; medium: from Creature_CollideCreatures: if the other creature (a3) is within +-90 deg of the push yaw, moves it 1.5 units sideways (+-90 deg) and re-runs Creature_CollideFloor/CollideWalls on it (+0x378 temporarily 1.5, +0x407 / +0x19D gates)
+0x08885CB4  func  Creature_SidestepFrom            ; medium: counterpart of Creature_PushOtherAside applied to the creature itself (pos a1 / prev a2), 3 calls from Creature_CollideCreatures
+0x0888681C  func  Creature_ProbeWallsAlongMove     ; medium: only from Creature_CollideWalls: forward/side rays (mask 0x208) from the move segment, results gathered by Creature_CollectWallContacts; also checks hit records with +-0.001 normal tests
+0x08886C84  func  Creature_ProbeWallsRadial        ; medium: from Creature_CollideWalls: fan of 11 rays around the creature (angle step via 0x089071EC), each hit list -> Creature_CollectWallContacts
+0x088879C0  func  Creature_CollectWallContacts     ; medium: walks a hit list (HitList_Count/HitList_Get) and adds every record to the wall contact list via Creature_AddWallContact; 5 callers (the two wall probes)
+0x08887C0C  func  Creature_AddWallContact          ; medium: dedups a contact against g_creatureWallContacts (0x70-byte entries: +0x40 point, +0x68 nearest distance, +0x6C flag bits) within 1e-5, keeps the nearest distance, ORs flags into D_09BC7E9D
+0x09BC7EA0  data  g_creatureWallContacts           ; medium: wall contact work list used by Creature_AddWallContact / Creature_CollideWalls (0x70-byte entries)
+0x08887758  func  Creature_SlideAlongWall          ; medium: last step of Creature_CollideWalls: angle between move and wall normal (0x08907588/0x08906A8C/0x08906B7C), turns +-90 deg and re-projects the move (sincos) with speed +0x378
+0x0888C2FC  func  Human_PlayFootstep               ; medium: on ground (+0x19D) and leg action 2 (+0x584): when leg motion frame +0x550 crosses half / full motion length plays the floor-material step SE (0x088F7190(+0x19C) -> 0x088F772C at +0x1E0, volume +0x597); Human_StateMain, Player_UpdateAutoAim, net player
+0x0888BED8  func  Human_UpdateFlag1A5Effect        ; medium: Human_StateMain when +0x1A5 is set: every other frame (+0x572 counter) spawns particle 0x8B (0x92 if ExitGate_Get(0) is null) at the body matrix +0x60
+0x0888ED74  func  Human_UpdateWeaponEffects        ; medium: Human_StateMain (after orientation) and net player: current weapon (0x08926BD8), Human_SpawnWeaponEffect, plus a cos/sin placed particle (ParticleMgr_Spawn)
+0x088900D4  func  Human_SpawnWeaponEffect          ; medium: spawns the weapon param +0x6A particle at the gun joints (0x088E5198 joint 7 / 6) when +0x597, plus particle 0xF8 for the viewing player; Human_UpdateWeaponEffects and Player_UpdateWeaponPose
+0x08890858  func  Human_CalcShotDirection          ; medium: Human_EmitShotEvent/Human_UpdateFire/PlayerArm_Act22Update: random spread (0x089076B0, 0.06 deg unit) unless +0x58D or type 0xF/0x13, 100-unit direction from yaw/pitch; players aim at the locked target PlayerCamera +0x124 (ObjMgr_FindById + its centre PTMF)
+0x08890008  func  Human_SpawnType3AAhead           ; medium: (human, id, f12): spawns a factory-type 0x3A object via 0x088F7CA8 20 units ahead at yaw +0x51C - f12, lifetime 13 frames * fps scale; from PlayerArm_ReloadUpdate and PlayerArm_Act03Update
+
+# ---- collision primitives / collision models (names follow w1_088B.txt; CollModel node: +0x8 u8 relocated, +0xC f32 bound radius, +0x10 node count, +0x14 nodes (0xD0 each, type +0 0..5),
+#      +0x18 owner (set before queries), +0x20/+0x30 bbox min/max, +0x40 local centre, +0x50 world matrix, +0x90 inverse matrix (CollModel_SetMatrix)) ----
+0x088D1430  func  AABB_SphereOverlap               ; high: (centre a0, min a1, max a2, radius f12): clamps the centre into the box per axis, returns |closest - centre|^2 <= r^2; CollShape3/4_TestSphere, LevelLight_CalcObjectLights/BuildCellGrid
+0x088D5AE0  func  Segment_PlaneIntersect           ; high: VFPU: (out, p0, p1, planePoint, normal): t = n.(q-p0)/n.(p1-p0) in [0,1] when p0/p1 are on opposite sides -> out = p0 + t(p1-p0), returns 1; used by Segment_CylinderIntersect
+0x088D357C  func  Segment_SphereIntersect          ; medium: segment vs sphere (centre, radius f12) solved as a quadratic (0x0887AAF4) giving the entry point; 12 callers (CollShape1_TestSegment, Human +0x11C hit test, enemy hit tests)
+0x088D3020  func  Segment_AABBClip                 ; medium: Cohen-Sutherland style outcodes (bits 2/4/8/0x10/0x20) of both endpoints against box min/max, then clips; from Grid_TraceSegment
+0x088D1C9C  func  Segment_CylinderIntersect        ; medium: shape-3 segment test (CollShape3_TestSegment) and Creature +0x110 hit test with height +0x388 / radius +0x38C; side quadratic plus cap planes via Segment_PlaneIntersect
+0x088D277C  func  Segment_BoxIntersect             ; medium: shape-4 segment test (CollShape4_TestSegment) and Door_CollideMesh; slab tests on the box faces (1000.0 initial t)
+0x088D1B6C  func  Segment_PlaneIntersectB          ; medium: non-VFPU variant: dot products of both endpoints against a plane (point a2, normal a3) and the crossing point; from 0x089F0D98
+0x088D3C2C  func  Tri_SphereContact                ; medium: CollShape2_TestSphere / CollShape5_TestSphere: triangle (3 vertex args) normal by cross product, plane distance, edge / vertex distances vs the sphere radius
+0x088D4D64  func  Tri_SphereContactB               ; medium: smaller variant of Tri_SphereContact (7 args) used by CollShape5_TestSphere and Human_HitTestSegmentBody
+0x088D5F40  func  Tri_SegmentIntersectB            ; medium: VFPU segment (a2,a3) vs triangle (t0,t1,t2): plane crossing then three edge cross/dot sign tests; Creature_CollideWalls and Human_HitTestSegmentLegs (Tri_SegmentIntersect twin)
+0x088D5BA0  func  Quad_SegmentIntersect            ; medium: same as Tri_SegmentIntersectB with 4 vertices (t0..t3, four edge tests); from 0x089AD8C4
+0x088D1710  func  RectXZ_Overlap                   ; high: f12..f19 = two 2D rects (min/max x,z): returns 1 if they overlap (<= on all four sides)
+0x088D160C  func  AABB_Overlap                     ; high: boxes A (min a0, max a1) and B (min a2, max a3): returns 1 if B.min <= A.max and A.min <= B.max on x, z and y; from Grid_GatherSphereCells
+0x088D1764  func  SegmentXZ_ClipToRect             ; medium: outcode clip (eps 1e-5) of a 2D segment f12..f15 against rect f16..f19, writes the clipped ends; used by CollMesh_ClipSegmentXZ / Grid_ClipSegmentXZ
+0x088D11A0  func  CollMesh_ClipSegmentXZ           ; medium: copies the segment ends a2/a3 to a0/a1 and clips them in xz to rect t0/t1 (SegmentXZ_ClipToRect); CollModel_GatherMeshNode
+0x088D8508  func  Grid_ClipSegmentXZ               ; medium: identical copy of CollMesh_ClipSegmentXZ used by Grid_TraceSegment
+0x088D06B8  func  CollModel_TestSphereLocal        ; medium: transforms the query centre by the inverse matrix +0x90 and runs Sphere_Overlap against the local centre +0x40 / radius +0xC; DestructibleProp_CollideSphere
+0x088CFDE4  func  CollModel_GetWorldSphere         ; medium: out a1 = world matrix (+0x50) * local centre (+0x40), out a2 = radius +0xC; DestructibleProp_CollideSphere
+0x088CFDB8  func  CollModel_GetLocalCentre         ; high: out = vec4 +0x40; DestructibleProp_Setup
+0x088CFDDC  func  CollModel_GetRadius              ; high: returns f32 +0xC; DestructibleProp_Setup stores it at prop +0x210
+0x088CFE98  func  CollModel_GetBounds              ; high: out a1 = vec4 +0x20 (min), a2 = vec4 +0x30 (max); Grid_Build
+0x088D0F38  func  CollModel_SetOwner               ; medium: +0x18 = a1; DestructibleProp passes its +0x20C before every query (6 callers)
+0x088D0F40  func  CollModel_Relocate               ; medium: once (+0x8 flag): converts the node table +0x14 and per-node offsets (+0x10, 0xD0-byte nodes) into pointers, 6-case switch D_08A34B0C on node type; Lift_Setup, Grid_Build, 3 others
+0x088D0FD4  func  CollModel_RelocateMeshNode       ; medium: switch case of CollModel_Relocate (D_08A34B20, node type 5): fixes the mesh node's vertex/index/cell offsets (+0x0..+0xC, cell grid +0x18*+0x1C)
+0x088CD94C  func  CollMesh_GatherCellsInRect       ; medium: only from CollModel_GatherMeshNodeB (sphere path): RectXZ_Overlap of the query with the mesh bounds then walks the mesh cells (+0x10/+0x14/+0x18) inside it
+0x088CE7D4  func  CollMesh_TraceSegmentCells       ; medium: only from CollModel_GatherMeshNode (segment path): DDA walk (+-1 steps, 0.99999, 1e37 sentinels) over the mesh cell grid +0x10..+0x18
+0x088D699C  func  LevelColl_IsReady                ; high: returns u8 +0x54 (grid ready flag set by LevelColl_Build); 6 callers (Level_CollTest*, Level_CollInitResult*)
+0x088D6B50  func  Grid_GetSegmentCellRange         ; medium: from Grid_TraceSegment: cell indices of both endpoints (40.0-unit cells, clamped 0..27) and the walk bounds
+0x088D6F08  func  Grid_BinPiece                    ; medium: from Grid_Build: piece bounds -> 40.0-unit cell range (clamped 0..27) and adds the piece to every covered cell
+0x088D79A0  func  Grid_GatherSphereCells           ; medium: from Grid_GatherSphere: cell range of the sphere, per piece AABB_Overlap then Grid_AddUniquePiece
+0x088D7324  func  Grid_AddUniquePiece              ; medium: sorted int set (count +0xFA0, up to 1000): binary search, inserts the piece index if absent; Grid_GatherSphereCells and Grid_TraceSegment
+0x088D8708  func  Grid_RotateBounds                ; medium: from Grid_Build: rotates a piece's box extents +0x10..+0x18 by 0/90/180/270 (0x5A/0xB4/0x10E/0x168)
+0x0888D768  func  Human_HitTestSegmentBody         ; medium: Bullet_StateHitscanRay (kinds 0x21/0x27, local player): per body part of the joint table D_08A563F0 (upper/lower motion, HumanModel_GetMatrix) tests the ray with Tri_SphereContactB, HitList_Add + HitResult_Init
+0x0888E3A4  func  Human_HitTestSegmentLegs         ; medium: from the +0x11C hit-test PMF (Human_RenderPass11C): lower-body joint table D_08A56850 quads tested with Tri_SegmentIntersectB
+
+# ---- bullet helpers (Bullet fields: see w1_088B.txt header) ----
+0x088C846C  func  Bullet_CalcArcGravityToPlayer    ; medium: Bullet_Setup case: +0x2AA = 1; level +0x2A3 == 5 -> zero velocity; sub-kind +0x2A4 == 1: t = distance to Player_GetLocal / horizontal speed |+0x1D0,+0x1D8|, +0x284 = 2*(dy - vy*t)/t^2 (the gravity that lands the shot on the local player)
+0x088C858C  func  Bullet_SyncSetPosDirSpeed10      ; medium: Bullet_HandleSyncMessage: pos +0 = a1, target +0x1F0 = a2, dir +0x1B0 = normalized a3, velocity +0x1D0 = dir * 10.0
+0x088C86B8  func  Bullet_SyncSetPosDirParamSpeed   ; medium: same as Bullet_SyncSetPosDirSpeed10 but velocity = dir * g_bulletParamTable[kind +0xA0] speed (+0x18 if +0x2A9 else +0x1C) * world +0x158
+0x088B6A20  func  Bullet_TransformByJoint          ; medium: kVtbl_Bullet / BulletEx vtable slot 16 (data 0x08A87738 / 0x08A88800; Actor default Actor_TransformByJointDefault): copies matrix +0x60, 0x08879BB8 on it, vtfm4 of point a2 -> a3
+0x088B6F08  func  Bullet_GetCentre                 ; medium: PTMF (record 0x08A5C08C, func word 0x08A5C094) installed by Bullet_Setup next to Bullet_HitTestSphereNone: *a0 = vec4 a1
+0x088B5EC4  func  BulletEx_BounceOffSurface        ; medium: 11 BulletEx kind states (0x0896D234..0x08971E18): surface normal t0 (y == 1.0 floor), surface flags t1 (0x5/0x26..0x29 bits), velocity a2; per kind (+0xA0 - 0x35 in 0..9, switches D_08A34970/D_08A34948/D_08A34920) scales/reflects it (0.1/0.25/0.4/0.49 factors), SE 0x11BD, BulletEx_RotateByVecAngleA/B
+0x088B6574  func  BulletEx_RotateByVecAngleA       ; medium: only from BulletEx_BounceOffSurface: angle between two vectors in a plane (acos of the normalized dot) then sin/cos rotation of the velocity; normalizes when the dot is 0
+0x088B674C  func  BulletEx_RotateByVecAngleB       ; medium: twin of BulletEx_RotateByVecAngleA (other component pair), only from BulletEx_BounceOffSurface
+
+# ---- player camera: on-screen markers (HUD parts 0..4 item markers, 5..9 enemy markers) ----
+0x088CBF5C  func  PlayerCamera_SetItemMarkers      ; medium: camera +0x15E = a1 (enables PlayerCamera_UpdateItemMarkers in PlayerCamera_StateMain), hides HUD parts 0..4; from Player_UseItem / Player_ApplyGameDataItems
+0x088CBFB0  func  PlayerCamera_SetEnemyMarkers     ; medium: camera +0x15D = a1 (enables PlayerCamera_UpdateEnemyMarkers), hides HUD parts 5..9; from Player_UseItem / Player_ApplyGameDataItems
+0x088CC004  func  PlayerCamera_UpdateItemMarkers   ; medium: PlayerCamera_StateMain when +0x15E: PlayerCamera_CollectOnScreen(mask 0x400 = items), up to 5 -> Hud_SetPartPos/Visible(part i) at the object's screen pos (+0x192/+0x194), hides the rest
+0x088CC10C  func  PlayerCamera_UpdateEnemyMarkers  ; medium: same with mask 0x40 (creatures) on parts 5..9 (Hud_SetPartPosPlus5); when +0x15D
+0x088CC214  func  PlayerCamera_CollectOnScreen     ; medium: walks ObjMgr actors (+0xD0->+0x84 .. +0xD4), active (+0xB5), not the camera owner (+0x110), type not 0x18/0x3, (+0xA4 & mask a3): centre PTMF then Actor_ProjectToScreen (0x088EED54); sorts the hits (0x089065B8)
+
+# ---- particles / actor screen tests ----
+0x088EED54  func  Actor_ProjectToScreen  ; medium: (actor,outX,outY,outDepth,point) projects via 0x08906D54, offsets by screen centre 240x136, depth window -100..16777130, sets on-screen flag +0x19E; used by PlayerCamera_CollectOnScreen
+0x088EEBD4  func  Actor_UpdateLockOnVisible  ; medium: calls PlayerCamera_UpdateHud x3, distance/screen windows D_08A5C5F4/F8/FC with hysteresis on +0x19F, then Actor_IsLineOfSightClear; writes lock-on-visible flag +0x19F
+0x088EEAAC  func  Actor_IsLineOfSightClear  ; medium: ObjMgr_HitTestActors ray mask 0x208, picks nearest hit by distance (0x08906AF4, start 10000), returns true only if nearest is target id +0xAC
+0x088E4190  func  ParticleMgr_AllocVlistEmitter  ; medium: pops emitter slot (0xF0) from free list mgr+0xFC20 (count<100), sets slot kind +0x14=2, effect id +0x18, copies matrices then Mtx44_Mul
+0x088E3DC0  func  ParticleMgr_AllocEmitterKind3  ; medium: same allocation pattern as ParticleMgr_AllocVlistEmitter but writes slot kind +0x14=3
+0x088DD038  func  Particle_SpawnVlistEmitter  ; medium: null-checks vlist a1 then tail-calls ParticleMgr_AllocVlistEmitter on ParticleMgr_Get()
+0x088DD06C  func  Particle_SpawnVlistEB005A  ; medium: wrapper passing g_vlistEB005A + effect 0xE0 to ParticleMgr_AllocVlistEmitter; caller 0x08939078
+0x088DD0A0  func  Particle_SpawnVlistCommonHuman  ; medium: wrapper passing g_vlistCommonHuman + effect 0xE0; called from PlayerArm_Act18Enter / PlayerArm_DeathUpdate
+0x088DBEFC  func  Particle_SpawnKind3E9  ; medium: wrapper calling ParticleMgr_AllocEmitterKind3 with effect 0xE9; called from DestructibleProp_Break
+0x088E51B0  func  ParticleMgr_GetLayerIndex  ; medium: returns table D_08A5C414[a0]; result indexes g_renderLayers in ParticleMgr_CheckSpawnDistance and ParticleRendA/B/C Prepare/Update
+0x088E5724  func  ParticleRendA_StepFade  ; medium: helper of ParticleRendA_Step; fades params +0x94/+0xA0 by rates +0x98/+0x9C/+0xA4/+0xA8 within frame windows +0x2C/+0x2E/+0x30/+0x32 against age +0x24 / life +0x26
+0x088E3554  func  ParticleMgr_CheckSpawnDistance  ; medium: called from ParticleMgr_Spawn; vector from render-layer eye (+0x180) to effect pos +0x40, compared against range -> spawn cull
+0x08A5C414  data  g_particleLayerIndexTable  ; medium: int table read by ParticleMgr_GetLayerIndex (index -> g_renderLayers slot)
+0x088E553C  func  ParticleRendA_StepFrameAnim  ; medium: called from ParticleRendA_Step; every +0x1E frames (age +0x24 mod) advances sprite frame +0x18 within +0x1A..+0x1C by mode +0x14 (0 none,1 clamp,2 loop,3 ping-pong dir +0x20,4 random via GameRand); -1 at +0x1C = no anim
+0x088E7388  func  ParticleRendC_StepFrameAnim  ; medium: identical code to ParticleRendA_StepFrameAnim with fields shifted +8 (mode +0x1C, end frame +0x24); called from ParticleRendC_Step
+0x088E7570  func  ParticleRendC_StepScaleXform  ; medium: called from ParticleRendC_Step; ramps scale +0x140..+0x148 by +0x150..+0x168 over frame windows +0x34..+0x3A, writes scale diagonal +0xA0/+0xB4/+0xC8, Mtx44_RotateY/X/Z by +0x114/+0x110/+0x118, translation +0xE0 -> +0xD0
+0x088E6F5C  func  ParticleEmitC_InitParticleXform  ; medium: called from ParticleEmitC_InitLink; stores pos/vel/accel vec4s at +0xE0/+0xF0/+0x100, builds scale (+0x140..) + Y/X/Z rotation matrix like ParticleRendC_StepScaleXform
+0x088E1654  func  ParticleEmit_RandomShapeOffset  ; medium: 10-case switch D_08A34B7C on emitter shape, builds random offset with GameRand_Float/FloatSigned/IntSigned; called by ParticleEmitC_InitLink and the A/B InitParticlePos helpers
+0x088E144C  func  ParticleEmitA_InitParticlePos  ; medium: called from ParticleEmitA_InitLink; ParticleEmit_RandomShapeOffset then scales by +0x178/+0xB0 and offsets from emitter origin +0x20 into particle pos
+0x088E1244  func  ParticleEmitB_InitParticlePos  ; medium: same body as ParticleEmitA_InitParticlePos, called from ParticleEmitB_InitMain
+
+# ---- object system / level spawn / misc ----
+0x088D92B8  func  DestructiblePropEx_SpawnAll  ; medium: from Level_CreateGimmicks with count g_rlvLevel+0x70E8: loops GameObject_Spawn(0x33 = factory case 51 DestructiblePropEx), +0xA0 = 0x330000, serial g_objNextSerial -> +0xAC, sends create GameMsg, ObjMgr_AddObject
+0x088CCD68  func  ObjMgr_InitListHead  ; medium: sets +0 and +4 to this+8 (empty intrusive list sentinel), returns this; called from ObjMgr_Ctor
+0x088EDD2C  func  Actor_RayNearestHitDist  ; medium: (actor, outDist, pos, f12 dy) ray pos..pos+dy on Y through ObjMgr_HitTestActors (mgr actor+0x64, hitlist +0x14C, mask 0x208); *outDist = min hit +0x14 (init 10000.0); returns hit?; caller Enemy25_StateLoad
+0x088EFA64  func  Vec3_DirToYawPitch  ; medium: (outYaw, outPitch, v): yaw = atan2f(x,z), pitch = atan2f(y, sqrt(x*x+z*z)), zero-guarded; 4 calls from HumanMotion_UpdateBlend
+
+# ---- RLV random level generator steps ----
+0x08820108  func  RlvPassage_ConnectByMode  ; medium: called from RlvPassage_Generate; params+0x50 mode: 0 -> RlvPassage_ConnectType0, 1 -> RlvPassage_ConnectType1, else chains point[i]->point[i+1] (12-byte IVec3 list at this+8, count params+0x44) via RlvPassage_ConnectRecursive
+0x088216D8  func  RlvRamp_SetTriggerRoom  ; medium: RlvRamp_Generate step: for each ROOM box (0x40 each) with flag +0x22 set, reads the cell's room id from the ROOM per-cell map and stores it in GameData+0x1994 (the room Level_CheckTriggerRoom fires scene event 6 for)
+0x08828B74  func  RlvRamp_CapSolidColumns  ; medium: RlvRamp_Generate step: for each cell with floor bit4 + all 4 wall bits (enclosed), walks up while the next cell is also enclosed and lacks bit5, then sets floor bit4 on the first open cell and bit5 on the cell below
+0x0883FBC4  func  RlvLay_PickRandomPartSets  ; medium: from RlvLay_Ctor: collects unique part set ids (+0xAC) of the +0x40C part list split by part +0xC0&7 ==0 / !=0, then fills 22 slots at +0x2150 and +0x21A8 with Rlv_RandRange picks (0 if list empty)
+0x0883D6DC  func  RlvLay_FilterPartsByField14  ; medium: sibling of RlvLay_PickPartByVolume (same candidate list, same 99999 sentinel): finds max (or min if t0) of part byte +0x14 among candidates, writes matching candidate indices to a1, returns count; caller 0x0883D7AC
+0x0883317C  func  RlvLay_RecListHasByteB  ; medium: scans u8 count +0x14 of 12-byte records starting +0x14, returns 1 if any record's byte +0xB equals a1; 12 call sites in RlvLay_PlaceInRoom/RlvLay_Generate/0x0883EBF8
+0x0883F354  func  RlvLay_TestPartCellFlags  ; medium: called from RlvLay_PlaceInRoom; checks part flags (part+0xAC+0x14 low 3 bits / bits 3,4) against the lay grid +0x214C cell bytes +1/+2 at index a3; returns placeable bool

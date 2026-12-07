@@ -1,0 +1,272 @@
+# w3_089C -- names for 0x089C0000..0x089CFFFF (Boss base class (states, vtable slots, AI mode, loop sounds, parts, glow/shake/gauge, ammo resupply, drops); level-definition select; NETMES net message window; model/pak cache; HUD message log; Enforcer demo sprite FX; name entry; Boss3 attack helpers)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+
+# ---- Boss base class (Creature subclass; base of Boss1/2/3 = factory types 37/38/39; kVtbl_Boss 0x08A88D0C, slots at 0x08A88D14) ----
+# vtable slots: 0 Boss_Dtor, 1 Boss_Reset, 2..4 Creature/GameObject, 5 Boss_SetCulled, 6 Boss_Setup, 7 Boss_Release, 8..19 GameObject/Creature defaults
+#   (subclasses override 9 OnHit, 10 OnKill, 16/17 joint transforms), 20 Creature_BuildActSeq (subclass picks the ActSeq script by AI mode +0x3D0),
+#   21 InitFields (called from Boss_InitFields), 22 LoadModels (Setup), 23 ReleaseResources (Release), 24 post-setup hook (Setup), 25 poll "loaded"
+#   (Boss_StateLoad waits for nonzero), 26 Update (every frame from Boss_StateMain), 27 SetVisible(bool) (Boss_StateStart / Boss_SetCulled).
+# state flow (+0x68 PTMF): Boss_Setup -> Boss_StateLoad (PTMF D_08A716D4) -> Boss_StateStart (D_08A716BC) -> Boss_StateMain (D_08A716C8).
+# Boss fields (on top of Creature: +0x188 health f32, +0x2C8 motion frame f32, +0x2D0 motion speed, +0x2DC s16 current motion id, +0x3CE action, +0x3D0 s16 AI mode):
+#   +0x410 action sub-step, +0x420 mtx world matrix (identity), +0x460 frame counter (Boss_StateMain), +0x468, +0x46C u8 AI enabled (1; Boss_SetAiMode is ignored when 0),
+#   +0x470 f32 starting health (copy of +0x188 at Setup), +0x474 f32 1% of starting health,
+#   +0x478 u8 lerp active, +0x480 vec4 lerped value, +0x490 lerp start, +0x4A0 lerp end, +0x4B0 frames, +0x4B4 counter (Boss_LerpVecTo / Boss_UpdateLerpVec),
+#   +0x4B8 u8 hit shake active, +0x4C0 vec4 shake offset, +0x4D0 f32 amplitude, +0x4D4 frame (10 frames) (Boss_StartHitShake / Boss_UpdateHitShake),
+#   +0x4D8 u8 ambient fade active, +0x4DC counter, +0x4E0 duration (Boss_StartAmbientFade; LightSet +0x14C ambient alpha 255 -> 0),
+#   +0x4E4 part count, +0x4E8 Actor*[] part objects (factory type 4, +0xB0 = 0xC, +0x1A1 disabled) = hit zones / lock-on points moved every frame by the subclass,
+#   +0x4EC motion-sound slots [16] x 0x14 {u8 used, +4 desc*, +8 next key, +0xC key count, +0x10 last frame}; desc {+0 motion id, +4 s16 se, +6 u8 3D, +8 f32* frame keys (<0 ends)},
+#   +0x62C loop-sound slots [8] x 0x10 {u8 used, +2 u16 se, +4 u16 stop code, +6 s16 pan, +8 s16 vol, +0xA u8 3D, +0xC pos*},
+#   +0x6AC f32 glow level, +0x6B0 f32 glow target (reset to 0 every frame, raised by Boss_AddGlow), +0x6B4 glow colour -> component +0x7D0 (+0x4C level, +0x50 colour),
+#   +0x6B8 screen pulse {u8 active, +0x6BC start, +0x6C0 length, +0x6C4 end, +0x6C8 f32 strength, +0x6CC frame} -> ScreenZoomFxComponent +0x7D4,
+#   +0x6D0 delayed-sound slots [4] x 0xC {u8 used, +4 frames, +8 pos*} (se 0x106F now, 0x1070 after 22 frames),
+#   +0x700 ammo-resupply step (0 off, 1 init, 2 watch; g_bossAmmoSupplySteps), +0x708 step counter, +0x70C resupply state (+0x710 s32[23] per weapon -1/armed, +0x76C s32[23] drops, +0x7C8 frames),
+#   +0x7CC Proc owning the screen components, +0x7D0 glow component (0x089BD87C, 0x54), +0x7D4 ScreenZoomFxComponent, +0x7D8 boss health gauge task (0x08A30694, 0x98: +0x7C max, +0x80 value).
+0x089C92DC  func  Boss_Reset                       ; high: kVtbl_Boss slot 1 (shared by kVtbl_Boss1/2/3): Creature_Reset then Boss_InitFields
+0x089C9308  func  Boss_InitFields                  ; high: called by Boss1/2/3_Ctor and Boss_Reset: clears +0x410..+0x7C8 (identity matrix +0x420, +0x46C AI enabled = 1, +0x48C/+0x49C/+0x4AC/+0x4CC = 1.0, the 16 motion-sound and 8 loop-sound slots, +0x6B4 = -1, +0x710[23] = -1), then tail-calls vtable slot 21 (subclass InitFields)
+0x089C9954  func  BossMotionSe_Ctor                ; high: __construct_array element ctor for Boss +0x4EC [16] x 0x14 (u8 + 4 words cleared)
+0x089C96EC  func  BossMotionSe_Dtor                ; high: __destroy_arr element dtor paired with BossMotionSe_Ctor (operator_delete when flag > 0)
+0x089C9930  func  BossLoopSe_Ctor                  ; high: __construct_array element ctor for Boss +0x62C [8] x 0x10 loop-sound slots (u8, 4 x s16, u8, word)
+0x089C9730  func  BossLoopSe_Dtor                  ; high: __destroy_arr element dtor paired with BossLoopSe_Ctor
+0x089C991C  func  BossDelayedSe_Ctor               ; high: __construct_array element ctor for Boss +0x6D0 [4] x 0xC delayed-sound slots
+0x089C9774  func  BossDelayedSe_Dtor               ; high: __destroy_arr element dtor paired with BossDelayedSe_Ctor
+0x089C8734  func  Boss_SetCulled                   ; high: kVtbl_Boss slot 5 (shared by Boss1/2/3): vtable slot 27 SetVisible(!culled), shows/hides the health gauge +0x7D8 (0x08A303DC)
+0x089C8938  func  Boss_Setup                       ; high: kVtbl_Boss slot 6 (msg 1, shared): Heap_ProcessPendingFrees, Creature_Setup, flags +0xA4 |= 0x4000000 / +0xA8 |= 2, Proc +0x7CC with glow component +0x7D0 and ScreenZoomFxComponent +0x7D4, health gauge +0x7D8, +0x470 = health, +0x474 = 1% health, slots 22 (LoadModels) and 24, first state Boss_StateLoad
+0x089C8784  func  Boss_Release                     ; high: kVtbl_Boss slot 7 (msg 2, shared): slot 23 ReleaseResources, gauge +0x7D8 release, stops the loop sounds, kills and frees the part objects +0x4E8, deletes components +0x7D0/+0x7D4 and Proc +0x7CC, Creature_Release
+0x089C92D4  func  Boss_InitFieldsStub              ; high: kVtbl_Boss slot 21 (empty); overridden by Boss1_InitFields / Boss2_InitFields
+0x089C92CC  func  Boss_LoadModelsStub              ; high: kVtbl_Boss slot 22 (empty); overridden by Boss1/2/3_LoadModels
+0x089C92C4  func  Boss_ReleaseResourcesStub        ; high: kVtbl_Boss slot 23 (empty); overridden by Boss1_ReleaseResources / Boss2_Release
+0x089C92BC  func  Boss_Slot24Stub                  ; high: kVtbl_Boss slot 24 (empty; called by Boss_Setup after LoadModels)
+0x089C92B4  func  Boss_PollLoadedStub              ; high: kVtbl_Boss slot 25 (empty); Boss_StateLoad waits until it returns nonzero (Boss1_LoadDeathEffect)
+0x089C92AC  func  Boss_UpdateStub                  ; high: kVtbl_Boss slot 26 (empty); overridden by Boss1_Update etc., called every frame by Boss_StateMain
+0x089C92A4  func  Boss_SetVisibleStub              ; high: kVtbl_Boss slot 27 (empty); overridden by Boss1_SetVisible etc.
+0x089C8FB4  func  Boss_StateLoad                   ; high: initial state PTMF set by Boss_Setup (D_08A716D4): waits for vtable slot 25, then +0x700 = 1 (ammo resupply), drops the arena's starting pickups (Boss_SpawnItemPickups, tables D_08A70448 / D_08A7046C for variant >= 3), ExitGate_SpawnBossExit, +0xB5 active = 1, next state Boss_StateStart
+0x089C8F0C  func  Boss_StateStart                  ; medium: state PTMF D_08A716BC: waits for GameScene +0xF9 (level running), slot 27 SetVisible(1), state = Boss_StateMain, +0xB4 = waypoint cell, pauses itself while outside the player cell
+0x089C8AD0  func  Boss_StateMain                   ; high: state PTMF D_08A716C8: Creature_UpdateActSeq, saves pos/rot (+0x1B0/+0x1C0), glow target = 0, vtable slot 26 Update, Boss_UpdateHitShake, ambient fade (+0x4D8), Boss_UpdateMotionSounds, loop-sound 3D pan, glow (+0x6AC -> +0x7D0), screen pulse (+0x6B8 -> +0x7D4), delayed sounds (+0x6D0), ammo-resupply step g_bossAmmoSupplySteps[+0x700], ++frame +0x460
+0x089C8700  func  Boss_SetAiMode                   ; high: (boss, mode): if AI enabled (+0x46C) store +0x3D0 = mode and Creature_ClearActSeqs(1) (BuildActSeq then picks the script for the mode); returns 1, else 0
+0x089C86F8  func  Boss_SetAiEnabled                ; high: +0x46C = a1 (u8); gates Boss_SetAiMode; called by Boss1_UpdateDamageReactions/SelectAction, Boss2_ProcessAiEvents/Update
+0x089C84DC  func  Boss_GetVariant                  ; high: returns u16 +0xA0 (low half of the type word = boss variant); Boss1/Boss2_LoadModels
+0x089C84CC  func  Boss_IsVariantB                  ; high: returns variant (+0xA0 low u16) >= 3; picks EZ001A vs EZ001B in Boss1_LoadModels
+0x089C84E4  func  Boss_GetMinionType               ; medium: kEnemyTypeWords[GameData +0x18F4]: type word of the stage's regular enemy, spawned as minions (Boss1_SpawnMinions*, Boss2)
+0x089C8518  func  Boss_CountObjectsOfType          ; high: (boss, typeWord): counts objects in the object-manager list (+0x64 -> +0xD0/+0xD4) whose +0xA0 high half matches; caps minion spawns
+0x089C8560  func  Boss_GetHitFlashColor            ; medium: returns constant 0xFF0020FF; used by Boss1_Update / Boss2 for the hit-flash colour
+0x089C856C  func  Boss_SetAmbientAlpha             ; high: (boss, a): LightSet +0x14C ambient colour with alpha byte replaced by a (LightSet_GetAmbient/SetAmbient)
+0x089C7544  func  Boss_StartAmbientFade            ; high: (boss, frames): +0x4D8 = 1, +0x4DC = 0, +0x4E0 = frames; Boss_StateMain fades the ambient alpha 255 -> 0 (death sequences)
+0x089C7558  func  Boss_StartHitShake               ; high: (boss, f12 amplitude): unless a shake younger than 6 frames runs: +0x4B8 = 1, offset +0x4C0 = 0, +0x4D0 = amplitude, +0x4D4 = 0; Boss1_OnHit, Boss2_ApplyPartDamage
+0x089C75AC  func  Boss_UpdateHitShake              ; high: from Boss_StateMain: 10-frame decaying sin/cos shake (44/37.7/50.3 rad/s) into vec +0x4C0, then clears
+0x089C76B8  func  Boss_LerpVecTo                   ; high: (boss, vec4*, frames): frames 0 -> +0x480 = vec; else lerp +0x480 from current to vec over frames (+0x478/+0x490/+0x4A0/+0x4B0/+0x4B4)
+0x089C7744  func  Boss_UpdateLerpVec               ; high: steps the +0x480 lerp started by Boss_LerpVecTo; called from Boss1/Boss2/Boss3 Update
+0x089C6AF8  func  Boss_SetGlowColor                ; high: +0x6B4 = a1 (colour handed to the glow component +0x7D0 +0x50); Boss1/Boss2_LoadModels
+0x089C6B00  func  Boss_AddGlow                     ; high: (boss, f12): glow target +0x6B0 += f12 clamped 0..1 (reset every frame); Boss1_CalcGlowTarget, Boss1_ActChargeShot
+0x089C6AA0  func  Boss_AddGlowImmediate            ; high: like Boss_AddGlow but also sets the current level +0x6AC to the target
+0x089C69F8  func  Boss_StepGlow                    ; high: moves glow +0x6AC 0.1 per call toward +0x6B0 and writes level/colour to component +0x7D0 (same code inline in Boss_StateMain); Boss1_Update
+0x089C69D4  func  Boss_StartScreenPulse            ; medium: (boss, start, length, f12 strength): +0x6B8 = 1, +0x6BC/+0x6C0/+0x6C4 = start/length/end, +0x6C8 strength, +0x6CC = 0; Boss_StateMain feeds ScreenZoomFxComponent +0x7D4 (death explosions)
+0x089C6970  func  Boss_PlayDelayedSe               ; medium: (boss, pos*): first free +0x6D0 slot: plays se 0x106F at pos, Boss_StateMain plays 0x1070 22 frames later; returns 0 when all 4 slots busy
+0x089C6E0C  func  Boss_AddMotionSe                 ; high: (boss, desc*): registers a motion-keyed sound in a free +0x4EC slot (counts the frame keys desc+8 up to the first negative); returns slot or -1; Boss1_InitFields (kBoss1SoundIds)
+0x089C6E9C  func  Boss_UpdateMotionSounds          ; high: from Boss_StateMain: for each slot whose desc motion == +0x2DC, plays desc se (3D pan/vol) when motion frame +0x2C8 passes the next key
+0x089C6D5C  func  Boss_PlayLoopSe                  ; high: (boss, se, stopCode, pos*, t0 3D): first free +0x62C slot, Sd_Calc3DPanVol + Sd_PlayPanVolChecked; Boss_StateMain keeps its pan/vol updated
+0x089C6CCC  func  Boss_StopLoopSe                  ; high: (boss, se): finds the +0x62C slot of se, plays its stop code (Sd_PlayChecked) and clears it; 41 callers
+0x089C6C1C  func  Boss_RestartLoopSe               ; medium: (boss, se): re-plays the slot's se with fresh 3D pan/vol; Boss2_Update
+0x089C6BD0  func  Boss_IsLoopSePlaying             ; high: (boss, se): nonzero when a +0x62C slot holds se
+0x089C6B54  func  Boss_StopAllLoopSe               ; high: plays every used +0x62C slot's stop code and clears them; Boss1_ActEnterDying/ActDying
+0x089C7430  func  Boss_CreateParts                 ; high: (boss, n): new[+0x4E4] array +0x4E8, spawns n Actors (GameObject_Spawn type 4, type word 0x40000, serial g_objNextSerial, +0xB0 = 0xC, active) sent msg 1 and added to the object manager; Boss1/2/3_LoadModels
+0x089C7398  func  Boss_SetPartPos                  ; high: (boss, i, vec4*): copies pos into part +0x4E8[i] +0x0; returns 0 if no part; Boss1_Update hit-zone joints, Boss2
+0x089C7354  func  Boss_GetPartPos                  ; high: (boss, i, out vec4*): copies part +0x4E8[i] pos out; Boss2_OnHit / Boss2_HitTestSphere
+0x089C73DC  func  Boss_HasPart                     ; high: returns +0x4E8[i] != 0
+0x089C73F4  func  Boss_SetPartEnabled              ; high: (boss, i, enable): part +0x1A1 = !enable (disabled parts are skipped by hit tests)
+0x089C72C4  func  Boss_UnpauseParts                ; high: GameObject_SetPause(part, 0) for every part; Boss1_ActIntro and the Boss2/Boss3 intros
+0x089C71E8  func  Boss_CollideObjects              ; medium: (boss, a1..a3): calls the collision PTMF +0x11C of every other active (+0xB5), shown, not-disabled object in the manager list; returns 1 if any reports a hit (boss beams)
+0x089C707C  func  Boss_SendAttackHit               ; medium: (boss, ?, target, attackIdx, pos*, dir*, flag, origin*): hit message (GameMsg type 4, Hit_PackPayload) with damage/type from the attack table +0x2B4 entry idx (+0x18: s16 damage, u8, u8)
+0x089C78D8  func  Boss_ShowHealthGauge             ; medium: (boss, f12 max): starts the health gauge +0x7D8 (0x08A30508) with the per-boss entry D_08A71704[type 0x23/0x24/0x25 -> 0/1/2]; Boss1_ActIntro and Boss2/3 intros
+0x089C78D0  func  Boss_SetHealthGauge              ; medium: (boss, f12 value): tail call 0x08A303E4 on gauge +0x7D8 (clamped to the gauge max); called from Boss1/2/3 Update
+0x089C7A18  func  Boss_EndBattle                   ; medium: at death start (Boss1_ActEnterDying etc.): resupply off (+0x700 = 0), fades the stage loop SE, disables all parts, sends msg 0x15 to every active object with flag 0x40 (not 0x80) in +0xA4 (minions), hides the gauge (0x08A304C8)
+0x089C7938  func  Boss_SpawnDefeatRewards          ; medium: after the death action: ExitGate_SpawnNearest at the local player, reward set Boss_PickRewardSet, Boss_SpawnItemPickups from D_08A71038[boss index] (min distance 15)
+0x089C7E24  func  Boss_PickRewardSet               ; medium: (boss, bossIdx): by variant (+0xA0 low half 0..2 / 3 / 4) returns 0..5 depending on whether the player already owns weapon D_08A716E0/EC/F8[bossIdx] (WeaponMgr_LocalOwns)
+0x089C7F68  func  Boss_SpawnItemPickups            ; medium: (boss, points, count, items, itemCount, f12 minDist, ..): picks drop points away from the local player (Math_DistXZ, sorted) and ItemPickup_Spawn the items there
+0x089C7B40  func  Boss_DropAmmoPickup              ; medium: (boss, weaponIdx): spawns the ammo item D_08A71604[weaponIdx] at a free point of the boss arena table D_08A71590[boss index] at least 15 from the player; counts drops in +0x76C[idx]
+0x089C677C  func  Boss_WatchAmmo                   ; medium: resupply step 2 body: for the 23 weapons D_08A715A8 the player owns, when reserve ammo (type D_08A71660) hits 0 drop an ammo pickup (Boss_DropAmmoPickup), re-armed when ammo > 0
+0x089C6884  func  Boss_AmmoSupplyStepWatch         ; high: PTMF in g_bossAmmoSupplySteps[2] (D_08A7171C): Boss_WatchAmmo, returns 1
+0x089C68A4  func  Boss_AmmoSupplyStepInit          ; medium: PTMF in g_bossAmmoSupplySteps[1] (D_08A71710): only when GameData +0x1A35 is set: step = 2, resets +0x70C state (+0x710[] = -1, drop counts 0)
+0x09E4C330  data  g_bossAmmoSupplySteps  0x24      ; high: 3 PTMFs built once by Boss_StateMain (guard g_bossAmmoSupplyStepsInit): [0] null, [1] Boss_AmmoSupplyStepInit, [2] Boss_AmmoSupplyStepWatch; indexed by boss +0x700
+0x09E4C354  data  g_bossAmmoSupplyStepsInit  1     ; high: set to 1 once g_bossAmmoSupplySteps is built
+0x089C90E4  func  Boss_RandChance                  ; high: (f12 p): GameRand_Float(1000) < 1000*p; Boss1_SelectAction, Boss2_ProcessAiEvents
+0x089C9130  func  Boss_PickPointNearestYaw         ; high: (out, points vec4[], count, from*, f12 yaw): copies the point whose direction from 'from' differs least from yaw (Math_YawTo/Math_AngleDelta); Boss1_ActRun
+
+# ---- level definition selection (DG_DEF.BPX groups -> "%s.RLVDEFBIN", EI_DEF.BPX "%s.BIN") ----
+# DG_DEF group file (Pak_FindFile(g_dgDefPak, name)): +4 s8 flag (-> g_levelDefFlag), +9 s8 % chance (-> g_levelDefRollB), +0xA s8 % chance (-> g_levelDefRollA),
+#   +0xC s8 param (-> g_levelDefParam), +0xD s8 entry count, entries 0x24 bytes from +0x10: {+0 s32 weight (sum 0..100), +4 char name[0x10] (level def), +0x14 char EI name}.
+# Seeded with the level seed (GameRand_Seed), so the same seed always gives the same level layout. Story groups: kStoryLevelGroups[sector][level];
+#   multiplayer: kMultiLevelGroups[sector + 9*level] with map name kMultiMapNames[same]. Sector 7 levels >= 60 wrap to 30..59.
+#   Name overrides of g_levelDefStageSet: "DG?<d>.." -> {..}[d], "BO????<d>" boss levels 2/5/8 -> stage set 0/1/2.
+0x089C4D14  func  LevelDef_Select                  ; high: (sector, level, multi, seed, altP): "%s.RLVDEFBIN"/"%sP.RLVDEFBIN"/"%s.BIN"; weighted random pick (GameRand_Int(101)) of a level def from the DG_DEF group, sets g_levelDefName/g_levelDefIndex/g_eiDefBin/g_levelDefFlag/rolls/g_levelDefStageSet; GameData_InitLevelSeed, NetSession_SetupGame
+0x089C5084  func  LevelDef_GetGroup                ; high: returns g_levelDefGroup (the DG_DEF group header); LevelPlacer_CalcAmmoQuotas
+0x09E4BAAC  data  g_dgDefPak             4         ; high: "DG_DEF.BPX" pak handle stored by BootLoader_StateLoadDefs; LevelDef_Select looks the level group up in it
+0x09E4BAB0  data  g_eiDefPak             4         ; high: "EI_DEF.BPX" pak handle stored by BootLoader_StateLoadDefs; LevelDef_Select loads "%s.BIN" from it
+0x09E4BAB4  data  g_levelDefGroup        4         ; high: DG_DEF group header chosen by LevelDef_Select (layout above)
+0x09E4BAB8  data  g_levelDefName         0x20      ; high: sprintf target "%s.RLVDEFBIN" / "%sP.RLVDEFBIN" of the chosen level def
+0x09E4BAD8  data  g_levelDefMultiMapName 0x20      ; medium: strcpy of the multiplayer map name (kMultiMapNames); cleared in story mode
+0x09E4BAF8  data  g_eiDefBin             4         ; high: Pak_FindFile(g_eiDefPak, "<entry EI name>.BIN") for the chosen level def
+0x09E4BAFC  data  g_levelDefIndex        4         ; high: index of the chosen entry in the group
+0x09E4BB01  data  g_levelDefRollA        1         ; medium: GameRand_Int(100) < group +0xA
+0x09E4BB02  data  g_levelDefRollB        1         ; medium: GameRand_Int(100) < group +9; read by PlayerArm_Act19Update
+0x09E4BB04  data  g_levelDefParam        4         ; medium: group +0xC; read by DestructibleProp code (0x0884F64C, 0x088D8E20)
+0x08A6FFC8  data  kStoryLevelGroups                ; medium: per-sector pointer to a per-level array of DG_DEF group names (story); LevelDef_Select
+0x08A6F93C  data  kMultiLevelGroups                ; medium: DG_DEF group name per (sector + 9*level) in multiplayer; LevelDef_Select
+0x08A6FBC8  data  kMultiMapNames                   ; medium: map name per (sector + 9*level), copied to g_levelDefMultiMapName
+
+# ---- net message window (NETMES text + pad prompts; Task, created by Net_ctor (+0x3548) and OptionMenu_Ctor) ----
+# Object (0x19C): +0x4C vptr kVtbl_NetMsgWin, +0x50 main PTMF, +0x64 sub-state PTMF (StateLoad -> StateOpen -> StateMain), +0x70 Cas2Layout (CAS2_LF/TPP_MENU),
+#   +0x74 Cas2LineLayout (3 prompt lines), +0x78 MenuText, +0x7C, +0x80 = 1, +0x84 current message id (-1 none), +0x88 MsgWin, +0x8C char[] peer name,
+#   +0x18C u8 visible, +0x18D u8 opened, +0x18E/+0x18F u8 flags, +0x190/+0x194 window offset (0x52, 0x58), +0x198 = 20000.
+0x089C614C  func  NetMsgWin_Ctor                   ; high: Task_ctorEx prio 0x7100, vptr kVtbl_NetMsgWin, sub-state PTMF D_08A70094 (NetMsgWin_StateLoad), fields above; callers Net_ctor, OptionMenu_Ctor
+0x08A88CDC  data  kVtbl_NetMsgWin                  ; high: stored at +0x4C by NetMsgWin_Ctor / NetMsgWin_Dtor; slots Task_Delete, NetMsgWin_Dtor, .., NetMsgWin_Init, .., NetMsgWin_Exit, Task_KillVirtual, NetMsgWin_RunState
+0x089C60EC  func  NetMsgWin_Dtor                   ; high: kVtbl_NetMsgWin slot 1: restores vptr, Task_dtor, optional operator_delete
+0x089C60E4  func  NetMsgWin_Init                   ; high: kVtbl_NetMsgWin Init slot, returns 1
+0x089C6000  func  NetMsgWin_Exit                   ; high: kVtbl_NetMsgWin Exit slot: MsgWin_Close, LangText_Release, FontSystem_Release, MenuText_Delete, deletes the layouts
+0x089C60C4  func  NetMsgWin_RunState               ; high: kVtbl_NetMsgWin slot 9: calls the sub-state PTMF +0x64, returns 1
+0x089C5F38  func  NetMsgWin_StateLoad              ; high: sub-state PTMF D_08A70094: FontSystem_Acquire, LangText_AcquireSystemLanguage, Cas2Layout "CAS2_LF.BPX"/"TPP_MENU.BPX" +0x70 and Cas2LineLayout +0x74, then NetMsgWin_StateOpen
+0x089C5CE8  func  NetMsgWin_StateOpen              ; high: sub-state PTMF D_08A701EC: when font and lang text are loaded: MsgWin_Open at +0x190/+0x194 (width 0x140), MenuText +0x78, hides the parts, +0x18D opened = 1, then NetMsgWin_StateMain
+0x089C5AEC  func  NetMsgWin_StateMain              ; medium: sub-state PTMF D_08A701F8: while visible plays the pad sounds 0x102A/0x102E per message type (switch D_08A395B0[14]) and draws the prompts (NetMsgWin_DrawPadPrompts)
+0x089C530C  func  NetMsgWin_DrawPadPrompts         ; high: "NETMES" "PAD_Accept"/"PAD_Deny"/"PAD_Close"/"PAD_Cancel" printed into the three prompt lines, chosen per message id (switches D_08A393F0..D_08A39540 [14])
+0x089C5850  func  NetMsgWin_ShowMessage            ; high: (win, id, ..): "NETMES" text for message id (switch D_08A39578[14]; "Requesting"/"ReceivedRequest" get NAME = peer name +0x8C and CANCEL substituted into g_netMsgText), MsgWin_SetText/SendCommand(2000), prompt lines visibility
+0x089C51B4  func  NetMsgWin_SetVisible             ; high: (win, show): if opened and changed: show -> g_netMsgWinShown = 1, re-shows message +0x84, layout part 0, MsgWin_Show; hide -> hides all parts and MsgWin_Hide
+0x089C5090  func  NetMsgWin_SetPos                 ; high: (win, f12 x, f13 y): moves the three prompt parts (Cas2LineLayout_SetPartOffset) and the MsgWin (+0x190/+0x194 + pos); caches g_netMsgWinX/Y
+0x089C5288  func  NetMsgWin_SetBgAlpha             ; high: (win, f12 alpha): layout +0x70 part 0 alpha, visible when alpha != 0
+0x089C5280  func  NetMsgWin_SetPeerName            ; high: tail strcpy(win + 0x8C, name); NetState_Requesting / NetState_ReceivedRequest (NAME substitution)
+0x09E4BB14  data  g_netMsgText           0x200     ; medium: Text_SubstituteVar buffer ("NAME") in NetMsgWin_ShowMessage
+0x09E4BD14  data  g_netMsgText2          0x200     ; medium: second Text_SubstituteVar buffer ("CANCEL") in NetMsgWin_ShowMessage
+0x09E4BB10  data  g_netMsgWinShown       1         ; medium: 1/0 written by NetMsgWin_SetVisible
+0x09E4BB0C  data  g_netMsgWinDirty       4         ; medium: set to 2 by NetMsgWin_SetPos; NetMsgWin_DrawPadPrompts decrements it and skips drawing while > 0 (2-frame settle after a move)
+0x09E4BF14  data  g_netMsgWinX           4         ; high: last x passed to NetMsgWin_SetPos (f32)
+0x09E4BF18  data  g_netMsgWinY           4         ; high: last y passed to NetMsgWin_SetPos (f32)
+
+# ---- level model cache (GameFlow) and multiplayer player-model paks ----
+0x089C6638  func  ModelCache_Init                  ; high: from GameFlow_Create: first user clears g_modelCacheReqs[16] and the name table (0x180), refcount g_modelCacheRefs++
+0x089C65A0  func  ModelCache_Release               ; high: from GameFlow_dtor: --g_modelCacheRefs, FileReq_Close of all 16 cached paks, Heap_ProcessPendingFrees, clears names; returns refcount == 0
+0x089C62FC  func  ModelCache_Clear                 ; high: closes all 16 cached FileReqs and clears the name table (GameFlow_StateQuit / GameFlow_StateRunScene)
+0x089C6370  func  ModelCache_SetFileList           ; high: (names, count) from GameScene_RequestModelFiles: closes cached paks not in the list, FileReq_Open of new names into free slots; "DG_"/"BOSS_" prefixed names handled specially
+0x09E4BF1C  data  g_modelCacheReqs       0x40      ; high: FileReq*[16] of the model cache
+0x09E4BF9C  data  g_modelCacheNames      0x180     ; high: char[16][0x18] file names of the model cache (memset 0x180)
+0x09E4C11C  data  g_modelCacheRefs       4         ; high: ModelCache_Init/Release reference count
+0x089C626C  func  MpPlayerModels_Preload           ; high: opens the 4 player model paks "PH001_A..D.BPX" (D_08A702A8) into g_mpPlayerModelReqs; TerminalScene_StateFileSelectLoaded (multiplayer)
+0x089C6214  func  MpPlayerModels_Close             ; high: FileReq_Close of the 4 g_mpPlayerModelReqs; TerminalScene_StateMultiEntryClose / StateCreateTitle
+0x09E4C120  data  g_mpPlayerModelReqs    0x10      ; high: FileReq*[4] for PH001_A..D.BPX
+0x08A702A8  data  kMpPlayerModelFiles    0x10      ; high: char*[4] "PH001_A.BPX".."PH001_D.BPX"
+
+# ---- damage-direction tile flash (GameScene +0xB8; Task, vtable kVtbl_DamageTileFx; created by EnforcerDemo_Init) ----
+# Object: +0x50 main PTMF (DamageTileFx_StateMain), +0x64 u8 enabled, +0x68, +0x6C 8 pattern states x 0x14 {u8 active, +4 alpha 0xFF, +8, +0xC speed (3), +0x10 step},
+#   +0x10C/+0x110 f32 (1.0)/+0x114/+0x118 global fade, +0x11C/+0x120 components, +0x124 ImageComponent*[8] (one per pattern), +0x144 SpriteList*[8] (grid tiles; tile +0x88 = 1/2 on).
+# Patterns 0..7 = hit directions (Player_Update maps the attacker direction through D_08A5BBBC); grid sizes kDamageTileGrids (0x10 each: +8 cols, +0xC rows).
+0x089C1F80  func  DamageTileFx_Ctor                ; high: Task_ctor + vptr kVtbl_DamageTileFx, 8 pattern states (__construct_array 0x14), DamageTileFx_CreateSprites, clears every tile, main PTMF D_08A6F124 (DamageTileFx_StateMain); EnforcerDemo_Init stores it at GameScene +0xB8
+0x08A88C58  data  kVtbl_DamageTileFx               ; high: stored at +0x4C by DamageTileFx_Ctor / DamageTileFx_Dtor; Init 0x089C1EB8, Exit 0x089C1E5C
+0x089C1EC0  func  DamageTileFx_Dtor                ; high: kVtbl_DamageTileFx slot 1: __destroy_arr of the pattern states, Task_dtor, optional operator_delete
+0x089C1EB8  func  DamageTileFx_Init                ; high: kVtbl_DamageTileFx Init slot (returns 1)
+0x089C1E5C  func  DamageTileFx_Exit                ; high: kVtbl_DamageTileFx Exit slot: DamageTileFx_ReleaseSprites
+0x089C17C0  func  DamageTileFx_ReleaseSprites      ; high: deletes components +0x11C/+0x120 and the 8 ImageComponents +0x124 / SpriteLists +0x144
+0x089C189C  func  DamageTileFx_CreateSprites       ; high: per pattern: SpriteList (cols*rows tiles from kDamageTileGrids) + ImageComponent attached to the task (+0x124/+0x144)
+0x089C21A4  func  DamageTileFx_PatternState_Ctor   ; high: __construct_array element ctor (0x14): {0, 0xFF, 0, 3, 0}
+0x089C1F3C  func  DamageTileFx_PatternState_Dtor   ; high: __destroy_arr element dtor paired with DamageTileFx_PatternState_Ctor
+0x089C1E7C  func  DamageTileFx_StateMain           ; high: main PTMF (D_08A6F12C): DamageTileFx_Update then DamageTileFx_UpdateSprites
+0x089C1504  func  DamageTileFx_Update              ; medium: builds the 8 step PTMFs once (g_damageTileFxSteps, guard D_09E4BAA8) and runs the step of every active pattern
+0x089C01F0  func  DamageTileFx_UpdateSprites       ; medium: refreshes tile sprites (SpriteList_Get) / alpha of the active patterns
+0x089C1B60  func  DamageTileFx_Start               ; high: (fx, pattern, strong) from Player_Update when hit: resets pattern state (speed D_08A6F130[strong]), clears its tiles, shows its ImageComponent, global fade +0x110 = D_08A6F134[strong]
+0x089C1CB4  func  DamageTileFx_Reset               ; high: from GameScene_StateFadeInWait: resets all 8 pattern states and tiles, hides the components, +0x64 = 1
+0x089C05F4  func  DamageTileFx_SetTile             ; high: (fx, pattern, x, y, on): bounds-checked against the pattern grid, tile sprite (SpriteList +0x144[pattern]) +0x88 = on ? 1 : 2; 27 callers (all here)
+0x089C0384  func  DamageTileFx_FillCorner          ; medium: diagonal patterns 1/3/5/7: sets a square block of tiles in the matching corner (size from step)
+0x089C04A0  func  DamageTileFx_FillEdge            ; medium: straight patterns 0/2/4/6: sets a band of tiles along the matching edge
+0x089C1338  func  DamageTileFx_StepDir0            ; medium: step PTMF 0 (D_08A6F148): grows/fades pattern 0 via DamageTileFx_FillEdge / SetTile
+0x089C1168  func  DamageTileFx_StepDir1            ; medium: step PTMF 1 (D_08A6F154): pattern 1 via DamageTileFx_FillCorner
+0x089C0F98  func  DamageTileFx_StepDir2            ; medium: step PTMF 2 (D_08A6F160): pattern 2 via FillEdge
+0x089C0DB4  func  DamageTileFx_StepDir3            ; medium: step PTMF 3 (D_08A6F16C): pattern 3 via FillCorner
+0x089C0BE4  func  DamageTileFx_StepDir4            ; medium: step PTMF 4 (D_08A6F178): pattern 4 via FillEdge
+0x089C0A04  func  DamageTileFx_StepDir5            ; medium: step PTMF 5 (D_08A6F184): pattern 5 via FillCorner
+0x089C08C4  func  DamageTileFx_StepDir6            ; medium: step PTMF 6 (D_08A6F190): pattern 6 via FillEdge
+0x089C06F0  func  DamageTileFx_StepDir7            ; medium: step PTMF 7 (D_08A6F19C): pattern 7 via FillCorner
+0x08A6F0A4  data  kDamageTileGrids       0x80      ; medium: 8 x 0x10 pattern grid descriptors (+8 cols, +0xC rows) used by DamageTileFx_SetTile/CreateSprites
+0x09E4BA48  data  g_damageTileFxSteps    0x60      ; medium: 8 step PTMFs copied from D_08A6F148.. by DamageTileFx_Update
+0x089C01B4  func  RectFx_Node_Ctor                 ; high: element ctor of the 0x24-byte node array built by RectFx_Ctor (__construct_new_array): zeroes, colour bytes 0xFF, self-linked list pointers +0x1C/+0x20
+
+# ---- screen noise overlay task (0x160; GameScene_StateLoadEffects; used by LevelStartFx, NoiseFx and RespawnNoiseFx) ----
+# Object: +0x50 main PTMF, +0x64 u8 active, +0x65, +0x70 u8 stopped, +0x7C frame, +0x88 duration, +0x13C.. components, +0x14C..+0x158 ImageComponents, +0x15C NoiseOverlay.
+0x089C3D1C  func  ScreenNoise_Ctor                 ; medium: Task_ctor + vptr kVtbl_ScreenNoise, ScreenNoise_CreateParts, main PTMF D_08A6F1A8 (ScreenNoise_StateMain); GameScene_StateLoadEffects
+0x08A88C84  data  kVtbl_ScreenNoise                ; medium: stored by ScreenNoise_Ctor / ScreenNoise_Dtor; Init 0x089C3CB4, Exit 0x089C3C74
+0x089C3CBC  func  ScreenNoise_Dtor                 ; high: vtable slot 1: restores vptr, Task_dtor, optional operator_delete
+0x089C3CB4  func  ScreenNoise_Init                 ; high: Init slot, returns 1
+0x089C3C74  func  ScreenNoise_Exit                 ; high: Exit slot: ScreenNoise_ReleaseParts
+0x089C21C8  func  ScreenNoise_ReleaseParts         ; medium: deletes the components +0x13C.. and +0x14C..
+0x089C22D8  func  ScreenNoise_CreateParts          ; medium: SpriteList + ImageComponent parts from g_noiseBpx (TexSet_GetEntry) and the NoiseOverlay (0x089BF8A0) +0x15C
+0x089C3C94  func  ScreenNoise_StateMain            ; high: main PTMF (D_08A6F1B0): ScreenNoise_Update
+0x089C27AC  func  ScreenNoise_Update               ; medium: per-frame noise: alpha/flicker of the parts, direction to the camera target (Math_YawPitchHDistTo), noise SE 0x108B/0x108C/0x108D, NoiseOverlay_Stop when done
+0x089C3690  func  ScreenNoise_Start                ; medium: (noise, mode, frames, ?, colour) e.g. (.., 2, 0x28, 2, 0xFF64C850): NoiseOverlay_Start, noise SE 0x108B (Sd_PlayParam/Sd_Control), shows the parts; LevelStartFx, NoiseFx, RespawnNoiseFx
+0x089C3624  func  ScreenNoise_Stop                 ; high: +0x64/+0x65 = 0, +0x70 = 1, hides parts +0x14C..+0x15C, NoiseOverlay_Stop, SE 0x108C
+0x089C357C  func  ScreenNoise_FadeOutSe            ; high: (noise, seconds): Sd_PlayExNonZero fade (time*1000/20) of SE 0x108B and 0x108D, +0x70 = 0
+0x089C3600  func  ScreenNoise_IsDone               ; high: !(+0x64 active && frame +0x7C < duration +0x88)
+
+# ---- respawn noise transition (Task created in GameScene_Update; started from the network player states, e.g. the dead state 0x08A0AA8C) ----
+# Object: +0x50 main PTMF, +0x64 running, +0x68 mode, +0x6C step, +0x70 u8 done, +0x74 fade {u8 active, +4 mode, +8 f32 alpha, +0xC frame, +0x10 frames}, +0x7C.. sprite parts.
+0x089C4B10  func  RespawnNoiseFx_Ctor              ; medium: Task_ctor + vptr kVtbl_RespawnNoiseFx, black SpriteList/ImageComponent (0xFF000000), child 0x08A1ECAC (0x88), main PTMF D_08A6F1B4; GameScene_Update
+0x08A88CB0  data  kVtbl_RespawnNoiseFx             ; medium: stored by RespawnNoiseFx_Ctor / RespawnNoiseFx_Dtor; Init 0x089C4AA8, Exit 0x089C4A28
+0x089C4AB0  func  RespawnNoiseFx_Dtor              ; high: vtable slot 1: restores vptr, Task_dtor, optional operator_delete
+0x089C4AA8  func  RespawnNoiseFx_Init              ; high: Init slot, returns 1
+0x089C4A28  func  RespawnNoiseFx_Exit              ; medium: Exit slot of kVtbl_RespawnNoiseFx
+0x089C4A88  func  RespawnNoiseFx_StateMain         ; high: main PTMF (D_08A6F1BC): RespawnNoiseFx_Update
+0x089C4288  func  RespawnNoiseFx_Update            ; medium: 7-step switch D_08A393D4 on +0x6C: ScreenNoise_Start/IsDone/Stop, 0x08A1EB34, fades (RespawnNoiseFx_StartFade), RespawnNoiseFx_StepNoiseBurst; sets +0x70 when finished
+0x089C3E14  func  RespawnNoiseFx_StepNoiseBurst    ; medium: one step of RespawnNoiseFx_Update: ScreenNoise_FadeOutSe(4), ScreenNoise_Stop, ScreenNoise_Start(2, 0x28, 2, 0xFF64C850), RespawnNoiseFx_StartFade(1, 0)
+0x089C4088  func  RespawnNoiseFx_StartFade         ; high: (fx, mode, frames): +0x74 fade block: active, mode (0: alpha 1 -> 0, 1: 0 -> 1), frame 0, frames (>= 1)
+0x089C4100  func  RespawnNoiseFx_UpdateFade        ; medium: steps the +0x74 fade and writes the black sprite alpha (SpriteList_Get)
+0x089C4A10  func  RespawnNoiseFx_Start             ; high: (fx, mode): +0x68 = mode, +0x64 = 1, step 0, done = 0; from player states 0x08A0A6C0 / 0x08A0AA8C (dead)
+0x089C48D0  func  RespawnNoiseFx_IsDone            ; high: returns +0x64 == 0 || +0x70 done; player states 0x08A0A544 / 0x08A0A6C0
+0x089C48F4  func  RespawnNoiseFx_Abort             ; medium: ScreenNoise_Stop and 0x08A1EB34, resets the task; player state 0x08A09D98
+
+# ---- HUD kill/death message log (Task created by HudMenu_StateLoad) ----
+# Object: +0x50 main PTMF, +0x64 sub-state PTMF, +0x70 u8 = 1, +0x71 s8 next entry, +0x74 entries[4] x 0x10 {u8 used, +4 frames left (3 s), +8, +0xC char[0x40] text}.
+0x089C9F44  func  HudMsgLog_Ctor                   ; high: Task_ctor + vptr kVtbl_HudMsgLog, FontSystem_Acquire, LangText_AcquireSystemLanguage, 4 entries with 0x40-byte text buffers, main PTMF HudMsgLog_StateWaitLoad; HudMenu_StateLoad
+0x08A88D84  data  kVtbl_HudMsgLog                  ; high: stored at +0x4C by HudMsgLog_Ctor / HudMsgLog_Dtor
+0x089C9EE4  func  HudMsgLog_Dtor                   ; high: kVtbl_HudMsgLog slot 1: restores vptr, Task_dtor, optional operator_delete
+0x089C9EDC  func  HudMsgLog_Init                   ; high: Init slot, returns 1
+0x089C9DB0  func  HudMsgLog_Exit                   ; high: Exit slot: frees the 4 text buffers and the entry array, LangText_Release, FontSystem_Release
+0x089C9E6C  func  HudMsgLog_StateWaitLoad          ; high: main PTMF D_08A71734: waits for FontSystem_IsLoaded and LangText_IsLoaded, then HudMsgLog_StateRun
+0x089C9E4C  func  HudMsgLog_StateRun               ; high: main PTMF D_08A71740: calls the sub-state PTMF +0x64, returns 1
+0x089C9D8C  func  HudMsgLog_SubStateInit           ; high: initial sub-state (D_08A71728): sub-state = HudMsgLog_Draw
+0x089C9A80  func  HudMsgLog_Draw                   ; medium: sub-state PTMF D_08A7174C: prints the live entries (Font_Printf) with a fade-out from the frames left, counts them down
+0x089C9970  func  HudMsgLog_Push                   ; high: (log, text): first free entry from +0x71 (else overwrites the oldest), strcpy text, frames = 3 * fps (System +0xC), advances +0x71; Hud_ShowDeathMessage / Hud_ShowKillMessage
+
+# ---- display-list render component (LevelMap) ----
+0x089CA400  func  CallListComponent_Ctor           ; medium: (this, a1..t0 -> +0x70..+0x7C): RenderComponent_ctor + vptr kVtbl_CallListComponent, layer +0x28 = 5, PTMFs +4 Submit, +0x10 Draw, +0x1C nop; LevelMap_Load and the 0x089EBxxx map builders
+0x08A88DB0  data  kVtbl_CallListComponent          ; medium: stored at +0 by CallListComponent_Ctor / CallListComponent_Dtor
+0x089CA3A0  func  CallListComponent_Dtor           ; high: restores vptr, RenderComponent_dtor, optional operator_delete
+0x089CA36C  func  CallListComponent_Submit         ; high: PTMF +4: Component_SubmitToLayer when visible (+0x42)
+0x089CA050  func  CallListComponent_Draw           ; high: PTMF +0x10: sceGuDisable, pushes the model matrix (+0x78 Mtx44_Mul), sceGuCallList(+0x74 display list), pops; skips when hidden
+0x089CA364  func  CallListComponent_Nop            ; high: PTMF +0x1C: empty
+
+# ---- name entry (Task, CAS2_NAMEENTRY.BPX; NameEntry_Ctor / NameEntry_StateInit already named) ----
+# Object: +0x50 main PTMF (NameEntry_StateInit -> NameEntry_StateStart -> NameEntry_StateRun), +0x64 sub-state PTMF, +0x78 MenuText, +0x7C keyboard child (+0x80 result: 6 = OK, 8 = cancel),
+#   +0x80 u8, +0x84 result/state (1 editing, 6 accepted, 8 cancelled -> TerminalScene_StateNameEntryClose), +0x88 char* name.
+0x08A88DC4  data  kVtbl_NameEntry                  ; high: stored at +0x4C by NameEntry_Ctor / NameEntry_Dtor; Init 0x089CA958, Exit 0x089CA61C
+0x089CA960  func  NameEntry_Dtor                   ; high: kVtbl_NameEntry slot 1: restores vptr, Task_dtor, optional operator_delete
+0x089CA958  func  NameEntry_Init                   ; high: Init slot, returns 1
+0x089CA61C  func  NameEntry_Exit                   ; high: Exit slot: releases the layouts (0x08A1C670 / 0x08A1B220), MenuText_Delete, LangText_Release, FontSystem_Release
+0x089CA7B8  func  NameEntry_StateStart             ; high: main PTMF D_08A7184C (after NameEntry_StateInit): +0x84 = 1, main PTMF = NameEntry_StateRun
+0x089CA798  func  NameEntry_StateRun               ; high: main PTMF D_08A71858: calls the sub-state PTMF +0x64, returns 1
+0x089CA5F8  func  NameEntry_SubStateInit           ; high: initial sub-state (D_08A71834 from NameEntry_Ctor): sub-state = NameEntry_SubStateMain
+0x089CA4E4  func  NameEntry_SubStateMain           ; medium: sub-state PTMF D_08A71864: MenuPad_GetRepeat while editing, keyboard result 6 -> +0x84 = 6 + SE 0x1041, 8 -> +0x84 = 8; prints the name +0x88 right-aligned (MenuText_PrintfRight "%s")
+
+# ---- Boss base: light helper ----
+0x089C85D4  func  Boss_CopyLightSet                ; medium: (boss, dst LightSet, src LightSet): copies the ambient colour and up to 4 lights (LightSet_CreateLight/DeleteLight to match, diffuse/specular/direction copied); Boss2_LoadModels, Boss3_LoadModels
+
+# ---- Boss3 (factory type 39, EZ004) helpers living in this range (Boss3 fields: +0x8A4 model (+0xB4 joint matrices), +0x14A4 motion-end PTMF, +0x1F5C u8 spawned count, +0x1F68 spawn queue) ----
+0x089CAB30  func  Boss3_PickSpawnPoint             ; medium: (boss, set 0..4, out vec4*): one of 3 points (GameRand_Next % 3) of table D_08A729B0/D_08A729E0/D_08A72A10/D_08A72A40/D_08A72A70[set]; Boss3 actions before Boss3_SpawnObject
+0x089CAF04  func  Boss3_SpawnObject                ; medium: GameObject_Spawn with the given type word at a point (+0x1E0 pos), ObjId_AllocLocal, msg 1, ObjMgr_AddObject; counts +0x1F5C (limit +0x1F5D); same 6 Boss3 action callers as Boss3_PickSpawnPoint
+0x089CAC18  func  Boss3_UpdateSpawnQueue           ; medium: from Boss3_Update (0x089E3360): takes the queued id +0x1F68 (ObjMgr_FindById), sends it GameMsg type 5, shifts the queue (+0x1F70 -> +0x1F68) and drops +0x1F5C
+0x089CB040  func  Boss3_GetJointPoint              ; medium: (boss, out, joint, f12..f14 local offset): joint matrix (model +0x8A4 -> +0xB4 [joint]) * offset -> out; 10 callers (Boss3 beams/effects)
+0x089CB1B8  func  Boss3_GetJointPoint2             ; medium: variant of Boss3_GetJointPoint taking the offset by pointer; 7 callers
+0x089CB53C  func  Boss3_SendHitToPlayer            ; medium: from Boss3_Update: Hit_PackPayload + GameMsg_Send2 type 4 to the local player (Player_GetLocal), SE 0x1343
+0x089CB708  func  Boss3_SpawnBeamFx                ; medium: from Boss3_Update: particle oriented along the segment between two joint points (Boss3_GetJointPoint, Math_Atan2, Mtx44_RotateX/Z, ParticleMgr_Spawn), SE 0x1305
+0x089CBAF4  func  Boss3_SpawnJointBeamParticle     ; medium: like Boss3_SpawnBeamFx between joint points 5 and 6 (0x089D132C), particle 0xC0; 10 callers
+0x089CBE18  func  Boss3_SpawnRandomParticle        ; medium: particle 0xC4 at a random offset (GameRand_Next) around a joint of model +0x8A4
+0x089CF1A8  func  Boss3_SpawnJointParticle         ; medium: particle 0xBE at a joint point of model +0x8A4 plus a 3D sound (Sd_PlayAt); 6 Boss3 action PTMFs
+0x089CC16C  func  Boss3_UpdateSubModelMatrix       ; medium: from Boss3_Update: sin/cos wobble state +0xAA8..+0xADC -> BossModelSet_SetModelMatrix
+0x089CF07C  func  Boss3_StartMotionPair            ; medium: (boss, i 0..3): unless busy (+0x1E8C/+0x1E94/+0x1F0E/+0x1F14/+0x1F1C/+0x1F24) plays motion 0x23/0x25/0x27/0x29 and sets the motion-end PTMF +0x14A4 = D_09E4C4A8[i]; Boss3_OnHit and two Boss3 actions
+0x089CEF94  func  Boss3_MotionPairEnd23            ; medium: motion-end PTMF: when motion 0x23 ends play 0x24, when that ends clear +0x14A4 and return to idle motion 0x3D
+0x089CEEAC  func  Boss3_MotionPairEnd25            ; medium: as Boss3_MotionPairEnd23 for motions 0x25 -> 0x26
+0x089CEDC4  func  Boss3_MotionPairEnd27            ; medium: as Boss3_MotionPairEnd23 for motions 0x27 -> 0x28
+0x089CECDC  func  Boss3_MotionPairEnd29            ; medium: as Boss3_MotionPairEnd23 for motions 0x29 -> 0x2A

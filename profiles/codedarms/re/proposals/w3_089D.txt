@@ -1,0 +1,240 @@
+# w3_089D -- names for 0x089D0000..0x089EFFFF (Boss3 (EZ004, factory 39): vtable slots, 7 PTMF "brains", attack/AI/part states; level-map 3D parts (LIFT/SLOPE/DOOR/WARP/STEP) + level-map task; lift marker component; ActSeq opcode 76-116 command handlers)
+# Format: <0xADDR>  func|data|label  Name  [size]  ; high|medium: evidence; field notes
+# Object vtables follow gameplay.txt: obj+0xC0 holds (array - 8) and that address is named kVtbl_*; slot N at kVtbl+8+4*N (kVtbl_Boss3 = 0x08A88DF0, slots at 0x08A88DF8).
+#
+# Boss3 object (Boss_Ctor base, 0x1FF0 bytes). Instead of one action PTMF it runs 7 independent state PTMFs ("brains"), each a 12-byte PTMF
+# (null = D_09B91B00), all called every frame from Boss3_Update when set:
+#   +0x1468 AI selector (Boss3_Ai*: one of 5 states chosen by local-player height band, Boss3_SelectAiByPlayerHeight)
+#   +0x1474 intro sequence (Boss3_Intro*)          +0x1480 death sequence (Boss3_StateDeath)
+#   +0x148C current attack (Boss3_Attack0..10, started by Boss3_StartAttack)
+#   +0x1498 part-hit flinch (Boss3_PartFlinch*)    +0x14A4 / +0x14B0 further states set from the 0x089CC9C0..0x089CF508 functions (other range)
+# The 34 state PTMFs are static copies at 0x09E4C358 + 12*k (written by a static initializer) of the .data constants 0x08A72064 + 12*k
+#   (k=0..4 AI bands 0..4, 5..7 intro, 8 death, 9..19 attacks 0..10, 20..23 part flinch, 24..33 0x089CF..0x089CC9C0).
+# Boss3 fields: +0x2C8 MotionCtl (+0x2D0 speed, +0x2DC id, +0x2DE prev id, +0x2E1 u8 motion ended, +0x2E3 u8 paused), +0x278 AI event bits,
+#   +0x420 world matrix, +0x840 aim point, +0x89C aim yaw, +0x8A0 u8 (AI bit 0x20000), +0x8A4 BossModelSet (model, +0x6A visible),
+#   +0x940.. / +0x98C.. / +0x9A8.. / +0x954.. per-part hit-flash records (+0 state 2 = hit, +8 heavy-hit u8), +0x9C0/+0x9DC two screen-flash records (colour, frames, alpha),
+#   +0xA20 mouth RagdollMotionPlayer, +0xA24 effect array, +0xB50 [6] x 0x80 kind-50 shot slots, +0xDE4/+0xDE8 kind-57 beam effects, +0xF30 beam active,
+#   +0x1740 eight damage parts x 0x50 (+0 f32 hp, +8 u8 broken): part 0 +0x1740 (attack 0), 1 +0x1790 (attack 7), 2 +0x17E0 (arm A: attacks 2/4/6),
+#   3 +0x1830 (attack 8), 4 +0x1880 (arm B: attacks 1/3/5), 5 +0x18D0 / 6 +0x1920 (attacks 9/10), 7 +0x1970 mouth core (damageable only while +0x1F50 >= 0.4),
+#   +0x1E8C u8 dying, +0x1E94 u8 attack running, +0x1E98 attack id, +0x1E9C u8 + +0x1EA0 queued attack id, +0x1EE0..+0x1EF0 attack target pos, +0x1EF4 attack arg,
+#   +0x1F34/+0x1F38/+0x1F3C attack timers, +0x1FE8 u8 intro done.
+
+# ---- Boss3 class (factory type 39, EZ004) vtable slots --------------------------------------------------------------------------------
+0x089E43CC  func  Boss3_Dtor                       ; high: slot 0 of kVtbl_Boss3: restores vptr 0x08A88DF0, Boss_Dtor (0x089C9640), optional operator_delete
+0x089E11B4  func  Boss3_OnHit                      ; medium: slot 9 (Boss2_OnHit position): Actor_PushHitId, finds the hit part (switches D_08A396C0/D_08A396A0 [8]), Boss3_IsPartDamageable, Creature_ApplyHitReaction, attribute defence (Creature_GetAttrDefensePercent), Actor_ApplyDamage, then Boss3_ApplyPartDamage for parts 0..7
+0x089E32B0  func  Boss3_OnShotGone                 ; medium: slot 10 (msg 5): payload type 0x13 for bullet type 0x340032 (kind 50) clears the matching slot of +0xB50[6] (0x80 each) and hides effect +0xA24[i]; type 0x340039 (kind 57) hides beams +0xDE4/+0xDE8, +0xF30 = 0
+0x089E1AC0  func  Boss3_GetJointPosA               ; medium: slot 16 (Boss2_GetJointPosA position): joint matrix of model +0x8A4 via joint maps D_08A71C2C/D_08A71CEC, Mtx44_Mul/Mtx44_InverseOrtho
+0x089E191C  func  Boss3_GetJointPosB               ; medium: slot 17 (Boss2_GetJointPosB position): point through joint (maps D_08A71C2C/D_08A71CEC) of model +0x8A4
+0x089E05E8  func  Boss3_BuildActSeq                ; high: slot 20 (Creature_BuildActSeq position): returns 0 (no ActSeq scripts)
+0x089E42CC  func  Boss3_InitFields                 ; high: slot 21 (Boss2_InitFields position, next to Boss3_LoadModels): straight-line reset of +0x83C..+0x8A4, +0xA10..+0xA24, +0xDE4/+0xDE8, no calls
+0x089E36D4  func  Boss3_Release                    ; medium: slot 23: operator_delete_array of +0xA0C/+0xA18/+0xA1C/+0xA20/+0xA24 arrays, GameObject_Kill of model +0x8A4, LevelLight_RemoveDynamic
+0x089E36CC  func  Boss3_Slot24Nop                  ; high: slot 24, empty (jr ra)
+0x089E3664  func  Boss3_StartWhenModelReady        ; high: slot 25: waits for BossModelSet_IsBankLoaded(+0x8A4), Boss3_InitModelAndEffects, +0x3D0 = 0, Creature_SetAction(0, kBoss3ActionTable), Boss3_SetIntroStage(0); returns 1 when started
+0x089E3360  func  Boss3_Update                     ; high: slot 26: copies target/AI data (+0x288 -> +0x894..), AI bit 0x02000000 -> Creature_SetAction(2), action PTMF +0x2EC, Boss3_UpdateAimAndBaseRot, then the 7 brain PTMFs +0x1468/+0x1474/+0x1480/+0x148C/+0x1498/+0x14A4/+0x14B0, joint matrices, Boss3_UpdateGunBeams, Boss3_UpdateAimTargets, Boss3_SyncPartPositions, Boss3_UpdateModelColors, Boss_SetHealthGauge(+0x1970), Boss3_UpdateRootMotion
+0x089E3354  func  Boss3_SetVisible                 ; medium: slot 27 (Boss2_SetVisible position): model +0x8A4 +0x6A = a1
+0x08A718FC  data  kBoss3ActionTable      0x6C      ; high: Creature_SetAction table of Boss3 (3 x 0x24; Boss3_StartWhenModelReady action 0, Boss3_Update action 2 on AI bit 0x02000000); motions 0x3D/0x3B/0x3C
+0x089DF224  func  Boss3_ActIdle                    ; medium: kBoss3ActionTable action 0 update (PTMF constant 0x08A718BC, {update, enter} pairs in slot order as for Boss2): empty
+0x089DF22C  func  Boss3_ActEnterIdle               ; medium: action 0 enter (0x08A718C8): empty
+0x089DF1E0  func  Boss3_ActOneShot                 ; medium: action 1 update (0x08A718D4): when the motion ended (+0x2E1) -> Creature_SetAction(0)
+0x089DF21C  func  Boss3_ActEnterOneShot            ; medium: action 1 enter (0x08A718E0): empty
+0x089DF1CC  func  Boss3_ActEvent                   ; medium: action 2 update (0x08A718EC; entered on AI bit 0x02000000): empty
+0x089DF1D4  func  Boss3_ActEnterEvent              ; medium: action 2 enter (0x08A718F8): clears +0x402 and +0x464
+0x089E0D08  func  Boss3_InitModelAndEffects        ; high: from Boss3_StartWhenModelReady: "MOTION_MOUTH.BPX"/"MOTION_TR_MOUTH.BPX" paks, mouth RagdollMotionPlayer (0x1314) + model (bank 0xE), BossModelSet_GetModel 0xE/0xF, ModelComponent_Ctor, DynPrimComponent_Ctor effects, ObjType45_Spawn
+0x089E2100  func  Boss3_HitTestSegment             ; high: hit-test PTMF stored at +0x110 and +0x11C by Boss3_LoadModels (constants 0x08A721F4/0x08A72200): segment vs parts (+0x14D0..), Boss3_IsPartDamageable, HitList_Add + HitResult_Init (Boss2_HitTestSegment analogue)
+0x089E1C4C  func  Boss3_HitTestSphere              ; high: hit-test PTMF at +0x128 (constant 0x08A7220C, set in Boss3_LoadModels): per part sphere (+0x1748.. / +0x19C0..) via Boss3_SphereTestHelper, HitList_Add + HitResult_Init
+0x089E3230  func  Boss3_GetTargetPoint             ; high: PTMF at +0x134 (constant 0x08A72218, Boss3_LoadModels): out = joint 0x11 position (0x089CB040) offset by D_08A72250..58 (Boss2_GetTargetPoint analogue)
+0x089E05F0  func  Boss3_SphereTestHelper           ; medium: only caller Boss3_HitTestSphere: clamps a parameter to 0..1 along a segment and compares distances (vec4 math, no calls besides Vec4_ctor)
+
+# ---- Boss3 per-frame helpers (called from Boss3_Update) ---------------------------------------------------------------------------------
+0x089E0434  func  Boss3_UpdateAimAndBaseRot        ; medium: Boss3_Update: aim point +0x840 = world matrix (rot +0x1F0, Mtx44_ApplyEulerRotation) * distance +0x890; while +0x8A0 turns +0x89C toward it (Math_YawTo/Math_AngleDelta * 0.3); base rot +0x10/+0x18 = Math_WrapAngle(rot + +0x880/+0x888)
+0x089D1468  func  Boss3_UpdateGunBeams             ; medium: Boss3_Update: while +0xF30, rebuilds the two kind-57 beam prims +0xDE4/+0xDE8 (DynPrimComponent_BeginWrite, sin/cos, width 30/0.5)
+0x089DF234  func  Boss3_UpdateAimTargets           ; medium: Boss3_Update: joint positions (0x089CB040, 0x089CB340, maps D_08A71CEC/D_08A71DAC/D_08A71AD0) -> Vfpu_Asin / Math_Atan2B aim angles, writes +0x14E0, +0x1760, +0x19E0
+0x089DFCA4  func  Boss3_SyncPartPositions          ; high: Boss3_Update: Boss_SetPartPos(i) for the 8 damage parts (+0x1748, +0x1798 .. +0x1978, 0x50 apart)
+0x089DF464  func  Boss3_UpdateModelColors          ; medium: Boss3_Update: Actor_SelectLight, Boss_GetHitFlashColor of the part hit records (+0x910..+0x92A), BossModelSet_SetModelColor/SetModelParam per sub-model
+0x089DFDC4  func  Boss3_UpdateRootMotion           ; medium: Boss3_Update: MotionPlayer_SampleRootKey of motion +0x2C8 (+0x2D4, paused +0x2E3), cos/sin euler matrices, accumulates +0xA70..+0xA84 and moves pos +0x1E0
+0x089D079C  func  Boss3_IsPartDamageable           ; high: (boss, part 0..7) switch D_08A39608[8]: 0 if part broken (+0x1748 + 0x50*part u8 == 1); part 0 also needs +0xDE0 != 0, part 7 (mouth core +0x1978) needs +0x1F50 >= 0.4
+0x089D08D4  func  Boss3_ApplyPartDamage            ; high: (boss, part, heavy, f12 damage) from Boss3_OnHit and attacks 7/8: Boss3_IsPartDamageable, part hp (+0x1740 + 0x50*part) -= damage, hit-flash record, flinch motion (0x33/0x2F/0x2B/0x31/0x2D..), on break: msg 5, sounds 0x1307/0x1309/0x130B, Boss_SetPartEnabled off, BossModelSet_SetModelFlag, sets +0x1498/+0x1468/+0x14A4 PTMFs; returns 1 if applied
+0x089D9858  func  Boss3_CanUseAttack               ; high: (boss, attack 0..10) switch D_08A39648[11]: attack needs its part intact: 0 part 0, 1/3/5 part 4, 2/4/6 part 2, 7 part 1, 8 part 3, 9/10 part 5 or 6
+0x089D9928  func  Boss3_StartAttack                ; high: (boss, attack 0..10, arg): if Boss3_CanUseAttack and not dying/busy (+0x1E8C,+0x1E94,+0x1F0E,+0x1F14,+0x1F1C,+0x1F24): calls the attack's enter function (switch D_08A39674[11]), +0x1E94 = 1, +0x1E98 = id, clears timers +0x1F34..+0x1F3C, +0x148C = static PTMF 0x09E4C3C4 + 12*id; 57 callers
+0x089DEE34  func  Boss3_YawToPoint                 ; medium: (from, to) Math_Atan2B of the x/z delta, wrapped to -pi..pi; 8 callers (AI states)
+0x089E0A58  func  Boss3_SegmentIntersectXZ         ; high: 2D segment/segment intersection on x/z (cross products, 0 <= t,u <= 1), optional out point/t and Vfpu_Acos angle between them; callers 0x089CDDA4, Boss3_PickMovePoint
+0x089D2F1C  func  Boss3_RandomSpreadDir            ; medium: GameRand_Next(100) x2 -> small random yaw/pitch (0.05 rad scale) cos/sin into an out vec4; used by attacks 1/2
+
+# ---- Boss3 attacks: +0x148C state PTMFs (static copies 0x09E4C3C4 + 12*id) and their enter functions (switch D_08A39674 of Boss3_StartAttack) ----
+# Attack -> required part (Boss3_CanUseAttack) / motions / projectile. "Part 2" and "part 4" are the two mirrored limbs (each has 3 attacks with mirrored code).
+0x089D6B9C  func  Boss3_Attack0                    ; high: Boss3_StartAttack id 0 -> +0x148C (constant 0x08A720D0); needs part 0; Bullet_Spawn type 0x340032 (kind 50, tracked in +0xB50 slots), particles 0xB5/0xB6 (ParticleMgr_Spawn), sounds 0x1304/0x1314, ends with motion 0x3D
+0x089D972C  func  Boss3_EnterAttack0               ; high: Boss3_StartAttack case 0: MotionCtl_Play from table D_08A724CC/D_08A724D8 chosen by GameRand_Next and arg +0x1EF4, target pos +0x1EE0.. from boss pos, clears +0x7F0..+0x7F6
+0x089D65E8  func  Boss3_Attack1                    ; high: attack id 1 (constant 0x08A720DC); needs part 4; motions 4/5/6 then 0x3D, Bullet_Spawn with Boss3_RandomSpreadDir, part-4 fx (Boss3_SpawnPart4Fx/Boss3_SpawnPart4LoopFx), sounds 0x130D/0x130E; mirror of Boss3_Attack2
+0x089D95F4  func  Boss3_EnterAttack1               ; high: Boss3_StartAttack case 1: MotionCtl_Change/Play(4), target pos +0x1EE0.., clears +0x1EFC/+0x1F00/+0x1F0C
+0x089D603C  func  Boss3_Attack2                    ; high: attack id 2 (constant 0x08A720E8); needs part 2; motions 1/2/3 then 0x3D, Bullet_Spawn type 0x340034 (kind 52) with Boss3_RandomSpreadDir, part-2 fx (Boss3_SpawnPart2Fx/Boss3_SpawnPart2LoopFx), sounds 0x1311/0x1312
+0x089D94C4  func  Boss3_EnterAttack2               ; high: Boss3_StartAttack case 2: MotionCtl_Change/Play(1), target pos +0x1EE0.., clears +0x1F04/+0x1F08/+0x1F0D
+0x089D5C9C  func  Boss3_Attack3                    ; high: attack id 3 (constant 0x08A720F4); needs part 4; motions 0x1B/0x1C/0x1D then 0x3D, aims at the local player, Bullet_Spawn, part-4 fx, sounds 0x130D/0x130E; mirror of Boss3_Attack4
+0x089D9304  func  Boss3_EnterAttack3               ; high: Boss3_StartAttack case 3: MotionCtl_Change/Play(0x1B), random timing (GameRand_Next, tables D_08A72538/44/50), target pos +0x1EE0..
+0x089D58FC  func  Boss3_Attack4                    ; high: attack id 4 (constant 0x08A72100); needs part 2; motions 0x18/0x19/0x1A then 0x3D, aims at the local player, Bullet_Spawn type 0x340036 (kind 54), part-2 fx, sounds 0x1311/0x1312
+0x089D9144  func  Boss3_EnterAttack4               ; high: Boss3_StartAttack case 4: MotionCtl_Change/Play(0x18), random timing (tables D_08A72568/74/80), target pos +0x1EE0..
+0x089D52CC  func  Boss3_Attack5                    ; high: attack id 5 (constant 0x08A7210C); needs part 4; motions 0x12/0x13/0x14 then 0x3D, ObjType45_Spawn(0x2D0003), Boss3_MeleeHitPlayer, Bullet_Spawn, part-4 fx, sounds 0x130D/0x1317/0x1316/0x130E; mirror of Boss3_Attack6
+0x089D8F94  func  Boss3_EnterAttack5               ; high: Boss3_StartAttack case 5: MotionCtl_Change/Play(0x12), Boss3_PickLimbStrikePos, random timing (tables D_08A72598/A4/B0)
+0x089D4C9C  func  Boss3_Attack6                    ; high: attack id 6 (constant 0x08A72118); needs part 2; motions 0xF/0x10/0x11 then 0x3D, ObjType45_Spawn(0x2D0003), Boss3_MeleeHitPlayer, Bullet_Spawn type 0x340038 (kind 56), part-2 fx, sounds 0x1311/0x1318/0x1316/0x1312
+0x089D8DE4  func  Boss3_EnterAttack6               ; high: Boss3_StartAttack case 6: MotionCtl_Change/Play(0xF), Boss3_PickLimbStrikePos, random timing (tables D_08A725C8/D4/E0)
+0x089D4884  func  Boss3_Attack7                    ; high: attack id 7 (constant 0x08A72124); needs part 1; Bullet_Spawn type 0x340039 (kind 57) with the beam prims, sound 0x1319, writes +0x7E8/+0x7EA; mirror of Boss3_Attack8
+0x089D8CF4  func  Boss3_EnterAttack7               ; high: Boss3_StartAttack case 7: MotionCtl_Change/Play(0xD), Boss3_InitBeamPrims, +0x7E8/+0x7EA
+0x089D4468  func  Boss3_Attack8                    ; high: attack id 8 (constant 0x08A72130); needs part 3; Bullet_Spawn type 0x340039 (kind 57), sound 0x1319, writes +0x7EC/+0x7EE
+0x089D8C04  func  Boss3_EnterAttack8               ; high: Boss3_StartAttack case 8: MotionCtl_Change/Play(0xE), Boss3_InitBeamPrims, +0x7EC/+0x7EE
+0x089D39D0  func  Boss3_Attack9                    ; high: attack id 9 (constant 0x08A7213C); needs part 5 or 6; motions 0x15/0x16/0x17/0x21 then 0x3D, Boss3_GetBeamMuzzle + Boss3_PostShotEvent + Bullet_Spawn type 0x34003A (kind 58), msg 5, sounds 0x1306..0x130B; mirror of Boss3_Attack10
+0x089D8A20  func  Boss3_EnterAttack9               ; high: Boss3_StartAttack case 9: MotionCtl_Change/Play(0x15) or 0x21 when the arg +0x1EF4 is set, Boss3_PickAttack9Pos, random timing (D_08A72600/0C)
+0x089D3140  func  Boss3_Attack10                   ; high: attack id 10 (constant 0x08A72148); needs part 5 or 6; motions 0x1E/0x1F/0x20/0x22 then 0x3D, Boss3_GetBeamMuzzle + Boss3_PostShotEvent + Bullet_Spawn type 0x34003A (kind 58), sounds 0x1306..0x130B
+0x089D881C  func  Boss3_EnterAttack10              ; high: Boss3_StartAttack case 10: MotionCtl_Change/Play(0x1E) or 0x22 with arg +0x1EF4, target pos from boss pos, random timing (D_08A72624/30)
+0x089D7BCC  func  Boss3_InitBeamPrims              ; medium: from Boss3_EnterAttack7/8: DynPrimComponent_BeginWrite x2, sin/cos with widths 30/0.5 and angles -0.687/0.196 -> beam quad vertices, +0x1EB0..+0x1EB8
+0x089D8060  func  Boss3_PickAttack9Pos             ; medium: from Boss3_EnterAttack9: target +0x1EE0..+0x1EF0 = boss pos +0x1E0 offset by angle bands (+-0.63/0.94/2.2/2.51 rad) and radii 110..210 relative to yaw +0x14
+0x089D852C  func  Boss3_PickLimbStrikePos          ; medium: from Boss3_EnterAttack5/6: target +0x1EE0..+0x1EF0 = boss pos offset by angle bands (+-0.63/0.94/2.2/2.51 rad) and radii 125..195
+0x089D2AB0  func  Boss3_MeleeHitPlayer             ; medium: from Boss3_Attack5/6: local player inside the strike area (20/21 wide, 120/160 deep, cos/sin of the strike yaw) -> Hit_PackPayload + GameMsg_Send2 msg 4 (damage)
+0x089D2934  func  Boss3_PostShotEvent              ; medium: from Boss3_Attack9/10: ObjId_AllocLocal, msg payload type 0x12 (pos*16, dir*16384, like Creature_PostShotEvent) sent as msg 5
+0x089D132C  func  Boss3_GetBeamMuzzle              ; medium: from Boss3_Attack9/10 and 0x089CBAF4: two joint positions via 0x089CB040 (joint maps D_08A71CF0/D_08A71CF4/D_08A71CF8, a2 = 0x11) -> out pos + direction
+0x089D1834  func  Boss3_SpawnPart2Fx               ; high: particle effect 0xB1 (ParticleMgr_Spawn) at a matrix built from D_08A72728..30; callers Boss3_Attack2/4/6 (part 2)
+0x089D1C34  func  Boss3_SpawnPart4Fx               ; high: particle effect 0xAE at a matrix built from D_08A7271C..24; callers Boss3_Attack1/3/5 (part 4)
+0x089D2034  func  Boss3_SpawnPart2LoopFx           ; high: particle effect 0xC2 + positional loop sound 0x1310 (Sd_Calc3DPanVol/Sd_PlayPanVolChecked/Sd_UpdateVolPan); callers Boss3_Attack2/4/6, Boss3_IntroPlay
+0x089D24AC  func  Boss3_SpawnPart4LoopFx           ; high: particle effect 0xC1 + positional loop sound 0x130C; callers Boss3_Attack1/3/5, Boss3_IntroPlay
+
+# ---- Boss3 AI selector: +0x1468 states, one per local-player height band (Boss3_SelectAiByPlayerHeight) ----
+0x089DEFD0  func  Boss3_SelectAiByPlayerHeight     ; high: local player y: < 40 band 0, < 80 band 1, < 120 band 2, < 240 band 3, else band 4; +0x1E70 = 1, +0x1E74 = band, +0x1468 = static PTMF 0x09E4C358 + 12*band; called at the end of every AI state
+0x089DE47C  func  Boss3_AiBand0                    ; high: +0x1468 state band 0 (constant 0x08A72064; player y < 40): Boss3_YawToPoint to the player, picks attacks 0/1/2 (Boss3_CanUseAttack, parts 4 +0x1888 / 2 +0x17E8), Boss3_StartAttack, then Boss3_SelectAiByPlayerHeight
+0x089DD868  func  Boss3_AiBand1                    ; high: +0x1468 state band 1 (constant 0x08A72070; y 40..80): distance/angle tests (120/160/900), attacks 7/8 (parts 1/3) or 2/1, Boss3_PickMovePoint
+0x089DCDDC  func  Boss3_AiBand2                    ; high: +0x1468 state band 2 (constant 0x08A7207C; y 80..120): attacks 7/8/0, Boss3_PickMovePoint (200/160/900)
+0x089DBA18  func  Boss3_AiBand3                    ; high: +0x1468 state band 3 (constant 0x08A72088; y 120..240): the largest selector (attacks 1..9 by part state and angle, Boss3_PickMovePoint / Boss3_FindNearestNavPoint / Boss3_PickRingPoint)
+0x089DB428  func  Boss3_AiBand4                    ; high: +0x1468 state band 4 (constant 0x08A72094; y >= 240): attacks 0/4/10
+0x089DEC38  func  Boss3_BeginFight                 ; medium: from Boss3_IntroWaitStart / Boss3_IntroPlay: +0x1FE8 = 1, Boss_UnpauseParts, motion 0x3D, mouth MotionPlayer_Play(+0xA20, 1, 999), +0x14B0 = static PTMF 0x09E4C4E4, +0x1468 = Boss3_AiBand0, Boss_ShowHealthGauge
+0x089DAC38  func  Boss3_PickMovePoint              ; medium: 6 callers (AI states, 0x089CE578): sin/cos candidate points (1000 units) tested with Boss3_SegmentIntersectXZ against the arena outline D_08A395E8
+0x089DB130  func  Boss3_FindNearestNavPoint        ; medium: nearest entry (min dist 1e6, index 0xFFFF = none) of the point table D_08A395E8/D_08A395EC, plus Math_Atan2B yaw; 5 callers (AI band 3, Boss3_PickRingPoint)
+0x089DAEA4  func  Boss3_PickRingPoint              ; medium: from Boss3_AiBand3: point on a ring (radius 150/170, 25^2 test) at one of 10 fixed angles (+-0.31..2.83 rad), then Boss3_FindNearestNavPoint
+
+# ---- Boss3 intro (+0x1474), death (+0x1480) and part flinch (+0x1498) states ----
+0x089DAA34  func  Boss3_SetIntroStage              ; high: (boss, 0/1/2): 0 = motion 0x3B at speed 0 and mouth motion paused, +0x14B0 = static PTMF 0x09E4C4E4; 1 = motion 0x3B playing, +0x14B0 = 0x09E4C4D8; 2 = clears the intro fields; +0x1474 = Boss3_IntroWaitTrigger (0x09E4C394)
+0x089DA9CC  func  Boss3_IntroWaitTrigger           ; high: +0x1474 state (constant 0x08A720A0): hides the model (+0x8A4 +0x6A) until GameData +0x1A33 == 1, then Boss3_SetIntroStage(1) and shows it
+0x089DA66C  func  Boss3_IntroPlay                  ; medium: +0x1474 state (constant 0x08A720AC): motion-frame timed (+0x2C8 vs D_08A72404..20) part fx (Boss3_SpawnPart2LoopFx/Boss3_SpawnPart4LoopFx, sounds 0x130D/0x1311), red screen flash +0x9C0 (0xFF0000FF); at the end Boss3_SetIntroStage(2) and, when GameData +0x1A35, SE 0x185E, ParticleMgr_ClearAll, Boss3_BeginFight
+0x089DA5F8  func  Boss3_IntroWaitStart             ; medium: +0x1474 state (constant 0x08A720B8): when GameData +0x1A35 == 1 and +0x1FE8 == 0: +0x1474 = null, Boss3_BeginFight
+0x089DA508  func  Boss3_StartDeath                 ; medium: from 0x089CF508 (+0x18C): motion 0x3C, Boss_EndBattle(1, 0.3), +0x1E8C = 1 (dying: blocks Boss3_StartAttack), clears the hit records +0x808..+0x838, +0x1480 = Boss3_StateDeath (0x09E4C3B8)
+0x089D9AE0  func  Boss3_StateDeath                 ; medium: +0x1480 state (constant 0x08A720C4): Boss_StartAmbientFade, motion 0x3D, +0x1E8C/+0x1FE8 cleared, Boss_SpawnDefeatRewards, GameObject_Kill, explosion particles 0xAC/0xBF and vlist emitter 0xE3 (BossModelSet_GetDeadModelFile), sounds 0x134D/0x134E/0x1347, Boss_StartScreenPulse
+0x089D062C  func  Boss3_PartFlinch0                ; high: +0x1498 state (constant 0x08A72154, also set by Boss3_ApplyPartDamage): part 0 (+0x1748) hit motion 0x33 -> 0x34 -> 0x3D, sound 0x1347 (0x089CF1A8 table D_08A72738), then +0x1498 = null
+0x089D0440  func  Boss3_PartFlinch1                ; high: +0x1498 state (constant 0x08A72160): part 1 (+0x1798) hit motion 0x2F -> 0x30 -> 0x3D, resumes a queued attack (+0x1E9C/+0x1EA0, Boss3_CanUseAttack/Boss3_StartAttack), sound 0x1347 (D_08A7275C)
+0x089D02D0  func  Boss3_PartFlinch2                ; high: +0x1498 state (constant 0x08A7216C): part 2 (+0x17E8) hit motion 0x2B -> 0x2C -> 0x3D, sound 0x1347 (D_08A72780)
+0x089D00E4  func  Boss3_PartFlinch3                ; high: +0x1498 state (constant 0x08A72178): part 3 (+0x1838) hit motion 0x31 -> 0x32 -> 0x3D, resumes a queued attack, sound 0x1347 (D_08A727A4)
+0x09E4C358  data  g_boss3StatePtmfs      0x198     ; high: 34 static PTMF copies (12 bytes each) of the constants 0x08A72064..0x08A721F0, indexed by Boss3_SelectAiByPlayerHeight (0..4), Boss3_StartAttack (9 + id), Boss3_SetIntroStage, Boss3_StartDeath
+
+# ---- Level map (pause-screen / minimap 3D map): LevelMap task (state LevelMap_Load), map mesh, room grid, part markers ----
+# LevelMap task (kVtbl_LevelMap 0x08A88E94, g_levelMapTask 0x09E4C538): +0x68 u8 visible, +0x71 u8 show enemy icons, +0x72 u8 show marker icons,
+#   +0x110..+0x11C / +0x180..+0x19C camera (pos / look-at), +0x130..+0x15C cached matrices, +0x1B8 marker icon count / +0x1C0 marker icon array,
+#   +0x1C4 enemy icon count / +0x1CC enemy icon array, +0x210..+0x21C player icon position.
+0x08A88E94  data  kVtbl_LevelMap                   ; high: stored at +0x4C by LevelMap_Ctor / LevelMap_Dtor; Task-style 9 slots (Task_Delete, LevelMap_Dtor, .., LevelMap_Init, .., LevelMap_Exit, Task_KillVirtual)
+0x089E8D08  func  LevelMap_Ctor                    ; high: Task_ctor + kVtbl_LevelMap, state PTMF 0x08A72CD4 (LevelMap_Load), writes g_levelMapTask, clears the icon/camera fields, Level_GetRoomHeaderByteC/D; callers MapMenu_Ctor and 0x08902ED8
+0x089E873C  func  LevelMap_Dtor                    ; high: slot 1 of kVtbl_LevelMap: frees the icon/mesh arrays (+0x74..+0x80, +0x120..+0x12C, +0x170..+0x1D0), FileReq_Close, clears g_levelMapTask, Task_dtor
+0x089E8734  func  LevelMap_Init                    ; high: slot 5 (+0x1C) of kVtbl_LevelMap: returns 1
+0x089E7118  func  LevelMap_Exit                    ; high: slot 7 (+0x24) of kVtbl_LevelMap: returns 1
+0x089EAEF4  func  LevelMap_SetVisible              ; medium: +0x68 = a1; Hud_OpenPauseMenu/Hud_OpenOptions save +0x68 and pass 0, Hud_ClosePauseMenu/Hud_CloseOptions restore it; 23 callers (pause/scene code)
+0x089E8F10  func  LevelMap_GetRoomAtPos            ; medium: (pos): cell x/z = pos / 40 (0x66666667 >> 4), y rounded, RlvRoom_GetCellRoomId of g_level's RLVB -> room id, remembered in D_09E4C540; 5 callers
+0x089E9020  func  LevelMap_UpdateMarkerIcons       ; medium: from LevelMap_Load: while +0x72, ObjMgr_GetNthMarkerPos for up to 50 actors, LevelMap_GetRoomAtPos + LevelMapParts_IsVisible, icon positions (x/8) into the +0x1C0 array
+0x089E946C  func  LevelMap_UpdateEnemyIcons        ; medium: from LevelMap_Load: while +0x71, ObjMgr_GetNthCreaturePos for up to 50 creatures, room check, icon positions into the +0x1CC array
+0x089E9878  func  LevelMap_GetPlayerIconScreenPos  ; medium: MapMenu_StateMain: RenderLayer_BuildView/BuildProjection of the map layer (D_09BC55FC) applied to the player icon pos +0x210..+0x21C -> 2D screen pos
+0x089E9A88  func  LevelMap_GetMarkerIconScreenPos  ; medium: MapMenu_StateMain: (map, index, out) marker icon +0x1C0[index] projected to screen (x8), visible only when its room is shown (LevelMap_GetRoomAtPos/LevelMapParts_IsVisible)
+0x089E9D54  func  LevelMap_GetEnemyIconScreenPos   ; medium: MapMenu_StateMain: (map, index, out) enemy icon +0x1CC[index] projected to screen, same room test
+0x089E9D4C  func  LevelMap_GetMarkerIconCount      ; medium: returns +0x1B8; MapMenu_StateMain loops it before LevelMap_GetMarkerIconScreenPos
+0x089EA018  func  LevelMap_GetEnemyIconCount       ; medium: returns +0x1C4; MapMenu_StateMain loops it before LevelMap_GetEnemyIconScreenPos
+0x089EA020  func  LevelMap_UpdateFollowCamera      ; medium: from LevelMap_Load: camera follows the local player (Mtx44_RotateY/X/Z of its yaw, 0.125 scale), skipped while Hud_IsPauseMenuOpen
+0x089EA250  func  LevelMap_UpdateFreeCamera        ; medium: from LevelMap_Load: Pad_GetSystem input rotates (pitch clamp -89.9..89.9 deg) / zooms (2.5, 25..100) / pans within Level_GetGridSize the map camera +0x114..+0x19C
+0x089EABE0  func  LevelMap_ApplyCamera             ; medium: from LevelMap_Load: rebuilds eye +0x180 / target +0x190 and matrices +0x130..+0x15C from the camera angles (sin/cos, Mtx44_RotateY/X)
+0x089EAEFC  func  LevelMap_ResetCameraToPlayer     ; medium: from MapMenu_Ctor: camera target +0x190/+0x198 and +0x114..+0x11C = local player position * 0.125 (GameScene_Get, Player_GetLocal)
+0x08A88E88  data  kVtbl_LevelMapMesh               ; medium: stored by LevelMapMesh_Build / LevelMapMesh_Dtor (map geometry display list object)
+0x089E64C0  func  LevelMapMesh_Build               ; medium: from LevelMap_Load: vptr kVtbl_LevelMapMesh, GeList_Ctor on Model_GetScratchListBuffer, blend/state GE commands, LevelMapMesh_EmitModel, end (0x0B000000), copies the list out (memcpy + Dcache_WritebackAll)
+0x089E6428  func  LevelMapMesh_Dtor                ; high: only slot of kVtbl_LevelMapMesh's table 0x08A88E90: frees arrays +0x4/+0x8, optional delete
+0x089E6614  func  LevelMapMesh_SetColor            ; medium: (mesh, rgba): writes the colour into every 0x10-byte vertex (+0xC verts, +0x10 count), Dcache_WritebackRange; 9 callers in LevelMap_Load
+0x089E668C  func  LevelMapMesh_EmitModel           ; medium: walks the model's parts (+0x2C/+0x30/+0x32/+0x36/+0x38/+0x3A) and calls LevelMapMesh_EmitPart
+0x089E6798  func  LevelMapMesh_EmitPart            ; medium: GeList_DrawArray of the faces, LevelMapMesh_BuildEdges, then GE state change (0xE7/0x23/0x21) and a second GeList_DrawArray for the outline lines
+0x089E68AC  func  LevelMapMesh_BuildEdges          ; medium: builds the outline edge list of a part: per triangle LevelMapMesh_TriNormal, drops edges shared by coplanar triangles (LevelMapMesh_SharedEdge)
+0x089E6D98  func  LevelMapMesh_SharedEdge          ; medium: (normals dot > 0.9 = coplanar) then finds the vertices two triangles share (s16 indices +0xC) -> returns 1 and the edge
+0x089E7078  func  LevelMapMesh_TriNormal           ; high: out a1 = normalize(cross(q - p, r - p)) of three vec3 points (no calls)
+0x08A88E7C  data  kVtbl_LevelMapGrid               ; medium: stored by LevelMapGrid_Build / LevelMapGrid_Dtor (room cell grid display list)
+0x089E4EDC  func  LevelMapGrid_Build               ; medium: from LevelMapParts_Ctor: vptr kVtbl_LevelMapGrid, GeList_Ctor on Model_GetScratchListBuffer, LevelMapGrid_EmitCells, copies the list out
+0x089E4E24  func  LevelMapGrid_Dtor                ; high: only slot of the table 0x08A88E84: frees arrays +0x0/+0x4/+0x8, optional delete
+0x089E4FD4  func  LevelMapGrid_EmitCells           ; medium: LevelMapGrid_CountCells, Heap_AllocAligned vertex buffers, per grid cell (Level_GetGridSize/Level_GetGridCell, RlvRoom_GetCellRoomId) quads with colours D_08A72B20../D_08A72C60.., GeList_DrawArray
+0x089E6264  func  LevelMapGrid_CountCells          ; medium: first call of LevelMapGrid_EmitCells (sizing pass): walks Level_GetGridSize cells with RlvRoom_GetCellRoomId / Level_GetGridCell
+0x08A88EC0  data  kVtbl_LevelMapParts              ; high: stored at +0x4C by LevelMapParts_Ctor / LevelMapParts_Dtor (Task-style 9 slots)
+0x089EB5D8  func  LevelMapParts_Ctor               ; high: from LevelMap_Load: Task_ctor + kVtbl_LevelMapParts, state PTMF 0x08A72DB4 (LevelMapParts_StateMain), LevelMapGrid_Build (+0x88), LightSet (+0x68), CallListComponent, then LevelMapParts_AddLifts/AddSlopes/AddDoors/AddWarps/AddSteps
+0x089EB0B8  func  LevelMapParts_Dtor               ; high: slot 1 of kVtbl_LevelMapParts: frees the 13 part arrays (+0x84..+0xD8), Task_dtor
+0x089EB0B0  func  LevelMapParts_Init               ; high: slot 5 of kVtbl_LevelMapParts: returns 1
+0x089EAFF8  func  LevelMapParts_Exit               ; high: slot 7 of kVtbl_LevelMapParts: returns 1
+0x089EB000  func  LevelMapParts_StateMain          ; medium: state PTMF (constant 0x08A72DBC): blinks the highlight: toggles D_09E4C561 and LightSet_SetAmbient(+0x68) while +0x81
+0x089EC7F0  func  LevelMapParts_AddLifts           ; high: "LIFT"/"LIFT_FLOOR" models (ModelBank_FindModel) per RlvLay_GetLifts record (and per floor), CallListComponent each, room ids via RlvRoom_GetCellRoomId
+0x089EC3B4  func  LevelMapParts_AddSlopes          ; high: "SLOPE" model per RlvLay_GetSlopes record, rotated by its direction (0/90/180/270 -> Mtx44_RotateY), room ids
+0x089EBEF4  func  LevelMapParts_AddDoors           ; high: "DOOR" model per RlvRamp_GetDoors record (RlvDoorRec), rotated by direction, room ids of both sides
+0x089EBB28  func  LevelMapParts_AddWarps           ; high: "WARP" / "GOAL" / "RETURN" models per RlvRamp_GetGoalPoints record (type picks the model)
+0x089EB79C  func  LevelMapParts_AddSteps           ; high: "STEP" model per RlvLay_GetSSlopes (SSLO) record
+0x089ECF04  func  LevelMapParts_SetAllVisible      ; high: (parts, flag): component +0x42 = flag for the grid +0x88 and every part list (+0x94/+0x98/+0x9C, +0xA8/+0xAC, +0xB4/+0xB8, +0xC4.., +0xD0..); 5 callers in LevelMap_Load
+0x089ECEEC  func  LevelMapParts_IsVisible          ; high: returns grid component (+0x88) +0x42, 0 when none; 5 callers (icon updates)
+0x089ECE80  func  LevelMapParts_ShowRoomParts      ; medium: (parts, room): component +0xB8[i] +0x42 = 1 for entries whose s16 room id +0xC0[i] == room (count +0xB4)
+0x089ECCE8  func  LevelMapParts_ShowLiftsToRoom    ; medium: (parts, room): for each RlvLay_GetLifts record starting in room +0x64 whose floors reach `room`, lift component +0x98[i] +0x42 = 1; returns 1 if any
+0x089ED070  func  LevelMapParts_SetHighlight       ; medium: (parts, on): +0x70 colour 0xFF98FF0E (on) / 0xFF406300 (off), LightSet_SetAmbient(+0x68), +0x80 = on; 2 callers in LevelMap_Load
+
+# ---- Lift direction-marker component (created by Lift_Setup; LIFT_MARK.BPX / MARK_N/E/W/S models) ----
+# Object (RenderComponent): +0x70 model array, +0x74 matrix, +0x78, +0x9C u8 visible flag per marker, +0xA4 marker count; PTMFs +0x4 update, +0x10 draw, +0x1C depth.
+0x08A88E68  data  kVtbl_LiftMarkComp               ; high: vptr stored by LiftMarkComp_Ctor / LiftMarkComp_Dtor; slots Component_Delete, LiftMarkComp_Dtor, RenderComponent_Draw
+0x089E4BEC  func  LiftMarkComp_Ctor                ; high: only caller Lift_Setup: RenderComponent_ctor + kVtbl_LiftMarkComp, +0x70 models, +0x74 matrix, +0xA4 count, memset +0x9C (0x20), PTMFs from 0x08A72AF0 (+0x4 LiftMarkComp_Update), 0x08A72AFC (+0x10 LiftMarkComp_Draw), 0x08A72B08 (+0x1C LiftMarkComp_CalcDepth)
+0x089E4B8C  func  LiftMarkComp_Dtor                ; high: slot 1 of kVtbl_LiftMarkComp: RenderComponent_dtor + optional operator_delete
+0x089E4B58  func  LiftMarkComp_Update              ; high: update PTMF (+0x4): Component_SubmitToLayer when visible (+0x42)
+0x089E4A54  func  LiftMarkComp_Draw                ; medium: draw PTMF (+0x10): for each marker i < +0xA4 with +0x9C[i] set draws model +0x70[i] (Model_TestDataFlag1 picks the pass, g_currentRenderLayer)
+0x089E493C  func  LiftMarkComp_CalcDepth           ; high: depth PTMF (+0x1C): Component_SetDepthFromInt / Component_CalcViewDepth of the marker position (g_currentRenderLayer)
+0x089E4900  func  LiftMarkComp_SetVisibleFlags     ; high: copies +0xA4 bytes from a1 into +0x9C[]; callers Lift_StateIdleTop/Lift_StateIdleBottom/Lift_ForceState
+
+# ---- ActSeq command handlers for opcodes 76..116 (ActSeq_ExecOpcode cases; runner fields +0x64 ObjMgr, +0xF4 ActCmd*, +0xF8 owner Creature*; cmd +0x90 handler PTMF, +0xB4 done) ----
+# Init functions 0x089F0AA0..0x089F0D70 (ops 76..95, other range) install the handler PTMF constants 0x08A72E7C + 12*k; the ones below are in this range.
+0x089ED66C  func  ActCmd_InitResetCounter          ; high: opcode 86 (ActSeq_ExecOpcode+0x1250) -> handler ActCmd_ResetCounter (PTMF 0x08A72E04)
+0x089ED438  func  ActCmd_ResetCounter              ; high: opcode 86 handler: owner +0x298 = 0, done
+0x089ED648  func  ActCmd_InitIncCounter            ; high: opcode 87 (+0x1228) -> handler ActCmd_IncCounter (0x08A72E10)
+0x089ED504  func  ActCmd_IncCounter                ; high: opcode 87 handler: owner +0x298 += 1, done
+0x089ED61C  func  ActCmd_InitWaitCounter           ; high: opcode 88 (+0x1240): cmd +0x78 = value, +0x64 = mode -> handler ActCmd_WaitCounterBegin (0x08A72E1C)
+0x089ED4D0  func  ActCmd_WaitCounterBegin          ; high: opcode 88 handler: owner +0x29C = cmd +0x78, next state ActCmd_WaitCounter (0x08A72E64)
+0x089ED450  func  ActCmd_WaitCounter               ; high: done when owner +0x298 == cmd +0x78 (mode +0x64 == 0) or >= it (mode 1)
+0x089ED5D8  func  ActCmd_InitFindTargetCone        ; high: opcode 112 (+0x12B4): cone args f12..f15 -> +0x40..+0x4C, mask +0x50 = 0x100, +0x54 = a1 -> handler ActCmd_FindTargetCone (0x08A72E28)
+0x089ED280  func  ActCmd_FindTargetCone           ; medium: opcode 112 handler: Creature_FindTarget with the cone +0x40..+0x50 (rot +0x1F0 or base +0x10 by flag 0x400), then line of sight to the local player (LevelObj_Get, Level_RaycastObj) -> done
+0x089ED59C  func  ActCmd_InitPathToPoint           ; high: opcode 113 (+0x1300): point f12..f14 (w = 1.0) -> +0x0, +0x40 = a1 -> handler ActCmd_PathToPoint (0x08A72E34)
+0x089ED1A4  func  ActCmd_PathToPoint               ; medium: opcode 113 handler: Waypoint_FindNearest of the point, PathFinder_Get(200) + PathFinder_Request from the owner's waypoint, next state 0x08A72E70
+0x089ED574  func  ActCmd_InitWaitPlayerWithin      ; high: opcode 114 (+0x1328): +0x40 = f12 radius -> handler ActCmd_WaitPlayerWithin (0x08A72E40)
+0x089ED144  func  ActCmd_WaitPlayerWithin          ; high: opcode 114 handler: done when the distance (0x08906B50) from the local player to the owner (+0x1E0) < cmd +0x40
+0x089ED54C  func  ActCmd_InitWaitFlags290          ; high: opcode 115 (+0x133C): +0x7C = mask -> handler ActCmd_WaitFlags290 (0x08A72E4C)
+0x089ED100  func  ActCmd_WaitFlags290              ; high: opcode 115 handler: done when owner +0x290 & cmd +0x7C
+0x089ED524  func  ActCmd_InitClearFlags290         ; high: opcode 116 (+0x1350): +0x7C = mask -> handler ActCmd_ClearFlags290 (0x08A72E58)
+0x089ED0D4  func  ActCmd_ClearFlags290             ; high: opcode 116 handler: owner +0x290 &= ~cmd +0x7C, done
+0x089EFE5C  func  ActCmd_Op79                      ; medium: opcode 79 handler (PTMF constant 0x08A72EA8, init 0x089F0CF0): 8 directions around the local player (39/30 units) tested with ObjMgr_HitTestActors (mask 0x208), Waypoint_FindNearest, PathFinder_Get(200)/PathFinder_Request, next state ActCmd_Op80 (struct 0x08A72FA0); D_09E4C581
+0x089EF8EC  func  ActCmd_Op80                      ; medium: opcode 80 handler (PTMF constant 0x08A72EB4, init 0x089F0CC4) and also the next state of ActCmd_Op79 (0x08A72FA8): picks a point near the player (ActCmd_PickFlankPoint / ActCmd_PickPointNearPlayer20, ranges 30..350), Math_YawTo, then ActCmd_Op80Turn (0x08A72FB8)
+0x089EF65C  func  ActCmd_Op81                      ; medium: opcode 81 handler (0x08A72EC0, init 0x089F0C98): line test to the player (LevelObj_Get, HitList_Reset, 0x0894C970 from the owner waypoint), sets a move target +0x10..+0x1C, next ActCmd_Op81Done (0x08A72FC4)
+0x089EF7F0  func  ActCmd_Op80Turn                  ; medium: opcode 80 second state (struct 0x08A72FB8): 4 turning sub-steps toward the local player (Math_YawTo, Math_WrapAngle, pi), then done
+0x089EF540  func  ActCmd_Op82                      ; medium: opcode 82 handler (0x08A72ECC, init 0x089F0C74): ActCmd_PickPointNearPlayer6 -> move target +0x10..+0x1C, yaw (Math_YawTo), next ActCmd_Op82Done (struct 0x08A72FD0)
+0x089EF620  func  ActCmd_Op81Done                  ; high: opcode 81 second state (struct 0x08A72FC4, pfn 0x08A72FCC): ActRunner_StepCmd, done
+0x089EF504  func  ActCmd_Op82Done                  ; high: opcode 82 second state (struct 0x08A72FD0, pfn 0x08A72FD8): ActRunner_StepCmd, done
+0x089EF4C0  func  ActCmd_Op83                      ; medium: opcode 83 handler (0x08A72ED8, init 0x089F0C3C): next state ActCmd_Op83Move (0x08A72FDC), ActCmd_PickOrbitPoint
+0x089EF43C  func  ActCmd_Op83Move                  ; medium: opcode 83 second state (0x08A72FE4): ActCmd_TurnToTargetStep; when reached (2.0) ActCmd_PickOrbitPoint again or done
+0x089EF02C  func  ActCmd_Op84                      ; medium: opcode 84 handler (0x08A72EE4, init 0x089F0C18): ActCmd_PickPointNearPlayer20 -> move target, yaw, next ActCmd_Op84Done (0x08A72FEC)
+0x089EEFF0  func  ActCmd_Op84Done                  ; high: opcode 84 second state (0x08A72FF4): ActRunner_StepCmd, done
+0x089EEFD0  func  ActCmd_Op85                      ; high: opcode 85 handler (0x08A72EF0, init 0x089F0BF0): immediately done (tail-calls ActRunner_StepCmd)
+0x089EEE1C  func  ActCmd_Op89                      ; medium: opcode 89 handler (0x08A72EFC, init 0x089F0BB0): Creature_FindTarget then Level_RaycastObj line of sight (40/15) from the owner to the local player -> done
+0x089EEC60  func  ActCmd_Op90                      ; medium: opcode 90 handler (0x08A72F08, init 0x089F0B6C): as ActCmd_Op89 with extra cmd fields +0x58/+0x74, sets done +0xB4
+0x089EE778  func  ActCmd_Op91                      ; medium: opcode 91 handler (0x08A72F14, init 0x089F0B40): positions around the local player (60/40 units, sin/cos, Math_WrapAngle), states 0x08A72FF8/0x08A73004/0x08A73010
+0x089EE73C  func  ActCmd_Op91Done                  ; high: opcode 91 follow-up state (constants 0x08A72FF8 and 0x08A73010): ActRunner_StepCmd, done
+0x089EE6B8  func  ActCmd_Op91Wait                  ; medium: opcode 91 follow-up state (0x08A73004): sets the next state 0x08A7301C (ActCmd_Op91Finish) then ActRunner_StepCmd
+0x089EE67C  func  ActCmd_Op91Finish                ; high: opcode 91 last state (0x08A7301C): ActRunner_StepCmd, done
+0x089EE5EC  func  ActCmd_Op92                      ; high: opcode 92 handler (0x08A72F20, init 0x089F0B18): move target +0x10..+0x1C = local player position, next ActCmd_Op92Done (0x08A73028)
+0x089EE5B0  func  ActCmd_Op92Done                  ; high: opcode 92 second state (0x08A73030): ActRunner_StepCmd, done
+0x089EE3DC  func  ActCmd_Op93                      ; medium: opcode 93 handler (0x08A72F2C, init 0x089F0AF0): if the local player is within 140 sets the move target to it, next ActCmd_Op93Done (0x08A73038)
+0x089EE3A0  func  ActCmd_Op93Done                  ; high: opcode 93 second state (0x08A73040): ActRunner_StepCmd, done
+0x089EE228  func  ActCmd_Op94                      ; medium: opcode 94 handler (0x08A72F38, init 0x089F0AC8): done when the owner is within 35 of the ObjMgr object (+0xF0 -> +0xAE id) (0x08906AF4 distance)
+0x089EE08C  func  ActCmd_Op95                      ; medium: opcode 95 handler (0x08A72F44, init 0x089F0AA0): turns the owner yaw +0x1F4 toward cmd target in 5 deg steps (Math_YawTo/Math_AngleDelta), GameRand_Next(10) wobble, done when aligned
+0x089EDF98  func  ActCmd_TurnToTargetStep          ; medium: (runner): owner yaw +0x1F4 toward the cmd target (+0x3C..+0x4C) via Math_YawTo/Math_AngleDelta, distance 0x08906AF4 < 0.001 -> returns 1; callers ActCmd_Op83Move, 0x089F0894
+0x089EDBC4  func  ActCmd_PickPointNearPlayer6      ; medium: from ActCmd_Op82: of 6 offsets (D_08A73188..90) around the local player picks the one nearest the owner (min 100000) within 80
+0x089EDD74  func  ActCmd_PickPointNearPlayer20     ; medium: from ActCmd_Op84/ActCmd_Op80: of 20 offsets (D_08A73044..4C, GameRand_Next(20) start) around the local player within 240 picks one 40+ away
+0x089ED690  func  ActCmd_PickFlankPoint            ; medium: from ActCmd_Op80: alternating side (D_09E4C582) point near the player (400/60/128 units, sin/cos) written to the static tables D_08A731D0..D_08A732B0
+0x089EF10C  func  ActCmd_PickOrbitPoint            ; medium: from ActCmd_Op83/Op83Move: point on a ring around the local player (radii 80..340, 0x089076B0/0x08907750 angle helpers, sin/cos)
+
+# ---- globals / tables met in this range ----
+0x08A395E8  data  kBoss3ArenaPoints                ; medium: f32 (x, z) pairs (110,110), (210,110), (210,210).. read by Boss3_FindNearestNavPoint, Boss3_PickMovePoint (segment tests) and Boss3_AiBand3
+0x09E4C540  data  g_levelMapLastRoomId   4         ; medium: room id stored by LevelMap_GetRoomAtPos (also returned early when the cell is unchanged)
+0x09E4C561  data  g_levelMapBlinkCounter 1         ; high: u8 incremented every frame by LevelMapParts_StateMain; odd frames halve the highlight colour
+0x09E4C581  data  g_actCmdOp79Toggle     1         ; medium: u8 read/written by ActCmd_Op79 (alternates the search side)
+0x09E4C582  data  g_actCmdFlankSide      1         ; medium: u8 read/written by ActCmd_PickFlankPoint (alternating side)
