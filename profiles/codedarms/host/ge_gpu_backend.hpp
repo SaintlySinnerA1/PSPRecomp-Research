@@ -435,6 +435,11 @@ void shutdown_ge_gpu_backend() noexcept;
 [[nodiscard]] bool ge_gpu_backend_graphics_ready() noexcept;
 void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &draw) noexcept;
 
+// Every view/projection the guest loads (even when nothing is drawn with
+// it), for mod rendering to find the scene camera with the game's own level
+// hidden (mod_render_dx12.inl).
+void ge_gpu_backend_note_view(const std::array<float, 12> &view, const std::array<float, 16> &projection) noexcept;
+
 // Captures the dominant projected world camera for optional native post effects.
 // The matrices are observed with the draw, before the GE state advances.
 void ge_gpu_backend_observe_camera(const std::array<float, 12> &view,

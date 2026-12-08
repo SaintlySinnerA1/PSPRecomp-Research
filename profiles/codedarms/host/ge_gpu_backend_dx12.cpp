@@ -3431,6 +3431,10 @@ void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &draw) noexcept {
     }
 }
 
+void ge_gpu_backend_note_view(const std::array<float, 12> &view, const std::array<float, 16> &projection) noexcept {
+    mod_note_view(view, projection);
+}
+
 void ge_gpu_backend_observe_camera(const std::array<float, 12> &view,
                                    const std::array<float, 16> &projection,
                                    const std::array<float, 6> &viewport,
@@ -4509,7 +4513,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         cloud_trace_done = true;
     }
 
-    if (!mod_injected && mod_scene_seen) inject_mod_world();
+    if (!mod_injected && (mod_scene_seen || mod_camera.synthetic)) inject_mod_world();
 
     if (current_target != nullptr)
         resolve_target_for_sampling(s, *current_target, false);
@@ -5309,6 +5313,7 @@ bool ge_gpu_backend_active() noexcept { return false; }
 bool ge_gpu_backend_transfer_ready() noexcept { return false; }
 bool ge_gpu_backend_graphics_ready() noexcept { return false; }
 void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &) noexcept {}
+void ge_gpu_backend_note_view(const std::array<float, 12> &, const std::array<float, 16> &) noexcept {}
 void ge_gpu_backend_observe_camera(const std::array<float, 12> &,
                                    const std::array<float, 16> &,
                                    const std::array<float, 6> &,

@@ -1,0 +1,252 @@
+enemy_proxy.txt -- using spawned enemies as invisible hitbox proxies for a host-drawn monster
+=========================================================================================
+Confidence: [H] read directly in the disassembly, [M] inferred from code + naming, [L] guess.
+Evidence = function+address and instruction. Field offsets are from the object base unless noted.
+Slot n of a vtable is at vt+8+4n (engine_notes.md).
+
+-----------------------------------------------------------------------------------------
+0. What `game.spawn(1, ...)` creates: a HUMAN soldier, not an "Enemy" (important correction)
+-----------------------------------------------------------------------------------------
+[H] kEnemyTypeWords[1] (0x08A56218) = 0x00090000 -> object type 9.
+[H] GameObject_CreateByType 0x08908FF8: switch kGameObjectTypeSwitch 0x08A354DC; types 7 and 9..0x13
+    all go to case 0x089090DC: `li a0,0x5B0; jal operator_new` then `jal Human_Ctor` (a1=0xC).
+    Types 0x14.. are the Enemy* / Creature* classes (EnemyRes-based), e.g. 0x14 Enemy20_Ctor.
+    -> enemy-list indices 1..32 (types 9..0x13) are Humans; 33+ (types 0x14..0x22) are "Enemy" classes;
+       45..47 (type 3) are Swarm.
+[H] So for kind 1 the vtable is kVtbl_Human 0x08A87638, NOT kVtbl_Enemy. Its slots (dumped from BOOT.BIN):
+      0 Human_Dtor 0x088917B0        1 Human_Reset 0x08891570    2 Creature_SuspendState 0x0888AAFC
+      3 GameObject_IsInRoom 0x088417DC  4 nop 0x088417EC          5 Human_VSlot5 0x08890FA8 (= SetCulled)
+      6 Human_Setup 0x088911D0       7 Human_Release 0x08891124  8 nop
+      9 "Human_Update" 0x0888C5B4 = the msg-4 DAMAGE handler (misnamed; Player_Update 0x088A24EC also jal's it)
+     10 Human_HandleMessage 0x088910BC (msg 5)   16/17 Human_GetJointPosA/B   20 Human_PlayHitReaction
+    Enemy_OnDamage 0x089797E8 is never reached for kind 1.
+
+Human layout used below (all [H] from Human_Setup 0x088911D0 unless stated):
+  +0x0    vec4  "GameObject position" = aim/lock origin (see 3). NOT the feet.
+  +0x1C0  vec4  previous feet position;  +0x1E0 vec4 feet position (Creature_Setup 0x0888B434)
+  +0x60   ptr   = HumanModel_GetMatrix(model) = model+0x80 (world matrix)   (0x088914B0 `sw v0,0x60(s2)`)
+  +0x68   PTMF  state {0,-1,func}; func word at +0x70; Human_StateLoad 0x08890F10 initially (0x088914F4)
+  +0x110  PTMF  generic segment test = Creature_RenderPass110 0x088853A8 (Creature_Setup 0x0888B544)
+  +0x11C  PTMF  BULLET segment test = 0x0888DE48 ("Human_RenderPass11C", misnamed)  func word +0x124
+  +0x128  PTMF  SPHERE test (explosions/melee) = 0x0888DB08 ("Human_RenderPass128")  func word +0x130
+  +0x134  PTMF  AIM POINT = 0x08890D48 ("Human_StateIdle", misnamed)                  func word +0x13C
+  +0x144, +0x4D8  ptr  HumanModelEx render component (0xA40 bytes)   (0x08891494, 0x088914E4)
+  +0x188  float health;  max = *(s16*)(*(obj+0x2B4)+2)  (Creature_Setup 0x0888B3F0..0x0888B414)
+  +0x2B4  ptr   per-type params row (GameData+0x7E8C + typeIndex*0xC0)  (0x0888B554..0x0888B560)
+  +0x388/+0x38C/+0x390  height / radius / y-offset of the creature cylinder (Creature_Setup 0x0888B46C..)
+  +0x3B4  s32   shadow slot (-1 none)
+  +0x402  u8    "solid" for creature-vs-creature pushing (Creature_CollideCreatures 0x0888592C)
+  +0x4DC  ptr   WeaponMgr
+  +0x58D  u8    0 for AI humans (1 = player-type human)
+  +0xA4 flags (0x40 creature; Human_Setup ORs 0x00800000 at 0x088911FC); +0xAC id; +0xB5 active;
+  +0xB6 killed; +0xB7 paused; +0xBC "silent remove"; +0x1A0 hit-immune; +0x1A1 un-lockable; +0x1A2 dead.
+
+-----------------------------------------------------------------------------------------
+1. How one Human is drawn, and how to hide exactly one
+-----------------------------------------------------------------------------------------
+Path [H]:
+  System_DrawProcs 0x08879E94 -> proc PTMF +0x18 (Task_Draw 0x0887D5D4) -> Proc_RunComponents 0x0887CD48
+  (walks the GameScene proc's component list: comp PTMF at comp+4)
+  -> HumanModelEx_DrawWaitLoad 0x08849804 (until the model pak is loaded) then HumanModelEx_DrawMain 0x088497D0:
+       `lbu v1,0x42(a0); bnez -> jal Component_SubmitToLayer`   (0x088497D8..0x088497EC)
+  -> later the render layer calls PTMF comp+0x10 = HumanModel_Render 0x08840CEC, which again checks
+       `lbu v1,0x74(a0)` loaded and `lbu v1,0x42(s3)` visible (0x08840D04..0x08840D14) and draws the body
+       mesh +0xE8 and the 3rd-person gun mesh +0xEC (loaded by Human_LoadGun3rd, `sw s1,0xEC(s0)` 0x08840CB4)
+       with world matrix +0x80 and joint matrices from *(comp+0x9FC).
+  The component is attached to the GameScene (Human_Setup 0x088914BC..0x088914C8 Proc_AttachComponent),
+  so it is one draw item per human; the gun is inside the same draw.
+
+Per-object visible flag [H]: u8 component+0x42, component = *(obj+0x4D8) (= *(obj+0x144)).
+  Human_Setup stores 0 at first (0x088914DC `sb zero,0x42(a0)`).
+  Human_VSlot5 0x08890FA8 is the real SetCulled(obj, culled):
+     culled=1: Creature_ClearActSeqs, stop the 7 weapon loop sounds (+0x57C[i]), Creature_FreeShadow,
+               then comp+0x42 = 0      (0x08891024..0x08891098, store at 0x08891020 `sb v1,0x42(a0)`)
+     culled=0: Creature_AllocShadow + Creature_UpdateShadow, comp+0x42 = 1.
+  -> Calling vtable slot 5 with a1=1 (guest call 0x08890FA8(obj,1)) hides body+gun and removes the shadow.
+  It is undone by GameObject_SetPause(obj,0,..) 0x088EA61C (unpause calls slot 5 with 0 at 0x088EA6F8..
+  0x088EA700) -- see 4 for how to stop that.
+
+Shadow [H]: separate system. Creature_AllocShadow 0x0888AAB0 -> ShadowMgr_AllocSlot(g_shadowMgr, model
+  D_09B9235C, matrix ptr, 1.0) -> obj+0x3B4; drawn by ShadowTexComp_Draw/ShadowMgr_DrawSlots from
+  g_shadowSlots (20 slots total, shared with all creatures). Human_StateStart allocates it (0x08890DF0).
+  Remove with Creature_FreeShadow(obj) 0x0888AA64 (a0=obj) or with SetCulled(1) above.
+Muzzle flash / weapon effects / status FX [H]: spawned only from the state function
+  (Human_StateMain 0x0888BBAC -> Human_UpdateWeaponEffects 0x0888ED74, Human_EmitShotEvent 0x0888F1E0,
+  Human_UpdateFire 0x0888F640, Creature_SpawnStatusEffect*), so a no-op state never emits them.
+Health bar: none found for enemies. Lock-on marker: HUD part 0x12, drawn by PlayerCamera_UpdateHud
+  0x088CC384 for the locked target (see 3) -- not per-object rendering; keep it or make the proxy
+  un-lockable (+0x1A1). Enemy radar item markers (PlayerCamera_UpdateEnemyMarkers 0x088CC10C, mask 0x40)
+  will also show proxies while that item is active [M].
+
+Hook alternative [H]: HumanModelEx_DrawMain 0x088497D0, a0 = component. Return early (skip
+  Component_SubmitToLayer) to skip body+gun for that one human. Owner: compare a0 with *(proxy+0x4D8), or
+  id = *(u32*)(*(a0+0x9FC) + 0x9C0) (written by Human_StateLoad 0x08890F48..0x08890F54
+  `jal HumanModel_GetMotion / lw v1,0xAC(s0) / sw v1,0x9C0(v0)`; HumanModel_GetMotion = `lw v0,0x9FC(a0)`).
+  (HumanModel_DrawMain 0x08840ED0 is the non-Ex variant; HumanModel_Render 0x08840CEC is the second gate.)
+  Simplest is no hook at all: keep comp+0x42 = 0 every frame.
+
+For comparison, Enemy-class kinds (33+) [H]: res component at obj+0x454 (Enemy_Setup 0x0897A0D8),
+  visible byte res+0x42 (EnemyRes_Draw 0x08859F9C), SetCulled = Enemy_SetCulled 0x08979EC4 (same pattern).
+
+-----------------------------------------------------------------------------------------
+2. Bullet / explosion hit volume of a Human, and the reported joint
+-----------------------------------------------------------------------------------------
+Bullets do NOT use ObjMgr_HitTestActors / +0x110 [H]. Only Door_StateClosing calls HitTestActors with
+  mask 0x40 (0x08845130, 0x088451C8); all other callers use 0x208 (level+gimmicks).
+Bullets use PTMF +0x11C: Bullet_SweepObjects 0x088B5D68 (`addiu t9,s1,0x11C` 0x088B5E54), also
+  ...Piercing 0x088B582C, ...ByClass 0x088B5950, ...NoKind48 0x088B5C34, BulletEx_SweepObjects 0x0896C9B4.
+  Filters: +0xB5 != 0, +0xB7 == 0, +0x1A0 == 0, id != shooter (bullet+0x26C) (0x088B5DD8..0x088B5E34).
+  Call: (obj a0, list a1 = mgr+0x14C, p0 a2 = segment start, p1 a3 = segment end). ObjMgr+0x168 is a
+  per-bullet radius pad written by the bullet before sweeping (Bullet_StateStraightB note).
+Explosions/melee use PTMF +0x128: Bullet_SphereTestObjects 0x088B5AE4, ...ByClass, Enemy*_MeleeHit.
+
+Human +0x11C = 0x0888DE48, shape = PER-JOINT SPHERES [H]:
+  1. coarse reject: Math_SegmentHitsSphere(p0, p1, centre = obj+0x0, r = 25.0)  (0x0888DEAC..0x0888DEC4)
+  2. for each 0x20-byte entry of the static table D_08A563F0 until joint < 0 (34 entries, end 0x08A56830):
+        +0x00 vec3 local offset, +0x10 float radius, +0x14 s32 joint, +0x18 flags (bit 2: skipped/raised
+        +2.0 y for steep downward shots, 0x0888E134..0x0888E16C)
+     joint j < 9 -> matrix *(*(motion+4)+8) + 0x40 + j*64 ; j >= 9 -> *(*(motion+8)+8) + (j-9)*64
+       (motion = *(model+0x9FC)); centre = worldMtx(model+0x80) * jointMtx * offset (vtfm4 0x0888E06C/0x0888E0E0)
+     radius = entry radius + *(obj+0x64)+0x168 (ObjMgr pad; 0x0888DF58 `lwc1 f22,0x168(v1)`, 0x0888E100)
+     hit -> HitList_Add + HitResult_Init(obj, rec, entry joint) (0x0888E298 `lw a2,0x14(s0)`), i.e.
+        rec+0x72 = JOINT number (not the entry index); rec+0x20 = normalized (p0-p1).
+  3. type 0xA only: Human_HitTestSegmentLegs, part 0x16 (0x0888DEDC..0x0888DEF4, 0x0888E358).
+  Table (offset, radius, joint): j0 r2.8 | j1 r2.0/1.9/1.8 (+0,1.5,2.9 x) | j2 r1.4/1.4/1.3 | j3 r1.2/1.3 |
+  j4 r1.0 | j5..j8 mirror of j1..j4 | j11 r2.9 | j12 r1.8 | j13 r1.3/1.2 | j14 r1.2/1.1 | j15 r1.0/1.0 |
+  j17 r2.4 | j19 r1.3/1.2 | j20 r1.2/1.1 | j21 r1.0/1.0. Anatomy [M]: 0 pelvis, 1-4 / 5-8 legs, 11 chest,
+  12 neck/spine, 13-15 and 19-21 arms, 17 head (the only zone whose D_08A569F8 byte is 0 -> x3 damage
+  for bullet typewords 0x340005/0x34000C, Human damage handler 0x0888CDAC..0x0888CE10).
+Joint -> damage payload [H]: Bullet_StateStraight 0x088B820C..0x088B8230 `lw a1,0x74(s2)` (target id),
+  `lh t0,0x72(s2)` -> Bullet_DamageTarget(bullet, target, pos, normal, t0 = part) -> `andi a2,s6,0xFF`
+  (0x088B53F4) -> Hit_PackPayload a2 -> payload +0x18 (u8 joint). The Human damage handler reads it at
+  0x0888C858 `lbu s0,0x18(s4)`.
+Sphere test +0x128 = 0x0888DB08 [H]: (obj a0, list a1, centre a2, excludeId a3, f12 radius); coarse
+  Math_Dist3(obj+0x0, centre) < 20+r (0x0888DB4C..0x0888DB68); per table sphere dist < r_i + r and a level
+  ray (mask 0x208) from the sphere to the centre must be clear (0x0888DD54); part = joint (0x0888DDF4).
+
+Can it be enlarged per object?
+  [H] No per-object radius exists for the Human sphere set: radii are in the shared static table
+      (also used by the PLAYER, whose Player_Setup calls Human_Setup) and the pad is global per bullet.
+      Patching D_08A563F0 enlarges every human including the player.
+  [H] The PTMFs are per-object fields, so you can swap the bullet test of one proxy:
+      write obj+0x124 = 0x088853A8 (Creature cylinder test, the one in +0x110). It does
+      Segment_CylinderIntersect(out, normal, p0, p1, base = obj+0x1E0, f12 = radius obj+0x38C,
+      f13 = height obj+0x388) (0x088853E0..0x088853FC); the box is x/z +-radius, y base..base+height
+      (0x088D1CCC..0x088D1D34), so it is a vertical cylinder standing on +0x1E0. No 25-unit pre-reject.
+      Then the size is per object: write +0x38C (radius) and +0x388 (height). Part reported = 0
+      (HitResult_Init a2 = 0, 0x08885434) -- use the proxy id to know the part.
+      Clear +0x402 (solid) so other creatures/the player are not pushed by the enlarged cylinder
+      (Creature_CollideCreatures 0x0888592C `lbu v1,0x402(s1); beqz -> skip`). [M for the player]
+  [M] There is no stock per-object sphere test for +0x128; leave Human's (skeleton spheres) or host-hook
+      0x0888DB08 for proxies and append your own records: rec = HitList_Add(list) 0x088D6130, fill
+      +0x10 point, +0x20 normal (w=1), then HitResult_Init(obj, rec, part) 0x088EEA70; return 1.
+  [H] Same host-hook option for bullets: hook 0x0888DE48 for proxy objects (args above), append records the
+      same way with any part number you like (it arrives as payload+0x18), return 1 if you added one.
+
+-----------------------------------------------------------------------------------------
+3. Lock-on / auto-aim
+-----------------------------------------------------------------------------------------
+Target choice [H]: PlayerCamera_UpdateHud 0x088CC384 walks the actor range and accepts an object when
+  +0xB5 != 0, +0xB7 == 0, +0x1A2 == 0, +0x1A1 == 0, obj != player, (+0xA4 & 0x1080240) != 0
+  (0x088CC444..0x088CC490); gets its aim point via `__ptmf_scall4 t9 = obj+0x134` (0x088CC4A0); then
+  Actor_UpdateLockOnVisible 0x088EEBD4: XZ distance from the camera < 300 (D_08A5C5F4), screen window
+  radius camera+0x150 shrinking between 80 (D_08A5C5F8) and 300, +5 hysteresis (D_08A5C5FC) via +0x19F,
+  and Actor_IsLineOfSightClear (level mask 0x208, so other proxies never block). Best score -> camera
+  +0x124/+0x128 = target id (0x088CC4F4..0x088CC508). So frozen proxies ARE lockable.
+Auto-aimed shots [H]: Human_CalcShotDirection 0x08890858: for the player with a weapon whose +0x63 != 0,
+  ObjMgr_FindById(PlayerCamera+0x124) and aims at that object's +0x134 point (0x088909D0..0x08890A00).
+  Homing bullets (Kind23/26/53/54) also use +0x134.
+Lock point for a Human [H]: 0x08890D48 returns (obj+0x0) + (0, 2.0, 0) (`lui v1,0x4000; add.s` 0x08890D58,
+  0x08890D84). a0 = out vec4, a1 = obj. obj+0x0 is normally written by Human_SelectMotion 0x0888E6F8 as the
+  model-matrix translation (0x0888EC88..0x0888ECA0) or +0x1E0 + 13.5 y (0x0888ECA4..0x0888ECD4) -- with a
+  frozen state nothing writes it, so YOU control it: lock point = obj+0x0 + 2 y.
+  Keep obj+0x0 within 25 units of the hit spheres (it is also the bullet test's coarse centre) and inside
+  the cylinder if you use the cylinder test, so auto-aimed rays actually hit.
+To make a proxy hittable but not lockable [H]: set u8 +0x1A1 = 1 (lock-on checks it, 0x088CC468; the
+  bullet sweeps and ObjMgr_HitTestActors check only +0x1A0).
+
+-----------------------------------------------------------------------------------------
+4. Freezing the state function: what breaks and how to keep it alive
+-----------------------------------------------------------------------------------------
+a) Activation [H]: +0xB5 (active) is set ONLY by Human_StateLoad 0x08890F70 after HumanModel_IsLoaded and
+   WeaponMgr_AreArmsReady; every hit test, the lock-on and the room logic skip objects with +0xB5 == 0.
+   Joint matrices are identity until Human_SelectMotion -> HumanMotion_UpdateAndCopy (0x0888EABC) runs,
+   which happens in Human_StateMain. -> Do not replace the state until +0x70 == Human_StateMain 0x0888BBAC
+   has run at least one frame (Human_StateLoad 0x08890F10 -> Human_StateStart 0x08890DAC -> StateMain).
+   Human_StateStart also snaps +0x1E0 to the ground (Actor_SnapToGround 0x08890E58) and pauses itself if
+   outside the player's cell (GameObject_IsOutsidePlayerCell / SetPause 0x08890EA8..0x08890EC4): spawn
+   proxies near the player.
+b) No-op state [H]: write the function word +0x70 = 0x088417EC (`jr ra; nop`), keep +0x68 = 0, +0x6C = -1.
+c) Position [H]: nothing moves the model any more. The hit spheres use the model world matrix model+0x80
+   (= *(obj+0x60)), translation at +0x30/+0x34/+0x38 of it (Human_SelectMotion 0x0888EC48..0x0888EC50).
+   Each frame add the same delta to: obj+0x1E0 (feet), obj+0x1C0, obj+0x0 (aim origin) and
+   *(obj+0x60)+0x30..0x38. game.teleport() today writes only +0x0 and +0x1E0, so bullets would keep hitting
+   the old place. (Rotation: overwrite the 3x3 of that matrix; joint mats are model-local.) [M for rotation]
+d) Room / cell culling [H]: Level_UpdateRoomVisibility 0x08843D5C and GameObject_UpdateCellActivity
+   0x088EB434 (from Player_StateMain etc.) recompute +0xB4 from +0x1E0 and call slot 3 (IsInRoom); if not in
+   a linked room -> GameObject_SetPause(obj,1): +0xB7 = 1 (excluded from bullets and lock-on), slot 2
+   saves +0x68 to +0x74 and installs GameObject_StatePauseTimer, slot 5(1) hides. Unpause restores +0x74 ->
+   +0x68 and calls slot 5(0) -> comp+0x42 = 1 (VISIBLE again) + shadow realloc (0x088EA69C..0x088EA700).
+   Fix (per object, no hooks): give each proxy its own copy of kVtbl_Human (0x5C bytes from 0x08A87638)
+   in guest memory and point obj+0xC0 at it, with
+       vt+0x14 (slot 3 IsInRoom) = 0x08990440 (`jr ra; li v0,1`)  -> never paused by room logic
+       vt+0x1C (slot 5 SetCulled) = 0x088417F4 (`jr ra; nop`)     -> never re-shown
+   after first calling the real Human_VSlot5(obj, 1) once. No code compares obj+0xC0 with kVtbl_Human
+   (only Human_Ctor/Human_Dtor reference it). [M]
+   Otherwise: every frame force comp+0x42 = 0, Creature_FreeShadow if +0x3B4 >= 0, and if +0xB7 is set
+   call GameObject_SetPause(obj,0,0,0) (it will restore +0x74 into +0x68 -- write your no-op into +0x7C too).
+e) Damage [H]: msg 4 -> slot 9 = 0x0888C5B4(obj a0, senderId a1, msg a2). Payload (msg+0): +0 typeword
+   (bullet 0x34kkkk), +4/+6/+8 s16 pos*16, +0xA..+0xE s16 dir*16384, +0x16 s16 attack, +0x18 u8 joint,
+   +0x19 attribute, +0x1A multiplier, +0x20 attacker id, +0x24 s8 attacker player (-1 none).
+   The original: dedupe by sender id (Actor_TestAndPushHitId 0x088EEEBC, 10-entry list +0x160),
+   friendly-fire drop (Creature_IsFriendlyFireHit 0x0888380C when +0x58D == 0), pain voice params+0x80
+   (Sd_PlayAt 0x0888CB44), flinch (Creature_ApplyHitReaction), alerts nearby creatures
+   (ObjMgr_MarkCreaturesInRadius 0x0888CEFC), then Actor_ApplyDamage 0x088ED940 (0x0888CE48) with
+   atk = payload+0x16, mult = zoneMult(1, or 3 for head+sniper) * payload+0x1A, def/div from
+   Human_GetDefense. Formula [H]: health(+0x188) -= max(atk-def, 1) * mult / (12, or 6 if GameData+0x198E)
+   * 100 / div; <= 0 -> +0x1A2 = 1 (0x088ED960..0x088EDA1C).
+   Death for AI humans (+0x58D == 0) [H]: +0x1A2 = 1 (0x0888D098), ragdoll, PlayerArm_SetAction(0xD) /
+   PlayerLeg_SetAction(9) (0x0888D450..0x0888D45C); arm act 13 enter sets +0x1A0 = +0x1A1 = 1
+   (PlayerArm_DeathEnter 0x08894920/0x08894924) -> no more hits or lock. The fade-out + GameObject_Kill is in
+   PlayerArm_DeathUpdate 0x08894538, which runs only from the (now frozen) state -> the corpse never goes.
+   -> Intercept slot 9 for proxies and do NOT call the original (no grunt, no flinch, no alert, no health
+      loss). Use Actor_TestAndPushHitId(obj, senderId) yourself if piercing bullets must count once.
+      A function hook on 0x0888C5B4 also sees the player's damage (Player_Update jal's it): filter by a0.
+   Keep alive anyway: health float +0x188 (write e.g. 1e6 each frame; nothing clamps it to the max
+   *(s16*)(*(obj+0x2B4)+2)), and keep +0x1A0/+0x1A1/+0x1A2 = 0.
+f) Counting / level logic [H]:
+   - Creature_Setup 0x0888B358..0x0888B368 increments GameData+0x198C (s16) and GameData+0x38 for every
+     spawned creature (not in MP, not types 3/8): stats only (no other reader of +0x198C found).
+   - Creature_Release 0x0888B12C..0x0888B198: when released while ObjMgr+0x172 and obj+0xBC == 0,
+     GameData+0x4C (s16), +0xC4, +0x3C are incremented (kill stats). It also drops item +0x3D6 if non-zero
+     and opens the exit gate if +0x1A5 (ExitGate_SetOpen 0x0888B20C). Spawned-by-console proxies have
+     neither (EnemyWave/LevelPlacer set them). To remove a proxy silently: restore obj+0xC0 =
+     0x08A87638 (recycled objects keep +0xC0; GameObject_Spawn only calls slot 1 Reset, 0x088EAEE4),
+     set u8 +0xBC = 1 (what GameObject_MarkTreeBC 0x088EA7C8 does before ObjMgr_RestoreSnapshot kills),
+     then GameObject_Kill(obj, 0) 0x088EA96C. [M]
+   - No root spawner needed: ObjMgr_SpawnAt 0x088EC890 sends msg 1 from mgr+0xC8 and links to the root.
+   - Boss stages: Boss1/Boss2 count live objects of Boss_GetMinionType() (kEnemyTypeWords[GameData+0x18F4])
+     to cap reinforcements (Boss2_SpawnReinforcements 0x089B9A1C): use a different typeword for proxies. [M]
+   - ObjMgr_SaveSnapshot 0x088EBA18 (pause menu) records every creature (cap 100) and
+     ObjMgr_RestoreSnapshot re-creates them on level reload; many proxies eat that cap. [M]
+   - Door_StateClosing re-opens a door if a creature cylinder (+0x110) is in it (mask 0x40). [H]
+g) Other side effects of a frozen state [H]: no shadow update (free it), no ActSeq AI, no DOT ticks,
+   no footsteps, no weapon fire; Human_HandleMessage type 0x15 can still set arm/leg actions. [M]
+
+-----------------------------------------------------------------------------------------
+5. Recipe (kind 1, typeword 0x00090000)
+-----------------------------------------------------------------------------------------
+ spawn: id = game.spawn(1, x,y,z) near the player.
+ wait:  obj = find(id); until rd32(obj+0x70) == 0x0888BBAC (Human_StateMain) and +0xB5 == 1; let it run 1 frame.
+ once:  guest call Human_VSlot5 0x08890FA8(a0=obj, a1=1)        -> comp+0x42=0, shadow freed, AI seqs cleared
+        wr32(obj+0x70, 0x088417EC)                               -> no-op state
+        vt = copy 0x5C bytes of 0x08A87638; vt+0x14 = 0x08990440; vt+0x1C = 0x088417F4; wr32(obj+0xC0, vt)
+        wr8(obj+0x402, 0)                                        -> not solid
+        optional big hitbox: wr32(obj+0x124, 0x088853A8); wrf(obj+0x38C, R); wrf(obj+0x388, H)
+        optional not lockable: wr8(obj+0x1A1, 1)
+ frame: d = target - rd(obj+0x1E0); add d to +0x1E0, +0x1C0, +0x0 and *(obj+0x60)+0x30..+0x38
+        (lock point = obj+0x0 + 2 y); wrf(obj+0x188, 1e6); keep +0x1A0/+0x1A1/+0x1A2 as wanted;
+        if rd8(*(obj+0x4D8)+0x42) != 0 -> 0 (belt and braces).
+ damage: hook 0x0888C5B4 (slot 9): if a0 is a proxy -> read a2 payload (+0x16 attack, +0x18 joint,
+        +0x1A mult, +0x24 attacker player, +0x20 attacker id), apply to your monster, return without the original.
+ remove: wr32(obj+0xC0, 0x08A87638); wr8(obj+0xBC, 1); GameObject_Kill 0x088EA96C(obj, 0).

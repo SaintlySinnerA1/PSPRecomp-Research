@@ -66,6 +66,11 @@ bool host_call_active();
 void set_host_call_base(psprecomp::AllegrexContext *ctx);
 psprecomp::AllegrexContext *host_call_base();
 
+// The PSP buttons the player holds (before capture), and whether a mod menu
+// takes them: while captured the game sees no buttons and a centred stick.
+std::uint32_t mod_input_buttons();
+void mod_input_capture(bool capture);
+
 // Feeds the display window a dispatch/vblank heartbeat so long synchronous
 // guest phases still show progress instead of looking frozen.
 void install_display_heartbeat();

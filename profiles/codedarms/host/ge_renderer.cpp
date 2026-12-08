@@ -583,6 +583,7 @@ void update_ge_transform_state(GeTransformState &state, std::uint32_t command,
         const std::uint32_t index = state.view_cursor & 0xFu;
         if (index < state.view.size()) state.view[index] = decode_float24(data);
         state.view_cursor = (index + 1u) & 0xFu;
+        if (index == 11u) ge_gpu_backend_note_view(state.view, state.projection);
         break;
     }
     case 0x3Eu:
@@ -592,6 +593,7 @@ void update_ge_transform_state(GeTransformState &state, std::uint32_t command,
         const std::uint32_t index = state.projection_cursor & 0xFu;
         state.projection[index] = decode_float24(data);
         state.projection_cursor = (index + 1u) & 0xFu;
+        if (index == 15u) ge_gpu_backend_note_view(state.view, state.projection);
         break;
     }
     case 0x40u:

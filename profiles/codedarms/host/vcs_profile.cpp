@@ -2384,7 +2384,9 @@ LiveControl live_control() {
     return cached;
 }
 
-std::uint32_t effective_controller_buttons() {
+bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
+
+std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
@@ -2398,7 +2400,13 @@ std::uint32_t effective_controller_buttons() {
     return buttons;
 }
 
+std::uint32_t effective_controller_buttons() { return g_mod_input_capture ? 0u : raw_controller_buttons(); }
+
 std::pair<std::uint8_t, std::uint8_t> effective_controller_analog() {
+    if (g_mod_input_capture) {
+        vcs_camera_set_axes(0, 0);
+        return {128u, 128u};
+    }
     std::uint8_t analog_x = controller_state.lx;
     std::uint8_t analog_y = controller_state.ly;
     const HostInputState host = display_window_input();
@@ -5197,7 +5205,7 @@ void write_diag_line(const std::ostringstream &line) {
 // as the machine allowed. A light scene therefore played at 200-400% speed --
 // the game "starting accelerated" -- while a heavy one fell to 46%, and the two
 // together read as wildly inconsistent speed rather than as a slow section.
-// VCS derives its logic from the vblank clock (see the previous handoff's §7),
+// VCS derives its logic from the vblank clock (see the previous handoff's Â§7),
 // so pacing vblanks is what makes wall-clock speed match the guest's own idea
 // of time.
 //
@@ -11973,5 +11981,8 @@ bool run_profile_self_tests(std::string &error) {
         return false;
     }
 }
+
+std::uint32_t mod_input_buttons() { return raw_controller_buttons(); }
+void mod_input_capture(bool capture) { g_mod_input_capture = capture; }
 
 } // namespace vcs

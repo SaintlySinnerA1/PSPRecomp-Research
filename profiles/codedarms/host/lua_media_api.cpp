@@ -10,6 +10,7 @@
 #include "mod_collision.hpp"
 #include "mod_dao.hpp"
 #include "mod_render.hpp"
+#include "vcs_profile.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1001,6 +1002,37 @@ int l_dao_gff3(lua_State *L) {
     return 2;
 }
 
+// --- Input ---------------------------------------------------------------------
+
+std::uint32_t button_bit(lua_State *L, int index) {
+    static const struct { const char *name; std::uint32_t bit; } kButtons[] = {
+        {"select", 0x1u}, {"start", 0x8u}, {"up", 0x10u}, {"right", 0x20u}, {"down", 0x40u}, {"left", 0x80u},
+        {"l", 0x100u}, {"r", 0x200u}, {"triangle", 0x1000u}, {"circle", 0x2000u}, {"cross", 0x4000u}, {"square", 0x8000u},
+    };
+    const char *name = luaL_checkstring(L, index);
+    for (const auto &b : kButtons)
+        if (std::strcmp(b.name, name) == 0) return b.bit;
+    return static_cast<std::uint32_t>(luaL_error(L, "unknown button '%s'", name));
+}
+
+// input.buttons() -> the PSP button bits held (also while captured)
+int l_input_buttons(lua_State *L) {
+    lua_pushinteger(L, static_cast<lua_Integer>(mod_input_buttons()));
+    return 1;
+}
+
+// input.down(name) -> whether that button is held
+int l_input_down(lua_State *L) {
+    lua_pushboolean(L, (mod_input_buttons() & button_bit(L, 1)) != 0u);
+    return 1;
+}
+
+// input.capture(on): while on, the game sees no buttons (for mod menus)
+int l_input_capture(lua_State *L) {
+    mod_input_capture(lua_toboolean(L, 1) != 0);
+    return 0;
+}
+
 int l_dt(lua_State *L) {
     lua_pushnumber(L, g_dt);
     return 1;
@@ -1065,6 +1097,13 @@ const luaL_Reg kRenderFunctions[] = {
     {nullptr, nullptr},
 };
 
+const luaL_Reg kInputFunctions[] = {
+    {"buttons", guarded<l_input_buttons>},
+    {"down", guarded<l_input_down>},
+    {"capture", guarded<l_input_capture>},
+    {nullptr, nullptr},
+};
+
 const luaL_Reg kHudFunctions[] = {
     {"rect", guarded<l_hud_rect>},
     {"image", guarded<l_hud_image>},
@@ -1121,6 +1160,7 @@ void open_media_api(lua_State *L) {
     set_global_library(L, "hud", kHudFunctions);
     set_global_library(L, "sound", kSoundFunctions);
     set_global_library(L, "dao", kDaoFunctions);
+    set_global_library(L, "input", kInputFunctions);
 }
 
 void media_api_frame(psprecomp::Runtime &) {
@@ -1136,6 +1176,7 @@ void media_api_frame(psprecomp::Runtime &) {
 }
 
 void media_api_reset() {
+    mod_input_capture(false);
     mod::audio_stop_all();
     mod::audio_set_master(1.0f);
     mod::render_reset();
