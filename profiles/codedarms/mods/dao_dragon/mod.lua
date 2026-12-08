@@ -19,6 +19,7 @@ local M = LSCALE
 
 local ENTRY = {193.4, 258.0, -52.2}       -- DAO: the path in from the Gauntlet
 local PERCH = {216.6, 212.05, -23.6}      -- DAO: urn220cr_dragon
+local VIEW_DISTANCE = 4500                -- metres drawn in the arena (the game: 141)
 local CENTRE = {196.0, 190.0, -53.0}      -- DAO: middle of the fighting ground
 local DRAGON_HP = 4000
 
@@ -130,6 +131,10 @@ local function enter_arena()
   S.level:collide(true, true)
   player_body(true)
   hide_game_level(true)
+  -- The game draws to 1209 units (141 m at this scale): the mountains around
+  -- the arena would be cut off. Everything drawn here is the mod's, so its
+  -- far plane can move out.
+  render.far(VIEW_DISTANCE * M)
   local g = ground(px, pz, py + 100)
   if g then game.setpos(game.player(), px, g + 1, pz) end
   local cx, _, cz = to_game(CENTRE)
@@ -165,9 +170,13 @@ end
 -- Coded Arms puts any creature that leaves its stage's cell grid (40-unit
 -- cells, Level_GetCellAtPos) back on its nearest waypoint (0x0888A6B0). At
 -- DAO's real size the Mountain Top is bigger than the stage, so while it is
--- loaded "no cell" counts as the room the player entered from.
+-- loaded every position is in the room the player entered from. Not only the
+-- "no cell" answer: the table lookup (0x08835734) has no bounds check, so
+-- past the stage's grid it reads stray bytes as room numbers -- a room whose
+-- collision is not the arena's (the player fell through the map) or not a
+-- room at all (a crash in Creature_CollideWalls).
 game.hook(0x088E8948, "dao_dragon_cells", function(call)
-  if S.active and call.v0 == 0 then return S.room or 1 end
+  if S.active then return S.room or 1 end
 end, "after")
 
 -- Jump height: the jump's vertical speed is scaled once it is set; the peak
@@ -441,6 +450,7 @@ end
 
 -- Damage the player takes from the dragon, in hit points (of 100).
 local function hurt_player(hp)
+  if S.log_hits then print(("player hurt %d%s"):format(hp, S.god and " (god mode)" or "")) end
   if S.god then return end
   -- Coded Arms takes attack - 20 off the player (at least 1), measured.
   pcall(game.damage, game.player(), hp + 20, nil, 0)
@@ -460,6 +470,19 @@ end
 -- Measured on cn_bdy_hdga in its ready pose: head 5 m ahead of the origin.
 local function snout() return m(5.0) end
 local function reach() return m(6.0) end
+
+-- Nothing of the level between two points (the dragon itself is not in the
+-- level's collision, so a line from its jaw starts clear).
+local function clear_line(ax, ay, az, bx, by, bz)
+  return not S.level or not S.level:raycast(ax, ay, az, bx, by, bz)
+end
+
+-- Fire and blows reach the player if either the chest or the eyes can be
+-- seen from (x, y, z): a ledge that hides the body but not the head is no cover.
+local function exposed(x, y, z)
+  local px, py, pz = game.pos()
+  return clear_line(x, y, z, px, py + 1.0 * M, pz) or clear_line(x, y, z, px, py + 1.6 * M, pz)
+end
 
 local function voice(kind, opts)
   local hx, hy, hz = D.inst:node("Head")
@@ -550,6 +573,94 @@ function ACT.turn(by)
   play(name .. (by > 0 and "l" or "r"), {loop = false, fade = 0.15})
 end
 
+-- The highest ground under the dragon's body: centre, head, tail and wing
+-- roots (its body is ~14 m long; the wings reach further but bend).
+local FOOT = {{0, 0}, {0, 6}, {0, -6}, {4, 0}, {-4, 0}, {3, 4}, {-3, 4}, {3, -4}, {-3, -4}}
+local function body_ground(x, z, yaw, from_y)
+  local s, c = math.sin(yaw), math.cos(yaw)
+  local top, low = nil, nil
+  for _, p in ipairs(FOOT) do
+    local side, fwd = m(p[1]), m(p[2])
+    local gx, gz = x + s * fwd + c * side, z + c * fwd - s * side
+    local g = ground(gx, gz, from_y)
+    if g then top = top and math.max(top, g) or g; low = low and math.min(low, g) or g end
+  end
+  return top, low
+end
+
+-- An open place for the dragon to land: firm ground under its whole body, not
+-- too steep, nothing solid in the way of its wings, and a clear line to (tx,
+-- ty, tz). Tries around (x, z) first, then further out.
+local function landing_spot(x, z, y, yaw, tx, ty, tz)
+  for ring = 0, 4 do
+    for a = 0, (ring == 0 and 0 or 11) do
+      local ang = yaw + a * math.pi / 6
+      local cx, cz = x + math.sin(ang) * m(ring * 4), z + math.cos(ang) * m(ring * 4)
+      local top, low = body_ground(cx, cz, yaw, y + 25 * M)
+      local g = ground(cx, cz, y + 25 * M)
+      if top and g and top - low < m(3) and math.abs(g - y) < 15 * M then
+        local h = top + m(3)
+        local open = true
+        for k = 0, 3 do
+          local da = k * math.pi / 2
+          if not clear_line(cx, h, cz, cx + math.sin(da) * m(7), h, cz + math.cos(da) * m(7)) then open = false break end
+        end
+        if open and (not tx or clear_line(cx, top + m(4), cz, tx, ty, tz)) then return cx, g, cz end
+      end
+    end
+  end
+  return nil
+end
+
+-- The flight's curve: from D.from to D.to through D.via (or the middle),
+-- eased in and out, with a hump of D.fly_peak. Returns x, z, the ground
+-- level the flight is drawn from, the hump, and the direction of travel.
+local function fly_path(f)
+  local a, b = D.from, D.to
+  local mid = D.via or {(a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}
+  local e = f * f * (3 - 2 * f)
+  local u = 1 - e
+  local x = u * u * a[1] + 2 * u * e * mid[1] + e * e * b[1]
+  local z = u * u * a[3] + 2 * u * e * mid[3] + e * e * b[3]
+  local y = u * a[2] + e * b[2]
+  local tx = 2 * u * (mid[1] - a[1]) + 2 * e * (b[1] - mid[1])
+  local tz = 2 * u * (mid[3] - a[3]) + 2 * e * (b[3] - mid[3])
+  return x, z, y, math.sin(f * math.pi) * D.fly_peak, tx, tz
+end
+
+-- Room under the body: none at take-off and touch-down, 2.5 m in the air.
+local function fly_clearance(f) return m(2.5) * math.min(1, math.sin(f * math.pi) * 3) end
+
+-- Plans the extra height the whole flight needs to pass over the terrain
+-- under its path (sampled once at take-off, widened so it climbs before a
+-- ridge rather than at it).
+local FLY_STEPS = 48
+local function plan_flight()
+  local need = {}
+  for i = 0, FLY_STEPS do
+    local f = i / FLY_STEPS
+    local x, z, y, alt, tx, tz = fly_path(f)
+    local yaw = (tx ~= 0 or tz ~= 0) and math.atan(tx, tz) or D.yaw
+    local top = body_ground(x, z, yaw, y + alt + m(150))
+    need[i] = top and math.max(0, top + fly_clearance(f) - (y + alt)) or 0
+  end
+  local lift = {}
+  for i = 0, FLY_STEPS do
+    local v = 0
+    for j = math.max(0, i - 4), math.min(FLY_STEPS, i + 4) do v = math.max(v, need[j]) end
+    lift[i] = v
+  end
+  D.plan = lift
+end
+
+local function fly_lift(f)
+  if not D.plan then return 0 end
+  local p = f * FLY_STEPS
+  local i = math.min(FLY_STEPS - 1, math.floor(p))
+  local k = p - i
+  return D.plan[i] * (1 - k) + D.plan[i + 1] * k
+end
+
 -- Flight: fly_short / fly_long rise and settle in place (the travel is
 -- extracted), so the dragon is moved here: a hop towards the player, or a
 -- long flight over the arena through one of the area's ai_move waypoints.
@@ -575,12 +686,16 @@ function ACT.fly(long)
     local maxd = m(14)
     if len > maxd then lx, lz = D.x + dx / len * maxd, D.z + dz / len * maxd end
   end
-  D.to = {lx, ground(lx, lz, py + 8 * M) or py, lz}
+  local sx, sy, sz = landing_spot(lx, lz, py, back, px, py + 1.6 * M, pz)
+  if sx then lx, lz = sx, sz end
+  D.to = {lx, sy or ground(lx, lz, py + 8 * M) or py, lz}
   D.cd.fly = 16 + math.random() * 6
   play(long == false and "fly_short" or "fly_long", {loop = false, fade = 0.2})
   D.fly_time = D.dur
   D.fly_peak = long == false and m(3) or m(10)
   D.wing_t = 0
+  D.lift = 0
+  plan_flight()
   if long ~= false then toast("The dragon takes to the air!", 2); voice("roar") end
 end
 
@@ -588,6 +703,8 @@ local function face_player(dt, rate)
   local _, _, px, _, pz = player_rel()
   D.yaw = D.yaw + wrap(yaw_to(D.x, D.z, px, pz) - D.yaw) * math.min(1, dt * rate)
 end
+
+local puff  -- fire puffs (defined with the drawing)
 
 local function update_shots(dt)
   local px, py, pz = game.pos()
@@ -598,7 +715,13 @@ local function update_shots(dt)
     s.x, s.y, s.z = s.a[1] + (s.b[1] - s.a[1]) * f, s.a[2] + (s.b[2] - s.a[2]) * f, s.a[3] + (s.b[3] - s.a[3]) * f
     if f >= 1 then
       sfx("boom", s.x, s.y, s.z, {volume = 1.3})
-      if dist2(s.x, s.z, px, pz) < 3.0 * M and math.abs(py - s.y) < 4 * M then hurt_player(28); toast("Burned!", 1) end
+      for _ = 1, 14 do
+        puff(s.x, s.y, s.z, (math.random() - 0.5) * m(9), math.random() * m(5), (math.random() - 0.5) * m(9), m(1.2), m(4), 0.7, 1.2)
+      end
+      local ax, ay, az = s.a[1] - s.x, s.a[2] - s.y, s.a[3] - s.z
+      local al = math.max(1e-3, math.sqrt(ax * ax + ay * ay + az * az))
+      local bx, by, bz = s.x + ax / al * 0.5 * M, s.y + ay / al * 0.5 * M, s.z + az / al * 0.5 * M
+      if dist2(s.x, s.z, px, pz) < 3.0 * M and math.abs(py - s.y) < 4 * M and exposed(bx, by, bz) then hurt_player(28); toast("Burned!", 1) end
       table.remove(D.shots, i)
     end
   end
@@ -662,17 +785,21 @@ local function update_dragon(dt)
     D.wing_t = (D.wing_t or 0) - dt
     if D.wing_t <= 0 and D.t < D.fly_time * 0.85 then D.wing_t = 0.8 + math.random() * 0.2; body_sfx("wings", {volume = 0.9}) end
     local f = math.min(1, D.t / D.fly_time)
-    local a, b = D.from, D.to
-    local mid = D.via or {(a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}
-    -- Ease in and out, along a curve through the waypoint.
-    local e = f * f * (3 - 2 * f)
-    local u = 1 - e
-    D.x = u * u * a[1] + 2 * u * e * mid[1] + e * e * b[1]
-    D.z = u * u * a[3] + 2 * u * e * mid[3] + e * e * b[3]
-    D.y = u * a[2] + e * b[2]
-    D.alt = math.sin(f * math.pi) * D.fly_peak
-    local tx = 2 * u * (mid[1] - a[1]) + 2 * e * (b[1] - mid[1])
-    local tz = 2 * u * (mid[3] - a[3]) + 2 * e * (b[3] - mid[3])
+    local x, z, y, alt, tx, tz = fly_path(f)
+    D.x, D.z, D.y = x, z, y
+    D.alt = alt + fly_lift(f)
+    -- A last check against the ground under the body as it is turned now.
+    local top = body_ground(D.x, D.z, D.yaw, D.y + D.alt + m(150))
+    if top then
+      local need = math.max(0, top + fly_clearance(f) - (D.y + D.alt))
+      local lift = D.lift or 0
+      D.lift = lift + (need - lift) * math.min(1, dt * (need > lift and 12 or 3))
+      D.alt = D.alt + D.lift
+      if f > 0.1 and f < 0.9 and top - (D.y + D.alt) > (D.sink or 0) then
+        D.sink = top - (D.y + D.alt)
+        D.sink_at = ("f %.2f planned %.1f m, late lift %.1f m"):format(f, fly_lift(f) / S.dscale, D.lift / S.dscale)
+      end
+    end
     if f < 0.8 and (tx ~= 0 or tz ~= 0) then
       D.yaw = D.yaw + wrap(math.atan(tx, tz) - D.yaw) * math.min(1, dt * 3)
     else
@@ -682,6 +809,8 @@ local function update_dragon(dt)
       D.alt = 0
       D.y = ground(D.x, D.z, D.y + 8 * M) or D.y
       body_sfx("thud", {volume = D.fly_peak > m(5) and 1.2 or 0.7, pitch = 0.75})
+      if S.log_hits then print(("dragon flight: deepest into the ground %.1f m %s"):format((D.sink or 0) / S.dscale, D.sink_at or "")) end
+      D.sink, D.sink_at = 0, nil
       to_idle()
     end
     return
@@ -702,6 +831,7 @@ local function update_dragon(dt)
       if D.state == "sweep" then hit = hips < m(11) and math.abs(ang) > 0.5 and math.abs(ang) < 2.4
       elseif D.front then hit = d < reach() * 1.2 and math.abs(ang) < 1.0
       else hit = hips < m(12) and math.abs(ang) > 1.8 end
+      hit = hit and exposed(D.x, D.y + m(3), D.z)
       if hit then hurt_player(D.state == "sweep" and 25 or (D.front and 30 or 22)) end
     end
     if inst:finished() or D.t > D.dur + 0.5 then to_idle() end
@@ -711,7 +841,7 @@ local function update_dragon(dt)
   if D.state == "buffet" then
     if not D.hit_done and D.t >= D.hit_at then
       D.hit_done = true
-      if d < m(14) then hurt_player(18); toast("Blown back by the wings!", 1.5) end
+      if d < m(14) and exposed(D.x, D.y + m(4), D.z) then hurt_player(18); toast("Blown back by the wings!", 1.5) end
     end
     if inst:finished() then to_idle() end
     return
@@ -724,7 +854,10 @@ local function update_dragon(dt)
       local hx, hy, hz = D.inst:node("Head")
       if hx then
         local dd = dist2(hx, hz, px, pz)
-        D.shots[#D.shots + 1] = {a = {hx, hy, hz}, b = {px, py + 1 * M, pz}, x = hx, y = hy, z = hz, t = 0, time = math.max(0.3, dd / (25 * M))}
+        local bx, by, bz = px, py + 1 * M, pz
+        local wx, wy, wz = S.level:raycast(hx, hy, hz, bx, by, bz)
+        if wx then bx, by, bz = wx, wy, wz; dd = dist2(hx, hz, bx, bz) end
+        D.shots[#D.shots + 1] = {a = {hx, hy, hz}, b = {bx, by, bz}, x = hx, y = hy, z = hz, t = 0, time = math.max(0.3, dd / (25 * M))}
         sfx("ball", hx, hy, hz, {volume = 1.2})
       end
     end
@@ -747,7 +880,7 @@ local function update_dragon(dt)
       fire_off(0.5)
     end
     if D.fire_voice then sound.move(D.fire_voice, hx, hy, hz) end
-    if D.flame and d < m(22) and math.abs(ang) < 0.4 then
+    if D.flame and d < m(22) and math.abs(ang) < 0.4 and exposed(hx, hy, hz) then
       D.burn = (D.burn or 0) + dt
       if D.burn > 0.25 then D.burn = 0; hurt_player(6) end
     end
@@ -822,9 +955,24 @@ local function fire_texture()
   return fx.tex
 end
 
-local function puff(x, y, z, vx, vy, vz, size0, size1, life, hot)
+-- With collide, the puff's path is cast once at birth (with the drag below
+-- a puff travels at most speed / 1.6): where it meets the level it stops and
+-- spreads along the surface instead of going through.
+function puff(x, y, z, vx, vy, vz, size0, size1, life, hot, collide)
   local p = {x = x, y = y, z = z, vx = vx, vy = vy, vz = vz, s0 = size0, s1 = size1, life = life, age = 0,
              rot = math.random() * 6.283, spin = (math.random() - 0.5) * 2.5, f0 = math.random(0, 15), hot = hot}
+  if collide and S.level then
+    local speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+    if speed > 0 then
+      local reach = speed / 1.6
+      local hx, hy, hz, nx, ny, nz = S.level:raycast(x, y, z, x + vx / speed * reach, y + vy / speed * reach, z + vz / speed * reach)
+      if hx then
+        p.wall = {nx, ny, nz}
+        p.budget = math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2) - 0.4 * M
+        p.travel = 0
+      end
+    end
+  end
   fx.list[#fx.list + 1] = p
   if #fx.list > 900 then table.remove(fx.list, 1) end
 end
@@ -849,6 +997,16 @@ local function update_fire(dt)
     if p.age >= p.life then table.remove(fx.list, i) else
       local drag = math.exp(-1.6 * dt)
       p.vx, p.vy, p.vz = p.vx * drag, p.vy * drag + m(1.5) * dt, p.vz * drag
+      if p.wall then
+        p.travel = p.travel + math.sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) * dt
+        if p.travel >= p.budget then
+          -- Splash: keep the motion along the surface, lose the part into it.
+          local n = p.wall
+          local into = p.vx * n[1] + p.vy * n[2] + p.vz * n[3]
+          if into < 0 then p.vx, p.vy, p.vz = (p.vx - into * n[1]) * 0.6, (p.vy - into * n[2]) * 0.6, (p.vz - into * n[3]) * 0.6 end
+          p.wall = nil
+        end
+      end
       p.x, p.y, p.z = p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt
       p.rot = p.rot + p.spin * dt
       local k = p.age / p.life
@@ -888,12 +1046,12 @@ local function draw_dragon(dt)
         local vz = tz + (math.random() - 0.5) * 2 * cone
         local o = math.random() * m(0.5)
         puff(hx + tx * o, hy + ty * o, hz + tz * o, vx * speed, vy * speed, vz * speed,
-             m(0.7), m(4 + math.random() * 2.5), 0.85 + math.random() * 0.35, 1)
+             m(0.7), m(4 + math.random() * 2.5), 0.85 + math.random() * 0.35, 1, true)
       end
       -- The white-hot throat of the jet.
       for _ = 1, math.max(1, math.floor(25 * dt + math.random())) do
         local speed = m(16)
-        puff(hx, hy, hz, tx * speed, ty * speed, tz * speed, m(0.5), m(1.6), 0.3, 1.6)
+        puff(hx, hy, hz, tx * speed, ty * speed, tz * speed, m(0.5), m(1.6), 0.3, 1.6, true)
       end
     end
   end
@@ -969,16 +1127,50 @@ local action_i = 1
 local function teleport_near()
   if not D then return end
   local k = snout() + m(12)
-  local x, z = D.x + math.sin(D.yaw) * k, D.z + math.cos(D.yaw) * k
-  local g = ground(x, z, D.y + 8 * M) or D.y
-  game.setpos(game.player(), x, g + 1, z)
-  game.setyaw(game.player(), yaw_to(x, z, D.x, D.z))
+  for a = 0, 17 do
+    local yaw = D.yaw + (a % 2 == 0 and 1 or -1) * math.floor((a + 1) / 2) * math.pi / 9
+    local x, z = D.x + math.sin(yaw) * k, D.z + math.cos(yaw) * k
+    local g = ground(x, z, D.y + 8 * M)
+    if g and math.abs(g - D.y) < 4 * M and clear_line(D.x, D.y + m(3), D.z, x, g + 1.6 * M, z) then
+      game.setpos(game.player(), x, g + 1, z)
+      game.setyaw(game.player(), yaw_to(x, z, D.x, D.z))
+      D.yaw = yaw_to(D.x, D.z, x, z)
+      return
+    end
+  end
+  print("dragon_near: no open ground around the dragon")
+end
+
+-- Somewhere 8..20 m from the dragon with the level between the player and
+-- its head (a test of cover).
+local function teleport_hidden()
+  if not D then return false end
+  local hx, hy, hz = D.inst:node("Head")
+  if not hx then return false end
+  for r = 8, 20, 2 do
+    for a = 0, 35 do
+      local yaw = D.yaw + a * math.pi / 18
+      local x, z = D.x + math.sin(yaw) * m(r), D.z + math.cos(yaw) * m(r)
+      local g = ground(x, z, hy + 6 * M)
+      if g and math.abs(g - D.y) < 6 * M and not clear_line(hx, hy, hz, x, g + 1.0 * M, z)
+         and not clear_line(hx, hy, hz, x, g + 1.6 * M, z)
+         and clear_line(x, g + 1.0 * M, z, x, g + 2.2 * M, z) then
+        game.setpos(game.player(), x, g + 1, z)
+        game.setyaw(game.player(), yaw_to(x, z, D.x, D.z))
+        print(("dragon_hide: %.0f m from the dragon, behind cover"):format(r))
+        return true
+      end
+    end
+  end
+  print("dragon_hide: no cover found near the dragon")
+  return false
 end
 
 local function leave()
   remove_dragon(); S.human = nil
   if S.level then S.level:collide(false) end
   hide_game_level(false); S.active = false
+  render.far(0)
   player_body(false)
   for ptr in pairs(hidden_props) do local vt = game.read32(ptr + 0xC0)
     if vt ~= 0 then pcall(game.call, game.read32(vt + 8 + 5 * 4), ptr, 0) end end
@@ -1110,7 +1302,48 @@ end
 -- collision has gaps and open edges. Whenever there is floor under the
 -- player, remember the spot; after a second with none (falling into the
 -- void), put them back there.
+-- dragon_falltest: drops the player on a grid of points over the arena and
+-- reports the ones where the player ends up below the ground.
+local function falltest_step(dt)
+  local ft = S.falltest
+  ft.t = ft.t + dt
+  local p = ft.points[ft.i]
+  if not p then
+    print(("falltest: %d points, %d fell through, %d left the spot"):format(#ft.points, #ft.fell, ft.moved))
+    for k = 1, math.min(#ft.fell, 30) do local f = ft.fell[k]; print(("  fell at %.0f %.0f %.0f -> y %.0f"):format(f[1], f[2], f[3], f[4])) end
+    S.falltest = nil
+    return
+  end
+  if not ft.placed then
+    game.setpos(game.player(), p[1], p[2] + 1, p[3])
+    ft.placed, ft.t = true, 0
+  elseif ft.t > 0.5 then
+    local px, py, pz = game.pos()
+    if py < p[2] - 1.0 * M then ft.fell[#ft.fell + 1] = {p[1], p[2], p[3], py}
+    elseif dist2(px, pz, p[1], p[3]) > 2 * M then ft.moved = ft.moved + 1 end
+    ft.i, ft.placed = ft.i + 1, false
+  end
+end
+
+command.add("dragon_falltest", function(r, step)
+  if not S.level then print("start the arena first") return end
+  local cx, cy, cz = to_game(CENTRE)
+  local radius, st = (tonumber(r) or 60) * M, (tonumber(step) or 5) * M
+  local pts = {}
+  for x = cx - radius, cx + radius, st do
+    for z = cz - radius, cz + radius, st do
+      if (x - cx) ^ 2 + (z - cz) ^ 2 <= radius * radius then
+        local g = ground(x, z, cy + 200 * M)
+        if g then pts[#pts + 1] = {x, g, z} end
+      end
+    end
+  end
+  S.falltest = {points = pts, i = 1, t = 0, fell = {}, moved = 0}
+  print(("falltest: %d points, about %d s"):format(#pts, math.ceil(#pts * 0.55)))
+end, "dragon_falltest [radius m] [step m]: find spots the player falls through")
+
 local function catch_falls(dt)
+  if S.falltest then falltest_step(dt) return end
   local px, py, pz = game.pos()
   local g = ground(px, pz, py + 0.5 * M)
   if g and py - g < 2.5 * M then
@@ -1171,6 +1404,13 @@ command.add("dragon_holes", function(r)
   end
   print(("dragon_holes: %d of %d points within %.0f m have no ground"):format(holes, total, radius / M))
 end, "dragon_holes [radius m]: count spots in the arena with nothing to stand on")
+command.add("dragon_hide", function() teleport_hidden() end, "move behind cover near the dragon (test)")
+command.add("dragon_tp", function(where)
+  if not S.level then print("start the arena first") return end
+  local p = ({perch = PERCH, centre = CENTRE, entry = ENTRY})[where or "centre"]
+  if not p then print("dragon_tp perch|centre|entry") return end
+  teleport(p)
+end, "dragon_tp perch|centre|entry: move the player (test)")
 command.add("dragon_land", function() spawn_dragon("centre") end, "the dragon lands in the arena")
 command.add("dragon_near", function() teleport_near() end, "teleport in front of the dragon")
 command.add("dragon_human", function() spawn_human() end, "spawn a DAO human beside you for scale")

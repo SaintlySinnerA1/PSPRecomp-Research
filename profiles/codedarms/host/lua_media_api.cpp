@@ -502,7 +502,16 @@ int l_render_camera(lua_State *L) {
     set("ux", camera.up.x);
     set("uy", camera.up.y);
     set("uz", camera.up.z);
+    set("near", camera.near_distance);
+    set("far", camera.far_distance);
     return 1;
+}
+
+// render.far(distance): draw mod geometry out to this distance (0 = the
+// game's far plane). For scenes where the game's own world is hidden.
+int l_render_far(lua_State *L) {
+    mod::render_set_far(static_cast<float>(luaL_checknumber(L, 1)));
+    return 0;
 }
 
 // render.to_screen(x, y, z) -> sx, sy in HUD coordinates, or nil
@@ -1322,6 +1331,7 @@ const luaL_Reg kRenderFunctions[] = {
     {"sprite", guarded<l_render_sprite>},
     {"texture", guarded<l_render_texture>},
     {"camera", guarded<l_render_camera>},
+    {"far", guarded<l_render_far>},
     {"to_screen", guarded<l_render_to_screen>},
     {"stats", guarded<l_render_stats>},
     {"camera_hint", guarded<l_render_camera_hint>},

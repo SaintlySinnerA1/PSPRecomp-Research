@@ -79,6 +79,8 @@ struct ModRenderState {
     std::array<float, 16> camera_view{};
     std::array<float, 16> camera_clip{};
     std::array<float, 6> camera_viewport{};  // scale x/y, centre x/y, offset x/y
+    float camera_near{0.0f}, camera_far{0.0f};  // view distances (the far one as drawn)
+    float far_override{0.0f};                   // render_set_far: 0 = the game's
     mod::Vec3 hint{};
     // Views the guest loaded this frame (ge_gpu_backend_note_view).
     struct NotedView {
@@ -362,6 +364,38 @@ struct ModCamera {
     std::array<float, 12> view{};
 };
 
+// render_set_far: the depth row of the projection rebuilt so the game's near
+// plane stays where it is and the far plane moves out to m.far_override.
+// Depth after the viewport is A + B / w (w = distance along the view axis
+// for the PSP's projection, clip w = c * view z); A and B are solved again
+// from the two planes. Only rows 2 of the projection changes, so x, y and
+// screen positions are untouched. Depth is 32-bit float: no precision worry.
+void mod_extend_far(ModCamera &camera, ModRenderState &m) noexcept {
+    m.camera_near = m.camera_far = 0.0f;
+    const std::array<float, 16> view_inverse = mod_affine_inverse(camera.view_from_world);
+    std::array<float, 16> p = mat4_multiply(camera.clip_from_world, view_inverse);  // clip from view
+    const float za = camera.transform.viewport_scale_z / 65535.0f, zb = camera.transform.viewport_center_z / 65535.0f;
+    const float a = p[10], b = p[14], c = p[11];
+    if (std::fabs(c) < 1e-6f || std::fabs(za) < 1e-9f || std::fabs(p[2]) > 1e-4f || std::fabs(p[6]) > 1e-4f) return;
+    const float A = za * a / c + zb, B = za * b;
+    if (std::fabs(A) < 1e-9f || std::fabs(1.0f - A) < 1e-9f) return;
+    const float w0 = -B / A, w1 = B / (1.0f - A);  // where depth is 0 and 1
+    if (!(w0 > 0.0f) || !(w1 > 0.0f)) return;
+    const bool near_is_0 = w0 < w1;
+    const float plane_n = near_is_0 ? w0 : w1, plane_f = near_is_0 ? w1 : w0;
+    m.camera_near = plane_n;
+    m.camera_far = plane_f;
+    if (!(m.far_override > plane_f)) return;
+    const float d_near = near_is_0 ? 0.0f : 1.0f, d_far = 1.0f - d_near;
+    const float B2 = (d_near - d_far) / (1.0f / plane_n - 1.0f / m.far_override);
+    const float A2 = d_near - B2 / plane_n;
+    p[14] = B2 / za;
+    p[10] = (A2 - zb) * c / za;
+    camera.clip_from_world = mat4_multiply(p, camera.view_from_world);
+    m.camera_clip = camera.clip_from_world;
+    m.camera_far = m.far_override;
+}
+
 // The camera the scene is being drawn with -- including a smooth-look turn
 // or an interpolated position during replays -- taken from a static world
 // batch: clip_from_world = model_to_clip * inverse(model_to_view) * view.
@@ -457,6 +491,7 @@ ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
                 const GeGpuHardwareTransform &t = camera.transform;
                 noted.camera_viewport = {t.viewport_scale_x, t.viewport_scale_y, t.viewport_center_x,
                                          t.viewport_center_y, t.viewport_offset_x, t.viewport_offset_y};
+                mod_extend_far(camera, noted);
                 return camera;
             }
         }
@@ -475,6 +510,7 @@ ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
     m.camera_clip = camera.clip_from_world;
     m.camera_viewport = {t.viewport_scale_x, t.viewport_scale_y, t.viewport_center_x,
                          t.viewport_center_y, t.viewport_offset_x, t.viewport_offset_y};
+    mod_extend_far(camera, m);
     return camera;
 }
 
@@ -1175,7 +1211,10 @@ void render_reset() {
     for (const auto &[id, mesh] : m.statics) statics.push_back(id);
     for (const std::uint32_t id : statics) render_free_static(id);
     m.terrains.clear();
+    m.far_override = 0.0f;
 }
+
+void render_set_far(float distance) { mod_render().far_override = distance > 0.0f ? distance : 0.0f; }
 
 CameraInfo render_camera() {
     const ModRenderState &m = mod_render();
@@ -1184,6 +1223,8 @@ CameraInfo render_camera() {
     info.valid = true;
     info.view_from_world.m = m.camera_view;
     info.clip_from_world.m = m.camera_clip;
+    info.near_distance = m.camera_near;
+    info.far_distance = m.camera_far;
     const std::array<float, 16> inverse = mod_affine_inverse(m.camera_view);
     info.position = {inverse[12], inverse[13], inverse[14]};
     const auto unit = [](Vec3 v) {

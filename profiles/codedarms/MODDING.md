@@ -236,7 +236,8 @@ So 1 m = 8.557 units. In the dragon arena the player's collision becomes
 | `render.box(x, y, z, sx, sy, sz [, colour [, yaw]])` | a solid box (centre, full size) |
 | `render.sprite(texture, x, y, z, size [, {colour, rotation, frame, grid = {cols, rows}, additive = true}])` | a square facing the camera: particles, fire, smoke. `frame` picks a cell of a flipbook texture (0-based, row by row); additive adds light (fire, sparks), `additive = false` blends over (smoke) |
 | `render.texture(path)` | load an image for `hud.image` and `render.sprite`, returns an id |
-| `render.camera()` | `{x, y, z, fx, fy, fz, rx, ry, rz, ux, uy, uz}` -- position, forward, right, up |
+| `render.camera()` | `{x, y, z, fx, fy, fz, rx, ry, rz, ux, uy, uz, near, far}` -- position, forward, right, up, and the view distances drawn |
+| `render.far(distance)` | draw mod geometry out to this view distance (game units; 0 = the game's own far plane, 1209 units in most stages). Only while the game's own world is hidden: depth no longer matches the game's |
 | `render.to_screen(x, y, z)` | the HUD position of a world point (nil behind the camera) |
 | `render.stats()` | what was drawn last frame |
 | `render.camera_hint(x, y, z)` | roughly where the scene camera is, when the game's level is hidden |

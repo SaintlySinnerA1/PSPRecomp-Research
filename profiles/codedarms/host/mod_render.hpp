@@ -85,8 +85,13 @@ struct CameraInfo {
     Mat4 view_from_world;
     Mat4 clip_from_world;
     Vec3 position, forward, right, up;
+    float near_distance{0.0f}, far_distance{0.0f};  // view distances of the depth range as drawn (0 = unknown)
 };
 CameraInfo render_camera();
+// Mod geometry is drawn out to this view distance (game units) instead of the
+// game's own far plane; 0 = the game's. Only for scenes that are all mod
+// geometry (the game's world hidden): depth no longer matches the game's.
+void render_set_far(float distance);
 // A world point in the game's 480x272 picture coordinates; false when it is
 // behind the camera.
 bool render_to_screen(const Vec3 &point, float &x, float &y);
