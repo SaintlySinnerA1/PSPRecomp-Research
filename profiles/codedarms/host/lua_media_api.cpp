@@ -270,6 +270,24 @@ int l_model_info(lua_State *L) {
     return 1;
 }
 
+// model:bounds() -> minx, miny, minz, maxx, maxy, maxz of the skinned
+// vertices in bind pose (model space: Y up, metres for DAO models).
+int l_model_bounds(lua_State *L) {
+    const mod::Model &model = check_model(L, 1).asset->model;
+    mod::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (const auto &mesh : model.meshes)
+        for (const auto &primitive : mesh) {
+            if (!primitive.skinned) continue;
+            for (const auto &v : primitive.vertices) {
+                lo = {std::min(lo.x, v.position.x), std::min(lo.y, v.position.y), std::min(lo.z, v.position.z)};
+                hi = {std::max(hi.x, v.position.x), std::max(hi.y, v.position.y), std::max(hi.z, v.position.z)};
+            }
+        }
+    if (lo.x > hi.x) return 0;
+    for (const float f : {lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) lua_pushnumber(L, f);
+    return 6;
+}
+
 // inst:play(name | index | nil[, {loop=true, fade=0.2, speed=1}])
 int l_inst_play(lua_State *L) {
     mod::ModelInstance &inst = check_instance(L, 1);
@@ -1071,6 +1089,7 @@ const luaL_Reg kModelMethods[] = {
     {"animations", guarded<l_model_animations>},
     {"nodes", guarded<l_model_nodes>},
     {"info", guarded<l_model_info>},
+    {"bounds", guarded<l_model_bounds>},
     {nullptr, nullptr},
 };
 

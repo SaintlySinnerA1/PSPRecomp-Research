@@ -57,6 +57,7 @@ constexpr std::uint32_t kCreaturePosition = 0x1E0u;
 constexpr std::uint32_t kCreaturePreviousPosition = 0x1C0u;  // last frame's (Creature_Collide sweeps from it)
 constexpr std::uint32_t kCreatureFramePosition = 0x1B0u;     // another per-frame copy
 constexpr std::uint32_t kPlayerLastValidPosition = 0x7C0u;   // Player_StateMain restores from it
+constexpr std::uint32_t kCreatureModelMatrix = 0x60u;        // ptr: model world matrix (HumanModel_GetMatrix)
 constexpr std::uint32_t kYaw = 0x51Cu;          // radians; 0 faces +Z, pi/2 faces +X
 constexpr std::uint32_t kPitch = 0x524u;
 constexpr std::uint32_t kMaxHealth = 0x8DAu;    // s16
@@ -210,6 +211,11 @@ inline void heal(GuestMemory &memory, std::uint32_t player) {
 inline void teleport(GuestMemory &memory, std::uint32_t object, const float target[3]) {
     const bool creature = (memory.load32(object + kObjFlags) & kFlagCreature) != 0u;
     const bool player = creature && is_player(memory, object);
+    // The model's world matrix (translation at +0x30): the game reads the
+    // position back from it on its next logic step.
+    const std::uint32_t matrix = creature ? memory.load32(object + kCreatureModelMatrix) : 0u;
+    if (matrix != 0u && memory.contains(matrix, 0x40u))
+        for (std::uint32_t i = 0; i < 3u; ++i) store_float(memory, matrix + 0x30u + i * 4u, target[i]);
     for (std::uint32_t i = 0; i < 3u; ++i) {
         if (creature) {
             store_float(memory, object + kCreaturePosition + i * 4u, target[i]);

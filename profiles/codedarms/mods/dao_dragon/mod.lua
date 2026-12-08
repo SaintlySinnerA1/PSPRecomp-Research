@@ -8,13 +8,43 @@
 
 local LEVEL = "lak403d"
 local AREA = "urn220ar_mountain_top.are"
-local LSCALE = 3.15                       -- game units per metre (Coded Arms eye height)
+
+-- One world-unit conversion for everything from Dragon Age (map, dragon,
+-- people). Coded Arms' standing eye height is 15.0 units (kStanceEyeHeight
+-- 0x08A34890); the DAO adult human male's eyes are 1.753 m above his soles
+-- (hm_* skeleton, eye_Left/eye_Right, standing idle mh_m.p). So:
+local EYE_UNITS, EYE_METRES = 15.0, 1.753
+local LSCALE = EYE_UNITS / EYE_METRES     -- 8.557 game units per metre
+local M = LSCALE
+
 local ENTRY = {193.4, 258.0, -52.2}       -- DAO: the path in from the Gauntlet
 local PERCH = {216.6, 212.05, -23.6}      -- DAO: urn220cr_dragon
 local CENTRE = {196.0, 190.0, -53.0}      -- DAO: middle of the fighting ground
 local DRAGON_HP = 4000
 
-local A = "c_dragona."                    -- the High Dragon's animation set
+-- urn220cr_dragon.utc is appearance 66 "Dragon, High" in APR_base: model
+-- CN_BDY_HDGa (+ head CN_HED_HDGa), model scale 1, animation sets
+-- C_HIGHDRAGa_*.anb -> c_highdrag.*.ani.
+local DRAGON_MODEL = "cn_bdy_hdga_0.mmh"
+local DRAGON_PARTS = {"cn_hed_hdga_0.mmh"}
+local A = "c_highdrag."
+
+-- The Coded Arms player's body in the DAO world (metres): the DAO adult
+-- human male (APR_base row 15 "Human" and the hm_* meshes).
+local PLAYER = {
+  height = 1.83,   -- soles to scalp (hm_boo_meda + hm_uhm_basa, standing)
+  radius = 0.35,   -- APR_base PERSPACE
+  jump = 0.6,      -- peak of a standing jump (DAO has none; Coded Arms' is 3.5 m here)
+}
+local CA_JUMP_PEAK = 29.9                 -- units, measured
+local CA_JUMP_ENTER = 0x08895880          -- PlayerLeg_JumpEnter: vertical speed -> player +0x37C
+
+-- A standard DAO human for scale checks (APR_base "Human Guard Ambient" look).
+local HUMAN = {
+  mmh = "hm_arm_meda_0.mmh",
+  parts = {"hm_uhm_basa_0.mmh", "hm_boo_meda_0.mmh", "hm_glv_meda_0.mmh", "hm_har_ha1a_0.mmh"},
+  animations = {"mh_m.p", "mh_m.mov_wf", "mh_m.mov_rf"},
+}
 
 ---------------------------------------------------------------------------
 -- State
@@ -22,13 +52,14 @@ local A = "c_dragona."                    -- the High Dragon's animation set
 local S = {
   level = nil, area = nil, waypoints = {},
   active = false, hidden = false,
-  dscale = LSCALE * 3.0,
+  dscale = LSCALE,      -- the dragon at DAO's own size
   damage = 0.6,         -- dragon damage per point of Coded Arms attack (pistol: 68 -> 41 on the chest)
   god = false, ai = true, show_hitboxes = false,
 }
 
 local D = nil          -- the dragon (see spawn_dragon)
 local clear_stage_objects  -- defined with the hitbox proxies
+local player_body          -- defined after the arena
 local proxies = {}     -- hitbox proxies by guest pointer
 local hidden_props = {} -- stage props hidden while the encounter runs
 local pending = {}     -- spawned soldiers not created yet: {id, part, tries}
@@ -92,7 +123,9 @@ local function enter_arena()
   if not load_area() then return false end
   local px, py, pz = game.pos()
   S.level:place(px, py, pz, LSCALE, ENTRY[1], ENTRY[2], ENTRY[3], 0)
+  S.room = S.room or math.max(1, game.read8(game.player() + 0xB4))
   S.level:collide(true, true)
+  player_body(true)
   hide_game_level(true)
   local g = ground(px, pz, py + 100)
   if g then game.setpos(game.player(), px, g + 1, pz) end
@@ -106,8 +139,54 @@ end
 
 local function teleport(p)
   local x, y, z = to_game(p)
-  local g = ground(x, z, y + 60) or y
+  local g = ground(x, z, y + 7 * M) or y
   game.setpos(game.player(), x, g + 1, z)
+end
+
+-- The player's collision cylinder (+0x388 height, +0x38C radius) sized as a
+-- DAO human while in the arena; Coded Arms' own values come back on leaving.
+function player_body(on)
+  local p = game.player()
+  if not p then return end
+  if on then
+    if not S.body then S.body = {h = game.readf(p + 0x388), r = game.readf(p + 0x38C)} end
+    game.writef(p + 0x388, PLAYER.height * M)
+    game.writef(p + 0x38C, PLAYER.radius * M)
+  elseif S.body then
+    game.writef(p + 0x388, S.body.h)
+    game.writef(p + 0x38C, S.body.r)
+    S.body = nil
+  end
+end
+
+-- Coded Arms puts any creature that leaves its stage's cell grid (40-unit
+-- cells, Level_GetCellAtPos) back on its nearest waypoint (0x0888A6B0). At
+-- DAO's real size the Mountain Top is bigger than the stage, so while it is
+-- loaded "no cell" counts as the room the player entered from.
+game.hook(0x088E8948, "dao_dragon_cells", function(call)
+  if S.active and call.v0 == 0 then return S.room or 1 end
+end, "after")
+
+-- Jump height: the jump's vertical speed is scaled once it is set; the peak
+-- goes with its square.
+game.hook(CA_JUMP_ENTER, "dao_dragon_jump", function()
+  if not S.active then return end
+  local p = game.player()
+  if p then game.writef(p + 0x37C, game.readf(p + 0x37C) * math.sqrt(PLAYER.jump * M / CA_JUMP_PEAK)) end
+end, "after")
+
+-- The reference human stands beside the player (to their side, a little ahead), facing them.
+local function spawn_human()
+  if not S.active and not enter_arena() then return end
+  if not S.human_model then S.human_model = model.load("dao:" .. HUMAN.mmh, {parts = HUMAN.parts, animations = HUMAN.animations}) end
+  local px, py, pz = game.pos()
+  local yaw = game.yaw()
+  local rx, rz = math.cos(yaw), -math.sin(yaw)   -- sideways
+  local x, z = px + rx * 1.2 * M + math.sin(yaw) * 0.6 * M, pz + rz * 1.2 * M + math.cos(yaw) * 0.6 * M
+  local g = ground(x, z, py + 3 * M) or py
+  S.human = {inst = S.human_model:instance(), x = x, y = g, z = z, yaw = yaw_to(x, z, px, pz)}
+  S.human.inst:play("mh_m.p", {loop = true})
+  toast("A Dragon Age human (1.83 m) stands beside you.", 3)
 end
 
 ---------------------------------------------------------------------------
@@ -120,12 +199,12 @@ local HUMAN_STATE_MAIN, EMPTY_FN = 0x0888BBAC, 0x088417EC
 local ALWAYS_TRUE, EMPTY_FN2 = 0x08990440, 0x088417F4
 local CYLINDER_TEST, SET_CULLED, KILL = 0x088853A8, 0x08890FA8, 0x088EA96C
 
-local PARTS = {  -- bone, radius and height (metres, before the dragon scale), damage multiplier, lockable
-  {name = "head", bone = "Head", r = 0.32, h = 0.7, mult = 2.0, lock = true},
-  {name = "neck", bone = "Neck04", r = 0.25, h = 0.6, mult = 1.2, lock = false},
-  {name = "chest", bone = "Chest1", r = 0.6, h = 1.3, mult = 1.0, lock = true},
-  {name = "hips", bone = "Pelvis", r = 0.55, h = 1.2, mult = 1.0, lock = false},
-  {name = "tail", bone = "Tail03", r = 0.3, h = 0.6, mult = 0.6, lock = false},
+local PARTS = {  -- cn_bdy_hdga bone, radius and height (metres at DAO size), damage multiplier, lockable
+  {name = "head", bone = "Head", r = 1.1, h = 1.8, mult = 2.0, lock = true},
+  {name = "neck", bone = "Neck03", r = 0.9, h = 1.6, mult = 1.2, lock = false},
+  {name = "chest", bone = "Spine04", r = 2.2, h = 3.4, mult = 1.0, lock = true},
+  {name = "hips", bone = "Pelvis", r = 2.0, h = 3.0, mult = 1.0, lock = false},
+  {name = "tail", bone = "Tail03", r = 0.9, h = 1.4, mult = 0.6, lock = false},
 }
 
 local function setvec(ptr, x, y, z) game.writef(ptr, x); game.writef(ptr + 4, y); game.writef(ptr + 8, z) end
@@ -251,29 +330,43 @@ local function play(name, opts)
   D.anim = name
   D.anim_t = 0
   D.inst:play(A .. name, opts or {loop = false, fade = 0.2})
+  if S.log_hits then print(("dragon anim %s (%s)"):format(name, D.state)) end
+  local _, _, dur = D.inst:animation()
+  D.dur = dur or 1
 end
+
+-- Metres on the dragon's own scale (1.0 = DAO's original size).
+local function m(x) return x * S.dscale end
 
 local function spawn_dragon(where)
   if not S.active and not enter_arena() then return end
   if not S.model then
     local t0 = now()
-    S.model = model.load("dao:c_dragona_0.mmh", {animations = "c_dragona.*"})
+    S.model = model.load("dao:" .. DRAGON_MODEL, {parts = DRAGON_PARTS, animations = A .. "*"})
     toast(("High Dragon loaded in %.2fs (%d animations)"):format(now() - t0, S.model:info().animations))
   end
   proxies_remove()
   local p = where == "perch" and PERCH or CENTRE
   local x, y, z = to_game(p)
-  y = ground(x, z, y + 30) or y
+  y = ground(x, z, y + 4 * M) or y
   D = {
     inst = S.model:instance(), x = x, y = y, z = z, alt = 0, yaw = 0,
-    hp = DRAGON_HP, state = "idle", t = 0, cd = {breath = 4, slam = 8, roar = 0, melee = 0},
-    perched = where == "perch", hits = 0, dead = false,
+    hp = DRAGON_HP, state = "idle", t = 0,
+    cd = {breath = 6, spit = 3, fly = 10, roar = 0, buffet = 8, melee = 0, sweep = 4},
+    perched = where == "perch", hits = 0, dead = false, shots = {},
   }
   local px, _, pz = game.pos()
   D.yaw = yaw_to(x, z, px, pz)
-  play(D.perched and "p" or "rdy", {loop = true})
+  if D.perched then
+    play("rst", {loop = true})
+    toast("The High Dragon rests on its perch.")
+  else
+    -- talent_stomp: the landing, from 25 m up and behind, built into the animation.
+    D.state, D.hit_done = "landing", false
+    play("tal_appr", {loop = false, fade = 0})
+    toast("The High Dragon lands!")
+  end
   proxies_spawn()
-  toast(D.perched and "The High Dragon watches from its perch." or "The High Dragon lands.")
 end
 
 local function remove_dragon()
@@ -287,8 +380,9 @@ local function hurt_player(attack)
   pcall(game.damage, game.player(), attack, nil, 0)
 end
 
--- Distance from the dragon's snout (its body is long) and the angle of the
--- player from where it faces, measured at its hips.
+-- Distance from the dragon's head (its body is long) and the angle of the
+-- player from where it faces, measured at its origin. ang > 0 is the
+-- dragon's left (DAO's "l" animations turn that way).
 local function player_rel()
   local px, py, pz = game.pos()
   local hx, _, hz = D.inst:node("Head")
@@ -297,62 +391,131 @@ local function player_rel()
   return d, ang, px, py, pz
 end
 
--- The dragon's reach scales with its size.
-local function reach() return 1.6 * S.dscale end
--- How far the snout is ahead of the hips.
-local function snout() return 2.4 * S.dscale end
+-- Measured on cn_bdy_hdga in its ready pose: head 5 m ahead of the origin.
+local function snout() return m(5.0) end
+local function reach() return m(6.0) end
 
 local ACT = {}
+local function to_idle() D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
 
--- Melee: front attacks, the back kick and the tail.
+-- Melee from c_highdraga_cbt.anb: talent_attk_FL/FR (front, by side),
+-- talent_attk_BL/BR (behind), talent_kickback (tail sweep).
 function ACT.melee(front)
-  local choice
-  if front then
-    local pool = {"atk_v1", "atk_v2", "atk_v3", "tal_rake", "tal_shred"}
-    choice = pool[math.random(#pool)]
+  local _, ang = player_rel()
+  local left = ang > 0
+  local pool
+  if front ~= false then
+    pool = left and {"fl_atk_v2", "fl_atk_v3", "tal_l_ram"} or {"fr_atk_v2", "fr_atk_v3", "tal_r_ram"}
   else
-    choice = "tal_kckbk"
+    pool = left and {"bl_atk_v1", "bl_atk_v2", "bl_atk_v3", "tal_swp_tl"} or {"br_atk_v1", "br_atk_v2", "br_atk_v3", "tal_swp_tl"}
   end
-  D.state, D.t, D.hit_done = "melee", 0, false
-  D.hit_at = ({atk_v1 = 0.7, atk_v2 = 0.7, atk_v3 = 0.8, tal_rake = 0.9, tal_shred = 1.0, tal_kckbk = 0.6})[choice] or 0.7
-  D.front = front
+  local choice = pool[math.random(#pool)]
+  D.state, D.t, D.hit_done, D.front = "melee", 0, false, front ~= false
   play(choice)
+  D.hit_at = D.dur * 0.45
 end
 
+-- talent_sweep: a wide swipe to the side.
+function ACT.sweep()
+  D.state, D.t, D.hit_done = "sweep", 0, false
+  D.cd.sweep = 8
+  play("tal_swp")
+  D.hit_at = D.dur * 0.45
+end
+
+-- talent_ranged_v1: the fire breath.
 function ACT.breath()
   D.state, D.t = "breath", 0
-  D.cd.breath = 9 + math.random() * 4
-  play(S.anim_breath or "tal_spt")
+  D.cd.breath = 12 + math.random() * 4
+  play("tal_flm")
   toast("The dragon breathes fire!", 2)
+end
+
+-- talent_ranged_v2: a spat fireball.
+function ACT.spit()
+  D.state, D.t, D.hit_done = "spit", 0, false
+  D.cd.spit = 7 + math.random() * 3
+  play("tal_spt")
+  D.hit_at = D.dur * 0.45
+end
+
+-- talent_slam: the wing buffet.
+function ACT.buffet()
+  D.state, D.t, D.hit_done = "buffet", 0, false
+  D.cd.buffet = 14
+  play("tal_bfft")
+  D.hit_at = D.dur * 0.5
 end
 
 function ACT.roar()
   D.state, D.t = "roar", 0
   D.cd.roar = 25
-  play(S.anim_roar or "tal_cst_s")
+  play("tal_threaten")
 end
 
--- Flight: the dragon takes off, flies over the arena (through the area's
--- original ai_move waypoints) and slams down on the player.
-function ACT.fly()
+-- Turning on the spot: DAO extracts the rotation from tn30/tn90/tn180, so
+-- the yaw is turned here over the animation.
+function ACT.turn(by)
+  local a = math.abs(by)
+  local name, angle
+  if a > 2.4 then name, angle = "tn180", math.pi
+  elseif a > 1.1 then name, angle = "tn90", math.pi / 2
+  else name, angle = "tn30", math.pi / 6 end
+  D.state, D.t = "turn", 0
+  D.turn_from, D.turn_by = D.yaw, (by > 0 and 1 or -1) * math.min(a, angle)
+  play(name .. (by > 0 and "l" or "r"), {loop = false, fade = 0.15})
+end
+
+-- Flight: fly_short / fly_long rise and settle in place (the travel is
+-- extracted), so the dragon is moved here: a hop towards the player, or a
+-- long flight over the arena through one of the area's ai_move waypoints.
+function ACT.fly(long)
   local px, py, pz = game.pos()
   D.state, D.t = "fly", 0
-  D.from = {D.x, D.y, D.z}
-  -- Via a waypoint on the way, as the original fly-and-slam movement does.
+  D.from = {D.x, D.y + D.alt, D.z}
+  D.alt = 0
   local via = nil
-  if #S.waypoints > 0 then
+  if long ~= false and #S.waypoints > 0 then
     local w = S.waypoints[math.random(#S.waypoints)]
     local wx, wy, wz = to_game(w)
     via = {wx, wy, wz}
   end
   D.via = via
   local back = yaw_to(px, pz, D.x, D.z)
-  local lx, lz = px + math.sin(back) * (snout() + reach() * 0.6), pz + math.cos(back) * (snout() + reach() * 0.6)
-  D.to = {lx, ground(lx, lz, py + 60) or py, lz}
-  D.fly_time = 3.2
-  D.cd.slam = 14 + math.random() * 6
-  play(S.anim_fly or "dppr", {loop = true, fade = 0.3})
-  toast("The dragon takes to the air!", 2)
+  local k = snout() + reach() * 0.8
+  local lx, lz = px + math.sin(back) * k, pz + math.cos(back) * k
+  if long == false then
+    -- A hop: at most 14 m of the way.
+    local dx, dz = lx - D.x, lz - D.z
+    local len = math.sqrt(dx * dx + dz * dz)
+    local maxd = m(14)
+    if len > maxd then lx, lz = D.x + dx / len * maxd, D.z + dz / len * maxd end
+  end
+  D.to = {lx, ground(lx, lz, py + 8 * M) or py, lz}
+  D.cd.fly = 16 + math.random() * 6
+  play(long == false and "fly_short" or "fly_long", {loop = false, fade = 0.2})
+  D.fly_time = D.dur
+  D.fly_peak = long == false and m(3) or m(10)
+  if long ~= false then toast("The dragon takes to the air!", 2) end
+end
+
+local function face_player(dt, rate)
+  local _, _, px, _, pz = player_rel()
+  D.yaw = D.yaw + wrap(yaw_to(D.x, D.z, px, pz) - D.yaw) * math.min(1, dt * rate)
+end
+
+local function update_shots(dt)
+  local px, py, pz = game.pos()
+  for i = #D.shots, 1, -1 do
+    local s = D.shots[i]
+    s.t = s.t + dt
+    local f = math.min(1, s.t / s.time)
+    s.x, s.y, s.z = s.a[1] + (s.b[1] - s.a[1]) * f, s.a[2] + (s.b[2] - s.a[2]) * f, s.a[3] + (s.b[3] - s.a[3]) * f
+    if f >= 1 then
+      if dist2(s.x, s.z, px, pz) < 3.0 * M and math.abs(py - s.y) < 4 * M then hurt_player(30); toast("Burned!", 1) end
+      table.remove(D.shots, i)
+    end
+  end
 end
 
 local function update_dragon(dt)
@@ -361,17 +524,19 @@ local function update_dragon(dt)
   inst:update(dt)
   D.t = D.t + dt
   for k, v in pairs(D.cd) do D.cd[k] = math.max(0, v - dt) end
+  update_shots(dt)
 
   if D.dead then
     if D.state == "dying" and inst:finished() then
       D.state = "dead_loop"
-      play("die_lp_v1", {loop = true})
+      play("die_lp", {loop = true})
     end
     return
   end
 
   if D.hp <= 0 then
-    D.dead, D.state = true, "dying"
+    D.dead, D.state, D.flame, D.alt = true, "dying", false, 0
+    D.y = ground(D.x, D.z, D.y + 8 * M) or D.y
     play("die_v1", {loop = false, fade = 0.15})
     proxies_remove()
     toast("THE HIGH DRAGON IS SLAIN", 8)
@@ -381,11 +546,20 @@ local function update_dragon(dt)
   local d, ang, px, py, pz = player_rel()
 
   if D.perched then
-    D.yaw = D.yaw + wrap(yaw_to(D.x, D.z, px, pz) - D.yaw) * math.min(1, dt * 2)
-    if S.ai and (d < 160 or D.hits > 0) then
+    face_player(dt, 1)
+    if S.ai and (d < m(45) or D.hits > 0) then
       D.perched = false
-      ACT.fly()
+      ACT.fly(true)
     end
+    return
+  end
+
+  if D.state == "landing" then
+    if not D.hit_done and D.t > D.dur * 0.8 then
+      D.hit_done = true
+      if dist2(D.x, D.z, px, pz) < m(9) then hurt_player(40); toast("Crushed!", 1.5) end
+    end
+    if inst:finished() then to_idle() end
     return
   end
 
@@ -393,89 +567,104 @@ local function update_dragon(dt)
     local f = math.min(1, D.t / D.fly_time)
     local a, b = D.from, D.to
     local mid = D.via or {(a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}
-    -- Quadratic curve through the waypoint, lifted into the sky.
-    local u = 1 - f
-    D.x = u * u * a[1] + 2 * u * f * mid[1] + f * f * b[1]
-    D.z = u * u * a[3] + 2 * u * f * mid[3] + f * f * b[3]
-    local base = u * a[2] + f * b[2]
-    D.alt = math.sin(f * math.pi) * 18 * S.dscale / LSCALE
-    D.y = base
-    local tx = (f < 0.98) and (2 * u * (mid[1] - a[1]) + 2 * f * (b[1] - mid[1])) or 0
-    local tz = (f < 0.98) and (2 * u * (mid[3] - a[3]) + 2 * f * (b[3] - mid[3])) or 0
-    if tx ~= 0 or tz ~= 0 then D.yaw = D.yaw + wrap(math.atan(tx, tz) - D.yaw) * math.min(1, dt * 4) end
+    -- Ease in and out, along a curve through the waypoint.
+    local e = f * f * (3 - 2 * f)
+    local u = 1 - e
+    D.x = u * u * a[1] + 2 * u * e * mid[1] + e * e * b[1]
+    D.z = u * u * a[3] + 2 * u * e * mid[3] + e * e * b[3]
+    D.y = u * a[2] + e * b[2]
+    D.alt = math.sin(f * math.pi) * D.fly_peak
+    local tx = 2 * u * (mid[1] - a[1]) + 2 * e * (b[1] - mid[1])
+    local tz = 2 * u * (mid[3] - a[3]) + 2 * e * (b[3] - mid[3])
+    if f < 0.8 and (tx ~= 0 or tz ~= 0) then
+      D.yaw = D.yaw + wrap(math.atan(tx, tz) - D.yaw) * math.min(1, dt * 3)
+    else
+      face_player(dt, 2)
+    end
     if f >= 1 then
       D.alt = 0
-      D.y = ground(D.x, D.z, D.y + 40) or D.y
-      D.state, D.t, D.hit_done = "slam", 0, false
-      play("tal_slam")
+      D.y = ground(D.x, D.z, D.y + 8 * M) or D.y
+      to_idle()
     end
     return
   end
 
-  if D.state == "slam" then
-    if not D.hit_done and D.t > 0.35 then
-      D.hit_done = true
-      if d < reach() * 2.0 then hurt_player(60); toast("Slammed!", 1.5) end
-    end
-    if inst:finished() or D.t > 3 then D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
+  if D.state == "turn" then
+    local f = math.min(1, D.t / math.max(0.1, D.dur * 0.85))
+    D.yaw = wrap(D.turn_from + D.turn_by * f * f * (3 - 2 * f))
+    if inst:finished() or D.t > D.dur then to_idle() end
     return
   end
 
-  if D.state == "melee" then
+  if D.state == "melee" or D.state == "sweep" then
     if not D.hit_done and D.t >= D.hit_at then
       D.hit_done = true
       local hips = dist2(D.x, D.z, px, pz)
-      local hit = D.front and d < reach() * 1.3 and math.abs(ang) < 1.1 or
-        (not D.front and hips < snout() * 1.3 and math.abs(ang) > 2.0)
-      if hit then hurt_player(D.front and 35 or 25) end
+      local hit
+      if D.state == "sweep" then hit = hips < m(11) and math.abs(ang) > 0.5 and math.abs(ang) < 2.4
+      elseif D.front then hit = d < reach() * 1.2 and math.abs(ang) < 1.0
+      else hit = hips < m(12) and math.abs(ang) > 1.8 end
+      if hit then hurt_player(D.state == "sweep" and 30 or (D.front and 35 or 25)) end
     end
-    if inst:finished() or D.t > 4 then D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
+    if inst:finished() or D.t > D.dur + 0.5 then to_idle() end
+    return
+  end
+
+  if D.state == "buffet" then
+    if not D.hit_done and D.t >= D.hit_at then
+      D.hit_done = true
+      if d < m(14) then hurt_player(30); toast("Blown back by the wings!", 1.5) end
+    end
+    if inst:finished() then to_idle() end
+    return
+  end
+
+  if D.state == "spit" then
+    face_player(dt, 1.5)
+    if not D.hit_done and D.t >= D.hit_at then
+      D.hit_done = true
+      local hx, hy, hz = D.inst:node("Head")
+      if hx then
+        local dd = dist2(hx, hz, px, pz)
+        D.shots[#D.shots + 1] = {a = {hx, hy, hz}, b = {px, py + 1 * M, pz}, x = hx, y = hy, z = hz, t = 0, time = math.max(0.3, dd / (25 * M))}
+      end
+    end
+    if inst:finished() then to_idle() end
     return
   end
 
   if D.state == "breath" then
-    D.yaw = D.yaw + wrap(yaw_to(D.x, D.z, px, pz) - D.yaw) * math.min(1, dt * 1.2)
-    if D.t > 0.5 and D.t < 2.6 then
-      D.flame = true
-      if d < 30 * S.dscale / LSCALE and math.abs(ang) < 0.45 then
-        D.burn = (D.burn or 0) + dt
-        if D.burn > 0.25 then D.burn = 0; hurt_player(8) end
-      end
-    else
-      D.flame = false
+    face_player(dt, 0.8)
+    -- The flame comes out between 1.4 s and 4.0 s of tal_flm.
+    D.flame = D.t > 1.4 and D.t < 4.0
+    if D.flame and d < m(22) and math.abs(ang) < 0.4 then
+      D.burn = (D.burn or 0) + dt
+      if D.burn > 0.25 then D.burn = 0; hurt_player(8) end
     end
-    if inst:finished() or D.t > 3.2 then D.flame = false; D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
+    if inst:finished() then D.flame = false; to_idle() end
     return
   end
 
-  if D.state == "roar" or D.state == "flinch" then
-    if inst:finished() or D.t > 3 then D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
+  if D.state == "roar" or D.state == "flinch" or D.state == "anim" then
+    if inst:finished() or D.t > D.dur + 0.5 then to_idle() end
     return
   end
 
   if not S.ai then return end
 
-  -- Choose: melee in reach, breath at mid range, fly when far, else walk.
-  local turn = wrap(yaw_to(D.x, D.z, px, pz) - D.yaw)
+  -- Choose, as the original combat set does: claws and rams in front, the
+  -- tail behind, sweeps to the side, fire at range, flight when far.
   local hips = dist2(D.x, D.z, px, pz)
-  if hips < snout() * 1.1 and math.abs(ang) > 2.2 then ACT.melee(false) return end
-  if d < reach() and math.abs(turn) < 0.6 then ACT.melee(true) return end
+  if hips < m(12) and math.abs(ang) > 2.0 then ACT.melee(false) return end
+  if D.cd.sweep == 0 and hips < m(10) and math.abs(ang) > 0.7 and math.abs(ang) <= 2.0 then ACT.sweep() return end
+  if d < reach() and math.abs(ang) < 0.7 then ACT.melee(true) return end
   if D.cd.roar == 0 and D.hp < DRAGON_HP * 0.5 and not D.roared_half then D.roared_half = true; ACT.roar() return end
-  if D.cd.breath == 0 and d > reach() * 0.8 and d < 30 * S.dscale / LSCALE and math.abs(turn) < 0.5 then ACT.breath() return end
-  if D.cd.slam == 0 and d > 45 * S.dscale / LSCALE then ACT.fly() return end
-
-  -- Turn and walk.
-  local rate = 1.3
-  D.yaw = D.yaw + math.max(-rate * dt, math.min(rate * dt, turn))
-  if d > reach() * 0.85 then
-    if D.state ~= "walk" then D.state = "walk"; play("wkf", {loop = true, fade = 0.3}) end
-    local speed = 1.9 * S.dscale
-    local nx, nz = D.x + math.sin(D.yaw) * speed * dt, D.z + math.cos(D.yaw) * speed * dt
-    local g = ground(nx, nz, D.y + 30)
-    if g and math.abs(g - D.y) < 6 * S.dscale / LSCALE then D.x, D.z, D.y = nx, nz, g end
-  elseif D.state ~= "idle" then
-    D.state = "idle"; play("rdy", {loop = true})
-  end
+  if D.cd.buffet == 0 and d < m(12) then ACT.buffet() return end
+  if math.abs(ang) > 0.45 then ACT.turn(ang) return end
+  if D.cd.breath == 0 and d < m(20) then ACT.breath() return end
+  if D.cd.spit == 0 and d > m(12) then ACT.spit() return end
+  if D.cd.fly == 0 and d > m(30) then ACT.fly(true) return end
+  if d > reach() * 1.1 and D.t > 1.0 then ACT.fly(false) return end
 end
 
 -- Damage from the game's own weapons, through the hitbox proxies.
@@ -508,19 +697,36 @@ local function draw_dragon()
   if not D then return end
   D.inst:draw(D.x, D.y + D.alt, D.z, D.yaw, S.dscale)
   if D.flame then
-    local hx, hy, hz = D.inst:node("Head")
+    -- From the mouth towards the dragon's target, spreading as it goes. The
+    -- breath is aimed (DAO's talent targets a creature), so it follows the
+    -- player within the head's turn.
+    local hx, hy, hz = D.inst:node("Jaw")
+    if not hx then hx, hy, hz = D.inst:node("Head") end
+    local px, py, pz = game.pos()
     if hx then
-      local fx, fz = math.sin(D.yaw), math.cos(D.yaw)
-      for i = 1, 26 do
+      local tx, ty, tz = px - hx, py + 1.2 * M - hy, pz - hz
+      local l = math.sqrt(tx * tx + ty * ty + tz * tz)
+      if l > 0 then tx, ty, tz = tx / l, ty / l, tz / l end
+      local cam = render.camera()
+      for _ = 1, 70 do
         local k = math.random()
-        local len = k * 30 * S.dscale / LSCALE
-        local spread = k * 0.45
-        local a = D.yaw + (math.random() - 0.5) * spread * 2
-        local x, z = hx + math.sin(a) * len, hz + math.cos(a) * len
-        local y = hy - k * 4 + (math.random() - 0.5) * 4 * k
-        local s = 1 + k * 5
-        render.box(x, y, z, s, s, s, FIRE[math.random(#FIRE)])
+        local len = k * m(22)
+        local spread = k * m(3.5)
+        local x = hx + tx * len + (math.random() - 0.5) * spread
+        local y = hy + ty * len + (math.random() - 0.5) * spread * 0.6
+        local z = hz + tz * len + (math.random() - 0.5) * spread
+        local near = cam and ((x - cam.x) ^ 2 + (y - cam.y) ^ 2 + (z - cam.z) ^ 2) < (2.5 * M) ^ 2
+        if not near then
+          local s = m(0.12 + k * 0.7)
+          render.box(x, y, z, s, s, s, FIRE[math.random(#FIRE)] .. "c0")
+        end
       end
+    end
+  end
+  for _, s in ipairs(D.shots) do
+    for _ = 1, 6 do
+      local j = m(0.8)
+      render.box(s.x + (math.random() - 0.5) * j, s.y + (math.random() - 0.5) * j, s.z + (math.random() - 0.5) * j, m(0.9), m(0.9), m(0.9), FIRE[math.random(#FIRE)])
     end
   end
   if S.show_hitboxes then
@@ -564,9 +770,37 @@ local anim_list, anim_i = nil, 1
 local function anims()
   if not anim_list and S.model then
     anim_list = {}
-    for _, n in ipairs(S.model:animations()) do anim_list[#anim_list + 1] = n:gsub("^c_dragona%.", "") end
+    for _, n in ipairs(S.model:animations()) do anim_list[#anim_list + 1] = (n:gsub("^c_highdrag%.", "")) end
   end
   return anim_list or {}
+end
+
+local ACTIONS = {
+  {"front claws", function() ACT.melee(true) end}, {"back claws / tail", function() ACT.melee(false) end},
+  {"sweep", function() ACT.sweep() end}, {"fire breath", function() ACT.breath() end},
+  {"fireball", function() ACT.spit() end}, {"wing buffet", function() ACT.buffet() end},
+  {"fly over the arena", function() ACT.fly(true) end}, {"hop towards you", function() ACT.fly(false) end},
+  {"roar", function() ACT.roar() end}, {"turn 90 left", function() ACT.turn(math.pi / 2) end},
+}
+local action_i = 1
+
+local function teleport_near()
+  if not D then return end
+  local k = snout() + m(12)
+  local x, z = D.x + math.sin(D.yaw) * k, D.z + math.cos(D.yaw) * k
+  local g = ground(x, z, D.y + 8 * M) or D.y
+  game.setpos(game.player(), x, g + 1, z)
+  game.setyaw(game.player(), yaw_to(x, z, D.x, D.z))
+end
+
+local function leave()
+  remove_dragon(); S.human = nil
+  if S.level then S.level:collide(false) end
+  hide_game_level(false); S.active = false
+  player_body(false)
+  for ptr in pairs(hidden_props) do local vt = game.read32(ptr + 0xC0)
+    if vt ~= 0 then pcall(game.call, game.read32(vt + 8 + 5 * 4), ptr, 0) end end
+  hidden_props = {}
 end
 
 local ITEMS
@@ -576,35 +810,27 @@ ITEMS = {
   {label = function() return "Dragon: land in the arena" end, run = function() spawn_dragon("centre") end},
   {label = function() return "Dragon: on its perch" end, run = function() spawn_dragon("perch") end},
   {label = function() return "Dragon AI: " .. (S.ai and "ON" or "OFF") end, run = function() S.ai = not S.ai end},
-  {label = function() return "Action: fire breath" end, run = function() if D and not D.dead then D.perched = false; ACT.breath() end end},
-  {label = function() return "Action: melee" end, run = function() if D and not D.dead then D.perched = false; ACT.melee(true) end end},
-  {label = function() return "Action: fly and slam" end, run = function() if D and not D.dead then D.perched = false; ACT.fly() end end},
-  {label = function() return "Action: roar" end, run = function() if D and not D.dead then D.perched = false; ACT.roar() end end},
+  {label = function() return "Action < " .. ACTIONS[action_i][1] .. " >  (cross does it)" end,
+   left = function() action_i = (action_i - 2) % #ACTIONS + 1 end,
+   right = function() action_i = action_i % #ACTIONS + 1 end,
+   run = function() if D and not D.dead then D.perched = false; ACTIONS[action_i][2]() end end},
   {label = function() local a = anims(); return "Animation < " .. (a[anim_i] or "-") .. " >  (cross plays)" end,
    left = function() local a = anims(); anim_i = (anim_i - 2) % math.max(1, #a) + 1 end,
    right = function() local a = anims(); anim_i = anim_i % math.max(1, #a) + 1 end,
-   run = function() local a = anims(); if D and a[anim_i] then D.state = "roar"; D.t = 0; play(a[anim_i]) end end},
-  {label = function() return ("Dragon size < %.1f >"):format(S.dscale / LSCALE) end,
-   left = function() S.dscale = math.max(LSCALE * 0.5, S.dscale - LSCALE * 0.25) end,
-   right = function() S.dscale = math.min(LSCALE * 6, S.dscale + LSCALE * 0.25) end},
+   run = function() local a = anims(); if D and a[anim_i] then D.perched = false; D.state = "anim"; D.t = 0; play(a[anim_i]) end end},
+  {label = function() local f = S.dscale / LSCALE; return ("Dragon size < x%.2f >%s"):format(f, math.abs(f - 1) < 1e-3 and "  (DAO original)" or "") end,
+   left = function() S.dscale = math.max(LSCALE * 0.25, S.dscale - LSCALE * 0.25) end,
+   right = function() S.dscale = math.min(LSCALE * 3, S.dscale + LSCALE * 0.25) end},
   {label = function() return "Dragon: heal" end, run = function() if D then D.hp = DRAGON_HP end end},
   {label = function() return "Dragon: kill" end, run = function() if D then D.hp = 0 end end},
+  {label = function() return S.human and "Scale reference: move the DAO human here" or "Scale reference: spawn a DAO human" end,
+   run = function() spawn_human() end},
   {label = function() return "Show hitboxes: " .. (S.show_hitboxes and "ON" or "OFF") end, run = function() S.show_hitboxes = not S.show_hitboxes end},
   {label = function() return "God mode: " .. (S.god and "ON" or "OFF") end, run = function() S.god = not S.god end},
   {label = function() return "Teleport: entry" end, run = function() if S.active then teleport(ENTRY) end end},
   {label = function() return "Teleport: arena centre" end, run = function() if S.active then teleport(CENTRE) end end},
-  {label = function() return "Teleport: next to the dragon" end,
-   run = function() if D then local k = snout() + reach() * 2.5
-     local x, z = D.x + math.sin(D.yaw) * k, D.z + math.cos(D.yaw) * k
-     local g = ground(x, z, D.y + 40) or D.y
-     print(("teleport %.1f %.1f %.1f (dragon %.1f %.1f)"):format(x, g + 1, z, D.x, D.z))
-     game.setpos(game.player(), x, g + 1, z)
-     game.setyaw(game.player(), yaw_to(x, z, D.x, D.z)) end end},
-  {label = function() return "Leave (back to Coded Arms)" end,
-   run = function() remove_dragon(); if S.level then S.level:collide(false) end; hide_game_level(false); S.active = false
-     for ptr in pairs(hidden_props) do local vt = game.read32(ptr + 0xC0)
-       if vt ~= 0 then pcall(game.call, game.read32(vt + 8 + 5 * 4), ptr, 0) end end
-     hidden_props = {} end},
+  {label = function() return "Teleport: in front of the dragon" end, run = teleport_near},
+  {label = function() return "Leave (back to Coded Arms)" end, run = leave},
   {label = function() return "Close menu" end, run = function() menu.open = false end},
 }
 
@@ -632,7 +858,7 @@ command.add("dragon_dbg", function()
 end, "dragon debug")
 command.add("dragon_do", function(what)
   local f = ACT[what or ""]
-  if f and D then D.perched = false; f(true) else print("dragon_do melee|breath|fly|roar") end
+  if f and D then D.perched = false; f() else print("dragon_do melee|sweep|breath|spit|buffet|fly|roar") end
 end, "make the dragon act")
 
 local BIT = {select = 0x1, r = 0x200, up = 0x10, down = 0x40, left = 0x80, right = 0x20, cross = 0x4000, circle = 0x2000}
@@ -695,10 +921,14 @@ hook.add("frame", "dao_dragon", function()
     if S.clear_t > 1.0 then S.clear_t = 0; clear_stage_objects() end
     S.level:draw()
     if S.god then pcall(game.sethealth, game.player(), 100) end
+    player_body(true)
+    if S.human then S.human.inst:update(dt); S.human.inst:draw(S.human.x, S.human.y, S.human.z, S.human.yaw, M) end
     if D then
-      update_dragon(dt)
+      local ok, err = pcall(update_dragon, dt)
+      if not ok and S.last_err ~= err then S.last_err = err; toast("dragon error: " .. tostring(err), 6) end
       proxies_update()
-      draw_dragon()
+      local ok2, err2 = pcall(draw_dragon)
+      if not ok2 and S.last_err ~= err2 then S.last_err = err2; toast("dragon error: " .. tostring(err2), 6) end
     end
   end
   draw_hud()
@@ -706,9 +936,10 @@ hook.add("frame", "dao_dragon", function()
 end)
 
 command.add("dragon_land", function() spawn_dragon("centre") end, "the dragon lands in the arena")
-command.add("dragon_near", function() ITEMS[17].run() end, "teleport next to the dragon")
+command.add("dragon_near", function() teleport_near() end, "teleport in front of the dragon")
+command.add("dragon_human", function() spawn_human() end, "spawn a DAO human beside you for scale")
 command.add("dragon_hp", function(v) if D then D.hp = tonumber(v) or DRAGON_HP end end, "set the dragon's health")
-command.add("dragon_hits", function(v) S.log_hits = v ~= "off" end, "log every hit on the dragon")
+command.add("dragon_hits", function(v) S.log_hits = v ~= "off" end, "log every hit on the dragon and every animation it plays")
 command.add("dragon_hitboxes", function() S.show_hitboxes = not S.show_hitboxes end, "show the dragon's hitboxes")
 command.add("dragon_ai", function(v) S.ai = v ~= "off"; print("dragon ai", S.ai) end, "dragon AI on/off")
 command.add("dragon_god", function(v) S.god = v ~= "off"; print("dragon god", S.god) end, "player invulnerable to the dragon")
