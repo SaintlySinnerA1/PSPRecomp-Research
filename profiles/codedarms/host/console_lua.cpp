@@ -901,7 +901,10 @@ void lua_console_frame(psprecomp::Runtime &runtime) {
         }
     }
     if (player == 0u && h.last_player != 0u) raise_event(L, "level_end");
-    const bool dead = player != 0u && m.load8(player + kDeadFlag) != 0u;
+    // Player_Die sets the flag, but some deaths (damage messages from mods)
+    // reach GAME OVER without it: health at 0 in a started level counts too.
+    const bool dead = player != 0u && (m.load8(player + kDeadFlag) != 0u ||
+        (h.player_frames >= kLevelStartFramesDone && load_float(m, player + kHealth) <= 0.0f));
     if (dead && !h.was_dead) raise_event(L, "death");
     h.last_player = player;
     h.was_dead = dead;

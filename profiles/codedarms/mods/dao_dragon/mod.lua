@@ -459,7 +459,7 @@ end
 -- Damage the player takes from the dragon, in hit points (of 100).
 local function hurt_player(hp)
   if S.log_hits then print(("player hurt %d%s"):format(hp, S.god and " (god mode)" or "")) end
-  if S.god then return end
+  if S.god or S.player_dead then return end
   -- Coded Arms takes attack - 20 off the player (at least 1), measured.
   pcall(game.damage, game.player(), hp + 20, nil, 0)
 end
@@ -492,6 +492,7 @@ end
 local function choose_target()
   local px, _, pz = game.pos()
   local best, best_score = nil, dist2(D.x, D.z, px, pz) * 0.85 + math.random() * m(6)
+  if S.player_dead then best_score = math.huge end
   for _, s in ipairs(soldiers) do
     if not s.dead then
       local score = dist2(D.x, D.z, s.x, s.z) + math.random() * m(6) - (s.dealt or 0) * 0.02
@@ -1554,7 +1555,7 @@ end
 
 local function draw_hud()
   local t = now()
-  if D then
+  if D and not S.player_dead then
     local w = 360
     local x, y = (480 - w) / 2, 8
     hud.rect(x - 2, y - 2, w + 4, 14, "#000000a0")
@@ -1698,6 +1699,30 @@ function menu_set(open)
   input.capture(open)
   menu.prev = input.buttons()
 end
+
+-- Dying in the arena: Coded Arms shows GAME OVER (no dragon bar over it).
+-- RETRY reloads the stage, which puts the player back at its start: the
+-- arena is torn down with the old stage and set up again around the new
+-- one, so the fight restarts from the entry. Quitting just tears it down.
+hook.add("death", "dao_dragon", function()
+  if not S.active then return end
+  S.player_dead = true
+  if D then fire_off(0.3) end
+end)
+hook.add("level_end", "dao_dragon", function()
+  if not S.active then return end
+  S.retry = S.player_dead
+  S.home = nil  -- the stage places the player itself
+  leave()
+  S.player_dead = false
+end)
+hook.add("level_start", "dao_dragon", function()
+  if not S.retry then return end
+  S.retry = false
+  timer.simple(0.5, function()
+    if game.player() and not S.active then ITEMS[1].run() end
+  end)
+end)
 
 command.add("dragon", function() menu_set(not menu.open) end, "Coded Arms x Dragon Age test menu")
 command.add("dragon_start", function() ITEMS[1].run() end, "start the dragon encounter")
