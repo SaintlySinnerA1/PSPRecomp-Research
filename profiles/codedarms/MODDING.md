@@ -139,6 +139,21 @@ last one game frame, so draw every frame.
 `inst:time(t)` jumps, `inst:speed(s)` changes the rate, `inst:play(nil)`
 returns to the bind pose.
 
+`item:draw_on(holder, node[, {tint, lit}])` draws an instance placed by a
+node of another instance as of the holder's last draw (its scale carries
+over): a sword in a hand, a shield on an arm. One instance of a prop can be
+drawn on many holders in a frame.
+
+Crowds: a model outside the camera's view is not skinned or drawn, and an
+instance whose pose has not changed since its last draw (a finished one-shot
+animation, a corpse, a paused track) reuses its last skinned vertices, even
+where it now stands. Big meshes are skinned on a few worker threads
+(`PSPRECOMP_SKIN_THREADS` sets how many; 0 = none). Skinning costs about
+15 ns a vertex, so animating fewer instances helps most: a far-off
+instance can be updated every second or fourth frame with the summed time.
+`render.model_stats()` tells where model drawing spent its time since the
+last call.
+
 ### Dragon Age: Origins models
 
 If Dragon Age: Origins is installed, its creatures load straight from the
@@ -240,6 +255,7 @@ So 1 m = 8.557 units. In the dragon arena the player's collision becomes
 | `render.far(distance)` | draw mod geometry out to this view distance (game units; 0 = the game's own far plane, 1209 units in most stages). Only while the game's own world is hidden: depth no longer matches the game's |
 | `render.to_screen(x, y, z)` | the HUD position of a world point (nil behind the camera) |
 | `render.stats()` | what was drawn last frame |
+| `render.model_stats()` | models drawn, culled and reused, vertices skinned and milliseconds spent since the last call |
 | `render.camera_hint(x, y, z)` | roughly where the scene camera is, when the game's level is hidden |
 | `hud.rect(x, y, w, h [, colour])` | |
 | `hud.image(texture, x, y, w, h [, colour [, u0, v0, u1, v1]])` | |
@@ -287,6 +303,8 @@ listener is the game camera. Up to 64 voices; the oldest one-shot gives way.
 ## Other
 
 `game.dt()` is the real time of the last frame in seconds (at most 0.1).
+`game.clock()` is a steady wall clock in seconds (high resolution), for
+timing a mod's own work.
 
 ## Rules of the playground
 

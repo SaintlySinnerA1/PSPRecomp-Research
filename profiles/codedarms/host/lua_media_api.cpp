@@ -349,6 +349,25 @@ int l_inst_node(lua_State *L) {
     return 3;
 }
 
+// inst:draw_on(holder, node[, {tint=colour, lit=true}]): draws this instance
+// placed by a node of another (as of the holder's last draw): a sword in a
+// hand, a helmet on a head. The holder's scale carries over.
+int l_inst_draw_on(lua_State *L) {
+    mod::ModelInstance &inst = check_instance(L, 1);
+    mod::ModelInstance &holder = check_instance(L, 2);
+    const int node = holder.find_node(luaL_checkstring(L, 3));
+    if (node < 0) return luaL_error(L, "no node %s", lua_tostring(L, 3));
+    mod::DrawOptions options;
+    if (lua_istable(L, 4)) {
+        lua_getfield(L, 4, "tint");
+        if (!lua_isnil(L, -1)) read_color(L, lua_gettop(L), options.tint);
+        lua_pop(L, 1);
+        options.lit = field_bool(L, 4, "lit", true);
+    }
+    inst.draw(holder.node_world(node), options);
+    return 0;
+}
+
 // inst:animation() -> name (or nil), time, duration
 int l_inst_animation(lua_State *L) {
     mod::ModelInstance &inst = check_instance(L, 1);
@@ -521,6 +540,13 @@ int l_render_to_screen(lua_State *L) {
     lua_pushnumber(L, x);
     lua_pushnumber(L, y);
     return 2;
+}
+
+// render.model_stats() -> text: where model drawing spent its time since
+// the last call (models, culled, reused, vertices skinned, milliseconds).
+int l_render_model_stats(lua_State *L) {
+    lua_pushstring(L, mod::model_draw_stats().c_str());
+    return 1;
 }
 
 int l_render_stats(lua_State *L) {
@@ -1318,6 +1344,7 @@ const luaL_Reg kInstanceMethods[] = {
     {"update", guarded<l_inst_update>},
     {"draw", guarded<l_inst_draw>},
     {"node", guarded<l_inst_node>},
+    {"draw_on", guarded<l_inst_draw_on>},
     {"animation", guarded<l_inst_animation>},
     {"finished", guarded<l_inst_finished>},
     {"speed", guarded<l_inst_speed>},
@@ -1334,6 +1361,7 @@ const luaL_Reg kRenderFunctions[] = {
     {"far", guarded<l_render_far>},
     {"to_screen", guarded<l_render_to_screen>},
     {"stats", guarded<l_render_stats>},
+    {"model_stats", guarded<l_render_model_stats>},
     {"camera_hint", guarded<l_render_camera_hint>},
     {nullptr, nullptr},
 };

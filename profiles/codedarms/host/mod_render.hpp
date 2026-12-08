@@ -19,6 +19,7 @@
 #include "mod_math.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace vcs::mod {
@@ -28,6 +29,11 @@ struct DrawVertex {
     float u{}, v{};
     std::uint32_t rgba{0xFFFFFFFFu};  // r in the low byte
 };
+
+// Runs fn over [0, count) in chunks, split across a small worker pool when
+// count is large (defined in mod_anim.cpp). fn must be safe to run
+// concurrently on disjoint ranges.
+void parallel_for(std::size_t count, const std::function<void(std::size_t, std::size_t)> &fn);
 
 // Textures live until freed (or render_reset). 0 is "no texture".
 std::uint32_t render_create_texture(const Image &image);

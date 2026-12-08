@@ -361,6 +361,13 @@ int l_time(lua_State *L) {
     return 1;
 }
 
+// game.clock(): wall-clock seconds (steady, for timing scripts).
+int l_clock(lua_State *L) {
+    static const auto start = std::chrono::steady_clock::now();
+    lua_pushnumber(L, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+    return 1;
+}
+
 int l_forward(lua_State *L) {
     float x = 0.0f, z = 0.0f;
     forward_of(static_cast<float>(luaL_checknumber(L, 1)), x, z);
@@ -434,6 +441,7 @@ const luaL_Reg kGameFunctions[] = {
     {"remove", guarded<l_remove>},
     {"sound", guarded<l_sound>},
     {"time", guarded<l_time>},
+    {"clock", guarded<l_clock>},
     {"forward", guarded<l_forward>},
     {"command", guarded<l_command>},
     {"__register_command", guarded<l_register_command>},

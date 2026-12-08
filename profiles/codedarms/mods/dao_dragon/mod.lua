@@ -62,6 +62,8 @@ local S = {
 }
 
 local D = nil          -- the dragon (see spawn_dragon)
+local soldiers = {}    -- DAO soldiers fighting it (see the Soldiers section)
+local soldier_hurt     -- (soldier, hit points, kind): defined with the soldiers
 local clear_stage_objects  -- defined with the hitbox proxies
 local player_body          -- defined after the arena
 local proxies = {}     -- hitbox proxies by guest pointer
@@ -424,7 +426,7 @@ local function spawn_dragon(where)
   D = {
     inst = S.model:instance(), x = x, y = y, z = z, alt = 0, yaw = 0,
     hp = DRAGON_HP, state = "idle", t = 0,
-    cd = {breath = 6, spit = 3, fly = 10, roar = 0, buffet = 8, melee = 0, sweep = 4},
+    cd = {breath = 6, spit = 3, fly = 10, roar = 0, buffet = 8, melee = 0, sweep = 4, target = 0},
     perched = where == "perch", hits = 0, dead = false, shots = {},
   }
   local px, _, pz = game.pos()
@@ -456,15 +458,42 @@ local function hurt_player(hp)
   pcall(game.damage, game.player(), hp + 20, nil, 0)
 end
 
--- Distance from the dragon's head (its body is long) and the angle of the
--- player from where it faces, measured at its origin. ang > 0 is the
+-- Who the dragon is after: the player (D.target nil) or a soldier.
+local function target_pos()
+  local t = D and D.target
+  if t and not t.dead and not t.gone then return t.x, t.y, t.z end
+  if D then D.target = nil end
+  return game.pos()
+end
+
+-- Distance of (x, z) from the dragon's head (its body is long) and its angle
+-- from where the dragon faces, measured at its origin. ang > 0 is the
 -- dragon's left (DAO's "l" animations turn that way).
-local function player_rel()
-  local px, py, pz = game.pos()
+local function rel_of(x, z)
   local hx, _, hz = D.inst:node("Head")
-  local d = hx and dist2(hx, hz, px, pz) or dist2(D.x, D.z, px, pz)
-  local ang = wrap(yaw_to(D.x, D.z, px, pz) - D.yaw)
-  return d, ang, px, py, pz
+  local d = hx and dist2(hx, hz, x, z) or dist2(D.x, D.z, x, z)
+  return d, wrap(yaw_to(D.x, D.z, x, z) - D.yaw)
+end
+
+local function target_rel()
+  local tx, ty, tz = target_pos()
+  local d, ang = rel_of(tx, tz)
+  return d, ang, tx, ty, tz
+end
+
+-- The dragon picks the nearest foe, the player a little favoured, with some
+-- whim so it does not stare at one soldier while others hack at it.
+local function choose_target()
+  local px, _, pz = game.pos()
+  local best, best_score = nil, dist2(D.x, D.z, px, pz) * 0.85 + math.random() * m(6)
+  for _, s in ipairs(soldiers) do
+    if not s.dead then
+      local score = dist2(D.x, D.z, s.x, s.z) + math.random() * m(6) - (s.dealt or 0) * 0.02
+      if score < best_score then best, best_score = s, score end
+    end
+  end
+  if S.log_hits and best ~= D.target then print("dragon targets " .. (best and ("a soldier (" .. best.role .. ")") or "the player")) end
+  D.target = best
 end
 
 -- Measured on cn_bdy_hdga in its ready pose: head 5 m ahead of the origin.
@@ -479,9 +508,30 @@ end
 
 -- Fire and blows reach the player if either the chest or the eyes can be
 -- seen from (x, y, z): a ledge that hides the body but not the head is no cover.
-local function exposed(x, y, z)
-  local px, py, pz = game.pos()
+local function exposed(x, y, z, px, py, pz)
+  if not px then px, py, pz = game.pos() end
   return clear_line(x, y, z, px, py + 1.0 * M, pz) or clear_line(x, y, z, px, py + 1.6 * M, pz)
+end
+
+-- A blow that lands on every body the test passes (feet position given):
+-- the player and the soldiers. Returns true if the player was hit.
+-- A blow on everyone it reaches. With most, only that many soldiers are
+-- hit (the nearest to the dragon): one claw does not fell a whole rank.
+local function strike(hp, kind, test, most)
+  local px, py, pz = game.pos()
+  local hit = test(px, py, pz)
+  if hit then hurt_player(hp) end
+  local struck = {}
+  for _, s in ipairs(soldiers) do
+    if not s.dead and test(s.x, s.y, s.z) then struck[#struck + 1] = s end
+  end
+  if most and #struck > most then
+    for _, s in ipairs(struck) do s.sort_d = dist2(D.x, D.z, s.x, s.z) end
+    table.sort(struck, function(a, b) return a.sort_d < b.sort_d end)
+    for i = #struck, most + 1, -1 do struck[i] = nil end
+  end
+  for _, s in ipairs(struck) do soldier_hurt(s, hp, kind) end
+  return hit
 end
 
 local function voice(kind, opts)
@@ -501,7 +551,7 @@ local function to_idle() D.state, D.t = "idle", 0; D.next_snort = 3 + math.rando
 -- Melee from c_highdraga_cbt.anb: talent_attk_FL/FR (front, by side),
 -- talent_attk_BL/BR (behind), talent_kickback (tail sweep).
 function ACT.melee(front)
-  local _, ang = player_rel()
+  local _, ang = target_rel()
   local left = ang > 0
   local pool
   if front ~= false then
@@ -665,7 +715,7 @@ end
 -- extracted), so the dragon is moved here: a hop towards the player, or a
 -- long flight over the arena through one of the area's ai_move waypoints.
 function ACT.fly(long)
-  local px, py, pz = game.pos()
+  local px, py, pz = target_pos()
   D.state, D.t = "fly", 0
   D.from = {D.x, D.y + D.alt, D.z}
   D.alt = 0
@@ -700,14 +750,13 @@ function ACT.fly(long)
 end
 
 local function face_player(dt, rate)
-  local _, _, px, _, pz = player_rel()
+  local _, _, px, _, pz = target_rel()
   D.yaw = D.yaw + wrap(yaw_to(D.x, D.z, px, pz) - D.yaw) * math.min(1, dt * rate)
 end
 
 local puff  -- fire puffs (defined with the drawing)
 
 local function update_shots(dt)
-  local px, py, pz = game.pos()
   for i = #D.shots, 1, -1 do
     local s = D.shots[i]
     s.t = s.t + dt
@@ -721,7 +770,9 @@ local function update_shots(dt)
       local ax, ay, az = s.a[1] - s.x, s.a[2] - s.y, s.a[3] - s.z
       local al = math.max(1e-3, math.sqrt(ax * ax + ay * ay + az * az))
       local bx, by, bz = s.x + ax / al * 0.5 * M, s.y + ay / al * 0.5 * M, s.z + az / al * 0.5 * M
-      if dist2(s.x, s.z, px, pz) < 3.0 * M and math.abs(py - s.y) < 4 * M and exposed(bx, by, bz) then hurt_player(28); toast("Burned!", 1) end
+      if strike(28, "fire", function(x, y, z)
+        return dist2(s.x, s.z, x, z) < 3.0 * M and math.abs(y - s.y) < 4 * M and exposed(bx, by, bz, x, y, z)
+      end) then toast("Burned!", 1) end
       table.remove(D.shots, i)
     end
   end
@@ -754,11 +805,13 @@ local function update_dragon(dt)
     return
   end
 
-  local d, ang, px, py, pz = player_rel()
+  local d, ang, px, py, pz = target_rel()
 
   if D.perched then
     face_player(dt, 1)
-    if S.ai and (d < m(45) or D.hits > 0) then
+    local near_soldier = false
+    for _, s in ipairs(soldiers) do if not s.dead and dist2(D.x, D.z, s.x, s.z) < m(45) then near_soldier = true break end end
+    if S.ai and (d < m(45) or D.hits > 0 or near_soldier) then
       D.perched = false
       ACT.fly(true)
     end
@@ -774,7 +827,7 @@ local function update_dragon(dt)
       D.hit_done = true
       body_sfx("thud", {volume = 1.5, pitch = 0.7})
       D.roar_at = D.t + 0.5
-      if dist2(D.x, D.z, px, pz) < m(9) then hurt_player(40); toast("Crushed!", 1.5) end
+      if strike(40, "crush", function(x, y, z) return dist2(D.x, D.z, x, z) < m(9) and math.abs(y - D.y) < m(5) end) then toast("Crushed!", 1.5) end
     end
     if D.roar_at and D.t > D.roar_at then D.roar_at = nil; voice("roar", {volume = 1.3}) end
     if inst:finished() then D.roar_at = nil; to_idle() end
@@ -826,13 +879,16 @@ local function update_dragon(dt)
   if D.state == "melee" or D.state == "sweep" then
     if not D.hit_done and D.t >= D.hit_at then
       D.hit_done = true
-      local hips = dist2(D.x, D.z, px, pz)
-      local hit
-      if D.state == "sweep" then hit = hips < m(11) and math.abs(ang) > 0.5 and math.abs(ang) < 2.4
-      elseif D.front then hit = d < reach() * 1.2 and math.abs(ang) < 1.0
-      else hit = hips < m(12) and math.abs(ang) > 1.8 end
-      hit = hit and exposed(D.x, D.y + m(3), D.z)
-      if hit then hurt_player(D.state == "sweep" and 25 or (D.front and 30 or 22)) end
+      local sweep, front = D.state == "sweep", D.front
+      strike(sweep and 25 or (front and 30 or 22), sweep and "knock" or "claw", function(x, y, z)
+        local hd, a = rel_of(x, z)
+        local hips = dist2(D.x, D.z, x, z)
+        local hit
+        if sweep then hit = hips < m(11) and math.abs(a) > 0.5 and math.abs(a) < 2.4
+        elseif front then hit = hd < reach() * 1.2 and math.abs(a) < 1.0
+        else hit = hips < m(12) and math.abs(a) > 1.8 end
+        return hit and math.abs(y - D.y) < m(6) and exposed(D.x, D.y + m(3), D.z, x, y, z)
+      end, sweep and 5 or 3)
     end
     if inst:finished() or D.t > D.dur + 0.5 then to_idle() end
     return
@@ -841,7 +897,9 @@ local function update_dragon(dt)
   if D.state == "buffet" then
     if not D.hit_done and D.t >= D.hit_at then
       D.hit_done = true
-      if d < m(14) and exposed(D.x, D.y + m(4), D.z) then hurt_player(18); toast("Blown back by the wings!", 1.5) end
+      if strike(18, "knock", function(x, y, z)
+        return rel_of(x, z) < m(14) and exposed(D.x, D.y + m(4), D.z, x, y, z)
+      end) then toast("Blown back by the wings!", 1.5) end
     end
     if inst:finished() then to_idle() end
     return
@@ -880,9 +938,22 @@ local function update_dragon(dt)
       fire_off(0.5)
     end
     if D.fire_voice then sound.move(D.fire_voice, hx, hy, hz) end
-    if D.flame and d < m(22) and math.abs(ang) < 0.4 and exposed(hx, hy, hz) then
+    if D.flame then
       D.burn = (D.burn or 0) + dt
-      if D.burn > 0.25 then D.burn = 0; hurt_player(6) end
+      if D.burn > 0.25 then
+        D.burn = 0
+        local ax, ay, az = px - hx, py + 1.0 * M - hy, pz - hz
+        local al = math.max(1e-3, math.sqrt(ax * ax + ay * ay + az * az))
+        ax, ay, az = ax / al, ay / al, az / al
+        strike(6, "fire", function(x, y, z)
+          local vx, vy, vz = x - hx, y + 1.0 * M - hy, z - hz
+          local vl = math.sqrt(vx * vx + vy * vy + vz * vz)
+          if vl > m(22) then return false end
+          local along = (vx * ax + vy * ay + vz * az)
+          -- Inside the jet: within ~17 degrees, widening near the mouth.
+          return (vl < m(3) or along > vl * 0.955) and exposed(hx, hy, hz, x, y, z)
+        end)
+      end
     end
     if inst:finished() then D.flame = false; fire_off(0.5); to_idle() end
     return
@@ -900,6 +971,12 @@ local function update_dragon(dt)
 
   if not S.ai then return end
 
+  if D.cd.target == 0 then
+    D.cd.target = 4 + math.random() * 4
+    choose_target()
+    d, ang, px, py, pz = target_rel()
+  end
+
   -- Choose, as the original combat set does: claws and rams in front, the
   -- tail behind, sweeps to the side, fire at range, flight when far.
   local hips = dist2(D.x, D.z, px, pz)
@@ -913,6 +990,380 @@ local function update_dragon(dt)
   if D.cd.spit == 0 and d > m(12) then ACT.spit() return end
   if D.cd.fly == 0 and d > m(30) then ACT.fly(true) return end
   if d > reach() * 1.1 and D.t > 1.0 then ACT.fly(false) return end
+end
+
+---------------------------------------------------------------------------
+-- Soldiers: Ferelden soldiers -- DAO humans in their own armour, sword and
+-- shield or longbow, with DAO's combat animations -- who fight the dragon
+-- beside the player. dragon_soldiers [n|clear] or the menu.
+
+local SOLDIER_KITS = {
+  {body = "hm_arm_hvya_0.mmh", extra = {"hm_boo_hvya_0.mmh", "hm_glv_hvya_0.mmh", "hm_hlh_h01a_0.mmh"}},
+  {body = "hm_arm_hvyb_0.mmh", extra = {"hm_boo_hvyb_0.mmh", "hm_glv_hvyb_0.mmh", "hm_hlh_h02a_0.mmh"}},
+  {body = "hm_arm_medb_0.mmh", extra = {"hm_boo_medb_0.mmh", "hm_glv_medb_0.mmh", "hm_hlh_m01a_0.mmh"}},
+}
+local SOLDIER_HEAD = {"hm_uhm_basa_0.mmh", "hm_uem_basa_0.mmh", "hm_ulm_basa_0.mmh"}
+local SOLDIER_ANIMS = {"mh_c.sw_*", "mh_c.bw_*", "mh_c.rct_*", "mh_m.cmov_rf", "mh_c.tal_wcry"}
+local GEAR = {sword = "w_lsw_ls01a_0.mmh", shield = "w_shd_kita_0.mmh", bow = "w_lbw_lb01a_0.mmh"}
+local HAND_R, HAND_L = "Prop01", "Prop02"   -- DAO's weapon hard points (right hand, left hand)
+local MAX_SOLDIERS = 40
+local SOLDIER_HP = 100
+local SOLDIER_HIT = 16          -- dragon hit points per sword blow
+local ARROW_HIT = 10
+local RUN_SPEED = 5.0           -- m/s
+
+local kit = nil   -- loaded models: {bodies = {model...}, sword, shield, bow (instances)}
+
+local function load_soldier_models()
+  if kit then return kit end
+  local t0 = game.clock()
+  kit = {bodies = {}}
+  for _, k in ipairs(SOLDIER_KITS) do
+    local parts = {}
+    for _, p in ipairs(SOLDIER_HEAD) do parts[#parts + 1] = p end
+    for _, p in ipairs(k.extra) do parts[#parts + 1] = p end
+    local ok, mdl = pcall(model.load, "dao:" .. k.body, {parts = parts, animations = SOLDIER_ANIMS})
+    if not ok then
+      print("dao_dragon: soldier kit " .. k.body .. ": " .. tostring(mdl) .. " (without armour pieces)")
+      ok, mdl = pcall(model.load, "dao:" .. k.body, {parts = SOLDIER_HEAD, animations = SOLDIER_ANIMS})
+    end
+    if ok then kit.bodies[#kit.bodies + 1] = mdl end
+  end
+  for name, file in pairs(GEAR) do
+    local ok, mdl = pcall(model.load, "dao:" .. file)
+    if ok then kit[name] = mdl:instance() else print("dao_dragon: " .. file .. ": " .. tostring(mdl)) end
+  end
+  print(("dao_dragon: soldiers loaded in %.2fs (%d kits)"):format(game.clock() - t0, #kit.bodies))
+  return kit
+end
+
+local function splay(s, name, loop, fade)
+  s.anim = name
+  s.inst:play("mh_c." .. name, {loop = loop or false, fade = fade or 0.2})
+  local _, _, dur = s.inst:animation()
+  s.dur = dur or 1
+  s.t = 0
+end
+local function srun(s)
+  if s.anim ~= "cmov_rf" then
+    s.anim = "cmov_rf"
+    s.inst:play("mh_m.cmov_rf", {loop = true, fade = 0.2})
+  end
+end
+local function sready(s)
+  local name = s.role == "archer" and "bw_rdy" or "sw_rdy"
+  if s.anim ~= name then splay(s, name, true) end
+end
+
+-- Where a soldier wants to stand: a slot around the dragon's body (archers
+-- further out).
+local function soldier_goal(s)
+  if not D or D.dead then return nil end
+  local cx, cz = D.x + math.sin(D.yaw) * m(2), D.z + math.cos(D.yaw) * m(2)
+  local r = s.role == "archer" and m(s.range) or m(s.reach)
+  return cx + math.sin(s.slot) * r, cz + math.cos(s.slot) * r, cx, cz
+end
+
+-- One step towards (gx, gz) over the ground, turning aside from walls and
+-- drops. Returns true when there.
+local function soldier_step(s, gx, gz, dt)
+  local dx, dz = gx - s.x, gz - s.z
+  local dist = math.sqrt(dx * dx + dz * dz)
+  if dist < 0.4 * M then return true end
+  local want = math.atan(dx, dz)
+  local step = math.min(dist, RUN_SPEED * M * dt)
+  for _, off in ipairs({0, 0.45, -0.45, 0.9, -0.9, 1.5, -1.5}) do
+    local a = want + off
+    local sx, sz = math.sin(a), math.cos(a)
+    local nx, nz = s.x + sx * step, s.z + sz * step
+    local g = ground(nx, nz, s.y + 1.0 * M)
+    if g and math.abs(g - s.y) < step * 1.3 + 0.05 * M
+       and clear_line(s.x, s.y + 0.7 * M, s.z, nx + sx * 0.5 * M, g + 0.7 * M, nz + sz * 0.5 * M) then
+      s.x, s.y, s.z = nx, g, nz
+      s.yaw = s.yaw + wrap(a - s.yaw) * math.min(1, dt * 10)
+      s.stuck = 0
+      return false
+    end
+  end
+  s.stuck = (s.stuck or 0) + dt
+  if s.stuck > 1.5 then s.stuck = 0; s.slot = s.slot + (math.random() - 0.5) * 2 end
+  return false
+end
+
+local function dragon_take(hp, from)
+  if not D or D.dead then return end
+  D.hp = D.hp - hp
+  D.hits = D.hits + 1
+  if from then from.dealt = (from.dealt or 0) + hp end
+  if S.log_hits then print(("dragon hit by a soldier: %d, hp %.0f"):format(hp, D.hp)) end
+end
+
+-- The dragon's blows on a soldier. Soldiers are tougher than they look in
+-- hit points but the dragon is the dragon: fire and claws kill in seconds.
+function soldier_hurt(s, hp, kind)
+  if s.dead then return end
+  s.hp = s.hp - hp * 1.2
+  if kind == "fire" then s.scorch = math.min(1, (s.scorch or 0) + 0.25) end
+  if s.hp <= 0 then
+    s.dead, s.state = true, "dead"
+    s.burnt = kind == "fire"
+    s.dead_t = 0
+    splay(s, "sw_die_v" .. math.random(3), false, 0.1)
+    if D and D.target == s then D.target = nil end
+    S.fallen = (S.fallen or 0) + 1
+    if S.log_hits then print(("soldier (%s) killed by %s during %s"):format(s.role, kind, D and D.state or "?")) end
+    return
+  end
+  if kind == "knock" or kind == "crush" then
+    s.state = "down"
+    s.down_t = 0
+    local away = yaw_to(D.x, D.z, s.x, s.z)
+    s.kx, s.kz = math.sin(away) * m(9), math.cos(away) * m(9)
+    splay(s, "rct_kdwn_lp_v1", true, 0.1)
+  elseif s.state ~= "down" and math.random() < 0.35 then
+    s.state = "flinch"
+    splay(s, "rct_kbck", false, 0.1)
+  end
+end
+
+-- Level ground with head room, near the height of the fight; on the first
+-- tries also in view of it (so the soldiers can run straight in).
+local function soldier_spot(cx, cz, cy)
+  for try = 1, 160 do
+    local a, r = math.random() * 2 * math.pi, m(16 + math.random() * 20)
+    local x, z = cx + math.sin(a) * r, cz + math.cos(a) * r
+    local g = ground(x, z, cy + 15 * M)
+    if g and math.abs(g - cy) < 6 * M and clear_line(x, g + 0.8 * M, z, x, g + 2.2 * M, z) then
+      local level = true
+      for k = 0, 3 do
+        local gx, gz = x + math.sin(k * math.pi / 2) * 1.0 * M, z + math.cos(k * math.pi / 2) * 1.0 * M
+        local gg = ground(gx, gz, g + 2 * M)
+        if not gg or math.abs(gg - g) > 0.5 * M then level = false break end
+      end
+      if level and (try > 100 or clear_line(x, g + 1.5 * M, z, cx, cy + 2 * M, cz)) then return x, g, z end
+    end
+  end
+  local px, py, pz = game.pos()
+  return px, py, pz
+end
+
+local function spawn_soldiers(n)
+  if not S.active and not enter_arena() then return end
+  local k = load_soldier_models()
+  if #k.bodies == 0 then toast("No soldier models could be loaded.", 4) return end
+  local cx, cy, cz
+  if D and not D.perched and D.state ~= "fly" then cx, cy, cz = D.x, D.y, D.z
+  else cx, cy, cz = to_game(CENTRE); cy = ground(cx, cz, cy + 8 * M) or cy end
+  local made = 0
+  for i = 1, n do
+    if #soldiers >= MAX_SOLDIERS then break end
+    local x, y, z = soldier_spot(cx, cz, cy)
+    local archer = (#soldiers % 4) == 3
+    local s = {
+      inst = k.bodies[math.random(#k.bodies)]:instance(), role = archer and "archer" or "warrior",
+      x = x, y = y, z = z, yaw = yaw_to(x, z, cx, cz), hp = SOLDIER_HP, state = "run",
+      slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5, cd = math.random() * 1.5, t = 0,
+    }
+    s.inst:time(math.random() * 0.5)
+    soldiers[#soldiers + 1] = s
+    srun(s)
+    made = made + 1
+  end
+  toast(("%d soldiers of Ferelden join the fight! (%d on the field)"):format(made, #soldiers), 3)
+end
+
+local function clear_soldiers()
+  for _, s in ipairs(soldiers) do s.gone = true end
+  soldiers = {}
+  if D then D.target = nil end
+end
+
+local arrows = {}
+
+local function soldier_shoot(s)
+  if not D then return end
+  local tx, ty, tz = D.inst:node("Spine04")
+  if not tx then tx, ty, tz = D.x, D.y + m(3), D.z end
+  local sx, sy, sz = s.x, s.y + 1.5 * M, s.z
+  local spread = m(1.5)
+  tx, ty, tz = tx + (math.random() - 0.5) * spread, ty + (math.random() - 0.5) * spread, tz + (math.random() - 0.5) * spread
+  local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2 + (tz - sz) ^ 2)
+  arrows[#arrows + 1] = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = d / (45 * M), from = s}
+end
+
+local function update_arrows(dt)
+  for i = #arrows, 1, -1 do
+    local a = arrows[i]
+    a.t = a.t + dt
+    if a.t >= a.time then
+      dragon_take(ARROW_HIT, a.from)
+      table.remove(arrows, i)
+    end
+  end
+end
+
+local function draw_arrows()
+  for _, a in ipairs(arrows) do
+    local f = a.t / a.time
+    local x, y, z = a.a[1] + (a.b[1] - a.a[1]) * f, a.a[2] + (a.b[2] - a.a[2]) * f, a.a[3] + (a.b[3] - a.a[3]) * f
+    local dx, dy, dz = a.b[1] - a.a[1], a.b[2] - a.a[2], a.b[3] - a.a[3]
+    local l = math.max(1e-3, math.sqrt(dx * dx + dy * dy + dz * dz))
+    local k = 0.8 * M / l
+    render.line(x - dx * k, y - dy * k, z - dz * k, x, y, z, "#6b5236", 2)
+  end
+end
+
+local function update_soldier(s, dt)
+  s.t = (s.t or 0) + dt
+  if s.dead then
+    s.dead_t = s.dead_t + dt
+    if s.anim and s.anim:find("_die_v") and s.inst:finished() then splay(s, s.anim:gsub("_die_v", "_die_lp_v"), true) end
+    return
+  end
+  -- Keep apart from each other and out of the dragon's body.
+  for _, o in ipairs(soldiers) do
+    if o ~= s and not o.dead then
+      local dx, dz = s.x - o.x, s.z - o.z
+      local d2 = dx * dx + dz * dz
+      local r = 0.8 * M
+      if d2 > 0 and d2 < r * r then
+        local d = math.sqrt(d2)
+        local push = (r - d) * 0.5
+        local nx, nz = s.x + dx / d * push, s.z + dz / d * push
+        local g = ground(nx, nz, s.y + 1.0 * M)
+        if g and math.abs(g - s.y) < 0.5 * M then s.x, s.z, s.y = nx, nz, g end
+      end
+    end
+  end
+  if s.state == "down" then
+    s.down_t = s.down_t + dt
+    local decay = math.exp(-4 * dt)
+    s.kx, s.kz = s.kx * decay, s.kz * decay
+    local nx, nz = s.x + s.kx * dt, s.z + s.kz * dt
+    local g = ground(nx, nz, s.y + 1.5 * M)
+    if g and g > s.y - 3 * M then s.x, s.z, s.y = nx, nz, g end
+    if s.down_t > 1.4 and s.anim == "rct_kdwn_lp_v1" then splay(s, "rct_kdwn_up_v1", false, 0.15) end
+    if s.anim == "rct_kdwn_up_v1" and s.inst:finished() then s.state = "run" end
+    return
+  end
+  if s.state == "flinch" then
+    if s.inst:finished() or s.t > s.dur then s.state = "run" end
+    return
+  end
+  if S.soldier_hold then sready(s) return end
+  local gx, gz, cx, cz = soldier_goal(s)
+  if not gx then
+    if D and D.dead and not s.cheered then
+      s.cheered = true
+      splay(s, "tal_wcry", false, 0.2)
+    elseif not (s.anim == "tal_wcry" and not s.inst:finished()) then
+      sready(s)
+    end
+    return
+  end
+  local face = yaw_to(s.x, s.z, cx, cz)
+  if s.role == "archer" then
+    local dd = dist2(s.x, s.z, cx, cz)
+    local in_range = dd > m(12) and dd < m(32)
+    local sees = in_range and clear_line(s.x, s.y + 1.5 * M, s.z, cx, D.y + D.alt + m(3), cz)
+    if s.state == "aim" then
+      s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 6)
+      if s.anim == "bw_aim" and s.inst:finished() then splay(s, "bw_fire", false, 0.05); soldier_shoot(s)
+      elseif s.anim == "bw_fire" and s.inst:finished() then splay(s, "bw_rld", false, 0.1)
+      elseif s.anim == "bw_rld" and s.inst:finished() then s.state, s.cd = "run", 0.6 + math.random() * 1.5 end
+      return
+    end
+    if sees and (dd > m(s.range - 4) or soldier_step(s, gx, gz, dt)) then
+      s.cd = s.cd - dt
+      s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 6)
+      if s.cd <= 0 then s.state = "aim"; splay(s, "bw_aim", false, 0.15) else sready(s) end
+      return
+    end
+    srun(s)
+    soldier_step(s, gx, gz, dt)
+    return
+  end
+  -- Warriors: close in, then hack at the dragon.
+  local close = dist2(s.x, s.z, cx, cz) < m(9.5)
+  if s.state == "swing" then
+    s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 5)
+    if not s.hit_done and s.t >= s.dur * 0.45 then
+      s.hit_done = true
+      if close then dragon_take(SOLDIER_HIT, s) end
+    end
+    if s.inst:finished() or s.t > s.dur + 0.2 then s.state, s.cd = "run", 0.8 + math.random() * 1.6 end
+    return
+  end
+  if close or soldier_step(s, gx, gz, dt) then
+    s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 6)
+    if not close then sready(s) return end
+    s.cd = s.cd - dt
+    if s.cd <= 0 then
+      s.state, s.hit_done = "swing", false
+      splay(s, "sw_atk_v" .. math.random(7), false, 0.1)
+    else
+      sready(s)
+    end
+    return
+  end
+  srun(s)
+end
+
+local function update_soldiers(dt)
+  if #soldiers == 0 and #arrows == 0 then return end
+  update_arrows(dt)
+  for i = #soldiers, 1, -1 do
+    local s = soldiers[i]
+    update_soldier(s, dt)
+    if s.dead and s.dead_t > 45 then s.gone = true; table.remove(soldiers, i) end
+  end
+end
+
+-- Skinning is the cost of a crowd (10k vertices each, on the CPU): the
+-- far ones are posed less often (every 2nd frame past 25 m, every 4th past
+-- 60 m), each on its own beat; between poses the last skinned vertices are
+-- drawn again where the soldier now stands.
+local soldier_frame = 0
+local function draw_soldiers(dt)
+  if #soldiers == 0 then return end
+  local k = kit
+  soldier_frame = soldier_frame + 1
+  local cam = render.camera()
+  for i, s in ipairs(soldiers) do
+    local every = 1
+    if cam then
+      local d = dist2(cam.x, cam.z, s.x, s.z)
+      if d > m(60) then every = 4 elseif d > m(25) then every = 2 end
+    end
+    s.anim_dt = (s.anim_dt or 0) + dt
+    local t0 = game.clock()
+    if every == 1 or (soldier_frame + i) % every == 0 then
+      s.inst:update(s.anim_dt)
+      s.anim_dt = 0
+    end
+    local opts = nil
+    if s.burnt then opts = {tint = {0.28, 0.24, 0.22, 1}}
+    elseif s.scorch then local v = 1 - 0.5 * s.scorch; opts = {tint = {v, v * 0.95, v * 0.9, 1}} end
+    local t1 = game.clock()
+    s.inst:draw(s.x, s.y, s.z, s.yaw, M, opts)
+    local t2 = game.clock()
+    if s.role == "archer" then
+      if k.bow then k.bow:draw_on(s.inst, HAND_L, opts) end
+    else
+      if k.sword then k.sword:draw_on(s.inst, HAND_R, opts) end
+      if k.shield then k.shield:draw_on(s.inst, HAND_L, opts) end
+    end
+    local pf = S.perf
+    if pf then
+      pf.d_upd = (pf.d_upd or 0) + (t1 - t0); pf.d_body = (pf.d_body or 0) + (t2 - t1)
+      pf.d_gear = (pf.d_gear or 0) + (game.clock() - t2)
+    end
+    if s.burnt and s.dead_t < 2.5 and math.random() < dt * 14 then
+      puff(s.x + (math.random() - 0.5) * 0.8 * M, s.y + math.random() * 1.2 * M, s.z + (math.random() - 0.5) * 0.8 * M,
+           0, m(1.5), 0, m(0.6), m(1.6), 0.6, 1)
+    end
+  end
+  draw_arrows()
 end
 
 -- Damage from the game's own weapons, through the hitbox proxies.
@@ -1033,7 +1484,7 @@ local function draw_dragon(dt)
     -- player within the head's turn.
     local hx, hy, hz = D.inst:node("Jaw")
     if not hx then hx, hy, hz = D.inst:node("Head") end
-    local px, py, pz = game.pos()
+    local px, py, pz = target_pos()
     if hx then
       local tx, ty, tz = px - hx, py + 1.2 * M - hy, pz - hz
       local l = math.sqrt(tx * tx + ty * ty + tz * tz)
@@ -1168,6 +1619,7 @@ end
 
 local function leave()
   remove_dragon(); S.human = nil
+  clear_soldiers()
   if S.level then S.level:collide(false) end
   hide_game_level(false); S.active = false
   render.far(0)
@@ -1202,6 +1654,9 @@ ITEMS = {
   {label = function() return "Show hitboxes: " .. (S.show_hitboxes and "ON" or "OFF") end, run = function() S.show_hitboxes = not S.show_hitboxes end},
   {label = function() return "God mode: " .. (S.god and "ON" or "OFF") end, run = function() S.god = not S.god end},
   {label = function() return "Sound: " .. (S.sound and "ON" or "OFF") end, run = function() S.sound = not S.sound; if not S.sound and D then fire_off(0.1) end end},
+  {label = function() return ("Soldiers: +5  (%d on the field)"):format(#soldiers) end, run = function() spawn_soldiers(5) end},
+  {label = function() return "Soldiers: +20" end, run = function() spawn_soldiers(20) end},
+  {label = function() return "Soldiers: clear" end, run = function() clear_soldiers() end},
   {label = function() return "Jump: " .. (S.dao_jump and "Dragon Age human (0.6 m)" or "Coded Arms") end, run = function() S.dao_jump = not S.dao_jump end},
   {label = function() return "Teleport: entry" end, run = function() if S.active then teleport(ENTRY) end end},
   {label = function() return "Teleport: arena centre" end, run = function() if S.active then teleport(CENTRE) end end},
@@ -1235,10 +1690,11 @@ end, "dragon debug")
 command.add("dragon_look", function(yaw, pitch)
   local p = game.player()
   if not p then return end
-  if yaw and yaw ~= "-" then game.writef(p + 0x51C, tonumber(yaw)) end
+  if yaw and yaw:sub(1, 1) == "r" then game.writef(p + 0x51C, game.readf(p + 0x51C) + tonumber(yaw:sub(2)))
+  elseif yaw and yaw ~= "-" then game.writef(p + 0x51C, tonumber(yaw)) end
   if pitch then game.writef(p + 0x524, tonumber(pitch)) end
   print(("look yaw %.2f pitch %.2f"):format(game.readf(p + 0x51C), game.readf(p + 0x524)))
-end, "dragon_look <yaw|-> [pitch]: aim the player (radians)")
+end, "dragon_look <yaw|rDELTA|-> [pitch]: aim the player (radians; r turns by DELTA)")
 command.add("dragon_sky", function()
   if S.level then print("sky", S.level:sky(not S.level:sky())) end
 end, "toggle the Dragon Age sky")
@@ -1370,6 +1826,7 @@ hook.add("frame", "dao_dragon", function()
     player_body(true)
     catch_falls(dt)
     if S.human then S.human.inst:update(dt); S.human.inst:draw(S.human.x, S.human.y, S.human.z, S.human.yaw, M) end
+    local c0 = game.clock()
     if D then
       local ok, err = pcall(update_dragon, dt)
       if not ok and S.last_err ~= err then S.last_err = err; toast("dragon error: " .. tostring(err), 6) end
@@ -1377,6 +1834,23 @@ hook.add("frame", "dao_dragon", function()
       local ok2, err2 = pcall(draw_dragon, dt)
       if not ok2 and S.last_err ~= err2 then S.last_err = err2; toast("dragon error: " .. tostring(err2), 6) end
     end
+    local c1 = game.clock()
+    if #soldiers > 0 then
+      local ok3, err3 = pcall(function()
+        local u0 = game.clock()
+        update_soldiers(dt)
+        local u1 = game.clock()
+        draw_soldiers(dt)
+        local pf = S.perf
+        if pf then pf.s_update = (pf.s_update or 0) + (u1 - u0); pf.s_draw = (pf.s_draw or 0) + (game.clock() - u1) end
+      end)
+      if not ok3 and S.last_err ~= err3 then S.last_err = err3; toast("soldier error: " .. tostring(err3), 6) end
+    end
+    local c2 = game.clock()
+    local pf = S.perf or {n = 0, dragon = 0, soldiers = 0, frame = 0, last = c2}
+    S.perf = pf
+    pf.n, pf.dragon, pf.soldiers = pf.n + 1, pf.dragon + (c1 - c0), pf.soldiers + (c2 - c1)
+    pf.frame, pf.last = pf.frame + (c2 - pf.last), c2
   end
   draw_hud()
   draw_menu()
@@ -1405,12 +1879,51 @@ command.add("dragon_holes", function(r)
   print(("dragon_holes: %d of %d points within %.0f m have no ground"):format(holes, total, radius / M))
 end, "dragon_holes [radius m]: count spots in the arena with nothing to stand on")
 command.add("dragon_hide", function() teleport_hidden() end, "move behind cover near the dragon (test)")
-command.add("dragon_tp", function(where)
+command.add("dragon_tp", function(where, deg)
   if not S.level then print("start the arena first") return end
+  if where == "soldier" or where == "archer" then
+    for _, sd in ipairs(soldiers) do
+      if not sd.dead and (where == "soldier" or sd.role == "archer") then
+        local a = sd.yaw + math.rad(tonumber(deg) or 0)
+        local x, z = sd.x + math.sin(a) * 2.2 * M, sd.z + math.cos(a) * 2.2 * M
+        local g = ground(x, z, sd.y + 2 * M) or sd.y
+        game.setpos(game.player(), x, g + 1, z)
+        game.setyaw(game.player(), yaw_to(x, z, sd.x, sd.z))
+        return
+      end
+    end
+    print("no soldier") return
+  end
   local p = ({perch = PERCH, centre = CENTRE, entry = ENTRY})[where or "centre"]
   if not p then print("dragon_tp perch|centre|entry") return end
   teleport(p)
 end, "dragon_tp perch|centre|entry: move the player (test)")
+command.add("dragon_soldiers", function(v)
+  if v == "clear" then clear_soldiers() return end
+  if v == "hold" then S.soldier_hold = not S.soldier_hold; print("soldiers hold", S.soldier_hold) return end
+  spawn_soldiers(tonumber(v) or 5)
+end, "dragon_soldiers [n|clear]: DAO soldiers who fight the dragon")
+command.add("dragon_perf", function()
+  local pf = S.perf
+  if not pf or pf.n == 0 then print("no frames timed yet") return end
+  local alive = 0
+  for _, s in ipairs(soldiers) do if not s.dead then alive = alive + 1 end end
+  print(("dragon_perf: %d frames, %.1f ms a frame (%.0f fps), dragon %.2f ms, soldiers %.2f ms (%d, %d alive): %s"):format(
+    pf.n, pf.frame / pf.n * 1000, pf.n / math.max(1e-6, pf.frame), pf.dragon / pf.n * 1000, pf.soldiers / pf.n * 1000,
+    #soldiers, alive, ("logic %.2f ms, drawing %.2f ms"):format((pf.s_update or 0) / pf.n * 1000, (pf.s_draw or 0) / pf.n * 1000)))
+  if render.model_stats then print("dragon_perf: models over these frames: " .. render.model_stats()) end
+  print(("dragon_perf: soldier anim %.2f ms, bodies %.2f ms, gear %.2f ms"):format((pf.d_upd or 0) / pf.n * 1000,
+    (pf.d_body or 0) / pf.n * 1000, (pf.d_gear or 0) / pf.n * 1000))
+  if kit and kit.bodies[1] then
+    local i = kit.bodies[1]:info()
+    print(("dragon_perf: a soldier is %d vertices, %d triangles, %d nodes"):format(i.vertices, i.triangles, i.nodes))
+  end
+  if D and D.inst then
+    local i = S.model and S.model:info()
+    if i then print(("dragon_perf: the dragon is %d vertices, %d triangles"):format(i.vertices, i.triangles)) end
+  end
+  S.perf = nil
+end, "dragon_perf: frame time and what the dragon and soldiers cost (resets)")
 command.add("dragon_land", function() spawn_dragon("centre") end, "the dragon lands in the arena")
 command.add("dragon_near", function() teleport_near() end, "teleport in front of the dragon")
 command.add("dragon_human", function() spawn_human() end, "spawn a DAO human beside you for scale")

@@ -3,11 +3,136 @@
 #include "mod_render.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
+#include <condition_variable>
+#include <cstdint>
 #include <functional>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 
 namespace vcs::mod {
+
+namespace {
+
+struct DrawStats {
+    double skin{0.0}, submit{0.0}, pose{0.0};
+    std::size_t models{0u}, culled{0u}, reused{0u}, primitives{0u}, vertices{0u}, parallel{0u};
+} g_stats;
+
+double seconds_now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Skinning a crowd is the CPU cost of mod models: large vertex loops are
+// split over a few worker threads (and the calling thread). The pool lives
+// for the whole process; its threads are detached and never torn down.
+class SkinPool {
+public:
+    static SkinPool &get() {
+        static SkinPool *pool = new SkinPool();
+        return *pool;
+    }
+
+    void run(std::size_t count, std::size_t chunk, const std::function<void(std::size_t, std::size_t)> &fn) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            job_ = &fn;
+            count_ = count;
+            chunk_ = chunk;
+            next_.store(0u);
+            busy_atomic_.store(static_cast<int>(workers_));
+            generation_.fetch_add(1u, std::memory_order_release);
+        }
+        if (sleepers_.load() > 0) wake_.notify_all();
+        work();
+        // The workers finish within microseconds of this thread: spin.
+        while (busy_atomic_.load(std::memory_order_acquire) != 0) std::this_thread::yield();
+        std::lock_guard<std::mutex> lock(mutex_);
+        job_ = nullptr;
+    }
+
+    std::size_t workers() const { return workers_; }
+
+private:
+    SkinPool() {
+        const unsigned cores = std::thread::hardware_concurrency();
+        // Leave room for the game, the renderer and the audio threads.
+        workers_ = cores > 6u ? std::min<std::size_t>(cores - 4u, 6u) : (cores > 2u ? 1u : 0u);
+        // PSPRECOMP_SKIN_THREADS overrides the worker count (0 = all on the
+        // calling thread).
+        if (const char *env = std::getenv("PSPRECOMP_SKIN_THREADS"); env != nullptr && *env != 0)
+            workers_ = static_cast<std::size_t>(std::clamp(std::atoi(env), 0, 32));
+        for (std::size_t i = 0; i < workers_; ++i) std::thread([this] { loop(); }).detach();
+    }
+
+    void work() {
+        for (;;) {
+            const std::size_t first = next_.fetch_add(chunk_);
+            if (first >= count_) return;
+            (*job_)(first, std::min(count_, first + chunk_));
+        }
+    }
+
+    // Spin a while for the next job (a crowd draws model after model), then
+    // sleep until woken.
+    void loop() {
+        std::uint64_t seen = 0u;
+        for (;;) {
+            const auto spin_until = std::chrono::steady_clock::now() + std::chrono::microseconds(300);
+            while (generation_.load(std::memory_order_acquire) == seen &&
+                   std::chrono::steady_clock::now() < spin_until)
+                std::this_thread::yield();
+            if (generation_.load(std::memory_order_acquire) == seen) {
+                std::unique_lock<std::mutex> lock(mutex_);
+                ++sleepers_;
+                wake_.wait(lock, [&] { return generation_.load() != seen; });
+                --sleepers_;
+            }
+            seen = generation_.load(std::memory_order_acquire);
+            work();
+            busy_atomic_.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    const std::function<void(std::size_t, std::size_t)> *job_{nullptr};
+    std::size_t count_{0u}, chunk_{1u};
+    std::atomic<std::size_t> next_{0u};
+    std::atomic<int> busy_atomic_{0};
+    std::atomic<int> sleepers_{0};
+    std::atomic<std::uint64_t> generation_{0u};
+    std::size_t workers_{0u};
+};
+
+} // namespace
+
+void parallel_for(std::size_t count, const std::function<void(std::size_t, std::size_t)> &fn) {
+    constexpr std::size_t chunk = 512u;
+    SkinPool &pool = SkinPool::get();
+    if (count < 2u * chunk || pool.workers() == 0u) {
+        fn(0u, count);
+        return;
+    }
+    ++g_stats.parallel;
+    pool.run(count, chunk, fn);
+}
+
+std::string model_draw_stats() {
+    char text[256];
+    std::snprintf(text, sizeof text,
+                  "%zu models (%zu culled, %zu reused), %zu primitives, %zu vertices skinned (%zu split), "
+                  "pose %.2f ms, skin %.2f ms, submit %.2f ms",
+                  g_stats.models, g_stats.culled, g_stats.reused, g_stats.primitives, g_stats.vertices, g_stats.parallel,
+                  g_stats.pose * 1000.0, g_stats.skin * 1000.0, g_stats.submit * 1000.0);
+    g_stats = {};
+    return text;
+}
 
 ModelAsset::~ModelAsset() {
     for (const std::uint32_t texture : textures)
@@ -98,12 +223,16 @@ void ModelInstance::update(float seconds) {
             track.time = std::clamp(track.time, 0.0f, length);
         }
     };
+    const float before = current_.time;
     advance(current_);
     if (fade_ < 1.0f) {
         advance(previous_);
         fade_ = std::min(1.0f, fade_ + seconds * fade_rate_);
+        dirty_ = true;
     }
-    dirty_ = true;
+    // A finished one-shot (or a paused track) keeps its pose: no new
+    // evaluation, and draw() can reuse the last skinned vertices.
+    if (current_.time != before) dirty_ = true;
 }
 
 void ModelInstance::set_time(float seconds) {
@@ -171,6 +300,7 @@ void ModelInstance::sample(const Track &track, std::vector<Vec3> &t, std::vector
 void ModelInstance::evaluate() {
     if (!dirty_) return;
     dirty_ = false;
+    cache_valid_ = false;
     const Model &model = asset_->model;
     sample(current_, t_, r_, s_);
     if (fade_ < 1.0f) {
@@ -197,23 +327,97 @@ Mat4 ModelInstance::node_world(int node) const {
     return last_world_ * globals_[node];
 }
 
+void ModelInstance::measure_bounds() {
+    const Model &model = asset_->model;
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for (std::size_t n = 0; n < model.nodes.size(); ++n) {
+        const ModelNode &node = model.nodes[n];
+        if (node.mesh < 0 || static_cast<std::size_t>(node.mesh) >= model.meshes.size()) continue;
+        for (const ModelPrimitive &primitive : model.meshes[node.mesh])
+            for (const ModelVertex &v : primitive.vertices) {
+                const Vec3 p = primitive.skinned && node.skin >= 0 ? v.position : transform_point(globals_[n], v.position);
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+    }
+    if (lo.x > hi.x) {
+        bound_radius_ = 0.0f;
+        return;
+    }
+    bound_centre_ = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+    const float dx = hi.x - lo.x, dy = hi.y - lo.y, dz = hi.z - lo.z;
+    // Animation moves limbs (and wings) past the bind pose: generous margin.
+    bound_radius_ = 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz) * 1.6f;
+}
+
 void ModelInstance::draw(const Mat4 &world, const DrawOptions &options) {
+    const double start = seconds_now();
     evaluate();
+    g_stats.pose += seconds_now() - start;
+    ++g_stats.models;
     last_world_ = world;
     const Model &model = asset_->model;
+    if (bound_radius_ < 0.0f) measure_bounds();
+    if (bound_radius_ <= 0.0f) return;
+    // Outside the view: nothing to skin or draw. The sphere is tested against
+    // the side planes of the camera (and behind it) in world space.
+    const CameraInfo camera = render_camera();
+    if (camera.valid) {
+        const Vec3 c = transform_point(world, bound_centre_);
+        float scale = 0.0f;
+        for (int k = 0; k < 3; ++k)
+            scale = std::max(scale, std::sqrt(world(0, k) * world(0, k) + world(1, k) * world(1, k) + world(2, k) * world(2, k)));
+        // Root motion can carry the whole pose away from the bind pose (a
+        // take-off): grow the sphere to every joint as posed.
+        float reach = bound_radius_;
+        for (const Mat4 &g : globals_) {
+            const float jx = g(0, 3) - bound_centre_.x, jy = g(1, 3) - bound_centre_.y, jz = g(2, 3) - bound_centre_.z;
+            reach = std::max(reach, std::sqrt(jx * jx + jy * jy + jz * jz) + bound_radius_ * 0.4f);
+        }
+        const float r = reach * scale;
+        const Mat4 &p = camera.clip_from_world;
+        const auto outside = [&](int row, float sign) {
+            const float a = p(3, 0) + sign * p(row, 0), b = p(3, 1) + sign * p(row, 1), cc = p(3, 2) + sign * p(row, 2),
+                        d = p(3, 3) + sign * p(row, 3);
+            const float length = std::sqrt(a * a + b * b + cc * cc);
+            return length > 0.0f && (a * c.x + b * c.y + cc * c.z + d) / length < -r;
+        };
+        const Vec3 to{c.x - camera.position.x, c.y - camera.position.y, c.z - camera.position.z};
+        if (outside(0, 1.0f) || outside(0, -1.0f) || outside(1, 1.0f) || outside(1, -1.0f) ||
+            to.x * camera.forward.x + to.y * camera.forward.y + to.z * camera.forward.z < -r) {
+            ++g_stats.culled;
+            return;
+        }
+    }
+    // The cached vertices are in model space: only the rotation and scale of
+    // the placement (the lighting) matter, not where it stands.
+    const auto same_basis = [&] {
+        for (int i : {0, 1, 2, 4, 5, 6, 8, 9, 10})
+            if (cache_world_[i] != world.m[i]) return false;
+        return true;
+    };
+    const bool reuse = cache_valid_ && same_basis() && cache_options_.lit == options.lit &&
+        cache_options_.ambient == options.ambient && cache_options_.light.x == options.light.x &&
+        cache_options_.light.y == options.light.y && cache_options_.light.z == options.light.z &&
+        std::equal(std::begin(options.tint), std::end(options.tint), std::begin(cache_options_.tint));
+    if (reuse) ++g_stats.reused;
+    if (!reuse) {
+        cache_world_ = world.m;
+        cache_options_ = options;
+    }
+    std::size_t slot = 0u;
     Vec3 light = options.light;
     {
         const float length = std::sqrt(light.x * light.x + light.y * light.y + light.z * light.z);
         light = length > 0.0f ? Vec3{light.x / length, light.y / length, light.z / length} : Vec3{0.0f, 1.0f, 0.0f};
     }
-    static std::vector<DrawVertex> vertices;
     static std::vector<Mat4> joints;
     for (std::size_t n = 0; n < model.nodes.size(); ++n) {
         const ModelNode &node = model.nodes[n];
         if (node.mesh < 0 || static_cast<std::size_t>(node.mesh) >= model.meshes.size()) continue;
         const ModelSkin *skin = node.skin >= 0 && static_cast<std::size_t>(node.skin) < model.skins.size()
             ? &model.skins[node.skin] : nullptr;
-        if (skin != nullptr) {
+        if (skin != nullptr && !reuse) {
             joints.resize(skin->joints.size());
             for (std::size_t j = 0; j < skin->joints.size(); ++j) {
                 const int joint = skin->joints[j];
@@ -236,28 +440,50 @@ void ModelInstance::draw(const Mat4 &world, const DrawOptions &options) {
                     texture = asset_->textures[material->image];
                 blend = blend || material->blend;
             }
+            if (slot >= cache_.size()) cache_.resize(slot + 1u);
+            std::vector<DrawVertex> &vertices = cache_[slot++];
+            ++g_stats.primitives;
+            if (reuse && vertices.size() == primitive.vertices.size()) {
+                const double t = seconds_now();
+                render_mesh(vertices.data(), vertices.size(), primitive.indices.data(), primitive.indices.size(), world,
+                            texture, blend);
+                g_stats.submit += seconds_now() - t;
+                continue;
+            }
+            const double skin_start = seconds_now();
+            g_stats.vertices += primitive.vertices.size();
             vertices.resize(primitive.vertices.size());
             const bool skinned = skin != nullptr && primitive.skinned && !joints.empty();
-            for (std::size_t i = 0; i < primitive.vertices.size(); ++i) {
+            parallel_for(primitive.vertices.size(), [&](std::size_t first, std::size_t last) {
+            for (std::size_t i = first; i < last; ++i) {
                 const ModelVertex &v = primitive.vertices[i];
                 Vec3 p, nrm;
                 if (skinned) {
+                    // Blend the joint matrices first (3x4, column-major),
+                    // then transform once.
+                    float b[12] = {};
                     float total = 0.0f;
                     for (int k = 0; k < 4; ++k) {
                         const float w = v.weights[k];
                         if (w <= 0.0f || v.joints[k] >= joints.size()) continue;
-                        const Mat4 &m = joints[v.joints[k]];
-                        const Vec3 tp = transform_point(m, v.position);
-                        const Vec3 tn = transform_vector(m, v.normal);
-                        p = {p.x + tp.x * w, p.y + tp.y * w, p.z + tp.z * w};
-                        nrm = {nrm.x + tn.x * w, nrm.y + tn.y * w, nrm.z + tn.z * w};
+                        const auto &jm = joints[v.joints[k]].m;
+                        for (int col = 0; col < 4; ++col)
+                            for (int row = 0; row < 3; ++row) b[col * 3 + row] += jm[col * 4 + row] * w;
                         total += w;
                     }
                     if (total <= 0.0f) {
                         p = transform_point(node_matrix, v.position);
                         nrm = transform_vector(node_matrix, v.normal);
-                    } else if (std::abs(total - 1.0f) > 0.01f) {
-                        p = {p.x / total, p.y / total, p.z / total};
+                    } else {
+                        if (std::abs(total - 1.0f) > 0.01f) {
+                            const float inv = 1.0f / total;
+                            for (float &f : b) f *= inv;
+                        }
+                        const Vec3 &q = v.position, &n = v.normal;
+                        p = {b[0] * q.x + b[3] * q.y + b[6] * q.z + b[9], b[1] * q.x + b[4] * q.y + b[7] * q.z + b[10],
+                             b[2] * q.x + b[5] * q.y + b[8] * q.z + b[11]};
+                        nrm = {b[0] * n.x + b[3] * n.y + b[6] * n.z, b[1] * n.x + b[4] * n.y + b[7] * n.z,
+                               b[2] * n.x + b[5] * n.y + b[8] * n.z};
                     }
                 } else {
                     p = transform_point(node_matrix, v.position);
@@ -273,10 +499,15 @@ void ModelInstance::draw(const Mat4 &world, const DrawOptions &options) {
                 vertices[i] = DrawVertex{p.x, p.y, p.z, v.u, v.v,
                                          pack_rgba(color[0] * shade, color[1] * shade, color[2] * shade, color[3])};
             }
+            });
+            const double t = seconds_now();
+            g_stats.skin += t - skin_start;
             render_mesh(vertices.data(), vertices.size(), primitive.indices.data(), primitive.indices.size(), world,
                         texture, blend);
+            g_stats.submit += seconds_now() - t;
         }
     }
+    cache_valid_ = true;
 }
 
 } // namespace vcs::mod

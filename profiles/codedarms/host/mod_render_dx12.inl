@@ -1011,13 +1011,18 @@ void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std
     draw.world = world.m;
     draw.texture = texture;
     draw.blend = blend;
+    std::uint32_t highest = 0u;
+    for (std::size_t i = 0; i < draw.index_count; ++i) highest = std::max(highest, indices[i]);
+    if (highest >= vertex_count) throw std::runtime_error("mesh index out of range");
+    // Bulk copies: crowds of skinned models submit hundreds of thousands of
+    // vertices a frame.
+    m.indices.insert(m.indices.end(), indices, indices + draw.index_count);
+    const std::size_t vbase = m.vertices.size();
+    m.vertices.resize(vbase + vertex_count);
+    Dx12UploadVertex *out = m.vertices.data() + vbase;
     for (std::size_t i = 0; i < vertex_count; ++i) {
         const DrawVertex &v = vertices[i];
-        m.vertices.push_back(Dx12UploadVertex{v.x, v.y, v.z, 1.0f, v.rgba, v.u, v.v, 1.0f, 1.0f});
-    }
-    for (std::size_t i = 0; i < draw.index_count; ++i) {
-        if (indices[i] >= vertex_count) throw std::runtime_error("mesh index out of range");
-        m.indices.push_back(indices[i]);
+        out[i] = Dx12UploadVertex{v.x, v.y, v.z, 1.0f, v.rgba, v.u, v.v, 1.0f, 1.0f};
     }
     m.draws.push_back(draw);
 }

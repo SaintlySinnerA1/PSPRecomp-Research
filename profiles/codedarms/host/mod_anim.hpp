@@ -5,7 +5,9 @@
 
 #include "mod_assets.hpp"
 #include "mod_math.hpp"
+#include "mod_render.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -23,6 +25,10 @@ struct ModelAsset {
 std::shared_ptr<ModelAsset> load_model_asset(const std::filesystem::path &path);
 // Uploads the textures of a model loaded some other way (e.g. mod_dao).
 std::shared_ptr<ModelAsset> make_model_asset(Model model, std::string path);
+
+// Where model drawing spent its time since the last call (and resets):
+// for profiling crowds.
+std::string model_draw_stats();
 
 struct DrawOptions {
     float tint[4]{1.0f, 1.0f, 1.0f, 1.0f};
@@ -79,6 +85,18 @@ private:
     // Scratch, kept to avoid reallocating every frame.
     std::vector<Vec3> t_, s_, t2_, s2_;
     std::vector<Quat> r_, r2_;
+    // The last drawn vertices per primitive (skinned and lit): reused while
+    // the pose, the placement and the options stay the same (a corpse, a
+    // held pose, a sword in a still hand).
+    std::vector<std::vector<DrawVertex>> cache_;
+    std::array<float, 16> cache_world_{};
+    DrawOptions cache_options_;
+    bool cache_valid_{false};
+    // Bounding sphere of the bind pose in model space (radius < 0: not yet
+    // measured), for skipping models outside the view.
+    Vec3 bound_centre_;
+    float bound_radius_{-1.0f};
+    void measure_bounds();
 };
 
 } // namespace vcs::mod
