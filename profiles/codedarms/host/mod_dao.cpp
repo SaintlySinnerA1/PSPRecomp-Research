@@ -1492,7 +1492,15 @@ Level load_level(const std::string &name_in, const LevelOptions &options) {
             if (it == loaded.end()) {
                 int first = -1;
                 try {
-                    first = importer.load_static(model_name);
+                    try {
+                        first = importer.load_static(model_name);
+                    } catch (const std::exception &) {
+                        // Some layouts name a model without its detail
+                        // suffix ("tve_bridge_05.mmh" is tve_bridge_05_0.mmh).
+                        const std::string stem = model_name.substr(0, model_name.rfind('.'));
+                        if (ends_with(stem, "_0")) throw;
+                        first = importer.load_static(stem + "_0.mmh");
+                    }
                 } catch (const std::exception &error) {
                     level.warnings.push_back(std::string("model skipped: ") + error.what());
                 }
