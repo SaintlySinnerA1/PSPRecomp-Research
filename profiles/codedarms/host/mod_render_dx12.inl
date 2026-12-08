@@ -19,6 +19,7 @@ struct ModMeshDraw {
     bool blend{false};
     bool lines{false};
     bool sky{false};
+    bool additive{false};  // blended as src alpha + dest (render_sprite)
     std::uint32_t terrain{0u};  // render_create_terrain material, drawn with the terrain shader
 };
 
@@ -771,6 +772,10 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
             draw.blend_equation = 0u;
             draw.blend_source_factor = 2u;
             draw.blend_dest_factor = 3u;
+            if (d.additive) {
+                draw.blend_dest_factor = 10u;  // FIX white: src alpha, one
+                draw.blend_fix_dest = 0x00FFFFFFu;
+            }
             draw.depth_test_enabled = true;
             draw.depth_write_enabled = !d.blend && !d.sky;
             draw.color_write_mask = 0u;
@@ -979,6 +984,25 @@ void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std
         m.indices.push_back(indices[i]);
     }
     m.draws.push_back(draw);
+}
+
+void render_sprite(const Vec3 &c, float size, std::uint32_t texture, std::uint32_t rgba, float rotation,
+                   float u0, float v0, float u1, float v1, bool additive) {
+    const CameraInfo camera = render_camera();
+    if (!camera.valid || !(size > 0.0f)) return;
+    const float cs = std::cos(rotation) * size * 0.5f, sn = std::sin(rotation) * size * 0.5f;
+    const Vec3 &r = camera.right, &u = camera.up;
+    const Vec3 ax{r.x * cs + u.x * sn, r.y * cs + u.y * sn, r.z * cs + u.z * sn};
+    const Vec3 ay{u.x * cs - r.x * sn, u.y * cs - r.y * sn, u.z * cs - r.z * sn};
+    const DrawVertex v[4] = {
+        {c.x - ax.x - ay.x, c.y - ax.y - ay.y, c.z - ax.z - ay.z, u0, v1, rgba},
+        {c.x + ax.x - ay.x, c.y + ax.y - ay.y, c.z + ax.z - ay.z, u1, v1, rgba},
+        {c.x + ax.x + ay.x, c.y + ax.y + ay.y, c.z + ax.z + ay.z, u1, v0, rgba},
+        {c.x - ax.x + ay.x, c.y - ax.y + ay.y, c.z - ax.z + ay.z, u0, v0, rgba},
+    };
+    const std::uint32_t indices[6] = {0u, 1u, 2u, 0u, 2u, 3u};
+    render_mesh(v, 4u, indices, 6u, Mat4{}, texture, true);
+    mod_render().draws.back().additive = additive;
 }
 
 std::uint32_t render_create_static(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,

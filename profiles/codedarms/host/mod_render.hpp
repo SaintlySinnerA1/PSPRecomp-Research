@@ -42,6 +42,11 @@ void render_camera_hint(const Vec3 &position);
 void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
                  std::size_t index_count, const Mat4 &world, std::uint32_t texture, bool blend);
 void render_line(const Vec3 &a, const Vec3 &b, std::uint32_t rgba, float width);
+// A camera-facing square (particles, fire): size in world units, turned by
+// rotation (radians) on screen, showing [u0,v0]-[u1,v1] of the texture.
+// additive: adds light (fire, sparks) instead of covering what is behind.
+void render_sprite(const Vec3 &centre, float size, std::uint32_t texture, std::uint32_t rgba, float rotation,
+                   float u0, float v0, float u1, float v1, bool additive);
 
 // Static meshes (levels): uploaded to the GPU once, then drawn each frame
 // by id with no per-frame copying. Live until freed (or render_reset).

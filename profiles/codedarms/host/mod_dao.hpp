@@ -29,6 +29,12 @@ std::vector<std::string> find(const std::string &pattern, std::size_t limit = 20
 // archives. Throws std::runtime_error when it is nowhere.
 std::vector<std::uint8_t> read(const std::string &name, const std::vector<std::filesystem::path> &folders = {});
 
+// Sounds from DAO's FMOD banks (.fsb, found anywhere under the install by
+// file name): the samples' names, and one sample decoded (IMA ADPCM, MP3 via
+// the Windows codec, PCM). The sample name may leave off ".wav"/".p.wav".
+std::vector<std::string> sound_bank_list(const std::string &bank);
+Sound load_bank_sound(const std::string &bank, const std::string &sample);
+
 // DDS (DXT1/3/5, BC4/BC5, 8/16/24/32-bit uncompressed); top mip level.
 Image decode_dds(const std::uint8_t *data, std::size_t size);
 

@@ -385,6 +385,47 @@ int l_render_line(lua_State *L) {
 
 // render.box(x, y, z, sx, sy, sz[, colour[, yaw]]) -- a solid box centred on
 // x, y, z with full sizes sx, sy, sz.
+// render.sprite(texture, x, y, z, size[, {colour, rotation, frame, grid = {cols, rows}, additive = true}])
+// A camera-facing square; frame picks a cell of a flipbook texture (0-based,
+// row by row). texture may be nil for a plain square.
+int l_render_sprite(lua_State *L) {
+    const std::uint32_t texture = static_cast<std::uint32_t>(luaL_optinteger(L, 1, 0));
+    const mod::Vec3 centre = arg_vec3(L, 2);
+    const float size = static_cast<float>(luaL_checknumber(L, 5));
+    float c[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float rotation = 0.0f, u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+    bool additive = true;
+    if (lua_istable(L, 6)) {
+        lua_getfield(L, 6, "colour");
+        if (lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            lua_getfield(L, 6, "color");
+        }
+        read_color(L, lua_absindex(L, -1), c);
+        lua_pop(L, 1);
+        rotation = field_float(L, 6, "rotation", 0.0f);
+        additive = field_bool(L, 6, "additive", true);
+        lua_getfield(L, 6, "grid");
+        int cols = 1, rows = 1;
+        if (lua_istable(L, -1)) {
+            lua_rawgeti(L, -1, 1);
+            cols = std::max(1, static_cast<int>(luaL_optinteger(L, -1, 1)));
+            lua_rawgeti(L, -2, 2);
+            rows = std::max(1, static_cast<int>(luaL_optinteger(L, -1, 1)));
+            lua_pop(L, 2);
+        }
+        lua_pop(L, 1);
+        const int frame = static_cast<int>(field_float(L, 6, "frame", 0.0f)) % (cols * rows);
+        const int cell = frame < 0 ? frame + cols * rows : frame;
+        u0 = static_cast<float>(cell % cols) / cols;
+        v0 = static_cast<float>(cell / cols) / rows;
+        u1 = u0 + 1.0f / cols;
+        v1 = v0 + 1.0f / rows;
+    }
+    mod::render_sprite(centre, size, texture, mod::pack_rgba(c[0], c[1], c[2], c[3]), rotation, u0, v0, u1, v1, additive);
+    return 0;
+}
+
 int l_render_box(lua_State *L) {
     const mod::Vec3 centre = arg_vec3(L, 1);
     const mod::Vec3 size = arg_vec3(L, 4);
@@ -533,15 +574,36 @@ std::shared_ptr<const mod::Sound> check_sound(lua_State *L, int index) {
     return static_cast<SoundBox *>(luaL_checkudata(L, index, kSoundType))->sound;
 }
 
+// sound.load(path) or sound.load("dao:bank.fsb/sample"): a Dragon Age sound,
+// decoded from the bank in the user's install.
 int l_sound_load(lua_State *L) {
-    const std::filesystem::path path = resolve_path(L, 1);
-    const std::string key = path.string();
+    const std::string text = luaL_checkstring(L, 1);
+    const bool dao = text.rfind("dao:", 0) == 0;
+    const std::filesystem::path path = dao ? std::filesystem::path(text) : resolve_path(L, 1);
+    const std::string key = dao ? text : path.string();
     std::shared_ptr<const mod::Sound> sound = g_sound_cache[key].lock();
+    if (!sound && dao) {
+        const std::size_t slash = text.find('/', 4);
+        if (slash == std::string::npos) return luaL_error(L, "dao sounds are \"dao:bank.fsb/sample\"");
+        sound = std::make_shared<const mod::Sound>(mod::dao::load_bank_sound(text.substr(4, slash - 4), text.substr(slash + 1)));
+        g_sound_cache[key] = sound;
+    }
     if (!sound) {
         sound = std::make_shared<const mod::Sound>(mod::load_sound(path));
         g_sound_cache[key] = sound;
     }
     new_box<SoundBox>(L, kSoundType)->sound = sound;
+    return 1;
+}
+
+// sound.bank("ss_dragon.fsb") -> {sample names}: what a DAO sound bank holds.
+int l_sound_bank(lua_State *L) {
+    const std::vector<std::string> names = mod::dao::sound_bank_list(luaL_checkstring(L, 1));
+    lua_createtable(L, static_cast<int>(names.size()), 0);
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        lua_pushstring(L, names[i].c_str());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
     return 1;
 }
 
@@ -729,7 +791,7 @@ void level_apply_collision(LevelBox &level) {
 }
 
 // dao.level(name[, {water=false, vistas=true, collision=true, light={x,y,z}, ambient=0.5,
-//                   sky=true, sky_brightness=1, area_light=true, terrain_detail=true}])
+//                   sky=true, sky_brightness=1, area_light=true, terrain_detail=true, terrain_collision=true}])
 int l_dao_level(lua_State *L) {
     mod::dao::LevelOptions options;
     options.water = field_bool(L, 2, "water", false);
@@ -823,6 +885,12 @@ int l_dao_level(lua_State *L) {
         if (gpu.mesh != 0u) box->pieces.push_back(gpu);
     }
     box->collision = std::move(level.collision);
+    // DAO walks characters on a navigation mesh, so its physics leaves gaps in
+    // the ground; the terrain itself is added as floor.
+    if (options.collision && field_bool(L, 2, "terrain_collision", true))
+        for (const mod::dao::LevelPiece &piece : level.pieces)
+            if (piece.terrain >= 0)
+                for (const std::uint32_t index : piece.indices) box->collision.push_back(piece.vertices[index].position);
     box->atmosphere = atmosphere;
     if (want_sky) {
         mod::SkySettings settings;
@@ -1251,6 +1319,7 @@ const luaL_Reg kInstanceMethods[] = {
 const luaL_Reg kRenderFunctions[] = {
     {"line", guarded<l_render_line>},
     {"box", guarded<l_render_box>},
+    {"sprite", guarded<l_render_sprite>},
     {"texture", guarded<l_render_texture>},
     {"camera", guarded<l_render_camera>},
     {"to_screen", guarded<l_render_to_screen>},
@@ -1276,6 +1345,7 @@ const luaL_Reg kHudFunctions[] = {
 
 const luaL_Reg kSoundFunctions[] = {
     {"load", guarded<l_sound_load>},
+    {"bank", guarded<l_sound_bank>},
     {"length", guarded<l_sound_length>},
     {"play", guarded<l_sound_play>},
     {"stop", guarded<l_sound_stop>},

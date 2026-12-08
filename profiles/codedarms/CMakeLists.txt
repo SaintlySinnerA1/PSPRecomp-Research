@@ -41,6 +41,7 @@ set(CODEDARMS_HOST_SOURCES
     host/lua_media_api.cpp
     host/mod_anim.cpp
     host/mod_dao.cpp
+    host/mod_dao_audio.cpp
     host/mod_sky.cpp
     host/mod_collision.cpp
     host/mod_collision_hooks.cpp
@@ -97,7 +98,7 @@ if(WIN32)
         target_link_libraries(CodedArmsNative PRIVATE
             "${CODEDARMS_FFMPEG_DIR}/lib/${CODEDARMS_FFMPEG_LIB}.lib")
     endforeach()
-    target_link_libraries(CodedArmsNative PRIVATE winmm d3d12 dxgi d3dcompiler dxguid)
+    target_link_libraries(CodedArmsNative PRIVATE winmm msacm32 d3d12 dxgi d3dcompiler dxguid)
     if(MSVC)
         target_link_options(CodedArmsNative PRIVATE /STACK:67108864)
     else()

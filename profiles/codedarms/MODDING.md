@@ -191,7 +191,9 @@ hook.add("frame", "level", function() lvl:draw() end)
   (false), `vistas` (true: distant mountains), `collision` (true), `sky`
   (true), `sky_brightness` (1), `area_light` (true: lit by the area's sun
   with sky-coloured shadows), `light = {x, y, z}` and `ambient` (0.5) to
-  override the lighting, `terrain_detail` (true).
+  override the lighting, `terrain_detail` (true), `terrain_collision`
+  (true: the terrain itself is also solid; DAO's own physics mesh has gaps,
+  as its characters walk on a navigation mesh instead).
 * Sky: DAO draws its sky in a shader, so the importer builds one from the
   area settings: a scattering dome for the sun's position and colour, a sun
   disc and a drifting cloud layer at the area's cloud cover.
@@ -232,7 +234,8 @@ So 1 m = 8.557 units. In the dragon arena the player's collision becomes
 | --- | --- |
 | `render.line(x1, y1, z1, x2, y2, z2 [, colour [, width]])` | a line in the world |
 | `render.box(x, y, z, sx, sy, sz [, colour [, yaw]])` | a solid box (centre, full size) |
-| `render.texture(path)` | load an image for `hud.image`, returns an id |
+| `render.sprite(texture, x, y, z, size [, {colour, rotation, frame, grid = {cols, rows}, additive = true}])` | a square facing the camera: particles, fire, smoke. `frame` picks a cell of a flipbook texture (0-based, row by row); additive adds light (fire, sparks), `additive = false` blends over (smoke) |
+| `render.texture(path)` | load an image for `hud.image` and `render.sprite`, returns an id |
 | `render.camera()` | `{x, y, z, fx, fy, fz, rx, ry, rz, ux, uy, uz}` -- position, forward, right, up |
 | `render.to_screen(x, y, z)` | the HUD position of a world point (nil behind the camera) |
 | `render.stats()` | what was drawn last frame |
@@ -261,6 +264,8 @@ sound.music(nil, 0, 2.0)                              -- music off
 | Function | |
 | --- | --- |
 | `sound.load(path)` | WAV (PCM 8/16/24/32-bit or float, any rate, mono or stereo) |
+| `sound.load("dao:bank.fsb/sample")` | a Dragon Age: Origins sound, decoded from the FMOD bank in the install (IMA ADPCM, or MP3 through the MP3 codec that comes with Windows). The sample name may leave off `.wav` |
+| `sound.bank("bank.fsb")` | the sample names in a DAO bank (banks are found anywhere under the install, e.g. `ss_dragon.fsb`, `vfx_spells.fsb`) |
 | `sound.length(snd)` | seconds |
 | `sound.play(snd [, {volume, pitch, loop, x, y, z, near, far}])` | a voice id. With `x` it is in the world: panned and quieter with distance (full inside `near`, silent past `far`) |
 | `sound.stop(v [, fade])`, `sound.playing(v)`, `sound.volume(v, x)`, `sound.pitch(v, x)`, `sound.move(v, x, y, z)` | |
