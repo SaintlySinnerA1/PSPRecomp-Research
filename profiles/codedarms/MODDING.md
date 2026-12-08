@@ -145,6 +145,9 @@ carries over): a sword in a hand, a shield on an arm. `at = {x, y, z}`
 (model units) and `rot = {x, y, z}` (degrees about the node's own X, then Y,
 then Z) shift it from the node: `dao_dragon` hangs DAO's quivers on `Prop09`
 this way. One instance of a prop can be drawn on many holders in a frame.
+A DAO prop (a `dao:` model) goes on in DAO's own axes, as the game attaches
+it: its Z-up to Y-up root turn is left out, since the hard point already
+carries it (with it, a bow lay flat along the arm).
 
 `inst:draw(x, y, z, yaw, scale, {pitch = a})` tilts the model's +Z end up by
 `a` radians before the yaw turns it (an arrow along its flight).
@@ -241,7 +244,12 @@ The darkspawn fight the soldiers and you; your gun hits them through a few
 hitbox proxies that stand on the darkspawn nearest your aim each frame
 (F3 > Debug > Spectate makes them leave you alone). Archers on both sides
 carry DAO quivers and shoot DAO's arrow model on a shallow arc; arrows stay
-in whoever they hit, and misses in the ground.
+in whoever they hit, and misses in the ground. The fighting sounds like DAO:
+sword, axe and mace swings and hits and bows from its weapon bank, and
+grunts, pain and death cries from the hurlock and genlock voice sets and,
+for Ferelden, the guard's and the Redcliffe knights' (their wordless lines).
+Only fighters within 45 m are heard, at most about 25 sounds a second.
+The stage's own props, hidden in the arena, ignore your shots.
 
 ### Sharing animations between skeletons
 

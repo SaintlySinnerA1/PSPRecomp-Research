@@ -6,6 +6,7 @@
 #include "codedarms_game.hpp"
 #include "console.hpp"
 #include "console_lua_internal.hpp"
+#include "game_tweaks.hpp"
 #include "mod_hooks.hpp"
 #include "vcs_profile.hpp"
 
@@ -543,6 +544,7 @@ void run_mod_prelude(lua_State *L) {
 
 void mod_api_frame(psprecomp::Runtime &runtime) {
     g_temp_used = 0u;
+    game_tweaks_sync(runtime);
     media_api_frame(runtime);
 }
 

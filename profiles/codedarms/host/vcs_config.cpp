@@ -224,6 +224,11 @@ void load_proper_shaders_configuration(VcsConfiguration &config,
 
 void apply_display_key(VcsConfiguration &config, const std::string &key,
                        const std::string &value, std::size_t line) {
+    if (key == "modernammocount") {
+        if (!parse_bool(value, config.display.modern_ammo_count))
+            warning(config, line, "Display.ModernAmmoCount expects true/false");
+        return;
+    }
     if (key == "enabled") {
         if (!parse_bool(value, config.display.enabled))
             warning(config, line, "Display.Enabled expects true/false");

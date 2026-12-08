@@ -50,6 +50,10 @@ struct DisplayConfiguration {
     // time (30 is full speed), rather than merely echoing the PSP's 60 Hz
     // vblank clock.
     bool show_fps{false};
+    // The HUD's second ammo number: the game counts every round you carry,
+    // the ones in the gun too, so it drops with each shot. On, it shows the
+    // rounds outside the gun (it drops when you reload); off, the original.
+    bool modern_ammo_count{true};
 };
 
 struct PresentationRectangle {

@@ -48,6 +48,7 @@ set(CODEDARMS_HOST_SOURCES
     host/mod_sky.cpp
     host/mod_collision.cpp
     host/mod_collision_hooks.cpp
+    host/game_tweaks.cpp
     host/mod_assets.cpp
     host/mod_audio.cpp
     host/mod_hooks.cpp

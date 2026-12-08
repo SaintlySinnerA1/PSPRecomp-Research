@@ -445,6 +445,82 @@ local function sfx(kind, x, y, z, opts)
   return sound.play(list[math.random(#list)], o)
 end
 
+-- The armies' sounds. Blows, impacts and bows come from DAO's weapon bank;
+-- grunts, pain and death cries from each side's voice sets: ss_hurlock and
+-- ss_genlock for the darkspawn, and for Ferelden the guard's and the
+-- Redcliffe knights' sets, whose wordless lines (talk-table entries with no
+-- text: the grunts and screams) are listed here by number.
+local FER_VOICES, UNIT_SND = {"guard", "knight1", "knight2", "knight3"}, {}
+do
+  local function names(fmt, list) local t = {} for i, v in ipairs(list) do t[i] = fmt:format(v) end return t end
+  local function range(a, b) local t = {} for i = a, b do t[#t + 1] = i end return t end
+  local WEP = "glo_fly_wep.fsb"
+  UNIT_SND = {
+    swing_sword = {WEP, names("fly_wep_swsh_swrd_s%02d", range(1, 6))},
+    swing_axe = {WEP, names("fly_wep_swsh_axe_s%02d", range(1, 6))},
+    swing_blunt = {WEP, names("fly_wep_swsh_blnt_s%02d", range(1, 4))},
+    hit_sword = {WEP, names("fly_swrd_imp_%02d", range(1, 13))},
+    hit_axe = {WEP, names("fly_axe_imp_%02d", range(1, 11))},
+    hit_blunt = {WEP, names("fly_blnt_imp_%02d", range(1, 7))},
+    armour = {WEP, {"met_armor_imp01", "met_armor_imp02", "met_armor_imp03", "met_armor_imp05"}},
+    longbow = {WEP, {"cbt_longbow_fire1", "cbt_longbow_fire2", "cbt_longbow_fire5", "cbt_longbow_fire6"}},
+    shortbow = {WEP, names("fly_wep_proj_bow_fire%d", {1, 2, 4, 5, 6})},
+    draw = {WEP, names("cbt_longbow_aimreload%d", {1, 2, 6, 7, 9})},
+  }
+  local GUARD_DEATH = names("%d_m", range(276820, 276829))
+  local VOICES = {
+    hurlock = {"ss_hurlock.fsb", names("ss_hurlock_attack_grunt_%d", range(1, 9)),
+               names("ss_hurlock_pain_grunt_%d", range(1, 10)), names("ss_hurlock_death_%d", range(1, 5))},
+    genlock = {"ss_genlock.fsb", names("ss_genlock_attack_grunt_%d", range(1, 9)),
+               names("ss_genlock_pain_grunt_%d", range(1, 10)), names("ss_genlock_death_%d", range(1, 5))},
+    guard = {"ss_guard.fsb", names("%d_m", range(276796, 276805)), names("%d_m", range(276807, 276816)), GUARD_DEATH},
+    knight1 = {"ss_arl_knight_1.fsb", names("%d_m", range(332842, 332851)), names("%d_m", range(332853, 332862)),
+               names("%d_m", range(332866, 332869))},
+    knight2 = {"ss_arl_knight_2.fsb", names("%d_m", range(332954, 332963)), names("%d_m", range(332965, 332974))},
+    knight3 = {"ss_arl_knight_3.fsb", names("%d_m", range(333137, 333145)), names("%d_m", range(333147, 333156)),
+               {"333160_m", "333163_m"}},
+  }
+  for name, v in pairs(VOICES) do
+    UNIT_SND["v_" .. name .. "_attack"] = {v[1], v[2]}
+    UNIT_SND["v_" .. name .. "_pain"] = {v[1], v[3]}
+    UNIT_SND["v_" .. name .. "_death"] = v[4] and {v[1], v[4]} or {"ss_guard.fsb", GUARD_DEATH}
+  end
+  for kind, set in pairs(UNIT_SND) do SND[kind] = set end
+end
+
+local function preload_unit_sounds()
+  if not S.sound or S.unit_sounds_loaded then return end
+  S.unit_sounds_loaded = true
+  local t0, n = now(), 0
+  for kind in pairs(UNIT_SND) do n = n + #sound_list(kind) end
+  print(("dao_dragon: %d battle sounds loaded in %.2fs"):format(n, now() - t0))
+end
+
+-- A sound from a fighter. Only those within earshot of the player are heard,
+-- and only so many a second: a battle of hundreds stays a din, not a roar of
+-- noise (the budget refills in update_soldiers).
+local usnd = {tokens = 8, near = 3, far = 45}   -- near, far: m
+local function unit_sfx(s, kind, vol)
+  if not S.sound or not kind or not SND[kind] or usnd.tokens < 1 then return end
+  local px, _, pz = game.pos()
+  if (s.x - px) ^ 2 + (s.z - pz) ^ 2 > (usnd.far * M) ^ 2 then return end
+  local list = sound_list(kind)
+  if #list == 0 then return end
+  usnd.tokens = usnd.tokens - 1
+  sound.play(list[math.random(#list)], {volume = (vol or 1) * S.volume, pitch = 0.92 + math.random() * 0.16,
+    x = s.x, y = s.y + 1.4 * M, z = s.z, near = usnd.near * M, far = usnd.far * M})
+end
+
+-- what: "attack", "pain" or "death"; chance: how often (default always).
+-- Nobody grunts more than once every 1.5 s; a death cry always gets out.
+local function unit_voice(s, what, chance)
+  if not s.voice or (chance and math.random() > chance) then return end
+  local t = now()
+  if what ~= "death" and t - (s.vo_t or -9) < 1.5 then return end
+  s.vo_t = t
+  unit_sfx(s, "v_" .. s.voice .. "_" .. what, 0.9)
+end
+
 local function spawn_dragon(where)
   if not S.active and not enter_arena() then return end
   if not S.model then
@@ -1048,7 +1124,7 @@ local GEAR = {sword = "w_lsw_ls01a_0.mmh", shield = "w_shd_kita_0.mmh", bow = "w
 local HAND_R, HAND_L = "Prop01", "Prop02"   -- DAO's weapon hard points (right hand, left hand)
 -- A quiver across the back from Prop09 (the upper back), solved from that
 -- joint's axes: the quiver's -Y end (the arrows) up over the right shoulder.
-local BACK, QUIVER_AT = "Prop09", {at = {-0.02, 0.01, 0.34}, rot = {65.6, 0.5, 176}}
+local BACK, QUIVER_AT = "Prop09", {at = {-0.02, 0.01, 0.34}, rot = {24.4, -0.5, -4.0}}
 local MAX_SOLDIERS = 300  -- skinned on the GPU: 100 hold 60 fps, 300 about 50
 local SOLDIER_HP = 100
 local SOLDIER_HIT = 16          -- dragon hit points per sword blow
@@ -1101,6 +1177,7 @@ local function load_soldier_models()
     if ok then kit[name] = mdl:instance() else print("dao_dragon: " .. file .. ": " .. tostring(mdl)) end
   end
   print(("dao_dragon: soldiers loaded in %.2fs (%d kits)"):format(game.clock() - t0, #kit.bodies))
+  preload_unit_sounds()
   return kit
 end
 
@@ -1110,7 +1187,8 @@ local function load_darkspawn_models()
   dskit = {bodies = {}, gear = {}}
   for _, k in ipairs(DS_KITS) do
     local ok, mdl = pcall(model.load, "dao:" .. k.body, {parts = k.parts, animations = SOLDIER_ANIMS})
-    if ok then dskit.bodies[#dskit.bodies + 1] = {model = mdl, archers = k.archers}
+    if ok then dskit.bodies[#dskit.bodies + 1] = {model = mdl, archers = k.archers,
+                                                  voice = k.body:find("glk") and "genlock" or "hurlock"}
     else print("dao_dragon: darkspawn " .. k.body .. ": " .. tostring(mdl)) end
   end
   for name, file in pairs(DS_GEAR) do
@@ -1118,6 +1196,7 @@ local function load_darkspawn_models()
     if ok then dskit.gear[name] = mdl:instance() else print("dao_dragon: " .. file .. ": " .. tostring(mdl)) end
   end
   print(("dao_dragon: darkspawn loaded in %.2fs (%d kinds)"):format(game.clock() - t0, #dskit.bodies))
+  preload_unit_sounds()
   return dskit
 end
 
@@ -1193,12 +1272,14 @@ function soldier_hurt(s, hp, kind)
     s.dead, s.state = true, "dead"
     s.burnt = kind == "fire"
     s.dead_t = 0
+    unit_voice(s, "death")
     splay(s, "sw_die_v" .. math.random(3), false, 0.1)
     if D and D.target == s then D.target = nil end
     if s.side == "ds" then S.ds_slain = (S.ds_slain or 0) + 1 else S.fallen = (S.fallen or 0) + 1 end
     if S.log_hits then print(("%s (%s) killed by %s"):format(s.side, s.role, kind)) end
     return
   end
+  unit_voice(s, "pain", 0.5)
   if kind == "knock" or kind == "crush" then
     s.state = "down"
     s.down_t = 0
@@ -1255,6 +1336,7 @@ local function spawn_soldiers(n, at)
       side = "fer",
     }
     if archer then s.gl, s.gq = k.bow, k.quiver else s.gr, s.gl = k.sword, k.shield end
+    s.voice, s.wkind, s.bowkind = FER_VOICES[math.random(#FER_VOICES)], "sword", "longbow"
     s.inst:time(math.random() * 0.5)
     soldiers[#soldiers + 1] = s
     srun(s)
@@ -1285,10 +1367,12 @@ local function spawn_darkspawn(n, at)
       slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5,
       cd = math.random() * 1.5, t = 0,
     }
+    s.voice, s.bowkind = body.voice, "shortbow"
     if archer then s.gl, s.gq = k.gear.bow, k.gear.quiver
     else
-      local blades = {k.gear.sword, k.gear.axe, k.gear.mace}
-      s.gr = blades[math.random(3)]
+      local blades, kinds = {k.gear.sword, k.gear.axe, k.gear.mace}, {"sword", "axe", "blunt"}
+      local b = math.random(3)
+      s.gr, s.wkind = blades[b], kinds[b]
       if math.random() < 0.6 then s.gl = k.gear.shield end
     end
     s.inst:time(math.random() * 0.5)
@@ -1410,7 +1494,9 @@ local function update_arrows(dt)
       if a.foe and a.foe.gone then
         -- (sent home in flight)
       elseif a.foe then
-        if a.hits and not a.foe.dead then soldier_hurt(a.foe, UNIT_ARROW, "arrow"); stick(a, a.foe)
+        if a.hits and not a.foe.dead then
+          unit_sfx(a.foe, a.foe.side == "fer" and "armour" or "hit_sword", 0.6)
+          soldier_hurt(a.foe, UNIT_ARROW, "arrow"); stick(a, a.foe)
         elseif not a.hits then stick(a, nil) end
       elseif a.player then
         if a.hits then hurt_player(PLAYER_ARROW) else stick(a, nil) end
@@ -1540,7 +1626,7 @@ local function unit_fight(s, dt)
   if s.role == "archer" then
     if s.state == "aim" then
       turn(6)
-      if s.anim == "bw_aim" and s.inst:finished() then splay(s, "bw_fire", false, 0.05); unit_shoot(s, f)
+      if s.anim == "bw_aim" and s.inst:finished() then splay(s, "bw_fire", false, 0.05); unit_shoot(s, f); unit_sfx(s, s.bowkind)
       elseif s.anim == "bw_fire" and s.inst:finished() then splay(s, "bw_rld", false, 0.1)
       elseif s.anim == "bw_rld" and s.inst:finished() then s.state, s.cd = "run", 0.5 + math.random() * 1.2 end
       return true
@@ -1560,7 +1646,7 @@ local function unit_fight(s, dt)
     if d < 28 * M and s.los then
       turn(6)
       s.cd = s.cd - dt
-      if s.cd <= 0 then s.state = "aim"; splay(s, "bw_aim", false, 0.15) else sready(s) end
+      if s.cd <= 0 then s.state = "aim"; splay(s, "bw_aim", false, 0.15); unit_sfx(s, "draw", 0.5) else sready(s) end
       return true
     end
     srun(s)
@@ -1572,6 +1658,7 @@ local function unit_fight(s, dt)
     if not s.hit_done and s.t >= s.dur * 0.45 then
       s.hit_done = true
       if d < (MELEE + 0.8) * M then
+        unit_sfx(f or s, "hit_" .. (s.wkind or "sword"))
         if f then soldier_hurt(f, UNIT_HIT * (0.7 + math.random() * 0.6), "blow")
         else hurt_player(PLAYER_HIT) end
       end
@@ -1585,6 +1672,7 @@ local function unit_fight(s, dt)
     if s.cd <= 0 then
       s.state, s.hit_done = "swing", false
       splay(s, "sw_atk_v" .. math.random(7), false, 0.1)
+      unit_sfx(s, "swing_" .. (s.wkind or "sword"), 0.7); unit_voice(s, "attack", 0.35)
     else
       sready(s)
     end
@@ -1653,7 +1741,7 @@ local function update_soldier(s, dt)
     local sees = in_range and clear_line(s.x, s.y + 1.5 * M, s.z, cx, D.y + D.alt + m(3), cz)
     if s.state == "aim" then
       s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 6)
-      if s.anim == "bw_aim" and s.inst:finished() then splay(s, "bw_fire", false, 0.05); soldier_shoot(s)
+      if s.anim == "bw_aim" and s.inst:finished() then splay(s, "bw_fire", false, 0.05); soldier_shoot(s); unit_sfx(s, s.bowkind)
       elseif s.anim == "bw_fire" and s.inst:finished() then splay(s, "bw_rld", false, 0.1)
       elseif s.anim == "bw_rld" and s.inst:finished() then s.state, s.cd = "run", 0.6 + math.random() * 1.5 end
       return
@@ -1661,7 +1749,7 @@ local function update_soldier(s, dt)
     if sees and (dd > m(s.range - 4) or soldier_step(s, gx, gz, dt)) then
       s.cd = s.cd - dt
       s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 6)
-      if s.cd <= 0 then s.state = "aim"; splay(s, "bw_aim", false, 0.15) else sready(s) end
+      if s.cd <= 0 then s.state = "aim"; splay(s, "bw_aim", false, 0.15); unit_sfx(s, "draw", 0.5) else sready(s) end
       return
     end
     srun(s)
@@ -1689,7 +1777,7 @@ local function update_soldier(s, dt)
     s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 5)
     if not s.hit_done and s.t >= s.dur * 0.45 then
       s.hit_done = true
-      if close then dragon_take(SOLDIER_HIT, s) end
+      if close then dragon_take(SOLDIER_HIT, s); unit_sfx(s, "hit_" .. (s.wkind or "sword"), 0.8) end
     end
     if s.inst:finished() or s.t > s.dur + 0.2 then s.state, s.cd = "run", 0.8 + math.random() * 1.6 end
     return
@@ -1701,6 +1789,7 @@ local function update_soldier(s, dt)
     if s.cd <= 0 then
       s.state, s.hit_done = "swing", false
       splay(s, "sw_atk_v" .. math.random(7), false, 0.1)
+      unit_sfx(s, "swing_" .. (s.wkind or "sword"), 0.7); unit_voice(s, "attack", 0.35)
     else
       sready(s)
     end
@@ -1711,6 +1800,7 @@ end
 
 local function update_soldiers(dt)
   if #soldiers == 0 and #arrows == 0 then return end
+  usnd.tokens = math.min(10, usnd.tokens + dt * 25)
   update_arrows(dt)
   build_crowd()
   for i = #soldiers, 1, -1 do
@@ -1801,6 +1891,17 @@ local function assign_unit_proxies()
     end
   end
 end
+
+-- The stage's hidden props are still in the bullets' way: a shot would break
+-- an invisible crate or set off an invisible barrel (debris, blast, camera
+-- shake). Hidden ones ignore hits and the break messages they pass along
+-- (DestructibleProp_OnHit, DestructibleProp_OnMsg6Break).
+game.hook(0x0884AA6C, "dao_dragon_hidden_props", function(call)
+  if hidden_props[call.a0] then return 0 end
+end)
+game.hook(0x0884B8C0, "dao_dragon_hidden_props", function(call)
+  if hidden_props[call.a0] then return 0 end
+end)
 
 -- Damage from the game's own weapons, through the hitbox proxies.
 game.hook(0x0888C5B4, "dao_dragon_damage", function(call)
@@ -2186,7 +2287,7 @@ ui.page{id = "dao_dragon", title = "Encounter", help = "Coded Arms x Dragon Age:
    run = function() S.dao_jump = not S.dao_jump end,
    left = function() S.dao_jump = not S.dao_jump end, right = function() S.dao_jump = not S.dao_jump end}),
   item({label = "God mode", help = "Your health stays full."}, onoff(function() return S.god end, function(v) S.god = v end)),
-  item({label = "Sound", help = "The dragon's Dragon Age sounds."}, onoff(function() return S.sound end,
+  item({label = "Sound", help = "Dragon Age sounds: the dragon, and the armies' blows, bows and cries."}, onoff(function() return S.sound end,
     function(v) S.sound = v; if not v and D then fire_off(0.1) end end)),
 }}
 

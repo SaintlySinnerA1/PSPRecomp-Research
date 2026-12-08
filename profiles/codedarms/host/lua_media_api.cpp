@@ -488,6 +488,8 @@ bool field_vec3(lua_State *L, int table, const char *name, mod::Vec3 &out) {
 // draw): a sword in a hand, a helmet on a head. The holder's scale carries
 // over. at (model units, metres for DAO) and rot (degrees about the node's
 // own X, then Y, then Z) shift it from the node: a quiver on a back.
+// A Dragon Age prop goes on in DAO's own axes, as the game attaches it: its
+// root's Z-up to Y-up turn is left out, since the hard point already has it.
 int l_inst_draw_on(lua_State *L) {
     mod::ModelInstance &inst = check_instance(L, 1);
     mod::ModelInstance &holder = check_instance(L, 2);
@@ -517,6 +519,11 @@ int l_inst_draw_on(lua_State *L) {
             const mod::Quat q = mul(axis(rot.z, 0, 0, 1), mul(axis(rot.y, 0, 1, 0), axis(rot.x, 1, 0, 0)));
             world = world * mod::compose(at, q, {1.0f, 1.0f, 1.0f});
         }
+    }
+    const std::vector<mod::ModelNode> &nodes = inst.asset().model.nodes;
+    if (!nodes.empty() && nodes[0].name == "dao_root") {
+        const mod::Quat r = nodes[0].rotation;
+        world = world * mod::compose({}, mod::Quat{-r.x, -r.y, -r.z, r.w}, {1.0f, 1.0f, 1.0f});
     }
     inst.draw(world, options);
     return 0;
