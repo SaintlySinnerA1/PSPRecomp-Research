@@ -54,6 +54,9 @@ constexpr std::uint32_t kFlagItem = 0x400u;
 // Creature / Player
 constexpr std::uint32_t kHealth = 0x188u;       // float
 constexpr std::uint32_t kCreaturePosition = 0x1E0u;
+constexpr std::uint32_t kCreaturePreviousPosition = 0x1C0u;  // last frame's (Creature_Collide sweeps from it)
+constexpr std::uint32_t kCreatureFramePosition = 0x1B0u;     // another per-frame copy
+constexpr std::uint32_t kPlayerLastValidPosition = 0x7C0u;   // Player_StateMain restores from it
 constexpr std::uint32_t kYaw = 0x51Cu;          // radians; 0 faces +Z, pi/2 faces +X
 constexpr std::uint32_t kPitch = 0x524u;
 constexpr std::uint32_t kMaxHealth = 0x8DAu;    // s16
@@ -206,8 +209,16 @@ inline void heal(GuestMemory &memory, std::uint32_t player) {
 // Moves an object; a creature (the player too) also has its own copy.
 inline void teleport(GuestMemory &memory, std::uint32_t object, const float target[3]) {
     const bool creature = (memory.load32(object + kObjFlags) & kFlagCreature) != 0u;
+    const bool player = creature && is_player(memory, object);
     for (std::uint32_t i = 0; i < 3u; ++i) {
-        if (creature) store_float(memory, object + kCreaturePosition + i * 4u, target[i]);
+        if (creature) {
+            store_float(memory, object + kCreaturePosition + i * 4u, target[i]);
+            // The other copies too, or the next collision sweep runs from the
+            // old spot and stops at the first wall in between.
+            store_float(memory, object + kCreaturePreviousPosition + i * 4u, target[i]);
+            store_float(memory, object + kCreatureFramePosition + i * 4u, target[i]);
+            if (player) store_float(memory, object + kPlayerLastValidPosition + i * 4u, target[i]);
+        }
         store_float(memory, object + kObjPosition + i * 4u, target[i]);
     }
 }

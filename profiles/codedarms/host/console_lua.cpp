@@ -307,8 +307,11 @@ int l_yaw(lua_State *L) {
 }
 
 int l_setyaw(lua_State *L) {
-    const float yaw = std::remainder(static_cast<float>(luaL_checknumber(L, 1)), 6.28318531f);
-    store_float(memory(), player_or_fail() + kYaw, yaw);
+    // setyaw(yaw) turns the player; setyaw(object, yaw) any creature.
+    const bool has_object = lua_gettop(L) >= 2;
+    const std::uint32_t object = has_object ? arg_object(L, 1) : player_or_fail();
+    const float yaw = std::remainder(static_cast<float>(luaL_checknumber(L, has_object ? 2 : 1)), 6.28318531f);
+    store_float(memory(), object + kYaw, yaw);
     return 0;
 }
 

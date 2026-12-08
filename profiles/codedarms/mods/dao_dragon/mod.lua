@@ -23,6 +23,7 @@ local S = {
   level = nil, area = nil, waypoints = {},
   active = false, hidden = false,
   dscale = LSCALE * 3.0,
+  damage = 0.6,         -- dragon damage per point of Coded Arms attack (pistol: 68 -> 41 on the chest)
   god = false, ai = true, show_hitboxes = false,
 }
 
@@ -286,15 +287,20 @@ local function hurt_player(attack)
   pcall(game.damage, game.player(), attack, nil, 0)
 end
 
+-- Distance from the dragon's snout (its body is long) and the angle of the
+-- player from where it faces, measured at its hips.
 local function player_rel()
   local px, py, pz = game.pos()
-  local d = dist2(D.x, D.z, px, pz)
+  local hx, _, hz = D.inst:node("Head")
+  local d = hx and dist2(hx, hz, px, pz) or dist2(D.x, D.z, px, pz)
   local ang = wrap(yaw_to(D.x, D.z, px, pz) - D.yaw)
   return d, ang, px, py, pz
 end
 
 -- The dragon's reach scales with its size.
-local function reach() return 2.6 * S.dscale end
+local function reach() return 1.6 * S.dscale end
+-- How far the snout is ahead of the hips.
+local function snout() return 2.4 * S.dscale end
 
 local ACT = {}
 
@@ -340,7 +346,9 @@ function ACT.fly()
     via = {wx, wy, wz}
   end
   D.via = via
-  D.to = {px, ground(px, pz, py + 30) or py, pz}
+  local back = yaw_to(px, pz, D.x, D.z)
+  local lx, lz = px + math.sin(back) * (snout() + reach() * 0.6), pz + math.cos(back) * (snout() + reach() * 0.6)
+  D.to = {lx, ground(lx, lz, py + 60) or py, lz}
   D.fly_time = 3.2
   D.cd.slam = 14 + math.random() * 6
   play(S.anim_fly or "dppr", {loop = true, fade = 0.3})
@@ -407,7 +415,7 @@ local function update_dragon(dt)
   if D.state == "slam" then
     if not D.hit_done and D.t > 0.35 then
       D.hit_done = true
-      if d < reach() * 1.4 then hurt_player(60); toast("Slammed!", 1.5) end
+      if d < reach() * 2.0 then hurt_player(60); toast("Slammed!", 1.5) end
     end
     if inst:finished() or D.t > 3 then D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
     return
@@ -416,8 +424,10 @@ local function update_dragon(dt)
   if D.state == "melee" then
     if not D.hit_done and D.t >= D.hit_at then
       D.hit_done = true
-      local in_arc = D.front and math.abs(ang) < 1.1 or (not D.front and math.abs(ang) > 2.0)
-      if d < reach() * 1.15 and in_arc then hurt_player(D.front and 35 or 25) end
+      local hips = dist2(D.x, D.z, px, pz)
+      local hit = D.front and d < reach() * 1.3 and math.abs(ang) < 1.1 or
+        (not D.front and hips < snout() * 1.3 and math.abs(ang) > 2.0)
+      if hit then hurt_player(D.front and 35 or 25) end
     end
     if inst:finished() or D.t > 4 then D.state, D.t = "idle", 0; play("rdy", {loop = true}) end
     return
@@ -447,10 +457,9 @@ local function update_dragon(dt)
 
   -- Choose: melee in reach, breath at mid range, fly when far, else walk.
   local turn = wrap(yaw_to(D.x, D.z, px, pz) - D.yaw)
-  if d < reach() then
-    if math.abs(ang) > 2.2 then ACT.melee(false) return end
-    if math.abs(turn) < 0.6 then ACT.melee(true) return end
-  end
+  local hips = dist2(D.x, D.z, px, pz)
+  if hips < snout() * 1.1 and math.abs(ang) > 2.2 then ACT.melee(false) return end
+  if d < reach() and math.abs(turn) < 0.6 then ACT.melee(true) return end
   if D.cd.roar == 0 and D.hp < DRAGON_HP * 0.5 and not D.roared_half then D.roared_half = true; ACT.roar() return end
   if D.cd.breath == 0 and d > reach() * 0.8 and d < 30 * S.dscale / LSCALE and math.abs(turn) < 0.5 then ACT.breath() return end
   if D.cd.slam == 0 and d > 45 * S.dscale / LSCALE then ACT.fly() return end
@@ -478,10 +487,11 @@ game.hook(0x0888C5B4, "dao_dragon_damage", function(call)
     local atk = game.read16(msg + 0x16)
     if atk >= 0x8000 then atk = atk - 0x10000 end
     local mult = game.read8(msg + 0x1A)
-    local dmg = math.max(1, atk) * math.max(1, mult) / 12 * p.part.mult
+    local dmg = math.max(1, atk) * math.max(1, mult) * S.damage * p.part.mult
     D.hp = D.hp - dmg
     D.hits = D.hits + 1
     D.last_hit = {part = p.part.name, dmg = dmg, t = now()}
+    if S.log_hits then print(("dragon hit %s atk %d mult %d dmg %.1f hp %.0f"):format(p.part.name, atk, mult, dmg, D.hp)) end
     if p.part.name == "head" and math.random() < 0.08 and D.state == "idle" then
       D.state, D.t = "flinch", 0; play("dmg_v1")
     end
@@ -584,8 +594,11 @@ ITEMS = {
   {label = function() return "Teleport: entry" end, run = function() if S.active then teleport(ENTRY) end end},
   {label = function() return "Teleport: arena centre" end, run = function() if S.active then teleport(CENTRE) end end},
   {label = function() return "Teleport: next to the dragon" end,
-   run = function() if D then local x, z = D.x + math.sin(D.yaw) * reach() * 1.6, D.z + math.cos(D.yaw) * reach() * 1.6
-     game.setpos(game.player(), x, (ground(x, z, D.y + 40) or D.y) + 1, z)
+   run = function() if D then local k = snout() + reach() * 2.5
+     local x, z = D.x + math.sin(D.yaw) * k, D.z + math.cos(D.yaw) * k
+     local g = ground(x, z, D.y + 40) or D.y
+     print(("teleport %.1f %.1f %.1f (dragon %.1f %.1f)"):format(x, g + 1, z, D.x, D.z))
+     game.setpos(game.player(), x, g + 1, z)
      game.setyaw(game.player(), yaw_to(x, z, D.x, D.z)) end end},
   {label = function() return "Leave (back to Coded Arms)" end,
    run = function() remove_dragon(); if S.level then S.level:collide(false) end; hide_game_level(false); S.active = false
@@ -608,7 +621,7 @@ command.add("dragon_dbg", function()
   print(("DBG player %.1f %.1f %.1f"):format(px, py, pz))
   if S.area then local w = (S.area.WaypointList or {})[1]; print("DBG wp1 tag", w and ("[" .. tostring(w.Tag) .. "]"), w and w.Position and #w.Position) end
   if D then
-    print(("DBG dragon %s %.1f %.1f %.1f alt %.1f yaw %.2f hp %d anim %s"):format(D.state, D.x, D.y, D.z, D.alt, D.yaw, D.hp, tostring(D.anim)))
+    print(("DBG dragon %s %.1f %.1f %.1f alt %.1f yaw %.2f hp %.0f anim %s"):format(D.state, D.x, D.y, D.z, D.alt, D.yaw, D.hp, tostring(D.anim)))
     local hx, hy, hz = D.inst:node("Head")
     print("DBG head", hx, hy, hz)
   end
@@ -694,6 +707,8 @@ end)
 
 command.add("dragon_land", function() spawn_dragon("centre") end, "the dragon lands in the arena")
 command.add("dragon_near", function() ITEMS[17].run() end, "teleport next to the dragon")
+command.add("dragon_hp", function(v) if D then D.hp = tonumber(v) or DRAGON_HP end end, "set the dragon's health")
+command.add("dragon_hits", function(v) S.log_hits = v ~= "off" end, "log every hit on the dragon")
 command.add("dragon_hitboxes", function() S.show_hitboxes = not S.show_hitboxes end, "show the dragon's hitboxes")
 command.add("dragon_ai", function(v) S.ai = v ~= "off"; print("dragon ai", S.ai) end, "dragon AI on/off")
 command.add("dragon_god", function(v) S.god = v ~= "off"; print("dragon god", S.god) end, "player invulnerable to the dragon")
