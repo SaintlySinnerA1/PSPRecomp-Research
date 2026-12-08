@@ -226,9 +226,13 @@ hook.add("frame", "level", function() lvl:draw() end)
   GFF 3.2 file as a Lua table: waypoints, creature placements and so on.
 
 The `dao_dragon` mod is a worked example: the High Dragon on the Mountain
-Top. It adds three scenarios to F2 (the dragon alone, with 20 soldiers, and
-Dragon War: 150 soldiers against a dragon fifteen times as tough) and four
-pages to the F3 mod menu. Up to 300 soldiers can be on the field.
+Top. It adds four scenarios to F2 (the dragon alone, with 20 soldiers,
+Dragon War: 150 soldiers against a dragon fifteen times as tough, and
+Darkspawn Horde: 60 soldiers against 75 hurlocks and genlocks, no dragon)
+and four pages to the F3 mod menu. Up to 300 fighters can be on the field.
+The darkspawn fight the soldiers and you; your gun hits them through a few
+hitbox proxies that stand on the darkspawn nearest your aim each frame
+(F3 > Debug > Spectate makes them leave you alone).
 
 ### Sharing animations between skeletons
 

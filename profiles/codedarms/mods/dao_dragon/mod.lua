@@ -261,29 +261,48 @@ local function proxy_size(p, scale)
   game.writef(p.ptr + 0x388, p.part.h * scale)
 end
 
-local function proxies_spawn()
+-- Darkspawn get a few proxies between them: each frame they stand on the
+-- darkspawn nearest the player's aim (see assign_unit_proxies).
+local UNIT_PART = {name = "darkspawn", unit = true, r = 0.45, h = 1.9, mult = 1.0, lock = true}
+local UNIT_PROXIES = 6
+
+local function proxies_spawn(parts)
   local px, py, pz = game.pos()
-  for _, part in ipairs(PARTS) do
+  for _, part in ipairs(parts or PARTS) do
     local id = game.spawn(1, px, py, pz)
     if id then pending[#pending + 1] = {id = id, part = part, tries = 0} end
   end
 end
 
-local function proxies_remove()
+-- which: "dragon" or "units" (the darkspawn's), or nil for all.
+local function proxies_remove(which)
+  local function ours(part) return which == nil or (which == "units") == (part.unit == true) end
   for ptr, p in pairs(proxies) do
-    if game.find(p.id) == ptr then
-      game.write32(ptr + 0xC0, HUMAN_VTABLE)
-      game.write8(ptr + 0xBC, 1)               -- not counted as a kill
-      pcall(game.call, KILL, ptr, 0)
+    if ours(p.part) then
+      if game.find(p.id) == ptr then
+        game.write32(ptr + 0xC0, HUMAN_VTABLE)
+        game.write8(ptr + 0xBC, 1)               -- not counted as a kill
+        pcall(game.call, KILL, ptr, 0)
+      end
+      if p.vtable then game.free(p.vtable) end
+      proxies[ptr] = nil
     end
-    if p.vtable then game.free(p.vtable) end
   end
-  proxies = {}
-  for _, q in ipairs(pending) do
-    local ptr = game.find(q.id)
-    if ptr then game.write8(ptr + 0xBC, 1); pcall(game.call, KILL, ptr, 0) end
+  for i = #pending, 1, -1 do
+    local q = pending[i]
+    if ours(q.part) then
+      local ptr = game.find(q.id)
+      if ptr then game.write8(ptr + 0xBC, 1); pcall(game.call, KILL, ptr, 0) end
+      table.remove(pending, i)
+    end
   end
-  pending = {}
+end
+
+local function unit_proxy_count()
+  local n = 0
+  for _, p in pairs(proxies) do if p.part.unit then n = n + 1 end end
+  for _, q in ipairs(pending) do if q.part.unit then n = n + 1 end end
+  return n
 end
 
 local function proxies_update()
@@ -312,7 +331,15 @@ local function proxies_update()
       game.write8(ptr + 0x1A0, 0); game.write8(ptr + 0x1A2, 0)
       local comp = game.read32(ptr + 0x4D8)
       if comp ~= 0 then game.write8(comp + 0x42, 0) end
-      if D and not D.dead then
+      if p.part.unit then
+        local u = p.unit
+        if u and not u.dead and not u.gone then
+          proxy_size(p, M)
+          proxy_move(p, u.x, u.y, u.z)
+        else
+          proxy_move(p, 0, -10000, 0)
+        end
+      elseif D and not D.dead then
         local x, y, z = D.inst:node(p.part.bone)
         if x then
           proxy_size(p, S.dscale)
@@ -427,7 +454,7 @@ local function spawn_dragon(where)
   end
   preload_sounds()
   if D and D.fire_voice then sound.stop(D.fire_voice, 0.1) end
-  proxies_remove()
+  proxies_remove("dragon")
   local p = where == "perch" and PERCH or CENTRE
   local x, y, z = to_game(p)
   y = ground(x, z, y + 4 * M) or y
@@ -455,7 +482,7 @@ end
 local function remove_dragon()
   -- (fire_off is defined further down)
   if D and D.fire_voice then sound.stop(D.fire_voice, 0.1); D.fire_voice = nil end
-  proxies_remove()
+  proxies_remove("dragon")
   D = nil
 end
 
@@ -810,7 +837,7 @@ local function update_dragon(dt)
     play("die_v1", {loop = false, fade = 0.15})
     fire_off(0.2)
     voice("death", {volume = 1.4, pitch = 1})
-    proxies_remove()
+    proxies_remove("dragon")
     toast("THE HIGH DRAGON IS SLAIN", 8)
     return
   end
@@ -1005,7 +1032,9 @@ end
 ---------------------------------------------------------------------------
 -- Soldiers: Ferelden soldiers -- DAO humans in their own armour, sword and
 -- shield or longbow, with DAO's combat animations -- who fight the dragon
--- beside the player. dragon_soldiers [n|clear] or the menu.
+-- beside the player. dragon_soldiers [n|clear] or the menu. The darkspawn
+-- (dragon_darkspawn [n|clear]) use the same bodies-and-brains as a second
+-- side: each fighter picks the nearest foe, and the two sides fight it out.
 
 local SOLDIER_KITS = {
   {body = "hm_arm_hvya_0.mmh", extra = {"hm_boo_hvya_0.mmh", "hm_glv_hvya_0.mmh", "hm_hlh_h01a_0.mmh"}},
@@ -1022,7 +1051,30 @@ local SOLDIER_HIT = 16          -- dragon hit points per sword blow
 local ARROW_HIT = 10
 local RUN_SPEED = 5.0           -- m/s
 
+-- The darkspawn: hurlocks (DAO's human skeleton) and the shorter genlocks
+-- (the same joints), which play the same human combat animations, with
+-- darkspawn swords, axes, maces, shields and short bows.
+local DS_KITS = {
+  {body = "cn_bdy_hlka_0.mmh", parts = {"cn_hed_hlk1a_0.mmh", "cn_eye_hlka_0.mmh"}, archers = 0},
+  {body = "cn_bdy_hlkb_0.mmh", parts = {"cn_hed_hlk2a_0.mmh", "cn_eye_hlk2a_0.mmh"}, archers = 0},
+  {body = "cn_bdy_hlkc_0.mmh", parts = {"cn_hed_hlk3a_0.mmh", "cn_eye_hlka_0.mmh"}, archers = 0},
+  {body = "cn_bdy_glka_0.mmh", parts = {"cn_hed_glk1a_0.mmh", "cn_eye_glka_0.mmh"}, archers = 0.6},
+  {body = "cn_bdy_glkb_0.mmh", parts = {"cn_hed_glk2a_0.mmh", "cn_eye_glk2a_0.mmh"}, archers = 0.6},
+  {body = "cn_bdy_glkc_0.mmh", parts = {"cn_hed_glk3a_0.mmh", "cn_eye_glka_0.mmh"}, archers = 0.6},
+}
+local DS_GEAR = {sword = "w_lsw_dssa_0.mmh", axe = "w_axe_dsaxa_0.mmh", mace = "w_mce_dsmca_0.mmh",
+                 shield = "w_shd_dssa_0.mmh", bow = "w_sbw_dssba_0.mmh"}
+local DS_HP = 75                -- the horde outnumbers Ferelden; each one is frailer
+local UNIT_HIT = 20             -- a blow between soldiers and darkspawn
+local UNIT_ARROW = 12
+local PLAYER_HIT, PLAYER_ARROW = 6, 4   -- darkspawn blows and arrows on the player
+local GUN_DAMAGE = 0.5          -- darkspawn hit points per point of Coded Arms attack (pistol: 3 shots)
+local ENGAGE = 35               -- m: soldiers leave the dragon for darkspawn this close
+local MELEE = 1.5               -- m between a fighter and its foe
+
 local kit = nil   -- loaded models: {bodies = {model...}, sword, shield, bow (instances)}
+local dskit = nil -- the darkspawn's: {bodies = {{model, archers}...}, gear = {name = instance}}
+local sides = {fer = {}, ds = {}}  -- the living on each side, rebuilt every frame
 
 local function load_soldier_models()
   if kit then return kit end
@@ -1045,6 +1097,23 @@ local function load_soldier_models()
   end
   print(("dao_dragon: soldiers loaded in %.2fs (%d kits)"):format(game.clock() - t0, #kit.bodies))
   return kit
+end
+
+local function load_darkspawn_models()
+  if dskit then return dskit end
+  local t0 = game.clock()
+  dskit = {bodies = {}, gear = {}}
+  for _, k in ipairs(DS_KITS) do
+    local ok, mdl = pcall(model.load, "dao:" .. k.body, {parts = k.parts, animations = SOLDIER_ANIMS})
+    if ok then dskit.bodies[#dskit.bodies + 1] = {model = mdl, archers = k.archers}
+    else print("dao_dragon: darkspawn " .. k.body .. ": " .. tostring(mdl)) end
+  end
+  for name, file in pairs(DS_GEAR) do
+    local ok, mdl = pcall(model.load, "dao:" .. file)
+    if ok then dskit.gear[name] = mdl:instance() else print("dao_dragon: " .. file .. ": " .. tostring(mdl)) end
+  end
+  print(("dao_dragon: darkspawn loaded in %.2fs (%d kinds)"):format(game.clock() - t0, #dskit.bodies))
+  return dskit
 end
 
 local function splay(s, name, loop, fade)
@@ -1112,7 +1181,8 @@ end
 -- hit points but the dragon is the dragon: fire and claws kill in seconds.
 function soldier_hurt(s, hp, kind)
   if s.dead then return end
-  s.hp = s.hp - hp * 1.2
+  local unit_kind = kind == "blow" or kind == "arrow" or kind == "shot"
+  s.hp = s.hp - (unit_kind and hp or hp * 1.2)
   if kind == "fire" then s.scorch = math.min(1, (s.scorch or 0) + 0.25) end
   if s.hp <= 0 then
     s.dead, s.state = true, "dead"
@@ -1120,8 +1190,8 @@ function soldier_hurt(s, hp, kind)
     s.dead_t = 0
     splay(s, "sw_die_v" .. math.random(3), false, 0.1)
     if D and D.target == s then D.target = nil end
-    S.fallen = (S.fallen or 0) + 1
-    if S.log_hits then print(("soldier (%s) killed by %s during %s"):format(s.role, kind, D and D.state or "?")) end
+    if s.side == "ds" then S.ds_slain = (S.ds_slain or 0) + 1 else S.fallen = (S.fallen or 0) + 1 end
+    if S.log_hits then print(("%s (%s) killed by %s"):format(s.side, s.role, kind)) end
     return
   end
   if kind == "knock" or kind == "crush" then
@@ -1138,9 +1208,10 @@ end
 
 -- Level ground with head room, near the height of the fight; on the first
 -- tries also in view of it (so the soldiers can run straight in).
-local function soldier_spot(cx, cz, cy)
+local function soldier_spot(cx, cz, cy, r0, r1)
+  r0, r1 = r0 or 16, r1 or 36
   for try = 1, 160 do
-    local a, r = math.random() * 2 * math.pi, m(16 + math.random() * 20)
+    local a, r = math.random() * 2 * math.pi, m(r0 + math.random() * (r1 - r0))
     local x, z = cx + math.sin(a) * r, cz + math.cos(a) * r
     local g = ground(x, z, cy + 15 * M)
     if g and math.abs(g - cy) < 6 * M and clear_line(x, g + 0.8 * M, z, x, g + 2.2 * M, z) then
@@ -1157,23 +1228,28 @@ local function soldier_spot(cx, cz, cy)
   return px, py, pz
 end
 
-local function spawn_soldiers(n)
+-- n soldiers around the dragon (or the arena's middle), or with at = {x, y,
+-- z} in a band 2-14 m around that point.
+local function spawn_soldiers(n, at)
   if not S.active and not enter_arena() then return end
   local k = load_soldier_models()
   if #k.bodies == 0 then toast("No soldier models could be loaded.", 4) return end
   local cx, cy, cz
-  if D and not D.perched and D.state ~= "fly" then cx, cy, cz = D.x, D.y, D.z
+  if at then cx, cy, cz = at[1], at[2], at[3]
+  elseif D and not D.perched and D.state ~= "fly" then cx, cy, cz = D.x, D.y, D.z
   else cx, cy, cz = to_game(CENTRE); cy = ground(cx, cz, cy + 8 * M) or cy end
   local made = 0
   for i = 1, n do
     if #soldiers >= MAX_SOLDIERS then break end
-    local x, y, z = soldier_spot(cx, cz, cy)
+    local x, y, z = soldier_spot(cx, cz, cy, at and 2 or nil, at and 14 or nil)
     local archer = (#soldiers % 4) == 3
     local s = {
       inst = k.bodies[math.random(#k.bodies)]:instance(), role = archer and "archer" or "warrior",
       x = x, y = y, z = z, yaw = yaw_to(x, z, cx, cz), hp = SOLDIER_HP, state = "run",
       slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5, cd = math.random() * 1.5, t = 0,
+      side = "fer",
     }
+    if archer then s.gl = k.bow else s.gr, s.gl = k.sword, k.shield end
     s.inst:time(math.random() * 0.5)
     soldiers[#soldiers + 1] = s
     srun(s)
@@ -1182,10 +1258,64 @@ local function spawn_soldiers(n)
   toast(("%d soldiers of Ferelden join the fight! (%d on the field)"):format(made, #soldiers), 3)
 end
 
+-- n darkspawn in a band 2-16 m around at = {x, y, z} (default: the arena's
+-- middle). Hurlocks fight with blades and shields; many genlocks shoot.
+local function spawn_darkspawn(n, at)
+  if not S.active and not enter_arena() then return end
+  local k = load_darkspawn_models()
+  if #k.bodies == 0 then toast("No darkspawn models could be loaded.", 4) return end
+  local cx, cy, cz
+  if at then cx, cy, cz = at[1], at[2], at[3]
+  else cx, cy, cz = to_game(CENTRE); cy = ground(cx, cz, cy + 8 * M) or cy end
+  local px, _, pz = game.pos()
+  local made = 0
+  for i = 1, n do
+    if #soldiers >= MAX_SOLDIERS then break end
+    local x, y, z = soldier_spot(cx, cz, cy, 2, 16)
+    local body = k.bodies[math.random(#k.bodies)]
+    local archer = math.random() < body.archers
+    local s = {
+      inst = body.model:instance(), role = archer and "archer" or "warrior", side = "ds",
+      x = x, y = y, z = z, yaw = yaw_to(x, z, px, pz), hp = DS_HP, state = "run",
+      slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5,
+      cd = math.random() * 1.5, t = 0,
+    }
+    if archer then s.gl = k.gear.bow
+    else
+      local blades = {k.gear.sword, k.gear.axe, k.gear.mace}
+      s.gr = blades[math.random(3)]
+      if math.random() < 0.6 then s.gl = k.gear.shield end
+    end
+    s.inst:time(math.random() * 0.5)
+    soldiers[#soldiers + 1] = s
+    srun(s)
+    made = made + 1
+  end
+  S.ds_seen = true
+  if unit_proxy_count() < UNIT_PROXIES then
+    local parts = {}
+    for i = 1, UNIT_PROXIES - unit_proxy_count() do parts[i] = UNIT_PART end
+    proxies_spawn(parts)
+  end
+  toast(("%d darkspawn pour onto the Mountain Top! (%d on the field)"):format(made, #soldiers), 3)
+end
+
 local function clear_soldiers()
   for _, s in ipairs(soldiers) do s.gone = true end
   soldiers = {}
+  sides = {fer = {}, ds = {}}
   if D then D.target = nil end
+  proxies_remove("units")
+  S.ds_seen = false
+end
+
+local function clear_darkspawn()
+  for i = #soldiers, 1, -1 do
+    if soldiers[i].side == "ds" then soldiers[i].gone = true; table.remove(soldiers, i) end
+  end
+  if D and D.target and D.target.gone then D.target = nil end
+  proxies_remove("units")
+  S.ds_seen = false
 end
 
 local arrows = {}
@@ -1201,12 +1331,37 @@ local function soldier_shoot(s)
   arrows[#arrows + 1] = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = d / (45 * M), from = s}
 end
 
+-- An arrow at a soldier, a darkspawn or (foe nil) the player. It follows its
+-- mark in flight and most of them find it.
+local function unit_shoot(s, foe)
+  local tx, ty, tz
+  if foe then tx, ty, tz = foe.x, foe.y + 1.2 * M, foe.z else tx, ty, tz = game.pos(); ty = ty + 1.2 * M end
+  local sx, sy, sz = s.x, s.y + 1.5 * M, s.z
+  local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2 + (tz - sz) ^ 2)
+  arrows[#arrows + 1] = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = math.max(0.05, d / (45 * M)), from = s,
+    foe = foe, player = foe == nil, hits = math.random() < 0.75,
+    miss = {(math.random() - 0.5) * 2.5 * M, (math.random() - 0.5) * 1.5 * M, (math.random() - 0.5) * 2.5 * M}}
+end
+
 local function update_arrows(dt)
   for i = #arrows, 1, -1 do
     local a = arrows[i]
     a.t = a.t + dt
+    if a.foe or a.player then
+      -- Homing on the mark's chest (or beside it, for a miss).
+      local tx, ty, tz
+      if a.foe then tx, ty, tz = a.foe.x, a.foe.y + 1.2 * M, a.foe.z else tx, ty, tz = game.pos(); ty = ty + 1.2 * M end
+      if not a.hits then tx, ty, tz = tx + a.miss[1], ty + a.miss[2], tz + a.miss[3] end
+      a.b[1], a.b[2], a.b[3] = tx, ty, tz
+    end
     if a.t >= a.time then
-      dragon_take(ARROW_HIT, a.from)
+      if a.foe then
+        if a.hits and not a.foe.dead then soldier_hurt(a.foe, UNIT_ARROW, "arrow") end
+      elseif a.player then
+        if a.hits then hurt_player(PLAYER_ARROW) end
+      else
+        dragon_take(ARROW_HIT, a.from)
+      end
       table.remove(arrows, i)
     end
   end
@@ -1231,9 +1386,15 @@ local crowd = {}
 local function cell_key(ix, iz) return (ix + 32768) * 65536 + (iz + 32768) end
 local function build_crowd()
   crowd = {}
+  sides = {fer = {}, ds = {}}
   local size = SPACING * M
+  for _, s in ipairs(soldiers) do s.foes = 0 end
   for _, s in ipairs(soldiers) do
     if not s.dead then
+      local f = s.foe
+      if f and not f.dead then f.foes = f.foes + 1 end
+      local list = sides[s.side or "fer"]
+      list[#list + 1] = s
       local key = cell_key(math.floor(s.x / size), math.floor(s.z / size))
       local list = crowd[key]
       if list then list[#list + 1] = s else crowd[key] = {s} end
@@ -1268,6 +1429,100 @@ local function keep_apart(s)
   if g and math.abs(g - s.y) < 0.5 * M then s.x, s.z, s.y = nx, nz, g end
 end
 
+-- The nearest foe, spread out a little (a foe already fought by many counts
+-- as further away). Soldiers only turn to darkspawn within ENGAGE metres
+-- (else they fight the dragon); darkspawn go for soldiers or the player.
+local function pick_foe(s)
+  local ds = s.side == "ds"
+  local list = ds and sides.fer or sides.ds
+  local best, best_d = nil, ds and math.huge or ENGAGE * M
+  for _, o in ipairs(list) do
+    local d = dist2(s.x, s.z, o.x, o.z) + (o.foes or 0) * 1.2 * M
+    if d < best_d then best, best_d = o, d end
+  end
+  s.foe, s.foe_player = best, false
+  if ds and not S.player_dead and not S.spectate then
+    local px, _, pz = game.pos()
+    if dist2(s.x, s.z, px, pz) + 2 * M < best_d then s.foe, s.foe_player = nil, true end
+  end
+end
+
+-- Soldiers against darkspawn. Returns false when there is no foe to fight.
+local function unit_fight(s, dt)
+  local f = s.foe
+  if f and (f.dead or f.gone) then s.foe, f = nil, nil; s.retarget = 0 end
+  if s.foe_player and (S.player_dead or S.spectate) then s.foe_player = false; s.retarget = 0 end
+  s.retarget = (s.retarget or 0) - dt
+  if s.retarget <= 0 and s.state ~= "swing" and s.state ~= "aim" then
+    s.retarget = 0.5 + math.random() * 0.6
+    pick_foe(s)
+    f = s.foe
+  end
+  if not f and not s.foe_player then return false end
+  s.fought = true
+  local tx, ty, tz
+  if f then tx, ty, tz = f.x, f.y, f.z else tx, ty, tz = game.pos() end
+  local d = dist2(s.x, s.z, tx, tz)
+  local face = yaw_to(s.x, s.z, tx, tz)
+  local function turn(rate) s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * rate) end
+  if s.role == "archer" then
+    if s.state == "aim" then
+      turn(6)
+      if s.anim == "bw_aim" and s.inst:finished() then splay(s, "bw_fire", false, 0.05); unit_shoot(s, f)
+      elseif s.anim == "bw_fire" and s.inst:finished() then splay(s, "bw_rld", false, 0.1)
+      elseif s.anim == "bw_rld" and s.inst:finished() then s.state, s.cd = "run", 0.5 + math.random() * 1.2 end
+      return true
+    end
+    if d < 4 * M then
+      -- Too close for a bow: back off.
+      srun(s)
+      soldier_step(s, s.x - math.sin(face) * 3 * M, s.z - math.cos(face) * 3 * M, dt)
+      return true
+    end
+    -- Line of sight is a ray through the whole level: checked twice a second.
+    s.los_t = (s.los_t or 0) - dt
+    if s.los_t <= 0 or s.los_foe ~= (f or "player") then
+      s.los_t, s.los_foe = 0.4 + math.random() * 0.2, f or "player"
+      s.los = clear_line(s.x, s.y + 1.5 * M, s.z, tx, ty + 1.2 * M, tz)
+    end
+    if d < 28 * M and s.los then
+      turn(6)
+      s.cd = s.cd - dt
+      if s.cd <= 0 then s.state = "aim"; splay(s, "bw_aim", false, 0.15) else sready(s) end
+      return true
+    end
+    srun(s)
+    soldier_step(s, tx, tz, dt)
+    return true
+  end
+  if s.state == "swing" then
+    turn(5)
+    if not s.hit_done and s.t >= s.dur * 0.45 then
+      s.hit_done = true
+      if d < (MELEE + 0.8) * M then
+        if f then soldier_hurt(f, UNIT_HIT * (0.7 + math.random() * 0.6), "blow")
+        else hurt_player(PLAYER_HIT) end
+      end
+    end
+    if s.inst:finished() or s.t > s.dur + 0.2 then s.state, s.cd = "run", 0.5 + math.random() * 1.3 end
+    return true
+  end
+  if d < MELEE * M then
+    turn(6)
+    s.cd = s.cd - dt
+    if s.cd <= 0 then
+      s.state, s.hit_done = "swing", false
+      splay(s, "sw_atk_v" .. math.random(7), false, 0.1)
+    else
+      sready(s)
+    end
+    return true
+  end
+  srun(s)
+  soldier_step(s, tx - math.sin(face) * MELEE * 0.8 * M, tz - math.cos(face) * MELEE * 0.8 * M, dt)
+  return true
+end
+
 local function update_soldier(s, dt)
   s.t = (s.t or 0) + dt
   if s.dead then
@@ -1292,8 +1547,23 @@ local function update_soldier(s, dt)
     if s.inst:finished() or s.t > s.dur then s.state = "run" end
     return
   end
-  if D and not D.dead then s.cheered = nil end  -- a new dragon: cheer again when it falls
   if S.soldier_hold then sready(s) return end
+  if s.state == "flinch" then return end
+  if unit_fight(s, dt) then return end
+  -- No foe: the swing or shot under way plays out.
+  if (s.state == "swing" or s.state == "aim") and not s.inst:finished() and s.t < (s.dur or 1) + 0.2 then return end
+  if s.state == "swing" or s.state == "aim" then s.state = "run" end
+  if s.side == "ds" then
+    if s.fought and not s.cheered then s.cheered = true; splay(s, "tal_wcry", false, 0.2)
+    elseif not (s.anim == "tal_wcry" and not s.inst:finished()) then sready(s) end
+    return
+  end
+  if s.fought and #sides.ds == 0 and not s.cheered then
+    s.cheered, s.fought = true, false
+    splay(s, "tal_wcry", false, 0.2)
+    return
+  end
+  if D and not D.dead and not (s.anim == "tal_wcry" and not s.inst:finished()) then s.cheered = nil end  -- a new dragon: cheer again when it falls
   local gx, gz, cx, cz = soldier_goal(s)
   if not gx then
     if D and D.dead and not s.cheered then
@@ -1405,12 +1675,8 @@ local function draw_soldiers(dt)
     local t1 = game.clock()
     s.inst:draw(s.x, s.y, s.z, s.yaw, M, opts)
     local t2 = game.clock()
-    if s.role == "archer" then
-      if k.bow then k.bow:draw_on(s.inst, HAND_L, opts) end
-    else
-      if k.sword then k.sword:draw_on(s.inst, HAND_R, opts) end
-      if k.shield then k.shield:draw_on(s.inst, HAND_L, opts) end
-    end
+    if s.gr then s.gr:draw_on(s.inst, HAND_R, opts) end
+    if s.gl then s.gl:draw_on(s.inst, HAND_L, opts) end
     local pf = S.perf
     if pf then
       pf.d_upd = (pf.d_upd or 0) + (t1 - t0); pf.d_body = (pf.d_body or 0) + (t2 - t1)
@@ -1424,15 +1690,60 @@ local function draw_soldiers(dt)
   draw_arrows()
 end
 
+-- The darkspawn proxies stand on the darkspawn nearest the line of the
+-- player's aim (within 60 m and in sight), so the game's bullets and
+-- lock-on find the one the player is shooting at. Every third frame, with
+-- at most a dozen sight lines (each a ray through the whole level).
+local proxy_beat = 0
+local function assign_unit_proxies()
+  proxy_beat = proxy_beat + 1
+  if proxy_beat % 3 ~= 0 then return end
+  local list = {}
+  for _, p in pairs(proxies) do if p.part.unit and p.ready then list[#list + 1] = p end end
+  if #list == 0 then return end
+  local px, py, pz = game.pos()
+  local yaw = game.yaw()
+  local best = {}
+  for _, s in ipairs(sides.ds) do
+    local d = dist2(px, pz, s.x, s.z)
+    if d < 60 * M then
+      local off = math.abs(wrap(yaw_to(px, pz, s.x, s.z) - yaw))
+      if off < 0.8 then best[#best + 1] = {s = s, score = d * (0.15 + off)} end
+    end
+  end
+  table.sort(best, function(a, b) return a.score < b.score end)
+  local n = 0
+  local rays = math.min(#best, 12)
+  for i = 1, #list do
+    local p = list[i]
+    p.unit = nil
+    while n < rays do
+      n = n + 1
+      local s = best[n].s
+      if clear_line(px, py + 1.4 * M, pz, s.x, s.y + 1.2 * M, s.z) then p.unit = s break end
+    end
+  end
+end
+
 -- Damage from the game's own weapons, through the hitbox proxies.
 game.hook(0x0888C5B4, "dao_dragon_damage", function(call)
   local p = proxies[call.a0]
   if not p then return nil end
+  local msg = call.a2
+  local atk = game.read16(msg + 0x16)
+  if atk >= 0x8000 then atk = atk - 0x10000 end
+  local mult = game.read8(msg + 0x1A)
+  if p.part.unit then
+    local u = p.unit
+    if u and not u.dead then
+      local dmg = math.max(1, atk) * math.max(1, mult) * GUN_DAMAGE
+      soldier_hurt(u, dmg, "shot")
+      S.last_unit_hit = {dmg = dmg, t = now(), dead = u.dead}
+      if S.log_hits then print(("darkspawn shot: %.1f, hp %.0f"):format(dmg, u.hp)) end
+    end
+    return 0
+  end
   if D and not D.dead then
-    local msg = call.a2
-    local atk = game.read16(msg + 0x16)
-    if atk >= 0x8000 then atk = atk - 0x10000 end
-    local mult = game.read8(msg + 0x1A)
     local dmg = math.max(1, atk) * math.max(1, mult) * S.damage * p.part.mult
     D.hp = D.hp - dmg
     D.hits = D.hits + 1
@@ -1590,6 +1901,16 @@ end
 
 local function draw_hud()
   local t = now()
+  if S.active and S.ds_seen and not S.player_dead then
+    local y = D and 50 or 10
+    hud.rect(240 - 120, y - 2, 240, 15, "#000000a0")
+    ui.text(234, y, ("FERELDEN %d"):format(#sides.fer), 10, "#8fb8ff", "right")
+    ui.text(246, y, ("%d DARKSPAWN"):format(#sides.ds), 10, "#ff7a5a", "left")
+    local h = S.last_unit_hit
+    if h and t - h.t < 0.5 then
+      ui.text(240, y + 16, h.dead and "DARKSPAWN DOWN" or ("-%d"):format(math.floor(h.dmg + 0.5)), 9, "#ffffff", "center")
+    end
+  end
   if D and not S.player_dead then
     local w = 360
     local x, y = (480 - w) / 2, 8
@@ -1738,6 +2059,39 @@ ui.scenario{
   end,
 }
 
+-- Two armies on the fighting ground, no dragon: Ferelden's between the
+-- entry and the middle, the darkspawn's in the middle.
+local function army_point(f)
+  local p = {ENTRY[1] + (CENTRE[1] - ENTRY[1]) * f, ENTRY[2] + (CENTRE[2] - ENTRY[2]) * f, ENTRY[3] + (CENTRE[3] - ENTRY[3]) * f}
+  local x, y, z = to_game(p)
+  return {x, ground(x, z, y + 10 * M) or y, z}
+end
+
+local function start_horde(soldiers_n, darkspawn_n)
+  if not enter_arena() then return end
+  remove_dragon()
+  clear_soldiers()
+  S.fallen, S.ds_slain = 0, 0
+  teleport(ENTRY)
+  timer.simple(0.3, function()
+    if not S.active then return end
+    spawn_soldiers(soldiers_n, army_point(0.4))
+    spawn_darkspawn(darkspawn_n, army_point(1.0))
+  end)
+end
+
+ui.scenario{
+  id = "dao_dragon_horde", title = "Darkspawn Horde", subtitle = "Mountain Top",
+  text = "Sixty soldiers of Ferelden hold the Mountain Top against seventy-five darkspawn: "
+      .. "hurlocks with blades and shields, genlock archers. They come for you too.",
+  available = function()
+    if not game.player() then return false, "Start a stage first: the arena takes over the stage you are in." end
+    if not dao.root() then return false, "Dragon Age: Origins was not found (set it with dao.root)." end
+    return true
+  end,
+  start = function() S.hp_scale = 1; start_horde(60, 75) end,
+}
+
 ui.page{id = "dao_dragon", title = "Encounter", help = "Coded Arms x Dragon Age: the High Dragon on the Mountain Top.", items = {
   {label = function() return S.active and "Restart" or "Start" end, close = true,
    help = function() return S.active and "Put the dragon back on its perch and you at the entry." or "Enter the Mountain Top and face the dragon." end,
@@ -1787,16 +2141,22 @@ ui.page{id = "dao_dragon_beast", title = "Dragon", help = "The High Dragon.", it
    why = "There is no living dragon.", run = function() D.hp = 0 end},
 }}
 
-ui.page{id = "dao_dragon_army", title = "Soldiers", help = "Dragon Age soldiers who fight the dragon with you.", items = {
-  {label = "On the field", help = "Warriors and archers alive and fallen.", value = function() return tostring(#soldiers) end},
+ui.page{id = "dao_dragon_army", title = "Armies", help = "Ferelden's soldiers, who fight with you, and the darkspawn.", items = {
+  {label = "On the field", help = "Soldiers and darkspawn, alive and fallen.", value = function() return tostring(#soldiers) end},
   {label = "Add 5", help = "Five more soldiers beside the dragon (every fourth is an archer).", run = function() spawn_soldiers(5) end},
   {label = "Add 20", help = "Twenty more soldiers beside the dragon.", run = function() spawn_soldiers(20) end},
   {label = "Add 50", help = "Fifty more. The field holds 300; past about 150 the frame rate starts to drop.", run = function() spawn_soldiers(50) end},
-  {label = "Clear", help = "Send the soldiers home.", run = function() clear_soldiers() end},
+  {label = "Darkspawn", help = "Darkspawn alive on the field.", value = function() return tostring(#sides.ds) end},
+  {label = "Add 20 darkspawn", help = "Twenty darkspawn in the middle of the arena. They fight the soldiers and you, not the dragon.",
+   run = function() spawn_darkspawn(20) end},
+  {label = "Add 50 darkspawn", help = "Fifty darkspawn in the middle of the arena.", run = function() spawn_darkspawn(50) end},
+  {label = "Clear darkspawn", help = "Send the darkspawn back underground.", run = function() clear_darkspawn() end},
+  {label = "Clear", help = "Send everyone home.", run = function() clear_soldiers() end},
 }}
 
 ui.page{id = "dao_dragon_debug", title = "Debug", help = "Tools for testing the crossover.", items = {
   item({label = "Hitboxes", help = "Show the dragon's hit spheres."}, onoff(function() return S.show_hitboxes end, function(v) S.show_hitboxes = v end)),
+  item({label = "Spectate", help = "The darkspawn leave you alone: watch the armies fight."}, onoff(function() return S.spectate end, function(v) S.spectate = v end)),
   {label = function() return S.human and "Move the human" or "Scale human" end, close = true,
    help = "A Dragon Age human (1.83 m) beside you, to compare sizes.", run = function() spawn_human() end},
 }}
@@ -1934,11 +2294,12 @@ hook.add("frame", "dao_dragon", function()
     if not paused then catch_falls(dt) end
     if S.human then S.human.inst:update(dt); S.human.inst:draw(S.human.x, S.human.y, S.human.z, S.human.yaw, M) end
     local c0 = game.clock()
+    if S.ds_seen then assign_unit_proxies() end
+    if D or next(proxies) or #pending > 0 then proxies_update() end
     if D then
       local ok, err = true, nil
       if not paused then ok, err = pcall(update_dragon, dt) end
       if not ok and S.last_err ~= err then S.last_err = err; toast("dragon error: " .. tostring(err), 6) end
-      proxies_update()
       local ok2, err2 = pcall(draw_dragon, dt)
       if not ok2 and S.last_err ~= err2 then S.last_err = err2; toast("dragon error: " .. tostring(err2), 6) end
     end
@@ -2010,11 +2371,21 @@ command.add("dragon_soldiers", function(v)
   if v == "hold" then S.soldier_hold = not S.soldier_hold; print("soldiers hold", S.soldier_hold) return end
   spawn_soldiers(tonumber(v) or 5)
 end, "dragon_soldiers [n|clear]: DAO soldiers who fight the dragon")
+command.add("dragon_darkspawn", function(v)
+  if v == "clear" then clear_darkspawn() return end
+  spawn_darkspawn(tonumber(v) or 20)
+end, "dragon_darkspawn [n|clear]: DAO darkspawn who fight the soldiers and you")
+command.add("dragon_spectate", function() S.spectate = not S.spectate; print("spectate", S.spectate) end,
+  "the darkspawn leave you alone (toggle)")
+command.add("dragon_horde", function(a, b) start_horde(tonumber(a) or 60, tonumber(b) or 75) end,
+  "dragon_horde [soldiers darkspawn]: the Darkspawn Horde scenario")
 command.add("dragon_perf", function()
   local pf = S.perf
   if not pf or pf.n == 0 then print("no frames timed yet") return end
   local alive = 0
   for _, s in ipairs(soldiers) do if not s.dead then alive = alive + 1 end end
+  if S.ds_seen then print(("dragon_perf: Ferelden %d alive (%d fallen), darkspawn %d alive (%d slain)"):format(
+    #sides.fer, S.fallen or 0, #sides.ds, S.ds_slain or 0)) end
   print(("dragon_perf: %d frames, %.1f ms a frame (%.0f fps), dragon %.2f ms, soldiers %.2f ms (%d, %d alive): %s"):format(
     pf.n, pf.frame / pf.n * 1000, pf.n / math.max(1e-6, pf.frame), pf.dragon / pf.n * 1000, pf.soldiers / pf.n * 1000,
     #soldiers, alive, ("logic %.2f ms, drawing %.2f ms"):format((pf.s_update or 0) / pf.n * 1000, (pf.s_draw or 0) / pf.n * 1000)))
@@ -2024,6 +2395,12 @@ command.add("dragon_perf", function()
   if kit and kit.bodies[1] then
     local i = kit.bodies[1]:info()
     print(("dragon_perf: a soldier is %d vertices, %d triangles, %d nodes"):format(i.vertices, i.triangles, i.nodes))
+  end
+  if dskit and dskit.bodies[1] then
+    for _, b in ipairs(dskit.bodies) do
+      local i = b.model:info()
+      print(("dragon_perf: a darkspawn is %d vertices, %d triangles, %d nodes"):format(i.vertices, i.triangles, i.nodes))
+    end
   end
   if D and D.inst then
     local i = S.model and S.model:info()
