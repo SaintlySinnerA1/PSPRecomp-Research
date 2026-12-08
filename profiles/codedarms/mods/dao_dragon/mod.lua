@@ -127,7 +127,12 @@ end
 -- puts the player at the entry facing the arena.
 local function enter_arena()
   if not load_area() then return false end
+  -- Already in: the level stays where it is (moving it would leave the
+  -- dragon and the soldiers standing in the wrong places).
+  if S.active then return true end
   local px, py, pz = game.pos()
+  -- Where to put the player back on leaving.
+  S.home = {px, py, pz}
   S.level:place(px, py, pz, LSCALE, ENTRY[1], ENTRY[2], ENTRY[3], 0)
   S.room = S.room or math.max(1, game.read8(game.player() + 0xB4))
   S.level:collide(true, true)
@@ -445,7 +450,8 @@ local function spawn_dragon(where)
 end
 
 local function remove_dragon()
-  fire_off(0.1)
+  -- (fire_off is defined further down)
+  if D and D.fire_voice then sound.stop(D.fire_voice, 0.1); D.fire_voice = nil end
   proxies_remove()
   D = nil
 end
@@ -1250,6 +1256,7 @@ local function update_soldier(s, dt)
     if s.inst:finished() or s.t > s.dur then s.state = "run" end
     return
   end
+  if D and not D.dead then s.cheered = nil end  -- a new dragon: cheer again when it falls
   if S.soldier_hold then sready(s) return end
   local gx, gz, cx, cz = soldier_goal(s)
   if not gx then
@@ -1283,8 +1290,23 @@ local function update_soldier(s, dt)
     soldier_step(s, gx, gz, dt)
     return
   end
-  -- Warriors: close in, then hack at the dragon.
-  local close = dist2(s.x, s.z, cx, cz) < m(9.5)
+  -- Warriors: close in, then hack at the dragon (only when it is on the
+  -- ground and in reach: not while it flies overhead or sits on a ledge).
+  local grounded = D.state ~= "fly" and (D.alt or 0) < m(2) and math.abs(D.y - s.y) < m(4)
+  local close = grounded and dist2(s.x, s.z, cx, cz) < m(9.5)
+  if not grounded and s.state ~= "swing" then
+    -- Hold ground, shields up, and watch it.
+    s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 4)
+    if dist2(s.x, s.z, cx, cz) < m(12) and D.state == "fly" then
+      -- Out from under it: it will land somewhere about here.
+      local away = yaw_to(cx, cz, s.x, s.z)
+      srun(s)
+      soldier_step(s, s.x + math.sin(away) * m(4), s.z + math.cos(away) * m(4), dt)
+    else
+      sready(s)
+    end
+    return
+  end
   if s.state == "swing" then
     s.yaw = s.yaw + wrap(face - s.yaw) * math.min(1, dt * 5)
     if not s.hit_done and s.t >= s.dur * 0.45 then
@@ -1627,6 +1649,12 @@ local function leave()
   for ptr in pairs(hidden_props) do local vt = game.read32(ptr + 0xC0)
     if vt ~= 0 then pcall(game.call, game.read32(vt + 8 + 5 * 4), ptr, 0) end end
   hidden_props = {}
+  -- Back where the player came from: their arena position means nothing in
+  -- the stage (inside a wall, off its cell grid).
+  if S.home then
+    game.setpos(game.player(), S.home[1], S.home[2], S.home[3])
+    S.home = nil
+  end
 end
 
 local ITEMS
@@ -1926,6 +1954,7 @@ command.add("dragon_perf", function()
 end, "dragon_perf: frame time and what the dragon and soldiers cost (resets)")
 command.add("dragon_land", function() spawn_dragon("centre") end, "the dragon lands in the arena")
 command.add("dragon_near", function() teleport_near() end, "teleport in front of the dragon")
+command.add("dragon_leave", function() leave() end, "leave the Mountain Top, back to Coded Arms")
 command.add("dragon_human", function() spawn_human() end, "spawn a DAO human beside you for scale")
 command.add("dragon_hp", function(v) if D then D.hp = tonumber(v) or DRAGON_HP end end, "set the dragon's health")
 command.add("dragon_hits", function(v) S.log_hits = v ~= "off" end, "log every hit on the dragon and every animation it plays")
