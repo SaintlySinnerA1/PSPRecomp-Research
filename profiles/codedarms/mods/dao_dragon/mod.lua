@@ -62,6 +62,9 @@ local S = {
   god = false, ai = true, show_hitboxes = false,
 }
 
+-- The dragon's full health: scenarios with a big army make it tougher.
+local function dragon_max() return DRAGON_HP * (S.hp_scale or 1) end
+
 local D = nil          -- the dragon (see spawn_dragon)
 local soldiers = {}    -- DAO soldiers fighting it (see the Soldiers section)
 local soldier_hurt     -- (soldier, hit points, kind): defined with the soldiers
@@ -430,7 +433,7 @@ local function spawn_dragon(where)
   y = ground(x, z, y + 4 * M) or y
   D = {
     inst = S.model:instance(), x = x, y = y, z = z, alt = 0, yaw = 0,
-    hp = DRAGON_HP, state = "idle", t = 0,
+    hp = dragon_max(), state = "idle", t = 0,
     cd = {breath = 6, spit = 3, fly = 10, roar = 0, buffet = 8, melee = 0, sweep = 4, target = 0},
     perched = where == "perch", hits = 0, dead = false, shots = {},
   }
@@ -990,7 +993,7 @@ local function update_dragon(dt)
   if hips < m(12) and math.abs(ang) > 2.0 then ACT.melee(false) return end
   if D.cd.sweep == 0 and hips < m(10) and math.abs(ang) > 0.7 and math.abs(ang) <= 2.0 then ACT.sweep() return end
   if d < reach() and math.abs(ang) < 0.7 then ACT.melee(true) return end
-  if D.cd.roar == 0 and D.hp < DRAGON_HP * 0.5 and not D.roared_half then D.roared_half = true; ACT.roar() return end
+  if D.cd.roar == 0 and D.hp < dragon_max() * 0.5 and not D.roared_half then D.roared_half = true; ACT.roar() return end
   if D.cd.buffet == 0 and d < m(12) then ACT.buffet() return end
   if math.abs(ang) > 0.45 then ACT.turn(ang) return end
   if D.cd.breath == 0 and d < m(20) then ACT.breath() return end
@@ -1013,7 +1016,7 @@ local SOLDIER_HEAD = {"hm_uhm_basa_0.mmh", "hm_uem_basa_0.mmh", "hm_ulm_basa_0.m
 local SOLDIER_ANIMS = {"mh_c.sw_*", "mh_c.bw_*", "mh_c.rct_*", "mh_m.cmov_rf", "mh_c.tal_wcry"}
 local GEAR = {sword = "w_lsw_ls01a_0.mmh", shield = "w_shd_kita_0.mmh", bow = "w_lbw_lb01a_0.mmh"}
 local HAND_R, HAND_L = "Prop01", "Prop02"   -- DAO's weapon hard points (right hand, left hand)
-local MAX_SOLDIERS = 40
+local MAX_SOLDIERS = 300  -- skinned on the GPU: 100 hold 60 fps, 300 about 50
 local SOLDIER_HP = 100
 local SOLDIER_HIT = 16          -- dragon hit points per sword blow
 local ARROW_HIT = 10
@@ -1220,6 +1223,51 @@ local function draw_arrows()
   end
 end
 
+-- Soldiers keep 0.8 m apart. A grid of 0.8 m cells built once a frame
+-- means each one only looks at its neighbours (hundreds of soldiers would
+-- otherwise test every pair), and the pushes add up to one ground check.
+local SPACING = 0.8
+local crowd = {}
+local function cell_key(ix, iz) return (ix + 32768) * 65536 + (iz + 32768) end
+local function build_crowd()
+  crowd = {}
+  local size = SPACING * M
+  for _, s in ipairs(soldiers) do
+    if not s.dead then
+      local key = cell_key(math.floor(s.x / size), math.floor(s.z / size))
+      local list = crowd[key]
+      if list then list[#list + 1] = s else crowd[key] = {s} end
+    end
+  end
+end
+local function keep_apart(s)
+  local r = SPACING * M
+  local ix, iz = math.floor(s.x / r), math.floor(s.z / r)
+  local px, pz = 0, 0
+  for cx = ix - 1, ix + 1 do
+    for cz = iz - 1, iz + 1 do
+      local list = crowd[cell_key(cx, cz)]
+      if list then
+        for _, o in ipairs(list) do
+          if o ~= s then
+            local dx, dz = s.x - o.x, s.z - o.z
+            local d2 = dx * dx + dz * dz
+            if d2 > 0 and d2 < r * r then
+              local d = math.sqrt(d2)
+              local push = (r - d) * 0.5
+              px, pz = px + dx / d * push, pz + dz / d * push
+            end
+          end
+        end
+      end
+    end
+  end
+  if px == 0 and pz == 0 then return end
+  local nx, nz = s.x + px, s.z + pz
+  local g = ground(nx, nz, s.y + 1.0 * M)
+  if g and math.abs(g - s.y) < 0.5 * M then s.x, s.z, s.y = nx, nz, g end
+end
+
 local function update_soldier(s, dt)
   s.t = (s.t or 0) + dt
   if s.dead then
@@ -1227,21 +1275,8 @@ local function update_soldier(s, dt)
     if s.anim and s.anim:find("_die_v") and s.inst:finished() then splay(s, s.anim:gsub("_die_v", "_die_lp_v"), true) end
     return
   end
-  -- Keep apart from each other and out of the dragon's body.
-  for _, o in ipairs(soldiers) do
-    if o ~= s and not o.dead then
-      local dx, dz = s.x - o.x, s.z - o.z
-      local d2 = dx * dx + dz * dz
-      local r = 0.8 * M
-      if d2 > 0 and d2 < r * r then
-        local d = math.sqrt(d2)
-        local push = (r - d) * 0.5
-        local nx, nz = s.x + dx / d * push, s.z + dz / d * push
-        local g = ground(nx, nz, s.y + 1.0 * M)
-        if g and math.abs(g - s.y) < 0.5 * M then s.x, s.z, s.y = nx, nz, g end
-      end
-    end
-  end
+  -- Keep apart from each other.
+  keep_apart(s)
   if s.state == "down" then
     s.down_t = s.down_t + dt
     local decay = math.exp(-4 * dt)
@@ -1335,6 +1370,7 @@ end
 local function update_soldiers(dt)
   if #soldiers == 0 and #arrows == 0 then return end
   update_arrows(dt)
+  build_crowd()
   for i = #soldiers, 1, -1 do
     local s = soldiers[i]
     update_soldier(s, dt)
@@ -1342,10 +1378,9 @@ local function update_soldiers(dt)
   end
 end
 
--- Skinning is the cost of a crowd (10k vertices each, on the CPU): the
--- far ones are posed less often (every 2nd frame past 25 m, every 4th past
--- 60 m), each on its own beat; between poses the last skinned vertices are
--- drawn again where the soldier now stands.
+-- Posing a crowd (141 joints each) is CPU work, while the GPU skins them:
+-- the far ones are posed less often (every 2nd frame past 25 m, every 4th
+-- past 60 m), each on its own beat, and drawn in their last pose meanwhile.
 local soldier_frame = 0
 local function draw_soldiers(dt)
   if #soldiers == 0 then return end
@@ -1559,7 +1594,7 @@ local function draw_hud()
     local w = 360
     local x, y = (480 - w) / 2, 8
     hud.rect(x - 2, y - 2, w + 4, 14, "#000000a0")
-    hud.rect(x, y, w * math.max(0, D.hp) / DRAGON_HP, 10, D.dead and "#606060" or "#c02020")
+    hud.rect(x, y, w * math.max(0, D.hp) / dragon_max(), 10, D.dead and "#606060" or "#c02020")
     ui.text(240, y + 14, D.dead and "HIGH DRAGON - SLAIN" or "HIGH DRAGON", 10, ui.colors.orange, "center")
     if D.last_hit and t - D.last_hit.t < 0.6 then
       ui.text(240, y + 27, ("%s  -%d"):format(D.last_hit.part, math.floor(D.last_hit.dmg + 0.5)), 9, "#ffffff", "center")
@@ -1670,7 +1705,7 @@ ui.scenario{
     if not dao.root() then return false, "Dragon Age: Origins was not found (set it with dao.root)." end
     return true
   end,
-  start = start_encounter,
+  start = function() S.hp_scale = 1; start_encounter() end,
 }
 ui.scenario{
   id = "dao_dragon_siege", title = "Dragon Siege", subtitle = "Mountain Top",
@@ -1682,8 +1717,24 @@ ui.scenario{
     return true
   end,
   start = function()
+    S.hp_scale = 1
     start_encounter()
     timer.simple(0.3, function() if S.active then spawn_soldiers(20) end end)
+  end,
+}
+ui.scenario{
+  id = "dao_dragon_war", title = "Dragon War", subtitle = "Mountain Top",
+  text = "A hundred and fifty soldiers of Ferelden against a High Dragon fifteen times as tough. "
+      .. "Swords, shields and a wall of longbows: hold the line with them.",
+  available = function()
+    if not game.player() then return false, "Start a stage first: the arena takes over the stage you are in." end
+    if not dao.root() then return false, "Dragon Age: Origins was not found (set it with dao.root)." end
+    return true
+  end,
+  start = function()
+    S.hp_scale = 15
+    start_encounter()
+    timer.simple(0.3, function() if S.active then spawn_soldiers(150) end end)
   end,
 }
 
@@ -1730,8 +1781,8 @@ ui.page{id = "dao_dragon_beast", title = "Dragon", help = "The High Dragon.", it
    value = function() return ("x%.2f"):format(S.dscale / LSCALE) end,
    left = function() S.dscale = math.max(LSCALE * 0.25, S.dscale - LSCALE * 0.25) end,
    right = function() S.dscale = math.min(LSCALE * 3, S.dscale + LSCALE * 0.25) end},
-  {label = "Health", help = "Enter heals it.", value = function() return D and ("%d / %d"):format(math.floor(math.max(0, D.hp)), DRAGON_HP) or "-" end,
-   enabled = function() return D ~= nil end, why = "There is no dragon.", run = function() D.hp = DRAGON_HP end},
+  {label = "Health", help = "Enter heals it.", value = function() return D and ("%d / %d"):format(math.floor(math.max(0, D.hp)), dragon_max()) or "-" end,
+   enabled = function() return D ~= nil end, why = "There is no dragon.", run = function() D.hp = dragon_max() end},
   {label = "Kill", help = "Slay the dragon.", close = true, enabled = function() return D ~= nil and not D.dead end,
    why = "There is no living dragon.", run = function() D.hp = 0 end},
 }}
@@ -1739,7 +1790,8 @@ ui.page{id = "dao_dragon_beast", title = "Dragon", help = "The High Dragon.", it
 ui.page{id = "dao_dragon_army", title = "Soldiers", help = "Dragon Age soldiers who fight the dragon with you.", items = {
   {label = "On the field", help = "Warriors and archers alive and fallen.", value = function() return tostring(#soldiers) end},
   {label = "Add 5", help = "Five more soldiers beside the dragon (every fourth is an archer).", run = function() spawn_soldiers(5) end},
-  {label = "Add 20", help = "Twenty more: about the most that stays smooth.", run = function() spawn_soldiers(20) end},
+  {label = "Add 20", help = "Twenty more soldiers beside the dragon.", run = function() spawn_soldiers(20) end},
+  {label = "Add 50", help = "Fifty more. The field holds 300; past about 150 the frame rate starts to drop.", run = function() spawn_soldiers(50) end},
   {label = "Clear", help = "Send the soldiers home.", run = function() clear_soldiers() end},
 }}
 
@@ -1983,7 +2035,7 @@ command.add("dragon_land", function() spawn_dragon("centre") end, "the dragon la
 command.add("dragon_near", function() teleport_near() end, "teleport in front of the dragon")
 command.add("dragon_leave", function() leave() end, "leave the Mountain Top, back to Coded Arms")
 command.add("dragon_human", function() spawn_human() end, "spawn a DAO human beside you for scale")
-command.add("dragon_hp", function(v) if D then D.hp = tonumber(v) or DRAGON_HP end end, "set the dragon's health")
+command.add("dragon_hp", function(v) if D then D.hp = tonumber(v) or dragon_max() end end, "set the dragon's health")
 command.add("dragon_hits", function(v) S.log_hits = v ~= "off" end, "log every hit on the dragon and every animation it plays")
 command.add("dragon_hitboxes", function() S.show_hitboxes = not S.show_hitboxes end, "show the dragon's hitboxes")
 command.add("dragon_ai", function(v) S.ai = v ~= "off"; print("dragon ai", S.ai) end, "dragon AI on/off")

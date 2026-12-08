@@ -129,8 +129,8 @@ end)
 * Not yet: JPEG textures (the mesh draws untextured with a warning), morph
   targets, sparse accessors.
 
-Models are skinned and lit on the CPU (one directional light plus ambient;
-`{lit = false}` for flat colour) and drawn into the game's 3D scene with its
+Models are skinned and lit on the GPU by a compute shader (one directional
+light plus ambient; `{lit = false}` for flat colour) and drawn into the game's 3D scene with its
 camera, depth buffer and fog, before the weapon and HUD. They follow smooth
 mouse look and frame interpolation like the game's own geometry. Draw calls
 last one game frame, so draw every frame.
@@ -144,13 +144,15 @@ node of another instance as of the holder's last draw (its scale carries
 over): a sword in a hand, a shield on an arm. One instance of a prop can be
 drawn on many holders in a frame.
 
-Crowds: a model outside the camera's view is not skinned or drawn, and an
-instance whose pose has not changed since its last draw (a finished one-shot
-animation, a corpse, a paused track) reuses its last skinned vertices, even
-where it now stands. Big meshes are skinned on a few worker threads
-(`PSPRECOMP_SKIN_THREADS` sets how many; 0 = none). Skinning costs about
-15 ns a vertex, so animating fewer instances helps most: a far-off
-instance can be updated every second or fourth frame with the summed time.
+Crowds: a model outside the camera's view is not skinned or drawn. On the
+GPU a mesh is uploaded once and each draw sends only its joint matrices, so
+a hundred 10,000-vertex DAO soldiers hold 60 fps and three hundred about 50;
+what is left is the Lua that moves them, so a far-off instance can be updated
+every second or fourth frame with the summed time.
+`PSPRECOMP_GPU_SKIN=0` falls back to skinning on the CPU (about 15 ns a
+vertex, spread over `PSPRECOMP_SKIN_THREADS` worker threads; 0 = none),
+where an instance whose pose has not changed since its last draw reuses its
+last skinned vertices.
 `render.model_stats()` tells where model drawing spent its time since the
 last call.
 
@@ -224,7 +226,9 @@ hook.add("frame", "level", function() lvl:draw() end)
   GFF 3.2 file as a Lua table: waypoints, creature placements and so on.
 
 The `dao_dragon` mod is a worked example: the High Dragon on the Mountain
-Top. It adds two scenarios to F2 and four pages to the F3 mod menu.
+Top. It adds three scenarios to F2 (the dragon alone, with 20 soldiers, and
+Dragon War: 150 soldiers against a dragon fifteen times as tough) and four
+pages to the F3 mod menu. Up to 300 soldiers can be on the field.
 
 ### Sharing animations between skeletons
 
@@ -247,7 +251,10 @@ ca:play("mh_c.sw_rdy")
   `left`, `right` (target joints that show which way is up and left; default
   `Head`, `LeftUpLeg`, `RightUpLeg`), `fps` (30), `filter` (only source
   animations whose name contains this), `prefix` (added to the new names),
-  `in_place` (the root keeps its rest x and z, so walks stay on the spot).
+  `in_place` (the root keeps its rest x and z, so walks stay on the spot),
+  `props` (`{source node = target joint}`: source nodes such as DAO's
+  `Prop01`/`Prop02` weapon hard points become new nodes on that target joint,
+  animated so they keep the source's grip, for `item:draw_on`).
 * The copy shares the target's textures.
 
 ### Coded Arms' own characters
@@ -273,8 +280,9 @@ node tools/ca_model_export.js PH001_A C:/dev/coded-arms/exports/PH001_A.glb
 
 The `ca_puppets` mod is the worked example: F3 > Puppets spawns a row of
 Coded Arms soldiers playing Dragon Age: Origins soldier animations (sword,
-bow, war cry, run) next to a DAO soldier for comparison; the console command
-is `puppets [animation patterns...]`.
+bow, war cry, run), holding DAO's sword and kite shield or longbow on the
+retargeted `Prop01`/`Prop02`, next to a DAO soldier for comparison; the
+console command is `puppets [animation patterns...]`.
 
 ### Scale
 

@@ -134,7 +134,38 @@ std::string model_draw_stats() {
     return text;
 }
 
+std::uint32_t ModelAsset::gpu_mesh(int mesh, int primitive) {
+    const std::uint64_t key = (static_cast<std::uint64_t>(mesh) << 32u) | static_cast<std::uint32_t>(primitive);
+    if (const auto found = gpu_meshes.find(key); found != gpu_meshes.end()) return found->second;
+    std::uint32_t id = 0u;
+    if (mesh >= 0 && static_cast<std::size_t>(mesh) < model.meshes.size() && primitive >= 0 &&
+        static_cast<std::size_t>(primitive) < model.meshes[mesh].size()) {
+        const ModelPrimitive &p = model.meshes[mesh][primitive];
+        std::vector<SkinVertex> vertices(p.vertices.size());
+        for (std::size_t i = 0; i < p.vertices.size(); ++i) {
+            const ModelVertex &v = p.vertices[i];
+            SkinVertex &o = vertices[i];
+            o.x = v.position.x;
+            o.y = v.position.y;
+            o.z = v.position.z;
+            o.nx = v.normal.x;
+            o.ny = v.normal.y;
+            o.nz = v.normal.z;
+            o.u = v.u;
+            o.v = v.v;
+            o.joints01 = v.joints[0] | (static_cast<std::uint32_t>(v.joints[1]) << 16u);
+            o.joints23 = v.joints[2] | (static_cast<std::uint32_t>(v.joints[3]) << 16u);
+            for (int k = 0; k < 4; ++k) o.weights[k] = p.skinned ? v.weights[k] : 0.0f;
+        }
+        id = render_create_skin_mesh(vertices.data(), vertices.size(), p.indices.data(), p.indices.size());
+    }
+    gpu_meshes.emplace(key, id);
+    return id;
+}
+
 ModelAsset::~ModelAsset() {
+    for (const auto &[key, id] : gpu_meshes)
+        if (id != 0u) render_free_skin_mesh(id);
     if (texture_owner) return;  // the owner frees them
     for (const std::uint32_t texture : textures)
         if (texture != 0u) render_free_texture(texture);
@@ -399,6 +430,10 @@ void ModelInstance::draw(const Mat4 &world, const DrawOptions &options) {
             return;
         }
     }
+    if (render_gpu_skinning()) {
+        draw_gpu(world, options);
+        return;
+    }
     // The cached vertices are in model space: only the rotation and scale of
     // the placement (the lighting) matter, not where it stands.
     const auto same_basis = [&] {
@@ -518,6 +553,60 @@ void ModelInstance::draw(const Mat4 &world, const DrawOptions &options) {
         }
     }
     cache_valid_ = true;
+}
+
+void ModelInstance::draw_gpu(const Mat4 &world, const DrawOptions &options) {
+    const double start = seconds_now();
+    const Model &model = asset_->model;
+    SkinShading shading;
+    shading.lit = options.lit;
+    shading.ambient = options.ambient;
+    {
+        const Vec3 &l = options.light;
+        const float length = std::sqrt(l.x * l.x + l.y * l.y + l.z * l.z);
+        shading.light = length > 0.0f ? Vec3{l.x / length, l.y / length, l.z / length} : Vec3{0.0f, 1.0f, 0.0f};
+    }
+    static std::vector<Mat4> joints;
+    for (std::size_t n = 0; n < model.nodes.size(); ++n) {
+        const ModelNode &node = model.nodes[n];
+        if (node.mesh < 0 || static_cast<std::size_t>(node.mesh) >= model.meshes.size()) continue;
+        const ModelSkin *skin = node.skin >= 0 && static_cast<std::size_t>(node.skin) < model.skins.size()
+            ? &model.skins[node.skin] : nullptr;
+        joints.clear();
+        if (skin != nullptr) {
+            joints.resize(skin->joints.size());
+            for (std::size_t j = 0; j < skin->joints.size(); ++j) {
+                const int joint = skin->joints[j];
+                const Mat4 global = joint >= 0 && static_cast<std::size_t>(joint) < globals_.size() ? globals_[joint] : Mat4{};
+                joints[j] = j < skin->inverse_bind.size() ? global * skin->inverse_bind[j] : global;
+            }
+        }
+        const auto &primitives = model.meshes[node.mesh];
+        for (std::size_t p = 0; p < primitives.size(); ++p) {
+            const ModelPrimitive &primitive = primitives[p];
+            if (primitive.vertices.empty() || primitive.indices.empty()) continue;
+            const ModelMaterial *material = primitive.material >= 0 &&
+                    static_cast<std::size_t>(primitive.material) < model.materials.size()
+                ? &model.materials[primitive.material] : nullptr;
+            for (int c = 0; c < 4; ++c) shading.color[c] = options.tint[c];
+            std::uint32_t texture = 0u;
+            bool blend = options.tint[3] < 0.999f;
+            if (material != nullptr) {
+                for (int c = 0; c < 4; ++c) shading.color[c] *= material->color[c];
+                if (material->image >= 0 && static_cast<std::size_t>(material->image) < asset_->textures.size())
+                    texture = asset_->textures[material->image];
+                blend = blend || material->blend;
+            }
+            const std::uint32_t mesh = asset_->gpu_mesh(node.mesh, static_cast<int>(p));
+            if (mesh == 0u) continue;
+            const bool skinned = skin != nullptr && primitive.skinned && !joints.empty();
+            render_skinned(mesh, skinned ? joints.data() : nullptr, skinned ? joints.size() : 0u, globals_[n], world,
+                           shading, texture, blend);
+            ++g_stats.primitives;
+            g_stats.vertices += primitive.vertices.size();
+        }
+    }
+    g_stats.submit += seconds_now() - start;
 }
 
 } // namespace vcs::mod

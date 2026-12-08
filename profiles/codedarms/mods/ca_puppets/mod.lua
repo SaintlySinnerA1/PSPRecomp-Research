@@ -24,8 +24,12 @@ local DAO_SOLDIER = "hm_arm_meda_0.mmh"
 local DAO_PARTS = {"hm_uhm_basa_0.mmh", "hm_boo_meda_0.mmh", "hm_glv_meda_0.mmh"}
 local DAO_ANIMS = {"mh_c.sw_*", "mh_c.bw_*", "mh_c.tal_wcry", "mh_m.cmov_rf"}
 local ROW = {"cmov_rf", "sw_rdy", "sw_atk_v2", "bw_fire", "tal_wcry"}
+-- DAO's weapon hard points come across as new joints on the Coded Arms hands,
+-- so the puppets hold DAO's sword and shield (or longbow) the way DAO does.
+local PROPS = {Prop01 = "RightHand", Prop02 = "LeftHand"}
+local GEAR = {sword = "w_lsw_ls01a_0.mmh", shield = "w_shd_kita_0.mmh", bow = "w_lbw_lb01a_0.mmh"}
 
-local P = {list = {}, labels = true}
+local P = {list = {}, labels = true, weapons = true, gear = {}}
 
 local function load()
   if P.ca then return true end
@@ -39,7 +43,11 @@ local function load()
   local t0 = game.clock()
   P.src = model.load("dao:" .. DAO_SOLDIER, {parts = DAO_PARTS, animations = DAO_ANIMS})
   local n
-  P.ca, n = model.retarget(model.load(CA_GLB), P.src, MAP, {in_place = true})
+  P.ca, n = model.retarget(model.load(CA_GLB), P.src, MAP, {in_place = true, props = PROPS})
+  for name, file in pairs(GEAR) do
+    local ok, mdl = pcall(model.load, "dao:" .. file)
+    if ok then P.gear[name] = mdl:instance() else print("ca_puppets: " .. file .. ": " .. tostring(mdl)) end
+  end
   P.anims = P.ca:animations()
   print(("ca_puppets: %d animations retargeted in %.2fs"):format(n, game.clock() - t0))
   return true
@@ -90,6 +98,10 @@ ui.page{id = "ca_puppets", title = "Puppets", help = "Coded Arms' soldier playin
   {label = "Animation", help = "Step every puppet through all the retargeted animations.",
    value = function() local e = P.list[1]; return e and e.anim:gsub("^mh_.%.", "") or "-" end,
    left = function() cycle(-1) end, right = function() cycle(1) end},
+  {label = "Weapons", help = "DAO's sword and shield, or a longbow for the bow animations.",
+   value = function() return P.weapons and "ON" or "OFF" end,
+   run = function() P.weapons = not P.weapons end, left = function() P.weapons = not P.weapons end,
+   right = function() P.weapons = not P.weapons end},
   {label = "Labels", value = function() return P.labels and "ON" or "OFF" end,
    run = function() P.labels = not P.labels end, left = function() P.labels = not P.labels end,
    right = function() P.labels = not P.labels end},
@@ -106,6 +118,15 @@ hook.add("frame", "ca_puppets", function()
   for _, e in ipairs(P.list) do
     e.inst:update(dt)
     e.inst:draw(e.x, e.y, e.z, e.yaw, M)
+    if P.weapons then
+      local g = P.gear
+      if e.anim:find("bw_", 1, true) then
+        if g.bow then g.bow:draw_on(e.inst, "Prop02") end
+      else
+        if g.sword then g.sword:draw_on(e.inst, "Prop01") end
+        if g.shield then g.shield:draw_on(e.inst, "Prop02") end
+      end
+    end
     if P.labels then
       local sx, sy = render.to_screen(e.x, e.y + 20, e.z)
       if sx then ui.text(sx, sy, (e.dao and "DAO " or "") .. e.anim:gsub("^mh_.%.", ""), 7, ui.colors.text, "center") end

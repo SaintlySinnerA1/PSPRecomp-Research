@@ -238,7 +238,9 @@ int l_model_load(lua_State *L) {
 // source joint name, ...}. options: root (target name; default the first
 // paired joint in the target), up / left / right (target names of the joints
 // that show which way is up and left; default Head, LeftUpLeg, RightUpLeg),
-// fps (30), filter (source names containing this), prefix, in_place.
+// fps (30), filter (source names containing this), prefix, in_place, props
+// ({source node = target joint}: weapon hard points such as Prop01 carried
+// over as new nodes hung from that joint, keeping the source's grip).
 int l_model_retarget(lua_State *L) {
     const ModelBox &target = check_model(L, 1);
     const ModelBox &source = check_model(L, 2);
@@ -286,6 +288,23 @@ int l_model_retarget(lua_State *L) {
         lua_pop(L, 1);
         lua_getfield(L, 4, "in_place");
         options.in_place = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 4, "props");
+        if (lua_istable(L, -1)) {
+            const int props = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, props) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING && lua_isstring(L, -1)) {
+                    const std::string from = lua_tostring(L, -2), onto = lua_tostring(L, -1);
+                    const int source_node = find(s, from), parent = find(t, onto);
+                    if (source_node < 0) luaL_error(L, "retarget: the source has no node '%s'", from.c_str());
+                    if (parent < 0) luaL_error(L, "retarget: the target has no joint '%s'", onto.c_str());
+                    if (find(t, from) >= 0) luaL_error(L, "retarget: the target already has a node '%s'", from.c_str());
+                    options.props.push_back({source_node, parent});
+                }
+                lua_pop(L, 1);
+            }
+        }
         lua_pop(L, 1);
     }
     if (options.pairs.empty()) luaL_error(L, "retarget: no joints of the map are in the target");

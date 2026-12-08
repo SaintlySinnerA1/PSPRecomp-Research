@@ -66,6 +66,36 @@ void render_free_static(std::uint32_t id);
 // without writing depth), e.g. a dome around the camera.
 void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend, bool sky = false);
 
+// Skinned meshes on the GPU: the bind-pose vertices go up once; each draw
+// sends only the joint matrices, and a compute shader poses and lights the
+// vertices into this frame's vertex list. Crowds cost the GPU, not the CPU.
+struct SkinVertex {
+    float x{}, y{}, z{};
+    float nx{}, ny{}, nz{};
+    float u{}, v{};
+    std::uint32_t joints01{0u}, joints23{0u};  // joint indices, 16 bits each (low half first)
+    float weights[4]{};
+};
+static_assert(sizeof(SkinVertex) == 56u);
+struct SkinShading {
+    float color[4]{1.0f, 1.0f, 1.0f, 1.0f};
+    bool lit{true};
+    Vec3 light{0.0f, 1.0f, 0.0f};  // normalized, world space
+    float ambient{0.55f};
+};
+// False when the renderer can't skin (no compute support, or
+// PSPRECOMP_GPU_SKIN=0): callers skin on the CPU instead.
+bool render_gpu_skinning();
+std::uint32_t render_create_skin_mesh(const SkinVertex *vertices, std::size_t vertex_count,
+                                      const std::uint32_t *indices, std::size_t index_count);
+void render_free_skin_mesh(std::uint32_t id);
+// joints: model-space skinning matrices (joint global * inverse bind), then
+// one more, `fallback`, for vertices with no weights (and for every vertex
+// when joint_count is 0: a rigid mesh). The result is in model space, placed
+// by `world` like render_mesh.
+void render_skinned(std::uint32_t mesh, const Mat4 *joints, std::size_t joint_count, const Mat4 &fallback,
+                    const Mat4 &world, const SkinShading &shading, std::uint32_t texture, bool blend);
+
 // Dragon Age style terrain: a palette atlas of tiling textures, two columns
 // by four rows, blended per pixel by two weight masks over the mesh UV
 // (mask_a rgba weighs column 0 rows 0..3, mask_b column 1). Opaque; the

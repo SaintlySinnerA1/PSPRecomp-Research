@@ -12,6 +12,9 @@
 //     source bone (C), then follows the source's movement.
 // Unpaired target joints keep their rest pose relative to their parent. The
 // root pair also moves the target's root, scaled by the ratio of hip heights.
+// Props (weapon hard points) become new target nodes: each turns exactly as
+// the source's does (through A) and keeps its offset from the hand it hangs
+// from, so a sword in Dragon Age's grip is in the same grip on the target.
 // The result is sampled at a fixed rate into ordinary animations.
 
 #include "mod_retarget.hpp"
@@ -219,6 +222,48 @@ int retarget_animations(Model &target, const Model &source, const RetargetOption
     const float s_height = length(position(sw, root_pair.source));
     const float k = s_height > 1e-6f ? t_height / s_height : 1.0f;
 
+    // Props: new nodes under their target joints. The anchor is the source
+    // joint paired with that target joint (else the prop's source parent).
+    struct PropNode {
+        int node{-1}, source{-1}, anchor{-1}, parent{-1};
+    };
+    std::vector<PropNode> prop_nodes;
+    for (const RetargetProp &prop : options.props) {
+        if (prop.source < 0 || static_cast<std::size_t>(prop.source) >= source.nodes.size() || prop.target_parent < 0 ||
+            static_cast<std::size_t>(prop.target_parent) >= target.nodes.size())
+            continue;
+        PropNode pn;
+        pn.source = prop.source;
+        pn.parent = prop.target_parent;
+        const int paired = pair_of(pairs, prop.target_parent);
+        pn.anchor = paired >= 0 ? pairs[static_cast<std::size_t>(paired)].source
+                                : source.nodes[static_cast<std::size_t>(prop.source)].parent;
+        if (pn.anchor < 0) continue;
+        ModelNode node;
+        node.name = source.nodes[static_cast<std::size_t>(prop.source)].name;
+        node.parent = prop.target_parent;
+        pn.node = static_cast<int>(target.nodes.size());
+        target.nodes.push_back(node);
+        target.nodes[static_cast<std::size_t>(prop.target_parent)].children.push_back(pn.node);
+        prop_nodes.push_back(pn);
+    }
+    // A prop's local transform under its parent, given the target parent's
+    // world rotation and position and the source pose.
+    const auto prop_local = [&](const PropNode &pn, const Quat &parent_rot, const Vec3 &parent_pos, const World &s_world,
+                                Quat &r, Vec3 &t) {
+        const std::size_t ps = static_cast<std::size_t>(pn.source);
+        const Quat want = normalize(mul(align, s_world.rotation[ps]));
+        const Vec3 offset = scale(rotate(align, sub(position(s_world, pn.source), position(s_world, pn.anchor))), k);
+        r = normalize(mul(conj(parent_rot), want));
+        t = rotate(conj(parent_rot), offset);
+        (void)parent_pos;
+    };
+    for (const PropNode &pn : prop_nodes) {
+        ModelNode &node = target.nodes[static_cast<std::size_t>(pn.node)];
+        prop_local(pn, tw.rotation[static_cast<std::size_t>(pn.parent)], position(tw, pn.parent), sw, node.rotation,
+                   node.translation);
+    }
+
     int made = 0;
     const float step = 1.0f / std::max(1.0f, options.fps);
     for (const ModelAnimation &anim : source.animations) {
@@ -228,6 +273,12 @@ int retarget_animations(Model &target, const Model &source, const RetargetOption
         out.duration = anim.duration;
         const int frames = std::max(2, static_cast<int>(std::ceil(anim.duration / step)) + 1);
         std::vector<AnimationChannel> rot(target.nodes.size());
+        std::vector<AnimationChannel> prop_r(prop_nodes.size()), prop_t(prop_nodes.size());
+        for (std::size_t i = 0; i < prop_nodes.size(); ++i) {
+            prop_r[i].node = prop_t[i].node = prop_nodes[i].node;
+            prop_r[i].path = AnimationChannel::Path::rotation;
+            prop_t[i].path = AnimationChannel::Path::translation;
+        }
         AnimationChannel root_t;
         root_t.node = root_pair.target;
         root_t.path = AnimationChannel::Path::translation;
@@ -239,6 +290,7 @@ int retarget_animations(Model &target, const Model &source, const RetargetOption
             std::vector<Quat> world(target.nodes.size());
             for (const int node : t_order) {
                 const std::size_t n = static_cast<std::size_t>(node);
+                if (n >= rot.size()) continue;  // a prop added above: done below
                 const int parent = target.nodes[n].parent;
                 const Quat parent_world = parent < 0 ? Quat{} : world[static_cast<std::size_t>(parent)];
                 const int pi = pair_of(pairs, node);
@@ -270,9 +322,22 @@ int retarget_animations(Model &target, const Model &source, const RetargetOption
             }
             root_t.times.push_back(time);
             root_t.values.insert(root_t.values.end(), {p.x, p.y, p.z});
+            for (std::size_t i = 0; i < prop_nodes.size(); ++i) {
+                Quat r;
+                Vec3 t;
+                prop_local(prop_nodes[i], world[static_cast<std::size_t>(prop_nodes[i].parent)], Vec3{}, sworld, r, t);
+                prop_r[i].times.push_back(time);
+                prop_r[i].values.insert(prop_r[i].values.end(), {r.x, r.y, r.z, r.w});
+                prop_t[i].times.push_back(time);
+                prop_t[i].values.insert(prop_t[i].values.end(), {t.x, t.y, t.z});
+            }
         }
         for (AnimationChannel &c : rot)
             if (c.node >= 0) out.channels.push_back(std::move(c));
+        for (std::size_t i = 0; i < prop_nodes.size(); ++i) {
+            out.channels.push_back(std::move(prop_r[i]));
+            out.channels.push_back(std::move(prop_t[i]));
+        }
         out.channels.push_back(std::move(root_t));
         target.animations.push_back(std::move(out));
         ++made;

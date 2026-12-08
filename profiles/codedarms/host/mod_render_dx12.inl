@@ -21,6 +21,7 @@ struct ModMeshDraw {
     bool sky{false};
     bool additive{false};  // blended as src alpha + dest (render_sprite)
     std::uint32_t terrain{0u};  // render_create_terrain material, drawn with the terrain shader
+    std::uint32_t skin_mesh{0u};  // render_skinned: vertices from the skinning output, indices from this mesh
 };
 
 struct ModTerrain {
@@ -53,6 +54,28 @@ struct ModStaticMesh {
     std::size_t vertex_bytes{0u}, index_offset{0u};
     std::uint32_t index_count{0u};
     bool uploaded{false};
+};
+
+// A skinned mesh's bind pose (render_create_skin_mesh): SkinVertex data,
+// then the indices, in one buffer.
+struct ModSkinMesh {
+    std::vector<mod::SkinVertex> vertices;  // until uploaded
+    std::vector<std::uint32_t> indices;
+    ModUploadBuffer gpu;
+    std::size_t index_offset{0u};
+    std::uint32_t vertex_count{0u}, index_count{0u};
+    bool uploaded{false};
+};
+
+// One render_skinned call: the compute shader's constants (b0), laid out as
+// the HLSL cbuffer below.
+struct ModSkinJob {
+    std::uint32_t mesh{0u};
+    std::uint32_t count{0u}, joint_count{0u}, joint_base{0u}, out_base{0u};
+    float ambient{0.55f}, lit{1.0f}, pad0{0.0f}, pad1{0.0f};
+    float color[4]{};
+    float light[4]{};
+    float world[12]{};  // rows of the placement's 3x3 (xyz, w unused)
 };
 
 struct ModRenderState {
@@ -102,6 +125,23 @@ struct ModRenderState {
     ComPtr<ID3DBlob> terrain_pixel;
     std::map<std::uint64_t, ComPtr<ID3D12PipelineState>> terrain_pipelines;
     bool terrain_failed{false};
+    // GPU skinning (render_skinned): bind poses, this frame's jobs and joint
+    // matrices (3 float4 rows each), and the posed vertices they make.
+    std::map<std::uint32_t, ModSkinMesh> skin_meshes;
+    std::uint32_t next_skin_mesh{1u};
+    std::vector<ModSkinJob> skin_jobs;
+    std::vector<float> skin_joints;
+    std::uint32_t skin_out_count{0u};
+    std::array<ModUploadBuffer, kFrameCount> skin_joint_upload;
+    ComPtr<ID3D12Resource> skin_out;
+    std::size_t skin_out_capacity{0u};
+    D3D12_RESOURCE_STATES skin_out_state{D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
+    // Replays of a game frame draw its lists again: skin once per list.
+    std::uint64_t skin_generation{1u}, skin_done_generation{0u};
+    ComPtr<ID3D12RootSignature> skin_root;
+    ComPtr<ID3D12PipelineState> skin_pipeline;
+    int skin_ready{0};  // 0 not tried, 1 ready, -1 failed or turned off
+    std::uint32_t skinned_vertices{0u};  // last list, for render_stats
 };
 
 ModRenderState &mod_render() {
@@ -665,6 +705,170 @@ ID3D12PipelineState *mod_terrain_pipeline(Dx12GeState &s, const GeGpuDrawDescrip
 
 // Records the mod meshes into the scene target (which the caller has bound).
 // Afterwards every cached binding of the caller is stale.
+const char *kModSkinShader = R"HLSL(
+struct SkinVertex { float3 p; float3 n; float2 uv; uint2 j; float4 w; };
+struct OutVertex { float x; float y; float z; float w; uint rgba; float u; float v; float fog; float q; };
+StructuredBuffer<SkinVertex> Source : register(t0);
+StructuredBuffer<float4> Joints : register(t1);
+RWStructuredBuffer<OutVertex> Output : register(u0);
+cbuffer Job : register(b0) {
+    uint Count; uint JointCount; uint JointBase; uint OutBase;
+    float Ambient; float Lit; float Pad0; float Pad1;
+    float4 Color;
+    float4 Light;
+    float4 World0; float4 World1; float4 World2;
+};
+uint Channel(float value, uint shift) { return (uint)(saturate(value) * 255.0 + 0.5) << shift; }
+[numthreads(64, 1, 1)]
+void SkinCS(uint3 id : SV_DispatchThreadID) {
+    if (id.x >= Count) return;
+    const SkinVertex v = Source[id.x];
+    const uint js[4] = { v.j.x & 0xFFFFu, v.j.x >> 16, v.j.y & 0xFFFFu, v.j.y >> 16 };
+    const float ws[4] = { v.w.x, v.w.y, v.w.z, v.w.w };
+    float4 r0 = 0, r1 = 0, r2 = 0;
+    float total = 0;
+    [unroll] for (int k = 0; k < 4; ++k) {
+        if (ws[k] > 0 && js[k] < JointCount) {
+            const uint b = JointBase + js[k] * 3;
+            r0 += Joints[b] * ws[k]; r1 += Joints[b + 1] * ws[k]; r2 += Joints[b + 2] * ws[k];
+            total += ws[k];
+        }
+    }
+    if (total > 0) {
+        r0 /= total; r1 /= total; r2 /= total;
+    } else {  // no weights (or a rigid mesh): the fallback matrix after the joints
+        const uint b = JointBase + JointCount * 3;
+        r0 = Joints[b]; r1 = Joints[b + 1]; r2 = Joints[b + 2];
+    }
+    const float4 p = float4(v.p, 1);
+    const float3 n = float3(dot(r0.xyz, v.n), dot(r1.xyz, v.n), dot(r2.xyz, v.n));
+    float shade = 1;
+    if (Lit > 0) {
+        const float3 wn = float3(dot(World0.xyz, n), dot(World1.xyz, n), dot(World2.xyz, n));
+        const float len = length(wn);
+        const float d = len > 0 ? dot(wn, Light.xyz) / len : 1;
+        shade = Ambient + (1 - Ambient) * max(0, d);
+    }
+    OutVertex o;
+    o.x = dot(r0, p); o.y = dot(r1, p); o.z = dot(r2, p); o.w = 1;
+    o.rgba = Channel(Color.r * shade, 0) | Channel(Color.g * shade, 8) | Channel(Color.b * shade, 16) | Channel(Color.a, 24);
+    o.u = v.uv.x; o.v = v.uv.y; o.fog = 1; o.q = 1;
+    Output[OutBase + id.x] = o;
+}
+)HLSL";
+
+bool mod_ensure_skin_pipeline(Dx12GeState &s) noexcept {
+    ModRenderState &m = mod_render();
+    if (m.skin_ready != 0) return m.skin_ready > 0;
+    m.skin_ready = -1;
+    if (!s.device) {
+        m.skin_ready = 0;  // try again once the device exists
+        return false;
+    }
+    if (const char *env = std::getenv("PSPRECOMP_GPU_SKIN"); env != nullptr && std::strcmp(env, "0") == 0) return false;
+    ComPtr<ID3DBlob> code, errors;
+    if (FAILED(D3DCompile(kModSkinShader, std::strlen(kModSkinShader), "ModSkin", nullptr, nullptr, "SkinCS", "cs_5_0",
+                          D3DCOMPILE_OPTIMIZATION_LEVEL3, 0u, &code, &errors))) {
+        std::fprintf(stderr, "[mod] skinning shader failed: %s\n",
+                     errors ? static_cast<const char *>(errors->GetBufferPointer()) : "?");
+        return false;
+    }
+    D3D12_ROOT_PARAMETER parameters[4]{};
+    parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    parameters[0].Descriptor.ShaderRegister = 0u;
+    parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    parameters[1].Descriptor.ShaderRegister = 1u;
+    parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    parameters[2].Descriptor.ShaderRegister = 0u;
+    parameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    parameters[3].Constants.ShaderRegister = 0u;
+    parameters[3].Constants.Num32BitValues = sizeof(ModSkinJob) / 4u - 1u;  // all but the mesh id
+    for (D3D12_ROOT_PARAMETER &p : parameters) p.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    D3D12_ROOT_SIGNATURE_DESC desc{};
+    desc.NumParameters = 4u;
+    desc.pParameters = parameters;
+    ComPtr<ID3DBlob> blob;
+    if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors))) return false;
+    if (FAILED(s.device->CreateRootSignature(0u, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m.skin_root))))
+        return false;
+    D3D12_COMPUTE_PIPELINE_STATE_DESC pso{};
+    pso.pRootSignature = m.skin_root.Get();
+    pso.CS = {code->GetBufferPointer(), code->GetBufferSize()};
+    if (FAILED(s.device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&m.skin_pipeline)))) return false;
+    m.skin_ready = 1;
+    return true;
+}
+
+// Poses this list's skinned meshes into skin_out (once per game frame; the
+// replays between game frames reuse it).
+void mod_run_skinning(Dx12GeState &s) noexcept {
+    ModRenderState &m = mod_render();
+    if (m.skin_jobs.empty() || m.skin_done_generation == m.skin_generation) return;
+    if (!mod_ensure_skin_pipeline(s)) return;
+    for (auto &[id, mesh] : m.skin_meshes) {
+        if (mesh.uploaded) continue;
+        const std::size_t vertex_bytes = mesh.vertices.size() * sizeof(mod::SkinVertex);
+        mesh.index_offset = (vertex_bytes + 255u) & ~std::size_t{255u};
+        const std::size_t bytes = mesh.index_offset + mesh.indices.size() * sizeof(std::uint32_t);
+        if (!mod_ensure_upload(s, mesh.gpu, bytes, true)) continue;
+        std::memcpy(mesh.gpu.mapped, mesh.vertices.data(), vertex_bytes);
+        std::memcpy(mesh.gpu.mapped + mesh.index_offset, mesh.indices.data(), mesh.indices.size() * sizeof(std::uint32_t));
+        mesh.vertices = {};
+        mesh.indices = {};
+        mesh.uploaded = true;
+    }
+    const std::size_t out_bytes = std::size_t{m.skin_out_count} * sizeof(Dx12UploadVertex);
+    if (out_bytes == 0u) return;
+    if (out_bytes > m.skin_out_capacity) {
+        if (m.skin_out)
+            for (Dx12FrameResources &frame : s.frames) frame.transient_resources.push_back(m.skin_out);
+        m.skin_out.Reset();
+        m.skin_out_capacity = 0u;
+        const std::size_t capacity = std::max<std::size_t>(out_bytes + out_bytes / 2u, std::size_t{4u} << 20u);
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = capacity;
+        desc.Height = 1u;
+        desc.DepthOrArraySize = 1u;
+        desc.MipLevels = 1u;
+        desc.SampleDesc.Count = 1u;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        if (FAILED(s.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                     D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
+                                                     IID_PPV_ARGS(&m.skin_out))))
+            return;
+        m.skin_out_capacity = capacity;
+        m.skin_out_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    }
+    ModUploadBuffer &joints = m.skin_joint_upload[s.frame_cursor];
+    const std::size_t joint_bytes = m.skin_joints.size() * sizeof(float);
+    if (joint_bytes == 0u || !mod_ensure_upload(s, joints, joint_bytes)) return;
+    std::memcpy(joints.mapped, m.skin_joints.data(), joint_bytes);
+    transition(s.list.Get(), m.skin_out.Get(), m.skin_out_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    m.skin_out_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    s.list->SetComputeRootSignature(m.skin_root.Get());
+    s.list->SetPipelineState(m.skin_pipeline.Get());
+    s.list->SetComputeRootShaderResourceView(1u, joints.buffer->GetGPUVirtualAddress());
+    s.list->SetComputeRootUnorderedAccessView(2u, m.skin_out->GetGPUVirtualAddress());
+    std::uint32_t bound_mesh = 0u;
+    for (const ModSkinJob &job : m.skin_jobs) {
+        const auto found = m.skin_meshes.find(job.mesh);
+        if (found == m.skin_meshes.end() || !found->second.uploaded) continue;
+        if (bound_mesh != job.mesh) {
+            s.list->SetComputeRootShaderResourceView(0u, found->second.gpu.buffer->GetGPUVirtualAddress());
+            bound_mesh = job.mesh;
+        }
+        s.list->SetComputeRoot32BitConstants(3u, sizeof(ModSkinJob) / 4u - 1u, &job.count, 0u);
+        s.list->Dispatch((job.count + 63u) / 64u, 1u, 1u);
+    }
+    transition(s.list.Get(), m.skin_out.Get(), m.skin_out_state, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+    m.skin_out_state = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+    m.skin_done_generation = m.skin_generation;
+}
+
 void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTarget &target) noexcept {
     ModRenderState &m = mod_render();
     if (m.draws.empty() || !camera.valid) return;
@@ -683,6 +887,8 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
         mesh.indices = {};
         mesh.uploaded = true;
     }
+    mod_run_skinning(s);
+    const bool skinned_ready = m.skin_done_generation == m.skin_generation && m.skin_out;
     ModUploadBuffer &upload = m.world_upload[s.frame_cursor];
     const std::size_t vertex_bytes = m.vertices.size() * sizeof(Dx12UploadVertex);
     const std::size_t index_offset = (vertex_bytes + 255u) & ~std::size_t{255u};
@@ -695,7 +901,26 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
     }
     // Binds the vertex/index buffers of a draw when they differ from the last.
     std::uint32_t bound = ~0u;
-    const auto bind = [&](std::uint32_t static_id) -> std::uint32_t {
+    const auto bind_skinned = [&](std::uint32_t mesh_id) -> std::uint32_t {
+        if (!skinned_ready) return 0u;
+        const auto found = m.skin_meshes.find(mesh_id);
+        if (found == m.skin_meshes.end() || !found->second.uploaded) return 0u;
+        const std::uint32_t key = 0x80000000u | mesh_id;
+        if (bound != key) {
+            const ModSkinMesh &mesh = found->second;
+            const D3D12_VERTEX_BUFFER_VIEW vb{m.skin_out->GetGPUVirtualAddress(), static_cast<UINT>(m.skin_out_capacity),
+                                              static_cast<UINT>(sizeof(Dx12UploadVertex))};
+            const D3D12_INDEX_BUFFER_VIEW ib{mesh.gpu.buffer->GetGPUVirtualAddress() + mesh.index_offset,
+                                             static_cast<UINT>(mesh.index_count * sizeof(std::uint32_t)), DXGI_FORMAT_R32_UINT};
+            s.list->IASetVertexBuffers(0u, 1u, &vb);
+            s.list->IASetIndexBuffer(&ib);
+            bound = key;
+        }
+        return found->second.index_count;
+    };
+    const auto bind = [&](const ModMeshDraw &d) -> std::uint32_t {
+        if (d.skin_mesh != 0u) return bind_skinned(d.skin_mesh);
+        const std::uint32_t static_id = d.static_id;
         if (static_id == 0u) {
             if (!dynamic) return 0u;
             if (bound != 0u) {
@@ -786,7 +1011,7 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
         for (const ModMeshDraw &d : m.draws) {
             if (d.index_count == 0u || d.sky != (pass == 0)) continue;
             if (pass != 0 && d.blend != (pass == 2)) continue;
-            if (bind(d.static_id) == 0u) continue;
+            if (bind(d) == 0u) continue;
             if (d.terrain != 0u) {
                 if (!record_terrain(d)) continue;
                 ++m.drawn_meshes;
@@ -998,6 +1223,85 @@ void render_begin_frame() {
     m.indices.clear();
     m.draws.clear();
     m.hud.clear();
+    m.skin_jobs.clear();
+    m.skin_joints.clear();
+    m.skinned_vertices = m.skin_out_count;
+    m.skin_out_count = 0u;
+    ++m.skin_generation;
+}
+
+bool render_gpu_skinning() {
+    ModRenderState &m = mod_render();
+    if (m.skin_ready == 0) mod_ensure_skin_pipeline(state());
+    return m.skin_ready > 0;
+}
+
+std::uint32_t render_create_skin_mesh(const SkinVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
+                                      std::size_t index_count) {
+    ModRenderState &m = mod_render();
+    if (vertex_count == 0u || index_count < 3u) return 0u;
+    ModSkinMesh mesh;
+    mesh.vertices.assign(vertices, vertices + vertex_count);
+    mesh.indices.assign(indices, indices + index_count / 3u * 3u);
+    for (const std::uint32_t index : mesh.indices)
+        if (index >= vertex_count) throw std::runtime_error("skinned mesh index out of range");
+    mesh.vertex_count = static_cast<std::uint32_t>(vertex_count);
+    mesh.index_count = static_cast<std::uint32_t>(mesh.indices.size());
+    const std::uint32_t id = m.next_skin_mesh++;
+    m.skin_meshes.emplace(id, std::move(mesh));
+    return id;
+}
+
+void render_free_skin_mesh(std::uint32_t id) {
+    ModRenderState &m = mod_render();
+    const auto found = m.skin_meshes.find(id);
+    if (found == m.skin_meshes.end()) return;
+    if (found->second.gpu.buffer) {
+        Dx12GeState &s = state();
+        for (Dx12FrameResources &frame : s.frames) frame.transient_resources.push_back(found->second.gpu.buffer);
+    }
+    m.skin_meshes.erase(found);
+}
+
+void render_skinned(std::uint32_t mesh_id, const Mat4 *joints, std::size_t joint_count, const Mat4 &fallback,
+                    const Mat4 &world, const SkinShading &shading, std::uint32_t texture, bool blend) {
+    ModRenderState &m = mod_render();
+    const auto found = m.skin_meshes.find(mesh_id);
+    if (found == m.skin_meshes.end() || joint_count > 0xFFFFu) return;
+    const ModSkinMesh &mesh = found->second;
+    if (std::size_t{m.skin_out_count} + mesh.vertex_count > 8'000'000u)
+        throw std::runtime_error("too many skinned vertices drawn this frame");
+    ModSkinJob job;
+    job.mesh = mesh_id;
+    job.count = mesh.vertex_count;
+    job.joint_count = static_cast<std::uint32_t>(joint_count);
+    job.joint_base = static_cast<std::uint32_t>(m.skin_joints.size() / 4u);
+    job.out_base = m.skin_out_count;
+    job.ambient = shading.ambient;
+    job.lit = shading.lit ? 1.0f : 0.0f;
+    for (int c = 0; c < 4; ++c) job.color[c] = shading.color[c];
+    job.light[0] = shading.light.x;
+    job.light[1] = shading.light.y;
+    job.light[2] = shading.light.z;
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col) job.world[row * 4 + col] = world.m[col * 4 + row];
+    const auto push = [&](const Mat4 &j) {
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 4; ++col) m.skin_joints.push_back(j.m[col * 4 + row]);
+    };
+    for (std::size_t i = 0; i < joint_count; ++i) push(joints[i]);
+    push(fallback);
+    m.skin_jobs.push_back(job);
+    ModMeshDraw draw;
+    draw.skin_mesh = mesh_id;
+    draw.first_vertex = m.skin_out_count;
+    draw.first_index = 0u;
+    draw.index_count = mesh.index_count;
+    draw.world = world.m;
+    draw.texture = texture;
+    draw.blend = blend;
+    m.draws.push_back(draw);
+    m.skin_out_count += mesh.vertex_count;
 }
 
 void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
@@ -1261,6 +1565,9 @@ void render_reset() {
     std::vector<std::uint32_t> statics;
     for (const auto &[id, mesh] : m.statics) statics.push_back(id);
     for (const std::uint32_t id : statics) render_free_static(id);
+    std::vector<std::uint32_t> skins;
+    for (const auto &[id, mesh] : m.skin_meshes) skins.push_back(id);
+    for (const std::uint32_t id : skins) render_free_skin_mesh(id);
     m.terrains.clear();
     m.far_override = 0.0f;
 }
@@ -1308,7 +1615,7 @@ std::string render_stats() {
     return std::to_string(m.drawn_meshes) + " meshes, " + std::to_string(m.drawn_triangles) + " triangles, " +
         std::to_string(m.drawn_quads) + " HUD quads, " + std::to_string(m.textures.size()) + " textures, camera " +
         std::to_string(m.diag_camera) + ", noted " + std::to_string(m.diag_noted) + " nearest " + std::to_string(m.diag_nearest) +
-        ", hint age " + std::to_string(m.hint_age);
+        ", hint age " + std::to_string(m.hint_age) + ", " + std::to_string(m.skinned_vertices) + " vertices skinned on the GPU";
 }
 
 } // namespace mod

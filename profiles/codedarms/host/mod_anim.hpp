@@ -1,7 +1,8 @@
 #pragma once
 // Models in the game world for mods: a loaded model (its textures on the
 // GPU) and instances of it that play animations with cross-fades, are
-// skinned on the CPU and drawn through mod_render. Emulation thread only.
+// skinned (on the GPU where the renderer can, else on the CPU) and drawn
+// through mod_render. Emulation thread only.
 
 #include "mod_assets.hpp"
 #include "mod_math.hpp"
@@ -9,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,6 +24,10 @@ struct ModelAsset {
     // Set when the textures are another asset's (share_model_asset): that
     // asset owns them and is kept alive.
     std::shared_ptr<const ModelAsset> texture_owner;
+    // A primitive's bind pose on the GPU (render_create_skin_mesh), made on
+    // first use; 0 if it could not be.
+    std::uint32_t gpu_mesh(int mesh, int primitive);
+    std::map<std::uint64_t, std::uint32_t> gpu_meshes;
     ~ModelAsset();
 };
 
@@ -103,6 +109,7 @@ private:
     Vec3 bound_centre_;
     float bound_radius_{-1.0f};
     void measure_bounds();
+    void draw_gpu(const Mat4 &world, const DrawOptions &options);
 };
 
 } // namespace vcs::mod
