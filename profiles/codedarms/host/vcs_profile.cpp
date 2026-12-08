@@ -2148,12 +2148,16 @@ bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
 
 // Once per vblank: tell the window whether the player is in control, and
 // turn the player by whatever the mouse and right stick asked for.
+bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
+
 void apply_host_look(psprecomp::GuestMemory &memory) {
     std::uint32_t player = 0u;
     // The key layout follows this at once (keys held across a switch are
     // latched there); the window only grabs the mouse once it has held for a
     // few vblanks -- see display_window_set_gameplay.
-    const bool in_control = coded_arms_player_in_control(memory, player);
+    // A mod menu that has the pad gets the menu keys (arrows, Enter, Esc)
+    // and no mouse look.
+    const bool in_control = coded_arms_player_in_control(memory, player) && !g_mod_input_capture;
     display_window_set_gameplay(in_control);
     if (in_control) {
         const std::uint32_t pad_config = memory.aot_load32(player + kPlayerPadConfigOffset);
@@ -2384,7 +2388,6 @@ LiveControl live_control() {
     return cached;
 }
 
-bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
 
 std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
