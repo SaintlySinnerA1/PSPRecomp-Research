@@ -437,12 +437,34 @@ void mod_extend_far(ModCamera &camera, ModRenderState &m) noexcept {
     m.camera_far = m.far_override;
 }
 
+// PSPRECOMP_MODCAM_DIAG=1: one stderr line per camera pick -- the kind
+// (0 no scene view, 1 from a world batch, 2 from a noted view, 3 none), the
+// camera's position and its distance from the hint, clip_from_world[0] and
+// [5] and the reference batch's size -- to catch a frame that picks wrong.
+void mod_camera_diag(const Dx12GeState &s, const ModCamera &camera, int kind) noexcept {
+    static const bool on = std::getenv("PSPRECOMP_MODCAM_DIAG") != nullptr;
+    if (!on) return;
+    const ModRenderState &m = mod_render();
+    const std::array<float, 16> world = mod_affine_inverse(camera.view_from_world);
+    const float dx = world[12] - m.hint.x, dy = world[13] - m.hint.y, dz = world[14] - m.hint.z;
+    std::uint32_t count = 0u;
+    if (camera.reference != nullptr) count = camera.reference->indexed ? camera.reference->index_count : camera.reference->vertex_count;
+    std::cerr << "[modcam] f=" << s.frame_serial << " kind=" << kind << " pos=" << world[12] << "," << world[13] << ","
+              << world[14] << " hint_d=" << std::sqrt(dx * dx + dy * dy + dz * dz) << " fwd=" << world[8] << ","
+              << world[9] << "," << world[10] << " p0=" << camera.clip_from_world[0] << " p5="
+              << camera.clip_from_world[5] << " ref=" << count << " batches=" << s.batches.size()
+              << " noted=" << m.frame_views.size() << '\n';
+}
+
 // The camera the scene is being drawn with -- including a smooth-look turn
 // or an interpolated position during replays -- taken from a static world
 // batch: clip_from_world = model_to_clip * inverse(model_to_view) * view.
 ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
     ModCamera camera;
-    if (!dominant_scene_view(s.batches, camera.view, camera.target)) return camera;
+    if (!dominant_scene_view(s.batches, camera.view, camera.target)) {
+        mod_camera_diag(s, camera, 0);
+        return camera;
+    }
     const ModRenderState &hinted = mod_render();
     if (hinted.hint_age < 30u) {
         // The scene view whose camera is nearest the hint.
@@ -472,6 +494,14 @@ ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
             best_count = count;
         }
     }
+    // A small batch is no world: with the game's own world hidden (the DAO
+    // arena) a muzzle flash, spark or tracer can be the only depth-writing
+    // batch with the scene view, and its transform -- a sprite, reprojected
+    // on its own during replays -- gave a camera whose projection jumped for
+    // as long as it was on screen (the world "teleported" and shook on every
+    // pistol shot). Prefer a noted view then, as when there is no batch.
+    constexpr std::uint32_t kMinWorldReference = 512u;
+    const bool weak_reference = camera.reference != nullptr && best_count < kMinWorldReference;
     // With the game's own world hidden nothing may be drawn with the scene
     // view: build the camera from the nearest view the guest loaded, with
     // any depth-tested batch on the same screen as the draw-state reference.
@@ -490,7 +520,7 @@ ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
             const float dx = world[12] - noted.hint.x, dy = world[13] - noted.hint.y, dz = world[14] - noted.hint.z;
             return dx * dx + dy * dy + dz * dz;
         };
-        const float current = camera.reference != nullptr ? distance(camera.view) : 1e30f;
+        const float current = camera.reference != nullptr && !weak_reference ? distance(camera.view) : 1e30f;
         const ModRenderState::NotedView *best = nullptr;
         float best_d = current;
         for (const auto &v : views) {
@@ -533,11 +563,15 @@ ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
                 noted.camera_viewport = {t.viewport_scale_x, t.viewport_scale_y, t.viewport_center_x,
                                          t.viewport_center_y, t.viewport_offset_x, t.viewport_offset_y};
                 mod_extend_far(camera, noted);
+                mod_camera_diag(s, camera, 2);
                 return camera;
             }
         }
     }
-    if (camera.reference == nullptr) return camera;
+    if (camera.reference == nullptr) {
+        mod_camera_diag(s, camera, 3);
+        return camera;
+    }
     camera.transform = camera.reference->transform;
     const GeGpuHardwareTransform &t = camera.reference->transform;
     const std::array<float, 16> view = mod_from_ge_view(camera.view);
@@ -552,6 +586,7 @@ ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
     m.camera_viewport = {t.viewport_scale_x, t.viewport_scale_y, t.viewport_center_x,
                          t.viewport_center_y, t.viewport_offset_x, t.viewport_offset_y};
     mod_extend_far(camera, m);
+    mod_camera_diag(s, camera, 1);
     return camera;
 }
 
