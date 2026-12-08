@@ -169,8 +169,62 @@ inst:draw(x, y, z, yaw, 6)
 * `render.texture("dao:name.dds")` loads a DAO texture for the HUD; plain
   `.dds` files work anywhere images do.
 * Diffuse textures only (no normal or specular maps); hair and other alpha
-  materials draw blended. Root motion in the animations moves the model.
-  Formats: [re/dao_formats.md](re/dao_formats.md).
+  materials draw blended. Packed hair textures are tinted with
+  `hair = {r, g, b}` (default a mid brown). Root motion in the animations
+  moves the model. Formats: [re/dao_formats.md](re/dao_formats.md).
+* `model:bounds()` returns the bind-pose box (min x, y, z, max x, y, z) in the
+  model's own units (DAO metres, Z up), for measuring.
+
+### Dragon Age: Origins levels
+
+```lua
+local lvl = dao.level("lak403d")             -- the Mountain Top
+-- level point (lx, ly, lz) lands on game point (gx, gy, gz), 8.557 game
+-- units per DAO metre (Coded Arms eye height / DAO eye height)
+lvl:place(gx, gy, gz, 8.557, lx, ly, lz, yaw)
+lvl:collide(true)                             -- the player walks on it
+hook.add("frame", "level", function() lvl:draw() end)
+```
+
+* `dao.level(name [, options])` loads every room (`.rml`), its props, the
+  collision (`.opf`) and the area settings (`.arl`). Options: `water`
+  (false), `vistas` (true: distant mountains), `collision` (true), `sky`
+  (true), `sky_brightness` (1), `area_light` (true: lit by the area's sun
+  with sky-coloured shadows), `light = {x, y, z}` and `ambient` (0.5) to
+  override the lighting, `terrain_detail` (true).
+* Sky: DAO draws its sky in a shader, so the importer builds one from the
+  area settings: a scattering dome for the sun's position and colour, a sun
+  disc and a drifting cloud layer at the area's cloud cover.
+  `lvl:sky(on)` turns it off and on.
+* Terrain is drawn like DAO does it: a palette of tiling textures blended per
+  pixel by the sector's weight masks (`terrain_detail = false` falls back
+  to the blurry baked map).
+* `lvl:to_game(x, y, z)` / `lvl:to_level(x, y, z)` convert points,
+  `lvl:ground(x, z [, from_y])` finds the floor, `lvl:raycast(...)` hits the
+  collision, `lvl:info()` (counts, bounds, sky name, sun) and
+  `lvl:pieces()` describe it, `lvl:free()` drops it early.
+* `dao.gff3(name)` reads an area (`.are`), creature (`.utc`) or other
+  GFF 3.2 file as a Lua table: waypoints, creature placements and so on.
+
+The `dao_dragon` mod (SELECT + R, or the console command `dragon`) is a
+worked example: the High Dragon on the Mountain Top, with a test menu.
+
+### Scale
+
+One conversion for everything imported from Dragon Age: the Coded Arms eye
+(15 game units) over the measured eye height of DAO's adult human male.
+
+| | Dragon Age | Game units |
+| --- | --- | --- |
+| Human, soles to scalp (idle) | 1.83 m (`apr_base` HEIGHT 1.75) | 15.66 |
+| Eye height (idle) | 1.753 m | 15.0 (camera) |
+| Shoulder joints | 0.39 m apart | 3.34 |
+| Personal space radius | 0.35 m (`apr_base` PERSPACE) | 2.99 |
+| Run speed | 6.0 m/s (combat 4.66) | Coded Arms' 5.05 m/s kept |
+| High Dragon, ready pose | pelvis 4.3 m, head 5.3 m up; 31 m wingspan | 37, 45; 266 |
+
+So 1 m = 8.557 units. In the dragon arena the player's collision becomes
+1.83 m by 0.35 m and the jump 0.6 m.
 
 ## Drawing
 
@@ -182,6 +236,7 @@ inst:draw(x, y, z, yaw, 6)
 | `render.camera()` | `{x, y, z, fx, fy, fz, rx, ry, rz, ux, uy, uz}` -- position, forward, right, up |
 | `render.to_screen(x, y, z)` | the HUD position of a world point (nil behind the camera) |
 | `render.stats()` | what was drawn last frame |
+| `render.camera_hint(x, y, z)` | roughly where the scene camera is, when the game's level is hidden |
 | `hud.rect(x, y, w, h [, colour])` | |
 | `hud.image(texture, x, y, w, h [, colour [, u0, v0, u1, v1]])` | |
 | `hud.text(x, y, text [, size [, colour [, align]]])` | align `"left"`, `"center"`, `"right"` |
@@ -214,6 +269,14 @@ sound.music(nil, 0, 2.0)                              -- music off
 
 Mod sound is mixed into the game's output after its own channels. The
 listener is the game camera. Up to 64 voices; the oldest one-shot gives way.
+
+## Input
+
+| Function | |
+| --- | --- |
+| `input.buttons()` | the PSP button bits held |
+| `input.down(name)` | `"cross"`, `"select"`, `"up"`... held |
+| `input.capture(on)` | while on the game sees no buttons (mod menus) |
 
 ## Other
 

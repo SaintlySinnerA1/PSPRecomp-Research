@@ -728,7 +728,8 @@ void level_apply_collision(LevelBox &level) {
     mod::collision_world().set(std::move(triangles));
 }
 
-// dao.level(name[, {water=false, vistas=true, collision=true, light={x,y,z}, ambient=0.5}])
+// dao.level(name[, {water=false, vistas=true, collision=true, light={x,y,z}, ambient=0.5,
+//                   sky=true, sky_brightness=1, area_light=true, terrain_detail=true}])
 int l_dao_level(lua_State *L) {
     mod::dao::LevelOptions options;
     options.water = field_bool(L, 2, "water", false);
