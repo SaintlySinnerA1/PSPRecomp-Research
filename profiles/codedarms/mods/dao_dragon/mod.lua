@@ -42,7 +42,7 @@ local CA_JUMP_ENTER = 0x08895880          -- PlayerLeg_JumpEnter: vertical speed
 -- A standard DAO human for scale checks (APR_base "Human Guard Ambient" look).
 local HUMAN = {
   mmh = "hm_arm_meda_0.mmh",
-  parts = {"hm_uhm_basa_0.mmh", "hm_boo_meda_0.mmh", "hm_glv_meda_0.mmh", "hm_har_ha1a_0.mmh"},
+  parts = {"hm_uhm_basa_0.mmh", "hm_boo_meda_0.mmh", "hm_glv_meda_0.mmh", "hm_har_ha1a_0.mmh", "hm_uem_basa_0.mmh", "hm_ulm_basa_0.mmh"},
   animations = {"mh_m.p", "mh_m.mov_wf", "mh_m.mov_rf"},
 }
 
@@ -374,10 +374,11 @@ local function remove_dragon()
   D = nil
 end
 
--- Damage the player takes from the dragon.
-local function hurt_player(attack)
+-- Damage the player takes from the dragon, in hit points (of 100).
+local function hurt_player(hp)
   if S.god then return end
-  pcall(game.damage, game.player(), attack, nil, 0)
+  -- Coded Arms takes attack - 20 off the player (at least 1), measured.
+  pcall(game.damage, game.player(), hp + 20, nil, 0)
 end
 
 -- Distance from the dragon's head (its body is long) and the angle of the
@@ -512,7 +513,7 @@ local function update_shots(dt)
     local f = math.min(1, s.t / s.time)
     s.x, s.y, s.z = s.a[1] + (s.b[1] - s.a[1]) * f, s.a[2] + (s.b[2] - s.a[2]) * f, s.a[3] + (s.b[3] - s.a[3]) * f
     if f >= 1 then
-      if dist2(s.x, s.z, px, pz) < 3.0 * M and math.abs(py - s.y) < 4 * M then hurt_player(30); toast("Burned!", 1) end
+      if dist2(s.x, s.z, px, pz) < 3.0 * M and math.abs(py - s.y) < 4 * M then hurt_player(28); toast("Burned!", 1) end
       table.remove(D.shots, i)
     end
   end
@@ -604,7 +605,7 @@ local function update_dragon(dt)
       if D.state == "sweep" then hit = hips < m(11) and math.abs(ang) > 0.5 and math.abs(ang) < 2.4
       elseif D.front then hit = d < reach() * 1.2 and math.abs(ang) < 1.0
       else hit = hips < m(12) and math.abs(ang) > 1.8 end
-      if hit then hurt_player(D.state == "sweep" and 30 or (D.front and 35 or 25)) end
+      if hit then hurt_player(D.state == "sweep" and 25 or (D.front and 30 or 22)) end
     end
     if inst:finished() or D.t > D.dur + 0.5 then to_idle() end
     return
@@ -613,7 +614,7 @@ local function update_dragon(dt)
   if D.state == "buffet" then
     if not D.hit_done and D.t >= D.hit_at then
       D.hit_done = true
-      if d < m(14) then hurt_player(30); toast("Blown back by the wings!", 1.5) end
+      if d < m(14) then hurt_player(18); toast("Blown back by the wings!", 1.5) end
     end
     if inst:finished() then to_idle() end
     return
@@ -639,7 +640,7 @@ local function update_dragon(dt)
     D.flame = D.t > 1.4 and D.t < 4.0
     if D.flame and d < m(22) and math.abs(ang) < 0.4 then
       D.burn = (D.burn or 0) + dt
-      if D.burn > 0.25 then D.burn = 0; hurt_player(8) end
+      if D.burn > 0.25 then D.burn = 0; hurt_player(6) end
     end
     if inst:finished() then D.flame = false; to_idle() end
     return
@@ -856,6 +857,16 @@ command.add("dragon_dbg", function()
       game.read32(ptr + 0x70), game.read8(ptr + 0xB5), game.readf(ptr), game.readf(ptr + 4), game.readf(ptr + 8)))
   end
 end, "dragon debug")
+command.add("dragon_look", function(yaw, pitch)
+  local p = game.player()
+  if not p then return end
+  if yaw and yaw ~= "-" then game.writef(p + 0x51C, tonumber(yaw)) end
+  if pitch then game.writef(p + 0x524, tonumber(pitch)) end
+  print(("look yaw %.2f pitch %.2f"):format(game.readf(p + 0x51C), game.readf(p + 0x524)))
+end, "dragon_look <yaw|-> [pitch]: aim the player (radians)")
+command.add("dragon_sky", function()
+  if S.level then print("sky", S.level:sky(not S.level:sky())) end
+end, "toggle the Dragon Age sky")
 command.add("dragon_do", function(what)
   local f = ACT[what or ""]
   if f and D then D.perched = false; f() else print("dragon_do melee|sweep|breath|spit|buffet|fly|roar") end

@@ -39,6 +39,9 @@ struct LoadOptions {
     std::vector<std::string> animations;
     // Loose files here are used before the archives.
     std::vector<std::filesystem::path> folders;
+    // Hair (HairAlpha.mat) is a packed grey texture the game tints with the
+    // character's hair colour; this is that colour (0..1).
+    float hair_color[3]{0.36f, 0.25f, 0.16f};
 };
 
 // `mmh` is a resource name or file path ("cn_bdy_ogra_0.mmh"). The model
@@ -54,17 +57,43 @@ void mount(const std::filesystem::path &path);
 struct LevelPiece {
     std::vector<ModelVertex> vertices;  // level space
     std::vector<std::uint32_t> indices;
-    int image{-1};  // into Level::images
+    int image{-1};  // into Level::images (for terrain: the baked low-detail map)
     bool blend{false};
+    int terrain{-1};  // into Level::terrains
+};
+
+// A terrain.mat material: a palette atlas of tiling textures (2 columns x 4
+// rows) blended by two weight masks over the sector's UV.
+struct LevelTerrain {
+    int palette{-1}, mask_a{-1}, mask_b{-1};  // into Level::images
+    float repeat[8]{};                        // tile row * 2 + column
+    float inset_u{}, inset_v{}, inner_u{}, inner_v{};
+    float cell_u{0.5f}, cell_v{0.25f};
+};
+
+// An area's lighting and sky, from <level>.arl (level space: Z up).
+struct Atmosphere {
+    bool found{false};
+    std::string skybox;                       // e.g. "sb_day"
+    Vec3 to_sun{-0.35f, 0.45f, 0.82f};        // unit, towards the sun
+    Vec3 sun_color{1.0f, 1.0f, 1.0f};
+    Vec3 ambient{0.5f, 0.5f, 0.5f};           // area ambient light
+    Vec3 sky_light{0.6f, 0.77f, 0.81f};       // light from the sky dome
+    float cloud_cover{0.3f};                  // 0..1
+    float cloud_sharpness{0.12f};
+    float wind_degrees{0.0f};
+    Vec3 cloud_shade{0.15f, 0.26f, 0.3f};     // the shadowed side of clouds
 };
 
 struct Level {
     std::string name;
     std::vector<LevelPiece> pieces;
     std::vector<Image> images;
+    std::vector<LevelTerrain> terrains;
     std::vector<Vec3> collision;  // triangle list, level space
     Vec3 min{1e30f, 1e30f, 1e30f}, max{-1e30f, -1e30f, -1e30f};  // drawn geometry
     std::size_t instances{0};
+    Atmosphere atmosphere;
     std::vector<std::string> warnings;
 };
 

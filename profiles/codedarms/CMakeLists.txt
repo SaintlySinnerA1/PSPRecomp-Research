@@ -41,6 +41,7 @@ set(CODEDARMS_HOST_SOURCES
     host/lua_media_api.cpp
     host/mod_anim.cpp
     host/mod_dao.cpp
+    host/mod_sky.cpp
     host/mod_collision.cpp
     host/mod_collision_hooks.cpp
     host/mod_assets.cpp

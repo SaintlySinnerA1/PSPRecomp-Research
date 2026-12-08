@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <sstream>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -621,7 +622,7 @@ private:
         if (const auto it = materials_.find(key); it != materials_.end()) return it->second;
         ModelMaterial material;
         material.name = mao_name;
-        std::string diffuse, shader;
+        std::string diffuse, shader, packed_hair;
         try {
             const std::vector<std::uint8_t> bytes = fetch(with_extension(key, ".mao"));
             const std::string xml(bytes.begin(), bytes.end());
@@ -635,13 +636,16 @@ private:
             if (const std::size_t at = xml.find("<Material "); at != std::string::npos) shader = lower(attribute(at, "Name"));
             // The diffuse map; level terrain has none, but its baked
             // low-detail map (one colour texture per tile) does the job.
-            std::string low_lod;
+            std::string low_lod, packed;
             for (std::size_t at = xml.find("<Texture "); at != std::string::npos; at = xml.find("<Texture ", at + 1)) {
                 const std::string slot = attribute(at, "Name");
                 if (slot == "mml_tDiffuse" && diffuse.empty()) diffuse = attribute(at, "ResName");
                 if (slot == "LowLodMap" && low_lod.empty()) low_lod = attribute(at, "ResName");
+                if (slot == "mml_tPackedTexture" && packed.empty()) packed = attribute(at, "ResName");
             }
             if (diffuse.empty()) diffuse = low_lod;
+            if (diffuse.empty() && !packed.empty() && shader.find("hair") != std::string::npos) packed_hair = packed;
+            if (shader == "terrain.mat") terrain_material(xml, attribute);
         } catch (const std::exception &error) {
             model_.warnings.push_back(std::string("material: ") + error.what());
         }
@@ -649,9 +653,89 @@ private:
                          shader.find("blend") != std::string::npos;
         material.double_sided = material.blend;
         if (!diffuse.empty()) material.image = image(diffuse, material.blend);
+        else if (!packed_hair.empty()) material.image = hair_image(packed_hair);
         model_.materials.push_back(material);
         const int index = static_cast<int>(model_.materials.size()) - 1;
         materials_[key] = index;
+        if (pending_terrain_ >= 0) material_terrain_[index] = pending_terrain_;
+        pending_terrain_ = -1;
+        return index;
+    }
+
+    // terrain.mat: the palette atlas, its two weight masks and the tiling of
+    // each palette cell (mml_vPalette_parameters: inset u, v and tiling size
+    // u, v; mml_vPalette_dimensions: cell size u, v; mml_mUVScaleValues: the
+    // repeats of tiles 0..7).
+    template <typename Attribute>
+    void terrain_material(const std::string &xml, const Attribute &attribute) {
+        std::string palette, mask_a, mask_b;
+        for (std::size_t at = xml.find("<Texture "); at != std::string::npos; at = xml.find("<Texture ", at + 1)) {
+            const std::string slot = attribute(at, "Name");
+            if (slot == "palette") palette = attribute(at, "ResName");
+            if (slot == "MaskA") mask_a = attribute(at, "ResName");
+            if (slot == "MaskA2") mask_b = attribute(at, "ResName");
+        }
+        const auto values = [&](const char *name) {
+            std::vector<float> out;
+            const std::size_t at = xml.find(std::string("Name=\"") + name + "\"");
+            if (at == std::string::npos) return out;
+            std::istringstream in(attribute(at, "value"));
+            for (float v; in >> v;) out.push_back(v);
+            return out;
+        };
+        const std::vector<float> parameters = values("mml_vPalette_parameters"), dimensions = values("mml_vPalette_dimensions"),
+                                 scales = values("mml_mUVScaleValues");
+        if (palette.empty() || mask_a.empty() || mask_b.empty() || parameters.size() < 4u || dimensions.size() < 2u ||
+            scales.size() < 8u)
+            return;
+        LevelTerrain terrain;
+        terrain.palette = image(palette, false);
+        terrain.mask_a = image(mask_a, true);
+        terrain.mask_b = image(mask_b, true);
+        if (terrain.palette < 0 || terrain.mask_a < 0 || terrain.mask_b < 0) return;
+        for (int i = 0; i < 8; ++i) terrain.repeat[i] = scales[i];
+        terrain.inset_u = parameters[0];
+        terrain.inset_v = parameters[1];
+        terrain.inner_u = parameters[2];
+        terrain.inner_v = parameters[3];
+        terrain.cell_u = dimensions[0];
+        terrain.cell_v = dimensions[1];
+        terrains_.push_back(terrain);
+        pending_terrain_ = static_cast<int>(terrains_.size()) - 1;
+    }
+
+public:
+    // Terrain materials found so far, and which model material uses which.
+    std::vector<LevelTerrain> &terrains() { return terrains_; }
+    int terrain_of(int material) const {
+        const auto found = material_terrain_.find(material);
+        return found != material_terrain_.end() ? found->second : -1;
+    }
+
+private:
+
+    // A packed hair texture (g: strand shading, b: coverage) as a tinted,
+    // alpha-blended picture.
+    int hair_image(const std::string &name) {
+        const std::string key = lower(name) + "|hair";
+        if (const auto it = images_.find(key); it != images_.end()) return it->second;
+        int index = -1;
+        try {
+            const std::vector<std::uint8_t> bytes = fetch(with_extension(name, ".dds"));
+            Image picture = decode_dds(bytes.data(), bytes.size());
+            for (std::size_t i = 0; i + 3 < picture.rgba.size(); i += 4) {
+                const float shade = std::min(1.0f, 0.35f + 2.2f * picture.rgba[i + 1] / 255.0f);
+                const std::uint8_t coverage = picture.rgba[i + 2];
+                for (int c = 0; c < 3; ++c)
+                    picture.rgba[i + c] = static_cast<std::uint8_t>(std::clamp(options_.hair_color[c] * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
+                picture.rgba[i + 3] = coverage;
+            }
+            model_.images.push_back(std::move(picture));
+            index = static_cast<int>(model_.images.size()) - 1;
+        } catch (const std::exception &error) {
+            model_.warnings.push_back(std::string("texture: ") + error.what());
+        }
+        images_[key] = index;
         return index;
     }
 
@@ -958,6 +1042,9 @@ private:
     std::map<std::string, int> exports_;
     std::map<std::string, int> materials_;
     std::map<std::string, int> images_;
+    std::vector<LevelTerrain> terrains_;
+    std::map<int, int> material_terrain_;
+    int pending_terrain_{-1};
 };
 
 // ---------------------------------------------------------------- levels
@@ -973,12 +1060,18 @@ Quat quat_multiply(const Quat &a, const Quat &b) {
 struct PieceKey {
     int image;
     bool blend;
-    bool operator<(const PieceKey &o) const { return image != o.image ? image < o.image : blend < o.blend; }
+    int terrain;
+    bool operator<(const PieceKey &o) const {
+        if (image != o.image) return image < o.image;
+        if (blend != o.blend) return blend < o.blend;
+        return terrain < o.terrain;
+    }
 };
 
 // Nodes [first_node, end_node) are one model.
+template <typename TerrainOf>
 void add_model_instance(const Model &model, int first_node, int end_node, const Mat4 &place,
-                        std::map<PieceKey, LevelPiece> &pieces) {
+                        std::map<PieceKey, LevelPiece> &pieces, const TerrainOf &terrain_of) {
     std::vector<Mat4> globals(model.nodes.size());
     const auto end = static_cast<std::size_t>(end_node);
     for (std::size_t n = static_cast<std::size_t>(first_node); n < end; ++n) {
@@ -993,10 +1086,12 @@ void add_model_instance(const Model &model, int first_node, int end_node, const 
         const Mat4 to_level = node.skin >= 0 ? place : place * globals[n];
         for (const ModelPrimitive &primitive : model.meshes[node.mesh]) {
             const ModelMaterial *material = primitive.material >= 0 ? &model.materials[primitive.material] : nullptr;
-            const PieceKey key{material != nullptr ? material->image : -1, material != nullptr && material->blend};
+            const PieceKey key{material != nullptr ? material->image : -1, material != nullptr && material->blend,
+                               terrain_of(primitive.material)};
             LevelPiece &piece = pieces[key];
             piece.image = key.image;
             piece.blend = key.blend;
+            piece.terrain = key.terrain;
             const auto base = static_cast<std::uint32_t>(piece.vertices.size());
             for (ModelVertex v : primitive.vertices) {
                 v.position = transform_point(to_level, v.position);
@@ -1339,6 +1434,32 @@ Level load_level(const std::string &name_in, const LevelOptions &options) {
 
     Level level;
     level.name = name;
+    try {
+        // Area settings: field labels from the toolset (AREA 3025 sky, 3150
+        // light direction, 3149 / 3152 ambient and sky light, ATMO 22500,
+        // CLDS 22600).
+        const Gff g(read(name + ".arl", envs), name + ".arl");  // loose beside the level folder
+        const Gff::Value area = g.root();
+        Atmosphere &a = level.atmosphere;
+        float v[4];
+        a.skybox = lower(g.string(g.get(area, 3025)));
+        if (g.floats(g.get(area, 3150), v, 3)) {
+            const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (length > 0.0f) a.to_sun = {-v[0] / length, -v[1] / length, -v[2] / length};
+        }
+        if (g.floats(g.get(area, 3149), v, 3)) a.ambient = {v[0], v[1], v[2]};
+        if (g.floats(g.get(area, 3152), v, 3)) a.sky_light = {v[0], v[1], v[2]};
+        const Gff::Value atmosphere = g.get(area, 22500);
+        if (g.floats(g.get(atmosphere, 22519), v, 3)) a.sun_color = {v[0], v[1], v[2]};
+        const Gff::Value clouds = g.get(area, 22600);
+        a.cloud_cover = g.number(g.get(clouds, 22620), a.cloud_cover);
+        a.cloud_sharpness = g.number(g.get(clouds, 22621), a.cloud_sharpness);
+        a.wind_degrees = g.number(g.get(clouds, 22622), a.wind_degrees);
+        if (g.floats(g.get(clouds, 22625), v, 3)) a.cloud_shade = {v[0], v[1], v[2]};
+        a.found = true;
+    } catch (const std::exception &error) {
+        level.warnings.push_back(std::string("no area settings: ") + error.what());
+    }
     Model model;
     LoadOptions load_options;
     Importer importer(load_options, model);
@@ -1379,7 +1500,8 @@ Level load_level(const std::string &name_in, const LevelOptions &options) {
             }
             if (it->second.first < 0) continue;
             const Mat4 place = room_matrix * compose(position, rotation, {1.0f, 1.0f, 1.0f});
-            add_model_instance(model, it->second.first, it->second.second, place, pieces);
+            add_model_instance(model, it->second.first, it->second.second, place, pieces,
+                               [&](int material) { return importer.terrain_of(material); });
             ++level.instances;
         }
     }
@@ -1392,6 +1514,7 @@ Level load_level(const std::string &name_in, const LevelOptions &options) {
         if (!piece.indices.empty()) level.pieces.push_back(std::move(piece));
     }
     level.images = std::move(model.images);
+    level.terrains = std::move(importer.terrains());
     for (std::string &warning : model.warnings) level.warnings.push_back(std::move(warning));
 
     if (options.collision) {

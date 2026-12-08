@@ -18,6 +18,13 @@ struct ModMeshDraw {
     std::uint32_t texture{0u};
     bool blend{false};
     bool lines{false};
+    bool sky{false};
+    std::uint32_t terrain{0u};  // render_create_terrain material, drawn with the terrain shader
+};
+
+struct ModTerrain {
+    std::uint32_t palette{0u}, mask_a{0u}, mask_b{0u};
+    std::array<float, 16> constants{};  // the shader's b1, framebuffer format filled in per draw
 };
 
 struct ModHudQuad {
@@ -84,6 +91,13 @@ struct ModRenderState {
     float diag_nearest{-1.0f};
     int diag_camera{0};  // 0 none, 1 from batches, 2 from a noted view
     std::uint32_t hint_age{~0u};  // frames since render_camera_hint
+    // Terrain materials and their shader.
+    std::map<std::uint32_t, ModTerrain> terrains;
+    std::uint32_t next_terrain{1u};
+    ComPtr<ID3D12RootSignature> terrain_root;
+    ComPtr<ID3DBlob> terrain_pixel;
+    std::map<std::uint64_t, ComPtr<ID3D12PipelineState>> terrain_pipelines;
+    bool terrain_failed{false};
 };
 
 ModRenderState &mod_render() {
@@ -156,6 +170,9 @@ std::uint32_t mod_sampler(Dx12GeState &s) noexcept {
     draw.texture_linear = true;
     draw.texture_min_linear = true;
     draw.texture_mag_linear = true;
+    draw.texture_mipmap_enabled = true;  // mod textures carry full mip chains
+    draw.texture_mipmap_linear = true;
+    draw.texture_max_level = 15u;
     return ensure_sampler(s, draw);
 }
 
@@ -222,67 +239,96 @@ void mod_build_font(Dx12GeState &) noexcept {
 }
 
 // Copies new textures to the GPU; needs an open command list.
+// The next mip level of an RGBA8 picture (2x2 box filter, colour weighted by
+// alpha so cut-out edges do not darken).
+mod::Image mod_half_image(const mod::Image &image) noexcept {
+    mod::Image half;
+    half.width = std::max(1, image.width / 2);
+    half.height = std::max(1, image.height / 2);
+    half.rgba.resize(static_cast<std::size_t>(half.width) * half.height * 4u);
+    for (int y = 0; y < half.height; ++y)
+        for (int x = 0; x < half.width; ++x) {
+            unsigned sum[4]{}, weighted[3]{};
+            for (int dy = 0; dy < 2; ++dy)
+                for (int dx = 0; dx < 2; ++dx) {
+                    const int sx = std::min(image.width - 1, x * 2 + dx), sy = std::min(image.height - 1, y * 2 + dy);
+                    const std::uint8_t *p = image.rgba.data() + (static_cast<std::size_t>(sy) * image.width + sx) * 4u;
+                    for (int c = 0; c < 4; ++c) sum[c] += p[c];
+                    for (int c = 0; c < 3; ++c) weighted[c] += p[c] * p[3];
+                }
+            std::uint8_t *out = half.rgba.data() + (static_cast<std::size_t>(y) * half.width + x) * 4u;
+            for (int c = 0; c < 3; ++c)
+                out[c] = static_cast<std::uint8_t>(sum[3] != 0u ? (weighted[c] + sum[3] / 2u) / sum[3] : (sum[c] + 2u) / 4u);
+            out[3] = static_cast<std::uint8_t>((sum[3] + 2u) / 4u);
+        }
+    return half;
+}
+
 void mod_upload_textures(Dx12GeState &s) noexcept {
     ModRenderState &m = mod_render();
     for (auto &[id, texture] : m.textures) {
         if (texture.uploaded || texture.pending.width <= 0 || texture.pending.height <= 0) continue;
-        const mod::Image &image = texture.pending;
+        // The full mip chain, so distant and tiled textures do not shimmer.
+        std::vector<mod::Image> levels;
+        levels.push_back(std::move(texture.pending));
+        while (levels.back().width > 1 || levels.back().height > 1) levels.push_back(mod_half_image(levels.back()));
+        const UINT mip_count = static_cast<UINT>(levels.size());
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        desc.Width = static_cast<UINT64>(image.width);
-        desc.Height = static_cast<UINT>(image.height);
+        desc.Width = static_cast<UINT64>(levels[0].width);
+        desc.Height = static_cast<UINT>(levels[0].height);
         desc.DepthOrArraySize = 1u;
-        desc.MipLevels = 1u;
+        desc.MipLevels = static_cast<UINT16>(mip_count);
         desc.Format = kColorFormat;
         desc.SampleDesc.Count = 1u;
         desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        texture.pending = {};
         if (FAILED(s.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                     nullptr, IID_PPV_ARGS(&texture.image)))) {
-            texture.pending = {};
+                                                     nullptr, IID_PPV_ARGS(&texture.image))))
             continue;
-        }
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
-        UINT rows = 0u;
-        UINT64 row_size = 0u, total = 0u;
-        s.device->GetCopyableFootprints(&desc, 0u, 1u, 0u, &footprint, &rows, &row_size, &total);
+        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(mip_count);
+        std::vector<UINT> rows(mip_count);
+        std::vector<UINT64> row_sizes(mip_count);
+        UINT64 total = 0u;
+        s.device->GetCopyableFootprints(&desc, 0u, mip_count, 0u, footprints.data(), rows.data(), row_sizes.data(), &total);
         ModUploadBuffer staging;
-        if (!mod_ensure_upload(s, staging, static_cast<std::size_t>(total))) {
+        if (!mod_ensure_upload(s, staging, static_cast<std::size_t>(total), true)) {
             texture.image.Reset();
-            texture.pending = {};
             continue;
         }
-        for (UINT row = 0; row < rows; ++row)
-            std::memcpy(staging.mapped + footprint.Offset + static_cast<std::size_t>(row) * footprint.Footprint.RowPitch,
-                        image.rgba.data() + static_cast<std::size_t>(row) * image.width * 4u,
-                        static_cast<std::size_t>(image.width) * 4u);
-        D3D12_TEXTURE_COPY_LOCATION destination{};
-        destination.pResource = texture.image.Get();
-        destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        destination.SubresourceIndex = 0u;
-        D3D12_TEXTURE_COPY_LOCATION source{};
-        source.pResource = staging.buffer.Get();
-        source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        source.PlacedFootprint = footprint;
-        s.list->CopyTextureRegion(&destination, 0u, 0u, 0u, &source, nullptr);
+        for (UINT level = 0; level < mip_count; ++level) {
+            const mod::Image &image = levels[level];
+            for (UINT row = 0; row < rows[level]; ++row)
+                std::memcpy(staging.mapped + footprints[level].Offset + static_cast<std::size_t>(row) * footprints[level].Footprint.RowPitch,
+                            image.rgba.data() + static_cast<std::size_t>(row) * image.width * 4u,
+                            static_cast<std::size_t>(image.width) * 4u);
+            D3D12_TEXTURE_COPY_LOCATION destination{};
+            destination.pResource = texture.image.Get();
+            destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            destination.SubresourceIndex = level;
+            D3D12_TEXTURE_COPY_LOCATION source{};
+            source.pResource = staging.buffer.Get();
+            source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            source.PlacedFootprint = footprints[level];
+            s.list->CopyTextureRegion(&destination, 0u, 0u, 0u, &source, nullptr);
+        }
         transition(s.list.Get(), texture.image.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         s.frames[s.frame_cursor].transient_resources.push_back(staging.buffer);
         texture.srv = allocate_texture_srv(s);
         if (texture.srv == 0u) {
             texture.image.Reset();
-            texture.pending = {};
             continue;
         }
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Format = kColorFormat;
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        srv.Texture2D.MipLevels = 1u;
+        srv.Texture2D.MipLevels = mip_count;
         s.device->CreateShaderResourceView(texture.image.Get(), &srv, srv_cpu(s, texture.srv));
         texture.uploaded = true;
-        texture.pending = {};
     }
 }
 
@@ -451,6 +497,134 @@ bool mod_is_scene_batch(const ModCamera &camera, const Dx12Batch &batch) noexcep
         (batch.draw.framebuffer_address & 0x001FFFF0u) == camera.target;
 }
 
+// --- Terrain (render_create_terrain): a palette atlas blended per pixel ----
+
+const char *kModTerrainShader = R"HLSL(
+Texture2D<float4> PaletteTexture : register(t0);
+Texture2D<float4> MaskATexture : register(t1);
+Texture2D<float4> MaskBTexture : register(t2);
+SamplerState TileSampler : register(s0);
+SamplerState MaskSampler : register(s1);
+cbuffer Terrain : register(b1) {
+    float4 RepeatA;    // tiles in atlas column 0, rows 0..3
+    float4 RepeatB;    // column 1
+    float4 Inner;      // inset u, v; tiling size u, v (atlas units)
+    float2 TileSize;   // one atlas cell
+    uint FramebufferFormat;
+    float Unused;
+};
+struct VSOut {
+    float4 position : SV_POSITION;
+    float4 color : COLOR0;
+    float2 uv : TEXCOORD0;
+    float q : TEXCOORD1;
+    float fogFactor : FOG0;
+};
+float Quantize(float value, float levels) { return floor(saturate(value) * levels + 0.5) / levels; }
+float4 QuantizeFramebuffer(float4 color, uint format) {
+    color = saturate(color);
+    if ((format & 3u) == 0u) {
+        color.rgb = float3(Quantize(color.r, 31.0), Quantize(color.g, 63.0), Quantize(color.b, 31.0));
+        color.a = 1.0;
+    } else if ((format & 3u) == 1u) {
+        color.rgb = float3(Quantize(color.r, 31.0), Quantize(color.g, 31.0), Quantize(color.b, 31.0));
+        color.a = color.a >= 0.5 ? 1.0 : 0.0;
+    } else if ((format & 3u) == 2u) {
+        color = float4(Quantize(color.r, 15.0), Quantize(color.g, 15.0), Quantize(color.b, 15.0), Quantize(color.a, 15.0));
+    }
+    return color;
+}
+float3 TileColor(float2 cell, float repeat, float2 uv, float2 gx, float2 gy) {
+    float2 t = frac(uv * repeat);
+    float2 scale = repeat * Inner.zw;
+    return PaletteTexture.SampleGrad(TileSampler, cell + Inner.xy + t * Inner.zw, gx * scale, gy * scale).rgb;
+}
+float4 TerrainPS(VSOut input) : SV_TARGET {
+    float2 uv = input.uv;
+    float2 gx = ddx(uv), gy = ddy(uv);
+    float4 a = MaskATexture.Sample(MaskSampler, uv);
+    float4 b = MaskBTexture.Sample(MaskSampler, uv);
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float total = 0.0;
+    [unroll] for (int k = 0; k < 4; ++k) {
+        float2 row = float2(0.0, k * TileSize.y);
+        if (a[k] > 0.003) { sum += a[k] * TileColor(row, RepeatA[k], uv, gx, gy); total += a[k]; }
+        if (b[k] > 0.003) { sum += b[k] * TileColor(row + float2(TileSize.x, 0.0), RepeatB[k], uv, gx, gy); total += b[k]; }
+    }
+    float3 albedo = total > 0.0 ? sum / total : float3(0.5, 0.5, 0.5);
+    return QuantizeFramebuffer(float4(saturate(input.color.rgb) * albedo, 1.0), FramebufferFormat);
+}
+)HLSL";
+
+bool mod_ensure_terrain_shader(Dx12GeState &s) noexcept {
+    ModRenderState &m = mod_render();
+    if (m.terrain_root && m.terrain_pixel) return true;
+    if (m.terrain_failed) return false;
+    m.terrain_failed = true;
+    ComPtr<ID3DBlob> errors;
+    if (FAILED(D3DCompile(kModTerrainShader, std::strlen(kModTerrainShader), "ModTerrain", nullptr, nullptr, "TerrainPS",
+                          "ps_5_1", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0u, &m.terrain_pixel, &errors))) {
+        if (errors) OutputDebugStringA(static_cast<const char *>(errors->GetBufferPointer()));
+        return false;
+    }
+    D3D12_DESCRIPTOR_RANGE ranges[3]{};
+    D3D12_ROOT_PARAMETER parameters[5]{};
+    for (UINT i = 0; i < 3u; ++i) {
+        ranges[i].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        ranges[i].NumDescriptors = 1u;
+        ranges[i].BaseShaderRegister = i;
+        parameters[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        parameters[i].DescriptorTable.NumDescriptorRanges = 1u;
+        parameters[i].DescriptorTable.pDescriptorRanges = &ranges[i];
+        parameters[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
+    parameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;  // the GE vertex shader's b0
+    parameters[3].Constants.ShaderRegister = 0u;
+    parameters[3].Constants.Num32BitValues = 40u;
+    parameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    parameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    parameters[4].Constants.ShaderRegister = 1u;
+    parameters[4].Constants.Num32BitValues = 16u;
+    parameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC samplers[2]{};
+    for (UINT i = 0; i < 2u; ++i) {
+        samplers[i].AddressU = samplers[i].AddressV = samplers[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        samplers[i].MaxLOD = D3D12_FLOAT32_MAX;
+        samplers[i].ShaderRegister = i;
+        samplers[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        samplers[i].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    }
+    samplers[0].Filter = D3D12_FILTER_ANISOTROPIC;
+    samplers[0].MaxAnisotropy = 8u;
+    samplers[1].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    D3D12_ROOT_SIGNATURE_DESC desc{};
+    desc.NumParameters = 5u;
+    desc.pParameters = parameters;
+    desc.NumStaticSamplers = 2u;
+    desc.pStaticSamplers = samplers;
+    desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    ComPtr<ID3DBlob> blob;
+    if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors))) return false;
+    if (FAILED(s.device->CreateRootSignature(0u, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&m.terrain_root))))
+        return false;
+    m.terrain_failed = false;
+    return true;
+}
+
+ID3D12PipelineState *mod_terrain_pipeline(Dx12GeState &s, const GeGpuDrawDescriptor &draw) noexcept {
+    ModRenderState &m = mod_render();
+    if (!mod_ensure_terrain_shader(s)) return nullptr;
+    const std::uint64_t key = pipeline_key(draw);
+    if (const auto found = m.terrain_pipelines.find(key); found != m.terrain_pipelines.end()) return found->second.Get();
+    std::string error;
+    ComPtr<ID3D12PipelineState> pipeline =
+        create_pipeline(s, draw, false, false, false, error, m.terrain_root.Get(), m.terrain_pixel.Get());
+    if (!pipeline) return nullptr;
+    ID3D12PipelineState *raw = pipeline.Get();
+    m.terrain_pipelines.emplace(key, std::move(pipeline));
+    return raw;
+}
+
 // Records the mod meshes into the scene target (which the caller has bound).
 // Afterwards every cached binding of the caller is stale.
 void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTarget &target) noexcept {
@@ -521,11 +695,71 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
     const std::uint32_t logical_height = target.logical_height != 0u ? target.logical_height : kReferenceHeight;
     m.drawn_meshes = 0u;
     m.drawn_triangles = 0u;
-    // Opaque first, then blended.
-    for (int pass = 0; pass < 2; ++pass) {
+    // Terrain draws switch to the terrain root signature; the next ordinary
+    // draw (and the end) switches back.
+    bool terrain_bound = false;
+    const auto record_terrain = [&](const ModMeshDraw &d) -> bool {
+        const auto found = m.terrains.find(d.terrain);
+        if (found == m.terrains.end()) return false;
+        const ModTerrain &material = found->second;
+        const std::uint32_t palette = mod_texture_srv(material.palette), mask_a = mod_texture_srv(material.mask_a),
+                            mask_b = mod_texture_srv(material.mask_b);
+        if (palette == 0u || mask_a == 0u || mask_b == 0u) return false;
+        GeGpuDrawDescriptor draw = camera.reference->draw;
+        draw.texture_enabled = true;
+        draw.alpha_test_enabled = false;
+        draw.blend_enabled = false;
+        draw.depth_test_enabled = true;
+        draw.depth_write_enabled = true;
+        draw.color_write_mask = 0u;
+        draw.fog_enabled = false;
+        ID3D12PipelineState *pipeline = mod_terrain_pipeline(s, draw);
+        if (pipeline == nullptr) return false;
+        if (!terrain_bound) {
+            s.list->SetGraphicsRootSignature(m.terrain_root.Get());
+            terrain_bound = true;
+        }
+        s.list->SetPipelineState(pipeline);
+        s.list->SetGraphicsRootDescriptorTable(0u, srv_gpu(s, palette));
+        s.list->SetGraphicsRootDescriptorTable(1u, srv_gpu(s, mask_a));
+        s.list->SetGraphicsRootDescriptorTable(2u, srv_gpu(s, mask_b));
+        Dx12Batch batch{};
+        batch.hardware_transform = true;
+        batch.transform = camera.transform;
+        GeGpuHardwareTransform &t = batch.transform;
+        t.model_to_clip = mat4_multiply(camera.clip_from_world, d.world);
+        const std::array<float, 16> model_to_view = mat4_multiply(camera.view_from_world, d.world);
+        t.model_to_view_z = {model_to_view[2], model_to_view[6], model_to_view[10], model_to_view[14]};
+        t.uv_scale_u = t.uv_scale_v = 1.0f;
+        t.uv_offset_u = t.uv_offset_v = 0.0f;
+        t.vertex_color_affine = false;
+        t.primitive = 3u;
+        const Dx12TransformConstants constants = make_transform_constants(batch, logical_width, logical_height);
+        s.list->SetGraphicsRoot32BitConstants(3u, 40u, &constants, 0u);
+        std::array<float, 16> pixel = material.constants;
+        const std::uint32_t format = make_pixel_constants(draw, true).framebuffer_format;
+        std::memcpy(&pixel[14], &format, sizeof format);
+        s.list->SetGraphicsRoot32BitConstants(4u, 16u, pixel.data(), 0u);
+        s.list->DrawIndexedInstanced(d.index_count, 1u, d.first_index, static_cast<INT>(d.first_vertex), 0u);
+        return true;
+    };
+    // Sky first (in the order given), then opaque, then blended.
+    for (int pass = 0; pass < 3; ++pass) {
         for (const ModMeshDraw &d : m.draws) {
-            if (d.blend != (pass == 1) || d.index_count == 0u) continue;
+            if (d.index_count == 0u || d.sky != (pass == 0)) continue;
+            if (pass != 0 && d.blend != (pass == 2)) continue;
             if (bind(d.static_id) == 0u) continue;
+            if (d.terrain != 0u) {
+                if (!record_terrain(d)) continue;
+                ++m.drawn_meshes;
+                m.drawn_triangles += d.index_count / 3u;
+                continue;
+            }
+            if (terrain_bound) {
+                s.list->SetGraphicsRootSignature(s.root_signature.Get());
+                s.list->SetGraphicsRootDescriptorTable(1u, sampler_gpu(s, sampler));
+                terrain_bound = false;
+            }
             const std::uint32_t srv = mod_texture_srv(d.texture);
             GeGpuDrawDescriptor draw = camera.reference->draw;
             draw.texture_enabled = srv != 0u;
@@ -538,7 +772,7 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
             draw.blend_source_factor = 2u;
             draw.blend_dest_factor = 3u;
             draw.depth_test_enabled = true;
-            draw.depth_write_enabled = !d.blend;
+            draw.depth_write_enabled = !d.blend && !d.sky;
             draw.color_write_mask = 0u;
             if (d.lines || d.static_id != 0u) draw.fog_enabled = false;  // imported levels bring their own distances
             std::string error;
@@ -565,6 +799,10 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
             ++m.drawn_meshes;
             m.drawn_triangles += d.index_count / 3u;
         }
+    }
+    if (terrain_bound) {
+        s.list->SetGraphicsRootSignature(s.root_signature.Get());
+        s.list->SetGraphicsRootDescriptorTable(1u, sampler_gpu(s, sampler));
     }
 }
 
@@ -772,7 +1010,7 @@ void render_free_static(std::uint32_t id) {
     m.statics.erase(found);
 }
 
-void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend) {
+void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend, bool sky) {
     ModRenderState &m = mod_render();
     const auto found = m.statics.find(id);
     if (found == m.statics.end()) return;
@@ -783,6 +1021,43 @@ void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, b
     draw.world = world.m;
     draw.texture = texture;
     draw.blend = blend;
+    draw.sky = sky;
+    m.draws.push_back(draw);
+}
+
+std::uint32_t render_create_terrain(const TerrainMaterial &material) {
+    ModRenderState &m = mod_render();
+    ModTerrain terrain;
+    terrain.palette = material.palette;
+    terrain.mask_a = material.mask_a;
+    terrain.mask_b = material.mask_b;
+    for (int row = 0; row < 4; ++row) {
+        terrain.constants[row] = material.repeat[row * 2];
+        terrain.constants[4 + row] = material.repeat[row * 2 + 1];
+    }
+    terrain.constants[8] = material.inset_u;
+    terrain.constants[9] = material.inset_v;
+    terrain.constants[10] = material.inner_u;
+    terrain.constants[11] = material.inner_v;
+    terrain.constants[12] = material.cell_u;
+    terrain.constants[13] = material.cell_v;
+    const std::uint32_t id = m.next_terrain++;
+    m.terrains.emplace(id, terrain);
+    return id;
+}
+
+void render_free_terrain(std::uint32_t id) { mod_render().terrains.erase(id); }
+
+void render_terrain(std::uint32_t id, const Mat4 &world, std::uint32_t terrain) {
+    ModRenderState &m = mod_render();
+    const auto found = m.statics.find(id);
+    if (found == m.statics.end()) return;
+    ModMeshDraw draw;
+    draw.static_id = id;
+    draw.index_count = found->second.uploaded ? found->second.index_count
+                                              : static_cast<std::uint32_t>(found->second.indices.size());
+    draw.world = world.m;
+    draw.terrain = terrain;
     m.draws.push_back(draw);
 }
 
@@ -875,6 +1150,7 @@ void render_reset() {
     std::vector<std::uint32_t> statics;
     for (const auto &[id, mesh] : m.statics) statics.push_back(id);
     for (const std::uint32_t id : statics) render_free_static(id);
+    m.terrains.clear();
 }
 
 CameraInfo render_camera() {

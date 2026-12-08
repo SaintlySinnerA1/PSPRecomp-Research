@@ -48,7 +48,23 @@ void render_line(const Vec3 &a, const Vec3 &b, std::uint32_t rgba, float width);
 std::uint32_t render_create_static(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
                                    std::size_t index_count);
 void render_free_static(std::uint32_t id);
-void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend);
+// sky: drawn behind everything else of the frame (before the other meshes,
+// without writing depth), e.g. a dome around the camera.
+void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend, bool sky = false);
+
+// Dragon Age style terrain: a palette atlas of tiling textures, two columns
+// by four rows, blended per pixel by two weight masks over the mesh UV
+// (mask_a rgba weighs column 0 rows 0..3, mask_b column 1). Opaque; the
+// vertex colour lights it.
+struct TerrainMaterial {
+    std::uint32_t palette{0}, mask_a{0}, mask_b{0};  // textures
+    float repeat[8]{};                                // tile row * 2 + column: repeats over UV 0..1
+    float inset_u{}, inset_v{}, inner_u{}, inner_v{}; // the tiling part of a cell, atlas units
+    float cell_u{0.5f}, cell_v{0.25f};                // a cell of the atlas
+};
+std::uint32_t render_create_terrain(const TerrainMaterial &material);
+void render_free_terrain(std::uint32_t id);
+void render_terrain(std::uint32_t mesh, const Mat4 &world, std::uint32_t terrain);
 
 void hud_rect(float x, float y, float w, float h, std::uint32_t rgba);
 void hud_image(std::uint32_t texture, float x, float y, float w, float h, std::uint32_t rgba,

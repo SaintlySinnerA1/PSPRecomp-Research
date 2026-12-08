@@ -10,6 +10,7 @@
 #include "mod_collision.hpp"
 #include "mod_dao.hpp"
 #include "mod_render.hpp"
+#include "mod_sky.hpp"
 #include "vcs_profile.hpp"
 
 #include <algorithm>
@@ -181,6 +182,16 @@ std::shared_ptr<mod::ModelAsset> load_dao_asset(lua_State *L, std::string &key) 
     options.parts = field_strings(L, 2, "parts");
     options.animations = field_strings(L, 2, "animations");
     options.folders.push_back(lua_mods_directory());
+    if (lua_istable(L, 2)) {  // hair = {r, g, b}
+        lua_getfield(L, 2, "hair");
+        if (lua_istable(L, -1))
+            for (int i = 0; i < 3; ++i) {
+                lua_rawgeti(L, -1, i + 1);
+                options.hair_color[i] = static_cast<float>(luaL_optnumber(L, -1, options.hair_color[i]));
+                lua_pop(L, 1);
+            }
+        lua_pop(L, 1);
+    }
     const std::filesystem::path as_path = lua_mods_directory() / name;
     std::error_code ec;
     if (std::filesystem::is_regular_file(as_path, ec)) {
@@ -190,6 +201,7 @@ std::shared_ptr<mod::ModelAsset> load_dao_asset(lua_State *L, std::string &key) 
     key = "dao:" + name;
     for (const std::string &part : options.parts) key += "|p:" + part;
     for (const std::string &animation : options.animations) key += "|a:" + animation;
+    for (const float c : options.hair_color) key += "|h:" + std::to_string(c);
     std::shared_ptr<mod::ModelAsset> asset = g_model_cache[key].lock();
     if (!asset) {
         asset = mod::make_model_asset(mod::dao::load_model(name, options), key);
@@ -638,6 +650,7 @@ constexpr const char *kLevelType = "mod.daolevel";
 struct LevelPieceGpu {
     std::uint32_t mesh{0};
     std::uint32_t texture{0};
+    std::uint32_t terrain{0};  // render_create_terrain material (0: draw with texture)
     bool blend{false};
     std::uint32_t triangles{0};
 };
@@ -646,13 +659,30 @@ struct LevelBox {
     std::string name;
     std::vector<LevelPieceGpu> pieces;
     std::vector<std::uint32_t> textures;
+    std::vector<std::uint32_t> terrains;  // terrain materials
     std::vector<mod::Vec3> collision;  // level space
     mod::Vec3 min, max;
     std::size_t instances{0}, triangles{0};
     mod::Mat4 world;         // level space -> game
     mod::Mat4 inverse;       // game -> level space
     bool collides{false};
+    // Sky (from the area settings): dome, sun and cloud layer, unit sphere in
+    // level space, drawn around the camera.
+    std::uint32_t sky_dome{0}, sky_sun{0}, sky_clouds{0}, cloud_texture{0};
+    bool sky_on{false};
+    float wind{0.0f};  // radians about the vertical, from the area settings
+    mod::dao::Atmosphere atmosphere;
+    void free_sky() {
+        for (std::uint32_t *mesh : {&sky_dome, &sky_sun, &sky_clouds}) {
+            if (*mesh != 0u) mod::render_free_static(*mesh);
+            *mesh = 0u;
+        }
+        if (cloud_texture != 0u) mod::render_free_texture(cloud_texture);
+        cloud_texture = 0u;
+    }
     ~LevelBox() {
+        free_sky();
+        for (const std::uint32_t terrain : terrains) mod::render_free_terrain(terrain);
         for (const LevelPieceGpu &piece : pieces) mod::render_free_static(piece.mesh);
         for (const std::uint32_t texture : textures) mod::render_free_texture(texture);
         if (collides) mod::collision_world().clear();
@@ -706,6 +736,9 @@ int l_dao_level(lua_State *L) {
     options.collision = field_bool(L, 2, "collision", true);
     const float ambient = field_float(L, 2, "ambient", 0.5f);
     const bool untextured = field_bool(L, 2, "untextured", false);
+    const bool want_sky = field_bool(L, 2, "sky", true);
+    const float sky_brightness = field_float(L, 2, "sky_brightness", 1.0f);
+    bool light_given = false;
     mod::Vec3 light{0.35f, -0.45f, 0.82f};  // level space, towards the light
     if (lua_istable(L, 2)) {
         lua_getfield(L, 2, "light");
@@ -717,20 +750,51 @@ int l_dao_level(lua_State *L) {
                 lua_pop(L, 1);
             }
             light = {v[0], v[1], v[2]};
+            light_given = true;
         }
         lua_pop(L, 1);
+    }
+    mod::dao::Level level = mod::dao::load_level(luaL_checkstring(L, 1), options);
+    const mod::dao::Atmosphere &atmosphere = level.atmosphere;
+    // Lit by the area's sun, shadowed sides take the sky's colour.
+    mod::Vec3 sun_tint{1.0f, 1.0f, 1.0f}, sky_tint{1.0f, 1.0f, 1.0f};
+    if (atmosphere.found && field_bool(L, 2, "area_light", true)) {
+        if (!light_given) light = atmosphere.to_sun;
+        const auto normalized = [](mod::Vec3 c) {
+            const float top = std::max({c.x, c.y, c.z, 1e-3f});
+            return mod::Vec3{c.x / top, c.y / top, c.z / top};
+        };
+        sun_tint = normalized(atmosphere.sun_color);
+        sun_tint = {0.4f + 0.6f * sun_tint.x, 0.4f + 0.6f * sun_tint.y, 0.4f + 0.6f * sun_tint.z};
+        sky_tint = normalized(atmosphere.sky_light);
     }
     {
         const float length = std::sqrt(light.x * light.x + light.y * light.y + light.z * light.z);
         if (length > 0.0f) light = {light.x / length, light.y / length, light.z / length};
     }
-    mod::dao::Level level = mod::dao::load_level(luaL_checkstring(L, 1), options);
     LevelBox *box = new_box<LevelBox>(L, kLevelType);
     box->name = level.name;
     box->min = level.min;
     box->max = level.max;
     box->instances = level.instances;
     for (const mod::Image &image : level.images) box->textures.push_back(mod::render_create_texture(image));
+    // Terrain drawn from its palette and weight masks at full detail (the
+    // baked low-detail map stays as the fallback).
+    if (field_bool(L, 2, "terrain_detail", true))
+        for (const mod::dao::LevelTerrain &t : level.terrains) {
+            mod::TerrainMaterial material;
+            material.palette = box->textures.at(t.palette);
+            material.mask_a = box->textures.at(t.mask_a);
+            material.mask_b = box->textures.at(t.mask_b);
+            for (int i = 0; i < 8; ++i) material.repeat[i] = t.repeat[i];
+            material.inset_u = t.inset_u;
+            material.inset_v = t.inset_v;
+            material.inner_u = t.inner_u;
+            material.inner_v = t.inner_v;
+            material.cell_u = t.cell_u;
+            material.cell_v = t.cell_v;
+            box->terrains.push_back(mod::render_create_terrain(material));
+        }
     std::vector<mod::DrawVertex> vertices;
     std::size_t skipped = 0;
     for (const mod::dao::LevelPiece &piece : level.pieces) {
@@ -742,18 +806,42 @@ int l_dao_level(lua_State *L) {
         for (std::size_t i = 0; i < piece.vertices.size(); ++i) {
             const mod::ModelVertex &v = piece.vertices[i];
             const float d = v.normal.x * light.x + v.normal.y * light.y + v.normal.z * light.z;
-            const float shade = ambient + (1.0f - ambient) * std::max(0.0f, d);
-            vertices[i] = {v.position.x, v.position.y, v.position.z, v.u, v.v, mod::pack_rgba(shade, shade, shade, 1.0f)};
+            const float lit = (1.0f - ambient) * std::max(0.0f, d);
+            vertices[i] = {v.position.x, v.position.y, v.position.z, v.u, v.v,
+                           mod::pack_rgba(ambient * sky_tint.x + lit * sun_tint.x, ambient * sky_tint.y + lit * sun_tint.y,
+                                          ambient * sky_tint.z + lit * sun_tint.z, 1.0f)};
         }
         LevelPieceGpu gpu;
         gpu.mesh = mod::render_create_static(vertices.data(), vertices.size(), piece.indices.data(), piece.indices.size());
         gpu.texture = piece.image >= 0 && static_cast<std::size_t>(piece.image) < box->textures.size() ? box->textures[piece.image] : 0u;
         gpu.blend = piece.blend;
+        if (piece.terrain >= 0 && static_cast<std::size_t>(piece.terrain) < box->terrains.size())
+            gpu.terrain = box->terrains[piece.terrain];
         gpu.triangles = static_cast<std::uint32_t>(piece.indices.size() / 3u);
         box->triangles += piece.indices.size() / 3u;
         if (gpu.mesh != 0u) box->pieces.push_back(gpu);
     }
     box->collision = std::move(level.collision);
+    box->atmosphere = atmosphere;
+    if (want_sky) {
+        mod::SkySettings settings;
+        settings.to_sun = atmosphere.to_sun;
+        settings.sun_color = atmosphere.sun_color;
+        settings.cloud_cover = atmosphere.cloud_cover;
+        settings.cloud_sharpness = atmosphere.cloud_sharpness;
+        settings.cloud_shade = atmosphere.cloud_shade;
+        settings.brightness = sky_brightness;
+        const mod::Sky sky = mod::build_sky(settings);
+        const auto upload = [](const mod::SkyMesh &mesh) {
+            return mod::render_create_static(mesh.vertices.data(), mesh.vertices.size(), mesh.indices.data(), mesh.indices.size());
+        };
+        box->sky_dome = upload(sky.dome);
+        box->sky_sun = upload(sky.sun);
+        box->sky_clouds = upload(sky.clouds);
+        box->cloud_texture = mod::render_create_texture(sky.cloud_image);
+        box->wind = atmosphere.wind_degrees * 3.14159265f / 180.0f;
+        box->sky_on = box->sky_dome != 0u;
+    }
     box->world = level_world({}, 0.0f, 1.0f, {});
     box->inverse = similarity_inverse(box->world);
     for (const std::string &warning : level.warnings) console_print("level " + level.name + ": " + warning);
@@ -796,11 +884,52 @@ void hint_player_camera(lua_State *L) {
     lua_pop(L, 1);
 }
 
+// The sky around the camera: level orientation, a radius well inside the
+// far plane (it writes no depth, so the level still draws over it).
+void draw_level_sky(const LevelBox &level) {
+    const mod::CameraInfo camera = mod::render_camera();
+    if (!camera.valid) return;
+    constexpr float kRadius = 600.0f;
+    const mod::Mat4 &w = level.world;
+    const float scale = std::sqrt(w(0, 0) * w(0, 0) + w(1, 0) * w(1, 0) + w(2, 0) * w(2, 0));
+    if (!(scale > 0.0f)) return;
+    mod::Mat4 dome;
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) dome(r, c) = w(r, c) / scale * kRadius;
+    dome(0, 3) = camera.position.x;
+    dome(1, 3) = camera.position.y;
+    dome(2, 3) = camera.position.z;
+    mod::render_static(level.sky_dome, dome, 0u, false, true);
+    mod::render_static(level.sky_sun, dome, 0u, true, true);
+    // Clouds drift: the layer turns slowly about the vertical.
+    static const auto start = std::chrono::steady_clock::now();
+    const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+    const float turn = std::fmod(t * 0.0035f, 6.2831853f) * (level.wind < 0.0f ? -1.0f : 1.0f);
+    mod::Mat4 spin;  // about level Z
+    spin(0, 0) = std::cos(turn);
+    spin(0, 1) = -std::sin(turn);
+    spin(1, 0) = std::sin(turn);
+    spin(1, 1) = std::cos(turn);
+    mod::render_static(level.sky_clouds, dome * spin, level.cloud_texture, true, true);
+}
+
 int l_level_draw(lua_State *L) {
     LevelBox &level = check_level(L, 1);
     hint_player_camera(L);
-    for (const LevelPieceGpu &piece : level.pieces) mod::render_static(piece.mesh, level.world, piece.texture, piece.blend);
+    if (level.sky_on) draw_level_sky(level);
+    for (const LevelPieceGpu &piece : level.pieces) {
+        if (piece.terrain != 0u) mod::render_terrain(piece.mesh, level.world, piece.terrain);
+        else mod::render_static(piece.mesh, level.world, piece.texture, piece.blend);
+    }
     return 0;
+}
+
+// lvl:sky([on]) -> whether the sky is drawn (only levels loaded with one)
+int l_level_sky(lua_State *L) {
+    LevelBox &level = check_level(L, 1);
+    if (!lua_isnoneornil(L, 2)) level.sky_on = lua_toboolean(L, 2) != 0 && level.sky_dome != 0u;
+    lua_pushboolean(L, level.sky_on);
+    return 1;
 }
 
 // lvl:collide(on[, replace_game_level = true])
@@ -873,6 +1002,14 @@ int l_level_info(lua_State *L) {
     };
     vec("min", level.min);
     vec("max", level.max);
+    if (level.atmosphere.found) {
+        lua_pushstring(L, level.atmosphere.skybox.c_str());
+        lua_setfield(L, -2, "skybox");
+        vec("to_sun", level.atmosphere.to_sun);
+        vec("sun_color", level.atmosphere.sun_color);
+        lua_pushnumber(L, level.atmosphere.cloud_cover);
+        lua_setfield(L, -2, "cloud_cover");
+    }
     return 1;
 }
 
@@ -899,6 +1036,10 @@ int l_level_free(lua_State *L) {
     for (const std::uint32_t texture : level.textures) mod::render_free_texture(texture);
     level.pieces.clear();
     level.textures.clear();
+    level.free_sky();
+    level.sky_on = false;
+    for (const std::uint32_t terrain : level.terrains) mod::render_free_terrain(terrain);
+    level.terrains.clear();
     if (level.collides) mod::collision_world().clear();
     level.collides = false;
     mod::collision_hooks_sync(runtime());
@@ -1074,6 +1215,7 @@ const luaL_Reg kLevelMethods[] = {
     {"place", guarded<l_level_place>},
     {"draw", guarded<l_level_draw>},
     {"collide", guarded<l_level_collide>},
+    {"sky", guarded<l_level_sky>},
     {"to_game", guarded<l_level_to_game>},
     {"to_level", guarded<l_level_to_level>},
     {"raycast", guarded<l_level_raycast>},

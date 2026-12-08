@@ -1656,7 +1656,9 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
                                             const GeGpuDrawDescriptor &draw,
                                             bool packed_0115, bool cull_enabled,
                                             bool accept_counter_clockwise,
-                                            std::string &error) noexcept {
+                                            std::string &error,
+                                            ID3D12RootSignature *root_override = nullptr,
+                                            ID3DBlob *pixel_override = nullptr) noexcept {
     static const D3D12_INPUT_ELEMENT_DESC layout[] = {
         {"POSITION", 0u, DXGI_FORMAT_R32G32B32A32_FLOAT, 0u,
          static_cast<UINT>(offsetof(Dx12UploadVertex, x)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0u},
@@ -1680,10 +1682,13 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
          D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0u},
     };
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{};
-    pso.pRootSignature = s.root_signature.Get();
+    // Overrides: mod shaders (mod_render_dx12.inl) that share the GE vertex
+    // shader and fixed-function state but bring their own pixel shader.
+    pso.pRootSignature = root_override != nullptr ? root_override : s.root_signature.Get();
     ID3DBlob *vs = packed_0115 ? s.packed_0115_vertex_shader.Get() : s.vertex_shader.Get();
+    ID3DBlob *ps = pixel_override != nullptr ? pixel_override : s.pixel_shader.Get();
     pso.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-    pso.PS = {s.pixel_shader->GetBufferPointer(), s.pixel_shader->GetBufferSize()};
+    pso.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
     pso.InputLayout = packed_0115
         ? D3D12_INPUT_LAYOUT_DESC{packed_layout, static_cast<UINT>(std::size(packed_layout))}
         : D3D12_INPUT_LAYOUT_DESC{layout, static_cast<UINT>(std::size(layout))};
