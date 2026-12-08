@@ -1,0 +1,212 @@
+coll_hits.txt -- level collision queries and hit records (for appending host-side mesh hits)
+=========================================================================================
+Confidence tags: [H] high, [M] medium, [L] low.  Evidence = function+address and instruction.
+
+-----------------------------------------------------------------------------------------
+0. Big picture
+-----------------------------------------------------------------------------------------
+[H] Almost everything collides with level geometry through SEGMENT queries:
+    ObjMgr_HitTestActors(mgr, list, p0, p1, mask 0x208, excl) 0x088EC0B0 calls the PMF at obj+0x110 of
+    each object. For the level object that is LevelObj_HitTest 0x088E89C0 (same PMF at +0x11C, the slot
+    bullets use). LevelObj_HitTest -> Level_CollTest 0x08836198 -> LevelColl_QuerySegment 0x088D67D0.
+    The level object's sphere PMF (+0x128) is LevelObj_HitTestNone 0x088E89B8 (`jr ra / move v0,zero`).
+    So player and creature floor and walls, bullets, LOS and AI rays are all segment queries.
+[H] LevelColl_QuerySphere 0x088D666C is reached only through Level_CollTestRadius 0x088360A8 <-
+    Level_SphereCastObj 0x088E8B94 <- Boss1_IsPathClear, Boss2_IsMoveClear (callgraph). It affects only
+    those two boss checks.
+
+-----------------------------------------------------------------------------------------
+1. Query signatures
+-----------------------------------------------------------------------------------------
+LevelColl_QuerySegment 0x088D67D0  [H]
+  a0 = LevelColl object (= *(g_rlvLevel+0x118C)); a1 = HitList*; a2 = p0 (vec4*); a3 = p1 (vec4*);
+  t0 = candidate ("gather") list.  Return v0 = 1 if any piece produced a hit, else 0.
+  evidence: `move s5,a1 / move s6,a2 / move s7,a3 / move s4,t0`, then CollModel_TestSegment(model,s5,s6,s7,t0=s4);
+  CollModel_TestSegment 0x088D0D6C..0x088D0D78 passes a3=s3(=a1 hitlist), t0=s2(=p0), t1=s5(=p1) to
+  CollShape5_TestSegment; CollShape5 then calls HitList_Add(a0=s6=a3).
+  Early out: `lw v0,0x64(a0); beqz` (grid ptr) and `lbu v0,0x54(a0); beqz` (ready flag) -> return 0.
+
+LevelColl_QuerySphere 0x088D666C  [H]
+  a0 = LevelColl; a1 = HitList*; a2 = centre (vec4*); a3 = gather list; f12 = radius. Return bool as above.
+  evidence: `move s5,a1 / move s6,a2 / mov.s f20,f12 / move s4,a3`; CollModel_TestSphere(model, s5, s6, f12, a3=s4);
+  CollModel_TestSphere passes a3=s3(a1 hitlist), t0=s2(centre), f12, t1=gather to CollShapeN_TestSphere.
+
+Gather (candidate) list -- NOT the hit list  [H]
+  struct { u32 *begin; u32 *cur; u32 data[] } ; the default one is g_levelCollResultDefault 0x09B91B48
+  with buffer 0x09B91B50 (= +8). QuerySeg/Sphere do `sw (list+8),4(list)` (rewind) and then read words via
+  the cursor (`lw v1,4(a3); addiu v0,v1,4; sw v0,4(a3); lw x,0(v1)`):
+     [pieceCount] then per piece: [pieceIdx] -> CollModel_Test*: [nodeCount] then per node: [nodeIdx]
+     -> shape test reads more words (shape2: one "skip" word; shape5: [triCount] then [u16 triIdx per word]).
+  The list is consumed in lock-step by the original code, so a hook must not touch it: call the
+  original first, then append your own records.  Filled by LevelColl_GatherSegment 0x088D6934 ->
+  Grid_GatherSegment, or LevelColl_GatherSphere 0x088D6968 -> Grid_GatherSphere.
+
+Level_CollTest 0x08836198  [H]
+  (rlvLevel a0, HitList a1, p0 a2, p1 a3, gather t0).  If *(a0+0x118C)==0 or !LevelColl_IsReady -> 0.
+  If t0==0 it uses g_levelCollResultDefault and runs LevelColl_GatherSegment(lc, &default, p0, p1) first.
+  Returns `andi v0,v0,0xFF` of QuerySegment.
+Level_CollTestRadius 0x088360A8  [H]
+  (rlvLevel a0, HitList a1, centre a2, gather a3, f12 radius); same pattern with GatherSphere.
+
+Who passes the HitList  [H]
+  LevelObj_HitTest(levelObj a0, list a1, p0 a2, p1 a3): list comes from ObjMgr_HitTestActors's a1.
+  Callers use the shared ObjMgr list (`lw s0,0x14C(mgr)` in Actor_RaycastLevel 0x088EDFA0;
+  Creature_CollideFloor 0x08886E60 `lw s1,0x14C(s7)`).  Gather: if levelObj+0x1C4 != 0 it uses the cached
+  region list *(levelObj+0x64)+0x154 (set by Creature_CollideWalls via Level_QueryRegion, sphere r=20 at
+  0x08885EC4..0x08885EDC, flag sb 1,0x1C4); otherwise builds one in D_09BDA7F4 via Level_CollInitResult.
+  Level_RaycastObj(obj, list, p0, p1, gather t0) 0x088E8C78 and Level_SphereCastObj(obj, list, centre,
+  gather a3, f12) 0x088E8B94 are the same wrappers for AI/bosses.
+  After the query all three wrappers call HitResults_TagOwner(obj, list, countBefore, countAfter)
+  0x088EE9E0, which writes +0x72 = -1 (sh), +0x74 = obj+0xAC (id), +0x78 = obj+0xA0 (typeword),
+  +0x7C = obj+0xA4 (flags) into every record added by the query.  This happens only if the query returned
+  nonzero (`bnezl v0` at 0x088E8A30 / 0x088E8CD4 / 0x088E8BF0).
+
+HitList layout (HitList_Init 0x088D62E0)  [H]
+  +0x00 count; +0x04 slots held ("used"); +0x08 capacity (=0x80); +0x0C s32 idx[128] (pool slot per
+  entry, -1 = none); Vec4 at +0x210 and +0x220 -> the struct is 0x230 bytes, not 0x10C.
+HitList_Add 0x088D6130  [H]
+  if count >= capacity: return NULL (`slt at,v1,v0; beqz at -> move v0,zero`).
+  if count >= used: slot = HitPool_AllocSlot(pool) (first free of 300, -1 if none); idx[used++] = slot.
+  rec = HitPool_GetRecord(pool, idx[count]); count++; return rec.
+  BUG: if the pool is full, idx = -1 is stored and rec = pool - 0x90 (garbage). Check for this.
+Pool: g_hitRecordPool 0x09BCC8A0, 300 (0x12C) slots x 0xA0; slot+0 = in-use byte; record = slot+0x10
+  (HitPool_GetRecord 0x088D6068: `pool + idx*0xA0 + 0x10`).  Slots stay with a list across resets, so
+  records are RECYCLED: stale data remains in every field you don't write.
+
+-----------------------------------------------------------------------------------------
+2. Record layout (record = slot+0x10, 0x90 bytes)
+-----------------------------------------------------------------------------------------
+Shape-5 = level triangle/quad mesh (mesh: +0 vertex array (vec4), +4 tri array (0x20 B: +0/+4/+8/+0xC
+vertex indices, +0x18 isTriangle byte, +0x19..+0x1F 7 attribute bytes), +8 per-tri normal array (vec4)).
+Shape-2 = single quad/tri node (data +0x00..+0x30 verts, +0x40 normal; attrs from node bytes +4..+0xB).
+
+off   type   meaning                                                  writer / evidence
++0x00 u8     ground attribute (copied to actor+0x18E when standing;   S5: tri+0x19 (`sb a1,0x0(v0)` 0x088CDEE8 / 0x088CE49C)
+             value 5 = special movement mode in PlayerLeg/move         S2: node+4 (0x088CF980). HitResult_Init -> 0.
+             integrator 0x08899150, 0x088997C8). 0 = normal. [M]
++0x01 u8     surface material: footstep SE (actor+0x19C ->           S5: tri+0x1A; S2: node+5
+             Sd_GetMaterialSeCode), bullet impact (Bullet_PlayImpact
+             9-case switch D_08A34998). [H]
++0x02 u8     bullets pass through (Bullet_FindNearestHit 0x088B56EC   S5: tri+0x1B; S2: node+6
+             `lbu v1,2(v0); bnez -> skip`; Human_UpdateFire, Kind12). [H]
++0x03 u8     explosives/grenades pass through                         S5: tri+0x1C; S2: node+7
+             (Bullet_FindNearestHitExplosive 0x088B5540, BulletEx_NearestHitNormal). [H]
++0x04 u8     sight-transparent (Actor_IsLineOfSightClear 0x088EEB5C   S5: tri+0x1D; S2: node+8
+             `lbu v0,4(v0); beqzl` -> nonzero skipped; Creature_CheckTargetCandidate). [H]
++0x05 u8     DOUBLE-SIDED. 0 = back-face hits ignored:                S5: tri+0x1E; S2: node+9; HitResult_Init = 1
+             Creature_CollectWallContacts 0x08887AF4..0x08887B2C: d=dot(n, rayStart-point);
+             if d<0: if +5==0 skip, else n *= D_08A563C4 (flip, -1.0 [M]).
+             Creature_CollideFloor ceiling ray 0x08887104..0x08887168: hit if dot(dir,n) < -0.1,
+             or (+5 && dot > 0.1).  Waypoint_IsLinkClear 0x088A61C0: +5 != 0 -> link blocked. [H]
++0x06 u8     unknown; no consumer read found. [L]                     S5: tri+0x1F; S2: node+0xB
++0x10 vec4   contact point, WORLD, w=1. Segment: intersection          all shapes
+             p0+t(p1-p0) (no t stored). Sphere: closest point on tri.
++0x20 vec4   normal, WORLD, normalized, then w overwritten = 1.0       all shapes (`lui v1,0x3F80; sw v1,0x2C(s2)`;
+             (S5 seg: mesh per-tri normal; S5 sphere: face normal       S5: `swc1 f20(1.0),0x2C(s0)`)
+             from Tri_SphereContact(B), NOT flipped toward the query).
++0x30 vec4   triangle vertex 0, WORLD                                  shape 5 only (sphere and segment)
++0x40 vec4   vertex 1, WORLD                                           shape 5 only
++0x50 vec4   vertex 2, WORLD                                           shape 5 only
++0x60 vec4   vertex 3 (4th index, quads), WORLD                        shape 5 only
+             -> +0x30/+0x40/+0x50 are REQUIRED for walls: Creature_AddWallContact 0x08887D70..0x08887DCC copies
+                them into the contact, Creature_CollideWalls 0x08886214..0x08886230 re-tests the move with
+                Tri_SegmentIntersectB(v0,v1,v2) (normal computed from the verts, so winding does not matter).
++0x70 u8     isTriangle (tri+0x18)                                     shape-5 SEGMENT only (`sb v0,0x70(s0)` 0x088CE780); no reader found
++0x72 s16    body part / zone (-1 for level)                           caller (HitResults_TagOwner)
++0x74 u32    object id of the hit object (level obj +0xAC)             caller
++0x78 u32    object typeword (obj +0xA0)                               caller
++0x7C u32    object flags (obj +0xA4)                                  caller
++0x80 u32    shape type (5 mesh, 2 node.type)                          shape tests (`li v1,5; sw v1,0x80(v0)`); no reader found
++0x84..+0x8F unused/unknown.
+
+Game normal convention [M]: mesh normal = normalize((v2-v0) x (v1-v0)) (Tri_SphereContactB 0x088D4DCC
+vsub/vcrsp; Tri_SegmentIntersectB 0x088D5F78), i.e. v0,v1,v2 appear clockwise seen from the normal side.
+Floors have n.y > 0.
+
+-----------------------------------------------------------------------------------------
+3. Consumers
+-----------------------------------------------------------------------------------------
+Actor_RaycastLevel(actor, top, bottom, float *outY, recordGround t0) 0x088EDF58  [H]
+  segment(s) top->bottom via ObjMgr_HitTestActors mask 0x208; reads the list only if a call returned 1.
+  *outY = -10000 (0xC61C4000); for each record: needs +0x24 (n.y) > 0 (`c.ngt.s f1,f0` vs 0.0) and
+  +0x14 (point.y) > *outY -> *outY = +0x14.  If recordGround: actor+0x158 = +0x78, +0x15C = +0x74,
+  +0x18E = (u8)+0x00, +0x19C = +0x01.  (+0x158 == 0x290000 is checked by Creature_Collide 0x0888584C.)
+Creature_Collide 0x088857E0 = Creature_CollideFloor 0x08886E0C + Creature_CollideWalls 0x08885DFC
+  + Creature_CollideCreatures.
+  Floor: Actor_RaycastLevel (above) + ceiling ray (n·dir < -0.1, min +0x14). [H]
+  Walls: Creature_ProbeWallsAlongMove 0x0888681C / Creature_ProbeWallsRadial 0x08886C84 rays ->
+   Creature_CollectWallContacts 0x088879C0: per list picks the NEAREST valid hit (squared distance from
+   the ray start to +0x10, start 1e8), normal +0x20 (flipped if back-face and +5) ->
+   Creature_AddWallContact 0x08887C0C (dedup by |n - n'| < 1e-5 per axis, keeps the nearest distance;
+   stores verts +0x30/+0x40/+0x50, point, normal) -> Creature_SlideAlongWall (point+normal) and
+   Tri_SegmentIntersectB on the verts. [H]
+  ProbeWallsAlongMove also scans +0x24 > 0.001 (floor, max +0x14) / < -0.001 (ceiling, min +0x14)
+   at 0x08886B54..0x08886BD8. [H]  There is no other floor/wall threshold: the floor/wall split comes
+   from the ray direction, and n.y > 0 is the only floor test.
+Level_RaycastObj 0x088E8C78: wrapper only (count before/after + TagOwner); callers read +0x10/+0x14/+0x20/+0x74. [H]
+Bullet_NearestHitInList 0x088A9928: nearest record by Math_Dist3(from, +0x10); no flag filtering. Kinds then
+  use +0x74 (ObjMgr_FindById), +0x72, +0x00 (Bullet_DamageTarget), +0x01 (impact material). [H]
+Bullet_FindNearestHit 0x088B5680 skips +0x02 != 0; normal flipped against velocity. [H]
+Creature_UpdateShadow uses +0x14 for the ground. [M]
+
+Fields a mesh hit MUST set (records are recycled): +0x00..+0x06, +0x10, +0x20, +0x30, +0x40, +0x50,
++0x60, +0x70, +0x80.  +0x72..+0x7F are set by the caller's TagOwner if you append inside
+LevelColl_Query*.  Values that disable things: +2/+3/+4 nonzero = bullets / explosives / sight pass
+through; +5 = 0 = back faces ignored by walls/ceilings; +0 = 5 = special ground mode; n.y <= 0 = never
+floor.  No water or death-zone flag was found in the record ([M]); those seem to be handled elsewhere.
+
+-----------------------------------------------------------------------------------------
+4. All hits vs nearest; capacity
+-----------------------------------------------------------------------------------------
+[H] Queries return ALL hits: CollShape5_TestSegment/Sphere loop every candidate triangle and add one record
+    per intersecting triangle (0x088CE36C loop, 0x088CDDBC loop); the original QuerySegment ORs results.
+    Consumers choose: nearest (walls, bullets, LOS), highest n.y>0 (ground), lowest (ceiling).
+[H] Before each add, shape 5 does `HitList_Capacity(list) > HitList_Count(list)` else return
+    (0x088CE45C..0x088CE47C).  Capacity = 0x80 per list; the pool has 300 slots shared by all lists.
+
+-----------------------------------------------------------------------------------------
+5. Grid / extents
+-----------------------------------------------------------------------------------------
+[H] Grid is 2-D (XZ) 28 x 28 cells of 40.0 units: cell = x*28 + z (Grid_GetSegmentCellRange 0x088D6B50:
+    div by 40.0, clamp 0..0x1B; cell struct 0x110 B at grid+0x424 with Y min/max at +0/+4).
+    World XZ box = [0, 1120] x [0, 1120]; Grid_TraceSegment 0x088D7C74..0x088D7CB4 builds the clip rect
+    min (0,0,0) max (1120.0 0x448C0000, 480.0 0x43F00000, 1120.0) and Grid_ClipSegmentXZ returns 0 for a
+    segment entirely outside it (nothing is gathered).  Per-cell Y range also rejects segments.
+[H] That rejection is ONLY in the gather step. LevelColl_QuerySegment/Sphere themselves do not reject by
+    position; they only check lc+0x64 / lc+0x54.  A hook that tests your own mesh after calling the original
+    therefore works outside the box.  But Level_CollTest returns 0 before QuerySegment if
+    rlv+0x118C == 0 or LevelColl not ready (level not loaded).
+[M] LevelColl_Build 0x088D6604 writes ints 40,20,40 to grid+0x10/+0x14/+0x18 (probably cell sizes or dims).
+    Level_GetCellAtPos (rooms/visibility) also uses x/40. Outside the box, room/cell logic may misbehave
+    (not collision).
+
+-----------------------------------------------------------------------------------------
+6. Recipe (host hook)
+-----------------------------------------------------------------------------------------
+hook LevelColl_QuerySegment(lc, list, p0, p1, gather):
+   r = original(...)                       // consumes gather, appends game hits
+   if lc+0x64==0 || lc+0x54==0: return r   // same precondition as the game
+   for each of my triangles hit by segment p0->p1 (double-sided test):
+       rec = append(list) ; if !rec break
+       P = p0 + t*(p1-p0) (w=1);  n = normalize(face normal) oriented as the mesh's outside
+             (or toward p0: if dot(n, p0-P) < 0, n = -n) ; n.w = 1.0
+       bytes +0..+6 = {0 (ground attr), material, 0, 0, 0, doubleSided(1 recommended), 0}
+       +0x10 = P ; +0x20 = n ; +0x30 = v0 ; +0x40 = v1 ; +0x50 = v2 ; +0x60 = v2 ; (all w=1)
+       +0x70 = 1 (u8) ; +0x80 = 5 (u32)
+       r = 1
+   return r                                // MUST be 1 if you appended, or the caller skips tagging
+                                           // and ObjMgr_HitTestActors reports no hit
+hook LevelColl_QuerySphere(lc, list, centre, gather, f12 r):
+   same, for triangles within r of centre: P = closest point on the triangle; n = face normal (game
+   does not flip it; flip toward centre if you set +5=0); +0x70 not written by the game (write 1 anyway).
+append(list):
+   cnt=rd32(L), used=rd32(L+4), cap=rd32(L+8); if cnt>=cap return 0
+   if cnt>=used: find i<300 with rd8(0x09BCC8A0+i*0xA0)==0 else return 0; wr8(...,1);
+                 wr32(L+0xC+used*4, i); wr32(L+4, used+1)
+   idx=rd32(L+0xC+cnt*4); wr32(L, cnt+1); return 0x09BCC8A0 + idx*0xA0 + 0x10
+   (or call guest HitList_Add 0x088D6130 after checking that a pool slot is free).
+Do NOT write +0x72..+0x7C yourself when appending inside LevelColl_Query*: the wrappers' HitResults_TagOwner
+covers [countBefore, countAfter).  If you append anywhere else, copy them from g_levelObj (0x09BDA7EC):
++0x72 = -1, +0x74 = [obj+0xAC], +0x78 = [obj+0xA0], +0x7C = [obj+0xA4].
+Material byte +1: values 0..8 (switch in Bullet_PlayImpact); mapping not decoded [L]. Easiest is to
+copy bytes +0..+6 from a real floor record of the same level, captured at runtime.

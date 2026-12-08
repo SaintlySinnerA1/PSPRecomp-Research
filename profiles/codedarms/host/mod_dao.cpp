@@ -596,6 +596,23 @@ public:
         load_animations();
     }
 
+    // Level props: every model shares one Model (and its material and
+    // texture caches) but gets its own skeleton. Returns the first node
+    // added; the model's nodes run from there to the end.
+    int load_static(const std::string &mmh) {
+        if (model_.nodes.empty()) {
+            ModelNode root;
+            root.name = "dao_level_root";
+            model_.nodes.push_back(root);
+            model_.roots.push_back(0);
+        }
+        node_names_.clear();
+        exports_.clear();
+        const int first = static_cast<int>(model_.nodes.size());
+        load_part(mmh, true);
+        return first;
+    }
+
 private:
     std::vector<std::uint8_t> fetch(const std::string &name) { return read(name, options_.folders); }
 
@@ -616,12 +633,15 @@ private:
                 return end == std::string::npos ? std::string() : xml.substr(start, end - start);
             };
             if (const std::size_t at = xml.find("<Material "); at != std::string::npos) shader = lower(attribute(at, "Name"));
+            // The diffuse map; level terrain has none, but its baked
+            // low-detail map (one colour texture per tile) does the job.
+            std::string low_lod;
             for (std::size_t at = xml.find("<Texture "); at != std::string::npos; at = xml.find("<Texture ", at + 1)) {
-                if (attribute(at, "Name") == "mml_tDiffuse") {
-                    diffuse = attribute(at, "ResName");
-                    break;
-                }
+                const std::string slot = attribute(at, "Name");
+                if (slot == "mml_tDiffuse" && diffuse.empty()) diffuse = attribute(at, "ResName");
+                if (slot == "LowLodMap" && low_lod.empty()) low_lod = attribute(at, "ResName");
             }
+            if (diffuse.empty()) diffuse = low_lod;
         } catch (const std::exception &error) {
             model_.warnings.push_back(std::string("material: ") + error.what());
         }
@@ -940,6 +960,202 @@ private:
     std::map<std::string, int> images_;
 };
 
+// ---------------------------------------------------------------- levels
+
+Mat4 rotation_matrix(const Quat &q) { return compose({}, q, {1.0f, 1.0f, 1.0f}); }
+
+Quat quat_multiply(const Quat &a, const Quat &b) {
+    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+
+// Model space -> level space pieces, merged by texture.
+struct PieceKey {
+    int image;
+    bool blend;
+    bool operator<(const PieceKey &o) const { return image != o.image ? image < o.image : blend < o.blend; }
+};
+
+// Nodes [first_node, end_node) are one model.
+void add_model_instance(const Model &model, int first_node, int end_node, const Mat4 &place,
+                        std::map<PieceKey, LevelPiece> &pieces) {
+    std::vector<Mat4> globals(model.nodes.size());
+    const auto end = static_cast<std::size_t>(end_node);
+    for (std::size_t n = static_cast<std::size_t>(first_node); n < end; ++n) {
+        const ModelNode &node = model.nodes[n];
+        const Mat4 local = compose(node.translation, node.rotation, node.scale);
+        globals[n] = node.parent >= first_node ? globals[node.parent] * local : local;
+    }
+    for (std::size_t n = static_cast<std::size_t>(first_node); n < end; ++n) {
+        const ModelNode &node = model.nodes[n];
+        if (node.mesh < 0) continue;
+        // Skinned meshes are stored in model space (the bind pose).
+        const Mat4 to_level = node.skin >= 0 ? place : place * globals[n];
+        for (const ModelPrimitive &primitive : model.meshes[node.mesh]) {
+            const ModelMaterial *material = primitive.material >= 0 ? &model.materials[primitive.material] : nullptr;
+            const PieceKey key{material != nullptr ? material->image : -1, material != nullptr && material->blend};
+            LevelPiece &piece = pieces[key];
+            piece.image = key.image;
+            piece.blend = key.blend;
+            const auto base = static_cast<std::uint32_t>(piece.vertices.size());
+            for (ModelVertex v : primitive.vertices) {
+                v.position = transform_point(to_level, v.position);
+                v.normal = transform_vector(to_level, v.normal);
+                piece.vertices.push_back(v);
+            }
+            for (const std::uint32_t index : primitive.indices) piece.indices.push_back(base + index);
+        }
+    }
+}
+
+// PhysX NXUSTREAM2 XML ("<level>.opf"): static collision as triangles.
+class OpfReader {
+public:
+    explicit OpfReader(std::string xml) : xml_(std::move(xml)) {}
+
+    void read(std::vector<Vec3> &triangles, std::vector<std::string> &warnings) {
+        std::map<std::string, std::pair<std::vector<float>, std::vector<std::uint32_t>>> meshes;
+        for (std::size_t at = xml_.find("<NxTriangleMeshDesc "); at != std::string::npos;
+             at = xml_.find("<NxTriangleMeshDesc ", at + 1)) {
+            const std::size_t end = xml_.find("</NxTriangleMeshDesc>", at);
+            if (end == std::string::npos) break;
+            const std::string id = attribute(at, end, "id");
+            auto &mesh = meshes[id];
+            mesh.first = numbers(element(at, end, "points"));
+            for (const float f : numbers(element(at, end, "triangles"))) mesh.second.push_back(static_cast<std::uint32_t>(f));
+        }
+        std::size_t skipped = 0;
+        for (std::size_t at = xml_.find("<NxActorDesc "); at != std::string::npos; at = xml_.find("<NxActorDesc ", at + 1)) {
+            const std::size_t end = xml_.find("</NxActorDesc>", at);
+            if (end == std::string::npos) break;
+            if (flag(at, end, "NX_AF_DISABLE_COLLISION")) continue;
+            const Mat4 actor = pose(element(at, end, "globalPose"));
+            for (std::size_t s = xml_.find("<Nx", at + 1); s != std::string::npos && s < end; s = xml_.find("<Nx", s + 1)) {
+                std::string kind;
+                for (const char *k : {"NxTriangleMeshShapeDesc", "NxBoxShapeDesc", "NxCapsuleShapeDesc", "NxSphereShapeDesc",
+                                      "NxConvexShapeDesc", "NxPlaneShapeDesc"})
+                    if (xml_.compare(s + 1, std::strlen(k), k) == 0 && !std::isalnum(static_cast<unsigned char>(xml_[s + 1 + std::strlen(k)])))
+                        kind = k;
+                if (kind.empty()) continue;
+                const std::size_t shape_end = xml_.find("</" + kind + ">", s);
+                if (shape_end == std::string::npos || shape_end > end) break;
+                const std::size_t tag_end = xml_.find('>', s);
+                const bool off = flag(s, shape_end, "NX_SF_DISABLE_COLLISION") || flag(s, shape_end, "NX_TRIGGER_ON_ENTER") ||
+                                 flag(s, shape_end, "NX_TRIGGER_ON_STAY");
+                const Mat4 world = actor * pose(element(s, shape_end, "localPose"));
+                if (off) {
+                    s = shape_end;
+                    continue;
+                }
+                if (kind == "NxTriangleMeshShapeDesc") {
+                    const auto it = meshes.find(attribute(s, tag_end, "meshData"));
+                    if (it != meshes.end()) {
+                        const auto &[points, tris] = it->second;
+                        for (std::size_t t = 0; t + 2 < tris.size(); t += 3)
+                            for (int k = 0; k < 3; ++k) {
+                                const std::size_t i = tris[t + k] * 3u;
+                                if (i + 2 >= points.size()) break;
+                                triangles.push_back(transform_point(world, {points[i], points[i + 1], points[i + 2]}));
+                            }
+                    }
+                } else if (kind == "NxBoxShapeDesc") {
+                    const std::vector<float> d = numbers(attribute(s, tag_end, "dimensions"));
+                    if (d.size() == 3) add_box(world, d[0], d[1], d[2], triangles);
+                } else if (kind == "NxCapsuleShapeDesc") {
+                    const float radius = std::strtof(attribute(s, tag_end, "radius").c_str(), nullptr);
+                    const float height = std::strtof(attribute(s, tag_end, "height").c_str(), nullptr);
+                    add_capsule(world, radius, height, triangles);
+                } else if (kind == "NxSphereShapeDesc") {
+                    const float radius = std::strtof(attribute(s, tag_end, "radius").c_str(), nullptr);
+                    add_capsule(world, radius, 0.0f, triangles);
+                } else {
+                    ++skipped;
+                }
+                s = shape_end;
+            }
+        }
+        if (skipped != 0u) warnings.push_back("collision: " + std::to_string(skipped) + " convex/plane shapes skipped");
+    }
+
+private:
+    std::string attribute(std::size_t from, std::size_t to, const char *name) const {
+        const std::string needle = std::string(" ") + name + "=\"";
+        const std::size_t at = xml_.find(needle, from);
+        if (at == std::string::npos || at > to) return {};
+        const std::size_t start = at + needle.size(), end = xml_.find('"', start);
+        return end == std::string::npos ? std::string() : xml_.substr(start, end - start);
+    }
+    std::string element(std::size_t from, std::size_t to, const char *name) const {
+        const std::string open = std::string("<") + name + ">", close = std::string("</") + name + ">";
+        const std::size_t at = xml_.find(open, from);
+        if (at == std::string::npos || at > to) return {};
+        const std::size_t end = xml_.find(close, at);
+        return end == std::string::npos ? std::string() : xml_.substr(at + open.size(), end - at - open.size());
+    }
+    bool flag(std::size_t from, std::size_t to, const char *name) const { return element(from, to, name) == "true"; }
+    static std::vector<float> numbers(const std::string &text) {
+        std::vector<float> out;
+        const char *p = text.c_str();
+        char *next = nullptr;
+        for (;;) {
+            const float value = std::strtof(p, &next);
+            if (next == p) break;
+            out.push_back(value);
+            p = next;
+        }
+        return out;
+    }
+    // "r00 r01 r02  r10 r11 r12  r20 r21 r22  tx ty tz" (rows).
+    static Mat4 pose(const std::string &text) {
+        const std::vector<float> v = numbers(text);
+        Mat4 m;
+        if (v.size() < 12) return m;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) m(r, c) = v[static_cast<std::size_t>(r * 3 + c)];
+        m(0, 3) = v[9];
+        m(1, 3) = v[10];
+        m(2, 3) = v[11];
+        return m;
+    }
+    static void add_box(const Mat4 &m, float x, float y, float z, std::vector<Vec3> &out) {
+        const Vec3 c[8] = {{-x, -y, -z}, {x, -y, -z}, {x, y, -z}, {-x, y, -z}, {-x, -y, z}, {x, -y, z}, {x, y, z}, {-x, y, z}};
+        static const int faces[6][4] = {{0, 3, 2, 1}, {4, 5, 6, 7}, {0, 1, 5, 4}, {2, 3, 7, 6}, {1, 2, 6, 5}, {0, 4, 7, 3}};
+        for (const auto &f : faces) {
+            const int tri[6] = {f[0], f[1], f[2], f[0], f[2], f[3]};
+            for (const int i : tri) out.push_back(transform_point(m, c[i]));
+        }
+    }
+    // Along local Y; an octagonal prism with pointed caps is close enough.
+    static void add_capsule(const Mat4 &m, float radius, float height, std::vector<Vec3> &out) {
+        constexpr int kSides = 8;
+        const float half = height * 0.5f;
+        const Vec3 top{0.0f, half + radius, 0.0f}, bottom{0.0f, -half - radius, 0.0f};
+        for (int i = 0; i < kSides; ++i) {
+            const float a0 = 6.2831853f * i / kSides, a1 = 6.2831853f * (i + 1) / kSides;
+            const Vec3 p0{std::cos(a0) * radius, half, std::sin(a0) * radius}, p1{std::cos(a1) * radius, half, std::sin(a1) * radius};
+            const Vec3 q0{p0.x, -half, p0.z}, q1{p1.x, -half, p1.z};
+            for (const Vec3 &v : {p0, p1, q1, p0, q1, q0, top, p1, p0, bottom, q0, q1}) out.push_back(transform_point(m, v));
+        }
+    }
+
+    std::string xml_;
+};
+
+std::vector<std::filesystem::path> level_folders(const std::filesystem::path &root, const std::string &name) {
+    std::vector<std::filesystem::path> out;
+    std::error_code ec;
+    const auto try_env = [&](const std::filesystem::path &env) {
+        if (std::filesystem::is_directory(env / name, ec) || std::filesystem::is_regular_file(env / (name + ".opf"), ec))
+            out.push_back(env);
+    };
+    try_env(root / "packages" / "core" / "env");
+    for (const auto &addin : std::filesystem::directory_iterator(root / "Addins", ec)) {
+        try_env(addin.path() / "core" / "env");
+        try_env(addin.path() / "module" / "env");
+    }
+    return out;
+}
+
 } // namespace
 
 std::filesystem::path root() {
@@ -1103,6 +1319,94 @@ Image decode_dds(const std::uint8_t *data, std::size_t size) {
             put(x, y, rgba);
         }
     return image;
+}
+
+void mount(const std::filesystem::path &path) {
+    std::lock_guard lock(g_mutex);
+    ensure_index();
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) index_folder(path, false);
+    else index_erf(path);
+}
+
+Level load_level(const std::string &name_in, const LevelOptions &options) {
+    const std::string name = lower(name_in);
+    const std::filesystem::path install = root();
+    if (install.empty()) fail("Dragon Age: Origins install not found (set PSPRECOMP_DAO_DIR or dao.root())");
+    const std::vector<std::filesystem::path> envs = level_folders(install, name);
+    if (envs.empty()) fail("no level folder named " + name);
+    for (const auto &env : envs) mount(env / name);
+
+    Level level;
+    level.name = name;
+    Model model;
+    LoadOptions load_options;
+    Importer importer(load_options, model);
+    std::map<std::string, std::pair<int, int>> loaded;  // model -> node range (first -1 = failed)
+    std::map<PieceKey, LevelPiece> pieces;
+
+    std::vector<std::string> rooms;
+    for (const std::string &room : find(name + "*.rml", 100000))
+        if (!ends_with(room, "_1.rml")) rooms.push_back(room);
+    if (rooms.empty()) fail(name + ": no room layouts (.rml)");
+    for (const std::string &room_name : rooms) {
+        const Gff g(read(room_name), room_name);
+        const Gff::Value room = g.root();
+        float v[4];
+        Vec3 room_position;
+        Quat room_rotation;
+        if (g.floats(g.get(room, 4), v, 3)) room_position = {v[0], v[1], v[2]};
+        if (g.floats(g.get(room, 5), v, 4)) room_rotation = normalize(Quat{v[0], v[1], v[2], v[3]});
+        const Mat4 room_matrix = compose(room_position, room_rotation, {1.0f, 1.0f, 1.0f});
+        for (const Gff::Value &instance : g.items(g.get(room, 3050))) {
+            std::string model_name = lower(g.string(g.get(instance, 3062)));
+            if (model_name.empty() || model_name.rfind("fx", 0) == 0) continue;
+            if (!options.water && model_name.find("_water_") != std::string::npos) continue;
+            if (!options.vistas && model_name.rfind("vst_", 0) == 0) continue;
+            Vec3 position;
+            Quat rotation;
+            if (g.floats(g.get(instance, 4), v, 3)) position = {v[0], v[1], v[2]};
+            if (g.floats(g.get(instance, 5), v, 4)) rotation = normalize(Quat{v[0], v[1], v[2], v[3]});
+            auto it = loaded.find(model_name);
+            if (it == loaded.end()) {
+                int first = -1;
+                try {
+                    first = importer.load_static(model_name);
+                } catch (const std::exception &error) {
+                    level.warnings.push_back(std::string("model skipped: ") + error.what());
+                }
+                it = loaded.emplace(model_name, std::make_pair(first, static_cast<int>(model.nodes.size()))).first;
+            }
+            if (it->second.first < 0) continue;
+            const Mat4 place = room_matrix * compose(position, rotation, {1.0f, 1.0f, 1.0f});
+            add_model_instance(model, it->second.first, it->second.second, place, pieces);
+            ++level.instances;
+        }
+    }
+    for (auto &[key, piece] : pieces) {
+        for (const ModelVertex &vertex : piece.vertices) {
+            const Vec3 &p = vertex.position;
+            level.min = {std::min(level.min.x, p.x), std::min(level.min.y, p.y), std::min(level.min.z, p.z)};
+            level.max = {std::max(level.max.x, p.x), std::max(level.max.y, p.y), std::max(level.max.z, p.z)};
+        }
+        if (!piece.indices.empty()) level.pieces.push_back(std::move(piece));
+    }
+    level.images = std::move(model.images);
+    for (std::string &warning : model.warnings) level.warnings.push_back(std::move(warning));
+
+    if (options.collision) {
+        for (const auto &env : envs) {
+            const std::filesystem::path opf = env / (name + ".opf");
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(opf, ec)) continue;
+            const std::vector<std::uint8_t> bytes = read_file(opf);
+            std::string xml(bytes.begin(), bytes.end());  // after two size words
+            OpfReader(std::move(xml)).read(level.collision, level.warnings);
+            break;
+        }
+        if (level.collision.empty()) level.warnings.push_back("no collision (.opf) found");
+    }
+    return level;
 }
 
 Model load_model(const std::string &mmh, const LoadOptions &options) {

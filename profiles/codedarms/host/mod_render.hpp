@@ -34,10 +34,21 @@ std::uint32_t render_create_texture(const Image &image);
 void render_free_texture(std::uint32_t texture);
 
 void render_begin_frame();
+// Where the scene camera is (roughly) this frame. With the game's level
+// hidden the view with the most geometry can be the weapon's; a hint picks
+// the view whose camera is nearest to it instead. Lasts a few frames.
+void render_camera_hint(const Vec3 &position);
 // A triangle list in model space, placed by `world`.
 void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
                  std::size_t index_count, const Mat4 &world, std::uint32_t texture, bool blend);
 void render_line(const Vec3 &a, const Vec3 &b, std::uint32_t rgba, float width);
+
+// Static meshes (levels): uploaded to the GPU once, then drawn each frame
+// by id with no per-frame copying. Live until freed (or render_reset).
+std::uint32_t render_create_static(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
+                                   std::size_t index_count);
+void render_free_static(std::uint32_t id);
+void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend);
 
 void hud_rect(float x, float y, float w, float h, std::uint32_t rgba);
 void hud_image(std::uint32_t texture, float x, float y, float w, float h, std::uint32_t rgba,

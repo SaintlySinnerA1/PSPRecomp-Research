@@ -39,6 +39,8 @@ struct FunctionHook {
     psprecomp::Runtime::RecompiledFunction original{nullptr};
     std::string original_name;
     bool after{false};
+    bool lua{false};             // hooked by the Lua host
+    NativeHook native{nullptr};  // C++ handler
 };
 std::map<std::uint32_t, FunctionHook> g_function_hooks;
 
@@ -94,11 +96,17 @@ void function_trampoline(psprecomp::Runtime &runtime, psprecomp::AllegrexContext
     }
     // Copy: a handler may unhook (and erase the entry) while it runs.
     const FunctionHook hook = found->second;
-    if (run_function_callback(runtime, ctx, address, HookPhase::before)) {
+    bool skip = false;
+    if (hook.native != nullptr) {
+        BaseGuard base(ctx);
+        skip = hook.native(runtime, ctx, HookPhase::before);
+    }
+    if (!skip && hook.lua) skip = run_function_callback(runtime, ctx, address, HookPhase::before);
+    if (skip) {
         ctx.pc = ctx.gpr[31];
         return;
     }
-    if (hook.after) {
+    if (hook.after || hook.native != nullptr) {
         auto &frames = g_after_frames[psprecomp::runtime_thread_uid()];
         // A function that never returns (a thread's entry) would pile frames
         // up; past this, calls just skip their after phase.
@@ -120,7 +128,16 @@ void hook_return(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     const AfterFrame frame = found->second.back();
     found->second.pop_back();
     ctx.set_gpr(31, frame.return_address);
-    if (g_function_hooks.count(frame.address) != 0u) run_function_callback(runtime, ctx, frame.address, HookPhase::after);
+    const auto hook = g_function_hooks.find(frame.address);
+    if (hook != g_function_hooks.end()) {
+        const NativeHook native = hook->second.native;
+        const bool lua = hook->second.lua;
+        if (native != nullptr) {
+            BaseGuard base(ctx);
+            native(runtime, ctx, HookPhase::after);
+        }
+        if (lua) run_function_callback(runtime, ctx, frame.address, HookPhase::after);
+    }
     ctx.pc = frame.return_address;
 }
 
@@ -203,29 +220,25 @@ void drop_object(psprecomp::Runtime &runtime, std::uint32_t object, bool alive) 
 void set_function_hook_callback(FunctionHookCallback callback) { g_function_callback = callback; }
 void set_object_hook_callback(ObjectHookCallback callback) { g_object_callback = callback; }
 
-void hook_function(psprecomp::Runtime &runtime, std::uint32_t address, bool after) {
-    const std::uint32_t c = runtime.memory().canonical(address);
+namespace {
+FunctionHook &install_hook(psprecomp::Runtime &runtime, std::uint32_t c) {
     auto found = g_function_hooks.find(c);
-    if (found != g_function_hooks.end()) {
-        found->second.after = found->second.after || after;
-        return;
-    }
+    if (found != g_function_hooks.end()) return found->second;
     if (c < 0x08804000u || c >= 0x08A40000u || (c & 3u) != 0u)
         throw std::runtime_error("not a game code address: " + psprecomp::hex32(c));
     FunctionHook hook;
     hook.original = runtime.function_at(c);
     if (hook.original == nullptr) throw std::runtime_error("no game code starts at " + psprecomp::hex32(c));
     hook.original_name = runtime.function_name_at(c);
-    hook.after = after;
-    g_function_hooks.emplace(c, hook);
+    FunctionHook &stored = g_function_hooks.emplace(c, hook).first->second;
     runtime.register_function(c, function_trampoline, "mod_hook_" + psprecomp::hex32(c));
     runtime.set_guest_hook(c, true);
+    return stored;
 }
 
-void unhook_function(psprecomp::Runtime &runtime, std::uint32_t address) {
-    const std::uint32_t c = runtime.memory().canonical(address);
+void release_hook(psprecomp::Runtime &runtime, std::uint32_t c) {
     const auto found = g_function_hooks.find(c);
-    if (found == g_function_hooks.end()) return;
+    if (found == g_function_hooks.end() || found->second.lua || found->second.native != nullptr) return;
     runtime.set_guest_hook(c, false);
     runtime.register_function(c, found->second.original,
                               found->second.original_name.empty() ? "recomp_unit_restored" : found->second.original_name);
@@ -233,10 +246,45 @@ void unhook_function(psprecomp::Runtime &runtime, std::uint32_t address) {
     // see no hook any more and just return.
     g_function_hooks.erase(found);
 }
+} // namespace
+
+void set_native_hook(psprecomp::Runtime &runtime, std::uint32_t address, NativeHook handler) {
+    const std::uint32_t c = runtime.memory().canonical(address);
+    if (handler != nullptr) {
+        install_hook(runtime, c).native = handler;
+        return;
+    }
+    const auto found = g_function_hooks.find(c);
+    if (found == g_function_hooks.end()) return;
+    found->second.native = nullptr;
+    release_hook(runtime, c);
+}
+
+void hook_function(psprecomp::Runtime &runtime, std::uint32_t address, bool after) {
+    const std::uint32_t c = runtime.memory().canonical(address);
+    auto found = g_function_hooks.find(c);
+    if (found != g_function_hooks.end() && found->second.lua) {
+        found->second.after = found->second.after || after;
+        return;
+    }
+    FunctionHook &hook = install_hook(runtime, c);
+    hook.lua = true;
+    hook.after = after;
+}
+
+void unhook_function(psprecomp::Runtime &runtime, std::uint32_t address) {
+    const std::uint32_t c = runtime.memory().canonical(address);
+    const auto found = g_function_hooks.find(c);
+    if (found == g_function_hooks.end()) return;
+    found->second.lua = false;
+    found->second.after = false;
+    release_hook(runtime, c);
+}
 
 std::vector<std::uint32_t> hooked_functions() {
     std::vector<std::uint32_t> list;
-    for (const auto &[address, hook] : g_function_hooks) list.push_back(address);
+    for (const auto &[address, hook] : g_function_hooks)
+        if (hook.lua) list.push_back(address);
     return list;
 }
 

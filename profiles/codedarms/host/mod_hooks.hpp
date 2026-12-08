@@ -38,7 +38,14 @@ void set_function_hook_callback(FunctionHookCallback callback);
 // after phase too. Throws std::runtime_error if there is no code there.
 void hook_function(psprecomp::Runtime &runtime, std::uint32_t address, bool after);
 void unhook_function(psprecomp::Runtime &runtime, std::uint32_t address);
+// Functions the Lua host hooked (native hooks are not listed).
 std::vector<std::uint32_t> hooked_functions();
+
+// Native (C++) hooks: one handler per address, run before the Lua callback
+// in both phases, with the same contract (before: return true to skip the
+// game's function). They survive remove_all_hooks. nullptr removes it.
+using NativeHook = bool (*)(psprecomp::Runtime &, psprecomp::AllegrexContext &, HookPhase phase);
+void set_native_hook(psprecomp::Runtime &runtime, std::uint32_t address, NativeHook handler);
 
 // Object overrides report to this callback with the object, the vtable slot
 // (-1 for the state function) and where the game's own code for it is.

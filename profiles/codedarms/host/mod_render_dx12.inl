@@ -1,4 +1,4 @@
-// Mod drawing in the DX12 backend (see mod_render.hpp). Included by
+﻿// Mod drawing in the DX12 backend (see mod_render.hpp). Included by
 // ge_gpu_backend_dx12.cpp inside `namespace vcs { namespace {`, after every
 // helper it uses, so it shares the backend's state and pipelines.
 
@@ -10,6 +10,7 @@ struct ModTexture {
 };
 
 struct ModMeshDraw {
+    std::uint32_t static_id{0u};  // 0 = this frame's vertex list
     std::uint32_t first_vertex{0u};
     std::uint32_t first_index{0u};
     std::uint32_t index_count{0u};
@@ -37,7 +38,18 @@ struct ModUploadBuffer {
     std::size_t capacity{0u};
 };
 
+struct ModStaticMesh {
+    std::vector<Dx12UploadVertex> vertices;  // until uploaded
+    std::vector<std::uint32_t> indices;
+    ModUploadBuffer gpu;
+    std::size_t vertex_bytes{0u}, index_offset{0u};
+    std::uint32_t index_count{0u};
+    bool uploaded{false};
+};
+
 struct ModRenderState {
+    std::map<std::uint32_t, ModStaticMesh> statics;
+    std::uint32_t next_static{1u};
     std::vector<Dx12UploadVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<ModMeshDraw> draws;
@@ -59,6 +71,8 @@ struct ModRenderState {
     std::array<float, 16> camera_view{};
     std::array<float, 16> camera_clip{};
     std::array<float, 6> camera_viewport{};  // scale x/y, centre x/y, offset x/y
+    mod::Vec3 hint{};
+    std::uint32_t hint_age{~0u};  // frames since render_camera_hint
 };
 
 ModRenderState &mod_render() {
@@ -97,9 +111,9 @@ std::array<float, 16> mod_affine_inverse(const std::array<float, 16> &m) noexcep
     return r;
 }
 
-bool mod_ensure_upload(Dx12GeState &s, ModUploadBuffer &upload, std::size_t needed) noexcept {
+bool mod_ensure_upload(Dx12GeState &s, ModUploadBuffer &upload, std::size_t needed, bool exact = false) noexcept {
     if (upload.capacity >= needed && upload.buffer) return true;
-    std::size_t capacity = std::max<std::size_t>({needed, upload.capacity * 2u, 1u << 20u});
+    std::size_t capacity = exact ? needed : std::max<std::size_t>({needed, upload.capacity * 2u, 1u << 20u});
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_UPLOAD;
     D3D12_RESOURCE_DESC desc{};
@@ -282,6 +296,23 @@ struct ModCamera {
 ModCamera mod_find_camera(const Dx12GeState &s) noexcept {
     ModCamera camera;
     if (!dominant_scene_view(s.batches, camera.view, camera.target)) return camera;
+    const ModRenderState &hinted = mod_render();
+    if (hinted.hint_age < 30u) {
+        // The scene view whose camera is nearest the hint.
+        float best = 1e30f;
+        for (const Dx12Batch &batch : s.batches) {
+            if (!batch.hardware_transform || batch.draw.through || batch.draw.clear_mode || !batch.draw.depth_test_enabled)
+                continue;
+            const std::array<float, 16> world = mod_affine_inverse(mod_from_ge_view(batch.transform.view));
+            const float dx = world[12] - hinted.hint.x, dy = world[13] - hinted.hint.y, dz = world[14] - hinted.hint.z;
+            const float d = dx * dx + dy * dy + dz * dz;
+            if (d < best) {
+                best = d;
+                camera.view = batch.transform.view;
+                camera.target = batch.draw.framebuffer_address & 0x001FFFF0u;
+            }
+        }
+    }
     std::uint32_t best_count = 0u;
     for (const Dx12Batch &batch : s.batches) {
         if (!batch.hardware_transform || batch.draw.through || batch.draw.clear_mode || !batch.draw.depth_test_enabled ||
@@ -330,19 +361,60 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
     ModRenderState &m = mod_render();
     if (m.draws.empty() || !camera.valid) return;
     mod_upload_textures(s);
+    // Static meshes go up once.
+    for (auto &[id, mesh] : m.statics) {
+        if (mesh.uploaded) continue;
+        mesh.vertex_bytes = mesh.vertices.size() * sizeof(Dx12UploadVertex);
+        mesh.index_offset = (mesh.vertex_bytes + 255u) & ~std::size_t{255u};
+        const std::size_t bytes = mesh.index_offset + mesh.indices.size() * sizeof(std::uint32_t);
+        if (!mod_ensure_upload(s, mesh.gpu, bytes, true)) continue;
+        std::memcpy(mesh.gpu.mapped, mesh.vertices.data(), mesh.vertex_bytes);
+        std::memcpy(mesh.gpu.mapped + mesh.index_offset, mesh.indices.data(), mesh.indices.size() * sizeof(std::uint32_t));
+        mesh.index_count = static_cast<std::uint32_t>(mesh.indices.size());
+        mesh.vertices = {};
+        mesh.indices = {};
+        mesh.uploaded = true;
+    }
     ModUploadBuffer &upload = m.world_upload[s.frame_cursor];
     const std::size_t vertex_bytes = m.vertices.size() * sizeof(Dx12UploadVertex);
     const std::size_t index_offset = (vertex_bytes + 255u) & ~std::size_t{255u};
     const std::size_t index_bytes = m.indices.size() * sizeof(std::uint32_t);
-    if (!mod_ensure_upload(s, upload, index_offset + index_bytes)) return;
-    std::memcpy(upload.mapped, m.vertices.data(), vertex_bytes);
-    std::memcpy(upload.mapped + index_offset, m.indices.data(), index_bytes);
-    const D3D12_VERTEX_BUFFER_VIEW vb{upload.buffer->GetGPUVirtualAddress(), static_cast<UINT>(vertex_bytes),
-                                      static_cast<UINT>(sizeof(Dx12UploadVertex))};
-    const D3D12_INDEX_BUFFER_VIEW ib{upload.buffer->GetGPUVirtualAddress() + index_offset,
-                                     static_cast<UINT>(index_bytes), DXGI_FORMAT_R32_UINT};
-    s.list->IASetVertexBuffers(0u, 1u, &vb);
-    s.list->IASetIndexBuffer(&ib);
+    const bool dynamic = vertex_bytes != 0u && index_bytes != 0u;
+    if (dynamic) {
+        if (!mod_ensure_upload(s, upload, index_offset + index_bytes)) return;
+        std::memcpy(upload.mapped, m.vertices.data(), vertex_bytes);
+        std::memcpy(upload.mapped + index_offset, m.indices.data(), index_bytes);
+    }
+    // Binds the vertex/index buffers of a draw when they differ from the last.
+    std::uint32_t bound = ~0u;
+    const auto bind = [&](std::uint32_t static_id) -> std::uint32_t {
+        if (static_id == 0u) {
+            if (!dynamic) return 0u;
+            if (bound != 0u) {
+                const D3D12_VERTEX_BUFFER_VIEW vb{upload.buffer->GetGPUVirtualAddress(), static_cast<UINT>(vertex_bytes),
+                                                  static_cast<UINT>(sizeof(Dx12UploadVertex))};
+                const D3D12_INDEX_BUFFER_VIEW ib{upload.buffer->GetGPUVirtualAddress() + index_offset,
+                                                 static_cast<UINT>(index_bytes), DXGI_FORMAT_R32_UINT};
+                s.list->IASetVertexBuffers(0u, 1u, &vb);
+                s.list->IASetIndexBuffer(&ib);
+                bound = 0u;
+            }
+            return 1u;
+        }
+        const auto found = m.statics.find(static_id);
+        if (found == m.statics.end() || !found->second.uploaded) return 0u;
+        if (bound != static_id) {
+            const ModStaticMesh &mesh = found->second;
+            const D3D12_VERTEX_BUFFER_VIEW vb{mesh.gpu.buffer->GetGPUVirtualAddress(), static_cast<UINT>(mesh.vertex_bytes),
+                                              static_cast<UINT>(sizeof(Dx12UploadVertex))};
+            const D3D12_INDEX_BUFFER_VIEW ib{mesh.gpu.buffer->GetGPUVirtualAddress() + mesh.index_offset,
+                                             static_cast<UINT>(mesh.index_count * sizeof(std::uint32_t)), DXGI_FORMAT_R32_UINT};
+            s.list->IASetVertexBuffers(0u, 1u, &vb);
+            s.list->IASetIndexBuffer(&ib);
+            bound = static_id;
+        }
+        return found->second.index_count;
+    };
     s.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     const D3D12_RESOURCE_DESC target_desc = target.color->GetDesc();
     const D3D12_RECT scissor{0, 0, static_cast<LONG>(target_desc.Width), static_cast<LONG>(target_desc.Height)};
@@ -357,6 +429,7 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
     for (int pass = 0; pass < 2; ++pass) {
         for (const ModMeshDraw &d : m.draws) {
             if (d.blend != (pass == 1) || d.index_count == 0u) continue;
+            if (bind(d.static_id) == 0u) continue;
             const std::uint32_t srv = mod_texture_srv(d.texture);
             GeGpuDrawDescriptor draw = camera.reference->draw;
             draw.texture_enabled = srv != 0u;
@@ -371,7 +444,7 @@ void mod_record_world(Dx12GeState &s, const ModCamera &camera, Dx12FramebufferTa
             draw.depth_test_enabled = true;
             draw.depth_write_enabled = !d.blend;
             draw.color_write_mask = 0u;
-            if (d.lines) draw.fog_enabled = false;
+            if (d.lines || d.static_id != 0u) draw.fog_enabled = false;  // imported levels bring their own distances
             std::string error;
             ID3D12PipelineState *pipeline = pipeline_for(s, draw, false, false, false, error);
             if (pipeline == nullptr) continue;
@@ -536,8 +609,15 @@ void render_free_texture(std::uint32_t id) {
     m.textures.erase(found);
 }
 
+void render_camera_hint(const Vec3 &position) {
+    ModRenderState &m = mod_render();
+    m.hint = position;
+    m.hint_age = 0u;
+}
+
 void render_begin_frame() {
     ModRenderState &m = mod_render();
+    if (m.hint_age != ~0u) ++m.hint_age;
     m.vertices.clear();
     m.indices.clear();
     m.draws.clear();
@@ -564,6 +644,49 @@ void render_mesh(const DrawVertex *vertices, std::size_t vertex_count, const std
         if (indices[i] >= vertex_count) throw std::runtime_error("mesh index out of range");
         m.indices.push_back(indices[i]);
     }
+    m.draws.push_back(draw);
+}
+
+std::uint32_t render_create_static(const DrawVertex *vertices, std::size_t vertex_count, const std::uint32_t *indices,
+                                   std::size_t index_count) {
+    ModRenderState &m = mod_render();
+    if (vertex_count == 0u || index_count < 3u) return 0u;
+    ModStaticMesh mesh;
+    mesh.vertices.reserve(vertex_count);
+    for (std::size_t i = 0; i < vertex_count; ++i) {
+        const DrawVertex &v = vertices[i];
+        mesh.vertices.push_back(Dx12UploadVertex{v.x, v.y, v.z, 1.0f, v.rgba, v.u, v.v, 1.0f, 1.0f});
+    }
+    mesh.indices.assign(indices, indices + index_count / 3u * 3u);
+    for (const std::uint32_t index : mesh.indices)
+        if (index >= vertex_count) throw std::runtime_error("static mesh index out of range");
+    const std::uint32_t id = m.next_static++;
+    m.statics.emplace(id, std::move(mesh));
+    return id;
+}
+
+void render_free_static(std::uint32_t id) {
+    ModRenderState &m = mod_render();
+    const auto found = m.statics.find(id);
+    if (found == m.statics.end()) return;
+    if (found->second.gpu.buffer) {
+        Dx12GeState &s = state();
+        for (Dx12FrameResources &frame : s.frames) frame.transient_resources.push_back(found->second.gpu.buffer);
+    }
+    m.statics.erase(found);
+}
+
+void render_static(std::uint32_t id, const Mat4 &world, std::uint32_t texture, bool blend) {
+    ModRenderState &m = mod_render();
+    const auto found = m.statics.find(id);
+    if (found == m.statics.end()) return;
+    ModMeshDraw draw;
+    draw.static_id = id;
+    draw.index_count = found->second.uploaded ? found->second.index_count
+                                              : static_cast<std::uint32_t>(found->second.indices.size());
+    draw.world = world.m;
+    draw.texture = texture;
+    draw.blend = blend;
     m.draws.push_back(draw);
 }
 
@@ -653,6 +776,9 @@ void render_reset() {
     for (const auto &[id, texture] : m.textures)
         if (id != m.font_texture) ids.push_back(id);
     for (const std::uint32_t id : ids) render_free_texture(id);
+    std::vector<std::uint32_t> statics;
+    for (const auto &[id, mesh] : m.statics) statics.push_back(id);
+    for (const std::uint32_t id : statics) render_free_static(id);
 }
 
 CameraInfo render_camera() {

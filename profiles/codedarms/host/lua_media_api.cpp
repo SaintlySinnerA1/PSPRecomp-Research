@@ -7,6 +7,7 @@
 #include "mod_anim.hpp"
 #include "mod_assets.hpp"
 #include "mod_audio.hpp"
+#include "mod_collision.hpp"
 #include "mod_dao.hpp"
 #include "mod_render.hpp"
 
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <new>
@@ -447,6 +449,12 @@ int l_render_stats(lua_State *L) {
 
 // --- HUD ----------------------------------------------------------------------
 
+// render.camera_hint(x, y, z): roughly where the scene camera is this frame.
+int l_render_camera_hint(lua_State *L) {
+    mod::render_camera_hint(arg_vec3(L, 1));
+    return 0;
+}
+
 // hud.rect(x, y, w, h[, colour])
 int l_hud_rect(lua_State *L) {
     mod::hud_rect(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)),
@@ -604,6 +612,395 @@ int l_dao_count(lua_State *L) {
     return 1;
 }
 
+// --- Dragon Age levels -----------------------------------------------------
+
+constexpr const char *kLevelType = "mod.daolevel";
+
+struct LevelPieceGpu {
+    std::uint32_t mesh{0};
+    std::uint32_t texture{0};
+    bool blend{false};
+    std::uint32_t triangles{0};
+};
+
+struct LevelBox {
+    std::string name;
+    std::vector<LevelPieceGpu> pieces;
+    std::vector<std::uint32_t> textures;
+    std::vector<mod::Vec3> collision;  // level space
+    mod::Vec3 min, max;
+    std::size_t instances{0}, triangles{0};
+    mod::Mat4 world;         // level space -> game
+    mod::Mat4 inverse;       // game -> level space
+    bool collides{false};
+    ~LevelBox() {
+        for (const LevelPieceGpu &piece : pieces) mod::render_free_static(piece.mesh);
+        for (const std::uint32_t texture : textures) mod::render_free_texture(texture);
+        if (collides) mod::collision_world().clear();
+    }
+};
+
+LevelBox &check_level(lua_State *L, int index) { return *static_cast<LevelBox *>(luaL_checkudata(L, index, kLevelType)); }
+
+// Level space (DAO: Z up, metres) to the game: (x, y, z) -> (-x, z, y),
+// scaled, turned by yaw about +Y, with level point `from` landing on `to`.
+mod::Mat4 level_world(const mod::Vec3 &to, float yaw, float scale, const mod::Vec3 &from) {
+    mod::Mat4 axes;
+    axes(0, 0) = -1.0f;
+    axes(1, 0) = 0.0f;
+    axes(2, 0) = 0.0f;
+    axes(0, 1) = 0.0f;
+    axes(1, 1) = 0.0f;
+    axes(2, 1) = 1.0f;
+    axes(0, 2) = 0.0f;
+    axes(1, 2) = 1.0f;
+    axes(2, 2) = 0.0f;
+    mod::Mat4 shift;
+    shift(0, 3) = -from.x;
+    shift(1, 3) = -from.y;
+    shift(2, 3) = -from.z;
+    return mod::place(to, yaw, scale) * axes * shift;
+}
+
+// Inverse of an affine matrix whose 3x3 part is rotation * uniform scale.
+mod::Mat4 similarity_inverse(const mod::Mat4 &m) {
+    const float s2 = m(0, 0) * m(0, 0) + m(1, 0) * m(1, 0) + m(2, 0) * m(2, 0);
+    mod::Mat4 r;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) r(i, j) = m(j, i) / s2;
+    for (int i = 0; i < 3; ++i) r(i, 3) = -(r(i, 0) * m(0, 3) + r(i, 1) * m(1, 3) + r(i, 2) * m(2, 3));
+    return r;
+}
+
+void level_apply_collision(LevelBox &level) {
+    std::vector<mod::Vec3> triangles;
+    triangles.reserve(level.collision.size());
+    for (const mod::Vec3 &p : level.collision) triangles.push_back(mod::transform_point(level.world, p));
+    mod::collision_world().set(std::move(triangles));
+}
+
+// dao.level(name[, {water=false, vistas=true, collision=true, light={x,y,z}, ambient=0.5}])
+int l_dao_level(lua_State *L) {
+    mod::dao::LevelOptions options;
+    options.water = field_bool(L, 2, "water", false);
+    options.vistas = field_bool(L, 2, "vistas", true);
+    options.collision = field_bool(L, 2, "collision", true);
+    const float ambient = field_float(L, 2, "ambient", 0.5f);
+    const bool untextured = field_bool(L, 2, "untextured", false);
+    mod::Vec3 light{0.35f, -0.45f, 0.82f};  // level space, towards the light
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "light");
+        if (lua_istable(L, -1)) {
+            float v[3];
+            for (int i = 0; i < 3; ++i) {
+                lua_rawgeti(L, -1, i + 1);
+                v[i] = static_cast<float>(luaL_optnumber(L, -1, 0.0));
+                lua_pop(L, 1);
+            }
+            light = {v[0], v[1], v[2]};
+        }
+        lua_pop(L, 1);
+    }
+    {
+        const float length = std::sqrt(light.x * light.x + light.y * light.y + light.z * light.z);
+        if (length > 0.0f) light = {light.x / length, light.y / length, light.z / length};
+    }
+    mod::dao::Level level = mod::dao::load_level(luaL_checkstring(L, 1), options);
+    LevelBox *box = new_box<LevelBox>(L, kLevelType);
+    box->name = level.name;
+    box->min = level.min;
+    box->max = level.max;
+    box->instances = level.instances;
+    for (const mod::Image &image : level.images) box->textures.push_back(mod::render_create_texture(image));
+    std::vector<mod::DrawVertex> vertices;
+    std::size_t skipped = 0;
+    for (const mod::dao::LevelPiece &piece : level.pieces) {
+        if (piece.image < 0 && !untextured) {
+            skipped += piece.indices.size() / 3u;
+            continue;
+        }
+        vertices.resize(piece.vertices.size());
+        for (std::size_t i = 0; i < piece.vertices.size(); ++i) {
+            const mod::ModelVertex &v = piece.vertices[i];
+            const float d = v.normal.x * light.x + v.normal.y * light.y + v.normal.z * light.z;
+            const float shade = ambient + (1.0f - ambient) * std::max(0.0f, d);
+            vertices[i] = {v.position.x, v.position.y, v.position.z, v.u, v.v, mod::pack_rgba(shade, shade, shade, 1.0f)};
+        }
+        LevelPieceGpu gpu;
+        gpu.mesh = mod::render_create_static(vertices.data(), vertices.size(), piece.indices.data(), piece.indices.size());
+        gpu.texture = piece.image >= 0 && static_cast<std::size_t>(piece.image) < box->textures.size() ? box->textures[piece.image] : 0u;
+        gpu.blend = piece.blend;
+        gpu.triangles = static_cast<std::uint32_t>(piece.indices.size() / 3u);
+        box->triangles += piece.indices.size() / 3u;
+        if (gpu.mesh != 0u) box->pieces.push_back(gpu);
+    }
+    box->collision = std::move(level.collision);
+    box->world = level_world({}, 0.0f, 1.0f, {});
+    box->inverse = similarity_inverse(box->world);
+    for (const std::string &warning : level.warnings) console_print("level " + level.name + ": " + warning);
+    if (skipped != 0u) console_print("level " + level.name + ": " + std::to_string(skipped) + " untextured triangles skipped");
+    return 1;
+}
+
+// lvl:place(gx, gy, gz, scale[, lx, ly, lz[, yaw]]): level point (lx, ly, lz)
+// lands on game point (gx, gy, gz).
+int l_level_place(lua_State *L) {
+    LevelBox &level = check_level(L, 1);
+    const mod::Vec3 to = arg_vec3(L, 2);
+    const float scale = static_cast<float>(luaL_checknumber(L, 5));
+    mod::Vec3 from{};
+    if (!lua_isnoneornil(L, 6)) from = arg_vec3(L, 6);
+    const float yaw = opt_float(L, 9, 0.0f);
+    if (!(scale > 0.0f)) return luaL_error(L, "scale must be positive");
+    level.world = level_world(to, yaw, scale, from);
+    level.inverse = similarity_inverse(level.world);
+    if (level.collides) level_apply_collision(level);
+    return 0;
+}
+
+// The player's eye as the camera hint (see render_camera_hint).
+void hint_player_camera(lua_State *L) {
+    lua_getglobal(L, "game");
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        return;
+    }
+    lua_getfield(L, -1, "pos");
+    if (lua_pcall(L, 0, 3, 0) == LUA_OK) {
+        if (lua_isnumber(L, -3))
+            mod::render_camera_hint({static_cast<float>(lua_tonumber(L, -3)), static_cast<float>(lua_tonumber(L, -2)) + 5.0f,
+                                     static_cast<float>(lua_tonumber(L, -1))});
+        lua_pop(L, 3);
+    } else {
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+int l_level_draw(lua_State *L) {
+    LevelBox &level = check_level(L, 1);
+    hint_player_camera(L);
+    for (const LevelPieceGpu &piece : level.pieces) mod::render_static(piece.mesh, level.world, piece.texture, piece.blend);
+    return 0;
+}
+
+// lvl:collide(on[, replace_game_level = true])
+int l_level_collide(lua_State *L) {
+    LevelBox &level = check_level(L, 1);
+    const bool on = lua_toboolean(L, 2) != 0;
+    mod::collision_replace_level(lua_isnoneornil(L, 3) || lua_toboolean(L, 3) != 0);
+    if (on) level_apply_collision(level);
+    else if (level.collides) mod::collision_world().clear();
+    level.collides = on;
+    mod::collision_hooks_sync(runtime());
+    return 0;
+}
+
+int push_vec3(lua_State *L, const mod::Vec3 &v) {
+    lua_pushnumber(L, v.x);
+    lua_pushnumber(L, v.y);
+    lua_pushnumber(L, v.z);
+    return 3;
+}
+
+int l_level_to_game(lua_State *L) { return push_vec3(L, mod::transform_point(check_level(L, 1).world, arg_vec3(L, 2))); }
+int l_level_to_level(lua_State *L) { return push_vec3(L, mod::transform_point(check_level(L, 1).inverse, arg_vec3(L, 2))); }
+
+// lvl:raycast(ax, ay, az, bx, by, bz) -> x, y, z, nx, ny, nz (game space) or nil
+int l_level_raycast(lua_State *L) {
+    check_level(L, 1);
+    mod::CollisionHit hit;
+    if (!mod::collision_world().segment(arg_vec3(L, 2), arg_vec3(L, 5), hit)) return 0;
+    push_vec3(L, hit.point);
+    push_vec3(L, hit.normal);
+    return 6;
+}
+
+// lvl:ground(x, z[, from_y]) -> y of the highest floor below from_y
+int l_level_ground(lua_State *L) {
+    check_level(L, 1);
+    const float x = static_cast<float>(luaL_checknumber(L, 2)), z = static_cast<float>(luaL_checknumber(L, 3));
+    const float from = opt_float(L, 4, 100000.0f);
+    mod::CollisionHit hit;
+    if (!mod::collision_world().segment({x, from, z}, {x, -100000.0f, z}, hit)) return 0;
+    lua_pushnumber(L, hit.point.y);
+    return 1;
+}
+
+int l_level_info(lua_State *L) {
+    const LevelBox &level = check_level(L, 1);
+    lua_createtable(L, 0, 10);
+    lua_pushstring(L, level.name.c_str());
+    lua_setfield(L, -2, "name");
+    lua_pushinteger(L, static_cast<lua_Integer>(level.instances));
+    lua_setfield(L, -2, "instances");
+    lua_pushinteger(L, static_cast<lua_Integer>(level.pieces.size()));
+    lua_setfield(L, -2, "pieces");
+    lua_pushinteger(L, static_cast<lua_Integer>(level.triangles));
+    lua_setfield(L, -2, "triangles");
+    lua_pushinteger(L, static_cast<lua_Integer>(level.textures.size()));
+    lua_setfield(L, -2, "textures");
+    lua_pushinteger(L, static_cast<lua_Integer>(level.collision.size() / 3u));
+    lua_setfield(L, -2, "collision_triangles");
+    const auto vec = [&](const char *name, const mod::Vec3 &v) {
+        lua_createtable(L, 3, 0);
+        lua_pushnumber(L, v.x);
+        lua_rawseti(L, -2, 1);
+        lua_pushnumber(L, v.y);
+        lua_rawseti(L, -2, 2);
+        lua_pushnumber(L, v.z);
+        lua_rawseti(L, -2, 3);
+        lua_setfield(L, -2, name);
+    };
+    vec("min", level.min);
+    vec("max", level.max);
+    return 1;
+}
+
+// lvl:pieces() -> list of {texture = id, triangles = n, blend = bool}
+int l_level_pieces(lua_State *L) {
+    const LevelBox &level = check_level(L, 1);
+    lua_createtable(L, static_cast<int>(level.pieces.size()), 0);
+    for (std::size_t i = 0; i < level.pieces.size(); ++i) {
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, level.pieces[i].texture);
+        lua_setfield(L, -2, "texture");
+        lua_pushinteger(L, level.pieces[i].triangles);
+        lua_setfield(L, -2, "triangles");
+        lua_pushboolean(L, level.pieces[i].blend);
+        lua_setfield(L, -2, "blend");
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int l_level_free(lua_State *L) {
+    LevelBox &level = check_level(L, 1);
+    for (const LevelPieceGpu &piece : level.pieces) mod::render_free_static(piece.mesh);
+    for (const std::uint32_t texture : level.textures) mod::render_free_texture(texture);
+    level.pieces.clear();
+    level.textures.clear();
+    if (level.collides) mod::collision_world().clear();
+    level.collides = false;
+    mod::collision_hooks_sync(runtime());
+    return 0;
+}
+
+// --- GFF 3.2 (areas .are, creatures .utc, items .uti...) as Lua tables ----
+
+class Gff3Reader {
+public:
+    Gff3Reader(lua_State *L, std::vector<std::uint8_t> bytes) : L_(L), b_(std::move(bytes)) {
+        if (b_.size() < 56u || std::memcmp(b_.data() + 4, "V3.2", 4) != 0) luaL_error(L, "not a GFF 3.2 file");
+        for (int i = 0; i < 12; ++i) h_[i] = u32(8u + 4u * i);
+    }
+    void push_root() {
+        lua_pushstring(L_, std::string(reinterpret_cast<const char *>(b_.data()), 4).c_str());
+        push_struct(0u, 0);
+    }
+
+private:
+    std::uint32_t u32(std::size_t at) const {
+        if (at + 4u > b_.size()) luaL_error(L_, "GFF data out of range");
+        return static_cast<std::uint32_t>(b_[at]) | (b_[at + 1] << 8) | (b_[at + 2] << 16) | (static_cast<std::uint32_t>(b_[at + 3]) << 24);
+    }
+    float f32(std::size_t at) const {
+        const std::uint32_t bits = u32(at);
+        float f;
+        std::memcpy(&f, &bits, 4);
+        return f;
+    }
+    std::string label(std::uint32_t i) const {
+        const std::size_t at = h_[4] + i * 16u;
+        if (at + 16u > b_.size()) return "?";
+        std::string s(reinterpret_cast<const char *>(b_.data() + at), 16);
+        return s.substr(0, s.find('\0'));
+    }
+    void push_struct(std::uint32_t index, int depth) {
+        if (depth > 32) luaL_error(L_, "GFF nesting too deep");
+        const std::size_t at = h_[0] + index * 12u;
+        const std::uint32_t data = u32(at + 4u), count = u32(at + 8u);
+        lua_createtable(L_, 0, static_cast<int>(count) + 1);
+        lua_pushinteger(L_, static_cast<lua_Integer>(static_cast<std::int32_t>(u32(at))));
+        lua_setfield(L_, -2, "_type");
+        for (std::uint32_t k = 0; k < count; ++k) {
+            const std::uint32_t field = count == 1u ? data : u32(h_[8] + data + k * 4u);  // field indices
+            push_field(field, depth);
+        }
+    }
+    void push_field(std::uint32_t index, int depth) {
+        const std::size_t at = h_[2] + index * 12u;
+        const std::uint32_t type = u32(at), name = u32(at + 4u);
+        const std::size_t d = at + 8u;
+        const std::size_t far = h_[6] + u32(d);  // field data
+        switch (type) {
+        case 0: lua_pushinteger(L_, b_.at(d)); break;
+        case 1: lua_pushinteger(L_, static_cast<std::int8_t>(b_.at(d))); break;
+        case 2: lua_pushinteger(L_, u32(d) & 0xFFFFu); break;
+        case 3: lua_pushinteger(L_, static_cast<std::int16_t>(u32(d) & 0xFFFFu)); break;
+        case 4: lua_pushinteger(L_, u32(d)); break;
+        case 5: lua_pushinteger(L_, static_cast<std::int32_t>(u32(d))); break;
+        case 6:
+        case 7: lua_pushinteger(L_, static_cast<lua_Integer>(u32(far) | (static_cast<std::uint64_t>(u32(far + 4u)) << 32))); break;
+        case 8: lua_pushnumber(L_, f32(d)); break;
+        case 9: {
+            std::uint64_t bits = u32(far) | (static_cast<std::uint64_t>(u32(far + 4u)) << 32);
+            double v;
+            std::memcpy(&v, &bits, 8);
+            lua_pushnumber(L_, v);
+            break;
+        }
+        case 10: {
+            const std::uint32_t n = u32(far);
+            if (far + 4u + n > b_.size()) luaL_error(L_, "GFF string out of range");
+            lua_pushlstring(L_, reinterpret_cast<const char *>(b_.data() + far + 4u), n);
+            break;
+        }
+        case 11: {
+            const std::uint8_t n = b_.at(far);
+            if (far + 1u + n > b_.size()) luaL_error(L_, "GFF resref out of range");
+            lua_pushlstring(L_, reinterpret_cast<const char *>(b_.data() + far + 1u), n);
+            break;
+        }
+        case 12: lua_pushinteger(L_, static_cast<std::int32_t>(u32(far + 4u))); break;  // string ref
+        case 14: push_struct(u32(d), depth + 1); break;
+        case 15: {
+            const std::size_t list = h_[10] + u32(d);
+            const std::uint32_t n = u32(list);
+            lua_createtable(L_, static_cast<int>(std::min<std::uint32_t>(n, 4096u)), 0);
+            for (std::uint32_t i = 0; i < n; ++i) {
+                push_struct(u32(list + 4u + i * 4u), depth + 1);
+                lua_rawseti(L_, -2, static_cast<lua_Integer>(i + 1));
+            }
+            break;
+        }
+        case 16:
+        case 17: {
+            const int n = type == 16 ? 4 : 3;
+            lua_createtable(L_, n, 0);
+            for (int i = 0; i < n; ++i) {
+                lua_pushnumber(L_, f32(far + 4u * i));
+                lua_rawseti(L_, -2, i + 1);
+            }
+            break;
+        }
+        default: lua_pushnil(L_); break;
+        }
+        lua_setfield(L_, -2, label(name).c_str());
+    }
+
+    lua_State *L_;
+    std::vector<std::uint8_t> b_;
+    std::uint32_t h_[12]{};
+};
+
+// dao.gff3(name) -> file type ("ARE ", "UTC "...), table
+int l_dao_gff3(lua_State *L) {
+    Gff3Reader reader(L, mod::dao::read(luaL_checkstring(L, 1)));
+    reader.push_root();
+    return 2;
+}
+
 int l_dt(lua_State *L) {
     lua_pushnumber(L, g_dt);
     return 1;
@@ -618,6 +1015,22 @@ const luaL_Reg kDaoFunctions[] = {
     {"root", guarded<l_dao_root>},
     {"find", guarded<l_dao_find>},
     {"count", guarded<l_dao_count>},
+    {"level", guarded<l_dao_level>},
+    {"gff3", guarded<l_dao_gff3>},
+    {nullptr, nullptr},
+};
+
+const luaL_Reg kLevelMethods[] = {
+    {"place", guarded<l_level_place>},
+    {"draw", guarded<l_level_draw>},
+    {"collide", guarded<l_level_collide>},
+    {"to_game", guarded<l_level_to_game>},
+    {"to_level", guarded<l_level_to_level>},
+    {"raycast", guarded<l_level_raycast>},
+    {"ground", guarded<l_level_ground>},
+    {"info", guarded<l_level_info>},
+    {"pieces", guarded<l_level_pieces>},
+    {"free", guarded<l_level_free>},
     {nullptr, nullptr},
 };
 
@@ -648,6 +1061,7 @@ const luaL_Reg kRenderFunctions[] = {
     {"camera", guarded<l_render_camera>},
     {"to_screen", guarded<l_render_to_screen>},
     {"stats", guarded<l_render_stats>},
+    {"camera_hint", guarded<l_render_camera_hint>},
     {nullptr, nullptr},
 };
 
@@ -701,6 +1115,7 @@ void open_media_api(lua_State *L) {
     make_type(L, kModelType, kModelMethods, gc_box<ModelBox>);
     make_type(L, kInstanceType, kInstanceMethods, gc_box<InstanceBox>);
     make_type(L, kSoundType, nullptr, gc_box<SoundBox>);
+    make_type(L, kLevelType, kLevelMethods, gc_box<LevelBox>);
     set_global_library(L, "model", kModelFunctions);
     set_global_library(L, "render", kRenderFunctions);
     set_global_library(L, "hud", kHudFunctions);

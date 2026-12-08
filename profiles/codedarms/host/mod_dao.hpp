@@ -45,4 +45,35 @@ struct LoadOptions {
 // is turned from DAO's Z-up (front +Y) into the game's Y-up, front +Z.
 Model load_model(const std::string &mmh, const LoadOptions &options);
 
+// Adds an archive (or every archive in a folder) to the index.
+void mount(const std::filesystem::path &path);
+
+// A level ("lak403d", a folder in packages/core/env): every placed model of
+// every room, baked into level space and merged by texture, plus the static
+// collision from <level>.opf. Level space is DAO's: Z up, metres.
+struct LevelPiece {
+    std::vector<ModelVertex> vertices;  // level space
+    std::vector<std::uint32_t> indices;
+    int image{-1};  // into Level::images
+    bool blend{false};
+};
+
+struct Level {
+    std::string name;
+    std::vector<LevelPiece> pieces;
+    std::vector<Image> images;
+    std::vector<Vec3> collision;  // triangle list, level space
+    Vec3 min{1e30f, 1e30f, 1e30f}, max{-1e30f, -1e30f, -1e30f};  // drawn geometry
+    std::size_t instances{0};
+    std::vector<std::string> warnings;
+};
+
+struct LevelOptions {
+    bool water{false};
+    bool vistas{true};  // distant mountains (vst_*)
+    bool collision{true};
+};
+
+Level load_level(const std::string &name, const LevelOptions &options);
+
 } // namespace vcs::mod::dao
