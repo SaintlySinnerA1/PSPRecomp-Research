@@ -84,4 +84,13 @@ inline Mat4 place(const Vec3 &position, float yaw, float scale) {
     return compose(position, {0.0f, std::sin(half), 0.0f, std::cos(half)}, {scale, scale, scale});
 }
 
+// The same, tilted by pitch radians about the model's own X axis first
+// (pitch > 0 lifts its +Z end): an arrow along its flight.
+inline Mat4 place(const Vec3 &position, float yaw, float scale, float pitch) {
+    const float hy = yaw * 0.5f, hp = -pitch * 0.5f;
+    const float cy = std::cos(hy), sy = std::sin(hy), cp = std::cos(hp), sp = std::sin(hp);
+    // (0, sy, 0, cy) * (sp, 0, 0, cp)
+    return compose(position, {cy * sp, sy * cp, -sy * sp, cy * cp}, {scale, scale, scale});
+}
+
 } // namespace vcs::mod

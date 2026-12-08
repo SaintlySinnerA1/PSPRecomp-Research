@@ -1043,8 +1043,12 @@ local SOLDIER_KITS = {
 }
 local SOLDIER_HEAD = {"hm_uhm_basa_0.mmh", "hm_uem_basa_0.mmh", "hm_ulm_basa_0.mmh"}
 local SOLDIER_ANIMS = {"mh_c.sw_*", "mh_c.bw_*", "mh_c.rct_*", "mh_m.cmov_rf", "mh_c.tal_wcry"}
-local GEAR = {sword = "w_lsw_ls01a_0.mmh", shield = "w_shd_kita_0.mmh", bow = "w_lbw_lb01a_0.mmh"}
+local GEAR = {sword = "w_lsw_ls01a_0.mmh", shield = "w_shd_kita_0.mmh", bow = "w_lbw_lb01a_0.mmh",
+              quiver = "w_qui_qu01a_0.mmh"}
 local HAND_R, HAND_L = "Prop01", "Prop02"   -- DAO's weapon hard points (right hand, left hand)
+-- A quiver across the back from Prop09 (the upper back), solved from that
+-- joint's axes: the quiver's -Y end (the arrows) up over the right shoulder.
+local BACK, QUIVER_AT = "Prop09", {at = {-0.02, 0.01, 0.34}, rot = {65.6, 0.5, 176}}
 local MAX_SOLDIERS = 300  -- skinned on the GPU: 100 hold 60 fps, 300 about 50
 local SOLDIER_HP = 100
 local SOLDIER_HIT = 16          -- dragon hit points per sword blow
@@ -1063,7 +1067,7 @@ local DS_KITS = {
   {body = "cn_bdy_glkc_0.mmh", parts = {"cn_hed_glk3a_0.mmh", "cn_eye_glka_0.mmh"}, archers = 0.6},
 }
 local DS_GEAR = {sword = "w_lsw_dssa_0.mmh", axe = "w_axe_dsaxa_0.mmh", mace = "w_mce_dsmca_0.mmh",
-                 shield = "w_shd_dssa_0.mmh", bow = "w_sbw_dssba_0.mmh"}
+                 shield = "w_shd_dssa_0.mmh", bow = "w_sbw_dssba_0.mmh", quiver = "w_qui_qu03a_0.mmh"}
 local DS_HP = 75                -- the horde outnumbers Ferelden; each one is frailer
 local UNIT_HIT = 20             -- a blow between soldiers and darkspawn
 local UNIT_ARROW = 12
@@ -1073,6 +1077,7 @@ local ENGAGE = 35               -- m: soldiers leave the dragon for darkspawn th
 local MELEE = 1.5               -- m between a fighter and its foe
 
 local kit = nil   -- loaded models: {bodies = {model...}, sword, shield, bow (instances)}
+local arrows, stuck = {}, {}  -- in flight; stuck in someone or the ground (see Arrows)
 local dskit = nil -- the darkspawn's: {bodies = {{model, archers}...}, gear = {name = instance}}
 local sides = {fer = {}, ds = {}}  -- the living on each side, rebuilt every frame
 
@@ -1249,7 +1254,7 @@ local function spawn_soldiers(n, at)
       slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5, cd = math.random() * 1.5, t = 0,
       side = "fer",
     }
-    if archer then s.gl = k.bow else s.gr, s.gl = k.sword, k.shield end
+    if archer then s.gl, s.gq = k.bow, k.quiver else s.gr, s.gl = k.sword, k.shield end
     s.inst:time(math.random() * 0.5)
     soldiers[#soldiers + 1] = s
     srun(s)
@@ -1280,7 +1285,7 @@ local function spawn_darkspawn(n, at)
       slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5,
       cd = math.random() * 1.5, t = 0,
     }
-    if archer then s.gl = k.gear.bow
+    if archer then s.gl, s.gq = k.gear.bow, k.gear.quiver
     else
       local blades = {k.gear.sword, k.gear.axe, k.gear.mace}
       s.gr = blades[math.random(3)]
@@ -1302,6 +1307,7 @@ end
 
 local function clear_soldiers()
   for _, s in ipairs(soldiers) do s.gone = true end
+  arrows, stuck = {}, {}
   soldiers = {}
   sides = {fer = {}, ds = {}}
   if D then D.target = nil end
@@ -1318,17 +1324,42 @@ local function clear_darkspawn()
   S.ds_seen = false
 end
 
-local arrows = {}
+-- Arrows: DAO's own arrow (plc_arrow_01: nock at the origin, 0.91 m along
+-- +Z to the head) on a shallow arc from the bow hand. Those that find a
+-- soldier or a darkspawn stay in them; misses end in the ground.
+local ARROW_MODEL, ARROW_LEN = "plc_arrow_01.mmh", 0.91
+local MAX_STUCK = 400
+local arrow_inst = nil
+
+local function arrow_model()
+  if arrow_inst == nil then
+    local ok, mdl = pcall(model.load, "dao:" .. ARROW_MODEL)
+    arrow_inst = ok and mdl:instance() or false
+    if not ok then print("dao_dragon: " .. ARROW_MODEL .. ": " .. tostring(mdl)) end
+  end
+  return arrow_inst
+end
+
+local function bow_hand(s)
+  local x, y, z = s.inst:node(HAND_L)
+  if x then return x, y, z end
+  return s.x, s.y + 1.5 * M, s.z
+end
+
+local function loose(s, tx, ty, tz, extra)
+  local sx, sy, sz = bow_hand(s)
+  local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2 + (tz - sz) ^ 2)
+  local a = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = math.max(0.05, d / (45 * M)), from = s, arc = d * 0.04}
+  for k, v in pairs(extra or {}) do a[k] = v end
+  arrows[#arrows + 1] = a
+end
 
 local function soldier_shoot(s)
   if not D then return end
   local tx, ty, tz = D.inst:node("Spine04")
   if not tx then tx, ty, tz = D.x, D.y + m(3), D.z end
-  local sx, sy, sz = s.x, s.y + 1.5 * M, s.z
   local spread = m(1.5)
-  tx, ty, tz = tx + (math.random() - 0.5) * spread, ty + (math.random() - 0.5) * spread, tz + (math.random() - 0.5) * spread
-  local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2 + (tz - sz) ^ 2)
-  arrows[#arrows + 1] = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = d / (45 * M), from = s}
+  loose(s, tx + (math.random() - 0.5) * spread, ty + (math.random() - 0.5) * spread, tz + (math.random() - 0.5) * spread)
 end
 
 -- An arrow at a soldier, a darkspawn or (foe nil) the player. It follows its
@@ -1336,11 +1367,32 @@ end
 local function unit_shoot(s, foe)
   local tx, ty, tz
   if foe then tx, ty, tz = foe.x, foe.y + 1.2 * M, foe.z else tx, ty, tz = game.pos(); ty = ty + 1.2 * M end
-  local sx, sy, sz = s.x, s.y + 1.5 * M, s.z
-  local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2 + (tz - sz) ^ 2)
-  arrows[#arrows + 1] = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = math.max(0.05, d / (45 * M)), from = s,
-    foe = foe, player = foe == nil, hits = math.random() < 0.75,
-    miss = {(math.random() - 0.5) * 2.5 * M, (math.random() - 0.5) * 1.5 * M, (math.random() - 0.5) * 2.5 * M}}
+  loose(s, tx, ty, tz, {foe = foe, player = foe == nil, hits = math.random() < 0.75,
+    miss = {(math.random() - 0.5) * 2.5 * M, (math.random() - 0.5) * 1.5 * M, (math.random() - 0.5) * 2.5 * M}})
+end
+
+-- Where an arrow is and which way it points, f of the way along.
+local function arrow_at(a, f)
+  local dx, dy, dz = a.b[1] - a.a[1], a.b[2] - a.a[2], a.b[3] - a.a[3]
+  local x, y, z = a.a[1] + dx * f, a.a[2] + dy * f + a.arc * 4 * f * (1 - f), a.a[3] + dz * f
+  local vy = dy + a.arc * 4 * (1 - 2 * f)
+  return x, y, z, math.atan(dx, dz), math.atan(vy, math.sqrt(dx * dx + dz * dz))
+end
+
+local function stick(a, foe)
+  local x, y, z, yaw, pitch = arrow_at(a, 1)
+  if #stuck >= MAX_STUCK then table.remove(stuck, 1) end
+  if foe then
+    -- Kept in the foe's own frame: it turns and walks with them.
+    local c, sn = math.cos(-foe.yaw), math.sin(-foe.yaw)
+    local ox, oz = x - foe.x, z - foe.z
+    stuck[#stuck + 1] = {foe = foe, ox = ox * c + oz * sn, oy = y - foe.y, oz = -ox * sn + oz * c,
+                         yaw = yaw - foe.yaw, pitch = pitch, t = 0}
+  else
+    local g = ground(x, z, y + 1 * M)
+    if not g or y - g > 3 * M then return end
+    stuck[#stuck + 1] = {x = x, y = g + 0.15 * M, z = z, yaw = yaw, pitch = -0.7 - math.random() * 0.4, t = 0}
+  end
 end
 
 local function update_arrows(dt)
@@ -1355,26 +1407,46 @@ local function update_arrows(dt)
       a.b[1], a.b[2], a.b[3] = tx, ty, tz
     end
     if a.t >= a.time then
-      if a.foe then
-        if a.hits and not a.foe.dead then soldier_hurt(a.foe, UNIT_ARROW, "arrow") end
+      if a.foe and a.foe.gone then
+        -- (sent home in flight)
+      elseif a.foe then
+        if a.hits and not a.foe.dead then soldier_hurt(a.foe, UNIT_ARROW, "arrow"); stick(a, a.foe)
+        elseif not a.hits then stick(a, nil) end
       elseif a.player then
-        if a.hits then hurt_player(PLAYER_ARROW) end
+        if a.hits then hurt_player(PLAYER_ARROW) else stick(a, nil) end
       else
         dragon_take(ARROW_HIT, a.from)
       end
       table.remove(arrows, i)
     end
   end
+  for i = #stuck, 1, -1 do
+    local k = stuck[i]
+    k.t = k.t + dt
+    if (k.foe and k.foe.gone) or k.t > 40 then table.remove(stuck, i) end
+  end
 end
 
 local function draw_arrows()
+  local inst = arrow_model()
+  if not inst then return end
+  local len = ARROW_LEN * M
   for _, a in ipairs(arrows) do
-    local f = a.t / a.time
-    local x, y, z = a.a[1] + (a.b[1] - a.a[1]) * f, a.a[2] + (a.b[2] - a.a[2]) * f, a.a[3] + (a.b[3] - a.a[3]) * f
-    local dx, dy, dz = a.b[1] - a.a[1], a.b[2] - a.a[2], a.b[3] - a.a[3]
-    local l = math.max(1e-3, math.sqrt(dx * dx + dy * dy + dz * dz))
-    local k = 0.8 * M / l
-    render.line(x - dx * k, y - dy * k, z - dz * k, x, y, z, "#6b5236", 2)
+    local x, y, z, yaw, pitch = arrow_at(a, a.t / a.time)
+    -- (x, y, z) is the head: the model starts at the nock.
+    local c = math.cos(pitch)
+    inst:draw(x - math.sin(yaw) * c * len, y - math.sin(pitch) * len, z - math.cos(yaw) * c * len, yaw, M, {pitch = pitch})
+  end
+  for _, k in ipairs(stuck) do
+    local x, y, z, yaw = k.x, k.y, k.z, k.yaw
+    if k.foe then
+      local f = k.foe
+      local cy, sy = math.cos(f.yaw), math.sin(f.yaw)
+      x, y, z, yaw = f.x + k.ox * cy + k.oz * sy, f.y + k.oy, f.z - k.ox * sy + k.oz * cy, k.yaw + f.yaw
+    end
+    -- A third of it in the body (or the ground).
+    local c, back = math.cos(k.pitch), len * 0.65
+    inst:draw(x - math.sin(yaw) * c * back, y - math.sin(k.pitch) * back, z - math.cos(yaw) * c * back, yaw, M, {pitch = k.pitch})
   end
 end
 
@@ -1677,6 +1749,11 @@ local function draw_soldiers(dt)
     local t2 = game.clock()
     if s.gr then s.gr:draw_on(s.inst, HAND_R, opts) end
     if s.gl then s.gl:draw_on(s.inst, HAND_L, opts) end
+    if s.gq then
+      local q = QUIVER_AT
+      if opts then q = {at = QUIVER_AT.at, rot = QUIVER_AT.rot, tint = opts.tint} end
+      s.gq:draw_on(s.inst, BACK, q)
+    end
     local pf = S.perf
     if pf then
       pf.d_upd = (pf.d_upd or 0) + (t1 - t0); pf.d_body = (pf.d_body or 0) + (t2 - t1)

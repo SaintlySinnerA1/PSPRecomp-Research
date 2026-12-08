@@ -139,10 +139,17 @@ last one game frame, so draw every frame.
 `inst:time(t)` jumps, `inst:speed(s)` changes the rate, `inst:play(nil)`
 returns to the bind pose.
 
-`item:draw_on(holder, node[, {tint, lit}])` draws an instance placed by a
-node of another instance as of the holder's last draw (its scale carries
-over): a sword in a hand, a shield on an arm. One instance of a prop can be
-drawn on many holders in a frame.
+`item:draw_on(holder, node[, {tint, lit, at, rot}])` draws an instance
+placed by a node of another instance as of the holder's last draw (its scale
+carries over): a sword in a hand, a shield on an arm. `at = {x, y, z}`
+(model units) and `rot = {x, y, z}` (degrees about the node's own X, then Y,
+then Z) shift it from the node: `dao_dragon` hangs DAO's quivers on `Prop09`
+this way. One instance of a prop can be drawn on many holders in a frame.
+
+`inst:draw(x, y, z, yaw, scale, {pitch = a})` tilts the model's +Z end up by
+`a` radians before the yaw turns it (an arrow along its flight).
+`model:bounds()` covers rigid meshes as well as skinned ones, so a prop's
+long axis can be read off.
 
 Crowds: a model outside the camera's view is not skinned or drawn. On the
 GPU a mesh is uploaded once and each draw sends only its joint matrices, so
@@ -232,7 +239,9 @@ Darkspawn Horde: 60 soldiers against 75 hurlocks and genlocks, no dragon)
 and four pages to the F3 mod menu. Up to 300 fighters can be on the field.
 The darkspawn fight the soldiers and you; your gun hits them through a few
 hitbox proxies that stand on the darkspawn nearest your aim each frame
-(F3 > Debug > Spectate makes them leave you alone).
+(F3 > Debug > Spectate makes them leave you alone). Archers on both sides
+carry DAO quivers and shoot DAO's arrow model on a shallow arc; arrows stay
+in whoever they hit, and misses in the ground.
 
 ### Sharing animations between skeletons
 

@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <new>
@@ -369,19 +370,45 @@ int l_model_info(lua_State *L) {
     return 1;
 }
 
-// model:bounds() -> minx, miny, minz, maxx, maxy, maxz of the skinned
-// vertices in bind pose (model space: Y up, metres for DAO models).
+// model:bounds() -> minx, miny, minz, maxx, maxy, maxz of the vertices in
+// the rest pose (model space: Y up, metres for DAO models): skinned ones in
+// bind pose, rigid ones placed by their node.
 int l_model_bounds(lua_State *L) {
     const mod::Model &model = check_model(L, 1).asset->model;
     mod::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    const auto grow = [&](const mod::Vec3 &p) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    };
     for (const auto &mesh : model.meshes)
-        for (const auto &primitive : mesh) {
-            if (!primitive.skinned) continue;
+        for (const auto &primitive : mesh)
+            if (primitive.skinned)
+                for (const auto &v : primitive.vertices) grow(v.position);
+    std::vector<mod::Mat4> global(model.nodes.size());
+    std::vector<bool> done(model.nodes.size(), false);
+    const std::function<const mod::Mat4 &(int)> world = [&](int n) -> const mod::Mat4 & {
+        if (!done[n]) {
+            const mod::ModelNode &node = model.nodes[n];
+            const mod::Mat4 local = mod::compose(node.translation, node.rotation, node.scale);
+            global[n] = node.parent >= 0 ? world(node.parent) * local : local;
+            done[n] = true;
+        }
+        return global[n];
+    };
+    for (int n = 0; n < static_cast<int>(model.nodes.size()); ++n) {
+        const int mesh = model.nodes[n].mesh;
+        if (mesh < 0 || mesh >= static_cast<int>(model.meshes.size())) continue;
+        const mod::Mat4 &m = world(n);
+        for (const auto &primitive : model.meshes[mesh]) {
+            if (primitive.skinned) continue;
             for (const auto &v : primitive.vertices) {
-                lo = {std::min(lo.x, v.position.x), std::min(lo.y, v.position.y), std::min(lo.z, v.position.z)};
-                hi = {std::max(hi.x, v.position.x), std::max(hi.y, v.position.y), std::max(hi.z, v.position.z)};
+                const mod::Vec3 &p = v.position;
+                grow({m(0, 0) * p.x + m(0, 1) * p.y + m(0, 2) * p.z + m(0, 3),
+                      m(1, 0) * p.x + m(1, 1) * p.y + m(1, 2) * p.z + m(1, 3),
+                      m(2, 0) * p.x + m(2, 1) * p.y + m(2, 2) * p.z + m(2, 3)});
             }
         }
+    }
     if (lo.x > hi.x) return 0;
     for (const float f : {lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) lua_pushnumber(L, f);
     return 6;
@@ -407,20 +434,23 @@ int l_inst_update(lua_State *L) {
     return 0;
 }
 
-// inst:draw(x, y, z[, yaw[, scale[, {tint=colour, lit=true}]]])
+// inst:draw(x, y, z[, yaw[, scale[, {tint=colour, lit=true, pitch=0}]]])
+// pitch (radians) tilts the model's +Z end up before the yaw turns it.
 int l_inst_draw(lua_State *L) {
     mod::ModelInstance &inst = check_instance(L, 1);
     const mod::Vec3 position = arg_vec3(L, 2);
     const float yaw = opt_float(L, 5, 0.0f);
     const float scale = opt_float(L, 6, 1.0f);
     mod::DrawOptions options;
+    float pitch = 0.0f;
     if (lua_istable(L, 7)) {
         lua_getfield(L, 7, "tint");
         if (!lua_isnil(L, -1)) read_color(L, lua_gettop(L), options.tint);
         lua_pop(L, 1);
         options.lit = field_bool(L, 7, "lit", true);
+        pitch = field_float(L, 7, "pitch", 0.0f);
     }
-    inst.draw(mod::place(position, yaw, scale), options);
+    inst.draw(pitch != 0.0f ? mod::place(position, yaw, scale, pitch) : mod::place(position, yaw, scale), options);
     return 0;
 }
 
@@ -436,22 +466,59 @@ int l_inst_node(lua_State *L) {
     return 3;
 }
 
-// inst:draw_on(holder, node[, {tint=colour, lit=true}]): draws this instance
-// placed by a node of another (as of the holder's last draw): a sword in a
-// hand, a helmet on a head. The holder's scale carries over.
+// Three numbers from a table field ({x, y, z}); false if it is absent.
+bool field_vec3(lua_State *L, int table, const char *name, mod::Vec3 &out) {
+    lua_getfield(L, table, name);
+    const bool present = lua_istable(L, -1);
+    if (present) {
+        float v[3]{};
+        for (int i = 0; i < 3; ++i) {
+            lua_rawgeti(L, -1, i + 1);
+            v[i] = static_cast<float>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+        }
+        out = {v[0], v[1], v[2]};
+    }
+    lua_pop(L, 1);
+    return present;
+}
+
+// inst:draw_on(holder, node[, {tint=colour, lit=true, at={x,y,z}, rot={x,y,z}}]):
+// draws this instance placed by a node of another (as of the holder's last
+// draw): a sword in a hand, a helmet on a head. The holder's scale carries
+// over. at (model units, metres for DAO) and rot (degrees about the node's
+// own X, then Y, then Z) shift it from the node: a quiver on a back.
 int l_inst_draw_on(lua_State *L) {
     mod::ModelInstance &inst = check_instance(L, 1);
     mod::ModelInstance &holder = check_instance(L, 2);
     const int node = holder.find_node(luaL_checkstring(L, 3));
     if (node < 0) return luaL_error(L, "no node %s", lua_tostring(L, 3));
     mod::DrawOptions options;
+    mod::Mat4 world = holder.node_world(node);
     if (lua_istable(L, 4)) {
         lua_getfield(L, 4, "tint");
         if (!lua_isnil(L, -1)) read_color(L, lua_gettop(L), options.tint);
         lua_pop(L, 1);
         options.lit = field_bool(L, 4, "lit", true);
+        mod::Vec3 at{}, rot{};
+        const bool has_at = field_vec3(L, 4, "at", at), has_rot = field_vec3(L, 4, "rot", rot);
+        if (has_at || has_rot) {
+            const auto axis = [](float degrees, float x, float y, float z) {
+                const float h = degrees * 3.14159265f / 360.0f;
+                return mod::Quat{x * std::sin(h), y * std::sin(h), z * std::sin(h), std::cos(h)};
+            };
+            const auto mul = [](const mod::Quat &a, const mod::Quat &b) {
+                return mod::Quat{a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+                                 a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+                                 a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+                                 a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+            };
+            // X first, then Y, then Z: q = qz * qy * qx.
+            const mod::Quat q = mul(axis(rot.z, 0, 0, 1), mul(axis(rot.y, 0, 1, 0), axis(rot.x, 1, 0, 0)));
+            world = world * mod::compose(at, q, {1.0f, 1.0f, 1.0f});
+        }
     }
-    inst.draw(holder.node_world(node), options);
+    inst.draw(world, options);
     return 0;
 }
 
