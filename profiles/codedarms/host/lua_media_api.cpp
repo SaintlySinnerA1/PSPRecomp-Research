@@ -10,6 +10,7 @@
 #include "mod_collision.hpp"
 #include "mod_dao.hpp"
 #include "mod_render.hpp"
+#include "mod_retarget.hpp"
 #include "mod_sky.hpp"
 #include "vcs_profile.hpp"
 
@@ -230,6 +231,73 @@ int l_model_load(lua_State *L) {
     }
     new_box<ModelBox>(L, kModelType)->asset = asset;
     return 1;
+}
+
+// model.retarget(target, source, map [, options]) -> a copy of target with
+// the source's animations made for its skeleton. map: {target joint name =
+// source joint name, ...}. options: root (target name; default the first
+// paired joint in the target), up / left / right (target names of the joints
+// that show which way is up and left; default Head, LeftUpLeg, RightUpLeg),
+// fps (30), filter (source names containing this), prefix, in_place.
+int l_model_retarget(lua_State *L) {
+    const ModelBox &target = check_model(L, 1);
+    const ModelBox &source = check_model(L, 2);
+    luaL_checktype(L, 3, LUA_TTABLE);
+    const mod::Model &t = target.asset->model;
+    const mod::Model &s = source.asset->model;
+    const auto find = [](const mod::Model &m, const std::string &name) {
+        for (std::size_t i = 0; i < m.nodes.size(); ++i)
+            if (m.nodes[i].name == name) return static_cast<int>(i);
+        return -1;
+    };
+    mod::RetargetOptions options;
+    for (std::size_t i = 0; i < t.nodes.size(); ++i) {
+        lua_getfield(L, 3, t.nodes[i].name.c_str());
+        if (lua_isstring(L, -1)) {
+            const std::string name = lua_tostring(L, -1);
+            const int node = find(s, name);
+            if (node < 0) luaL_error(L, "retarget: the source has no joint '%s'", name.c_str());
+            options.pairs.push_back({static_cast<int>(i), node});
+        }
+        lua_pop(L, 1);
+    }
+    const auto pair_named = [&](const std::string &name) {
+        const int node = find(t, name);
+        for (std::size_t i = 0; i < options.pairs.size(); ++i)
+            if (options.pairs[i].target == node) return static_cast<int>(i);
+        luaL_error(L, "retarget: '%s' is not a paired joint of the target", name.c_str());
+        return -1;
+    };
+    std::string root, up = "Head", left = "LeftUpLeg", right = "RightUpLeg";
+    if (lua_istable(L, 4)) {
+        const auto opt_string = [&](const char *key, std::string &out) {
+            lua_getfield(L, 4, key);
+            if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
+            lua_pop(L, 1);
+        };
+        opt_string("root", root);
+        opt_string("up", up);
+        opt_string("left", left);
+        opt_string("right", right);
+        opt_string("filter", options.filter);
+        opt_string("prefix", options.prefix);
+        lua_getfield(L, 4, "fps");
+        if (lua_isnumber(L, -1)) options.fps = static_cast<float>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, 4, "in_place");
+        options.in_place = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+    }
+    if (options.pairs.empty()) luaL_error(L, "retarget: no joints of the map are in the target");
+    options.root = root.empty() ? 0 : pair_named(root);
+    options.up = pair_named(up);
+    options.left = pair_named(left);
+    options.right = pair_named(right);
+    mod::Model copy = t;
+    const int made = mod::retarget_animations(copy, s, options);
+    new_box<ModelBox>(L, kModelType)->asset = mod::share_model_asset(target.asset, std::move(copy), target.asset->path + " (retargeted)");
+    lua_pushinteger(L, made);
+    return 2;
 }
 
 int l_model_instance(lua_State *L) {
@@ -1346,6 +1414,7 @@ int l_dt(lua_State *L) {
 
 const luaL_Reg kModelFunctions[] = {
     {"load", guarded<l_model_load>},
+    {"retarget", guarded<l_model_retarget>},
     {nullptr, nullptr},
 };
 

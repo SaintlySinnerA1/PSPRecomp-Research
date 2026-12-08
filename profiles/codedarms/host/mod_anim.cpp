@@ -135,6 +135,7 @@ std::string model_draw_stats() {
 }
 
 ModelAsset::~ModelAsset() {
+    if (texture_owner) return;  // the owner frees them
     for (const std::uint32_t texture : textures)
         if (texture != 0u) render_free_texture(texture);
 }
@@ -152,6 +153,15 @@ std::shared_ptr<ModelAsset> make_model_asset(Model model, std::string path) {
     }
     // The pixels live on in the renderer until uploaded; free the copies.
     for (Image &image : asset->model.images) image.rgba = {};
+    return asset;
+}
+
+std::shared_ptr<ModelAsset> share_model_asset(const std::shared_ptr<ModelAsset> &original, Model model, std::string path) {
+    auto asset = std::make_shared<ModelAsset>();
+    asset->model = std::move(model);
+    asset->path = std::move(path);
+    asset->textures = original->textures;
+    asset->texture_owner = original;
     return asset;
 }
 

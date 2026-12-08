@@ -226,6 +226,56 @@ hook.add("frame", "level", function() lvl:draw() end)
 The `dao_dragon` mod is a worked example: the High Dragon on the Mountain
 Top. It adds two scenarios to F2 and four pages to the F3 mod menu.
 
+### Sharing animations between skeletons
+
+```lua
+local soldier = model.load("dao:hm_arm_meda_0.mmh", {animations = {"mh_c.sw_*"}})
+local ca, n = model.retarget(model.load("C:/dev/coded-arms/exports/PH001_A.glb"),
+  soldier, {Hips = "Pelvis", Head = "Head", LeftUpLeg = "LeftHip", ...},
+  {in_place = true})
+ca:play("mh_c.sw_rdy")
+```
+
+* `model.retarget(target, source, map [, options])` returns a copy of
+  `target` carrying the source's animations, and how many it made. `map`
+  pairs joints: `{target name = source name}`. Unpaired target joints keep
+  their rest pose. Each paired joint follows the source joint's rotation away
+  from its rest pose, corrected for how the two rest poses point their bones,
+  so a T-pose and an A-pose skeleton still line up. The root's movement is
+  scaled by the ratio of hip heights.
+* Options: `root` (target joint name; default the first paired one), `up`,
+  `left`, `right` (target joints that show which way is up and left; default
+  `Head`, `LeftUpLeg`, `RightUpLeg`), `fps` (30), `filter` (only source
+  animations whose name contains this), `prefix` (added to the new names),
+  `in_place` (the root keeps its rest x and z, so walks stay on the spot).
+* The copy shares the target's textures.
+
+### Coded Arms' own characters
+
+`tools/ca_model_export.js` turns a character from the game's `MAIN.ARC` into a
+`.glb` with its skeleton, skin weights and texture, for `model.load` or
+Blender (File > Import > glTF 2.0):
+
+```
+node tools/ca_model_export.js --list
+node tools/ca_model_export.js PH001_A C:/dev/coded-arms/exports/PH001_A.glb
+```
+
+* `PH001_A` to `_D` are the multiplayer soldier; `EH001`..`EH013` (`_A`/`_B`/
+  `_C`) the humanoid enemies. `--arc path` reads another `MAIN.ARC` (the
+  default is `C:/dev/coded-arms/gameroot/PSP_GAME/USRDIR/Arc/MAIN.ARC`).
+* Units are metres, Y up. The 22 joints get Blender/Mixamo-style names
+  (`Hips`, `Spine`, `Chest`, `LeftUpLeg`, `RightForeArm`, ...), bound with the
+  game's own inverse bind matrices. The game skins with up to 8 weights a
+  vertex; the file keeps the 4 strongest, renormalised.
+* The file holds the game's art: write it outside the repository and don't
+  share it.
+
+The `ca_puppets` mod is the worked example: F3 > Puppets spawns a row of
+Coded Arms soldiers playing Dragon Age: Origins soldier animations (sword,
+bow, war cry, run) next to a DAO soldier for comparison; the console command
+is `puppets [animation patterns...]`.
+
 ### Scale
 
 One conversion for everything imported from Dragon Age: the Coded Arms eye

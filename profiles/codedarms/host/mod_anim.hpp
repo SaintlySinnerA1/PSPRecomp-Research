@@ -19,12 +19,18 @@ struct ModelAsset {
     Model model;
     std::vector<std::uint32_t> textures;  // per Model::images entry (0 = failed)
     std::string path;
+    // Set when the textures are another asset's (share_model_asset): that
+    // asset owns them and is kept alive.
+    std::shared_ptr<const ModelAsset> texture_owner;
     ~ModelAsset();
 };
 
 std::shared_ptr<ModelAsset> load_model_asset(const std::filesystem::path &path);
 // Uploads the textures of a model loaded some other way (e.g. mod_dao).
 std::shared_ptr<ModelAsset> make_model_asset(Model model, std::string path);
+// A changed copy of an asset's model (more animations, say) drawn with the
+// original's textures.
+std::shared_ptr<ModelAsset> share_model_asset(const std::shared_ptr<ModelAsset> &original, Model model, std::string path);
 
 // Where model drawing spent its time since the last call (and resets):
 // for profiling crowds.
