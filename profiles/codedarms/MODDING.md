@@ -223,8 +223,8 @@ hook.add("frame", "level", function() lvl:draw() end)
 * `dao.gff3(name)` reads an area (`.are`), creature (`.utc`) or other
   GFF 3.2 file as a Lua table: waypoints, creature placements and so on.
 
-The `dao_dragon` mod (SELECT + R, or the console command `dragon`) is a
-worked example: the High Dragon on the Mountain Top, with a test menu.
+The `dao_dragon` mod is a worked example: the High Dragon on the Mountain
+Top. It adds two scenarios to F2 and four pages to the F3 mod menu.
 
 ### Scale
 
@@ -259,8 +259,16 @@ So 1 m = 8.557 units. In the dragon arena the player's collision becomes
 | `render.camera_hint(x, y, z)` | roughly where the scene camera is, when the game's level is hidden |
 | `hud.rect(x, y, w, h [, colour])` | |
 | `hud.image(texture, x, y, w, h [, colour [, u0, v0, u1, v1]])` | |
-| `hud.text(x, y, text [, size [, colour [, align]]])` | align `"left"`, `"center"`, `"right"` |
-| `hud.text_width(text [, size])` | |
+| `hud.text(x, y, text [, size [, colour [, align [, font]]]])` | align `"left"`, `"center"`, `"right"`; font below |
+| `hud.text_width(text [, size [, font]])` | |
+| `hud.font_ready()` | whether the game's own font is loaded yet |
+
+Fonts: `"default"` (or nil), or the game's own: `"game"` (its menu
+face), `"game_title"` (the big wide one of its titles) and
+`"game_small"` (its 8 px HUD digits). They are read out of the game's
+memory once it has loaded its font, which it does with the first menu;
+until then the default font draws instead. ASCII only. Size 10 is the
+game's own size for them.
 
 The HUD uses the game's picture coordinates: 480 x 272, x right, y down. It
 is drawn over the finished picture at the window's full resolution.
@@ -292,6 +300,50 @@ sound.music(nil, 0, 2.0)                              -- music off
 Mod sound is mixed into the game's output after its own channels. The
 listener is the game camera. Up to 64 voices; the oldest one-shot gives way.
 
+## Menus
+
+Coded Arms-style menus that every mod shares: **F2** lists the scenarios,
+**F3** is the mod menu, with a tab per page (on a pad SELECT + L and
+SELECT + R). Arrows, Enter and Esc work them, as do the mouse (point,
+click, wheel; right click backs out) and the pad. The game sees no buttons
+while one is open; mods can hold their own action still with
+`ui.is_open()`, as `dao_dragon` does.
+
+```lua
+ui.scenario{
+  id = "my_arena", title = "My Arena", subtitle = "Sector 7",
+  text = "A line or three about it.",
+  image = MOD.file("arena.png"),             -- optional, the band across the top
+  start = function() ... end,
+  -- available = function() return ok, "why not" end  (default: a stage is running)
+}
+
+ui.page{id = "my_mod", title = "My Mod", help = "Shown at the foot of the page.", items = {
+  {label = "Spawn a crate", help = "...", run = function() ... end, close = true},
+  {label = "Gravity", value = function() return ("%.1f"):format(g) end,
+   left = function() g = g - 0.1 end, right = function() g = g + 0.1 end},
+  {label = "Leave", run = leave, enabled = function() return active end, why = "Not running."},
+}}
+```
+
+An item's `label`, `value`, `help` and `enabled` may be functions
+(read every frame). Enter calls `run` (or `right` when there is no
+`run`); left and right call `left` / `right`; `close = true` closes
+the menu after `run`. An item with no value shows its help in the value
+box, like the game's pause screen. `items` may also be a function that
+returns the list.
+
+| Function | |
+| --- | --- |
+| `ui.open("menu" | "scenarios" [, id])`, `ui.close()`, `ui.toggle(which)` | |
+| `ui.is_open()`, `ui.which()` | |
+| `ui.toast(text [, seconds])` | a notice over the game in the same style |
+| `ui.message(text [, seconds])` | a line at the foot of an open menu |
+| `ui.remove(id)` | drops a page or scenario |
+| `ui.text`, `ui.text_width`, `ui.box` (notched), `ui.triangle`, `ui.keycap`, `ui.colors` | the pieces, to draw your own HUD to match |
+
+The console commands `scenarios` and `mods_menu` open them too.
+
 ## Input
 
 | Function | |
@@ -299,6 +351,12 @@ listener is the game camera. Up to 64 voices; the oldest one-shot gives way.
 | `input.buttons()` | the PSP button bits held |
 | `input.down(name)` | `"cross"`, `"select"`, `"up"`... held |
 | `input.capture(on)` | while on the game sees no buttons (mod menus) |
+| `input.pointer()` | while captured: the mouse pointer on the HUD (x, y), once it has moved |
+| `input.click()` | while captured: x, y of a left click since the last call, or nil |
+
+`hook.add("key", name, function(key) ... end)` gets the function keys
+F2..F9 and F12 as `"f2"` ... (F1 opens the console, F11 is fullscreen;
+the menus use F2 and F3).
 
 ## Other
 

@@ -70,6 +70,12 @@ psprecomp::AllegrexContext *host_call_base();
 // takes them: while captured the game sees no buttons and a centred stick.
 std::uint32_t mod_input_buttons();
 void mod_input_capture(bool capture);
+// While a mod has the pad: the pointer over the picture (0..1 each way) once
+// it has moved, and a left click since the last take.
+bool mod_input_pointer(float &u, float &v);
+bool mod_input_take_click(float &u, float &v);
+// Function keys pressed since the last call (bit n = F(n+1)).
+std::uint32_t mod_input_take_function_keys();
 
 // Feeds the display window a dispatch/vblank heartbeat so long synchronous
 // guest phases still show progress instead of looking frozen.

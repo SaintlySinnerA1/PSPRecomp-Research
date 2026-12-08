@@ -18,9 +18,12 @@
 #include "mod_assets.hpp"
 #include "mod_math.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
+
+namespace psprecomp { class GuestMemory; }
 
 namespace vcs::mod {
 
@@ -81,8 +84,33 @@ void hud_rect(float x, float y, float w, float h, std::uint32_t rgba);
 void hud_image(std::uint32_t texture, float x, float y, float w, float h, std::uint32_t rgba,
                float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f);
 // align: 0 left, 1 centre, 2 right. size: height of a line in picture units.
-void hud_text(float x, float y, const std::string &text, float size, std::uint32_t rgba, int align = 0);
-float hud_text_width(const std::string &text, float size);
+// font: 0 the built-in one; 1.. fonts set with hud_set_font (1 = the game's
+// menu face, 2 its big face, 3 its 8 px face; see mod_game_font.cpp). A font
+// not set (yet) falls back to 0.
+void hud_text(float x, float y, const std::string &text, float size, std::uint32_t rgba, int align = 0,
+              int font = 0);
+float hud_text_width(const std::string &text, float size, int font = 0);
+
+// A bitmap font: glyphs for ASCII 32..126 (index c - 32) in one texture.
+struct HudFontGlyph {
+    bool present{false};
+    float u0{0.0f}, v0{0.0f}, u1{0.0f}, v1{0.0f};
+    float advance{0.0f};  // in source pixels
+};
+struct HudFont {
+    std::uint32_t texture{0u};
+    float cell_w{16.0f}, cell_h{16.0f};  // source pixels; the quad is the whole cell
+    float space{7.0f};
+    std::array<HudFontGlyph, 96> glyphs{};
+};
+constexpr int kHudFontSlots = 4;
+void hud_set_font(int slot, const HudFont &font);
+bool hud_has_font(int slot);
+
+// The game's own font into HUD fonts 1..3, once the game has loaded it
+// (mod_game_font.cpp). Cheap to call every frame; false until then.
+bool game_font_ready(const psprecomp::GuestMemory &memory);
+void game_font_forget();  // after render_reset freed its texture
 
 // The game's scene camera as of the last drawn frame (valid once a 3D
 // scene has been drawn). Follows smooth mouse look.

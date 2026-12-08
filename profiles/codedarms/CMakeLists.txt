@@ -39,6 +39,8 @@ set(CODEDARMS_HOST_SOURCES
     host/console_lua.cpp
     host/lua_mod_api.cpp
     host/lua_media_api.cpp
+    host/lua_ui.cpp
+    host/mod_game_font.cpp
     host/mod_anim.cpp
     host/mod_dao.cpp
     host/mod_dao_audio.cpp

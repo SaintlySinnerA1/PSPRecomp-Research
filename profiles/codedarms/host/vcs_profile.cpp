@@ -1623,6 +1623,16 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
     return box;
 }
 
+bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
+// The pointer over a mod menu (0..1 on the picture) and a click not yet
+// taken by Lua (mod_input_pointer / mod_input_take_click).
+struct ModPointer {
+    bool seen{false};
+    float u{0.0f}, v{0.0f};
+    bool click{false};
+    float click_u{0.0f}, click_v{0.0f};
+} g_mod_pointer;
+
 void run_click_navigator(bool gameplay) {
     enum class Phase { Idle, Settle, WaitShot, Press, Release };
     enum class Mode { Click, Hover };
@@ -1644,6 +1654,26 @@ void run_click_navigator(bool gameplay) {
     constexpr float kMoved = 0.015f;
     static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
 
+    // A mod menu has the pad: its clicks and pointer are for Lua, not for a
+    // walk through whatever game screen lies underneath.
+    if (g_mod_input_capture) {
+        if (phase != Phase::Idle) click_nav_buttons = 0u;
+        phase = Phase::Idle;
+        blocked_steps = 0u;
+        float u = 0.0f, v = 0.0f;
+        if (display_window_take_menu_click(u, v)) {
+            g_mod_pointer.click = true;
+            g_mod_pointer.click_u = g_mod_pointer.u = u;
+            g_mod_pointer.click_v = g_mod_pointer.v = v;
+            g_mod_pointer.seen = true;
+        }
+        if (display_window_take_menu_hover(u, v)) {
+            g_mod_pointer.u = u;
+            g_mod_pointer.v = v;
+            g_mod_pointer.seen = true;
+        }
+        return;
+    }
     if (gameplay) {
         if (phase != Phase::Idle) click_nav_buttons = 0u;
         phase = Phase::Idle;
@@ -2148,7 +2178,6 @@ bool smooth_look_after_frame(psprecomp::GuestMemory &memory) {
 
 // Once per vblank: tell the window whether the player is in control, and
 // turn the player by whatever the mouse and right stick asked for.
-bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
 
 void apply_host_look(psprecomp::GuestMemory &memory) {
     std::uint32_t player = 0u;
@@ -11986,6 +12015,23 @@ bool run_profile_self_tests(std::string &error) {
 }
 
 std::uint32_t mod_input_buttons() { return raw_controller_buttons(); }
-void mod_input_capture(bool capture) { g_mod_input_capture = capture; }
+void mod_input_capture(bool capture) {
+    if (capture && !g_mod_input_capture) g_mod_pointer = {};
+    g_mod_input_capture = capture;
+}
+bool mod_input_pointer(float &u, float &v) {
+    if (!g_mod_input_capture || !g_mod_pointer.seen) return false;
+    u = g_mod_pointer.u;
+    v = g_mod_pointer.v;
+    return true;
+}
+bool mod_input_take_click(float &u, float &v) {
+    if (!g_mod_pointer.click) return false;
+    g_mod_pointer.click = false;
+    u = g_mod_pointer.click_u;
+    v = g_mod_pointer.click_v;
+    return true;
+}
+std::uint32_t mod_input_take_function_keys() { return display_window_take_function_keys(); }
 
 } // namespace vcs

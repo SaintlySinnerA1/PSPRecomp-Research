@@ -4,7 +4,8 @@
 -- read from your own Dragon Age: Origins install at run time; nothing of DAO
 -- is shipped. Coded Arms keeps its movement, camera, weapons and controls.
 --
--- Open the test menu with SELECT + R (or the console command `dragon`).
+-- Start it from the scenarios (F2, or SELECT + L on a pad); its settings are
+-- pages of the mod menu (F3, or SELECT + R; the console command `dragon`).
 
 local LEVEL = "lak403d"
 local AREA = "urn220ar_mountain_top.are"
@@ -69,11 +70,10 @@ local player_body          -- defined after the arena
 local proxies = {}     -- hitbox proxies by guest pointer
 local hidden_props = {} -- stage props hidden while the encounter runs
 local pending = {}     -- spawned soldiers not created yet: {id, part, tries}
-local messages = {}    -- HUD toasts {text, until}
 
 local function now() return os.clock() end
 local function toast(text, seconds)
-  messages[#messages + 1] = {text = text, t = now() + (seconds or 3)}
+  ui.toast(text, seconds)
   print("[dragon] " .. text)
 end
 
@@ -1560,16 +1560,9 @@ local function draw_hud()
     local x, y = (480 - w) / 2, 8
     hud.rect(x - 2, y - 2, w + 4, 14, "#000000a0")
     hud.rect(x, y, w * math.max(0, D.hp) / DRAGON_HP, 10, D.dead and "#606060" or "#c02020")
-    hud.text(240, y + 13, D.dead and "HIGH DRAGON - SLAIN" or "HIGH DRAGON", 10, "#ffd080", "center")
+    ui.text(240, y + 14, D.dead and "HIGH DRAGON - SLAIN" or "HIGH DRAGON", 10, ui.colors.orange, "center")
     if D.last_hit and t - D.last_hit.t < 0.6 then
-      hud.text(240, y + 25, ("%s  -%d"):format(D.last_hit.part, math.floor(D.last_hit.dmg + 0.5)), 9, "#ffffff", "center")
-    end
-  end
-  local y = 230
-  for i = #messages, 1, -1 do
-    local m = messages[i]
-    if t > m.t then table.remove(messages, i) else
-      hud.text(240, y, m.text, 11, "#ffe0a0", "center"); y = y - 14
+      ui.text(240, y + 27, ("%s  -%d"):format(D.last_hit.part, math.floor(D.last_hit.dmg + 0.5)), 9, "#ffffff", "center")
     end
   end
 end
@@ -1577,8 +1570,6 @@ end
 ---------------------------------------------------------------------------
 -- The test menu
 
-local menu = {open = false, sel = 1, prev = 0, held = 0, repeat_t = 0}
-local menu_set
 local anim_list, anim_i = nil, 1
 
 local function anims()
@@ -1658,47 +1649,105 @@ local function leave()
   end
 end
 
-local ITEMS
-ITEMS = {
-  {label = function() return S.active and "Restart encounter" or "Start encounter (enter the Mountain Top)" end,
-   run = function() if enter_arena() then teleport(ENTRY); spawn_dragon("perch") end end},
-  {label = function() return "Dragon: land in the arena" end, run = function() spawn_dragon("centre") end},
-  {label = function() return "Dragon: on its perch" end, run = function() spawn_dragon("perch") end},
-  {label = function() return "Dragon AI: " .. (S.ai and "ON" or "OFF") end, run = function() S.ai = not S.ai end},
-  {label = function() return "Action < " .. ACTIONS[action_i][1] .. " >  (cross does it)" end,
-   left = function() action_i = (action_i - 2) % #ACTIONS + 1 end,
-   right = function() action_i = action_i % #ACTIONS + 1 end,
-   run = function() if D and not D.dead then D.perched = false; ACTIONS[action_i][2]() end end},
-  {label = function() local a = anims(); return "Animation < " .. (a[anim_i] or "-") .. " >  (cross plays)" end,
-   left = function() local a = anims(); anim_i = (anim_i - 2) % math.max(1, #a) + 1 end,
-   right = function() local a = anims(); anim_i = anim_i % math.max(1, #a) + 1 end,
-   run = function() local a = anims(); if D and a[anim_i] then D.perched = false; D.state = "anim"; D.t = 0; play(a[anim_i]) end end},
-  {label = function() local f = S.dscale / LSCALE; return ("Dragon size < x%.2f >%s"):format(f, math.abs(f - 1) < 1e-3 and "  (DAO original)" or "") end,
-   left = function() S.dscale = math.max(LSCALE * 0.25, S.dscale - LSCALE * 0.25) end,
-   right = function() S.dscale = math.min(LSCALE * 3, S.dscale + LSCALE * 0.25) end},
-  {label = function() return "Dragon: heal" end, run = function() if D then D.hp = DRAGON_HP end end},
-  {label = function() return "Dragon: kill" end, run = function() if D then D.hp = 0 end end},
-  {label = function() return S.human and "Scale reference: move the DAO human here" or "Scale reference: spawn a DAO human" end,
-   run = function() spawn_human() end},
-  {label = function() return "Show hitboxes: " .. (S.show_hitboxes and "ON" or "OFF") end, run = function() S.show_hitboxes = not S.show_hitboxes end},
-  {label = function() return "God mode: " .. (S.god and "ON" or "OFF") end, run = function() S.god = not S.god end},
-  {label = function() return "Sound: " .. (S.sound and "ON" or "OFF") end, run = function() S.sound = not S.sound; if not S.sound and D then fire_off(0.1) end end},
-  {label = function() return ("Soldiers: +5  (%d on the field)"):format(#soldiers) end, run = function() spawn_soldiers(5) end},
-  {label = function() return "Soldiers: +20" end, run = function() spawn_soldiers(20) end},
-  {label = function() return "Soldiers: clear" end, run = function() clear_soldiers() end},
-  {label = function() return "Jump: " .. (S.dao_jump and "Dragon Age human (0.6 m)" or "Coded Arms") end, run = function() S.dao_jump = not S.dao_jump end},
-  {label = function() return "Teleport: entry" end, run = function() if S.active then teleport(ENTRY) end end},
-  {label = function() return "Teleport: arena centre" end, run = function() if S.active then teleport(CENTRE) end end},
-  {label = function() return "Teleport: in front of the dragon" end, run = teleport_near},
-  {label = function() return "Leave (back to Coded Arms)" end, run = leave},
-  {label = function() return "Close menu" end, run = function() menu_set(false) end},
+local function start_encounter()
+  if enter_arena() then teleport(ENTRY); spawn_dragon("perch") end
+end
+
+local function onoff(get, set)
+  return {value = function() return get() and "ON" or "OFF" end, run = function() set(not get()) end,
+          left = function() set(not get()) end, right = function() set(not get()) end}
+end
+local function item(t, extra) for k, v in pairs(extra or {}) do t[k] = v end return t end
+local function in_arena() return S.active end
+local NOT_IN_ARENA = "Start the encounter first (F2)."
+
+ui.scenario{
+  id = "dao_dragon", title = "High Dragon", subtitle = "Mountain Top",
+  text = "Dragon Age: Origins' High Dragon on the Mountain Top, read from your own DAO install. "
+      .. "You, your arms, and thirty metres of wings and fire.",
+  available = function()
+    if not game.player() then return false, "Start a stage first: the arena takes over the stage you are in." end
+    if not dao.root() then return false, "Dragon Age: Origins was not found (set it with dao.root)." end
+    return true
+  end,
+  start = start_encounter,
+}
+ui.scenario{
+  id = "dao_dragon_siege", title = "Dragon Siege", subtitle = "Mountain Top",
+  text = "The High Dragon against you and 20 soldiers of Ferelden: swordsmen with kite shields "
+      .. "and longbow archers. Fight alongside them.",
+  available = function()
+    if not game.player() then return false, "Start a stage first: the arena takes over the stage you are in." end
+    if not dao.root() then return false, "Dragon Age: Origins was not found (set it with dao.root)." end
+    return true
+  end,
+  start = function()
+    start_encounter()
+    timer.simple(0.3, function() if S.active then spawn_soldiers(20) end end)
+  end,
 }
 
-function menu_set(open)
-  menu.open = open
-  input.capture(open)
-  menu.prev = input.buttons()
-end
+ui.page{id = "dao_dragon", title = "Encounter", help = "Coded Arms x Dragon Age: the High Dragon on the Mountain Top.", items = {
+  {label = function() return S.active and "Restart" or "Start" end, close = true,
+   help = function() return S.active and "Put the dragon back on its perch and you at the entry." or "Enter the Mountain Top and face the dragon." end,
+   run = start_encounter},
+  {label = "Leave", help = "Back to Coded Arms, where you came from.", close = true, run = leave,
+   enabled = in_arena, why = NOT_IN_ARENA},
+  {label = "To the entry", help = "Teleport to the arena entry.", close = true, enabled = in_arena, why = NOT_IN_ARENA,
+   run = function() teleport(ENTRY) end},
+  {label = "To the centre", help = "Teleport to the middle of the arena.", close = true, enabled = in_arena, why = NOT_IN_ARENA,
+   run = function() teleport(CENTRE) end},
+  {label = "To the dragon", help = "Teleport in front of the dragon.", close = true,
+   enabled = function() return D ~= nil end, why = "There is no dragon.", run = teleport_near},
+  item({label = "Jump", help = "Coded Arms' jump, or a Dragon Age human's 0.6 m hop."}, {
+   value = function() return S.dao_jump and "DRAGON AGE" or "CODED ARMS" end,
+   run = function() S.dao_jump = not S.dao_jump end,
+   left = function() S.dao_jump = not S.dao_jump end, right = function() S.dao_jump = not S.dao_jump end}),
+  item({label = "God mode", help = "Your health stays full."}, onoff(function() return S.god end, function(v) S.god = v end)),
+  item({label = "Sound", help = "The dragon's Dragon Age sounds."}, onoff(function() return S.sound end,
+    function(v) S.sound = v; if not v and D then fire_off(0.1) end end)),
+}}
+
+ui.page{id = "dao_dragon_beast", title = "Dragon", help = "The High Dragon.", items = {
+  {label = "Land in the arena", help = "The dragon lands in the middle of the arena.", close = true,
+   enabled = in_arena, why = NOT_IN_ARENA, run = function() spawn_dragon("centre") end},
+  {label = "On its perch", help = "The dragon on the rocks above the entry, as at the start.", close = true,
+   enabled = in_arena, why = NOT_IN_ARENA, run = function() spawn_dragon("perch") end},
+  item({label = "AI", help = "Off: the dragon only does what this menu tells it."}, onoff(function() return S.ai end, function(v) S.ai = v end)),
+  {label = "Action", help = "Enter makes the dragon do it.", close = true,
+   value = function() return ACTIONS[action_i][1] end,
+   left = function() action_i = (action_i - 2) % #ACTIONS + 1 end,
+   right = function() action_i = action_i % #ACTIONS + 1 end,
+   enabled = function() return D ~= nil and not D.dead end, why = "There is no living dragon.",
+   run = function() D.perched = false; ACTIONS[action_i][2]() end},
+  {label = "Animation", help = "Enter plays it (one of the dragon's own Dragon Age animations).", close = true,
+   value = function() local a = anims(); return a[anim_i] or "-" end,
+   left = function() local a = anims(); anim_i = (anim_i - 2) % math.max(1, #a) + 1 end,
+   right = function() local a = anims(); anim_i = anim_i % math.max(1, #a) + 1 end,
+   enabled = function() return D ~= nil end, why = "There is no dragon.",
+   run = function() local a = anims(); if a[anim_i] then D.perched = false; D.state = "anim"; D.t = 0; play(a[anim_i]) end end},
+  {label = "Size", help = "x1.00 is its size in Dragon Age, at the same scale as you.",
+   value = function() return ("x%.2f"):format(S.dscale / LSCALE) end,
+   left = function() S.dscale = math.max(LSCALE * 0.25, S.dscale - LSCALE * 0.25) end,
+   right = function() S.dscale = math.min(LSCALE * 3, S.dscale + LSCALE * 0.25) end},
+  {label = "Health", help = "Enter heals it.", value = function() return D and ("%d / %d"):format(math.floor(math.max(0, D.hp)), DRAGON_HP) or "-" end,
+   enabled = function() return D ~= nil end, why = "There is no dragon.", run = function() D.hp = DRAGON_HP end},
+  {label = "Kill", help = "Slay the dragon.", close = true, enabled = function() return D ~= nil and not D.dead end,
+   why = "There is no living dragon.", run = function() D.hp = 0 end},
+}}
+
+ui.page{id = "dao_dragon_army", title = "Soldiers", help = "Dragon Age soldiers who fight the dragon with you.", items = {
+  {label = "On the field", help = "Warriors and archers alive and fallen.", value = function() return tostring(#soldiers) end},
+  {label = "Add 5", help = "Five more soldiers beside the dragon (every fourth is an archer).", run = function() spawn_soldiers(5) end},
+  {label = "Add 20", help = "Twenty more: about the most that stays smooth.", run = function() spawn_soldiers(20) end},
+  {label = "Clear", help = "Send the soldiers home.", run = function() clear_soldiers() end},
+}}
+
+ui.page{id = "dao_dragon_debug", title = "Debug", help = "Tools for testing the crossover.", items = {
+  item({label = "Hitboxes", help = "Show the dragon's hit spheres."}, onoff(function() return S.show_hitboxes end, function(v) S.show_hitboxes = v end)),
+  {label = function() return S.human and "Move the human" or "Scale human" end, close = true,
+   help = "A Dragon Age human (1.83 m) beside you, to compare sizes.", run = function() spawn_human() end},
+}}
 
 -- Dying in the arena: Coded Arms shows GAME OVER (no dragon bar over it).
 -- RETRY reloads the stage, which puts the player back at its start: the
@@ -1720,12 +1769,13 @@ hook.add("level_start", "dao_dragon", function()
   if not S.retry then return end
   S.retry = false
   timer.simple(0.5, function()
-    if game.player() and not S.active then ITEMS[1].run() end
+    if game.player() and not S.active then start_encounter() end
   end)
 end)
 
-command.add("dragon", function() menu_set(not menu.open) end, "Coded Arms x Dragon Age test menu")
-command.add("dragon_start", function() ITEMS[1].run() end, "start the dragon encounter")
+command.add("dragon", function() if ui.is_open() then ui.close() else ui.open("menu", "dao_dragon") end end,
+  "the dragon's pages of the mod menu (F3)")
+command.add("dragon_start", function() start_encounter() end, "start the dragon encounter")
 command.add("dragon_dbg", function()
   local px, py, pz = game.pos()
   print(("DBG player %.1f %.1f %.1f"):format(px, py, pz))
@@ -1755,55 +1805,6 @@ command.add("dragon_do", function(what)
   local f = ACT[what or ""]
   if f and D then D.perched = false; f() else print("dragon_do melee|sweep|breath|spit|buffet|fly|roar") end
 end, "make the dragon act")
-
-local BIT = {select = 0x1, r = 0x200, up = 0x10, down = 0x40, left = 0x80, right = 0x20, cross = 0x4000, circle = 0x2000}
-
-local function menu_input(dt)
-  local b = input.buttons()
-  local pressed = b & ~menu.prev
-  menu.prev = b
-  if not menu.open then
-    if (b & BIT.select) ~= 0 and (pressed & BIT.r) ~= 0 or (b & BIT.r) ~= 0 and (pressed & BIT.select) ~= 0 then menu_set(true) end
-    return
-  end
-  -- Held up/down repeats.
-  local dirs = b & (BIT.up | BIT.down)
-  if dirs ~= 0 and dirs == menu.held then
-    menu.repeat_t = menu.repeat_t + dt
-    if menu.repeat_t > 0.35 then menu.repeat_t = 0.27; pressed = pressed | dirs end
-  else
-    menu.repeat_t = 0
-  end
-  menu.held = dirs
-  local item = ITEMS[menu.sel]
-  if (pressed & BIT.up) ~= 0 then menu.sel = (menu.sel - 2) % #ITEMS + 1 end
-  if (pressed & BIT.down) ~= 0 then menu.sel = menu.sel % #ITEMS + 1 end
-  if (pressed & BIT.left) ~= 0 and item.left then item.left() end
-  if (pressed & BIT.right) ~= 0 and item.right then item.right() end
-  if (pressed & BIT.cross) ~= 0 and item.run then
-    local ok, err = pcall(item.run)
-    if not ok then toast("error: " .. tostring(err), 5) end
-  end
-  if (pressed & (BIT.circle | BIT.select)) ~= 0 then menu_set(false) end
-  if not menu.open then input.capture(false) end
-end
-
-local function draw_menu()
-  if not menu.open then return end
-  local x, y, w, lh = 96, 30, 288, 12
-  hud.rect(x - 6, y - 18, w + 12, #ITEMS * lh + 30, "#000000c8")
-  hud.text(x + w / 2, y - 15, "CODED ARMS x DRAGON AGE - TEST MENU", 10, "#ffd080", "center")
-  for i, item in ipairs(ITEMS) do
-    local sel = i == menu.sel
-    if sel then hud.rect(x - 2, y + (i - 1) * lh - 1, w + 4, lh, "#c0402060") end
-    hud.text(x, y + (i - 1) * lh, item.label(), 9, sel and "#ffffff" or "#c0c0c0")
-  end
-  hud.text(x + w / 2, y + #ITEMS * lh + 2, "up/down select   left/right adjust   cross ok   circle close", 8, "#a0a0a0", "center")
-  if D then
-    hud.text(x, y + #ITEMS * lh + 14, ("dragon %s  hp %d  hits %d  proxies %d"):format(D.state, math.floor(D.hp), D.hits,
-      (function() local n = 0 for _ in pairs(proxies) do n = n + 1 end return n end)()), 8, "#80ff80")
-  end
-end
 
 ---------------------------------------------------------------------------
 
@@ -1868,8 +1869,9 @@ local function catch_falls(dt)
 end
 
 hook.add("frame", "dao_dragon", function()
-  local dt = game.dt()
-  menu_input(dt)
+  -- The fight holds still while a mod menu is open.
+  local paused = ui.is_open()
+  local dt = paused and 0 or game.dt()
   if not game.player() then return end
   if S.active and S.level then
     S.clear_t = (S.clear_t or 0) + dt
@@ -1877,11 +1879,12 @@ hook.add("frame", "dao_dragon", function()
     S.level:draw()
     if S.god then pcall(game.sethealth, game.player(), 100) end
     player_body(true)
-    catch_falls(dt)
+    if not paused then catch_falls(dt) end
     if S.human then S.human.inst:update(dt); S.human.inst:draw(S.human.x, S.human.y, S.human.z, S.human.yaw, M) end
     local c0 = game.clock()
     if D then
-      local ok, err = pcall(update_dragon, dt)
+      local ok, err = true, nil
+      if not paused then ok, err = pcall(update_dragon, dt) end
       if not ok and S.last_err ~= err then S.last_err = err; toast("dragon error: " .. tostring(err), 6) end
       proxies_update()
       local ok2, err2 = pcall(draw_dragon, dt)
@@ -1891,7 +1894,7 @@ hook.add("frame", "dao_dragon", function()
     if #soldiers > 0 then
       local ok3, err3 = pcall(function()
         local u0 = game.clock()
-        update_soldiers(dt)
+        if not paused then update_soldiers(dt) end
         local u1 = game.clock()
         draw_soldiers(dt)
         local pf = S.perf
@@ -1906,7 +1909,6 @@ hook.add("frame", "dao_dragon", function()
     pf.frame, pf.last = pf.frame + (c2 - pf.last), c2
   end
   draw_hud()
-  draw_menu()
 end)
 
 command.add("dragon_snd", function(kind)

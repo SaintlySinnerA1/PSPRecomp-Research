@@ -71,6 +71,7 @@ struct ModRenderState {
     std::uint32_t font_texture{0u};
     bool font_tried{false};
     std::array<ModGlyph, 96> glyphs{};
+    std::array<mod::HudFont, mod::kHudFontSlots> fonts{};  // slot 0 unused: the built-in font above
     float font_cell_px{1.0f};
     float font_cell_w_px{1.0f};
     std::uint32_t drawn_meshes{0u}, drawn_triangles{0u}, drawn_quads{0u};
@@ -1171,8 +1172,34 @@ void hud_image(std::uint32_t texture, float x, float y, float w, float h, std::u
     mod_render().hud.push_back(ModHudQuad{x, y, w, h, rgba, texture, u0, v0, u1, v1});
 }
 
-float hud_text_width(const std::string &text, float size) {
+void hud_set_font(int slot, const HudFont &font) {
+    if (slot > 0 && slot < kHudFontSlots) mod_render().fonts[static_cast<std::size_t>(slot)] = font;
+}
+
+bool hud_has_font(int slot) {
+    return slot > 0 && slot < kHudFontSlots && mod_render().fonts[static_cast<std::size_t>(slot)].texture != 0u;
+}
+
+namespace {
+// A bitmap font's scale: size 10 draws a 16 px face at its own size.
+float bitmap_scale(const HudFont &f, float size) { return size * 1.6f / f.cell_h; }
+
+float bitmap_width(const HudFont &f, const std::string &text, float size) {
+    const float scale = bitmap_scale(f, size);
+    float width = 0.0f;
+    for (const char c : text) {
+        const unsigned index = static_cast<unsigned char>(c) - 32u;
+        if (index >= 96u) continue;
+        const HudFontGlyph &g = f.glyphs[index];
+        width += (c == ' ' || !g.present ? f.space : g.advance) * scale;
+    }
+    return width;
+}
+} // namespace
+
+float hud_text_width(const std::string &text, float size, int font) {
     ModRenderState &m = mod_render();
+    if (hud_has_font(font)) return bitmap_width(m.fonts[static_cast<std::size_t>(font)], text, size);
     mod_build_font(state());
     if (m.font_texture == 0u) return 0.0f;
     // The cell holds the line; glyphs are ~0.75 of it in height.
@@ -1185,8 +1212,26 @@ float hud_text_width(const std::string &text, float size) {
     return width;
 }
 
-void hud_text(float x, float y, const std::string &text, float size, std::uint32_t rgba, int align) {
+void hud_text(float x, float y, const std::string &text, float size, std::uint32_t rgba, int align, int font) {
     ModRenderState &m = mod_render();
+    if (hud_has_font(font)) {
+        const HudFont &f = m.fonts[static_cast<std::size_t>(font)];
+        if (align == 1) x -= bitmap_width(f, text, size) * 0.5f;
+        else if (align == 2) x -= bitmap_width(f, text, size);
+        const float scale = bitmap_scale(f, size);
+        // The game puts a glyph's cell at the pen; letters sit ~3/16 down it.
+        const float top = y - f.cell_h * scale * 0.1875f;
+        float pen = x;
+        for (const char c : text) {
+            const unsigned index = static_cast<unsigned char>(c) - 32u;
+            if (index >= 96u) continue;
+            const HudFontGlyph &g = f.glyphs[index];
+            if (c == ' ' || !g.present) { pen += f.space * scale; continue; }
+            m.hud.push_back(ModHudQuad{pen, top, f.cell_w * scale, f.cell_h * scale, rgba, f.texture, g.u0, g.v0, g.u1, g.v1});
+            pen += g.advance * scale;
+        }
+        return;
+    }
     mod_build_font(state());
     if (m.font_texture == 0u) return;
     const float scale = size / (m.font_cell_px * 0.75f);
@@ -1211,6 +1256,7 @@ void render_reset() {
     std::vector<std::uint32_t> ids;
     for (const auto &[id, texture] : m.textures)
         if (id != m.font_texture) ids.push_back(id);
+    m.fonts = {};  // their textures go with the rest; game_font_forget rebuilds them
     for (const std::uint32_t id : ids) render_free_texture(id);
     std::vector<std::uint32_t> statics;
     for (const auto &[id, mesh] : m.statics) statics.push_back(id);

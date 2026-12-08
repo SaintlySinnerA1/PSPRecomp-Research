@@ -43,6 +43,7 @@ void open_mod_api(lua_State *L);
 // The Lua half of the modding API (game.hook, game.override, ...); run after
 // the main prelude.
 void run_mod_prelude(lua_State *L);
+void run_ui_prelude(lua_State *L);  // lua_ui.cpp: the F2 / F3 mod menus
 // Once per frame and on reset, for the parts of the API that keep state.
 void mod_api_frame(psprecomp::Runtime &runtime);
 void mod_api_reset();

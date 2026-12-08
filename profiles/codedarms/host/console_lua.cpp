@@ -10,6 +10,7 @@
 #include "console.hpp"
 #include "console_lua_internal.hpp"
 #include "mod_hooks.hpp"
+#include "vcs_profile.hpp"
 
 #include "psprecomp/runtime.hpp"
 
@@ -569,6 +570,7 @@ function __frame()
     if threads[co] then resume(co) end
   end
   hook.run("frame")
+  if __ui_frame then __ui_frame() end  -- the mod menus, over everything
 end
 
 function __event(name, ...)
@@ -627,10 +629,11 @@ std::filesystem::path script_path(const std::string &name) {
     return path;
 }
 
-void raise_event(lua_State *L, const char *name) {
+void raise_event(lua_State *L, const char *name, const char *argument = nullptr) {
     lua_getglobal(L, "__event");
     lua_pushstring(L, name);
-    protected_call(L, 1, 0);
+    if (argument != nullptr) lua_pushstring(L, argument);
+    protected_call(L, argument != nullptr ? 2 : 1, 0);
 }
 
 // --- mods ---------------------------------------------------------------------
@@ -816,6 +819,7 @@ void lua_console_start(psprecomp::Runtime &runtime, bool reset) {
     lua_sethook(L, watchdog, LUA_MASKCOUNT, 100000);
     run_chunk(L, luaL_loadbufferx(L, kPrelude, std::char_traits<char>::length(kPrelude), "=prelude", "t"));
     lua_detail::run_mod_prelude(L);
+    lua_detail::run_ui_prelude(L);
 
     // lua/autorun/*.lua, in name order.
     std::vector<std::filesystem::path> autorun;
@@ -908,6 +912,13 @@ void lua_console_frame(psprecomp::Runtime &runtime) {
     if (dead && !h.was_dead) raise_event(L, "death");
     h.last_player = player;
     h.was_dead = dead;
+    // Function keys (F2..F9, F12) for mods: hook.add("key", ...) gets "f2".
+    const std::uint32_t keys = mod_input_take_function_keys();
+    for (int bit = 0; bit < 24; ++bit) {
+        if ((keys & (1u << bit)) == 0u) continue;
+        const std::string name = "f" + std::to_string(bit + 1);
+        raise_event(L, "key", name.c_str());
+    }
     lua_getglobal(L, "__frame");
     protected_call(L, 0, 0);
 }

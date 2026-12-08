@@ -107,6 +107,10 @@ bool display_window_take_menu_click(float &u, float &v) noexcept;
 // without confirming.
 bool display_window_take_menu_hover(float &u, float &v) noexcept;
 
+// Function keys pressed since the last call, bit n = F(n+1): F2..F9 and F12
+// (F1 opens the console, F11 is fullscreen). For mods (the "key" event).
+std::uint32_t display_window_take_function_keys() noexcept;
+
 // Camera turn requested since the last call, in radians: mouse motion while
 // captured plus the right stick. The guest's own yaw/pitch are written
 // directly with it, since the PSP game only knows four look buttons.

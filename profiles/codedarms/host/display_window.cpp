@@ -158,8 +158,10 @@ struct WindowState {
     // (display_window_set_control_type, display_window_set_game_invert_y).
     std::atomic<int> control_type{0};
     std::atomic<bool> game_invert_y{false};
-    // F2 hands the mouse back until the next click, even in gameplay.
-    std::atomic<bool> user_released{false};
+    // Function keys pressed for mods (bit n = F(n+1)), taken by
+    // display_window_take_function_keys. F1 is the console's, F10 the
+    // system's and F11 fullscreen.
+    std::atomic<std::uint32_t> function_keys{0u};
     // Clicks in the client area while the mouse is free, as menu presses.
     // menu_clicks are plain presses (movies); a positioned click goes to
     // click_u/v (0..1 across the game picture) for display_window_take_menu_click.
@@ -177,7 +179,7 @@ struct WindowState {
     // Atomic because the guest thread raises it and the window thread paints.
     std::atomic<bool> aspect_lock{false};
     // Mouse look and mouse buttons only act while the mouse is captured (click
-    // in the window; F2 or losing focus releases it), so a stray nudge cannot
+    // in the window; a menu or losing focus releases it), so a stray nudge cannot
     // press cross/triangle and confirm something in a menu.
     std::atomic<bool> mouse_captured{false};
     // The click that captures is not an attack: ignore LMB until released.
@@ -475,8 +477,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return 0;
     case kMessageCapture:
         if (!state.mouse_captured.load(std::memory_order_relaxed) && !console_ui_is_open() &&
-            state.focused.load(std::memory_order_relaxed) &&
-            !state.user_released.load(std::memory_order_relaxed) && GetForegroundWindow() == window) {
+            state.focused.load(std::memory_order_relaxed) && GetForegroundWindow() == window) {
             clip_cursor_to_client(window);
             state.mouse_captured.store(true, std::memory_order_relaxed);
             // A button already down (the click that closed the pause screen)
@@ -495,7 +496,6 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         // a menu it confirms.
         if (!state.mouse_captured.load(std::memory_order_relaxed)) {
             if (state.gameplay.load(std::memory_order_relaxed)) {
-                state.user_released.store(false, std::memory_order_relaxed);
                 clip_cursor_to_client(window);
                 state.swallow_left_button.store(true, std::memory_order_relaxed);
                 state.mouse_captured.store(true, std::memory_order_relaxed);
@@ -548,11 +548,8 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         break;
     case WM_KEYDOWN:
         if (wparam == VK_F11 && (lparam & (1 << 30)) == 0) toggle_borderless_fullscreen(window, state);
-        if (wparam == VK_F2) {
-            state.user_released.store(true, std::memory_order_relaxed);
-            state.mouse_captured.store(false, std::memory_order_relaxed);
-            ClipCursor(nullptr);
-        }
+        if (((wparam >= VK_F2 && wparam <= VK_F9) || wparam == VK_F12) && (lparam & (1 << 30)) == 0)
+            state.function_keys.fetch_or(1u << (wparam - VK_F1), std::memory_order_relaxed);
         // Escape pauses (and backs out of menus); Alt+F4 and the window's
         // close box close.
         return 0;
@@ -616,7 +613,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         static const bool title_status = std::getenv("PSPRECOMP_TITLE_STATUS") != nullptr;
         if (!title_status) {
             const wchar_t *plain = state.mouse_captured.load(std::memory_order_relaxed)
-                ? L"Coded Arms — F2 releases the mouse"
+                ? L"Coded Arms — F2 scenarios, F3 mod menu, Esc pause"
                 : state.gameplay.load(std::memory_order_relaxed)
                 ? L"Coded Arms — click in the window to aim with the mouse"
                 : L"Coded Arms";
@@ -1309,6 +1306,27 @@ bool display_window_take_menu_click(float &u, float &v) noexcept {
     return true;
 }
 
+std::uint32_t display_window_take_function_keys() noexcept {
+    // PSPRECOMP_KEY_FILE=<path>: a file naming keys ("f2", "f3 f5") is taken
+    // as those presses and deleted -- for testing without a real keyboard.
+    static const char *key_file = std::getenv("PSPRECOMP_KEY_FILE");
+    std::uint32_t keys = 0u;
+    if (key_file != nullptr) {
+        FILE *file = std::fopen(key_file, "r");
+        if (file != nullptr) {
+            char name[16];
+            int number = 0;
+            while (std::fscanf(file, " %15s", name) == 1)
+                if ((name[0] == 'f' || name[0] == 'F') && std::sscanf(name + 1, "%d", &number) == 1 && number >= 1 && number <= 24)
+                    keys |= 1u << (number - 1);
+            std::fclose(file);
+            std::remove(key_file);
+        }
+    }
+    if (!display_window_enabled()) return keys;
+    return keys | window_state().function_keys.exchange(0u, std::memory_order_relaxed);
+}
+
 bool display_window_take_menu_hover(float &u, float &v) noexcept {
     // PSPRECOMP_HOVER_FILE=<path>: like PSPRECOMP_CLICK_FILE, a pointer move.
     static const char *hover_file = std::getenv("PSPRECOMP_HOVER_FILE");
@@ -1417,6 +1435,7 @@ void display_window_set_control_type(int) noexcept {}
 void display_window_set_game_invert_y(bool) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
 bool display_window_take_menu_hover(float &, float &) noexcept { return false; }
+std::uint32_t display_window_take_function_keys() noexcept { return 0u; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
 void display_window_shutdown() {}

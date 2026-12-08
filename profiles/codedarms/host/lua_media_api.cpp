@@ -587,19 +587,42 @@ int arg_align(lua_State *L, int index) {
     return 0;
 }
 
-// hud.text(x, y, text[, size=12[, colour[, align]]])
+// A HUD font by name: nil / "default", "game" (the game's menu face),
+// "game_title" (its big face), "game_small" (its 8 px face). The game's
+// faces are there once the game has loaded its font; until then the default
+// font draws instead.
+int arg_font(lua_State *L, int index) {
+    if (lua_isnoneornil(L, index)) return 0;
+    const std::string name = luaL_checkstring(L, index);
+    int slot = 0;
+    if (name == "game") slot = 1;
+    else if (name == "game_title" || name == "game_big") slot = 2;
+    else if (name == "game_small") slot = 3;
+    else if (name != "default") luaL_error(L, "unknown font '%s'", name.c_str());
+    if (slot != 0 && !mod::game_font_ready(lua_detail::memory())) return 0;
+    return slot;
+}
+
+// hud.text(x, y, text[, size=12[, colour[, align[, font]]]])
 int l_hud_text(lua_State *L) {
     std::size_t length = 0u;
     const char *text = luaL_tolstring(L, 3, &length);
     const std::string copy(text, length);
     lua_pop(L, 1);
     mod::hud_text(static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), copy,
-                  opt_float(L, 4, 12.0f), arg_color(L, 5), arg_align(L, 6));
+                  opt_float(L, 4, 12.0f), arg_color(L, 5), arg_align(L, 6), arg_font(L, 7));
     return 0;
 }
 
+// hud.text_width(text[, size[, font]])
 int l_hud_text_width(lua_State *L) {
-    lua_pushnumber(L, mod::hud_text_width(luaL_checkstring(L, 1), opt_float(L, 2, 12.0f)));
+    lua_pushnumber(L, mod::hud_text_width(luaL_checkstring(L, 1), opt_float(L, 2, 12.0f), arg_font(L, 3)));
+    return 1;
+}
+
+// hud.font_ready() -> whether the game's font is loaded for "game" text
+int l_hud_font_ready(lua_State *L) {
+    lua_pushboolean(L, mod::game_font_ready(lua_detail::memory()));
     return 1;
 }
 
@@ -1296,6 +1319,26 @@ int l_input_capture(lua_State *L) {
     return 0;
 }
 
+// input.pointer() -> x, y of the mouse pointer on the HUD (480 x 272) while a
+// mod has the pad and the pointer has moved; nil otherwise
+int l_input_pointer(lua_State *L) {
+    float u = 0.0f, v = 0.0f;
+    if (!mod_input_pointer(u, v)) return 0;
+    lua_pushnumber(L, u * 480.0f);
+    lua_pushnumber(L, v * 272.0f);
+    return 2;
+}
+
+// input.click() -> x, y of a left click since the last call while a mod has
+// the pad; nil if none
+int l_input_click(lua_State *L) {
+    float u = 0.0f, v = 0.0f;
+    if (!mod_input_take_click(u, v)) return 0;
+    lua_pushnumber(L, u * 480.0f);
+    lua_pushnumber(L, v * 272.0f);
+    return 2;
+}
+
 int l_dt(lua_State *L) {
     lua_pushnumber(L, g_dt);
     return 1;
@@ -1370,6 +1413,8 @@ const luaL_Reg kInputFunctions[] = {
     {"buttons", guarded<l_input_buttons>},
     {"down", guarded<l_input_down>},
     {"capture", guarded<l_input_capture>},
+    {"pointer", guarded<l_input_pointer>},
+    {"click", guarded<l_input_click>},
     {nullptr, nullptr},
 };
 
@@ -1378,6 +1423,7 @@ const luaL_Reg kHudFunctions[] = {
     {"image", guarded<l_hud_image>},
     {"text", guarded<l_hud_text>},
     {"text_width", guarded<l_hud_text_width>},
+    {"font_ready", guarded<l_hud_font_ready>},
     {nullptr, nullptr},
 };
 
@@ -1450,6 +1496,7 @@ void media_api_reset() {
     mod::audio_stop_all();
     mod::audio_set_master(1.0f);
     mod::render_reset();
+    mod::game_font_forget();
     g_texture_cache.clear();
     g_model_cache.clear();
     g_sound_cache.clear();
