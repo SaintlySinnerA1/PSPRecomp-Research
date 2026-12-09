@@ -1,0 +1,203 @@
+# Monster Hunter Freedom Unite (USA) profile
+
+A native Windows build of **Monster Hunter Freedom Unite**, ULUS-10391, `DISC_VERSION` 1.01, made by static recompilation. A good dump has ISO SHA-1 `F5CB0EAEBBF5008BD8D486832229AE97A16BBEE6`, which matches the USA hash listed by mhfu-decomp. Other regions and versions won't work: every address below is for this build.
+
+Nothing from the game is in this repository. You build it from your own disc, and everything the steps below produce stays in your workspace.
+
+**Status (2026-12-09):**
+- **Works:** boot, language select, logos, title, Game Menu, character creation (3D hunter, name entry), first save written, intro movie, then the opening scene in the village.
+- **Not reached yet:** free movement in the village, quests, hunts.
+- **Not started:** networking (fails gracefully), function naming beyond the entry point.
+
+## Build
+
+The paths are what we use; any directory outside the repo works.
+
+```bash
+. /c/dev/coded-arms/env.sh                     # llvm-mingw + CMake + Ninja on PATH
+W=/c/dev/mhfu                                  # workspace: never inside the repo
+T=PSPRecomp/profiles/mhfu/tools                # run the steps below from $W
+
+# 1. Disc contents
+node $T/extract_iso.js "<your MHFU ISO>" $W/extracted
+B=$W/extracted/PSP_GAME/SYSDIR/BOOT.BIN
+D=$W/extracted/PSP_GAME/USRDIR/DATA.BIN
+
+# 2. Overlays and movies out of DATA.BIN (encrypted archive; see "DATA.BIN")
+node $T/extract_overlays.js $D $B $W/overlays
+node $T/extract_movies.js   $D $B $W/extracted/PSP_GAME/USRDIR/movies
+
+# 3. Generate C++ for the main module + 298 overlays (~30 s, ~184 MB).
+#    The recompiler comes from a framework-only build: the mhfu profile
+#    refuses to configure until the generated code exists.
+cmake -S PSPRecomp -B $W/build/framework -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_PROFILE=""
+cmake --build $W/build/framework --target psp_recomp
+node $T/prepare_recomp.js $B $W/overlays $W/work
+bash $T/run_codegen.sh $W/build/framework/psp_recomp.exe $B $W/work $W/generated
+
+# 4. Build the game. Each compile job needs ~0.7 GB RAM; cap -j accordingly.
+#    After regenerating, re-run the configure step so CMake sees new files.
+cmake -S PSPRecomp -B $W/build/mhfu -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_PROFILE=mhfu \
+      -DMHFU_GENERATED_DIR=$W/generated
+cmake --build $W/build/mhfu --target MHFUNative -j5
+```
+
+Run it from the workspace: `build/mhfu/profiles/mhfu/MHFUNative.exe extracted/PSP_GAME/SYSDIR/BOOT.BIN extracted`. Settings are in `MHFUNative.ini` beside the exe (copied from `config/`).
+
+Sanity checks:
+
+- `mhfu_link_check.exe` registers all 298 overlays: "swapped 298 overlays (1 without code)". `show_select_task` is a 128-byte stub with no code.
+- `node PSPRecomp/tools/missing_imports.js generated PSPRecomp/profiles/mhfu/host` should report 0 missing.
+
+## Memory map
+
+| Range | What |
+|---|---|
+| 0x08804000..0x0890DF58 | main `.text` (entry `module_start` 0x08906A54, gp 0x089D3BA0) |
+| 0x0890DF58..0x0890E7D8 | `.sceStub.text`: import stubs. **Keep out of codegen ranges** |
+| 0x0890FA18..0x089CBBB0 | `.data`, including static-ctor code 0x089B93D8..0x089BAB70 (ctor table 0x089BAB70, walked by `sub_0890C41C`) |
+| 0x089CBB90 | table of overlay region bases |
+| 0x09A5F300..0x09C19100 | overlay region **task** (12 overlays: `demo_task`, `edit_task`, `lobby_task`, `game_task` 1.78 MB, ...) |
+| 0x09C19100..0x09D1A280 | region **sub** (`demo_sub`, `game_sub`) |
+| 0x09D1A280..0x09D63100 | region **em**: 17 monster overlays |
+| 0x09D63100..0x09D65500 | region **stage**: 267 small `stageNNN` overlays |
+| ..0x09D65580 | end of BOOT.BIN's BSS. The overlay regions live inside it |
+
+Compiler: Metrowerks "MW MIPS C Compiler 2.4.1.01", the same as Coded Arms.
+
+## Overlays
+
+Each overlay image starts with a header:
+
+| Offset | Field |
+|---|---|
+| +0x00 | `"MWo3"` |
+| +0x04 | overlay index (unique; how the host identifies it) |
+| +0x08 | load address |
+| +0x0C | code size |
+| +0x10 | data size |
+| +0x14 | BSS size |
+| +0x18 / +0x1C | ctor table start / end |
+| +0x20 | name |
+
+How the game loads one: `sub_08890144(ctx, fileId, region)` loads the file, then `sub_088901F8` calls `sub_0890DEBC`, which clears BSS and runs the ctors. The host hooks 0x0890DEBC to swap in the generated code for whatever overlay is now resident in that region (`host/mhfu_overlays.cpp`). A dispatch to an address with no function triggers the same check.
+
+Overlays call straight into main and into other regions: `game_task` alone has 6,657 calls into main and 1,007 into other regions. `prepare_recomp.js` therefore seeds each image with entry points found in all the others.
+
+## DATA.BIN
+
+772 MB, encrypted, and every file is read as raw sectors.
+
+**Cipher.** Each byte goes through the substitution table at `D_0899A138` in BOOT.BIN. Each word is then XORed with a key stream:
+
+```
+k0 = k0*0x7F8D % 0xFFF1;  k1 = k1*0x2345 % 0xFFD9;  key = k1<<16 | k0
+```
+
+That's `sub_0884EC3C` (seed), `sub_0884ECAC` (next) and `sub_0884EA1C` (decrypt). Seed s gives k0 = s & 0xFFFF (or 0x7F8D if 0) and k1 = s >> 16 (or 0x2345 if 0).
+
+**Header** (seed 0):
+- 0x6808 bytes of sector table: file i covers sectors [t[i], t[i+1]).
+- Then 0x1968 bytes of (file id, exact size) pairs.
+
+**Files.** Each file is seeded with its start sector. Files 0..2 don't decode with that seed; the scheme is still unknown. The 17 movies (file ids 0x2E..0x3E) are **not encrypted**. `tools/databin.js` is the reader as a Node module.
+
+**How the game reads it.**
+1. The `fakeRofsLoader` thread opens `disc0:/PSP_GAME/USRDIR/DATA.BIN`.
+2. It gets the base sector from `sceIoGetstat(...).st_private[0]`.
+3. It then reads `disc0:/sce_lbn0x<base+sector>_size0x<n>`, helped by the `sha1Thread` and `transferThread` threads.
+
+Some files are Sony PRXs loaded with `sceKernelLoadModuleByID`. Their libraries are HLE'd, so the host just reports success.
+
+## Runtime facts
+
+**Timing.** MHFU never calls `sceDisplayWaitVblank*`. A vblank sub-interrupt (int 30, handler `sub_08804678`) wakes the main loop. Two VTimers run alongside it:
+- `ChangeThreadVTimer` changes thread priorities inside the interrupt.
+- The sound engine's `CsePspVTimer`.
+
+Each VTimer handler gets (uid, &scheduled, &now, common) and returns its next delay (0x411A µs). The main loop runs at 30 FPS.
+
+**Threads.**
+
+| Thread | Purpose |
+|---|---|
+| `user_main` | Game loop |
+| `priorityChanger` | Thread priorities |
+| `CheckExitGame` | Exit check |
+| `fakeRofsLoader`, `sha1Thread`, `transferThread` | DATA.BIN reading |
+| `sndPrxLoader`, `CsePspSndDrvThread`, `CsePspSasRendThread`, `CsePspAtrac3DecodeThrd` ×2 | Sound engine |
+| `calcSumThread` | Save checksum |
+| `readThread`, `videoThread`, `audioThread` | Movie playback, created by the `demo_sub` overlay |
+
+**Save flow.**
+
+The save state machine is `sub_088BA870`; its object holds the state at +0xC. The message-dialog wrapper is `sub_088BFEF8`.
+
+1. **Boot:** AUTOLOAD own save (`ULUS10391` / `MHP2NDG.BIN`) → AUTOLOAD the Freedom 2 save (`ULUS10266` / `MHP2ND.BIN`, for import) → SIZES.
+2. **New character:** AUTOLOAD → AUTOSAVE.
+3. **Memory-stick callback:** `MSSample` (`sub_088C0200`, created in `sub_088C0198`) is registered via devctl `fatms0:` 0x02415821. It sets object+0x978 = stick present.
+4. **Failure path:** if the load result was 0x80110307 (object+0x9AC set) and +0x978 is 0, the game shows "Memory Stick Duo™ found." and aborts. That's what happens when callbacks don't run in `*CB` waits.
+
+**Movies.** Playback runs in the `demo_sub` overlay:
+- The "movie manager" state machine is at 0x09C1A480 (byte state at +0, jump table 0x09C1B700). In its playing state it sets event bit 0x100 once per frame.
+- `videoThread` waits on bit 0x100, then decodes one frame.
+- `readThread` fills the ring buffer through its callback 0x09C1A610.
+- The intro after the first save is `movie_0030.PMF` (480×272, 64.7 s).
+
+**Other addresses** (from the Pokee notes, not yet verified here):
+
+| Address | Meaning |
+|---|---|
+| 0x089CC558 | game system pointer |
+| 0x08A62D94 | pad "pressed" |
+| 0x08979924 | Data Install table |
+| 0x09A04B78+6 | options byte |
+
+## Host notes
+
+**HLE files:**
+- `host/mhfu_hle.cpp`: MHFU-only HLE (WLAN MAC, network fallbacks, OSK, printf).
+- `host/mhfu_font.cpp`: sceLibFont from Windows GDI Arial.
+- `host/mhfu_nid_names.inc`: names for imports the core registry lacks.
+
+**Shared files.** The rest of `host/` is the Coded Arms host (`vcs_*` and `codedarms_*` file names, see [DECISIONS.md](../../docs/DECISIONS.md)). Coded Arms-specific helpers are disabled by `kCodedArmsGameHooks = false` in `vcs_profile.cpp`.
+
+**Name entry.** The OSK returns `MHFU_OSK_TEXT` (default "Hunter") immediately.
+
+**Saves.** Saves go to `SAVEDATA/ULUS10391/` beside the exe, or `PSPRECOMP_SAVEDATA_DIR`.
+
+How each of these facts was found, wrong turns included, is in [LEARNINGS.md](LEARNINGS.md). The parts that apply to any game are in [PORTING_PLAYBOOK.md](../../docs/PORTING_PLAYBOOK.md).
+
+## Testing
+
+Logic run (DX12, about 4 minutes): name a character, save, watch the intro, reach the village.
+
+```powershell
+$env:PSPRECOMP_SAVEDATA_DIR = "C:\dev\mhfu\runs\savedata"   # never the real save
+$env:PSPRECOMP_STOP_VBLANK = "14000"
+$env:PSPRECOMP_CTRL_SCRIPT = "200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2700:0x40;2740:0x40;2780:0x40;2820:0x40;2860:0x40;2900:0x40;2940:0x40;3100:0x4000;3250:0x80;3350:0x4000;3700:0x4000;4000:0x4000;4400:0x4000;4650:0x80;4750:0x4000;5100:0x4000;5400:0x4000"
+.\build\mhfu\profiles\mhfu\MHFUNative.exe extracted\PSP_GAME\SYSDIR\BOOT.BIN extracted
+```
+
+What the script does:
+- **200–2400:** language, logos, title, New Game.
+- **2700–2940:** seven Downs to CONFIRM.
+- **3100–3350:** Cross, then Left + Cross so "Use this character?" answers Yes (the prompts default to No).
+- **3700–4400:** beginner question, "Save this character?", and choosing slot 1.
+- **4650–5400:** Left + Cross to confirm the save, then Cross through "Start Game?".
+
+Success shows these stderr lines:
+- `[ovl] task: edit_task -> lobby_task`
+- `[ovl] sub: demo_sub -> game_sub`
+- `[ovl] stage: ... -> stage066`
+
+For pictures, use an ini with `Backend=Software` via `PSPRECOMP_CONFIG`, plus `PSPRECOMP_FRAME_DUMP_DIR`, `_START` and `_LIMIT` (slow: about 30 minutes to vblank 12,500).
+
+## References
+
+| Project | License | Use |
+|---|---|---|
+| [mhfu-decomp](https://github.com/YggdrasziI/mhfu-decomp) | CC0 | Function names may be used |
+| [Pokee-MHFU_Recomp](https://github.com/LocalBBQ/Pokee-MHFU_Recomp) | MIT | Reference port of this exact build. Its notes informed the savedata SIZES fix, devctl/power callback values and dialog lifecycle |
+| MHForever, FreedomUniteRecomp | GPL-3 | Read only; nothing copied |
+| PPSSPP | GPL | HLE behaviour reference; nothing copied. NID names are facts |
