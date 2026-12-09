@@ -1,0 +1,229 @@
+// HLE for the MHFU imports the forked Coded Arms host did not cover and that
+// need no scheduler state (those live in vcs_profile.cpp). Each NID's name was
+// checked against its call site in BOOT.BIN.
+#include "mhfu_hle.hpp"
+
+#include "psprecomp/runtime.hpp"
+
+#include <cstdint>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <string>
+
+namespace mhfu {
+namespace {
+
+using psprecomp::AllegrexContext;
+using psprecomp::Runtime;
+
+// On-screen keyboard (sceUtilityOsk*), used to name the hunter. No keyboard
+// UI yet: the dialog accepts at once with MHFU_OSK_TEXT, else the game's
+// initial text, else "Hunter". Statuses follow the common utility dialog:
+// 0 none, 1 initialize, 2 running, 3 finished, 4 shutdown.
+std::uint32_t osk_params = 0u;
+std::uint32_t osk_status = 0u;
+
+// SceUtilityOskParams: common (48 bytes), fieldCount @48, fields @52, state @56.
+// SceUtilityOskData (52 bytes): intext @32, outtextlength @36, outtext @40,
+// result @44, outtextlimit @48.
+void osk_accept(Runtime &rt) {
+    auto &memory = rt.memory();
+    if (!memory.contains(osk_params, 64u)) return;
+    const std::uint32_t count = memory.load32(osk_params + 48u);
+    const std::uint32_t fields = memory.load32(osk_params + 52u);
+    for (std::uint32_t i = 0u; i < count && i < 8u; ++i) {
+        const std::uint32_t field = fields + i * 52u;
+        if (!memory.contains(field, 52u)) break;
+        std::u16string text;
+        if (const char *env = std::getenv("MHFU_OSK_TEXT"); env != nullptr && *env != 0) {
+            for (const char *c = env; *c; ++c) text.push_back(static_cast<unsigned char>(*c));
+        } else if (const std::uint32_t intext = memory.load32(field + 32u); intext != 0u) {
+            for (std::uint32_t a = intext; memory.contains(a, 2u) && text.size() < 256u; a += 2u) {
+                const std::uint16_t ch = memory.load16(a);
+                if (ch == 0u) break;
+                text.push_back(ch);
+            }
+        }
+        if (text.empty()) text = u"Hunter";
+        const std::uint32_t length = memory.load32(field + 36u);  // units incl. terminator
+        const std::uint32_t limit = memory.load32(field + 48u);
+        std::size_t max_chars = length > 0u ? length - 1u : 0u;
+        if (limit != 0u) max_chars = std::min<std::size_t>(max_chars, limit);
+        if (text.size() > max_chars) text.resize(max_chars);
+        const std::uint32_t outtext = memory.load32(field + 40u);
+        if (length != 0u && memory.contains(outtext, length * 2u)) {
+            for (std::size_t c = 0u; c < text.size(); ++c) memory.store16(outtext + static_cast<std::uint32_t>(c * 2u), text[c]);
+            memory.store16(outtext + static_cast<std::uint32_t>(text.size() * 2u), 0u);
+        }
+        memory.store32(field + 44u, 2u);  // PSP_UTILITY_OSK_RESULT_CHANGED
+    }
+    memory.store32(osk_params + 28u, 0u);  // common.result
+}
+
+// sceKernelGetModuleId / ...ByAddress: one module, the game's own.
+constexpr std::uint32_t kGameModuleUid = 0x00001001u;
+
+} // namespace
+
+void install_hle(Runtime &runtime) {
+    // Names for every MHFU import, so a missing one stops with its name.
+#define MHFU_NID(library, nid, name) runtime.nids().add(library, nid, name);
+#include "mhfu_nid_names.inc"
+#undef MHFU_NID
+    install_font_hle(runtime);
+    // Infrastructure / HTTP / ad-hoc networking (the Download menu and online
+    // play) is not emulated yet: every such import fails with a generic
+    // "not available" error, so reaching those menus shows the game's own
+    // network error instead of stopping the run. Registered first: anything
+    // implemented later for the same NID simply replaces it.
+    static constexpr struct { const char *library; std::uint32_t nid; } kUnavailableNetwork[] = {
+{"sceHttp", 0x0282A3BDu},
+        {"sceHttp", 0x0B12ABFBu},
+        {"sceHttp", 0x1F0FC3E3u},
+        {"sceHttp", 0x2255551Eu},
+        {"sceHttp", 0x3EABA285u},
+        {"sceHttp", 0x4CC7D78Fu},
+        {"sceHttp", 0x5152773Bu},
+        {"sceHttp", 0x87797BDDu},
+        {"sceHttp", 0x8ACD1F73u},
+        {"sceHttp", 0x9988172Du},
+        {"sceHttp", 0x9B1F1F36u},
+        {"sceHttp", 0xA4496DE5u},
+        {"sceHttp", 0xA5512E01u},
+        {"sceHttp", 0xAB1540D5u},
+        {"sceHttp", 0xAB1ABE07u},
+        {"sceHttp", 0xAE948FEEu},
+        {"sceHttp", 0xB509B09Eu},
+        {"sceHttp", 0xBB70706Fu},
+        {"sceHttp", 0xC10B6BD9u},
+        {"sceHttp", 0xCCBD167Au},
+        {"sceHttp", 0xCDF8ECB9u},
+        {"sceHttp", 0xD1C8945Eu},
+        {"sceHttp", 0xDB266CCFu},
+        {"sceHttp", 0xE4D21302u},
+        {"sceHttp", 0xEDEEB999u},
+        {"sceHttp", 0xF49934F6u},
+        {"sceHttp", 0xF9D8EB63u},
+        {"sceHttp", 0xFCF8C055u},
+        {"sceNet", 0x50647530u},
+        {"sceNetAdhoc", 0xB9685118u},
+        {"sceNetAdhocDiscover", 0x52DE1B97u},
+        {"sceNetAdhocDiscover", 0x941B3877u},
+        {"sceNetAdhocDiscover", 0x944DDBC6u},
+        {"sceNetAdhocDiscover", 0xA2246614u},
+        {"sceNetAdhocDiscover", 0xA423A21Bu},
+        {"sceNetAdhocctl", 0x81AEE1BEu},
+        {"sceNetApctl", 0x24FE91A1u},
+        {"sceNetApctl", 0x2BEFDF23u},
+        {"sceNetApctl", 0x5963991Bu},
+        {"sceNetApctl", 0x8ABADD51u},
+        {"sceNetApctl", 0xB3EDD0ECu},
+        {"sceNetApctl", 0xE2F91F9Bu},
+        {"sceNetInet", 0x17943399u},
+        {"sceNetInet", 0x1A33F9AEu},
+        {"sceNetInet", 0x2FE71FE7u},
+        {"sceNetInet", 0x410B34AAu},
+        {"sceNetInet", 0x7AA671BCu},
+        {"sceNetInet", 0x805502DDu},
+        {"sceNetInet", 0x8B7B220Fu},
+        {"sceNetInet", 0x8CA3A97Eu},
+        {"sceNetInet", 0x8D7284EAu},
+        {"sceNetInet", 0xA9ED66B9u},
+        {"sceNetInet", 0xB3888AD4u},
+        {"sceNetInet", 0xB75D5B0Au},
+        {"sceNetInet", 0xCDA85C99u},
+        {"sceNetInet", 0xD10A1A7Au},
+        {"sceNetInet", 0xDB094E1Bu},
+        {"sceNetInet", 0xE247B6D6u},
+        {"sceSsl", 0x191CDEFFu},
+        {"sceSsl", 0x957ECBE2u},
+        {"sceUtility", 0x4DB1E739u},
+    };
+    for (const auto &import : kUnavailableNetwork)
+        runtime.register_hle(import.library, import.nid, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0x80410001u); });
+    // WLAN: the game reads the MAC at character creation (hunter ID). Fixed,
+    // locally administered address; the switch reads "off" so ad-hoc code
+    // stays out of the way until networking exists.
+    runtime.register_hle("sceWlanDrv", 0x0C622081u, [](Runtime &rt, AllegrexContext &ctx) {
+        static constexpr std::uint8_t kMac[6] = {0x02, 0x4D, 0x48, 0x46, 0x55, 0x01};
+        if (!rt.memory().contains(ctx.gpr[4], 6u)) { ctx.set_gpr(2, 0x80410D13u); return; }
+        for (std::uint32_t i = 0; i < 6u; ++i) rt.memory().store8(ctx.gpr[4] + i, kMac[i]);
+        ctx.set_gpr(2, 0u);
+    });
+    runtime.register_hle("sceWlanDrv", 0xD7763699u, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0u); });
+
+    // sceKernelPrintf(format, ...): libc's diagnostics ("libc:%s: should be
+    // called from main thread"). The format is printed unexpanded.
+    runtime.register_hle("SysMemUserForUser", 0x13A5ABEFu, [](Runtime &rt, AllegrexContext &ctx) {
+        std::cerr << "[guest-printf] " << rt.memory().read_c_string(ctx.gpr[4], 256u) << '\n';
+        ctx.set_gpr(2, 0u);
+    });
+    // sceKernelGetModuleId (exit path) and sceKernelGetModuleIdByAddress
+    // (crt0, with &module_start).
+    runtime.register_hle("ModuleMgrForUser", 0xF0A26395u, [](Runtime &, AllegrexContext &ctx) {
+        ctx.set_gpr(2, kGameModuleUid);
+    });
+    runtime.register_hle("ModuleMgrForUser", 0xD8B73127u, [](Runtime &, AllegrexContext &ctx) {
+        ctx.set_gpr(2, kGameModuleUid);
+    });
+    // sceKernelStopUnloadSelfModuleWithStatus: the game quit.
+    runtime.register_hle("ModuleMgrForUser", 0x8F2DF740u, [](Runtime &rt, AllegrexContext &ctx) {
+        ctx.set_gpr(2, 0u);
+        rt.stop("game exited (sceKernelStopUnloadSelfModuleWithStatus " + std::to_string(ctx.gpr[4]) + ")");
+    });
+    // sceDmacMemcpy(dst, src, size): a DMA copy finishes before the caller
+    // can observe it here.
+    runtime.register_hle("sceDmac", 0x617F3FE6u, [](Runtime &rt, AllegrexContext &ctx) {
+        const std::uint32_t dst = ctx.gpr[4], src = ctx.gpr[5], size = ctx.gpr[6];
+        auto &memory = rt.memory();
+        std::uint8_t *to = size != 0u ? memory.raw_pointer(dst, size) : nullptr;
+        const std::uint8_t *from = size != 0u ? memory.raw_pointer(src, size) : nullptr;
+        if (size != 0u && (to == nullptr || from == nullptr)) {
+            ctx.set_gpr(2, 0x80000023u);  // SCE_KERNEL_ERROR_ILLEGAL_ADDR
+            return;
+        }
+        if (size != 0u) std::memmove(to, from, size);
+        ctx.set_gpr(2, 0u);
+    });
+    // __sceSasGetOutputmode(core): the host mixer always outputs stereo (0).
+    runtime.register_hle("sceSasCore", 0xE175EF66u, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0u); });
+    runtime.register_hle("sceUtility", 0xF6269B82u, [](Runtime &, AllegrexContext &ctx) {  // OskInitStart
+        osk_params = ctx.gpr[4];
+        osk_status = 1u;
+        ctx.set_gpr(2, 0u);
+    });
+    runtime.register_hle("sceUtility", 0xF3F76017u, [](Runtime &, AllegrexContext &ctx) {  // OskGetStatus
+        const std::uint32_t status = osk_status;
+        if (status == 1u) osk_status = 2u;
+        else if (status == 4u) osk_status = 0u;
+        ctx.set_gpr(2, status);
+    });
+    runtime.register_hle("sceUtility", 0x4B85C861u, [](Runtime &rt, AllegrexContext &ctx) {  // OskUpdate
+        if (osk_status == 2u) {
+            osk_accept(rt);
+            osk_status = 3u;
+        }
+        ctx.set_gpr(2, 0u);
+    });
+    runtime.register_hle("sceUtility", 0x3DFAEBA9u, [](Runtime &, AllegrexContext &ctx) {  // OskShutdownStart
+        if (osk_status == 3u) osk_status = 4u;
+        ctx.set_gpr(2, 0u);
+    });
+    // sceUmdGetErrorStat: the virtual disc never errs.
+    runtime.register_hle("sceUmdUser", 0x20628E6Fu, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0u); });
+    // sceUtilityLoadModule / sceUtilityUnloadModule(id): the modules (http,
+    // ssl, ...) are HLE'd, so loading is bookkeeping only.
+    runtime.register_hle("sceUtility", 0x2A2B3DE0u, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0u); });
+    runtime.register_hle("sceUtility", 0xE49BFE92u, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0u); });
+    // sceOpenPSIDGetOpenPSID(SceOpenPSID *): a fixed 16-byte console id.
+    runtime.register_hle("sceOpenPSID", 0xC69BEBCEu, [](Runtime &rt, AllegrexContext &ctx) {
+        static constexpr std::uint8_t kPsid[16] = {0x10, 0x02, 0x00, 0x01, 0x4D, 0x48, 0x46, 0x55,
+                                                   0x50, 0x43, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
+        if (ctx.gpr[4] != 0u) rt.memory().copy_in(ctx.gpr[4], kPsid);
+        ctx.set_gpr(2, 0u);
+    });
+}
+
+} // namespace mhfu

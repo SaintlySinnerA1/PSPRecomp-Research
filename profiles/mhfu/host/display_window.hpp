@@ -1,0 +1,136 @@
+#pragma once
+
+#include "framebuffer_capture.hpp"
+#include "psprecomp/guest_memory.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace vcs {
+
+// Optional native presentation window.  The emulation thread only decodes the
+// PSP display framebuffer and hands the pixels over; a dedicated UI thread owns
+// the HWND so the window keeps repainting and stays draggable even while the
+// guest is inside a long synchronous loading phase.
+//
+// Enabled with PSPRECOMP_WINDOW=1.  PSPRECOMP_WINDOW_SCALE selects the integer
+// scale factor (default 2).  Without the variable the host behaves exactly as
+// before and stays completely headless.
+[[nodiscard]] bool display_window_enabled();
+
+// Opens the window before the guest produces its first framebuffer so the boot
+// is visible from the start.  No-op when the window is disabled.
+void display_window_start();
+
+// Replaces the status text shown in the title bar and over an empty frame.
+void display_window_set_status(const char *status);
+
+// Publishes one PSP display frame.  Safe to call when the window is disabled.
+void display_window_present(const psprecomp::GuestMemory &memory,
+                            const FramebufferDescription &description);
+
+// Publishes a tightly packed RGBA8 host frame. Used by the experimental true
+// internal-resolution Vulkan preview; unlike StretchDIBits this frame was
+// rasterized at the supplied dimensions.
+void display_window_present_rgba(std::span<const std::byte> rgba,
+                                 std::uint32_t width,
+                                 std::uint32_t height);
+
+// Pins the next frames to the source aspect, black-barred, whatever
+// Display.AspectRatio says.
+//
+// For full-motion video. The widescreen fix widens the world by widening the
+// frustum, which is right for a scene the game renders and wrong for a picture
+// that already exists: a 480x272 movie frame has no more image at the sides to
+// reveal, so filling a 21:9 panel with it can only stretch it. Pillarboxing
+// shows it at the shape it was authored in.
+void display_window_set_aspect_lock(bool locked) noexcept;
+
+// Live PSP button mask sampled from the host keyboard, or 0 when the window is
+// disabled or unfocused.  This is ORed with the deterministic vblank pulses so
+// scripted validation runs keep behaving identically.
+[[nodiscard]] std::uint32_t display_window_buttons();
+
+// Analog stick sample derived from the host keyboard (128,128 when centered).
+void display_window_analog(std::uint8_t &x, std::uint8_t &y);
+
+// One poll of the host's keyboard, mouse and pad, already reduced to what the
+// PSP pad can express -- plus the one thing it cannot.
+//
+// The PSP has a single stick, so the game has no register to read a camera
+// from. camera_x/camera_y carry the mouse motion and the pad's right stick for
+// the guest-side hook that gives the camera a second axis; nothing in the
+// stock sceCtrl path looks at them.
+struct HostInputState {
+    std::uint32_t buttons{};
+    std::uint8_t analog_x{128u};
+    std::uint8_t analog_y{128u};
+    // -127..127, zero at rest.
+    int camera_x{};
+    int camera_y{};
+    // Throttle and brake, kept apart from the button mask on purpose. They
+    // reach the guest through the vehicle's own accessors rather than through
+    // Cross and Square, so that W and S drive a car without sprinting and
+    // jumping on foot. See vcs_vehicle_input.hpp.
+    bool accelerate{};
+    bool brake{};
+};
+[[nodiscard]] HostInputState display_window_input();
+
+// Whether the player is in control (from the game's own state). Gameplay uses
+// the shooter layout and grabs the mouse; everything else gets menu keys
+// (arrows move, Enter/Space confirm, Esc/Backspace back) and a free cursor
+// whose clicks confirm and back out.
+void display_window_set_gameplay(bool gameplay) noexcept;
+
+// Whether the in-game map is up. Only SELECT closes it, so Esc does that
+// there instead of its usual back (circle), which the map ignores.
+void display_window_set_map(bool map) noexcept;
+
+// The game's Options > Control type (0..3 = A..D) as the running level uses
+// it. The PC layout is written for type A; for B, C and D the gameplay input
+// is rearranged so that WASD still moves and the arrows still look.
+void display_window_set_control_type(int type) noexcept;
+
+// The game's Options > Free look > Invert Y-axis. Mouse and right-stick aiming
+// set the pitch directly, past the game's own handling, so they invert here
+// when it (or the ini's InvertCameraY) is on.
+void display_window_set_game_invert_y(bool invert) noexcept;
+
+// A left click on a menu since the last call, as a position on the game
+// picture (0..1 each way). The click navigator walks the selection there.
+bool display_window_take_menu_click(float &u, float &v) noexcept;
+
+// The pointer's newest position on a menu (0..1 on the game picture) if it
+// moved since the last call. The navigator walks the selection under it
+// without confirming.
+bool display_window_take_menu_hover(float &u, float &v) noexcept;
+
+// Function keys pressed since the last call, bit n = F(n+1): F2..F9 and F12
+// (F1 opens the console, F11 is fullscreen). For mods (the "key" event).
+std::uint32_t display_window_take_function_keys() noexcept;
+
+// Camera turn requested since the last call, in radians: mouse motion while
+// captured plus the right stick. The guest's own yaw/pitch are written
+// directly with it, since the PSP game only knows four look buttons.
+bool display_window_take_look(float &yaw, float &pitch) noexcept;
+
+// True once the user closed the window or pressed Escape.
+[[nodiscard]] bool display_window_close_requested();
+
+void display_window_shutdown();
+
+// Native window handle (HWND on Windows, nullptr elsewhere or before the window
+// exists) plus its client size. The Vulkan backend needs these to create a
+// surface and size its swapchain; it presents directly instead of reading the
+// rendered image back to system memory.
+struct DisplayWindowSurface {
+    void *window{nullptr};
+    void *instance{nullptr};
+    std::uint32_t width{};
+    std::uint32_t height{};
+};
+[[nodiscard]] DisplayWindowSurface display_window_surface();
+
+} // namespace vcs

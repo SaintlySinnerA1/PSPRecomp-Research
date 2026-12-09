@@ -10,7 +10,10 @@ const fs = require("fs"), path = require("path");
 const [bootPath, ovlDir, work] = process.argv.slice(2);
 if (!work) { console.error("usage: node prepare_recomp.js <BOOT.BIN> <overlays dir> <work dir>"); process.exit(1); }
 
-const MAIN = { name: "main", lo: 0x08804000, codeLo: 0x08804000, codeHi: 0x0890E7D8 }; // .text + .sceStub.text
+const MAIN = { name: "main", lo: 0x08804000, codeLo: 0x08804000, codeHi: 0x0890DF58,
+  // Static constructors live inside .data (0x0890FA18..): code up to the
+  // ctor table at 0x089BAB70 that sub_0890C41C walks at startup.
+  extra: [[0x089B93D8, 0x089BAB70]] }; // .text only: .sceStub.text (0x0890DF58..) must stay import wrappers, or calls into stubs chain inside the unit and never reach HLE
 const REGIONS = [ // [lo, hi) from the table at 0x089CBB90 / overlay sizes
   { id: 0, name: "task", lo: 0x09A5F300, hi: 0x09C19100 },
   { id: 1, name: "sub", lo: 0x09C19100, hi: 0x09D1A280 },
@@ -30,7 +33,7 @@ const rows = fs.readFileSync(path.join(ovlDir, "overlays.tsv"), "utf8").trim().s
 fs.mkdirSync(path.join(work, "images"), { recursive: true });
 fs.mkdirSync(path.join(work, "seeds"), { recursive: true });
 for (const row of rows) {
-  const [, file, index, load, codeSize, , bss] = row.split("\t");
+  const [, file, index, load, codeSize, , bss, ctorsLo, ctorsHi] = row.split("\t");
   const bytes = fs.readFileSync(path.join(ovlDir, file + ".bin"));
   const lo = parseInt(load, 16) >>> 0;
   const region = REGIONS.find((r) => lo >= r.lo && lo < r.hi);
@@ -51,12 +54,20 @@ for (const row of rows) {
   bytes.copy(elf, 0x100);
   const elfPath = path.join(work, "images", name + ".elf");
   fs.writeFileSync(elfPath, elf);
-  images.push({ name, file, index: Number(index), region, lo, codeLo, codeHi, bytes, elf: elfPath });
+  // As in the main image, static constructors are compiled into the data
+  // just before the ctor table (271 of 298 overlays): code from the lowest
+  // ctor target that lies past .text up to the table.
+  const c0 = parseInt(ctorsLo, 16) >>> 0, c1 = parseInt(ctorsHi, 16) >>> 0;
+  const ctorTargets = [];
+  for (let a = c0; a < c1; a += 4) { const w = bytes.readUInt32LE(a - lo); if (w >= codeHi && w < c0) ctorTargets.push(w); }
+  const extra = ctorTargets.length ? [[Math.min(...ctorTargets), c0]] : [];
+  images.push({ name, file, index: Number(index), region, lo, codeLo, codeHi, extra, bytes, elf: elfPath });
 }
 
 // ---- cross-image seeds -----------------------------------------------------
 const word = (img, a) => img.bytes.readUInt32LE(a - img.lo);
-const inCode = (img, a) => a >= img.codeLo && a < img.codeHi && (a & 3) === 0;
+const inExtra = (img, a) => (img.extra || []).some(([lo, hi]) => a >= lo && a < hi);
+const inCode = (img, a) => (a & 3) === 0 && ((a >= img.codeLo && a < img.codeHi) || inExtra(img, a));
 // In a shared region an address means different code per overlay; seed an
 // overlay only where the target looks like a function start there.
 // Unconditional control transfer whose delay slot ends right before `a`:
@@ -76,7 +87,7 @@ const seeds = new Map(images.map((img) => [img.name, new Set()]));
 const overlaysAt = (a) => images.filter((img) => img.region && inCode(img, a));
 let crossCalls = 0, crossPtrs = 0;
 function addTarget(src, a, fromCode) {
-  if (inCode(images[0], a)) { if (src !== images[0]) { seeds.get("main").add(a); fromCode ? crossCalls++ : crossPtrs++; } return; }
+  if (inCode(images[0], a)) { if (src !== images[0] || inExtra(images[0], a)) { seeds.get("main").add(a); fromCode ? crossCalls++ : crossPtrs++; } return; }
   for (const img of overlaysAt(a)) {
     if (img === src) continue; // the analyzer finds same-image targets itself
     if (img.region !== src.region || src === images[0]) {
@@ -113,12 +124,12 @@ console.log(`prologue seeds: ${prologues}`);
 
 // ---- outputs -----------------------------------------------------------------
 const hex = (v) => "0x" + (v >>> 0).toString(16).toUpperCase().padStart(8, "0");
-const jobs = ["name\telf\tcode_lo\tcode_hi\tseeds\tout_dir\tprefix"];
+const jobs = ["name\telf\tcode_lo\tcode_hi\tseeds\tout_dir\tprefix\textra_ranges"];
 for (const img of images) {
   const seedPath = path.join(work, "seeds", img.name + ".txt");
   fs.writeFileSync(seedPath, [...seeds.get(img.name)].sort((a, b) => a - b).map((a) => hex(a)).join("\n") + "\n");
   const outDir = img.region ? `ovl/${img.name}` : "main";
-  jobs.push([img.name, img.elf, hex(img.codeLo), hex(img.codeHi), seedPath, outDir, img.region ? img.name : ""].join("\t"));
+  jobs.push([img.name, img.elf, hex(img.codeLo), hex(img.codeHi), seedPath, outDir, img.region ? img.name : "-", (img.extra || []).map(([lo, hi]) => hex(lo) + ":" + hex(hi)).join(",")].join("\t"));
 }
 fs.writeFileSync(path.join(work, "jobs.tsv"), jobs.join("\n") + "\n");
 const ovls = images.filter((img) => img.region).sort((a, b) => a.index - b.index);
