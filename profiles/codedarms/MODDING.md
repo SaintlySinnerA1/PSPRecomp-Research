@@ -152,7 +152,12 @@ carries it (with it, a bow lay flat along the arm).
 `inst:draw(x, y, z, yaw, scale, {pitch = a})` tilts the model's +Z end up by
 `a` radians before the yaw turns it (an arrow along its flight).
 `model:bounds()` covers rigid meshes as well as skinned ones, so a prop's
-long axis can be read off.
+long axis can be read off. `model:support(dx, dy, dz)` returns the vertex
+farthest along a direction (in the same model space), and `inst:to_world(x,
+y, z)` places a model point in the world as of the instance's last `draw` or
+`draw_on`: `dao_dragon` finds a bow's tips this way and strings it with
+`render.line` (DAO draws bowstrings apart from the bow model, which has
+none).
 
 Crowds: a model outside the camera's view is not skinned or drawn. On the
 GPU a mesh is uploaded once and each draw sends only its joint matrices, so

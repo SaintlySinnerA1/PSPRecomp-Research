@@ -370,16 +370,9 @@ int l_model_info(lua_State *L) {
     return 1;
 }
 
-// model:bounds() -> minx, miny, minz, maxx, maxy, maxz of the vertices in
-// the rest pose (model space: Y up, metres for DAO models): skinned ones in
-// bind pose, rigid ones placed by their node.
-int l_model_bounds(lua_State *L) {
-    const mod::Model &model = check_model(L, 1).asset->model;
-    mod::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-    const auto grow = [&](const mod::Vec3 &p) {
-        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-    };
+// Every vertex of the rest pose in model space: skinned ones in bind pose,
+// rigid ones placed by their node.
+void for_each_rest_vertex(const mod::Model &model, const std::function<void(const mod::Vec3 &)> &grow) {
     for (const auto &mesh : model.meshes)
         for (const auto &primitive : mesh)
             if (primitive.skinned)
@@ -409,9 +402,42 @@ int l_model_bounds(lua_State *L) {
             }
         }
     }
+}
+
+// model:bounds() -> minx, miny, minz, maxx, maxy, maxz of the vertices in
+// the rest pose (model space: Y up, metres for DAO models).
+int l_model_bounds(lua_State *L) {
+    const mod::Model &model = check_model(L, 1).asset->model;
+    mod::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    for_each_rest_vertex(model, [&](const mod::Vec3 &p) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    });
     if (lo.x > hi.x) return 0;
     for (const float f : {lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) lua_pushnumber(L, f);
     return 6;
+}
+
+// model:support(dx, dy, dz) -> x, y, z: the rest-pose vertex (model space,
+// as model:bounds()) farthest along the direction -- a blade's point, a
+// bow's tips (with inst:to_world() to follow the drawn model).
+int l_model_support(lua_State *L) {
+    const mod::Model &model = check_model(L, 1).asset->model;
+    const mod::Vec3 d = arg_vec3(L, 2);
+    float best = -1e30f;
+    mod::Vec3 found{};
+    for_each_rest_vertex(model, [&](const mod::Vec3 &p) {
+        const float along = p.x * d.x + p.y * d.y + p.z * d.z;
+        if (along > best) {
+            best = along;
+            found = p;
+        }
+    });
+    if (best <= -1e30f) return 0;
+    lua_pushnumber(L, found.x);
+    lua_pushnumber(L, found.y);
+    lua_pushnumber(L, found.z);
+    return 3;
 }
 
 // inst:play(name | index | nil[, {loop=true, fade=0.2, speed=1}])
@@ -463,6 +489,18 @@ int l_inst_node(lua_State *L) {
     lua_pushnumber(L, m(0, 3));
     lua_pushnumber(L, m(1, 3));
     lua_pushnumber(L, m(2, 3));
+    return 3;
+}
+
+// inst:to_world(x, y, z) -> x, y, z: a point of the model (model space, as
+// model:bounds() and model:support()) in the world as of the last draw or
+// draw_on.
+int l_inst_to_world(lua_State *L) {
+    const mod::Mat4 m = check_instance(L, 1).node_world(-1);
+    const mod::Vec3 p = arg_vec3(L, 2);
+    lua_pushnumber(L, m(0, 0) * p.x + m(0, 1) * p.y + m(0, 2) * p.z + m(0, 3));
+    lua_pushnumber(L, m(1, 0) * p.x + m(1, 1) * p.y + m(1, 2) * p.z + m(1, 3));
+    lua_pushnumber(L, m(2, 0) * p.x + m(2, 1) * p.y + m(2, 2) * p.z + m(2, 3));
     return 3;
 }
 
@@ -1541,6 +1579,7 @@ const luaL_Reg kModelMethods[] = {
     {"nodes", guarded<l_model_nodes>},
     {"info", guarded<l_model_info>},
     {"bounds", guarded<l_model_bounds>},
+    {"support", guarded<l_model_support>},
     {nullptr, nullptr},
 };
 
@@ -1549,6 +1588,7 @@ const luaL_Reg kInstanceMethods[] = {
     {"update", guarded<l_inst_update>},
     {"draw", guarded<l_inst_draw>},
     {"node", guarded<l_inst_node>},
+    {"to_world", guarded<l_inst_to_world>},
     {"draw_on", guarded<l_inst_draw_on>},
     {"animation", guarded<l_inst_animation>},
     {"finished", guarded<l_inst_finished>},

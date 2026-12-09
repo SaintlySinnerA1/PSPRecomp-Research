@@ -1175,6 +1175,7 @@ local function load_soldier_models()
   for name, file in pairs(GEAR) do
     local ok, mdl = pcall(model.load, "dao:" .. file)
     if ok then kit[name] = mdl:instance() else print("dao_dragon: " .. file .. ": " .. tostring(mdl)) end
+    if ok and name == "bow" then kit.bow_tips = {{mdl:support(0, 1, 0)}, {mdl:support(0, -1, 0)}} end
   end
   print(("dao_dragon: soldiers loaded in %.2fs (%d kits)"):format(game.clock() - t0, #kit.bodies))
   preload_unit_sounds()
@@ -1194,6 +1195,7 @@ local function load_darkspawn_models()
   for name, file in pairs(DS_GEAR) do
     local ok, mdl = pcall(model.load, "dao:" .. file)
     if ok then dskit.gear[name] = mdl:instance() else print("dao_dragon: " .. file .. ": " .. tostring(mdl)) end
+    if ok and name == "bow" then dskit.bow_tips = {{mdl:support(0, 1, 0)}, {mdl:support(0, -1, 0)}} end
   end
   print(("dao_dragon: darkspawn loaded in %.2fs (%d kinds)"):format(game.clock() - t0, #dskit.bodies))
   preload_unit_sounds()
@@ -1227,6 +1229,17 @@ local function soldier_goal(s)
   return cx + math.sin(s.slot) * r, cz + math.cos(s.slot) * r, cx, cz
 end
 
+-- How high a unit may stand: a few metres over the fighting ground. The
+-- slopes around it are gentle enough to walk, and a chase used to end on the
+-- mountainside or a rock top 20-30 m up. Above it a unit may only go down.
+local function unit_ceiling()
+  if not S.floor then
+    local cx, cy, cz = to_game(CENTRE)
+    S.floor = ground(cx, cz, cy + 8 * M) or cy
+  end
+  return S.floor + 4 * M
+end
+
 -- One step towards (gx, gz) over the ground, turning aside from walls and
 -- drops. Returns true when there.
 local function soldier_step(s, gx, gz, dt)
@@ -1235,12 +1248,15 @@ local function soldier_step(s, gx, gz, dt)
   if dist < 0.4 * M then return true end
   local want = math.atan(dx, dz)
   local step = math.min(dist, RUN_SPEED * M * dt)
+  local ceiling = unit_ceiling()
   for _, off in ipairs({0, 0.45, -0.45, 0.9, -0.9, 1.5, -1.5}) do
     local a = want + off
     local sx, sz = math.sin(a), math.cos(a)
     local nx, nz = s.x + sx * step, s.z + sz * step
     local g = ground(nx, nz, s.y + 1.0 * M)
-    if g and math.abs(g - s.y) < step * 1.3 + 0.05 * M
+    -- Up no steeper than about 40 degrees, down a little more: units keep
+    -- to the walkable ground instead of climbing rock faces.
+    if g and g - s.y < step * 0.85 + 0.01 * M and s.y - g < step * 1.5 + 0.1 * M and (g <= ceiling or g <= s.y)
        and clear_line(s.x, s.y + 0.7 * M, s.z, nx + sx * 0.5 * M, g + 0.7 * M, nz + sz * 0.5 * M) then
       s.x, s.y, s.z = nx, g, nz
       s.yaw = s.yaw + wrap(a - s.yaw) * math.min(1, dt * 10)
@@ -1293,21 +1309,34 @@ function soldier_hurt(s, hp, kind)
 end
 
 -- Level ground with head room, near the height of the fight; on the first
--- tries also in view of it (so the soldiers can run straight in).
+-- tries also in view of it and joined to it by walkable ground (so the
+-- soldiers can run straight in, and none start on a ledge or a hilltop).
 local function soldier_spot(cx, cz, cy, r0, r1)
   r0, r1 = r0 or 16, r1 or 36
+  local function walkable(x, y, z)
+    local dx, dz = cx - x, cz - z
+    local n = math.ceil(math.sqrt(dx * dx + dz * dz) / M)
+    for i = 1, n do
+      local g = ground(x + dx * i / n, z + dz * i / n, y + 1.2 * M)
+      if not g or math.abs(g - y) > 0.8 * M then return false end
+      y = g
+    end
+    return true
+  end
   for try = 1, 160 do
     local a, r = math.random() * 2 * math.pi, m(r0 + math.random() * (r1 - r0))
     local x, z = cx + math.sin(a) * r, cz + math.cos(a) * r
     local g = ground(x, z, cy + 15 * M)
-    if g and math.abs(g - cy) < 6 * M and clear_line(x, g + 0.8 * M, z, x, g + 2.2 * M, z) then
+    if g and math.abs(g - cy) < (try > 120 and 6 or 3) * M and clear_line(x, g + 0.8 * M, z, x, g + 2.2 * M, z) then
       local level = true
       for k = 0, 3 do
         local gx, gz = x + math.sin(k * math.pi / 2) * 1.0 * M, z + math.cos(k * math.pi / 2) * 1.0 * M
         local gg = ground(gx, gz, g + 2 * M)
         if not gg or math.abs(gg - g) > 0.5 * M then level = false break end
       end
-      if level and (try > 100 or clear_line(x, g + 1.5 * M, z, cx, cy + 2 * M, cz)) then return x, g, z end
+      if level and (try > 120 or (clear_line(x, g + 1.5 * M, z, cx, cy + 2 * M, cz) and walkable(x, g, z))) then
+        return x, g, z
+      end
     end
   end
   local px, py, pz = game.pos()
@@ -1335,7 +1364,7 @@ local function spawn_soldiers(n, at)
       slot = math.random() * 2 * math.pi, range = 18 + math.random() * 8, reach = 6.5 + math.random() * 3.5, cd = math.random() * 1.5, t = 0,
       side = "fer",
     }
-    if archer then s.gl, s.gq = k.bow, k.quiver else s.gr, s.gl = k.sword, k.shield end
+    if archer then s.gl, s.gq, s.tips = k.bow, k.quiver, k.bow_tips else s.gr, s.gl = k.sword, k.shield end
     s.voice, s.wkind, s.bowkind = FER_VOICES[math.random(#FER_VOICES)], "sword", "longbow"
     s.inst:time(math.random() * 0.5)
     soldiers[#soldiers + 1] = s
@@ -1368,7 +1397,7 @@ local function spawn_darkspawn(n, at)
       cd = math.random() * 1.5, t = 0,
     }
     s.voice, s.bowkind = body.voice, "shortbow"
-    if archer then s.gl, s.gq = k.gear.bow, k.gear.quiver
+    if archer then s.gl, s.gq, s.tips = k.gear.bow, k.gear.quiver, k.bow_tips
     else
       local blades, kinds = {k.gear.sword, k.gear.axe, k.gear.mace}, {"sword", "axe", "blunt"}
       local b = math.random(3)
@@ -1433,7 +1462,7 @@ end
 local function loose(s, tx, ty, tz, extra)
   local sx, sy, sz = bow_hand(s)
   local d = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2 + (tz - sz) ^ 2)
-  local a = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = math.max(0.05, d / (45 * M)), from = s, arc = d * 0.04}
+  local a = {a = {sx, sy, sz}, b = {tx, ty, tz}, t = 0, time = math.max(0.05, d / (30 * M)), from = s, arc = d * 0.04}
   for k, v in pairs(extra or {}) do a[k] = v end
   arrows[#arrows + 1] = a
 end
@@ -1513,6 +1542,32 @@ local function update_arrows(dt)
   end
 end
 
+-- Bowstrings: DAO draws them apart from the bow model, so a line from tip to
+-- tip (model:support() found the tips), pulled back to the right hand with
+-- an arrow on it while the archer aims.
+local function draw_bowstring(s)
+  local top, bot = s.tips[1], s.tips[2]
+  if not top[1] or not bot[1] then return end
+  local ax, ay, az = s.gl:to_world(top[1], top[2], top[3])
+  local bx, by, bz = s.gl:to_world(bot[1], bot[2], bot[3])
+  local col, w = s.burnt and "#2a2420" or "#cfc6a8", 0.007 * M
+  if s.anim == "bw_aim" and s.t > s.dur * 0.3 then
+    local hx, hy, hz = s.inst:node(HAND_R)
+    local gx, gy, gz = s.inst:node(HAND_L)
+    if hx and gx then
+      render.line(ax, ay, az, hx, hy, hz, col, w)
+      render.line(hx, hy, hz, bx, by, bz, col, w)
+      local inst = arrow_model()
+      if inst then
+        local dx, dy, dz = gx - hx, gy - hy, gz - hz
+        inst:draw(hx, hy, hz, math.atan(dx, dz), M, {pitch = math.atan(dy, math.sqrt(dx * dx + dz * dz))})
+      end
+      return
+    end
+  end
+  render.line(ax, ay, az, bx, by, bz, col, w)
+end
+
 local function draw_arrows()
   local inst = arrow_model()
   if not inst then return end
@@ -1521,7 +1576,12 @@ local function draw_arrows()
     local x, y, z, yaw, pitch = arrow_at(a, a.t / a.time)
     -- (x, y, z) is the head: the model starts at the nock.
     local c = math.cos(pitch)
-    inst:draw(x - math.sin(yaw) * c * len, y - math.sin(pitch) * len, z - math.cos(yaw) * c * len, yaw, M, {pitch = pitch})
+    local dx, dy, dz = math.sin(yaw) * c, math.sin(pitch), math.cos(yaw) * c
+    local nx, ny, nz = x - dx * len, y - dy * len, z - dz * len
+    inst:draw(nx, ny, nz, yaw, M, {pitch = pitch})
+    -- A faint streak behind it: an arrow alone is a few pixels thin.
+    local streak = math.min(0.6, a.t / a.time * 4) * M
+    render.line(nx, ny, nz, nx - dx * streak, ny - dy * streak, nz - dz * streak, "#d8d2c0", 0.012 * M)
   end
   for _, k in ipairs(stuck) do
     local x, y, z, yaw = k.x, k.y, k.z, k.yaw
@@ -1584,7 +1644,11 @@ local function keep_apart(s)
   if px == 0 and pz == 0 then return end
   local nx, nz = s.x + px, s.z + pz
   local g = ground(nx, nz, s.y + 1.0 * M)
-  if g and math.abs(g - s.y) < 0.5 * M then s.x, s.z, s.y = nx, nz, g end
+  -- A push never lifts more than the slope of a walk: a crowd pressing on
+  -- one unit used to lift it up any cliff, half a metre a push.
+  if g and g - s.y <= math.sqrt(px * px + pz * pz) * 0.8 and s.y - g < 0.5 * M and (g <= unit_ceiling() or g <= s.y) then
+    s.x, s.z, s.y = nx, nz, g
+  end
 end
 
 -- The nearest foe, spread out a little (a foe already fought by many counts
@@ -1698,7 +1762,7 @@ local function update_soldier(s, dt)
     s.kx, s.kz = s.kx * decay, s.kz * decay
     local nx, nz = s.x + s.kx * dt, s.z + s.kz * dt
     local g = ground(nx, nz, s.y + 1.5 * M)
-    if g and g > s.y - 3 * M then s.x, s.z, s.y = nx, nz, g end
+    if g and g > s.y - 3 * M and g < s.y + 0.3 * M then s.x, s.z, s.y = nx, nz, g end
     if s.down_t > 1.4 and s.anim == "rct_kdwn_lp_v1" then splay(s, "rct_kdwn_up_v1", false, 0.15) end
     if s.anim == "rct_kdwn_up_v1" and s.inst:finished() then s.state = "run" end
     return
@@ -1839,6 +1903,7 @@ local function draw_soldiers(dt)
     local t2 = game.clock()
     if s.gr then s.gr:draw_on(s.inst, HAND_R, opts) end
     if s.gl then s.gl:draw_on(s.inst, HAND_L, opts) end
+    if s.tips then draw_bowstring(s) end
     if s.gq then
       local q = QUIVER_AT
       if opts then q = {at = QUIVER_AT.at, rot = QUIVER_AT.rot, tint = opts.tint} end

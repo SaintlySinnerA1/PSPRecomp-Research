@@ -47,6 +47,8 @@ local function load()
   for name, file in pairs(GEAR) do
     local ok, mdl = pcall(model.load, "dao:" .. file)
     if ok then P.gear[name] = mdl:instance() else print("ca_puppets: " .. file .. ": " .. tostring(mdl)) end
+    -- DAO draws bowstrings apart from the bow: a line between its tips.
+    if ok and name == "bow" then P.bow_tips = {{mdl:support(0, 1, 0)}, {mdl:support(0, -1, 0)}} end
   end
   P.anims = P.ca:animations()
   print(("ca_puppets: %d animations retargeted in %.2fs"):format(n, game.clock() - t0))
@@ -121,7 +123,15 @@ hook.add("frame", "ca_puppets", function()
     if P.weapons then
       local g = P.gear
       if e.anim:find("bw_", 1, true) then
-        if g.bow then g.bow:draw_on(e.inst, "Prop02") end
+        if g.bow then
+          g.bow:draw_on(e.inst, "Prop02")
+          local a, b = P.bow_tips and P.bow_tips[1], P.bow_tips and P.bow_tips[2]
+          if a and a[1] and b[1] then
+            local ax, ay, az = g.bow:to_world(a[1], a[2], a[3])
+            local bx, by, bz = g.bow:to_world(b[1], b[2], b[3])
+            render.line(ax, ay, az, bx, by, bz, "#cfc6a8", 0.007 * M)
+          end
+        end
       else
         if g.sword then g.sword:draw_on(e.inst, "Prop01") end
         if g.shield then g.shield:draw_on(e.inst, "Prop02") end
