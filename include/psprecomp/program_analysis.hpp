@@ -35,12 +35,26 @@ struct ProgramAnalysis {
     std::size_t overlapping_label_count{};
 };
 
+// Optional inputs for images that are not self-describing: a fixed-address
+// EXEC whose single RWX segment mixes code and data, or a code overlay that
+// shares its load address with other overlays.
+struct AnalysisOptions {
+    // When non-empty, replaces the executable PT_LOAD segments as the code
+    // ranges. Every other loaded byte is then treated as data and scanned for
+    // words that point into these ranges (vtables, callback tables).
+    std::vector<ExecutableRange> code_ranges;
+    // Entry points discovered outside this image (calls and pointers from the
+    // main executable or other overlays). Ignored unless inside a code range.
+    std::set<std::uint32_t> extra_seeds;
+};
+
 [[nodiscard]] bool is_executable_address(const std::vector<ExecutableRange> &ranges,
                                          std::uint32_t address) noexcept;
 
 [[nodiscard]] ProgramAnalysis analyze_program(const Elf32Image &elf,
                                               const GuestMemory &memory,
                                               std::uint32_t load_base,
-                                              std::size_t max_instructions_per_function = 131072u);
+                                              std::size_t max_instructions_per_function = 131072u,
+                                              const AnalysisOptions *options = nullptr);
 
 } // namespace psprecomp

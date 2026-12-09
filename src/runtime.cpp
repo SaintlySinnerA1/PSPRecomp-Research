@@ -36,6 +36,7 @@ RuntimePreDispatchHook g_pre_dispatch_hook = nullptr;
 RuntimePostDispatchHook g_post_dispatch_hook = nullptr;
 RuntimePreChainedCallHook g_pre_chained_call_hook = nullptr;
 RuntimePostChainedCallHook g_post_chained_call_hook = nullptr;
+RuntimeMissingFunctionHook g_missing_function_hook = nullptr;
 
 // PSPRECOMP_HLE_TIME=1: wall time spent inside each HLE import, keyed
 // "library:nid", drained by take_hle_times() (diagnostics only).
@@ -136,6 +137,9 @@ void set_runtime_starvation_hook(RuntimeStarvationHook hook, std::uint64_t inter
 
 void set_runtime_pre_dispatch_hook(RuntimePreDispatchHook hook) noexcept {
     g_pre_dispatch_hook = hook;
+}
+void set_runtime_missing_function_hook(RuntimeMissingFunctionHook hook) noexcept {
+    g_missing_function_hook = hook;
 }
 void set_runtime_post_dispatch_hook(RuntimePostDispatchHook hook) noexcept {
     g_post_dispatch_hook = hook;
@@ -579,6 +583,25 @@ void Runtime::register_hle(std::string library, std::uint32_t nid, HleFunction f
 }
 
 bool Runtime::has_function(std::uint32_t address) const { return lookup_function(address) != nullptr; }
+
+void Runtime::unregister_range(std::uint32_t begin, std::uint32_t end) {
+    for (auto it = functions_.begin(); it != functions_.end();) {
+        if (it->first >= begin && it->first < end) it = functions_.erase(it);
+        else ++it;
+    }
+    const std::uint32_t cb = memory_.canonical(begin), ce = memory_.canonical(end - 1u) + 1u;
+    for (std::uint32_t c = std::max(cb & ~3u, direct_base_); c < ce; c += 4u) {
+        const std::size_t index = static_cast<std::size_t>(c - direct_base_) / 4u;
+        if (index >= direct_functions_.size()) break;
+        direct_functions_[index] = nullptr;
+        direct_chainable_[index] = nullptr;
+    }
+}
+
+Runtime::RecompiledFunction Runtime::resolve_missing(std::uint32_t address) {
+    if (g_missing_function_hook == nullptr || !g_missing_function_hook(*this, address)) return nullptr;
+    return lookup_function(address);
+}
 std::size_t Runtime::function_count() const noexcept { return functions_.size(); }
 
 void Runtime::set_game_root(std::filesystem::path root) { game_root_ = std::filesystem::weakly_canonical(std::move(root)); }
@@ -668,6 +691,7 @@ void Runtime::run(std::uint32_t entry, std::uint64_t max_dispatches) {
             chain_context_invalidated_ = false;
             const std::int32_t dispatch_thread_uid = g_runtime_thread_uid;
             RecompiledFunction function = lookup_function(before);
+            if (function == nullptr) function = resolve_missing(before);
             if (function == nullptr) {
                 stop("No recompiled function registered at " + hex32(before));
                 return;
@@ -745,6 +769,7 @@ void Runtime::run(std::uint32_t entry, std::uint64_t max_dispatches) {
             // back to exact per-PC dispatch automatically.
             RecompiledFunction function = lookup_generated_unit(before);
             if (function == nullptr) function = lookup_function(before);
+            if (function == nullptr) function = resolve_missing(before);
             if (function == nullptr) {
                 stop("No recompiled function registered at " + hex32(before));
                 break;
@@ -803,6 +828,7 @@ void Runtime::run(std::uint32_t entry, std::uint64_t max_dispatches) {
         const std::uint32_t before = cpu_.pc;
         chain_context_invalidated_ = false;
         RecompiledFunction function = lookup_function(before);
+        if (function == nullptr) function = resolve_missing(before);
         const FunctionEntry *function_entry = lookup_entry(before);
         if (function == nullptr) {
             stop("No recompiled function registered at " + hex32(before));
