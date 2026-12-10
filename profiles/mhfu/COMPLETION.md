@@ -24,7 +24,7 @@ Some items (feel, long play sessions) need a person to play.
 | Item | State | Notes |
 |---|---|---|
 | Pokke Village, free movement, talking to NPCs | ✅ | Elder, Training School |
-| Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Buying untested (0z); Smithy not found yet |
+| Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Smithy (Equipment Shop stall, 11365, 9415): ~20 ✕ of first-visit talk, then Weaponcraft / Armorcraft / Decorations, weapon groups and the craft list. Buying and forging untested (0z, no materials) |
 | Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
 | Village Elder quests (offline quest board) | ⬜ | |
 | Guild Hall (Gathering Hall, single player) | ⬜ | |

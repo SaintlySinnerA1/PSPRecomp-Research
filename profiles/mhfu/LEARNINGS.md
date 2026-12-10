@@ -454,6 +454,12 @@ reachable (not loaded in this area).
   Barrel and Bone Shooter; row 2 has Hunter's Bow I and five Mafumofu
   pieces. Each was equipped in its own run and drawn on the hunter's
   back, with no guest errors.
+- **Smithy:** the stall zone (11365, 9415) is the Equipment Shop (the
+  first two zones are the same general store). Walk there, ✕, then ✕
+  every 200 vblanks: the first-visit talk ends near vblank 10,500 with
+  Weaponcraft / Armorcraft / Decorations, then the weapon groups and
+  "Create which weapon?" (Buster Sword 500z, Bone Blade, Iron Katana,
+  Bone). The finished-weapons shop is a Felyne elsewhere.
 
 ## Open questions / next
 
