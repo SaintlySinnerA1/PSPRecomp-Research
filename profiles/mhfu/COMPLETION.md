@@ -15,7 +15,8 @@ Some items (feel, long play sessions) need a person to play.
 | Language select, logos, title, Game Menu | ✅ | `newgame` scenario |
 | Character creation, name entry (OSK) | ✅ | name auto-accepted (`MHFU_OSK_TEXT`) |
 | New save, save at the bed, Continue | ✅ | `save_village` |
-| Data Install (`ULUS10391DAT`) | ⬜ | savedata FILES/GETSIZE return nothing yet |
+| Saving after a quest | ✅ | `quest1` |
+| Data Install (`ULUS10391DAT`) | ⬜ | FILES/GETSIZE now implemented; install not tried yet |
 | Options menu (sound, controls, display) | ⬜ | |
 | Importing a Freedom 2 save | ➖ | |
 
@@ -35,7 +36,8 @@ Some items (feel, long play sessions) need a person to play.
 | Start a quest, base camp, Supply Box | ✅ | `quest1` |
 | Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700 |
 | Quest complete → reward screen | 🟡 | reward menu and box work; background is noise (2026-12-10) |
-| Reward screen → End → back to the village | ⬜ | next |
+| Reward screen → End → Quest Results → save → Training School | ✅ | `quest1` (2026-12-10) |
+| Training School → back to the village | ⬜ | next |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
 | Every map loads and plays | ⬜ | each map is its own stage overlay |
 | Big monster fights (each monster's overlay) | ⬜ | needs combat test switches |

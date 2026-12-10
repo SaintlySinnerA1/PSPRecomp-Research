@@ -17,7 +17,8 @@ If you need something sooner, fork: that is what the licence is for.
 
 - **Anything from a game:** disc images, executables (BOOT.BIN, EBOOT.BIN,
   PRX), extracted files, overlays, movies, sounds, textures, saves,
-  screenshots or video of the game, RAM dumps.
+  video of the game, RAM dumps, and screenshots, except a few small
+  evidence screenshots in `docs/evidence/` (rules in its README).
 - **Recompiled code.** Generated C++ is the game's code in another form. Each
   user generates it from their own disc.
 - **Assets of other games** used by importers (for example Dragon Age files).

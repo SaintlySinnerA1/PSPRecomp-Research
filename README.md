@@ -11,8 +11,9 @@ spanning several original game engines instead of being tied to one.
 
 > **No game is included.** You need your own, legally obtained copy. This
 > repository holds tools, code and knowledge only: no disc images,
-> executables, extracted files, recompiled game code, saves or screenshots.
-> See [CONTRIBUTING.md](CONTRIBUTING.md).
+> executables, extracted files, recompiled game code or saves. The only game
+> images are a few small screenshots kept as test evidence
+> ([docs/evidence](docs/evidence/README.md)). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -21,7 +22,7 @@ spanning several original game engines instead of being tied to one.
 | Game | What you can do | How we know |
 |---|---|---|
 | **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
-| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first training quest: hunt and carve a Popo, deliver, "Objective cleared!", then the reward screen. Leaving the reward screen and returning to the village are not tested yet, and the reward screen's background shows as noise | scripted test runs |
+| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first training quest: hunt and carve a Popo, deliver, "Objective cleared!", the reward screen, Quest Results, saving, and back to the Training School. The reward screen's background shows as noise (open bug); walking back into the village is not tested yet | scripted test runs |
 
 - **One shared core.** Both games run on the same host (PSP system
   emulation, DirectX 12 renderer, audio, input, Lua, mod tools, test tools).

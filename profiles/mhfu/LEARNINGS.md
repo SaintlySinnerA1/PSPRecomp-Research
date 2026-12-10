@@ -211,12 +211,29 @@ checked.
   band at the top), where the PSP shows a picture. Not investigated yet;
   likely an image the GPU path never wrote back to guest memory, or a
   texture read in the wrong format.
-- **Not yet tested:** choosing "End", and the return to the village. The run
-  only pressed ✕, which re-entered the reward box each time.
+- **The rest of the ending works** (run `questend2`, then `quest1`
+  extended): Down, Down, ✕ on "End" → **Quest Results** (~23,600: "Quest
+  Cleared, Basic Training - Basics", reward 150z) → **"Would you like to
+  save?"** Yes → saving → back at the **Training School** ("You're back,
+  huh?"), overlay `game_task → arcade_task`. A training quest returns to the
+  Training School, not the village. `quest1` now covers all of this (Stop
+  26,000; 439 s) and passes.
+- Wrong turn worth recording: from a contact-sheet thumbnail I first read the
+  save prompt as "Would you like to leave?", and the trimmed test then
+  failed because its last ✕ (the "Yes") was missing. Full-size screenshots
+  settled it.
+- **Data Install support:** savedata modes FILES (12) and GETSIZE (22) now
+  fill in their results (file lists with sizes and dates; free, needed and
+  overwrite space) instead of returning success with nothing filled in.
+  Layouts from pspsdk `psputility_savedata.h`, result codes from PPSSPP's
+  observed behaviour (docs/REFERENCES.md); our own code. Both games'
+  regressions pass with it; Data Install itself is not tested yet.
 
 
 - Minimap area shapes missing on a hunt (above). Compare with a software-backend frame.
-- Reward screen: background renders as noise (above). Then choose End → back to the village (an overlay swap path; untested).
+- Reward screen: background renders as noise (above).
+- Training School → back to the village: not tested yet.
+- Data Install: try it now that FILES/GETSIZE answer.
 - Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
 - Data Install (`ULUS10391DAT`) needs savedata FILES/GETSIZE, which currently return 0 without filling anything.

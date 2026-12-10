@@ -3235,6 +3235,132 @@ std::uint32_t query_savedata_sizes(psprecomp::Runtime &runtime, std::uint32_t pa
     return outcome;
 }
 
+// Layouts and result codes from pspsdk psputility_savedata.h and PPSSPP's
+// observed behaviour (docs/REFERENCES.md, "Utility dialogs and save data").
+void write_psp_datetime(psprecomp::GuestMemory &memory, std::uint32_t address,
+                        std::filesystem::file_time_type when) {
+    // ScePspDateTime: u16 year, month, day, hour, minute, second; u32 microsecond.
+    const auto system_time = std::chrono::file_clock::to_sys(when);
+    const std::time_t seconds = static_cast<std::time_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(system_time.time_since_epoch()).count());
+    std::tm local{};
+#if defined(_WIN32)
+    localtime_s(&local, &seconds);
+#else
+    localtime_r(&seconds, &local);
+#endif
+    memory.store16(address + 0u, static_cast<std::uint16_t>(local.tm_year + 1900));
+    memory.store16(address + 2u, static_cast<std::uint16_t>(local.tm_mon + 1));
+    memory.store16(address + 4u, static_cast<std::uint16_t>(local.tm_mday));
+    memory.store16(address + 6u, static_cast<std::uint16_t>(local.tm_hour));
+    memory.store16(address + 8u, static_cast<std::uint16_t>(local.tm_min));
+    memory.store16(address + 10u, static_cast<std::uint16_t>(local.tm_sec));
+    memory.store32(address + 12u, 0u);
+}
+
+// FILES (mode 12): list the files of one save folder into the game's
+// SceUtilitySavedataFileListInfo: max counts (secure, normal, system) @0,
+// result counts @12, entry arrays @24; each entry is 80 bytes (mode, pad,
+// u64 size, three ScePspDateTime, name[16]). ICON0/ICON1/PIC1/SND0/PARAM.SFO
+// are "system" files. The PSP sorts the rest into secure/normal from
+// PARAM.SFO's file list, which our saves don't write, so data files go to
+// the normal list (or the secure list when the game gave no normal list).
+std::uint32_t list_savedata_files(psprecomp::Runtime &runtime, std::uint32_t parameter_address) {
+    auto &memory = runtime.memory();
+    const std::uint32_t info = memory.load32(parameter_address + kSavedataFileListOffset);
+    if (info == 0u || !memory.contains(info, 36u)) return 0x80110328u;
+    const auto directory = savedata_directory(runtime, parameter_address);
+    if (!std::filesystem::is_directory(directory)) return 0x80110327u;  // no data
+
+    struct List { std::uint32_t max, array, count_address, count; };
+    List lists[3]{};  // secure, normal, system
+    for (std::uint32_t i = 0; i < 3u; ++i) {
+        lists[i].max = memory.load32(info + i * 4u);
+        lists[i].array = memory.load32(info + 24u + i * 4u);
+        lists[i].count_address = info + 12u + i * 4u;
+        if (lists[i].array != 0u && lists[i].max > 0u && !memory.contains(lists[i].array, lists[i].max * 80u))
+            return 0x80110328u;
+    }
+    std::vector<std::filesystem::directory_entry> files;
+    for (const auto &entry : std::filesystem::directory_iterator(directory))
+        if (entry.is_regular_file()) files.push_back(entry);
+    std::sort(files.begin(), files.end(), [](const auto &a, const auto &b) { return a.path() < b.path(); });
+
+    for (const auto &file : files) {
+        const std::string name = file.path().filename().string();
+        if (name.find_first_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos) continue;  // PSP skips these
+        const bool system = name == "ICON0.PNG" || name == "ICON1.PMF" || name == "PIC1.PNG" ||
+                            name == "SND0.AT3" || name == "PARAM.SFO";
+        List *list = system ? &lists[2] : (lists[1].array != 0u ? &lists[1] : &lists[0]);
+        if (list->array == 0u || list->count >= list->max) continue;
+        const std::uint32_t entry = list->array + list->count++ * 80u;
+        memory.zero(entry, 80u);
+        memory.store32(entry, 0x21FFu);
+        const std::uint64_t size = file.file_size();
+        memory.store32(entry + 8u, static_cast<std::uint32_t>(size));
+        memory.store32(entry + 12u, static_cast<std::uint32_t>(size >> 32));
+        const auto written = file.last_write_time();
+        for (std::uint32_t t = 0; t < 3u; ++t) write_psp_datetime(memory, entry + 16u + t * 16u, written);
+        std::vector<std::uint8_t> bytes(name.begin(), name.end());
+        if (bytes.size() > 15u) bytes.resize(15u);
+        bytes.push_back(0u);
+        memory.copy_in(entry + 64u, bytes);
+    }
+    for (const auto &list : lists) memory.store32(list.count_address, list.count);
+    return 0u;
+}
+
+// GETSIZE (mode 22): PspUtilitySavedataSizeInfo: counts (secure @0, normal
+// @4), entry arrays (@8, @12; entries are u64 size + name[16]), then the game
+// gets sector size @16, free sectors @20, free KB @24 + string @28, needed KB
+// @36 + string @40, overwrite KB @48 + string @52. Result "no data"
+// (0x80110327) when the save folder does not exist, with the fields filled.
+std::uint32_t query_savedata_getsize(psprecomp::Runtime &runtime, std::uint32_t parameter_address) {
+    auto &memory = runtime.memory();
+    const std::uint32_t info = memory.load32(parameter_address + kSavedataSizeInfoOffset);
+    if (info == 0u || !memory.contains(info, 60u)) return 0x80110328u;
+    constexpr std::uint32_t sector_size = 32u * 1024u;
+    const auto directory = savedata_directory(runtime, parameter_address);
+    const bool exists = std::filesystem::is_directory(directory);
+    std::error_code error;
+    std::filesystem::create_directories(savedata_root(runtime), error);
+    const auto space = std::filesystem::space(savedata_root(runtime), error);
+    const std::uint64_t free_bytes = error ? 512ull * 1024ull * 1024ull : space.available;
+
+    std::int64_t write_bytes = 0, overwrite_bytes = 0;
+    for (std::uint32_t list = 0; list < 2u; ++list) {  // 0 secure, 1 normal
+        const std::int32_t count = static_cast<std::int32_t>(memory.load32(info + list * 4u));
+        const std::uint32_t array = memory.load32(info + 8u + list * 4u);
+        if (count < 0 || (count > 0 && (array == 0u || !memory.contains(array, static_cast<std::size_t>(count) * 24u))))
+            return 0x80110328u;
+        for (std::int32_t i = 0; i < count; ++i) {
+            const std::uint32_t entry = array + static_cast<std::uint32_t>(i) * 24u;
+            const std::uint64_t size = memory.load32(entry) | (static_cast<std::uint64_t>(memory.load32(entry + 4u)) << 32);
+            write_bytes += static_cast<std::int64_t>(size) + (list == 0u ? 0x10 : 0);
+            const std::string name = safe_savedata_component(read_fixed_string(memory, entry + 8u, 16u));
+            std::error_code size_error;
+            const auto existing = name.empty() ? 0u : std::filesystem::file_size(directory / name, size_error);
+            if (!size_error) overwrite_bytes += static_cast<std::int64_t>(existing);
+        }
+    }
+    memory.store32(info + 16u, sector_size);
+    memory.store32(info + 20u, static_cast<std::uint32_t>(std::min<std::uint64_t>(free_bytes / sector_size, 0x7FFFFFFFull)));
+    memory.store32(info + 24u, static_cast<std::uint32_t>(std::min<std::uint64_t>(free_bytes / 1024u, 0x7FFFFFFFull)));
+    write_small_size_string(memory, info + 28u, free_bytes / 1024u);
+    if (write_bytes - overwrite_bytes < static_cast<std::int64_t>(free_bytes)) {
+        memory.store32(info + 36u, 0u);  // enough room; the strings are left alone
+        memory.store32(info + 48u, 0u);
+    } else {
+        const std::int64_t needed = write_bytes - static_cast<std::int64_t>(free_bytes);
+        memory.store32(info + 36u, static_cast<std::uint32_t>((needed + 1023) / 1024));
+        write_small_size_string(memory, info + 40u, static_cast<std::uint64_t>((needed + 1023) / 1024));
+        const std::int64_t over = std::max<std::int64_t>(needed - overwrite_bytes, 0);
+        memory.store32(info + 48u, static_cast<std::uint32_t>((over + 1023) / 1024));
+        write_small_size_string(memory, info + 52u, static_cast<std::uint64_t>((over + 1023) / 1024));
+    }
+    return exists ? 0u : 0x80110327u;
+}
+
 std::uint32_t execute_savedata_operation(psprecomp::Runtime &runtime, std::uint32_t parameter_address) {
     const std::uint32_t mode = runtime.memory().load32(parameter_address + kSavedataModeOffset);
     const std::string file_name_value = safe_savedata_component(read_fixed_string(
@@ -3273,8 +3399,9 @@ std::uint32_t execute_savedata_operation(psprecomp::Runtime &runtime, std::uint3
     case 8u:  // SIZES
         return query_savedata_sizes(runtime, parameter_address);
     case 12u: // FILES
+        return list_savedata_files(runtime, parameter_address);
     case 22u: // GETSIZE
-        return 0u;
+        return query_savedata_getsize(runtime, parameter_address);
     default:
         return 0x80110300u;
     }
@@ -10634,7 +10761,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             // libc++ has no std::chrono::clock_cast; rebase through both clocks' now().
             const auto system_time = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
                 written - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
-            const std::time_t seconds = std::chrono::system_clock::to_time_t(system_time);
+            const std::time_t seconds = static_cast<std::time_t>(
+        std::chrono::duration_cast<std::chrono::seconds>(system_time.time_since_epoch()).count());
             std::tm parts{};
 #if defined(_WIN32)
             localtime_s(&parts, &seconds);

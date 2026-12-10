@@ -44,7 +44,7 @@ Machine-readable data:
 
 ## Hard rules
 
-- **Never commit game data:** discs, BOOT.BIN, generated C++ (it is a translation of the game's code), extracted files, overlays, movies, saves, screenshots of the game, RAM dumps. Workspaces live outside the repo (we use `C:/dev/<game>/`).
+- **Never commit game data:** discs, BOOT.BIN, generated C++ (it is a translation of the game's code), extracted files, overlays, movies, saves, screenshots of the game (except small evidence shots in `docs/evidence/`, listed in its README), RAM dumps. Workspaces live outside the repo (we use `C:/dev/<game>/`).
 - **Third-party code:**
   - GPL projects (PPSSPP, MHForever, FreedomUniteRecomp) are **references only**: read them to learn behaviour, never copy code. NID names and hardware facts are fine.
   - MIT code may be borrowed with credit in the profile's third-party notes.

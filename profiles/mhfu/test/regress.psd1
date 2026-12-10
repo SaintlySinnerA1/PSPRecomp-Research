@@ -17,15 +17,18 @@
             # From the save made at the bed after the opening (runs\save_village,
             # local): Elder -> Training School -> Basic Training -> supply box ->
             # Area 1 -> kill and carve a Popo -> back to camp -> deliver.
-            # 'Objective cleared!' is on screen at 20700.
+            # 'Objective cleared!' is on screen at 20700; reward screen ~22800
+            # (background renders as noise: open bug) -> End -> Quest Results
+            # (~23600) -> 'Would you like to save?' Yes (saves the test copy) -> back to the
+            # Training School (game_task -> arcade_task) by ~25500.
             Name     = 'quest1'
-            Stop     = 21000
+            Stop     = 26000
             FromSave = 'save_village'
             Script   = '@quest1_buttons.txt'
             Walk     = '@quest1_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_DETOUR_FROM = '19700' }
-            ShotAt   = @(13400, 16590, 18270, 20700)
-            Expect   = @('stage: stage139 -> stage098', 'stage: stage098 -> stage099', 'stage: stage099 -> stage098', '\[walk\] vblank=\d+ reached 48')
+            ShotAt   = @(13400, 16590, 18270, 20700, 23600, 24800, 25900)
+            Expect   = @('stage: stage139 -> stage098', 'stage: stage098 -> stage099', 'stage: stage099 -> stage098', '\[walk\] vblank=\d+ reached 48', 'task: game_task -> arcade_task')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 30
         }

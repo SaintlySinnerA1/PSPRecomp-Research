@@ -93,6 +93,15 @@ for (const [path, blob, where] of entries) {
         blobsDone.set(blob, result);
     }
     for (const r of result) problems.push(`${where} ${path}: ${r}`);
+    // Game screenshots are allowed only as evidence: in docs/evidence/, small
+    // (PSP resolution), and each one listed in docs/evidence/README.md.
+    if (/^docs\/evidence\/.+\.(png|jpg)$/i.test(path) && where === "index") {
+        const size = git("cat-file", "-s", blob).toString().trim() | 0;
+        if (size > 300 * 1024) problems.push(`${where} ${path}: evidence image over 300 KB (shrink with tools/test/shrink_png.js)`);
+        const listed = entries.some(([p]) => p === "docs/evidence/README.md") &&
+            git("show", ":docs/evidence/README.md").toString().includes(path.slice("docs/evidence/".length));
+        if (!listed) problems.push(`${where} ${path}: evidence image not listed in docs/evidence/README.md`);
+    }
 }
 
 if (problems.length) {
