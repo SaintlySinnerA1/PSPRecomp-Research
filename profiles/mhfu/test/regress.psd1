@@ -101,5 +101,19 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
+        @{
+            # Time up: the Elder quest with 20 s left (test switch) fails in
+            # camp: QUEST FAILED, two score pages (cross each), save Yes, village.
+            Name     = 'timeup'
+            Stop     = 18000
+            FromSave = 'save_trained'
+            Script   = '@timeup_buttons.txt'
+            Walk     = '@abandon_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_QUEST_TIME = '20' }
+            ShotAt   = @(13700, 14200, 17900)
+            Expect   = @('\[mhfu\] test quest time: 20 s left', '\[ovl\] task: game_task -> lobby_task', '\[ovl\] stage: stage098 -> stage139')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
     )
 }

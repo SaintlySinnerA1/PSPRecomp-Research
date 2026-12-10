@@ -647,6 +647,24 @@ seen. Tested: camp, area 1, area 2, back to camp.
   Microsoft YaHei, the first font with the glyph wins
   (`PSPRECOMP_FONT_DIAG=1` names it per glyph).
 
+## 2026-12-10: Time-up failure, and why faints can't be forced
+
+- **Quest timer:** time left is a u32 in frames (30/s) counting down, kept
+  twice: `*(0x08A62D9C)+0x10` and `*(0x089CBD0C)+0x558`. Found by diffing
+  two RAM dumps 600 vblanks apart (both dropped by exactly 300).
+  `PSPRECOMP_MHFU_QUEST_TIME=20` caps both in a quest (never in the
+  village, stage 139).
+- **Time up:** QUEST FAILED banner, then two score pages (reward 0z, then
+  Guild Points), each closed with cross, then "Would you like to save?",
+  then the village. On that prompt the d-pad did not move the highlight
+  from Yes in our test (right at 15400); cross on Yes works. Regression
+  `timeup`.
+- **Carting 3x is still untested.** `PSPRECOMP_MHFU_HUNTER_HP=0` faints
+  the hunter once (carted to camp, reward -100z). Writing 0 again later,
+  once or held for 120 frames, standing or running, never faints again:
+  the faint seems to be triggered by the damage code, not by reading HP.
+  A real repeat faint needs a monster hit (with HUNTER_HP=1).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

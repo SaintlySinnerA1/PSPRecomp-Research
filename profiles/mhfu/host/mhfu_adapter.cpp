@@ -58,6 +58,12 @@ constexpr std::uint32_t kGameSysPointer = 0x089CC558u;
 constexpr std::uint32_t kZenny = 0x696F0u;            // u32
 constexpr std::uint32_t kPouch = 0x6AEA6u;            // 24 x (u16 item id, u16 count); ids index text table 1
 constexpr std::uint32_t kPouchSlots = 24u;
+// Quest time left, frames at 30/s counting down: *(0x08A62D9C)+0x10 and
+// *(0x089CBD0C)+0x558 (the same value twice).
+constexpr std::uint32_t kQuestTimerObject = 0x08A62D9Cu;
+constexpr std::uint32_t kQuestTimer = 0x10u;
+constexpr std::uint32_t kQuestTimerObject2 = 0x089CBD0Cu;
+constexpr std::uint32_t kQuestTimer2 = 0x558u;
 // Worn: 6 x 12 bytes (weapon, legs, head, chest, arms, waist) in the saved
 // hunter (+0x4C0, after its name at +0x4A0) and the hunter record (+0x60),
 // which the game refreshes from the saved one.
@@ -549,14 +555,37 @@ public:
     void on_vblank(GuestMemory &m) override {
         apply_test_wealth(m);
         apply_test_pouch(m);
+        // PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left
+        // (frames at 30 per second, counting down; two copies, both kept) to
+        // test time-up failure. Found by diffing two dumps 600 vblanks apart.
+        static const char *time_env = std::getenv("PSPRECOMP_MHFU_QUEST_TIME");
+        if (time_env != nullptr && *time_env != '\0') {
+            static const std::uint32_t cap = static_cast<std::uint32_t>(std::strtoul(time_env, nullptr, 0)) * 30u;
+            static bool logged = false;
+            const std::uint32_t a = m.aot_load32(kQuestTimerObject), b = m.aot_load32(kQuestTimerObject2);
+            std::int32_t stage = -1;
+            if (in_ram(a) && in_ram(b) && hunter_object(m) != 0u && area_id(stage) && stage != 139) {
+                const std::uint32_t left = m.aot_load32(a + kQuestTimer);
+                const std::uint32_t left2 = m.aot_load32(b + kQuestTimer2);
+                // Only a plausible running timer (up to 50 hours) is touched.
+                if (left > cap && left < 30u * 3600u * 50u && left2 > cap && left2 < 30u * 3600u * 50u) {
+                    m.aot_store32(a + kQuestTimer, cap);
+                    m.aot_store32(b + kQuestTimer2, cap);
+                    if (!logged) std::fprintf(stderr, "[mhfu] test quest time: %u s left (was %u s)\n", cap / 30u, left / 30u);
+                    logged = true;
+                }
+            }
+        }
         static const char *hunter_env = std::getenv("PSPRECOMP_MHFU_HUNTER_HP");
         static const char *monster_env = std::getenv("PSPRECOMP_MHFU_MONSTER_HP");
         if (hunter_env != nullptr && *hunter_env != '\0') {
+            // "0" holds HP at 0: the hunter faints once and is carted to camp
+            // (a repeat faint needs real damage; writing 0 again does not).
             if (const std::uint32_t hunter = hunter_object(m)) {
                 const auto max_hp = static_cast<std::int16_t>(m.aot_load16(hunter + kHunterMaxHp));
                 const auto want = std::strcmp(hunter_env, "max") == 0
                                       ? max_hp : static_cast<std::int16_t>(std::atoi(hunter_env));
-                if (want > 0) m.aot_store16(hunter + kHunterHp, static_cast<std::uint16_t>(want));
+                if (want > 0 || (want == 0 && hunter_env[0] == '0')) m.aot_store16(hunter + kHunterHp, static_cast<std::uint16_t>(want));
             }
         }
         if (monster_env != nullptr && *monster_env != '\0') {
