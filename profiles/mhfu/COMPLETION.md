@@ -57,7 +57,7 @@ Some items (feel, long play sessions) need a person to play.
 |---|---|---|
 | 3D rendering, HUD | ✅ | |
 | Translucent overlays (dialog dimmer) | ✅ | DX12 blended with rounded alpha; fixed 2026-12-10 |
-| Minimap area shapes on a hunt | 🟡 | only the arrow and camp icon show |
+| Minimap area shapes on a hunt | ✅ | `quest1` shot 18,270; fixed by the DX12 alpha fix (2026-12-10) |
 | Cutscenes / movies | ⬜ | |
 | Music and sound effects | ⬜ | |
 | Steady frame rate (game runs at 30 fps) | 🟡 | realtime-speed diag: median 100%, min 96.7% (2026-12-10); stutter unmeasured |

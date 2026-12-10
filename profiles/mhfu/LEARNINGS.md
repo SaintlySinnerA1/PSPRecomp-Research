@@ -277,7 +277,7 @@ Two bugs, one cause at the end.
 
 ## Open questions / next
 
-- Minimap area shapes missing on a hunt (above). Compare with a software-backend frame. May be the same alpha bug; recheck.
+- ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
 - Training School → back to the village: not tested yet.
 - Data Install: try it now that FILES/GETSIZE answer.
 - Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
