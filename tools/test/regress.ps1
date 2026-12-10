@@ -1,0 +1,65 @@
+# Per-game regression tests: runs every scenario in profiles/<game>/test/regress.psd1
+# and checks its expectations. See docs/TESTING.md.
+#
+#   .\tools\test\regress.ps1 -Game mhfu                  # all scenarios
+#   .\tools\test\regress.ps1 -Game codedarms -Only boot  # one
+#   .\tools\test\regress.ps1 -Game mhfu -Exe C:\old\MHFUNative.exe -Tag base   # a baseline build
+#
+# A scenario passes when the run stopped at its vblank (no hang, no guest
+# error), every Expect pattern appears in stderr+stdout, and no Forbid pattern
+# does. Screenshots are compared with a local golden set if one exists
+# (<runs>\golden\<scenario>\shot_<v>.png, made with -MakeGolden); goldens are
+# pictures of the game, so they stay on the machine and are never committed.
+param(
+    [Parameter(Mandatory = $true)][string]$Game,
+    [string]$Only = "",
+    [string]$Exe = "",
+    [string]$Tag = "",
+    [switch]$MakeGolden
+)
+$ErrorActionPreference = "Stop"
+$repo = Resolve-Path "$PSScriptRoot\..\.."
+$defs = Import-PowerShellDataFile (Join-Path $repo "profiles\$Game\test\regress.psd1")
+$routes = Join-Path $repo "profiles\$Game\test"
+$results = @()
+foreach ($s in $defs.Scenarios) {
+    if ($Only -and $s.Name -ne $Only) { continue }
+    # Script and Walk may name files in profiles/<game>/test (@file), joined with ';'.
+    $expand = {
+        param($text)
+        if (-not $text) { return "" }
+        ($text -split '\|' | ForEach-Object {
+            if ($_.StartsWith('@')) { (Get-Content (Join-Path $routes $_.Substring(1)) -Raw).Trim() } else { $_ }
+        }) -join ';'
+    }
+    $envs = @{}
+    if ($s.Env) { foreach ($k in $s.Env.Keys) { $envs[$k] = $s.Env[$k] } }
+    if ($s.Walk) { $envs['PSPRECOMP_WALK'] = & $expand $s.Walk }
+    $name = if ($Tag) { "$($s.Name)_$Tag" } else { $s.Name }
+    $r = & "$PSScriptRoot\run_game.ps1" -Game $Game -Name $name -Stop $s.Stop -Script (& $expand $s.Script) `
+        -ShotAt ($s.ShotAt -join ',') -FromSave ($s.FromSave) -Env $envs -Exe $Exe -TimeoutMin $(if ($s.TimeoutMin) { $s.TimeoutMin } else { 25 })
+    $log = (Get-Content $r.Err -Raw) + (Get-Content $r.Out -Raw)
+    $fail = @()
+    if (-not $r.Stopped) { $fail += "did not reach vblank $($s.Stop)" }
+    if ($r.GuestError) { $fail += "guest error" }
+    foreach ($e in $s.Expect) { if ($log -notmatch $e) { $fail += "missing: $e" } }
+    foreach ($f in $s.Forbid) { if ($log -match $f) { $fail += "forbidden: $f" } }
+    # Golden screenshots (local only).
+    $golden = Join-Path (Split-Path $r.Err) "golden\$($s.Name)"
+    $diffs = 0
+    if ($MakeGolden) {
+        Remove-Item -Recurse -Force $golden -ErrorAction SilentlyContinue
+        Copy-Item -Recurse $r.ShotDir $golden
+    } elseif (Test-Path $golden) {
+        foreach ($png in Get-ChildItem $r.ShotDir -Filter *.png) {
+            $g = Join-Path $golden $png.Name
+            if ((Test-Path $g) -and ((Get-FileHash $g).Hash -ne (Get-FileHash $png.FullName).Hash)) { $diffs++ }
+        }
+        if ($diffs -gt 0) { $fail += "$diffs screenshot(s) differ from golden" }
+    }
+    $results += [pscustomobject]@{
+        Scenario = $s.Name; Result = if ($fail.Count -eq 0) { "PASS" } else { "FAIL" }
+        Seconds = $r.Seconds; Shots = $r.Shots; Notes = ($fail -join '; ')
+    }
+}
+$results | Format-Table -AutoSize | Out-String -Width 200

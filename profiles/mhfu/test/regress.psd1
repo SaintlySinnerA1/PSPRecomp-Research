@@ -1,0 +1,33 @@
+# MHFU regression scenarios (tools/test/regress.ps1 -Game mhfu).
+# Script / Walk: button script and autopilot route, literal or @file from this
+# folder, pieces joined with '|'. Vblanks are deterministic: the same build
+# and script reach the same frame. Routes and timings: LEARNINGS.md.
+@{
+    Scenarios = @(
+        @{
+            # Title -> new character -> first save -> intro movie -> village.
+            Name   = 'newgame'
+            Stop   = 12500
+            Script = '@newgame_buttons.txt'
+            ShotAt = @(2400, 5400, 9000, 12400)
+            Expect = @('\[ovl\] task: edit_task -> lobby_task', '\[ovl\] sub: demo_sub -> game_sub', 'stage066')
+            Forbid = @('Missing HLE import', 'Missing AOT')
+        },
+        @{
+            # From the save made at the bed after the opening (runs\save_village,
+            # local): Elder -> Training School -> Basic Training -> supply box ->
+            # Area 1 -> kill and carve a Popo -> back to camp -> deliver.
+            # 'Objective cleared!' is on screen at 20700.
+            Name     = 'quest1'
+            Stop     = 21000
+            FromSave = 'save_village'
+            Script   = '@quest1_buttons.txt'
+            Walk     = '@quest1_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_DETOUR_FROM = '19700' }
+            ShotAt   = @(13400, 16590, 18270, 20700)
+            Expect   = @('stage: stage139 -> stage098', 'stage: stage098 -> stage099', 'stage: stage099 -> stage098', '\[walk\] vblank=\d+ reached 48')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 30
+        }
+    )
+}

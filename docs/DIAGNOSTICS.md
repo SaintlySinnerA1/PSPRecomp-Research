@@ -15,7 +15,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | Switch | What it does |
 |---|---|
 | `PSPRECOMP_STOP_VBLANK=N` | Stop after N vblanks (60 per second of game time). The stop message reads "PSP scheduler deadlock while delaying thread"; that is normal |
-| `PSPRECOMP_CTRL_SCRIPT="v:buttons[:frames];..."` | Press PSP buttons at given vblanks (mask values in [PORTING_PLAYBOOK.md §10](PORTING_PLAYBOOK.md#10-input-and-testing)) |
+| `PSPRECOMP_CTRL_SCRIPT="v:buttons[:frames[:lx:ly]];..."` | Press PSP buttons at given vblanks (mask values in [PORTING_PLAYBOOK.md §10](PORTING_PLAYBOOK.md#10-input-and-testing)); `lx:ly` (0..255, 128 centre) holds the stick for the same frames |
+| `PSPRECOMP_WALK="start@x,z;x,z;u<vblank>"` + `PSPRECOMP_WALK_CAMERA=ptr` *(MHFU)* | Walk the player through world waypoints: the stick is recomputed every vblank from a camera block (eye at +0x20, target at +0x30). `u<vblank>` waits. Logs `[walk]` reached / stuck |
+| `PSPRECOMP_CTRL_DIAG=1` *(MHFU)* | Log each pad read while a button or the stick is active (and every 600th): buttons, stick, caller `ra`. Answers "does the game see my input?" |
 | `PSPRECOMP_CTRL_FILE=path` | Interactive driving: a file holding `buttons [lx ly]`, re-read every 30 ms |
 | `PSPRECOMP_CONFIG=path.ini` | Use this ini instead of the one beside the exe, e.g. `Backend=Software` for frame dumps |
 | `PSPRECOMP_SAVEDATA_DIR=dir` | Saves go here. **Always set this in tests** so a run can't overwrite a real save |
@@ -27,6 +29,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 
 | Switch | What it does |
 |---|---|
+| `PSPRECOMP_SHOT_DIR=dir` + `PSPRECOMP_SHOT_VBLANKS="v1,v2"` / `PSPRECOMP_SHOT_EVERY=N` *(MHFU)* | Save the DX12 frame at those vblanks as `shot_<v>.ppm`, at full speed. Movies are not in it |
 | `PSPRECOMP_FRAME_DUMP_DIR=dir` (+ `_START`, `_LIMIT`, `_DUPLICATES`) | Write the guest framebuffer each frame as PPM. **Software backend only**: DX12 renders on the GPU and the dump stays black |
 | `PSPRECOMP_MPEG_FRAME_DUMP_DIR=dir` | Write some decoded movie frames, to tell decoder output apart from presentation |
 | `PSPRECOMP_DX12_FRAME_TRACE_FILE=path` | Creating that file traces the next DX12 frame's batches |
@@ -46,6 +49,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_NO_CHAIN=1` + `PSPRECOMP_TRACE=1` | Full dispatch trace (large). Use with a low `PSPRECOMP_MAX_DISPATCHES` |
 | `PSPRECOMP_WATCH_WRITE=0x...` (+ `_SIZE`) | Report writes to a guest address range |
 | `PSPRECOMP_RAM_DUMP_ON_ERROR=file`, `PSPRECOMP_RAM_DUMP_TRIGGER=path` | Dump user RAM on an error, or when a file appears (diff two dumps to find a variable) |
+| `PSPRECOMP_WATCH="ptr+off"` (+ `_EVERY`, `_COUNT`, `_DIRECT`) *(MHFU)* | Log floats at [ptr]+off every N vblanks, e.g. the MHFU camera `89CBD04+20` with count 7 = eye and hunter |
+| `PSPRECOMP_RAM_DUMP_DIR=dir` (+ `_START_VBLANK`, `_END_VBLANK`, `_INTERVAL`) | Dump user RAM (64 MiB from 0x08000000) at intervals. Dump while standing, moving, stopped, and search for values that change only while moving: that is how the MHFU camera and positions were found |
 | `PSPRECOMP_POKE_FILE=path` | Write "address value" lines into guest memory (try a fix live) |
 
 ## Subsystems

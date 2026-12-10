@@ -1,0 +1,91 @@
+# Testing every game the same way
+
+All games share one test harness (in the PSP host) and one set of scripts
+(`tools/test/`). A run is **headless and deterministic**: the same build and
+the same script reach the same frame at the same vblank, so a test is a
+script plus what it must see.
+
+## The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| Scripted input | `PSPRECOMP_CTRL_SCRIPT` | buttons and stick at given vblanks |
+| Screenshots | `PSPRECOMP_SHOT_DIR` + `_VBLANKS` / `_EVERY` | the DX12 frame as a picture, at full speed |
+| Autopilot | `PSPRECOMP_WALK` (+ `_CAMERA`, `_DETOUR_FROM`) | walks the player through world waypoints |
+| Memory watch | `PSPRECOMP_WATCH` | logs floats at a pointer each N vblanks |
+| RAM dumps | `PSPRECOMP_RAM_DUMP_DIR` | snapshots to diff (how addresses are found) |
+| Pad log | `PSPRECOMP_CTRL_DIAG` | proves the game reads the input |
+| One run | `tools/test/run_game.ps1` | runs a game with a script, collects logs, shots, a contact sheet |
+| Regression | `tools/test/regress.ps1` | runs `profiles/<game>/test/regress.psd1`, PASS/FAIL per scenario |
+
+Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
+
+## Setting up a machine
+
+1. Build the games (`build_all.sh` or CMake per profile, see the profile READMEs).
+2. Copy `tools/test/local.games.example.psd1` to `C:\dev\recomp\local.games.psd1`
+   (or anywhere, and set `RECOMP_LOCAL`) and fill in where your executable,
+   disc files and test output live. This file is yours: it is never committed.
+3. Saves used as starting points (for example MHFU's `save_village`) go in the
+   game's `Runs` folder. They are made by playing or by a scripted run; never
+   commit them.
+
+## Running
+
+```powershell
+.\tools\test\regress.ps1 -Game mhfu
+.\tools\test\regress.ps1 -Game codedarms -Only boot
+.\tools\test\run_game.ps1 -Game mhfu -Name look -Stop 4000 -FromSave save_village -ShotEvery 200
+```
+
+A scenario passes when the run reached its stop vblank (no hang, no guest
+error), every `Expect` pattern is in the log and no `Forbid` pattern is.
+
+**Golden screenshots.** `regress.ps1 -MakeGolden` stores the shots of a known
+good build in `<Runs>\golden\`; later runs report pictures that changed. They
+are pictures of the game, so they stay on the machine.
+
+## When to run what
+
+| Change | Run |
+|---|---|
+| Recompiler, runtime, PSP HLE, GE renderer (shared code) | every game's full regression |
+| Mod SDK, Lua | every game's regression + the mod scenarios |
+| One game's adapter or profile | that game's regression |
+| Docs only | nothing |
+
+Before and after an architecture change, run the regressions on the **old**
+and the **new** executable (`-Exe` and `-Tag`) and compare: results, run
+seconds, and the frame-time line the host prints at exit.
+
+## Writing a scenario
+
+```powershell
+@{
+    Name   = 'boot'                 # also the folder for its shots
+    Stop   = 3000                   # vblank to stop at (60 per second)
+    Script = '@boot_buttons.txt'    # or literal "200:0x4000;..." ; pieces joined with '|'
+    Walk   = '@route.txt'           # optional autopilot route
+    Env    = @{ NAME = 'value' }    # extra switches
+    FromSave = 'save_village'       # optional starting save, from <Runs>
+    ShotAt = @(1000, 2990)
+    Expect = @('regex in the log')
+    Forbid = @('Missing HLE import')
+}
+```
+
+Script button masks: Select 0x1, Start 0x8, Up 0x10, Right 0x20, Down 0x40,
+Left 0x80, L 0x100, R 0x200, Triangle 0x1000, Circle 0x2000, Cross 0x4000,
+Square 0x8000. An entry is `vblank:buttons[:frames[:lx:ly]]`.
+
+**Finding timings.** Run with `-ShotEvery 100` and read the contact sheet
+(`montage_<name>.png`). Move a press until the shot after it shows the
+expected screen. Tutorials and pop-ups often need a dismiss press before
+walking.
+
+## What the harness cannot check yet
+
+- Audio (only that it runs).
+- Feel: input latency, frame pacing under real play (people test those).
+- Long play sessions; tests are minutes of game time.
+- Real keyboard / mouse paths (`PSPRECOMP_HOST_INPUT=0` turns them off on purpose).
