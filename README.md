@@ -159,6 +159,75 @@ if it isn't, that's a bug in the docs. Forks are always welcome.
 
 ---
 
+## AI development workflow
+
+How the project is actually developed. The workflow is part of the
+experiment, and other people developing with AI may find it useful, or a
+useful warning.
+
+**The rule underneath everything:** AI-written code is not assumed to be
+correct. Something counts as working only when a test or an observable
+result in the running game shows it (a screenshot, a log line, a value read
+from game memory), and the docs say which kind of evidence there is.
+
+1. **The creator sets the direction.** Goals, priorities and what the
+   gameplay should feel like come from a person. The creator also plays the
+   builds, and relays outside feedback (including other AI assistants'
+   reviews of this repository).
+2. **AI research and reverse engineering.** The agent reads the game's code
+   with its own tools (disassembly, call graphs, string and memory searches),
+   and the [technical reference library](docs/REFERENCES.md) for how the PSP
+   behaves. Large reading jobs are split among read-only helper agents.
+3. **Planning before building.** Bigger changes are planned first, and the
+   reasons are recorded in [DECISIONS.md](docs/DECISIONS.md). "Discussion
+   between AI assistants" here means helper agents researching or reviewing
+   for the main agent, plus outside reviews the creator passes on; there is
+   no standing panel of AIs.
+4. **Small steps, compiled every time.** Changes are made in small pieces and
+   built straight away; a build error is fixed before anything else.
+5. **Automated play-testing.** Scripted runs drive the games with timed
+   button presses and an autopilot, take screenshots at chosen frames, and
+   read values from game memory (player position, health, enemies).
+   Runs are deterministic, so the same build and script reach the same frame.
+6. **Regression tests against earlier builds.** After a change to shared
+   code, every game's scenarios are re-run, and results and run times are
+   compared with the previous build ([TESTING.md](docs/TESTING.md)). Tests
+   work on copies of saves, and the runner can check that the real save is
+   unchanged afterwards (set up for Coded Arms so far).
+7. **Debugging and measurement.** Diagnostic switches, logs, memory dumps
+   and a profiler find causes; run times are compared before and after.
+8. **Everything written down.** Each game has a dated journal of what was
+   tried, what failed and what fixed it, including the agent's own mistakes.
+   This is also the agent's memory: it remembers nothing between sessions
+   except what is written.
+9. **Git and rollback.** Work happens on branches, earlier builds are kept as
+   baselines, and every change can be traced and reverted. A check runs
+   before every publish to keep game data and personal details out.
+10. **Licences before borrowing.** Outside code and research are checked for
+    their licence first and credited in [THIRD_PARTY.md](THIRD_PARTY.md);
+    GPL projects are read to learn behaviour, never copied.
+
+### Limitations, honestly
+
+- **Nobody has audited this.** No professional or independent review has
+  been done. Most of the code has been read by no person at all.
+- **Tests cover paths, not the whole game.** A passing scenario proves that
+  route on that build, nothing wider. Large parts of each game are untested.
+- **The agent makes mistakes, including in its own reports.** Real examples
+  from December 2026: the README said MHFU's first quest worked "start to
+  finish" when testing stopped at the reward screen; all 6,224 Coded Arms
+  function names were merged on the proposing agent's own confidence rating,
+  never independently checked. Both were caught by outside review and
+  corrected, and they are recorded in the journals.
+- **Documentation can lag behind the code**, and status claims are only as
+  good as the evidence linked from them.
+- **Security is not a priority yet.** Lua mods can read and write files
+  ([RISKS.md](docs/RISKS.md)); only run mods you trust.
+- **Some things need a person:** whether a game feels right, long play
+  sessions, and anything the scripts don't reach.
+
+---
+
 ## Start here
 
 | You are | Read |
