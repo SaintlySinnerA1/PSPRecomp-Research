@@ -46,6 +46,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_HLE_HISTOGRAM=1` | At exit, the most-called imports (top entries only: a missing import may just be lower in the list). Shows what a loop is doing |
 | `PSPRECOMP_HLE_TIME=1` | Time spent per HLE |
 | `PSPRECOMP_TRACE_PC=0x...`, `PSPRECOMP_COUNT_PC=a,b,...` (+ `_ARGS=N`) | Report when a guest pc is dispatched / count hits of up to 8 addresses; `_ARGS=N` prints a0..t1 and ra for the first N hits. Both see calls *between* generated units only: a call inside one unit is a C++ goto and is not counted |
+| `PSPRECOMP_MHFU_HUNTER_HP=max|N`, `PSPRECOMP_MHFU_MONSTER_HP=N` *(MHFU)* | Combat test switches: hold the hunter's HP at max (or N) every vblank; cap every monster's HP at N (1 = one-hit kills). AI, collision and damage code still run. Fixed-time button scripts desync when a fight ends early |
 | `PSPRECOMP_GAME_PRINT=1` *(MHFU)* | Print the game's own debug printf (0x0880D9EC) as `[game-print]` |
 | `PSPRECOMP_NO_CHAIN=1` + `PSPRECOMP_TRACE=1` | Full dispatch trace (large). Use with a low `PSPRECOMP_MAX_DISPATCHES` |
 | `PSPRECOMP_WATCH_WRITE=0x...` (+ `_SIZE`) | Report writes to a guest address range |

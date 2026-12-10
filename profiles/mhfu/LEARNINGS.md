@@ -344,12 +344,40 @@ correct frame. Now `run_shot_schedule` falls back to the displayed guest
 framebuffer when no GPU frame arrives within 8 vblanks, and `newgame` keeps
 two movie shots (6,800 the title logo, 8,200 a Tigrex).
 
+## 2026-12-10: Hunter and monster HP (combat test switches)
+
+- **Monster HP:** RAM dumps every 20 vblanks while `quest1` kills the Popo,
+  then a search for small int16s that only fall and end at 0. Runs are not
+  exactly repeatable (the kill landed 40 vblanks apart), so only a value
+  that fell in both runs counted: 38 → 18 → 1 → 0 and 38 → 13 → 0.
+  `PSPRECOMP_WATCH_WRITE` showed the overlay setting it to 38 and lowering
+  it on each hit. The init code walks a 20-entry list at
+  `[0x09C122B0]+0x1220` (main code reads that pointer 29 times, so it is
+  not overlay-specific); the Popo is entry 4, so **HP = int16 +0x2E4**.
+  Entries 0–4 are the five Popos (kind 0x46); entry 5 (kind 29, 4,000 HP)
+  is not on screen, likely a big-monster slot.
+- **Hunter HP:** main global `0x08A62D7C` points at the object whose
+  position matches the camera target. Of its 100-valued int16s, +0x45C is a
+  frame counter (code adds 2 each frame), +0x460 and the copy at 0x09A05242
+  change nothing on screen, **+0x45E is max HP** (setting it to 30 shrinks
+  the bar's frame) and **+0x324 is HP** (30 → green to 30, the rest red).
+  Found by forcing each candidate to 30 and screenshotting the HUD.
+- **Switches** (`mhfu_adapter.cpp` `on_vblank`):
+  `PSPRECOMP_MHFU_HUNTER_HP=max|N` and `PSPRECOMP_MHFU_MONSTER_HP=N`, with
+  guards (max HP 50–200; a monster must start with a method-table pointer).
+  With `MONSTER_HP=1` the Popo dies on the first hit. `quest1` with both
+  on still reaches camp, but its fixed-time carve presses land during the
+  kill dialog, so the quest never clears. Scripts that react to events
+  (the autopilot) are the next step, not more fixed timings.
+- Not yet checked: god mode under real damage (nothing in Basic Practice
+  hits back) and whether big monsters use the same list.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
 - ~~Training School → back to the village~~: works; `quest1` now ends in the village (Finish Training → Exit School → "Return to Pokke Village?" Left, ✕; `arcade_task → lobby_task`, `stage098 → stage139`).
 - Data Install: try it now that FILES/GETSIZE answer.
-- Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
+- ~~Combat test switches~~: `PSPRECOMP_MHFU_HUNTER_HP` and `PSPRECOMP_MHFU_MONSTER_HP` (above). Still to do: a monster freeze (only to isolate a bug), and checking god mode against real damage.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
 - Verify the addresses taken from Pokee (system pointer 0x089CC558, pad 0x08A62D94).
 - Overlay-safe mod hooks: re-apply after each overlay swap, keyed by overlay name + offset.
