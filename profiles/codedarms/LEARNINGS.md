@@ -164,6 +164,21 @@ MHFU's host was a copy of this one; both now build the same `host/` folder
 - Hooks are limited to the game's `.text` (to 0x08A30740; was 0x08A40000).
   No mod hooks the stubs in between.
 
+**Tested after the move (2026-12-09, `tools/test/regress.ps1 -Game codedarms`):**
+- `boot` (logo, title, New Game / Load Game) and `training` (Load Game ->
+  Terminal -> Training -> tutorial -> free control) pass. A Lua probe
+  (`test/lua`) checks the player, `god`, `spawn` (2 enemies), the shared
+  console, and that a held stick moves the player. The real save is
+  fingerprinted before and after: untouched.
+- Same run time as the pre-merge build (115 s for 6,500 vblanks on both).
+- The training start position was (340, 0, 620) in every run of the new
+  build; the old build gave (420, 0, 780) once and (340, 0, 620) once. The
+  shared host's scheduling (from MHFU) made this deterministic; nothing to fix.
+- Menu timings, for scripts: New Game / Load Game at vblank 1200 (Down + Cross
+  = Load Game), Single Player at 1500, Terminal from 1600, training loads
+  ~2200, free control ~4500. The opening movie and the intro text crawl are
+  software-presented: screenshots skip them.
+
 ## Open questions / next
 
 - Escape-gate level exit was never reproduced live; a random walk can't reach a gate reliably.

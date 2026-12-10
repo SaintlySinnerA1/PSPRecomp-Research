@@ -191,6 +191,8 @@ Test scripts moved into the repo: `test/regress.psd1` (new game → village;
 the first quest from the village save) with its button scripts and routes.
 `tools/mhrun.ps1` is replaced by the shared `tools/test/run_game.ps1`.
 
+**Tested after the move:** `newgame` and `quest1` pass on the shared host; "Objective cleared!" is on screen at vblank 20,700 as before. Run time 216 s vs 214 s for the pre-merge build (new game scenario).
+
 ## Open questions / next
 
 - Minimap area shapes missing on a hunt (above). Compare with a software-backend frame.

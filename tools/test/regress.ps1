@@ -22,6 +22,12 @@ $repo = Resolve-Path "$PSScriptRoot\..\.."
 $defs = Import-PowerShellDataFile (Join-Path $repo "profiles\$Game\test\regress.psd1")
 $routes = Join-Path $repo "profiles\$Game\test"
 $results = @()
+# The player's real save (optional RealSave in the local game list): fingerprinted
+# before and after, so a test that touched it fails loudly.
+$localFile = if ($env:RECOMP_LOCAL) { $env:RECOMP_LOCAL } else { "C:\dev\recomp\local.games.psd1" }
+$realSave = (Import-PowerShellDataFile $localFile)[$Game].RealSave
+$fingerprint = { param($dir) if ($dir -and (Test-Path $dir)) { (Get-ChildItem $dir -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName)=$((Get-FileHash $_.FullName -Algorithm SHA1).Hash)" }) -join "`n" } else { "" } }
+$saveBefore = & $fingerprint $realSave
 foreach ($s in $defs.Scenarios) {
     if ($Only -and $s.Name -ne $Only) { continue }
     # Script and Walk may name files in profiles/<game>/test (@file), joined with ';'.
@@ -33,7 +39,8 @@ foreach ($s in $defs.Scenarios) {
         }) -join ';'
     }
     $envs = @{}
-    if ($s.Env) { foreach ($k in $s.Env.Keys) { $envs[$k] = $s.Env[$k] } }
+    # {repo} in a value is the repository folder (e.g. a test Lua folder).
+    if ($s.Env) { foreach ($k in $s.Env.Keys) { $envs[$k] = ($s.Env[$k] -replace "{repo}", $repo.Path) } }
     if ($s.Walk) { $envs['PSPRECOMP_WALK'] = & $expand $s.Walk }
     $name = if ($Tag) { "$($s.Name)_$Tag" } else { $s.Name }
     $r = & "$PSScriptRoot\run_game.ps1" -Game $Game -Name $name -Stop $s.Stop -Script (& $expand $s.Script) `
@@ -61,5 +68,9 @@ foreach ($s in $defs.Scenarios) {
         Scenario = $s.Name; Result = if ($fail.Count -eq 0) { "PASS" } else { "FAIL" }
         Seconds = $r.Seconds; Shots = $r.Shots; Notes = ($fail -join '; ')
     }
+}
+if ($realSave) {
+    $same = (& $fingerprint $realSave) -eq $saveBefore
+    $results += [pscustomobject]@{ Scenario = "(real save untouched)"; Result = if ($same) { "PASS" } else { "FAIL" }; Seconds = 0; Shots = 0; Notes = $realSave }
 }
 $results | Format-Table -AutoSize | Out-String -Width 200
