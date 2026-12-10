@@ -384,6 +384,8 @@ struct SnapshotState {
     std::mutex mutex;
     std::atomic<bool> requested{false};
     std::atomic<bool> ready{false};
+    std::atomic<bool> by_address{false};
+    std::atomic<std::uint32_t> address{0};
     std::vector<std::byte> rgba;
     std::uint32_t width{};
     std::uint32_t height{};
@@ -1126,19 +1128,22 @@ float4 ApplyTextureFunction(float4 vertex, float4 textureValue, uint4 control, u
 float Quantize(float value, float levels) {
     return floor(saturate(value) * levels + 0.5) / levels;
 }
+// Colour precision of 16-bit framebuffers. Alpha is left alone: it is the
+// source factor of the blend, which the PSP computes from the fragment's full
+// 8-bit alpha whatever the framebuffer format; only the stored value is
+// narrowed, and a 16-bit framebuffer's alpha bits hold stencil, not alpha.
+// Rounding it here (5551 -> 0/1, 5650 -> 1) turned MHFU's 63%-black dialog
+// dimmer into solid black (2026-12-10).
 float4 QuantizeFramebuffer(float4 color, uint format) {
     color = saturate(color);
     if ((format & 3u) == 0u) { // PSP GU_PSM_5650
         color.r = Quantize(color.r, 31.0);
         color.g = Quantize(color.g, 63.0);
         color.b = Quantize(color.b, 31.0);
-        color.a = 1.0;
     } else if ((format & 3u) == 1u) { // GU_PSM_5551
         color.rgb = float3(Quantize(color.r,31.0), Quantize(color.g,31.0), Quantize(color.b,31.0));
-        color.a = color.a >= 0.5 ? 1.0 : 0.0;
     } else if ((format & 3u) == 2u) { // GU_PSM_4444
-        color = float4(Quantize(color.r,15.0), Quantize(color.g,15.0),
-                       Quantize(color.b,15.0), Quantize(color.a,15.0));
+        color.rgb = float3(Quantize(color.r,15.0), Quantize(color.g,15.0), Quantize(color.b,15.0));
     }
     return color;
 }
@@ -4557,22 +4562,53 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     }
 
     const bool snapshot_wanted = snapshot_state().requested.load(std::memory_order_acquire);
-    const bool copy_readback = (s.readback_enabled || snapshot_wanted) && s.readback_buffer && display_ready;
+    // A snapshot can name a framebuffer other than the displayed one (a game
+    // copying its just-drawn back buffer). Only same-size targets fit the
+    // readback buffer; anything else falls back to the displayed frame.
+    Dx12FramebufferTarget *readback_target = display_ready ? display_target : nullptr;
+    if (snapshot_wanted && snapshot_state().by_address.load(std::memory_order_acquire)) {
+        Dx12FramebufferTarget *named =
+            find_framebuffer_target(s, snapshot_state().address.load(std::memory_order_acquire));
+        bool used = false;
+        if (named != nullptr && named->color) {
+            const D3D12_RESOURCE_DESC desc = named->color->GetDesc();
+            if (desc.Width == s.target_width && desc.Height == s.target_height) {
+                resolve_target_for_sampling(s, *named, false);
+                readback_target = named;
+                used = true;
+            }
+        }
+        static const bool diag = std::getenv("PSPRECOMP_GE_TRANSFER_DIAG") != nullptr;
+        if (diag)
+            std::cerr << "[ge-transfer] snapshot of 0x"
+                      << std::hex << snapshot_state().address.load() << std::dec
+                      << (named == nullptr ? ": no such target" : used ? ": target found" : ": size differs")
+                      << ", targets:";
+        if (diag) {
+            for (const auto &[address, t] : s.frame_targets)
+                std::cerr << " 0x" << std::hex << address << std::dec << (t.color ? "" : "(no color)")
+                          << " epoch=" << t.last_render_epoch;
+            std::cerr << " (frame epoch " << s.frame_epoch << ", display 0x" << std::hex
+                      << s.display_framebuffer << std::dec << ")\n";
+        }
+    }
+    const bool copy_readback = (s.readback_enabled || snapshot_wanted) && s.readback_buffer &&
+                               readback_target != nullptr;
     if (copy_readback) {
-        transition(s.list.Get(), display_target->color.Get(), display_target->color_state,
+        transition(s.list.Get(), readback_target->color.Get(), readback_target->color_state,
                    D3D12_RESOURCE_STATE_COPY_SOURCE);
-        display_target->color_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        readback_target->color_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
         D3D12_TEXTURE_COPY_LOCATION src{};
-        src.pResource = display_target->color.Get();
+        src.pResource = readback_target->color.Get();
         src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         D3D12_TEXTURE_COPY_LOCATION dst{};
         dst.pResource = s.readback_buffer.Get();
         dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         dst.PlacedFootprint = s.readback_footprint;
         s.list->CopyTextureRegion(&dst, 0u, 0u, 0u, &src, nullptr);
-        transition(s.list.Get(), display_target->color.Get(), display_target->color_state,
+        transition(s.list.Get(), readback_target->color.Get(), readback_target->color_state,
                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        display_target->color_state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        readback_target->color_state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     }
 
     bool recorded_present = false;
@@ -4680,6 +4716,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                     snap.width = s.target_width;
                     snap.height = s.target_height;
                     snap.requested.store(false, std::memory_order_relaxed);
+                    snap.by_address.store(false, std::memory_order_relaxed);
                     snap.ready.store(true, std::memory_order_release);
                 }
                 const D3D12_RANGE no_write{0u, 0u};
@@ -5140,6 +5177,15 @@ bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte> destination) noexc
 void ge_gpu_backend_request_snapshot() noexcept {
     SnapshotState &snap = snapshot_state();
     snap.ready.store(false, std::memory_order_relaxed);
+    snap.by_address.store(false, std::memory_order_relaxed);
+    snap.requested.store(true, std::memory_order_release);
+}
+
+void ge_gpu_backend_request_snapshot_of(std::uint32_t address) noexcept {
+    SnapshotState &snap = snapshot_state();
+    snap.ready.store(false, std::memory_order_relaxed);
+    snap.address.store(address & 0x001FFFF0u, std::memory_order_relaxed);
+    snap.by_address.store(true, std::memory_order_release);
     snap.requested.store(true, std::memory_order_release);
 }
 
@@ -5354,6 +5400,7 @@ bool ge_gpu_backend_present_interpolated(std::uint64_t, float, const std::array<
                                          GeGpuInterpolationStats *) noexcept { return false; }
 bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte>) noexcept { return false; }
 void ge_gpu_backend_request_snapshot() noexcept {}
+void ge_gpu_backend_request_snapshot_of(std::uint32_t) noexcept {}
 bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &, std::uint32_t &, std::uint32_t &) noexcept { return false; }
 bool ge_gpu_backend_presents_directly() noexcept { return false; }
 bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte>, std::uint32_t, std::uint32_t) noexcept { return false; }

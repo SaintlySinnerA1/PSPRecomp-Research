@@ -4273,6 +4273,179 @@ constexpr bool ge_command_affects_gpu_draw_descriptor(std::uint32_t command) noe
     }
 }
 constexpr std::uint32_t kGeCommandOrigin = 0x14u;
+constexpr std::uint32_t kGeCommandTransferStart = 0xEAu;
+
+// GE block transfer (TRANSFERSTART, 0xEA): copy a rectangle of pixels between
+// two buffers in guest memory. Register layout (pspsdk sceGuCopyImage; see
+// docs/REFERENCES.md): source 0xB2 (address bits 4..23) + 0xB3 (bits 16..23 =
+// address bits 24..31, bits 3..10 = stride in pixels); destination 0xB4/0xB5
+// likewise; 0xEB/0xEC source/destination x (bits 0..9) and y (bits 10..19);
+// 0xEE width-1 / height-1; bit 0 of the start command = 32-bit pixels.
+// Before 2026-12-10 this command was ignored (MHFU's reward screen showed noise).
+struct GeBlockTransfer {
+    std::uint32_t src{}, src_stride{}, src_x{}, src_y{};
+    std::uint32_t dst{}, dst_stride{}, dst_x{}, dst_y{};
+    std::uint32_t width{}, height{}, bpp{};
+};
+std::uint64_t ge_block_transfers{};
+
+void copy_ge_block(psprecomp::GuestMemory &memory, const GeBlockTransfer &t) {
+    std::vector<std::uint8_t> row(static_cast<std::size_t>(t.width) * t.bpp);
+    for (std::uint32_t y = 0; y < t.height; ++y) {
+        const std::uint32_t from = t.src + ((t.src_y + y) * t.src_stride + t.src_x) * t.bpp;
+        const std::uint32_t to = t.dst + ((t.dst_y + y) * t.dst_stride + t.dst_x) * t.bpp;
+        if (!memory.contains(from, row.size()) || !memory.contains(to, row.size())) break;
+        memory.copy_out(from, row);
+        memory.copy_in(to, row);
+    }
+}
+
+// The GPU backend draws frames on the graphics card and never writes them
+// back to guest VRAM, so a copy *out of* the displayed framebuffer reads stale
+// bytes. MHFU does exactly that at quest end: it copies the finished frame to
+// main RAM and later draws it behind the reward menu. For such a copy we ask
+// the backend for a snapshot of the displayed frame (ready after the next
+// frame finishes), write it into guest VRAM in the display's own format and
+// stride, and repeat the copy. PSPRECOMP_GE_TRANSFER_READBACK=0 turns it off.
+struct PendingFramebufferCopy {
+    GeBlockTransfer transfer;
+    std::uint32_t framebuffer{}, stride{}, format{};
+    std::uint64_t requested_vblank{};
+};
+std::vector<PendingFramebufferCopy> pending_framebuffer_copies;
+
+std::uint16_t pack_psp_16bit(std::uint32_t r, std::uint32_t g, std::uint32_t b, std::uint32_t a,
+                             std::uint32_t format) {
+    switch (format) {
+    case 0u: return static_cast<std::uint16_t>((r >> 3u) | ((g >> 2u) << 5u) | ((b >> 3u) << 11u));
+    case 1u: return static_cast<std::uint16_t>((r >> 3u) | ((g >> 3u) << 5u) | ((b >> 3u) << 10u) |
+                                               ((a >= 128u ? 1u : 0u) << 15u));
+    default: return static_cast<std::uint16_t>((r >> 4u) | ((g >> 4u) << 4u) | ((b >> 4u) << 8u) |
+                                               ((a >> 4u) << 12u));
+    }
+}
+
+void complete_pending_framebuffer_copies(psprecomp::Runtime &runtime) {
+    if (pending_framebuffer_copies.empty()) return;
+    std::vector<std::byte> rgba;
+    std::uint32_t sw = 0, sh = 0;
+    if (!ge_gpu_backend_take_snapshot(rgba, sw, sh) || sw == 0u || sh == 0u ||
+        rgba.size() < static_cast<std::size_t>(sw) * sh * 4u) {
+        // The snapshot needs a displayed frame; give up after a second.
+        std::erase_if(pending_framebuffer_copies, [](const PendingFramebufferCopy &p) {
+            return display_vblank_index > p.requested_vblank + 60u;
+        });
+        return;
+    }
+    auto &memory = runtime.memory();
+    static const bool diag = std::getenv("PSPRECOMP_GE_TRANSFER_DIAG") != nullptr;
+    if (diag) {
+        // Average colour and alpha of the snapshot, and a PPM of it beside the
+        // run's screenshots, to tell a black GPU frame from a conversion bug.
+        std::uint64_t sum[4]{};
+        for (std::size_t i = 0; i + 3 < rgba.size(); i += 4)
+            for (int c = 0; c < 4; ++c) sum[c] += std::to_integer<std::uint32_t>(rgba[i + c]);
+        const std::uint64_t n = static_cast<std::uint64_t>(sw) * sh;
+        std::cerr << "[ge-transfer] snapshot mean rgba " << sum[0] / n << " " << sum[1] / n << " "
+                  << sum[2] / n << " " << sum[3] / n << "\n";
+        if (const char *dir = std::getenv("PSPRECOMP_SHOT_DIR")) {
+            std::ofstream ppm(std::string(dir) + "/transfer_snapshot_" +
+                              std::to_string(display_vblank_index) + ".ppm", std::ios::binary);
+            ppm << "P6\n" << sw << " " << sh << "\n255\n";
+            for (std::size_t i = 0; i + 3 < rgba.size(); i += 4)
+                ppm.write(reinterpret_cast<const char *>(rgba.data() + i), 3);
+        }
+    }
+    for (const PendingFramebufferCopy &p : pending_framebuffer_copies) {
+        const std::uint32_t pixel_bytes = p.format == 3u ? 4u : 2u;
+        const std::uint32_t width = std::min(480u, p.stride), height = 272u;
+        std::vector<std::uint8_t> line(static_cast<std::size_t>(width) * pixel_bytes);
+        for (std::uint32_t y = 0; y < height; ++y) {
+            // Box-average the snapshot pixels that cover this PSP pixel.
+            const std::uint32_t y0 = y * sh / height, y1 = std::max(y0 + 1u, (y + 1u) * sh / height);
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::uint32_t x0 = x * sw / width, x1 = std::max(x0 + 1u, (x + 1u) * sw / width);
+                std::uint32_t sum[4]{}, n = 0;
+                for (std::uint32_t yy = y0; yy < y1; ++yy)
+                    for (std::uint32_t xx = x0; xx < x1; ++xx, ++n) {
+                        const std::byte *px = rgba.data() + (static_cast<std::size_t>(yy) * sw + xx) * 4u;
+                        for (int c = 0; c < 4; ++c) sum[c] += std::to_integer<std::uint32_t>(px[c]);
+                    }
+                // Alpha is written opaque: on a PSP the framebuffer's alpha bits
+                // hold stencil, which our GPU targets don't keep, and MHFU draws
+                // the saved frame with its 5551 alpha bit deciding visibility.
+                const std::uint32_t r = sum[0] / n, g = sum[1] / n, b = sum[2] / n, a = 255u;
+                std::uint8_t *out = line.data() + static_cast<std::size_t>(x) * pixel_bytes;
+                if (pixel_bytes == 4u) {
+                    out[0] = static_cast<std::uint8_t>(r); out[1] = static_cast<std::uint8_t>(g);
+                    out[2] = static_cast<std::uint8_t>(b); out[3] = static_cast<std::uint8_t>(a);
+                } else {
+                    const std::uint16_t v = pack_psp_16bit(r, g, b, a, p.format);
+                    out[0] = static_cast<std::uint8_t>(v & 0xFFu); out[1] = static_cast<std::uint8_t>(v >> 8u);
+                }
+            }
+            const std::uint32_t at = p.framebuffer + y * p.stride * pixel_bytes;
+            if (memory.contains(at, line.size())) memory.copy_in(at, line);
+        }
+        copy_ge_block(memory, p.transfer);
+        if (diag)
+            std::cerr << "[ge-transfer] vblank=" << display_vblank_index << " framebuffer "
+                      << psprecomp::hex32(p.framebuffer) << " filled from a " << sw << "x" << sh
+                      << " GPU snapshot (format " << p.format << ", stride " << p.stride
+                      << ") and copied again to " << psprecomp::hex32(p.transfer.dst) << "\n";
+    }
+    pending_framebuffer_copies.clear();
+}
+
+void execute_ge_block_transfer(psprecomp::Runtime &runtime,
+                               const std::array<std::uint32_t, 256> &commands,
+                               std::uint32_t start) {
+    const auto d = [&](std::uint32_t c) { return commands[c] & 0x00FFFFFFu; };
+    const auto stride_of = [](std::uint32_t w) {
+        const std::uint32_t s = w & 0x7F8u;
+        return s > 0x400u ? 0u : s;
+    };
+    GeBlockTransfer t{};
+    t.src = (d(0xB2u) & 0xFFFFF0u) | ((d(0xB3u) & 0xFF0000u) << 8u);
+    t.src_stride = stride_of(d(0xB3u));
+    t.dst = (d(0xB4u) & 0xFFFFF0u) | ((d(0xB5u) & 0xFF0000u) << 8u);
+    t.dst_stride = stride_of(d(0xB5u));
+    t.src_x = d(0xEBu) & 0x3FFu; t.src_y = (d(0xEBu) >> 10u) & 0x3FFu;
+    t.dst_x = d(0xECu) & 0x3FFu; t.dst_y = (d(0xECu) >> 10u) & 0x3FFu;
+    t.width = (d(0xEEu) & 0x3FFu) + 1u;
+    t.height = ((d(0xEEu) >> 10u) & 0x3FFu) + 1u;
+    t.bpp = (start & 1u) ? 4u : 2u;
+    ++ge_block_transfers;
+    static const bool diag = std::getenv("PSPRECOMP_GE_TRANSFER_DIAG") != nullptr;
+    if (diag)
+        std::cerr << "[ge-transfer] vblank=" << display_vblank_index << " #" << ge_block_transfers
+                  << " src=" << psprecomp::hex32(t.src) << "/" << t.src_stride
+                  << " (" << t.src_x << "," << t.src_y << ") dst=" << psprecomp::hex32(t.dst) << "/"
+                  << t.dst_stride << " (" << t.dst_x << "," << t.dst_y << ") " << t.width << "x"
+                  << t.height << "x" << t.bpp << "\n";
+    copy_ge_block(runtime.memory(), t);
+
+    // A copy whose source is a display framebuffer gets the GPU frame afterwards.
+    static const bool readback = [] {
+        const char *v = std::getenv("PSPRECOMP_GE_TRANSFER_READBACK");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    const std::uint32_t fb = display_state.frame_buffer & 0x0FFFFFFFu;
+    const std::uint32_t fb_bytes = display_state.buffer_width * 272u *
+                                   (display_state.pixel_format == 3u ? 4u : 2u);
+    const std::uint32_t src = t.src & 0x0FFFFFFFu;
+    // Games double-buffer: the copy usually reads the buffer just finished,
+    // which is the one *not* on screen yet, so accept the displayed buffer and
+    // the buffers directly before and after it.
+    std::uint32_t buffer = 0u;
+    for (const std::uint32_t base : {fb, fb + fb_bytes, fb - fb_bytes})
+        if (src >= base && src < base + fb_bytes) buffer = base;
+    if (readback && ge_gpu_backend_transfer_ready() && fb != 0u && buffer != 0u) {
+        pending_framebuffer_copies.push_back(PendingFramebufferCopy{
+            t, buffer, display_state.buffer_width, display_state.pixel_format, display_vblank_index});
+        ge_gpu_backend_request_snapshot_of(buffer);
+    }
+}
 
 constexpr std::uint8_t kGeSignalNone = 0x00u;
 constexpr std::uint8_t kGeSignalHandlerSuspend = 0x01u;
@@ -5390,6 +5563,89 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
         case kGeCommandPrimitive: {
             if (ge_histogram) ++list.primitive_commands;
             const std::uint32_t draw_vertex_address = ge_state.vertex_address;
+            // PSPRECOMP_GE_TEX_WATCH=start,end (hex): log draws that sample a
+            // texture (level 0) or render into a framebuffer inside that range.
+            // PSPRECOMP_GE_SKIP_PCS=hex,hex,...: do not draw the PRIM commands at
+            // these display-list addresses. Diagnostic only, to find which draw
+            // causes a wrong picture (vertex pointers are not advanced).
+            {
+                static const std::vector<std::uint32_t> skip = [] {
+                    std::vector<std::uint32_t> list;
+                    if (const char *v = std::getenv("PSPRECOMP_GE_SKIP_PCS")) {
+                        std::stringstream stream(v);
+                        std::string item;
+                        while (std::getline(stream, item, ','))
+                            if (!item.empty()) list.push_back(static_cast<std::uint32_t>(std::strtoul(item.c_str(), nullptr, 16)));
+                    }
+                    return list;
+                }();
+                if (!skip.empty() && std::find(skip.begin(), skip.end(), op_pc) != skip.end()) break;
+            }
+            // PSPRECOMP_GE_TEX_WATCH_FROM=<vblank> starts it later: heavy logging
+            // slows the host enough to change scripted-walk outcomes.
+            {
+                static const std::uint64_t watch_from = [] {
+                    const char *v = std::getenv("PSPRECOMP_GE_TEX_WATCH_FROM");
+                    return v ? std::strtoull(v, nullptr, 10) : 0ull;
+                }();
+                static const std::pair<std::uint32_t, std::uint32_t> watch = [] {
+                    const char *v = std::getenv("PSPRECOMP_GE_TEX_WATCH");
+                    if (v == nullptr) return std::pair<std::uint32_t, std::uint32_t>{0u, 0u};
+                    const char *comma = std::strchr(v, ',');
+                    return std::pair<std::uint32_t, std::uint32_t>{
+                        static_cast<std::uint32_t>(std::strtoul(v, nullptr, 16)),
+                        comma ? static_cast<std::uint32_t>(std::strtoul(comma + 1, nullptr, 16)) : 0u};
+                }();
+                if (watch.second != 0u && display_vblank_index >= watch_from) {
+                    const auto &c = ge_state.commands;
+                    const std::uint32_t tex = (c[0xA0u] & 0xFFFFF0u) | ((c[0xA8u] & 0x0F0000u) << 8u);
+                    const std::uint32_t fbp = (c[0x9Cu] & 0xFFFFF0u) | ((c[0x9Du] & 0xFF0000u) << 8u);
+                    const bool tex_hit = (c[0x1Eu] & 1u) && tex >= watch.first && tex < watch.second;
+                    const bool fb_hit = fbp >= watch.first && fbp < watch.second;
+                    // Each distinct (pc, address) is logged once, and again after
+                    // 300 vblanks without it, so rare draws aren't drowned out.
+                    static std::unordered_map<std::uint64_t, std::uint64_t> last_seen;
+                    const std::uint64_t key = (static_cast<std::uint64_t>(op_pc) << 32u) | (tex_hit ? tex : fbp);
+                    bool log_it = false;
+                    if (tex_hit || fb_hit) {
+                        auto [it, fresh] = last_seen.try_emplace(key, display_vblank_index);
+                        log_it = fresh || display_vblank_index > it->second + 300u;
+                        it->second = display_vblank_index;
+                    }
+                    if (log_it)
+                        std::cerr << "[tex-watch] vblank=" << display_vblank_index << " pc=" << psprecomp::hex32(op_pc)
+                                  << (tex_hit ? " samples " : " renders into ") << psprecomp::hex32(tex_hit ? tex : fbp)
+                                  << " texfmt=" << (c[0xC3u] & 0xFu) << " texw=" << (c[0xA8u] & 0x7FFu)
+                                  << " size=" << (1u << (c[0xB8u] & 0xFu)) << "x" << (1u << ((c[0xB8u] >> 8u) & 0xFu))
+                                  << " fb=" << psprecomp::hex32(fbp) << " count=" << (data & 0xFFFFu)
+                                  << " prim=" << ((data >> 16u) & 7u)
+                                  << " texen=" << (c[0x1Eu] & 1u)
+                                  << " blend=" << (c[0x21u] & 1u)
+                                  << " func=" << psprecomp::hex32(c[0xDFu] & 0xFFFFFFu)
+                                  << " fixa=" << psprecomp::hex32(c[0xE0u] & 0xFFFFFFu)
+                                  << " fixb=" << psprecomp::hex32(c[0xE1u] & 0xFFFFFFu)
+                                  << " atest=" << (c[0x22u] & 1u)
+                                  << " stest=" << (c[0x24u] & 1u)
+                                  << " clear=" << psprecomp::hex32(c[0xD3u] & 0xFFFFFFu)
+                                  << " mask=" << psprecomp::hex32(c[0xE8u] & 0xFFFFFFu) << "/"
+                                  << psprecomp::hex32(c[0xE9u] & 0xFFFFFFu)
+                                  << " vtype=" << psprecomp::hex32(c[0x12u] & 0xFFFFFFu)
+                                  << " vaddr=" << psprecomp::hex32(ge_state.vertex_address)
+                                  << " v0=" << [&] {
+                                         std::ostringstream words;
+                                         for (std::uint32_t i = 0; i < 4u; ++i) {
+                                             const std::uint32_t at = ge_state.vertex_address + i * 4u;
+                                             words << (i ? "," : "")
+                                                   << psprecomp::hex32(runtime.memory().contains(at, 4u)
+                                                                           ? runtime.memory().load32(at) : 0u);
+                                         }
+                                         return words.str();
+                                     }()
+                                  << " texfunc=" << psprecomp::hex32(c[0xC9u] & 0xFFFFFFu)
+                                  << " matcolor=" << psprecomp::hex32(c[0x55u] & 0xFFFFFFu)
+                                  << " matalpha=" << psprecomp::hex32(c[0x58u] & 0xFFFFFFu) << "\n";
+                }
+            }
             const std::uint32_t draw_index_address = ge_state.index_address;
 
             // reference-style deferred PRIM extension: consecutive triangle lists
@@ -5496,6 +5752,11 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
                               << " vtype=" << psprecomp::hex32(vtype)
                               << " vaddr=" << psprecomp::hex32(draw_vertex_address)
                               << " iaddr=" << psprecomp::hex32(draw_index_address)
+                              << " fb=" << psprecomp::hex32((ge_state.commands[0x9Cu] & 0xFFFFF0u) | ((ge_state.commands[0x9Du] & 0xFF0000u) << 8u))
+                              << "/" << (ge_state.commands[0x9Du] & 0x7FCu)
+                              << " tex=" << psprecomp::hex32((ge_state.commands[0xA0u] & 0xFFFFF0u) | ((ge_state.commands[0xA8u] & 0x0F0000u) << 8u))
+                              << "/" << (ge_state.commands[0xA8u] & 0x7FFu)
+                              << " texsize=" << (1u << (ge_state.commands[0xB8u] & 0xFu)) << "x" << (1u << ((ge_state.commands[0xB8u] >> 8u) & 0xFu))
                               << " texfmt=" << (ge_state.commands[0xC3u] & 0xFu)
                               << " texen=" << (ge_state.commands[0x1Eu] & 1u)
                               << " clear=" << (ge_state.commands[0xD3u] & 0x701u)
@@ -5610,6 +5871,9 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
             break;
         case kGeCommandOrigin:
             ge_state.offset_address = op_pc;
+            break;
+        case kGeCommandTransferStart:
+            execute_ge_block_transfer(runtime, ge_state.commands, data);
             break;
         case kGeCommandEnd: {
             if (op_pc < 4u || !runtime.memory().contains(op_pc - 4u, 4u)) break;
@@ -8315,6 +8579,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         if (!ge_async_wait_idle(rt)) return false;
         ++display_vblank_index;
         vcs::audio_output_advance(virtual_time_us);
+        complete_pending_framebuffer_copies(rt);
         report_realtime_speed_if_requested();
         if (frame_time_diag_enabled()) {
             const auto now = std::chrono::steady_clock::now();

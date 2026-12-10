@@ -7,7 +7,7 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 const root = path.resolve(process.argv[2] || path.join(__dirname, ".."));
-const dirs = ["src", "include", "tools", "profiles"];
+const dirs = ["src", "include", "host", "tools", "profiles"];
 const skip = /[\\/](generated|third_party|build|out|progress|re[\\/]out)([\\/]|$)/;
 const files = [];
 const walk = (d) => {

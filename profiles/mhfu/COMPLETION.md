@@ -35,7 +35,7 @@ Some items (feel, long play sessions) need a person to play.
 |---|---|---|
 | Start a quest, base camp, Supply Box | ✅ | `quest1` |
 | Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700 |
-| Quest complete → reward screen | 🟡 | reward menu and box work; background is noise (2026-12-10) |
+| Quest complete → reward screen | ✅ | `quest1`; camp scene behind the menus via GE block transfer + GPU readback (2026-12-10) |
 | Reward screen → End → Quest Results → save → Training School | ✅ | `quest1` (2026-12-10) |
 | Training School → back to the village | ⬜ | next |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
@@ -56,10 +56,11 @@ Some items (feel, long play sessions) need a person to play.
 | Item | State | Notes |
 |---|---|---|
 | 3D rendering, HUD | ✅ | |
+| Translucent overlays (dialog dimmer) | ✅ | DX12 blended with rounded alpha; fixed 2026-12-10 |
 | Minimap area shapes on a hunt | 🟡 | only the arrow and camp icon show |
 | Cutscenes / movies | ⬜ | |
 | Music and sound effects | ⬜ | |
-| Steady frame rate (game runs at 30 fps) | ⬜ | performance unmeasured; generated code at `-O1` |
+| Steady frame rate (game runs at 30 fps) | 🟡 | realtime-speed diag: median 100%, min 96.7% (2026-12-10); stutter unmeasured |
 
 ## 6. PC comforts
 | Item | State | Notes |

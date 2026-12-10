@@ -229,14 +229,59 @@ checked.
   observed behaviour (docs/REFERENCES.md); our own code. Both games'
   regressions pass with it; Data Install itself is not tested yet.
 
+## 2026-12-10: The reward screen's background, and the black dialog dimmer
 
-- Minimap area shapes missing on a hunt (above). Compare with a software-backend frame.
-- Reward screen: background renders as noise (above).
+Two bugs, one cause at the end.
+
+- **The noise was an unhandled GE block transfer.** At vblank ~20,512 the
+  game copies the displayed framebuffer (16-bit 5551, stride 512) into RAM
+  at 0x0948B650 with GE command 0xEA, then draws that RAM as a 512×512
+  texture behind the reward menus. We ignored 0xEA, so the texture was
+  whatever was in RAM. Now `vcs_profile.cpp` decodes the transfer registers
+  (0xB2–0xB5 addresses and strides, 0xEB/0xEC positions, 0xEE size) and
+  copies row by row. Found with a texture watch (`PSPRECOMP_GE_TEX_WATCH`),
+  which showed the reward draw sampling an address nothing wrote.
+- **The DX12 backend never writes guest VRAM**, so a plain copy reads
+  zeros. When the source is a framebuffer, the copy is deferred: the backend
+  is asked for a snapshot of that render target
+  (`ge_gpu_backend_request_snapshot_of`), and when it arrives (usually 1–2
+  vblanks later) it is downscaled to 480×272, packed to the framebuffer's
+  16-bit format, written into guest VRAM, and the block copy repeated.
+  `PSPRECOMP_GE_TRANSFER_READBACK=0` turns this off.
+- **The snapshot was still black**, and so was the scene behind every NPC
+  dialog (the software backend shows it dimmed). Bisected with a new
+  switch, `PSPRECOMP_GE_SKIP_PCS`: skipping two untextured full-screen
+  draws (vertex colour black, alpha 0xA0) brought the scene back. Cause:
+  the shared DX12 pixel shader rounded alpha to the framebuffer format
+  *before* blending (5551 → 0 or 1, 5650 → 1), so a 63% black overlay
+  became 100%. The PSP blends with the fragment's full alpha; only the
+  stored value is narrowed. Fixed in `QuantizeFramebuffer`
+  (`ge_gpu_backend_dx12.cpp`), which affects every game on the DX12 path.
+  Now dialogs dim the scene and the reward screen shows the camp, matching
+  the software backend.
+- **Test determinism:** the scripted walk sometimes froze at the same
+  spot. The frame limiter advances virtual time when the host falls behind,
+  so a busy host changed the game's timing. `run_game.ps1` now sets
+  `PSPRECOMP_FRAME_LIMIT=0` (no limiter): runs are repeatable and ~30%
+  faster.
+- **Speed check** after "MHFU lags": `PSPRECOMP_REALTIME_SPEED_DIAG=1` on a
+  clean run gave median 100% speed, minimum 96.7%. The lag was two game
+  instances running at once.
+- Traps: `-ShotEvery 1` from boot writes ~3 MB per frame (21 GB before I
+  stopped it), so use `-ShotAt` lists. Only one snapshot can be pending at
+  a time, so a transfer readback and a screenshot on the same frame
+  collide; the screenshot is skipped. Heavy per-draw logging slows the host
+  enough to change walk outcomes; `PSPRECOMP_GE_TEX_WATCH_FROM` starts it late.
+- `PSPRECOMP_DMAC_DIAG` (MHFU, sceDmacMemcpy ≥ 64 KB) ruled out DMA: the
+  only large copies are at boot.
+
+## Open questions / next
+
+- Minimap area shapes missing on a hunt (above). Compare with a software-backend frame. May be the same alpha bug; recheck.
 - Training School → back to the village: not tested yet.
 - Data Install: try it now that FILES/GETSIZE answer.
 - Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
-- Data Install (`ULUS10391DAT`) needs savedata FILES/GETSIZE, which currently return 0 without filling anything.
 - Verify the addresses taken from Pokee (system pointer 0x089CC558, pad 0x08A62D94).
 - Overlay-safe mod hooks: re-apply after each overlay swap, keyed by overlay name + offset.
 - Name functions: start from mhfu-decomp (CC0) names, as Coded Arms did with its `re/` database.

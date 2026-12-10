@@ -185,6 +185,11 @@ void install_hle(Runtime &runtime) {
             return;
         }
         if (size != 0u) std::memmove(to, from, size);
+        // PSPRECOMP_DMAC_DIAG=1: log copies of 64 KB or more (frame-sized blocks).
+        static const bool diag = std::getenv("PSPRECOMP_DMAC_DIAG") != nullptr;
+        if (diag && size >= 0x10000u)
+            std::cerr << "[dmac] dst=0x" << std::hex << dst << " src=0x" << src << " size=0x" << size
+                      << " ra=0x" << ctx.gpr[31] << std::dec << "\n";
         ctx.set_gpr(2, 0u);
     });
     // __sceSasGetOutputmode(core): the host mixer always outputs stereo (0).

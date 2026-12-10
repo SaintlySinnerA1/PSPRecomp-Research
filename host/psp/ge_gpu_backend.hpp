@@ -637,6 +637,10 @@ struct GeGpuInterpolationStats {
 // internal resolution). Costs one GPU wait on that frame only; menu clicks
 // use it to see where the game's highlight is.
 void ge_gpu_backend_request_snapshot() noexcept;
+// Same, but of the framebuffer at a guest address (VRAM 0x04xxxxxx or its
+// offset) as it stands when the frame finishes, not of the displayed one.
+// Falls back to the displayed frame if there is no such target.
+void ge_gpu_backend_request_snapshot_of(std::uint32_t address) noexcept;
 // Hands over the requested snapshot once it exists.
 [[nodiscard]] bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &rgba, std::uint32_t &width,
                                                 std::uint32_t &height) noexcept;

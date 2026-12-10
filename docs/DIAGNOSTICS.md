@@ -63,6 +63,12 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MPEG_DIAG=1` | PSMF header, source file, ring buffer, AUs, decoded frames |
 | `PSPRECOMP_AUDIO_DIAG`, `PSPRECOMP_SAS_DIAG`, `PSPRECOMP_ATRAC_DIAG`, `PSPRECOMP_AUDIO_WAV=file` | Audio paths; the last records output to a WAV |
 | `PSPRECOMP_GE_DIAG`, `PSPRECOMP_GE_RENDER_TRACE` (+ vblank window) | GE command processing |
+| `PSPRECOMP_GE_TRANSFER_DIAG=1` | GE block transfers (0xEA): source, destination, size; framebuffer readbacks |
+| `PSPRECOMP_GE_TRANSFER_READBACK=0` | Turn off filling framebuffer→RAM copies from a GPU snapshot (on by default with DX12) |
+| `PSPRECOMP_GE_TEX_WATCH=start,end` (hex) (+ `_FROM=<vblank>`) | Every draw that samples from or renders into that address range, with its render state and first vertex words |
+| `PSPRECOMP_GE_SKIP_PCS=hex,hex,...` | Skip the draws at these display-list addresses (bisect which draw breaks a picture) |
+| `PSPRECOMP_DMAC_DIAG=1` *(MHFU)* | sceDmacMemcpy copies of 64 KB or more |
+| `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default) |
 | `PSPRECOMP_INPUT_DIAG=1` | Pad state the game reads |
 
 ## Performance
