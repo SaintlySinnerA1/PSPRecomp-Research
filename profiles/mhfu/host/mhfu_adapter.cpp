@@ -13,6 +13,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -87,7 +88,117 @@ public:
     const char *profile_source_dir() const override { return PSPRECOMP_PROFILE_SOURCE_DIR; }
 
     std::uint32_t capabilities() const override {
-        return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors;
+        return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors | host::kCapWorldMesh;
+    }
+
+    // The area's static collision. MHFU keeps each loaded area's mesh as one
+    // array of 56-byte triangles (u32 flags, v0 v1 v2, unit normal, d =
+    // -(n.v0)), right after the pointer grid that indexes it (found in RAM
+    // dumps, 2026-12-10; LEARNINGS). No fixed pointer to it is known, so
+    // RAM is scanned for such arrays and the one with floor under the hunter
+    // wins (the largest; old stages can leave meshes behind). Flags are the
+    // game's surface types (0x100, 0x10300, 0x80030500 ...). Two exact values
+    // are whole-area planes, not ground: 0x500 (over the camp) is left out,
+    // 0x2 is a water surface (the area-1 lake at y -50; the hunter stops
+    // where the ground dips under it) and is passed on as Kind::Water.
+    bool collision_mesh(std::vector<host::CollisionTriangle> &out, std::uint64_t &revision) const override {
+        if (runtime_ == nullptr) return false;
+        host::Vec3 me;
+        if (!player_position(me)) return false;
+        GuestMemory &m = runtime_->memory();
+        constexpr std::uint32_t kBegin = 0x08800000u, kEnd = 0x0A000000u, kStride = 56u;
+        const std::uint8_t *ram = m.raw_pointer(kBegin, kEnd - kBegin);
+        if (ram == nullptr) return false;
+        const auto valid = [&](std::uint32_t offset) {
+            float f[13];
+            std::memcpy(f, ram + offset + 4u, sizeof(f));
+            const float len = f[9] * f[9] + f[10] * f[10] + f[11] * f[11];
+            if (!(len > 0.98f && len < 1.02f)) return false;
+            for (int i = 0; i < 9; ++i)
+                if (!(std::abs(f[i]) < 1.0e6f)) return false;
+            return std::abs(f[12] + f[9] * f[0] + f[10] * f[1] + f[11] * f[2]) <= 2.0f;
+        };
+        const auto over_floor = [&](std::uint32_t first, std::uint32_t count) {
+            for (std::uint32_t i = 0; i < count; ++i) {
+                float f[13];
+                std::uint32_t flags;
+                std::memcpy(&flags, ram + first + i * kStride, 4u);
+                std::memcpy(f, ram + first + i * kStride + 4u, sizeof(f));
+                if (flags == 0x500u || flags == 0x2u || f[10] < 0.7f) continue;
+                const float ax = f[0], az = f[2], bx = f[3], bz = f[5], cx = f[6], cz = f[8];
+                const float area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+                if (std::abs(area) < 1e-3f) continue;
+                const float w0 = ((bx - me.x) * (cz - me.z) - (cx - me.x) * (bz - me.z)) / area;
+                const float w1 = ((cx - me.x) * (az - me.z) - (ax - me.x) * (cz - me.z)) / area;
+                if (w0 < 0.0f || w1 < 0.0f || w0 + w1 > 1.0f) continue;
+                const float y = w0 * f[1] + w1 * f[4] + (1.0f - w0 - w1) * f[7];
+                if (std::abs(y - me.y) < 400.0f) return true;
+            }
+            return false;
+        };
+        // Keep the last mesh while it is intact and still under the hunter.
+        // After a stage swap, look again for a while: the new area's mesh
+        // loads after the overlay, and the old one can stay intact in RAM.
+        auto &cache = mesh_cache_;
+        if (mhfu::overlay_changes() != cache.overlay_changes) {
+            cache.overlay_changes = mhfu::overlay_changes();
+            cache.rescans = 20u;
+        }
+        const bool cached = cache.count != 0u && cache.rescans == 0u && valid(cache.first) &&
+                            valid(cache.first + (cache.count - 1u) * kStride) &&
+                            me.x >= cache.min_x && me.x <= cache.max_x && me.z >= cache.min_z && me.z <= cache.max_z &&
+                            (++cache.checks % 30u != 0u || over_floor(cache.first, cache.count));
+        if (!cached) {
+            if (cache.rescans > 0u) --cache.rescans;
+            const std::uint32_t old_first = cache.first, old_count = cache.count;
+            cache.count = 0u;
+            for (std::uint32_t offset = 0; offset + kStride <= kEnd - kBegin; offset += 4u) {
+                if (!valid(offset)) continue;
+                std::uint32_t count = 1u;
+                while (offset + (count + 1u) * kStride <= kEnd - kBegin && valid(offset + count * kStride)) ++count;
+                if (count >= 40u && over_floor(offset, count) && count > cache.count) {
+                    cache.first = offset;
+                    cache.count = count;
+                }
+                if (count >= 40u) offset += (count - 1u) * kStride;
+            }
+            if (cache.count == 0u) return false;
+            cache.min_x = cache.min_z = 1e30f;
+            cache.max_x = cache.max_z = -1e30f;
+            for (std::uint32_t i = 0; i < cache.count; ++i) {
+                float f[9];
+                std::memcpy(f, ram + cache.first + i * kStride + 4u, sizeof(f));
+                for (int k = 0; k < 9; k += 3) {
+                    cache.min_x = std::min(cache.min_x, f[k]); cache.max_x = std::max(cache.max_x, f[k]);
+                    cache.min_z = std::min(cache.min_z, f[k + 2]); cache.max_z = std::max(cache.max_z, f[k + 2]);
+                }
+            }
+            if (cache.first != old_first || cache.count != old_count) {
+                ++cache.revision;
+                std::fprintf(stderr, "[mesh] area collision at 0x%08X, %u triangles (revision %llu)\n",
+                             static_cast<unsigned>(kBegin + cache.first), cache.count,
+                             static_cast<unsigned long long>(cache.revision));
+            }
+        }
+        out.clear();
+        for (std::uint32_t i = 0; i < cache.count; ++i) {
+            const std::uint8_t *p = ram + cache.first + i * kStride;
+            std::uint32_t flags;
+            float f[13];
+            std::memcpy(&flags, p, 4u);
+            std::memcpy(f, p + 4u, sizeof(f));
+            if (flags == 0x500u) continue;
+            host::CollisionTriangle t;
+            t.v[0] = {f[0], f[1], f[2]};
+            t.v[1] = {f[3], f[4], f[5]};
+            t.v[2] = {f[6], f[7], f[8]};
+            t.normal = {f[9], f[10], f[11]};
+            t.flags = flags;
+            if (flags == 0x2u) t.kind = host::CollisionTriangle::Kind::Water;
+            out.push_back(t);
+        }
+        revision = cache.revision;
+        return !out.empty();
     }
     // The camera's look-at point follows the hunter (about 170 units above
     // the skeleton root); good enough for navigation and tests.
@@ -191,6 +302,14 @@ public:
 
 private:
     psprecomp::Runtime *runtime_{nullptr};
+    struct MeshCache {
+        std::uint32_t first{}, count{};  // offset from 0x08800000, triangles
+        float min_x{}, max_x{}, min_z{}, max_z{};
+        std::uint64_t revision{};
+        std::uint32_t checks{};
+        std::uint32_t overlay_changes{}, rescans{};
+    };
+    mutable MeshCache mesh_cache_;
 };
 
 } // namespace

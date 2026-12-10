@@ -1,0 +1,351 @@
+#include "nav/nav_grid.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <limits>
+#include <queue>
+#include <sstream>
+
+namespace host::nav {
+namespace {
+
+constexpr int kMaxLayers = 6;
+
+// Visit the cells whose centres a triangle covers (x/z projection), with the
+// triangle's height there. Thin (wall) triangles cover no centres, so they
+// are sampled along their edges and inside instead (see build()).
+template <typename Fn>
+void raster_floor(const CollisionTriangle &t, float min_x, float min_z, float cell, int width, int depth, Fn &&fn) {
+    const float x0 = t.v[0].x, z0 = t.v[0].z, x1 = t.v[1].x, z1 = t.v[1].z, x2 = t.v[2].x, z2 = t.v[2].z;
+    const float area = (x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0);
+    if (std::abs(area) < 1e-3f) return;
+    const int cx0 = std::max(0, static_cast<int>(std::floor((std::min({x0, x1, x2}) - min_x) / cell)));
+    const int cx1 = std::min(width - 1, static_cast<int>(std::floor((std::max({x0, x1, x2}) - min_x) / cell)));
+    const int cz0 = std::max(0, static_cast<int>(std::floor((std::min({z0, z1, z2}) - min_z) / cell)));
+    const int cz1 = std::min(depth - 1, static_cast<int>(std::floor((std::max({z0, z1, z2}) - min_z) / cell)));
+    for (int cz = cz0; cz <= cz1; ++cz)
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            const float px = min_x + (cx + 0.5f) * cell, pz = min_z + (cz + 0.5f) * cell;
+            const float w0 = ((x1 - px) * (z2 - pz) - (x2 - px) * (z1 - pz)) / area;
+            const float w1 = ((x2 - px) * (z0 - pz) - (x0 - px) * (z2 - pz)) / area;
+            const float w2 = 1.0f - w0 - w1;
+            if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
+            fn(cx, cz, w0 * t.v[0].y + w1 * t.v[1].y + w2 * t.v[2].y);
+        }
+}
+
+} // namespace
+
+bool NavGrid::cell_of(float x, float z, int &cx, int &cz) const {
+    cx = static_cast<int>(std::floor((x - min_x_) / settings_.cell));
+    cz = static_cast<int>(std::floor((z - min_z_) / settings_.cell));
+    return cx >= 0 && cz >= 0 && cx < width_ && cz < depth_;
+}
+
+int NavGrid::layer_near(int cx, int cz, float y, float tolerance) const {
+    const Cell &c = cells_[index(cx, cz)];
+    int best = -1;
+    float best_d = tolerance;
+    for (int i = 0; i < c.count; ++i) {
+        const float d = std::abs(layers_[c.first + i].height - y);
+        if (d <= best_d) { best_d = d; best = static_cast<int>(c.first) + i; }
+    }
+    return best;
+}
+
+bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Settings &settings) {
+    settings_ = settings;
+    width_ = depth_ = 0;
+    cells_.clear();
+    layers_.clear();
+    float min_x = std::numeric_limits<float>::max(), min_z = min_x, max_x = -min_x, max_z = -min_x;
+    for (const auto &t : triangles) {
+        if (t.kind != CollisionTriangle::Kind::Solid || t.normal.y < settings_.floor_min_normal_y) continue;
+        for (const auto &v : t.v) {
+            min_x = std::min(min_x, v.x); max_x = std::max(max_x, v.x);
+            min_z = std::min(min_z, v.z); max_z = std::max(max_z, v.z);
+        }
+    }
+    if (min_x > max_x) return false;
+    const float cell = settings_.cell;
+    min_x_ = min_x - cell;
+    min_z_ = min_z - cell;
+    width_ = static_cast<int>(std::ceil((max_x - min_x_) / cell)) + 2;
+    depth_ = static_cast<int>(std::ceil((max_z - min_z_) / cell)) + 2;
+    if (static_cast<long long>(width_) * depth_ > 4'000'000ll) {  // a mesh this large is not one area
+        width_ = depth_ = 0;
+        return false;
+    }
+
+    // 1. Floor layers per cell (heights merged within one step).
+    std::vector<std::vector<float>> heights(static_cast<std::size_t>(width_) * depth_);
+    for (const auto &t : triangles) {
+        if (t.kind != CollisionTriangle::Kind::Solid || t.normal.y < settings_.floor_min_normal_y) continue;
+        raster_floor(t, min_x_, min_z_, cell, width_, depth_, [&](int cx, int cz, float y) {
+            auto &list = heights[static_cast<std::size_t>(index(cx, cz))];
+            for (float &h : list)
+                if (std::abs(h - y) < settings_.step) { h = std::max(h, y); return; }
+            if (list.size() < kMaxLayers) list.push_back(y);
+        });
+    }
+    cells_.resize(heights.size());
+    for (std::size_t i = 0; i < heights.size(); ++i) {
+        auto &list = heights[i];
+        std::sort(list.begin(), list.end());
+        cells_[i].first = static_cast<std::uint32_t>(layers_.size());
+        cells_[i].count = static_cast<std::uint8_t>(list.size());
+        for (float h : list) layers_.push_back({h, true});
+    }
+
+    // 2. Walls: sample each steep triangle densely; a sample blocks the
+    // layers whose body span it is inside.
+    std::vector<std::uint8_t> blocked(layers_.size(), 0u);
+    for (const auto &t : triangles) {
+        if (t.kind != CollisionTriangle::Kind::Solid || t.normal.y >= settings_.floor_min_normal_y) continue;
+        const float span = std::max({std::hypot(t.v[1].x - t.v[0].x, t.v[1].z - t.v[0].z, t.v[1].y - t.v[0].y),
+                                     std::hypot(t.v[2].x - t.v[0].x, t.v[2].z - t.v[0].z, t.v[2].y - t.v[0].y),
+                                     std::hypot(t.v[2].x - t.v[1].x, t.v[2].z - t.v[1].z, t.v[2].y - t.v[1].y)});
+        const int steps = std::clamp(static_cast<int>(span / (cell * 0.5f)) + 1, 1, 400);
+        for (int i = 0; i <= steps; ++i)
+            for (int j = 0; j <= steps - i; ++j) {
+                const float u = static_cast<float>(i) / steps, w = static_cast<float>(j) / steps;
+                const float x = t.v[0].x + (t.v[1].x - t.v[0].x) * u + (t.v[2].x - t.v[0].x) * w;
+                const float y = t.v[0].y + (t.v[1].y - t.v[0].y) * u + (t.v[2].y - t.v[0].y) * w;
+                const float z = t.v[0].z + (t.v[1].z - t.v[0].z) * u + (t.v[2].z - t.v[0].z) * w;
+                int cx, cz;
+                if (!cell_of(x, z, cx, cz)) continue;
+                const Cell &c = cells_[index(cx, cz)];
+                for (int k = 0; k < c.count; ++k) {
+                    const float h = layers_[c.first + k].height;
+                    if (y > h + settings_.step && y < h + settings_.agent_height) blocked[c.first + k] = 1u;
+                }
+            }
+    }
+
+    // 2b. Water: ground that dips under a water surface (deeper than
+    // water_clearance) is blocked, like a wall.
+    for (const auto &t : triangles) {
+        if (t.kind != CollisionTriangle::Kind::Water) continue;
+        raster_floor(t, min_x_, min_z_, cell, width_, depth_, [&](int cx, int cz, float water) {
+            const Cell &c = cells_[index(cx, cz)];
+            for (int k = 0; k < c.count; ++k)
+                if (layers_[c.first + k].height < water + settings_.water_clearance) blocked[c.first + k] = 1u;
+        });
+    }
+
+    // 3. Edges: a layer with a neighbour (4-way) that has no layer within a
+    // step is at a drop or the mesh border.
+    std::vector<std::uint8_t> edge(layers_.size(), 0u);
+    const int dx4[4] = {1, -1, 0, 0}, dz4[4] = {0, 0, 1, -1};
+    for (int cz = 0; cz < depth_; ++cz)
+        for (int cx = 0; cx < width_; ++cx) {
+            const Cell &c = cells_[index(cx, cz)];
+            for (int k = 0; k < c.count; ++k) {
+                const float h = layers_[c.first + k].height;
+                for (int d = 0; d < 4; ++d) {
+                    const int nx = cx + dx4[d], nz = cz + dz4[d];
+                    if (nx < 0 || nz < 0 || nx >= width_ || nz >= depth_ || layer_near(nx, nz, h, settings_.step) < 0) {
+                        edge[c.first + k] = 1u;
+                        break;
+                    }
+                }
+            }
+        }
+
+    // 4. Agent radius: a layer is unwalkable if a blocked or edge layer at a
+    // similar height is within the radius.
+    const int r = std::max(0, static_cast<int>(std::ceil(settings_.agent_radius / cell)));
+    for (int cz = 0; cz < depth_; ++cz)
+        for (int cx = 0; cx < width_; ++cx) {
+            const Cell &c = cells_[index(cx, cz)];
+            for (int k = 0; k < c.count; ++k) {
+                Layer &layer = layers_[c.first + k];
+                if (blocked[c.first + k] || edge[c.first + k]) { layer.walkable = false; continue; }
+                for (int oz = -r; oz <= r && layer.walkable; ++oz)
+                    for (int ox = -r; ox <= r && layer.walkable; ++ox) {
+                        if (ox * ox + oz * oz > r * r) continue;
+                        const int nx = cx + ox, nz = cz + oz;
+                        if (nx < 0 || nz < 0 || nx >= width_ || nz >= depth_) { layer.walkable = false; break; }
+                        const int n = layer_near(nx, nz, layer.height, settings_.agent_height);
+                        if (n >= 0 && (blocked[static_cast<std::size_t>(n)] ||
+                                       (edge[static_cast<std::size_t>(n)] && std::abs(layers_[static_cast<std::size_t>(n)].height - layer.height) < settings_.step * 2.0f)))
+                            layer.walkable = false;
+                    }
+            }
+        }
+    return true;
+}
+
+bool NavGrid::snap(const Vec3 &point, float search, Vec3 &snapped) const {
+    if (empty()) return false;
+    int cx, cz;
+    cell_of(point.x, point.z, cx, cz);
+    const int r = static_cast<int>(std::ceil(search / settings_.cell));
+    float best = std::numeric_limits<float>::max();
+    bool found = false;
+    for (int oz = -r; oz <= r; ++oz)
+        for (int ox = -r; ox <= r; ++ox) {
+            const int nx = cx + ox, nz = cz + oz;
+            if (nx < 0 || nz < 0 || nx >= width_ || nz >= depth_) continue;
+            const Cell &c = cells_[index(nx, nz)];
+            for (int k = 0; k < c.count; ++k) {
+                const Layer &l = layers_[c.first + k];
+                if (!l.walkable) continue;
+                const float x = min_x_ + (nx + 0.5f) * settings_.cell, z = min_z_ + (nz + 0.5f) * settings_.cell;
+                const float d = std::hypot(x - point.x, z - point.z) + std::abs(l.height - point.y) * 0.5f;
+                if (d < best) { best = d; snapped = {x, l.height, z}; found = true; }
+            }
+        }
+    return found;
+}
+
+bool NavGrid::avoided(int cx, int cz, const std::vector<Circle> &avoid) const {
+    const float x = min_x_ + (cx + 0.5f) * settings_.cell, z = min_z_ + (cz + 0.5f) * settings_.cell;
+    for (const Circle &c : avoid)
+        if (std::hypot(x - c.centre.x, z - c.centre.z) < c.radius) return true;
+    return false;
+}
+
+bool NavGrid::line_clear(int ax, int az, int alayer, int bx, int bz, int blayer, const std::vector<Circle> &avoid) const {
+    // Walk the cells between two layers; every step must stay on a walkable
+    // layer within one step of the last.
+    const int steps = std::max(std::abs(bx - ax), std::abs(bz - az));
+    float h = layers_[static_cast<std::size_t>(alayer)].height;
+    for (int i = 1; i <= steps; ++i) {
+        const int x = ax + static_cast<int>(std::lround(static_cast<double>(bx - ax) * i / steps));
+        const int z = az + static_cast<int>(std::lround(static_cast<double>(bz - az) * i / steps));
+        const int l = layer_near(x, z, h, settings_.step);
+        if (l < 0 || !layers_[static_cast<std::size_t>(l)].walkable || (i < steps && avoided(x, z, avoid))) return false;
+        h = layers_[static_cast<std::size_t>(l)].height;
+    }
+    return std::abs(h - layers_[static_cast<std::size_t>(blayer)].height) <= settings_.step;
+}
+
+bool NavGrid::find_path(const Vec3 &from, const Vec3 &to, std::vector<Vec3> &out, const std::vector<Circle> &avoid_in) const {
+    out.clear();
+    Vec3 start, goal;
+    if (!snap(from, settings_.agent_radius * 4.0f, start) || !snap(to, settings_.agent_radius * 4.0f, goal)) return false;
+    // Circles around the start or the goal would wall them in: drop those.
+    std::vector<Circle> avoid;
+    for (const Circle &c : avoid_in)
+        if (std::hypot(start.x - c.centre.x, start.z - c.centre.z) > c.radius &&
+            std::hypot(goal.x - c.centre.x, goal.z - c.centre.z) > c.radius)
+            avoid.push_back(c);
+    int sx, sz, gx, gz;
+    cell_of(start.x, start.z, sx, sz);
+    cell_of(goal.x, goal.z, gx, gz);
+    const int s = layer_near(sx, sz, start.y, 1.0f), g = layer_near(gx, gz, goal.y, 1.0f);
+    if (s < 0 || g < 0) return false;
+    // A* over layers; each layer knows its cell through a side table.
+    std::vector<int> layer_cell(layers_.size());
+    for (int i = 0; i < width_ * depth_; ++i)
+        for (int k = 0; k < cells_[static_cast<std::size_t>(i)].count; ++k) layer_cell[cells_[static_cast<std::size_t>(i)].first + k] = i;
+    std::vector<float> cost(layers_.size(), std::numeric_limits<float>::max());
+    std::vector<int> parent(layers_.size(), -1);
+    using Item = std::pair<float, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> open;
+    const auto heuristic = [&](int l) {
+        const int c = layer_cell[static_cast<std::size_t>(l)];
+        return std::hypot(static_cast<float>(c % width_ - gx), static_cast<float>(c / width_ - gz));
+    };
+    cost[static_cast<std::size_t>(s)] = 0.0f;
+    open.push({heuristic(s), s});
+    const int dx8[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dz8[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    bool reached = false;
+    while (!open.empty()) {
+        const auto [f, l] = open.top();
+        open.pop();
+        if (l == g) { reached = true; break; }
+        const int c = layer_cell[static_cast<std::size_t>(l)];
+        const int cx = c % width_, cz = c / width_;
+        const float h = layers_[static_cast<std::size_t>(l)].height;
+        if (f - heuristic(l) > cost[static_cast<std::size_t>(l)] + 1e-3f) continue;
+        for (int d = 0; d < 8; ++d) {
+            const int nx = cx + dx8[d], nz = cz + dz8[d];
+            if (nx < 0 || nz < 0 || nx >= width_ || nz >= depth_) continue;
+            const float limit = d < 4 ? settings_.step : settings_.step * 1.4142f;
+            const int n = layer_near(nx, nz, h, limit);
+            if (n < 0 || !layers_[static_cast<std::size_t>(n)].walkable) continue;
+            if (n != g && !avoid.empty() && avoided(nx, nz, avoid)) continue;
+            if (d >= 4) {  // no corner cutting
+                if (layer_near(cx + dx8[d], cz, h, settings_.step * 1.5f) < 0 || layer_near(cx, cz + dz8[d], h, settings_.step * 1.5f) < 0) continue;
+            }
+            const float step_cost = d < 4 ? 1.0f : 1.4142f;
+            const float next = cost[static_cast<std::size_t>(l)] + step_cost;
+            if (next < cost[static_cast<std::size_t>(n)]) {
+                cost[static_cast<std::size_t>(n)] = next;
+                parent[static_cast<std::size_t>(n)] = l;
+                open.push({next + heuristic(n), n});
+            }
+        }
+    }
+    if (!reached) return false;
+    std::vector<int> chain;
+    for (int l = g; l != -1; l = parent[static_cast<std::size_t>(l)]) chain.push_back(l);
+    std::reverse(chain.begin(), chain.end());
+    // String pulling: from each kept point, jump to the farthest point in sight.
+    std::size_t i = 0;
+    while (i + 1 < chain.size()) {
+        std::size_t j = chain.size() - 1;
+        const int a = layer_cell[static_cast<std::size_t>(chain[i])];
+        while (j > i + 1) {
+            const int b = layer_cell[static_cast<std::size_t>(chain[j])];
+            if (line_clear(a % width_, a / width_, chain[i], b % width_, b / width_, chain[j], avoid)) break;
+            --j;
+        }
+        const int b = layer_cell[static_cast<std::size_t>(chain[j])];
+        out.push_back({min_x_ + (b % width_ + 0.5f) * settings_.cell, layers_[static_cast<std::size_t>(chain[j])].height,
+                       min_z_ + (b / width_ + 0.5f) * settings_.cell});
+        i = j;
+    }
+    if (out.empty()) out.push_back(goal);
+    return true;
+}
+
+std::string NavGrid::describe() const {
+    std::size_t walkable = 0;
+    for (const Layer &l : layers_) walkable += l.walkable ? 1u : 0u;
+    std::ostringstream text;
+    text << width_ << "x" << depth_ << " cells of " << settings_.cell << ", " << layers_.size() << " layers, " << walkable
+         << " walkable, x " << min_x_ << ".." << (min_x_ + width_ * settings_.cell) << " z " << min_z_ << ".."
+         << (min_z_ + depth_ * settings_.cell);
+    return text.str();
+}
+
+bool NavGrid::write_ppm(const std::string &path, const std::vector<Vec3> &route) const {
+    if (empty()) return false;
+    std::vector<std::uint8_t> rgb(static_cast<std::size_t>(width_) * depth_ * 3u, 0u);
+    float lo = std::numeric_limits<float>::max(), hi = -lo;
+    for (const Layer &l : layers_) { lo = std::min(lo, l.height); hi = std::max(hi, l.height); }
+    for (int i = 0; i < width_ * depth_; ++i) {
+        const Cell &c = cells_[static_cast<std::size_t>(i)];
+        if (c.count == 0) continue;
+        const Layer &top = layers_[c.first + c.count - 1u];
+        const float t = hi > lo ? (top.height - lo) / (hi - lo) : 0.5f;
+        std::uint8_t *p = &rgb[static_cast<std::size_t>(i) * 3u];
+        bool any = false;
+        for (int k = 0; k < c.count; ++k) any = any || layers_[c.first + k].walkable;
+        if (any) { p[0] = 30; p[1] = static_cast<std::uint8_t>(90 + 160 * t); p[2] = static_cast<std::uint8_t>(200 - 150 * t); }
+        else { p[0] = 170; p[1] = 30; p[2] = 30; }
+    }
+    for (const Vec3 &v : route) {
+        int cx, cz;
+        if (!cell_of(v.x, v.z, cx, cz)) continue;
+        for (int oz = -1; oz <= 1; ++oz)
+            for (int ox = -1; ox <= 1; ++ox) {
+                const int x = cx + ox, z = cz + oz;
+                if (x < 0 || z < 0 || x >= width_ || z >= depth_) continue;
+                std::uint8_t *p = &rgb[static_cast<std::size_t>(index(x, z)) * 3u];
+                p[0] = 255; p[1] = 255; p[2] = 0;
+            }
+    }
+    std::ofstream file(path, std::ios::binary);
+    if (!file) return false;
+    file << "P6\n" << width_ << ' ' << depth_ << "\n255\n";
+    file.write(reinterpret_cast<const char *>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
+    return file.good();
+}
+
+} // namespace host::nav

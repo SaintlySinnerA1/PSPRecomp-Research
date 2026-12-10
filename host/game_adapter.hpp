@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 2;  // 2: actors()
+constexpr int kGameAdapterVersion = 3;  // 2: actors(); 3: collision_mesh()
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -43,6 +43,7 @@ enum Capability : std::uint32_t {
     kCapGameplay = 1u << 7,  // whether the player is in control
     kCapCollision = 1u << 8, // ground / ray queries against the game world
     kCapPause = 1u << 9,     // freeze / step the simulation
+    kCapWorldMesh = 1u << 10, // the current area's collision triangles (navigation)
 };
 const char *capability_name(Capability capability);
 // "player" -> kCapPlayer; 0 if unknown.
@@ -59,6 +60,18 @@ struct Actor {
     Vec3 position;
     float hp{};            // <= 0: dead
     std::int32_t carves_left{-1};  // for games with carving; -1 = not known
+};
+
+// One triangle of the game's static collision (kCapWorldMesh), y up.
+struct CollisionTriangle {
+    enum class Kind : std::uint8_t {
+        Solid,  // ground and walls
+        Water,  // a water surface: ground below it is not walkable
+    };
+    Vec3 v[3];
+    Vec3 normal;              // unit; normal.y near 1 is floor
+    std::uint32_t flags{};    // the game's own surface flags
+    Kind kind{Kind::Solid};
 };
 
 struct CameraState {
@@ -117,6 +130,10 @@ public:
     virtual bool teleport(const Vec3 &) { return false; }
     // The game's characters right now (kCapActors); false if not available.
     virtual bool actors(std::vector<Actor> &) const { return false; }
+    // The static collision of the area the player is in (kCapWorldMesh).
+    // `revision` changes whenever a different mesh is returned, so callers
+    // rebuild their navigation only then. False if not available right now.
+    virtual bool collision_mesh(std::vector<CollisionTriangle> &, std::uint64_t & /*revision*/) const { return false; }
 
     // ---- Lua ---------------------------------------------------------------
     // The game's own extras on top of the shared SDK (game.* functions that

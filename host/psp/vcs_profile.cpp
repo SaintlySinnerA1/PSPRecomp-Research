@@ -2,6 +2,7 @@
 #include "vcs_native_fast_paths.hpp"
 #include "console.hpp"
 #include "game_adapter.hpp"
+#include "nav/nav_grid.hpp"
 #include "psp_host_shared.hpp"
 #include "audio_output.hpp"
 #include "display_window.hpp"
@@ -1951,11 +1952,133 @@ struct WalkState {
 };
 WalkState g_walk;
 
+void steer_stick(const float eye[3], const float target[3], float ux, float uz);
+
+// Navmesh routes for planned waypoints ("gX,Z" in PSPRECOMP_WALK, and the
+// hunt's approach). The grid is rebuilt when the adapter's collision mesh
+// changes (a new area). PSPRECOMP_NAV_PPM=<dir> writes the grid and each
+// planned route as a picture. Logs [nav] lines.
+enum class RouteStep { Walk, Wait, Done, Failed, LeftArea };
+
+std::uint64_t g_nav_area_changed_at = 0u;  // vblank of the last collision mesh change
+
+host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
+    static host::nav::NavGrid grid;
+    static std::uint64_t revision = 0u;
+    static std::uint64_t checked_at = ~0ull;
+    changed = false;
+    if (checked_at == display_vblank_index) { revision_out = revision; return grid; }
+    if (checked_at != ~0ull && display_vblank_index - checked_at < 30u && !grid.empty()) {
+        revision_out = revision;
+        return grid;
+    }
+    checked_at = display_vblank_index;
+    std::vector<host::CollisionTriangle> triangles;
+    std::uint64_t now = 0u;
+    if (host::game().has(host::kCapWorldMesh) && host::game().collision_mesh(triangles, now) && now != revision) {
+        revision = now;
+        g_nav_area_changed_at = display_vblank_index;
+        changed = true;
+        grid.build(triangles);
+        std::cerr << "[nav] vblank=" << display_vblank_index << " grid " << grid.describe() << " from "
+                  << triangles.size() << " triangles\n";
+    }
+    revision_out = revision;
+    return grid;
+}
+
+// Route to (to_x, to_z); sets (goal_x, goal_z) to the next turn. `owner`
+// identifies the request (a waypoint index, an actor id): a new owner plans
+// a new route.
+RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::Vec3 &me, float &goal_x, float &goal_z,
+                       bool end_on_area_change = false) {
+    static std::vector<host::Vec3> route;
+    static std::size_t step = 0u;
+    static std::uint64_t route_owner = ~0ull, route_revision = 0u;
+    static float route_to_x = 0.0f, route_to_z = 0.0f;
+    static int replans = 0;
+    static std::uint64_t progress_at = 0u;
+    static float best = 0.0f;
+    static const char *ppm_dir = std::getenv("PSPRECOMP_NAV_PPM");
+    std::uint64_t revision = 0u;
+    bool changed = false;
+    host::nav::NavGrid &grid = nav_grid(revision, changed);
+    if (grid.empty()) return RouteStep::Wait;
+    if (end_on_area_change && owner == route_owner && revision != route_revision) {
+        route_owner = ~0ull;
+        return RouteStep::LeftArea;
+    }
+    const bool moved_goal = std::hypot(to_x - route_to_x, to_z - route_to_z) > 150.0f;
+    bool plan = owner != route_owner || revision != route_revision || moved_goal;
+    if (!plan && step < route.size()) {
+        const float d = std::hypot(route[step].x - me.x, route[step].z - me.z);
+        if (d < best - 15.0f) { best = d; progress_at = display_vblank_index; }
+        else if (display_vblank_index > progress_at + 120u) {
+            if (replans >= 3) {
+                std::cerr << "[nav] vblank=" << display_vblank_index << " stuck at " << me.x << ',' << me.z
+                          << " going to (" << to_x << ',' << to_z << "), giving up\n";
+                route_owner = ~0ull;
+                return RouteStep::Failed;
+            }
+            ++replans;
+            plan = true;
+            std::cerr << "[nav] vblank=" << display_vblank_index << " no progress at " << me.x << ',' << me.z << ", replanning\n";
+        }
+    }
+    if (plan) {
+        if (owner != route_owner) replans = 0;
+        route_owner = owner;
+        route_revision = revision;
+        route_to_x = to_x;
+        route_to_z = to_z;
+        // After a stall, route around the game's characters nearby (a monster
+        // standing in the way is not in the static mesh).
+        std::vector<host::nav::NavGrid::Circle> avoid;
+        std::vector<host::Actor> actors;
+        if (replans > 0 && host::game().has(host::kCapActors) && host::game().actors(actors))
+            for (const host::Actor &a : actors) {
+                const float d = std::hypot(a.position.x - me.x, a.position.z - me.z);
+                if (d < 800.0f && std::hypot(a.position.x - to_x, a.position.z - to_z) > 150.0f)
+                    avoid.push_back({a.position, std::clamp(d - 60.0f, 120.0f, 300.0f)});
+            }
+        if (!avoid.empty())
+            std::cerr << "[nav] vblank=" << display_vblank_index << " avoiding " << avoid.size() << " characters\n";
+        if (!grid.find_path(me, {to_x, me.y, to_z}, route, avoid)) {
+            std::cerr << "[nav] vblank=" << display_vblank_index << " no route from " << me.x << ',' << me.z << " to ("
+                      << to_x << ',' << to_z << ")\n";
+            route_owner = ~0ull;
+            return RouteStep::Failed;
+        }
+        step = 0u;
+        best = std::hypot(route[0].x - me.x, route[0].z - me.z);
+        // A new area often opens with an intro the player cannot move in.
+        static const std::uint64_t grace = parse_environment_u64("PSPRECOMP_NAV_AREA_GRACE", 1200u);
+        progress_at = std::max(display_vblank_index, g_nav_area_changed_at + grace);
+        std::cerr << "[nav] vblank=" << display_vblank_index << " route to (" << to_x << ',' << to_z << "): " << route.size() << " turns";
+        for (const auto &p : route) std::cerr << ' ' << static_cast<int>(p.x) << ',' << static_cast<int>(p.z);
+        std::cerr << "\n";
+        if (ppm_dir != nullptr && *ppm_dir != '\0')
+            grid.write_ppm(std::string(ppm_dir) + "/nav_" + std::to_string(display_vblank_index) + ".ppm", route);
+    }
+    while (step < route.size() && std::hypot(route[step].x - me.x, route[step].z - me.z) < (step + 1 == route.size() ? 40.0f : 60.0f)) {
+        ++step;
+        if (step < route.size()) { best = std::hypot(route[step].x - me.x, route[step].z - me.z); progress_at = display_vblank_index; }
+    }
+    if (step >= route.size()) {
+        route_owner = ~0ull;
+        return RouteStep::Done;
+    }
+    goal_x = route[step].x;
+    goal_z = route[step].z;
+    return RouteStep::Walk;
+}
+
 void run_walk(psprecomp::GuestMemory &memory) {
     struct Config {
         std::uint64_t start{};
         std::uint32_t camera{};
         std::vector<std::pair<float, float>> points;
+        std::vector<bool> planned;  // "gX,Z": route there over the navmesh
     };
     static const Config config = [] {
         Config value{};
@@ -1973,12 +2096,16 @@ void run_walk(psprecomp::GuestMemory &memory) {
             if (!item.empty() && item[0] == 'u') {
                 value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(),
                                           static_cast<float>(std::strtoull(item.c_str() + 1, nullptr, 0)));
+                value.planned.push_back(false);
                 continue;
             }
+            const bool planned = !item.empty() && item[0] == 'g';
+            if (planned) item.erase(0, 1);
             const auto comma = item.find(',');
             if (comma == std::string::npos) continue;
             value.points.emplace_back(std::strtof(item.substr(0, comma).c_str(), nullptr),
                                       std::strtof(item.substr(comma + 1).c_str(), nullptr));
+            value.planned.push_back(planned);
         }
         return value;
     }();
@@ -1995,12 +2122,44 @@ void run_walk(psprecomp::GuestMemory &memory) {
     const std::uint32_t camera = memory.aot_load32(config.camera);
     float eye[3], target[3];
     if (!read_guest_floats(memory, camera + 0x20u, eye, 3) || !read_guest_floats(memory, camera + 0x30u, target, 3)) return;
-    const auto [goal_x, goal_z] = config.points[next];
+    auto [goal_x, goal_z] = config.points[next];
     if (std::isnan(goal_x)) {
         if (static_cast<float>(display_vblank_index) >= goal_z) {
             ++next;
             check_vblank = 0u;
         }
+        return;
+    }
+    if (config.planned[next]) {
+        // Planned waypoint: follow a navmesh route; the walker's position is
+        // the player's (the camera target drifts).
+        host::Vec3 me;
+        if (!host::game().player_position(me)) return;
+        switch (follow_route(next, goal_x, goal_z, me, goal_x, goal_z, true)) {
+        case RouteStep::Walk: break;
+        case RouteStep::Wait: return;
+        case RouteStep::LeftArea:  // coordinates belong to an area: a new one ends this waypoint
+            std::cerr << "[walk] vblank=" << display_vblank_index << " left the area on the way to " << next << " ("
+                      << config.points[next].first << ',' << config.points[next].second << ") at " << me.x << ',' << me.z << "\n";
+            ++next;
+            check_vblank = 0u;
+            return;
+        case RouteStep::Done:
+            std::cerr << "[walk] vblank=" << display_vblank_index << " reached " << next << " (" << config.points[next].first
+                      << ',' << config.points[next].second << ") by route\n";
+            ++next;
+            check_vblank = 0u;
+            return;
+        case RouteStep::Failed:
+            ++next;
+            check_vblank = 0u;
+            return;
+        }
+        // Progress and stuck handling is the route's own (replans).
+        const float dx = goal_x - me.x, dz = goal_z - me.z;
+        const float distance = std::sqrt(dx * dx + dz * dz);
+        if (distance < 1.0f) return;
+        steer_stick(eye, target, dx / distance, dz / distance);
         return;
     }
     const float dx = goal_x - target[0], dz = goal_z - target[2];

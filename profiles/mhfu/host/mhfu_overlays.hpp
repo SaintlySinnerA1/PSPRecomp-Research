@@ -33,5 +33,7 @@ bool sync_overlay_region(psprecomp::Runtime &runtime, std::uint32_t address);
 const char *resident_overlay(int region);
 // Total overlay corpora linked in.
 int overlay_count();
+// Bumped on every overlay swap (any region): a new stage or task.
+std::uint32_t overlay_changes();
 
 } // namespace mhfu

@@ -65,6 +65,8 @@ set(PSPRECOMP_HOST_SOURCES
     mod/importers/mod_dao_audio.cpp
     # the game adapter registry
     game_adapter.cpp
+    # nav: navigation over a game's collision (test autopilots)
+    nav/nav_grid.cpp
 )
 list(TRANSFORM PSPRECOMP_HOST_SOURCES PREPEND "${PSPRECOMP_HOST_DIR}/")
 

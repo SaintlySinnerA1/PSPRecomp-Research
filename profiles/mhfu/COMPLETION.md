@@ -39,7 +39,7 @@ Some items (feel, long play sessions) need a person to play.
 | Reward screen → End → Quest Results → save → Training School | ✅ | `quest1` (2026-12-10) |
 | Training School → back to the village | ✅ | `quest1`: Finish Training → Exit School → YES, village by ~27,700 (2026-12-10) |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
-| Every map loads and plays | 🟡 | Training School and the Snowy Mountains base camp load and play (`elderquest`, 2026-12-10). The camp exit is not found yet (walls in every direction tried); needs the navmesh |
+| Every map loads and plays | 🟡 | Training School, Snowy Mountains camp and area 1 load and play (`elderquest`, 2026-12-10); the navmesh walks camp → area 1 and around it. Other areas and maps untested |
 | Big monster fights (each monster's overlay) | ⬜ | combat test switches exist (`PSPRECOMP_MHFU_HUNTER_HP`, `_MONSTER_HP`, 2026-12-10); the hunt autopilot (`PSPRECOMP_HUNT`) kills and carves Popos on its own; a big monster not tried yet |
 | Gathering, mining, bug catching, fishing | ⬜ | |
 | Treasure hunting | ⬜ | |

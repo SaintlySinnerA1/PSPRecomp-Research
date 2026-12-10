@@ -55,6 +55,10 @@ bool missing_function_hook(psprecomp::Runtime &runtime, std::uint32_t pc) {
 
 } // namespace
 
+namespace {
+std::uint32_t g_overlay_changes = 0u;
+} // namespace
+
 bool sync_overlay_region(psprecomp::Runtime &runtime, std::uint32_t address) {
     const int region = region_of(address);
     if (region < 0) return false;
@@ -70,8 +74,11 @@ bool sync_overlay_region(psprecomp::Runtime &runtime, std::uint32_t address) {
     std::fprintf(stderr, "[ovl] %s: %s -> %s\n", r.name,
                  g_resident[region] ? g_resident[region]->name : "-", now ? now->name : "-");
     g_resident[region] = now;
+    ++g_overlay_changes;
     return true;
 }
+
+std::uint32_t overlay_changes() { return g_overlay_changes; }
 
 void install_overlay_manager(psprecomp::Runtime &runtime) {
     g_init_original = runtime.function_at(kOverlayInitPc);

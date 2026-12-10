@@ -16,7 +16,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 |---|---|
 | `PSPRECOMP_STOP_VBLANK=N` | Stop after N vblanks (60 per second of game time). The stop message reads "PSP scheduler deadlock while delaying thread"; that is normal |
 | `PSPRECOMP_CTRL_SCRIPT="v:buttons[:frames[:lx:ly]];..."` | Press PSP buttons at given vblanks (mask values in [PORTING_PLAYBOOK.md §10](PORTING_PLAYBOOK.md#10-input-and-testing)); `lx:ly` (0..255, 128 centre) holds the stick for the same frames |
-| `PSPRECOMP_WALK="start@x,z;x,z;u<vblank>"` + `PSPRECOMP_WALK_CAMERA=ptr` *(MHFU)* | Walk the player through world waypoints: the stick is recomputed every vblank from a camera block (eye at +0x20, target at +0x30). `u<vblank>` waits. Logs `[walk]` reached / stuck |
+| `PSPRECOMP_WALK="start@x,z;x,z;u<vblank>"` + `PSPRECOMP_WALK_CAMERA=ptr` *(MHFU)* | Walk the player through world waypoints: the stick is recomputed every vblank from a camera block (eye at +0x20, target at +0x30). `u<vblank>` waits. `gX,Z` walks there by navmesh route (games with the `worldmesh` capability; ends early if the area changes). Logs `[walk]` reached / stuck |
+| `PSPRECOMP_NAV_PPM=<dir>` | Write the navmesh grid and each planned route as `nav_<vblank>.ppm` (top-down: green walkable by height, red blocked, yellow route). Logs `[mesh]` / `[nav]` |
+| `PSPRECOMP_NAV_AREA_GRACE=<vblanks>` | After an area change, wait this long before a stalled route counts as stuck (default 1200: area intros) |
 | `PSPRECOMP_CTRL_DIAG=1` *(MHFU)* | Log each pad read while a button or the stick is active (and every 600th): buttons, stick, caller `ra`. Answers "does the game see my input?" |
 | `PSPRECOMP_CTRL_FILE=path` | Interactive driving: a file holding `buttons [lx ly]`, re-read every 30 ms |
 | `PSPRECOMP_CONFIG=path.ini` | Use this ini instead of the one beside the exe, e.g. `Backend=Software` for frame dumps |

@@ -58,13 +58,13 @@
             # Elder -> 1500z -> quest levels (9100 shows LV★..LV★★★★★★) ->
             # "Mountain Herb Picking" -> gate (□) -> Snowy Mountains base camp.
             Name     = 'elderquest'
-            Stop     = 13600
+            Stop     = 17000
             FromSave = 'save_trained'
             Script   = '@elderquest_buttons.txt'
             Walk     = '@elderquest_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04' }
-            ShotAt   = @(9100, 10200, 13500)
-            Expect   = @('\[walk\] vblank=\d+ reached 15 \(9562,8376\)', '\[ovl\] task: lobby_task -> game_task')
+            ShotAt   = @(9100, 10200, 13500, 16900)
+            Expect   = @('\[walk\] vblank=\d+ reached 15 \(9562,8376\)', '\[ovl\] task: lobby_task -> game_task', '\[ovl\] stage: stage098 -> stage099', 'reached 18 \(12000,9000\) by route')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }

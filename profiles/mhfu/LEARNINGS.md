@@ -492,11 +492,38 @@ reachable (not loaded in this area).
   and press □ ("Depart on a Quest"). `lobby_task → game_task`, stage
   `stage098` (the same overlay name as the training map), "Time limit:
   50 min.", full HUD and minimap. The hunter starts at (15000, 15000).
-- **Camp exit not found.** Walking out 6,000 units N/E/S/W and along
-  AI-route-like lists from the camp dump (records of x, y, z, r400 near
-  0x09BCB5C8) all end at walls; the farthest is a rock gap near
-  (15385, 13855). This is the job for the navmesh (collision) tool, so
-  it waits. New regression `elderquest` covers everything up to the camp.
+- **Camp exit (found later the same day with the navmesh):** the west arm,
+  (13036, 15303) → (13236, 13583). Area 1 is `stage099`; the hunter
+  arrives at (18000, 12600) and a first-visit intro (~1,000 vblanks)
+  plays before control returns. New regression `elderquest` covers
+  everything up to the camp.
+
+## 2026-12-10: Collision mesh and navmesh
+
+- **Format:** contiguous arrays of 56-byte triangles: u32 flags, v0, v1,
+  v2 (floats x y z), unit normal, d = −(n·v0). Each array sits right
+  after a pointer grid whose cell lists end in 0xFFFFFFFF. No fixed
+  pointer to it is known, so `MhfuAdapter::collision_mesh` scans RAM for
+  runs of ≥40 valid records and picks the largest with floor under the
+  hunter.
+- **Flags are surface types,** not a collide bit: camp uses 0x1xxxx,
+  area 1 mostly 0x100 / 0x10300 / 0x10500 / 0x8003xxxx. Two exact values
+  are whole-area planes: 0x500 over the camp (left out) and 0x2, the
+  area-1 lake surface at y −50. The hunter stops where the ground dips
+  under it, so it is passed on as water and the grid blocks ground lower
+  than water + 25.
+- **Old meshes stay in RAM:** the camp mesh (0x094696D4, 503) is still
+  intact in area 1, and area 1 has a second, smaller array (0x09750C34,
+  558, flags 0x10200..0x10801) that is NOT the full ground: planning on it
+  walked into a wall. The full area-1 mesh is 0x09476350 (1055). After any
+  overlay swap the adapter rescans for 20 calls before trusting its cache.
+- **Planner (`host/nav/nav_grid.*`, game-agnostic):** layered 40-unit
+  grid, walls block layers they cross, drops and agent radius erode, A*
+  plus string pulling. `gX,Z` in `PSPRECOMP_WALK` follows a route; an
+  area change ends that waypoint ("left the area"); replans wait out an
+  area intro (`PSPRECOMP_NAV_AREA_GRACE`, 1200 vblanks); after a stall
+  the replan routes around characters nearby (a Popo stood in the way).
+  Tested: camp → area 1 → (12000, 9000) → (17500, 12600), all by route.
 
 ## Open questions / next
 
