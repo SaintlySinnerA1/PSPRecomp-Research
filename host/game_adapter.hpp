@@ -1,0 +1,150 @@
+#pragma once
+// The game adapter: everything the shared host, the test harness and the mod
+// SDK may know about the game being run. Each profile implements one
+// (profiles/<game>/host/<game>_adapter.cpp) and returns it from
+// profile_game_adapter(), which main() calls before the runtime starts.
+//
+// Rules (docs/FRAMEWORK.md):
+//  * Shared code never reads a fixed game address; it asks the adapter.
+//  * A query a game cannot answer returns false (and its capability bit is
+//    clear), so features degrade instead of reading the wrong memory.
+//  * Positions here are in the game's own units; the SDK converts with
+//    world().units_per_metre (docs/STANDARDS.md).
+//  * The "Queries" section uses no PSP types, so a PS3 or native PC adapter
+//    implements the same functions. Only "PSP lifecycle" is platform-specific.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct lua_State;
+
+namespace psprecomp {
+class Runtime;
+struct AllegrexContext;
+class GuestMemory;
+} // namespace psprecomp
+
+namespace host {
+
+// Bumped when a query or hook is added or its meaning changes; mods can ask
+// for a minimum through game.sdk_version().
+constexpr int kGameAdapterVersion = 1;
+
+// What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
+enum Capability : std::uint32_t {
+    kCapPlayer = 1u << 0,    // player position and yaw
+    kCapCamera = 1u << 1,    // camera eye / target / fov
+    kCapTeleport = 1u << 2,  // set player position
+    kCapHealth = 1u << 3,    // read / set player health
+    kCapDamage = 1u << 4,    // damage events
+    kCapActors = 1u << 5,    // the game's own characters
+    kCapArea = 1u << 6,      // level / area id
+    kCapGameplay = 1u << 7,  // whether the player is in control
+    kCapCollision = 1u << 8, // ground / ray queries against the game world
+    kCapPause = 1u << 9,     // freeze / step the simulation
+};
+const char *capability_name(Capability capability);
+// "player" -> kCapPlayer; 0 if unknown.
+std::uint32_t capability_from_name(const std::string &name);
+
+struct Vec3 {
+    float x{}, y{}, z{};
+};
+
+struct CameraState {
+    Vec3 eye, target;
+    float fov_y_degrees{};
+};
+
+// The game's world conventions (docs/STANDARDS.md §1), measured, not guessed.
+struct WorldConventions {
+    float units_per_metre{1.0f};  // 0 = not measured yet
+    bool y_up{true};
+    bool right_handed{true};
+    const char *measured_from{""};
+};
+
+// A range of guest addresses [begin, end).
+struct AddressRange {
+    std::uint64_t begin{}, end{};
+    bool contains(std::uint64_t address) const { return address >= begin && address < end; }
+};
+
+class GameAdapter {
+public:
+    virtual ~GameAdapter() = default;
+
+    // ---- Identity ------------------------------------------------------
+    virtual const char *id() const = 0;        // "codedarms", "mhfu": profile folder name
+    virtual const char *title() const = 0;     // "Coded Arms"
+    virtual const char *exe_name() const = 0;  // "CodedArmsNative": window class, ini, crash file
+    // Files that must exist under the game root (relative paths), checked at
+    // start so a wrong folder gives a clear message.
+    virtual std::vector<std::string> required_game_files() const { return {}; }
+    virtual WorldConventions world() const { return {}; }
+    // Where guest code may be: calls from scripts and symbol lookups are
+    // refused outside it. Includes overlay regions.
+    virtual AddressRange code_range() const = 0;
+    // Where mod hooks may be installed: code that stays registered for the
+    // whole run. Games with overlays must leave the overlay regions out (an
+    // overlay swap replaces the registrations, and a hook there would vanish
+    // silently; docs/DECISIONS.md 2026-12-09).
+    virtual AddressRange hook_range() const { return code_range(); }
+    // Folder (in the source tree) with re/, lua/, mods/ for this game, set by
+    // the profile's CMake as a define; "" when not built from source.
+    virtual const char *profile_source_dir() const { return ""; }
+
+    // ---- Queries (platform-neutral) --------------------------------------
+    virtual std::uint32_t capabilities() const { return 0u; }
+    bool has(Capability capability) const { return (capabilities() & capability) != 0u; }
+    virtual bool player_position(Vec3 &) const { return false; }
+    virtual bool player_yaw(float &) const { return false; }  // radians, game convention
+    virtual bool camera(CameraState &) const { return false; }
+    virtual bool in_gameplay() const { return false; }
+    virtual bool area_id(std::int32_t &) const { return false; }
+    virtual bool player_health(float & /*hp*/, float & /*max*/) const { return false; }
+    virtual bool set_player_health(float) { return false; }
+    virtual bool teleport(const Vec3 &) { return false; }
+
+    // ---- Lua ---------------------------------------------------------------
+    // The game's own extras on top of the shared SDK (game.* functions that
+    // only make sense for this game). Called once when Lua starts.
+    virtual void register_lua(lua_State *) {}
+
+    // ---- PSP lifecycle (platform-specific) ----------------------------------
+    // Order at start: generated code registered -> install_early -> the
+    // shared PSP HLE -> install -> boot.
+    // install_early: what the shared HLE must find in place (MHFU's overlay
+    // manager, which owns dispatch misses in overlay regions).
+    virtual void install_early(psprecomp::Runtime &) {}
+    // install: the game's own extra HLE and hooks. The adapter keeps the
+    // runtime to answer queries later.
+    virtual void install(psprecomp::Runtime &) {}
+    // Every displayed vblank, before the host reads input for the next frame
+    // (frame-rate experiments, view angles for frame interpolation).
+    virtual void before_input(psprecomp::GuestMemory &) {}
+    // Every displayed vblank, after input was read: mouse look, gameplay and
+    // menu state for the window (keyboard layout, cursor capture).
+    virtual void on_vblank(psprecomp::GuestMemory &) {}
+    // After the frame was handed to the GPU: true if the adapter presented an
+    // extra (interpolated) frame itself.
+    virtual bool after_frame(psprecomp::GuestMemory &) { return false; }
+    // Inside sceDisplayWaitVblankStartCB, before the wait: the game's main
+    // loop is between frames here, so the console runs its commands.
+    virtual void on_wait_vblank(psprecomp::Runtime &, psprecomp::AllegrexContext &) {}
+    // The mod collision world changed (mod_collision.hpp): a game that feeds
+    // it to its own collision code (capability "collision") re-syncs hooks.
+    virtual void on_mod_collision_changed(psprecomp::Runtime &) {}
+    // Mod settings that touch game behaviour changed (Coded Arms' tweaks
+    // such as the modern ammo count).
+    virtual void on_mod_settings_changed(psprecomp::Runtime &) {}
+};
+
+// Implemented by each profile (one per executable).
+GameAdapter &profile_game_adapter();
+
+// The running game's adapter (profile_game_adapter(), cached).
+GameAdapter &game();
+
+} // namespace host

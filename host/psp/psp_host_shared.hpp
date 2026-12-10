@@ -1,0 +1,18 @@
+#pragma once
+// Parts of the PSP host (vcs_profile.cpp) that game adapters use. Kept small
+// on purpose: an adapter needing more should ask for a named function here,
+// not reach into vcs_profile.cpp's internals.
+
+#include <cstdint>
+
+namespace vcs {
+
+// Displayed vblanks since boot (60 per second of game time).
+const std::uint64_t &host_display_vblank_index();
+// True while a mod menu has the pad (the game sees no buttons).
+const bool &host_mod_input_captured();
+// The menu-click navigator: a click on a highlighted menu row steers the
+// D-pad there and presses Cross. `gameplay` stops it while the player plays.
+void host_run_click_navigator(bool gameplay);
+
+} // namespace vcs
