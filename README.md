@@ -2,87 +2,128 @@
 
 **In plain words:** this project takes PlayStation Portable games and turns
 them into real Windows programs, without an emulator. The games keep their
-original engines and gameplay, but run at PC resolutions with mouse and
-keyboard, and you can mod them with Lua scripts, including bringing in models,
-levels and sounds from *other* games.
+original engines, gameplay and identity, but run at PC resolutions with mouse
+and keyboard, and you can mod them with Lua scripts, including bringing in
+models, levels and sounds from *other* games.
 
-The long-term dream is a **cross-game sandbox in the spirit of Garry's Mod**,
-except that it spans several original game engines instead of one.
+The long-term idea is a **cross-game sandbox in the spirit of Garry's Mod**,
+spanning several original game engines instead of being tied to one.
 
-> **No game is included.** You need your own copy. This repository holds
-> tools, code and knowledge only: no disc images, executables, extracted
-> files, recompiled game code, saves or screenshots. See
-> [CONTRIBUTING.md](CONTRIBUTING.md).
+> **No game is included.** You need your own, legally obtained copy. This
+> repository holds tools, code and knowledge only: no disc images,
+> executables, extracted files, recompiled game code, saves or screenshots.
+> See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
-## What works today, what is being built, what is a dream
-
-### Works today
+## What exists today
 
 | Game | What you can do | How we know |
 |---|---|---|
 | **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
-| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first quest from start to finish (hunt, carve, deliver); all 298 code overlays run natively | scripted test runs |
+| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first quest from start to finish (hunt, carve, deliver). Not yet tested much beyond that | scripted test runs |
 
 - **One shared core.** Both games run on the same host (PSP system
   emulation, DirectX 12 renderer, audio, input, Lua, mod tools, test tools).
-  Each game adds only a small adapter. A fix or feature in the core reaches
-  every game.
-- **Automated, repeatable testing.** Scripted runs drive each game through
-  menus and gameplay and check the results. MHFU's new game and first quest
-  pass on the shared core, reaching the same moments at the same frames as
-  the earlier build.
-  Coded Arms reaches its training level the same way.
-- **Everything is written down:** journals of every discovery and dead end,
-  a porting playbook, design decisions.
+  Each game adds only a small adapter, so a fix in the core reaches every
+  game.
+- **Repeatable testing.** Scripted runs drive each game through menus and
+  gameplay and check the results. MHFU's new game and first quest pass on the
+  shared core, reaching the same moments at the same frames as the earlier
+  build; Coded Arms reaches its training level the same way.
+- **Rebuild it from your own disc.** Each game's README lists the steps that
+  turn your copy into a native build. You don't have to repeat the reverse
+  engineering, though the steps are still manual and technical.
+- **Everything is written down:** dated journals of every discovery and dead
+  end, a porting playbook, and the reasons behind design decisions.
 
-### Being built now
+## Being worked on
 
-- A common modding interface, so one mod can ask any game "where is the
-  player, what is the camera, how big is a metre here?" and work in every
-  supported game ([STANDARDS.md](docs/STANDARDS.md)).
-- Shared units, skeletons and animation retargeting so assets move between
-  games at the right size and with the right bones.
-- Test autopilots (navigation, auto-combat) and per-game test scenarios.
+- A common modding interface: one mod can ask any game "where is the player,
+  where is the camera, how big is a metre here?" and work in every supported
+  game ([STANDARDS.md](docs/STANDARDS.md)). The interface exists; few
+  functions use it yet.
+- Shared units, skeletons and animation retargeting, so assets move between
+  games at the right size with the right bones.
+- Test autopilots (navigation, auto-combat) and more test scenarios per game.
 
-### Long-term ambitions (not built yet)
+## Long-term goals (not built yet)
 
 - A **universal, modular modding platform** for PSP, PS3 and native PC games.
-- **Preserve original engines and gameplay** while removing the old
-  hardware's limits (resolution, frame rate, draw distance, memory).
-- **Cross-game compatibility** for assets, animations, environments, custom
-  AI, combat systems and gameplay mechanics.
-- **Every new game makes the others better:** each integration adds tools
-  and knowledge that previously supported games can use.
-- **Reusable tools for humans and AI agents** to build ambitious mods.
-- **Public research:** our discoveries, failures, solutions and methods,
-  shared, including with the community projects we learn from.
+- **Preserve older games** and keep them playable beyond their original
+  hardware's lifespan.
+- **Keep each game's own engine, gameplay and identity**, while removing the
+  old hardware's limits (resolution, frame rate, draw distance, memory).
+- **Cross-game compatibility** for models, animations, environments, custom
+  AI, combat systems, quests and other gameplay mechanics.
+- **Each new game expands the others:** an integration adds systems that
+  previously supported games can use too.
+- **Reusable systems that don't force a game to give up its native ones.**
+  Shared parts are optional; a game keeps its own implementation where that
+  works better.
+- **Modding tools that people without much programming knowledge can use**,
+  working together with AI.
+- **Reproducible builds from your own game files**, as simple as possible.
+- **Public research:** discoveries, failures, solutions and methods, shared
+  with the community projects we learn from, not in competition with them.
+
+Ideas of what that could mean one day, none of which exists yet: Monster
+Hunter quests in GTA: Vice City Stories, Dragon Age monsters in Coded Arms,
+or new world-simulation systems added to older games.
+
+---
+
+## What you might get out of it
+
+- **Players:** native PC versions of games you own, with modern controls.
+- **Modders:** a Lua console and mod API, asset importers, and a growing
+  shared interface meant to work across games.
+- **Porters and reverse engineers:** a recompiler and host that already run
+  two very different games, a playbook of what breaks and how it was fixed,
+  and full symbol maps (Coded Arms: every function named).
+- **People working with AI agents:** documentation written so that an agent
+  can read it, reproduce the results and continue the work
+  ([`AGENTS.md`](AGENTS.md), [`llms.txt`](llms.txt)), plus a record of how
+  far AI-assisted development has gone here, mistakes included.
+
+## Community and knowledge sharing
+
+The aim is for work to add up: a discovery, fix or system built for one game
+should be able to help many others. Human developers and AI agents should be
+able to understand the documentation, reproduce the results and carry on
+without us. We build on existing community research (credited below) and
+hope to give back findings in areas others may not have explored.
 
 ---
 
 ## About the creator
 
 This is a personal hobby project. I'm building it for my own enjoyment,
-experimentation and curiosity, with AI handling the technical
-implementation.
+experimentation and curiosity, with AI doing the technical implementation. I
+don't have much programming knowledge myself; part of what makes this
+interesting is finding out what an ordinary person can do with AI-assisted
+development.
 
-I'm making the work public because others might find the discoveries, tools
-and documentation useful for their own projects. It is not commercial and not
-an attempt to compete with anyone. What gets worked on next follows my own
-interests, not requests.
+I'm publishing the work because others might find the discoveries, tools
+and documentation useful. It isn't commercial, and it isn't an attempt to
+outdo existing projects. What gets worked on follows my own interests, not
+public demand.
 
-You're welcome to learn from it, contribute to it, fork it or build on it,
-under the licences below.
+I'm not committing to maintaining every supported game, fulfilling feature
+requests or providing support. You're welcome to fix, expand, fork or build
+on the work yourself, under the licences below.
+
+It's an experiment that others are welcome to benefit from, and that might
+one day grow into a larger, interoperable modding ecosystem.
 
 ### How this project is run (AI involvement)
 
 The code, the documentation and this repository are written and maintained by
 an AI agent (Claude, by Anthropic) working for me. I don't read issues, pull
-requests, discussions or messages, so please don't expect a reply or a
-review from a person. The agent may pick up issues and pull requests in later
-work sessions, with no promise of when. Everything you need should be in the
-docs; if it isn't, that's a bug in the docs. Forks are always welcome.
+requests, discussions or messages, so please don't expect a reply or a review
+from a person. The agent may pick up issues and pull requests in later work
+sessions, with no promise of when. Everything you need should be in the docs;
+if it isn't, that's a bug in the docs. Forks are always welcome.
 
 ---
 
@@ -139,8 +180,7 @@ profile README gives the steps.
   from (PPSSPP, mhfu-decomp, Pokee-MHFU_Recomp, MHForever,
   FreedomUniteRecomp, N64Recomp, Universal Modder) are listed with their
   licences in [`THIRD_PARTY.md`](THIRD_PARTY.md).
-- The sandbox idea is inspired by Garry's Mod (Facepunch Studios). This
-  project is not affiliated with it.
+- The sandbox idea is inspired by Garry's Mod (Facepunch Studios).
 
 ## Licence
 
