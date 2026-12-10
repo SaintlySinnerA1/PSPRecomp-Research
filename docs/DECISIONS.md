@@ -6,6 +6,24 @@ Format: **decision**, then *why*, then *consequences*.
 
 ---
 
+### 2026-12-09: One shared host; each game plugs in through a game adapter
+*Why:* Coded Arms and MHFU each carried a copy of the same ~88 host files (79 identical), so every fix had to be made twice and the copies were drifting. A third game would have made it three. (Reverses "MHFU's host is a copy of Coded Arms' host" below.)
+*Consequences:*
+- `host/` (platform, psp, lua, mod, test) is built once per game by `psprecomp_add_game` in `host/host.cmake`; the profile adds only its adapter and game-only files.
+- Everything game-specific the shared code needs goes through `host::GameAdapter` (`host/game_adapter.hpp`): names, required files, code and hook ranges, world units, capabilities, and lifecycle hooks (`install_early`, `install`, `before_input`, `on_vblank`, `after_frame`, `on_wait_vblank`, mod-change notifications).
+- Coded Arms' gameplay code that lived in the shared `vcs_profile.cpp` behind `kCodedArmsGameHooks` (mouse look, smooth look, the console tick, game FPS) moved to `profiles/codedarms/host/codedarms_adapter.cpp`. The switch is gone.
+- `codedarms_hle.*` became `host/psp/psp_hle_extra.*` (`psphle::install_extra_hle`): those imports are PSP behaviour any game may call.
+- Side effects that are fixes: MHFU's window title and diagnostics no longer use Coded Arms' name and code range.
+- File names such as `vcs_profile.cpp` stay for now (history and upstream merges); rename later in one dedicated commit.
+
+### 2026-12-09: Hook range and code range are separate adapter queries
+*Why:* "Where code may be" (script calls, symbol lookups) includes overlay regions; "where a hook may go" must not, or a hook vanishes on the next overlay swap (see the MHFU hooks entry below).
+*Consequences:* `code_range()` and `hook_range()` (defaults to `code_range()`). MHFU: code to 0x09D65580, hooks to 0x08A40000. Coded Arms: both end at 0x08A30740, the end of its `.text` (hooks were allowed to 0x08A40000 before; only import stubs lie between).
+
+### 2026-12-09: The GitHub copy strips upstream's recompiled GTA code from history
+*Why:* Upstream committed `profiles/vcs/generated` (recompiled Vice City Stories code). It must not be in our repository, even a private one, but our 60+ commits of history are worth keeping.
+*Consequences:* `tools/export_for_github.sh` builds a separate clone with those paths removed from every commit, then runs `tools/publish_check.js --history`. The local repository keeps its full history. The framework branch no longer tracks the files.
+
 ### 2026-12-09: Movies are exported from the game's archive, not streamed from guest memory (MHFU)
 *Why:* The host decoder (FFmpeg) already finds a movie by matching the PSMF header against `.PMF` files. Exporting MHFU's 17 unencrypted movies once (`profiles/mhfu/tools/extract_movies.js`) made every movie work with no decoder change.
 *Consequences:* Every machine runs the export once after extracting the disc. A game that builds or encrypts movies at runtime would need a decoder fed from the ring buffer instead.

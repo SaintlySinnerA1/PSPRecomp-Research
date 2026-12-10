@@ -144,9 +144,29 @@ Lessons that apply to any game also go in `docs/PORTING_PLAYBOOK.md`, and choice
 
 ---
 
+## 2026-12-09: Coded Arms moves onto the shared host
+
+MHFU's host was a copy of this one; both now build the same `host/` folder
+(docs/FRAMEWORK.md, docs/DECISIONS.md). What changed for this game:
+
+- Coded Arms code that sat in the shared `vcs_profile.cpp` behind
+  `kCodedArmsGameHooks` (mouse look and smooth look, `PSPRECOMP_GAME_FPS`, the
+  console tick at the vblank wait from 0x08837F94) moved, unchanged, into
+  `host/codedarms_adapter.cpp` (+ `codedarms_adapter_moved.inc`). The shared
+  file calls it through the adapter's `before_input` / `on_vblank` /
+  `after_frame` / `on_wait_vblank`.
+- `codedarms_hle.*` is now the shared `host/psp/psp_hle_extra.*`.
+- The host now also carries everything MHFU added: every `*CB` wait runs
+  callbacks, interrupt-deferred thread switches, timer interrupts, savedata
+  size queries, and the test harness (`PSPRECOMP_SHOT_*`, `_WALK`, `_WATCH`).
+  **Coded Arms had never run with these**, so the regression includes a save
+  test (the real save copied, diffed after).
+- Hooks are limited to the game's `.text` (to 0x08A30740; was 0x08A40000).
+  No mod hooks the stubs in between.
+
 ## Open questions / next
 
 - Escape-gate level exit was never reproduced live; a random walk can't reach a gate reliably.
 - About 115 medium-confidence function names in `re/proposals/` are still unreviewed.
 - SPLINE (0x06) is unimplemented; not used by the game.
-- Shared host: MHFU copied this host; fixes should flow both ways until one shared library exists.
+- Shared host: done (2026-12-09). Next: route the Lua `game.*` functions through the adapter so mods can ask what a game supports (docs/STANDARDS.md §5).

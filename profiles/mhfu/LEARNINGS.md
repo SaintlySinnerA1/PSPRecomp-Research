@@ -132,9 +132,70 @@ Investigation, step by step:
 
 ---
 
+## 2026-12-09: Fast screenshots from DX12 runs
+
+**Problem:** frame dumps only work on the software backend, about 10x slower than DX12. Scripting through menus blind wastes whole runs.
+
+**Fix:** `PSPRECOMP_SHOT_DIR` + `PSPRECOMP_SHOT_VBLANKS` / `PSPRECOMP_SHOT_EVERY` request a snapshot from the DX12 backend (the API the Coded Arms click navigator already used) and write `shot_<vblank>.ppm`. A 15,000-vblank run with 30 shots takes under 5 minutes. Movies (CPU frames) are not in these shots.
+
+The runner `tools/mhrun.ps1` wraps a test: fresh or copied save, button script, shots, a contact sheet (`montage_<name>.png`) and the interesting log lines.
+
+## 2026-12-09: Free control in the village, and saving at the bed
+
+Cross through the opening dialogue (~vblank 10,000–15,500) leaves the hunter in their house in control. **The village action button is □, not ○ or ✕**: the bed's ":Save Game Data" prompt only answers □ (two runs were lost pressing ○ and ✕). The save works through the game's own Yes/No and "Saving..." screens.
+
+That save is kept as a starting point (`runs/save_village`): Continue → character select → village takes ~2,500 vblanks, so a village test is ~80 s instead of 5 minutes.
+
+## 2026-12-09: Is the pad reaching the game? (yes)
+
+The hunter didn't move or react in the first field test. `PSPRECOMP_CTRL_DIAG` (new) logged every `sceCtrlReadBufferPositive` read: the game reads one sample every other vblank (ra 0x08868F6C), with the scripted buttons and stick. Input was fine; the wrong button (above) and no stick in the script were the problem. `PSPRECOMP_CTRL_SCRIPT` entries now take a stick: `vblank:buttons:frames:lx:ly`.
+
+## 2026-12-09: Finding the hunter (it was the camera)
+
+RAM dumps every 50 vblanks (standing, walking, stopped), then a search for floats that change only while walking, found five copies of the position in one block. Pointers into the block led to **0x089CBD04 → the active camera**: +0x00 FOV (30.0), +0x04 far plane (65000), +0x08 aspect (480/272), **+0x20 eye, +0x30 look-at target = the hunter**. The same pointer and layout work in the village and on a hunt.
+
+In the village the camera keeps a fixed offset from the hunter (eye = target + (266.6, 195, 377.7)), so "stick up" always walks along (−0.58, −0.82). The D-pad does not turn it.
+
+Wrong turns: projecting a screen point onto the ground to place an NPC was off by hundreds of units (the projection has a vertical offset and the ground is not flat); solving FOV from two views gave nonsense. What worked:
+- **Skeleton search:** bone vectors (x, y, z, 1.0) repeat at a 0x250 stride, one cluster per character, so one RAM dump lists every NPC's position.
+- **The stage overlay's zone table** (village, 0x09D6351C, entries of x, y, z, radius, type, id): house door (10270, 11420) r300, Training School sign (8314, 9748) r300, talk points (type 6) such as the Elder at (10509, 8533). On a hunt the same table holds tutorial triggers.
+- **An autopilot** (`PSPRECOMP_WALK` + `PSPRECOMP_WALK_CAMERA`) that turns a world direction into the camera-relative stick every vblank. It reached the Elder after the "invisible wall" turned out to be the hunter bumping into her.
+
+## 2026-12-09: Village Elder → Training School → first quest
+
+- **Elder** (□ next to her; ~15 ✕ through her talk) sends you to the Training School.
+- **Training School:** the signpost at (8400, 9700) shows "□ : Go to … Training School", which loads `arcade_task`. Beginner Train → Hunter Info (9 pages, Right to turn, ○ back) → Basic Practice → "Would you like to begin training?" (Left + ✕ for YES).
+- **Quest:** `arcade_task → game_task`, `stage139 → stage098` (Snowy Mountains), tutorial pages (○ to exit). The base camp renders with the full HUD.
+- **On the hunt ○ is the action button:** it opens the Supply Box. ✕ takes each item; a Map, a Mini Whetstone and two more. Start opens the quest menu (Items, Combine, Quest Info, Gestures, Advice, Pause; □ zooms the map).
+
+Whole route from the title, scripted: `runs/supply_taken.txt` (buttons) + `runs/route_school.txt` (walk), about 14,700 vblanks.
+
+**Open bug:** with the Map taken, the minimap shows only the player arrow and the camp icon, not the area shapes. No unsupported-feature counter fires.
+
+---
+
+## 2026-12-09: MHFU moves onto the shared host
+
+This profile's 90-odd copied host files are gone; MHFU builds the shared
+`host/` with `host/mhfu_adapter.cpp` (docs/FRAMEWORK.md). The adapter installs
+the overlay manager before the shared HLE (`install_early`) and MHFU's imports
+after it (`install`), the same order `main.cpp` used. It also answers player
+position and camera from the camera block at [0x089CBD04], so shared tools can
+ask for them.
+
+Fixed on the way: the plain window title said "Coded Arms", and the Lua
+`call` and stack-trace checks used Coded Arms' code range. Hooks stay limited
+to the main module (`hook_range`, to 0x08A40000).
+
+Test scripts moved into the repo: `test/regress.psd1` (new game → village;
+the first quest from the village save) with its button scripts and routes.
+`tools/mhrun.ps1` is replaced by the shared `tools/test/run_game.ps1`.
+
 ## Open questions / next
 
-- Script through the opening dialogue to the point where the player controls the hunter in the village; then the first quest and hunt.
+- Minimap area shapes missing on a hunt (above). Compare with a software-backend frame.
+- Finish Basic Training: leave the camp, kill a Popo, carve Raw Meat ×2, deliver. Then: quest complete → rewards → back to the village (an overlay swap path).
+- Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
 - Data Install (`ULUS10391DAT`) needs savedata FILES/GETSIZE, which currently return 0 without filling anything.
 - Verify the addresses taken from Pokee (system pointer 0x089CC558, pad 0x08A62D94).

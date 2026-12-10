@@ -4,10 +4,21 @@ PSPRecomp turns PSP games into native PC programs by **static recompilation**. G
 
 The framework is generic. Everything about one game lives in a **profile**.
 
+**This repository is run by an AI agent, not a person.** The owner does not
+read issues, pull requests or messages. Don't wait for a human answer: the
+docs are meant to be complete, and when they are not, fix them in the same
+change that needed them.
+
+Since December 2026 there is **one shared host** (`host/`) for every game; each
+game plugs in through a **game adapter** (`host/game_adapter.hpp`,
+`profiles/<game>/host/<game>_adapter.cpp`). Shared code asks the adapter for
+anything game-specific and never contains a game's addresses.
+
 ## Where the knowledge is
 
 Read in this order:
 
+0. [docs/FRAMEWORK.md](docs/FRAMEWORK.md): the layers, the adapter, what is shared and what is per game. Then [docs/STANDARDS.md](docs/STANDARDS.md) (units, axes, assets, skeletons, capability names), [docs/TESTING.md](docs/TESTING.md) (one test harness for all games), [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md), [docs/RISKS.md](docs/RISKS.md).
 1. [docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md): what breaks when bringing up a game, and the fix (symptom → cause → fix). **Search it for the exact error text first.**
 2. [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md): the `PSPRECOMP_*` switches for testing and debugging. All 187 are listed in [docs/env_switches.tsv](docs/env_switches.tsv).
 3. [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are. Check it before "fixing" something that looks odd.
@@ -38,6 +49,8 @@ Machine-readable data:
   - MIT code may be borrowed with credit in the profile's third-party notes.
 - **Tests never touch a real save:** set `PSPRECOMP_SAVEDATA_DIR` to a scratch folder, and `PSPRECOMP_HOST_INPUT=0` when someone may be using the PC.
 - Commit only when asked. Commit messages say *why*.
+- **Before any push:** `node tools/publish_check.js` must pass (game data, secrets, personal strings, unlisted binaries). Nothing becomes public without the owner's review.
+- **After a change to shared code** (`src/`, `include/`, `host/`): run every game's regression (`tools/test/regress.ps1 -Game <game>`), not just the one you were working on. Licences of anything third-party: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Build and run (Windows)
 
@@ -67,5 +80,5 @@ Practical limits:
   - **Facts that are now true** (addresses, formats) go in the profile README.
   - **Keep each journal's "Open questions / next" current.**
 - **Missing imports:** check them all at once with `node tools/missing_imports.js <generated dir> <host dir>` instead of one crash at a time.
-- **Hosts are forks.** `profiles/mhfu/host` is a copy of `profiles/codedarms/host`, which forked `profiles/vcs/host`, hence file names like `vcs_profile.cpp` in every profile. A fix in one host may be needed in the others until a shared host library exists.
+- **One host.** Coded Arms and MHFU build the shared `host/` (`host/host.cmake`, `psprecomp_add_game`). File names like `vcs_profile.cpp` are from the upstream GTA VCS host it grew out of; `profiles/vcs/host` is still upstream's own fork. Game code that is needed in shared files goes behind the adapter (a hook or a query), never into the shared file. When code in a profile would help other games, move it up into `host/` and make it ask the adapter.
 - **Line endings.** Some large host files (`vcs_profile.cpp`) use CRLF. When patching with scripts, match the file's line endings and don't let a shell turn `\n` inside C++ string literals into real newlines.

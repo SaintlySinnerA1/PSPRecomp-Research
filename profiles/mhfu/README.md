@@ -144,6 +144,16 @@ The save state machine is `sub_088BA870`; its object holds the state at +0xC. Th
 - `readThread` fills the ring buffer through its callback 0x09C1A610.
 - The intro after the first save is `movie_0030.PMF` (480×272, 64.7 s).
 
+**Camera and positions** (found here; see LEARNINGS "Finding the hunter"):
+
+| Address | Meaning |
+|---|---|
+| [0x089CBD04] | active camera: +0x00 FOV, +0x04 far, +0x08 aspect, **+0x20 eye, +0x30 look-at = hunter** (village and hunts) |
+| stage overlay +0x41C (village 0x09D6351C) | zone table: x, y, z, radius, type, id per 24-byte entry (doors, signs, tutorial triggers) |
+| village 0x09D635C0.. | talk points (type 6): Elder (10509, 8533) id 0x11 |
+
+**Controls** (the game's own): stick moves; in the village □ is the action (doors, bed, talk); on a hunt ○ is the action (supply box, gather) and Start opens the quest menu (□ there zooms the map). Text pages: ✕ next, Left/Right turn pages, ○ exits tutorials. Yes/No prompts start on No.
+
 **Other addresses** (from the Pokee notes, not yet verified here):
 
 | Address | Meaning |
@@ -191,7 +201,23 @@ Success shows these stderr lines:
 - `[ovl] sub: demo_sub -> game_sub`
 - `[ovl] stage: ... -> stage066`
 
-For pictures, use an ini with `Backend=Software` via `PSPRECOMP_CONFIG`, plus `PSPRECOMP_FRAME_DUMP_DIR`, `_START` and `_LIMIT` (slow: about 30 minutes to vblank 12,500).
+For pictures, use `PSPRECOMP_SHOT_DIR` with `PSPRECOMP_SHOT_VBLANKS="v1,v2"` or `PSPRECOMP_SHOT_EVERY=N` (DX12, full speed). The software backend's frame dump (`Backend=Software` ini via `PSPRECOMP_CONFIG`, plus `PSPRECOMP_FRAME_DUMP_DIR`, `_START`, `_LIMIT`) is for checking the renderer itself: about 30 minutes to vblank 12,500.
+
+**Runner.** The shared runner does all of the above in one line and makes a contact sheet; the regression runs the kept scenarios (`test/regress.psd1`). See docs/TESTING.md.
+
+```powershell
+.\tools\test\run_game.ps1 -Game mhfu -Name t1 -Stop 16000 -Script (Get-Content profiles\mhfu\test\newgame_buttons.txt) -ShotEvery 400   # new game to the village
+.\tools\test\run_game.ps1 -Game mhfu -Name l1 -Stop 4500 -FromSave save_village -Script "200:0x4000;..."                                 # from a kept save
+.\tools\test\regress.ps1 -Game mhfu
+```
+
+**Walking.** `PSPRECOMP_WALK="<start vblank>@x,z;x,z;u<vblank>;..."` with `PSPRECOMP_WALK_CAMERA=89CBD04` walks the hunter through world waypoints (`u<vblank>` waits, e.g. during a talk). `[walk]` lines report each waypoint reached or skipped as stuck. `PSPRECOMP_WATCH=89CBD04+30` logs the hunter's position.
+
+**Routes found so far** (vblanks from Continue on a save made at the bed after the opening):
+- village from Continue: ~3,900;
+- Elder: walk 4,000–5,418, □ at 5,520, ✕ every 110 from 5,700 to 7,250;
+- Training School signpost: walk on from 7,400, □ at 9,150;
+- Basic Training accepted: ~12,050; on the hunt at ~13,300.
 
 ## References
 
