@@ -410,10 +410,37 @@ bool is_executable_address(const std::vector<ExecutableRange> &ranges, std::uint
 ProgramAnalysis analyze_program(const Elf32Image &elf,
                                 const GuestMemory &memory,
                                 std::uint32_t load_base,
-                                std::size_t max_instructions_per_function) {
+                                std::size_t max_instructions_per_function,
+                                const AnalysisOptions *options) {
     ProgramAnalysis program{};
-    program.executable_ranges = executable_ranges_for(elf, load_base);
+    const bool override_ranges = options != nullptr && !options->code_ranges.empty();
+    if (override_ranges) {
+        program.executable_ranges = options->code_ranges;
+        std::sort(program.executable_ranges.begin(), program.executable_ranges.end(),
+                  [](const auto &a, const auto &b) { return a.start < b.start; });
+    } else {
+        program.executable_ranges = executable_ranges_for(elf, load_base);
+    }
     program.seeds = collect_initial_seeds(elf, memory, load_base, program.executable_ranges);
+    if (override_ranges) {
+        // Loaded bytes outside the code ranges are data: any aligned word that
+        // points into code is a candidate entry (vtables, task/state tables).
+        for (std::size_t i = 0; i < elf.segments().size(); ++i) {
+            const auto &segment = elf.segments()[i];
+            if (segment.type != 1u || segment.file_size < 4u) continue;
+            const std::uint32_t start = elf.segment_runtime_address(i, load_base);
+            const std::uint32_t size = segment.file_size & ~3u;
+            for (std::uint32_t offset = 0u; offset < size; offset += 4u) {
+                const std::uint32_t at = start + offset;
+                if (is_executable_address(program.executable_ranges, at)) continue;
+                add_seed(program.seeds, program.executable_ranges, memory.load32(at), "data_code_pointer");
+            }
+        }
+    }
+    if (options != nullptr) {
+        for (const auto seed : options->extra_seeds)
+            add_seed(program.seeds, program.executable_ranges, seed, "external_seed");
+    }
     program.functions.reserve(program.seeds.size());
 
     std::unordered_map<std::uint32_t, std::size_t> label_owners;

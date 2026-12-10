@@ -1488,18 +1488,67 @@ bool write_text_if_changed(const std::filesystem::path &path, const std::string 
     return true;
 }
 
+// Extra inputs for multi-image games (fixed EXEC + code overlays, e.g. MHFU).
+struct AutoOptions {
+    // Non-empty = overlay mode: every emitted symbol and file gets this prefix,
+    // units register per-PC entries only (no dense unit-table slot, no import
+    // wrappers) from `register_overlay_<prefix>(Runtime &)`, and fixed edges
+    // leave the overlay through the exact per-PC chain path. Overlays that
+    // share a load address can then live in one binary and be swapped at run
+    // time with Runtime::unregister_range + register_overlay_<prefix>.
+    std::string prefix;
+    // Restrict code to these ranges (everything else loaded is data).
+    std::vector<psprecomp::ExecutableRange> code_ranges;
+    // Extra entry points (one hex address per line; '#' comments).
+    std::filesystem::path seeds_file;
+    // Another image loaded first, e.g. the main EXEC when generating an overlay,
+    // so its PSP import stubs are known (fixed JALs to them leave the unit).
+    std::filesystem::path context_elf;
+};
+
+std::set<std::uint32_t> load_seed_file(const std::filesystem::path &path) {
+    std::set<std::uint32_t> seeds;
+    std::ifstream in(path);
+    if (!in) throw psprecomp::Error("Cannot open seeds file: " + path.string());
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto hash = line.find('#');
+        if (hash != std::string::npos) line.resize(hash);
+        std::stringstream stream(line);
+        std::string token;
+        if (stream >> token) seeds.insert(static_cast<std::uint32_t>(std::stoul(token, nullptr, 16)));
+    }
+    return seeds;
+}
+
 int generate_auto(const std::filesystem::path &elf_path,
                   const std::filesystem::path &output_dir,
                   std::uint32_t load_base,
-                  std::uint32_t unit_span_bytes) {
-    const auto elf = psprecomp::Elf32Image::from_file(elf_path);
+                  std::uint32_t unit_span_bytes,
+                  const AutoOptions &options) {
+    const bool overlay_mode = !options.prefix.empty();
     psprecomp::GuestMemory memory;
+    std::set<std::uint32_t> import_stubs;
+    if (!options.context_elf.empty()) {
+        const auto context = psprecomp::Elf32Image::from_file(options.context_elf);
+        (void)context.load_and_relocate(memory, psprecomp::kDefaultPspUserLoadBase);
+        if (const auto module = context.find_module_info(memory, psprecomp::kDefaultPspUserLoadBase))
+            for (const auto &import : context.scan_imports(memory, *module)) import_stubs.insert(import.stub_address);
+    }
+    const auto elf = psprecomp::Elf32Image::from_file(elf_path);
     (void)elf.load_and_relocate(memory, load_base);
     std::vector<psprecomp::PspImport> imports;
-    if (const auto module = elf.find_module_info(memory, load_base)) imports = elf.scan_imports(memory, *module);
-    std::set<std::uint32_t> import_stubs;
+    if (!overlay_mode) {
+        if (const auto module = elf.find_module_info(memory, load_base)) imports = elf.scan_imports(memory, *module);
+    }
     for (const auto &import : imports) import_stubs.insert(import.stub_address);
-    const auto program = psprecomp::analyze_program(elf, memory, load_base);
+    psprecomp::AnalysisOptions analysis_options;
+    analysis_options.code_ranges = options.code_ranges;
+    if (!options.seeds_file.empty()) analysis_options.extra_seeds = load_seed_file(options.seeds_file);
+    const auto program = psprecomp::analyze_program(elf, memory, load_base, 131072u, &analysis_options);
+    // Overlay units keep the recomp_unit_ prefix: Runtime treats that name as
+    // an ordinary chainable generated unit (imports/HLE are not).
+    const std::string unit_prefix = overlay_mode ? "recomp_unit_" + options.prefix + "_" : std::string("recomp_unit_");
     if (program.executable_ranges.empty()) throw psprecomp::Error("ELF has no executable ranges");
 
     std::filesystem::create_directories(output_dir);
@@ -1545,8 +1594,12 @@ int generate_auto(const std::filesystem::path &elf_path,
     // assign the same compact entry ids used by each unit's dense
     // dispatcher globally before emission. Fixed cross-unit edges can pass the
     // destination id directly and skip the target unit's PC->entry table lookup.
+    // Overlay mode keeps this empty: the dense unit-table chain targets are
+    // indexed from the main executable's base, so overlay edges must use the
+    // exact per-PC path (which also follows run-time overlay swaps).
     std::set<std::uint32_t> unit_buckets;
-    for (const auto &unit : units) unit_buckets.insert(unit.bucket);
+    if (!overlay_mode)
+        for (const auto &unit : units) unit_buckets.insert(unit.bucket);
 
     std::map<std::uint32_t, std::uint16_t> direct_entry_ids;
     for (const auto &unit : units) {
@@ -1561,6 +1614,7 @@ int generate_auto(const std::filesystem::path &elf_path,
     std::ostringstream units_header;
     units_header << "#pragma once\n\n#include <cstdint>\n#include \"psprecomp/guest_memory.hpp\"\n\nnamespace psprecomp {\nclass Runtime;\nstruct AllegrexContext;\n";
     for (const auto &unit : units) {
+        if (overlay_mode) break;  // no cross-unit symbol references in overlay mode
         units_header << "void " << generated_unit_cpp_name(unit.bucket)
                      << "(Runtime &, AllegrexContext &);\n";
         units_header << "void " << generated_unit_cpp_entry_name(unit.bucket)
@@ -1580,7 +1634,7 @@ int generate_auto(const std::filesystem::path &elf_path,
         expected_cpp.insert(path.filename());
 
         const GeneratedFunctionInput generated_unit{
-            "recomp_unit_" + suffix_text,
+            unit_prefix + suffix_text,
             executable_base + unit.bucket * unit_span_bytes,
             unit.instructions,
             unit.entries,
@@ -1606,11 +1660,15 @@ int generate_auto(const std::filesystem::path &elf_path,
                 lower_aot_memory_accesses(
                     lower_constant_fpr_accesses(
                         lower_constant_gpr_writes(emit_function_source(generated_unit, memory, generated_unit.name)))));
-        out << "void register_generated_unit_" << unit.bucket << "(Runtime &runtime) {\n";
-        out << "    runtime.register_generated_unit(" << unit.bucket << "u, "
-            << psprecomp::hex32(generated_unit.address) << "u, " << unit_span_bytes
-            << "u, &" << generated_unit.name << ", &"
-            << generated_unit_cpp_entry_name(unit.bucket) << ");\n";
+        if (overlay_mode) {
+            out << "void register_" << generated_unit.name << "(Runtime &runtime) {\n";
+        } else {
+            out << "void register_generated_unit_" << unit.bucket << "(Runtime &runtime) {\n";
+            out << "    runtime.register_generated_unit(" << unit.bucket << "u, "
+                << psprecomp::hex32(generated_unit.address) << "u, " << unit_span_bytes
+                << "u, &" << generated_unit.name << ", &"
+                << generated_unit_cpp_entry_name(unit.bucket) << ");\n";
+        }
         for (const auto label : unit.entries) {
             out << "    runtime.register_function(" << psprecomp::hex32(label) << "u, &"
                 << generated_unit.name << ", \"" << generated_unit.name << "\");\n";
@@ -1624,11 +1682,22 @@ int generate_auto(const std::filesystem::path &elf_path,
     expected_cpp.insert(registry_path.filename());
     std::ostringstream registry;
     registry << "#include \"psprecomp/runtime.hpp\"\n#include <cstdint>\n\nnamespace psprecomp {\n";
-    for (const auto &unit : units) registry << "void register_generated_unit_" << unit.bucket << "(Runtime &runtime);\n";
+    const auto unit_register_name = [&](const auto &unit) {
+        std::ostringstream name;
+        if (overlay_mode)
+            name << "register_" << unit_prefix << std::setfill('0') << std::setw(4) << unit.bucket;
+        else
+            name << "register_generated_unit_" << unit.bucket;
+        return name.str();
+    };
+    for (const auto &unit : units) registry << "void " << unit_register_name(unit) << "(Runtime &runtime);\n";
     registry << "\n";
     write_import_wrappers(registry, imports);
-    registry << "void register_generated_functions(Runtime &runtime) {\n";
-    for (const auto &unit : units) registry << "    register_generated_unit_" << unit.bucket << "(runtime);\n";
+    if (overlay_mode)
+        registry << "void register_overlay_" << options.prefix << "(Runtime &runtime) {\n";
+    else
+        registry << "void register_generated_functions(Runtime &runtime) {\n";
+    for (const auto &unit : units) registry << "    " << unit_register_name(unit) << "(runtime);\n";
     for (std::size_t i = 0; i < imports.size(); ++i) {
         registry << "    runtime.register_function(" << psprecomp::hex32(imports[i].stub_address)
                  << "u, &import_" << i << ", \"" << cpp_escape(imports[i].library)
@@ -1641,6 +1710,21 @@ int generate_auto(const std::filesystem::path &elf_path,
         if (!entry.is_regular_file() || entry.path().extension() != ".cpp" ||
             !entry.path().filename().string().starts_with("generated_")) continue;
         if (!expected_cpp.contains(entry.path().filename())) std::filesystem::remove(entry.path());
+    }
+
+    // Emitted instruction ranges ("start end", end exclusive): lets a profile
+    // check what the CFG walk never reached (jump tables, pointer-only code).
+    {
+        std::ostringstream covered;
+        std::uint32_t run_start = 0u, run_end = 0u;
+        for (const auto pc : program.covered_labels) {
+            if (run_end != 0u && pc == run_end) { run_end += 4u; continue; }
+            if (run_end != 0u) covered << psprecomp::hex32(run_start) << ' ' << psprecomp::hex32(run_end) << '\n';
+            run_start = pc;
+            run_end = pc + 4u;
+        }
+        if (run_end != 0u) covered << psprecomp::hex32(run_start) << ' ' << psprecomp::hex32(run_end) << '\n';
+        write_text_if_changed(output_dir / "covered_ranges.txt", covered.str());
     }
 
     std::ostringstream report;
@@ -1675,18 +1759,46 @@ int generate_auto(const std::filesystem::path &elf_path,
 int main(int argc, char **argv) {
     try {
         if (argc >= 4 && std::string_view(argv[2]) == "--auto") {
-            if (argc > 6) {
-                std::cerr << "Usage: psp_recomp <ELF> --auto <generated_dir> [load_base_hex] [unit_span_bytes]\n";
+            // Positional [load_base_hex] [unit_span_bytes], then options.
+            std::vector<std::string> positional;
+            AutoOptions options;
+            for (int i = 4; i < argc; ++i) {
+                const std::string_view arg = argv[i];
+                const auto value = [&]() -> std::string {
+                    if (i + 1 >= argc) throw psprecomp::Error(std::string(arg) + " needs a value");
+                    return argv[++i];
+                };
+                if (arg == "--prefix") options.prefix = value();
+                else if (arg == "--seeds") options.seeds_file = value();
+                else if (arg == "--context") options.context_elf = value();
+                else if (arg == "--code-range") {
+                    const std::string range = value();
+                    const auto colon = range.find(':');
+                    if (colon == std::string::npos) throw psprecomp::Error("--code-range wants START:END");
+                    options.code_ranges.push_back({
+                        static_cast<std::uint32_t>(std::stoul(range.substr(0, colon), nullptr, 16)),
+                        static_cast<std::uint32_t>(std::stoul(range.substr(colon + 1), nullptr, 16))});
+                } else if (arg.starts_with("--")) {
+                    throw psprecomp::Error("unknown option " + std::string(arg));
+                } else {
+                    positional.emplace_back(arg);
+                }
+            }
+            if (positional.size() > 2) {
+                std::cerr << "Usage: psp_recomp <ELF> --auto <generated_dir> [load_base_hex] [unit_span_bytes]"
+                             " [--prefix NAME] [--code-range START:END]... [--seeds FILE] [--context ELF]\n";
                 return 2;
             }
-            const std::uint32_t load_base = argc >= 5
-                ? static_cast<std::uint32_t>(std::stoul(argv[4], nullptr, 0))
+            for (char c : options.prefix)
+                if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') throw psprecomp::Error("--prefix must be a C identifier");
+            const std::uint32_t load_base = positional.size() >= 1
+                ? static_cast<std::uint32_t>(std::stoul(positional[0], nullptr, 0))
                 : psprecomp::kDefaultPspUserLoadBase;
-            const std::uint32_t unit_span = argc >= 6
-                ? static_cast<std::uint32_t>(std::stoul(argv[5], nullptr, 0))
+            const std::uint32_t unit_span = positional.size() >= 2
+                ? static_cast<std::uint32_t>(std::stoul(positional[1], nullptr, 0))
                 : 0x20000u;
             if (unit_span == 0u || (unit_span & 3u) != 0u) throw psprecomp::Error("unit_span_bytes must be non-zero and 4-byte aligned");
-            return generate_auto(argv[1], argv[3], load_base, unit_span);
+            return generate_auto(argv[1], argv[3], load_base, unit_span, options);
         }
         if (argc == 4) return generate_manual(argv[1], argv[2], argv[3]);
         std::cerr << "Usage:\n"

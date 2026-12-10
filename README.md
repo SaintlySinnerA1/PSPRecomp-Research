@@ -47,7 +47,7 @@ Windows users working on the VCS profile can use the maintained scripts in `prof
 
 ## Create another profile
 
-See [`docs/PROFILE_GUIDE.md`](docs/PROFILE_GUIDE.md). A new title normally provides its own generated corpus, HLE/profile host, configuration, tests and optional native fast paths without modifying the framework for game-specific addresses.
+Start with [`AGENTS.md`](AGENTS.md), the map of everything we've written down. Then read [`docs/PORTING_PLAYBOOK.md`](docs/PORTING_PLAYBOOK.md) for what breaks and how it was fixed in real ports, and [`docs/PROFILE_GUIDE.md`](docs/PROFILE_GUIDE.md) for the layout. A new title normally provides its own generated corpus, HLE/profile host, configuration, tests and optional native fast paths without modifying the framework for game-specific addresses.
 
 ## Game files
 

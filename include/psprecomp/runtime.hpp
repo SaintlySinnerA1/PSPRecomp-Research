@@ -87,6 +87,11 @@ public:
     void register_function(std::uint32_t address, RecompiledFunction function, std::string name);
     void register_hle(std::string library, std::uint32_t nid, HleFunction function);
     [[nodiscard]] bool has_function(std::uint32_t address) const;
+    // Forgets every function registered in [begin, end). Used to swap code
+    // overlays that share a load address: unregister the region, then register
+    // the overlay now resident (generated register_overlay_<name>). Addresses
+    // above the dense generated-unit table never use it, so this is exact.
+    void unregister_range(std::uint32_t begin, std::uint32_t end);
     [[nodiscard]] std::size_t function_count() const noexcept;
 
     void set_game_root(std::filesystem::path root);
@@ -301,6 +306,9 @@ private:
     // unit. Host/import-overlapped units are poisoned and return nullptr.
     [[nodiscard]] RecompiledFunction lookup_generated_unit(std::uint32_t address) const noexcept;
     [[nodiscard]] const FunctionEntry *lookup_entry(std::uint32_t address) const noexcept;
+    // Outer-dispatch miss: lets the missing-function hook register code (e.g.
+    // the overlay resident at that address) and looks the PC up again.
+    [[nodiscard]] RecompiledFunction resolve_missing(std::uint32_t address);
     // Returns false only when the starvation/preemption hook changed the PSP
     // execution context at this safe boundary.
     [[nodiscard]] bool account_dispatch_work(AllegrexContext &ctx, bool allow_preemption);
@@ -411,6 +419,12 @@ void set_runtime_pre_dispatch_hook(RuntimePreDispatchHook hook) noexcept;
 using RuntimePostDispatchHook = void (*)(Runtime &, AllegrexContext &, std::uint32_t dispatch_pc,
                                          std::int32_t dispatch_thread_uid);
 void set_runtime_post_dispatch_hook(RuntimePostDispatchHook hook) noexcept;
+
+// Called when the outer dispatcher finds nothing registered at `pc`, before it
+// stops. Return true after registering code there (for example the overlay
+// that is now resident in a shared overlay region) to retry the dispatch.
+using RuntimeMissingFunctionHook = bool (*)(Runtime &, std::uint32_t pc);
+void set_runtime_missing_function_hook(RuntimeMissingFunctionHook hook) noexcept;
 
 // Optional diagnostics around native cross-unit calls.  Unlike the outer
 // dispatch hooks these fire for calls performed through invoke_chained_call(),
