@@ -26,7 +26,7 @@ refuses binaries that are not on its allow list.
 | FreedomUniteRecomp | GPL | how others approached MHFU (read, never copied) |
 | MHForever | GPL | MHFU formats (read, never copied) |
 | mhfu-decomp | CC0 | symbol names, may be borrowed |
-| Pokee | MIT | may be borrowed with credit |
+| Pokee | MIT | may be borrowed with credit. MHFU addresses taken from it: the GameSys pointer 0x089CC558, zenny at +0x696F0, the equipment box at +0x548 and its 12-byte slot shape, the armor lookup 0x0885C83C, weapon records 0x0895A0EC, the text block 0x089CC560 (MHFU test switches) |
 | Universal Modder (rehan-remade/universal-modder) | MIT | ideas: contract-first adapters, evidence levels, publish check (docs/FRAMEWORK.md) |
 | N64Recomp, XenonRecomp, UnleashedRecomp | MIT / various | static recompilation design |
 

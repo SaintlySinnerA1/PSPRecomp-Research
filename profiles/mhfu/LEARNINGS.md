@@ -529,6 +529,28 @@ reachable (not loaded in this area).
   area 1 it killed and carved a Popo (kind 70, as in training); the rest
   of the herd fled out of the area. `elderquest` now ends with that kill.
 
+## 2026-12-10: Test money and gear
+
+- **Zenny** is the u32 at GameSys + 0x696F0 (GameSys = *0x089CC558; Pokee).
+- **Worn equipment** is six 12-byte slots (u8 used, u8 kind, u16 id, 8
+  bytes of decorations): weapon, legs, head, chest, arms, waist. The saved
+  hunter's copy is GameSys + 0x4C0 (the name is at + 0x4A0); the hunter
+  record at GameSys + 0x60 is refreshed from it about a second later, so
+  writing only the record is undone. The live hunter in a quest has its own
+  copy (0x090B3A68 in Snowy Mountains), built from the saved one at load.
+  Writes before the save has loaded are lost too: wait for a live hunter.
+- **Data:** weapon records 24 bytes from 0x0895A0EC (u16 model, rarity at
+  +2, price u32 at +4, raw attack u16 at +10); armor 40 bytes (rarity +1,
+  price +4, defense u8 +8) from legs 0x08973958, head 0x08963378, chest
+  0x08967798, arms 0x0896B938, waist 0x0896F970 (decoded from the lookup
+  0x0885C83C); gunner weapons 28 bytes from 0x08960CBC. Names: text block
+  0x089CC560, tables 3 (blademaster), 5 (gunner), 7/9/11/13/15 (head, chest,
+  arms, waist, legs).
+- `PSPRECOMP_MHFU_GEAR=best` puts on the Shining Wyvern Blade (the
+  strongest of the 90 Sword and Shields) and White Fatalis Z (defense 104 a
+  piece, the most); a Popo dies in 870 vblanks instead of 2,550.
+  `PSPRECOMP_MHFU_ZENNY=500000` holds 500,000z in the village.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

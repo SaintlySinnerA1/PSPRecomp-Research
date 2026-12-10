@@ -46,6 +46,27 @@ constexpr std::uint32_t kMonsterPosition = 0x40u;     // x, y, z floats (+0x5D0:
 constexpr std::uint32_t kMonsterCarves = 0x54Fu;     // byte: carves left (Popo: 3 -> 1, then removed)
 constexpr std::uint32_t kMonsterKind = 0x1E8u;       // byte: Popo 0x46
 
+// The game's own block (GameSys): money, the saved hunter, the equipment box.
+// Offsets from Pokee (MIT; THIRD_PARTY.md), checked in our RAM dumps
+// (LEARNINGS 2026-12-10, "Test money and gear").
+constexpr std::uint32_t kGameSysPointer = 0x089CC558u;
+constexpr std::uint32_t kZenny = 0x696F0u;            // u32
+// Worn: 6 x 12 bytes (weapon, legs, head, chest, arms, waist) in the saved
+// hunter (+0x4C0, after its name at +0x4A0) and the hunter record (+0x60),
+// which the game refreshes from the saved one.
+constexpr std::uint32_t kWornSlots = 0x4C0u;
+constexpr std::uint32_t kWornRecordSlots = 0x60u;
+constexpr std::uint32_t kEquipmentBox = 0x548u;       // 1000 x 12 bytes
+constexpr std::uint32_t kEquipmentBoxSlots = 1000u;
+// A slot: u8 used (1), u8 kind (0 legs, 1 head, 2 chest, 3 arms, 4 waist,
+// 5 blademaster weapon, 6 gunner weapon), u16 id, 8 bytes (zero: no
+// decorations). Data: weapons 24-byte records from 0x0895A0EC (raw attack
+// u16 at +10), armor 40-byte records (defense u8 at +8).
+// "best" (by those fields): the strongest Sword and Shield, Shining Wyvern
+// Blade (471, raw 240), and White Fatalis Z (defense 104 a piece).
+struct GearPiece { std::uint8_t kind; std::uint16_t id; };
+constexpr GearPiece kBestGear[] = {{5, 471}, {0, 359}, {1, 374}, {2, 358}, {3, 352}, {4, 350}};
+
 bool in_ram(std::uint32_t p) { return p >= 0x08800000u && p < 0x0A000000u; }
 
 // The hunter object, or 0 when there is none (title screen, a max HP out of
@@ -243,7 +264,73 @@ public:
     //   PSPRECOMP_MHFU_HUNTER_HP=max|N  hold the hunter's HP at max (or N)
     //   PSPRECOMP_MHFU_MONSTER_HP=N     cap every monster's HP at N
     // Monster AI, collision and damage code all still run.
+    // Test money and gear (also off unless set):
+    //   PSPRECOMP_MHFU_ZENNY=N          keep at least N zenny (buying works)
+    //   PSPRECOMP_MHFU_GEAR=best|k:id,...  once a hunter is loaded, wear these
+    //     pieces (kind:id) and put them in the equipment box. The hunter's
+    //     look and stats follow at the next area load (a quest departure).
+    void apply_test_wealth(GuestMemory &m) {
+        static const char *zenny_env = std::getenv("PSPRECOMP_MHFU_ZENNY");
+        static const char *gear_env = std::getenv("PSPRECOMP_MHFU_GEAR");
+        static bool gear_done = false;
+        if ((zenny_env == nullptr || *zenny_env == '\0') && (gear_env == nullptr || *gear_env == '\0' || gear_done)) return;
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        if (!in_ram(sys)) return;
+        // A hunter is loaded when the worn weapon slot holds a weapon.
+        const std::uint8_t weapon_kind = m.aot_load8(sys + kWornSlots + 1u);
+        if (m.aot_load8(sys + kWornSlots) != 1u || (weapon_kind != 5u && weapon_kind != 6u)) return;
+        if (zenny_env != nullptr && *zenny_env != '\0') {
+            static const std::uint32_t want = std::min<std::uint32_t>(
+                static_cast<std::uint32_t>(std::strtoul(zenny_env, nullptr, 0)), 99999999u);
+            if (m.aot_load32(sys + kZenny) < want) m.aot_store32(sys + kZenny, want);
+        }
+        // Gear: once the hunter has been live for a second (the save loads
+        // over the block before that).
+        static int live_frames = 0;
+        if (gear_env == nullptr || *gear_env == '\0' || gear_done) return;
+        live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
+        if (live_frames < 60) return;
+        gear_done = true;
+        std::vector<GearPiece> pieces;
+        if (std::strcmp(gear_env, "best") == 0) {
+            pieces.assign(std::begin(kBestGear), std::end(kBestGear));
+        } else {
+            for (const char *p = gear_env; *p != '\0';) {
+                char *end = nullptr;
+                const unsigned long kind = std::strtoul(p, &end, 0);
+                if (end == p || *end != ':') break;
+                const unsigned long id = std::strtoul(end + 1, &end, 0);
+                if (kind <= 6u && id > 0u && id < 0x10000u)
+                    pieces.push_back({static_cast<std::uint8_t>(kind), static_cast<std::uint16_t>(id)});
+                p = *end == ',' ? end + 1 : end;
+            }
+        }
+        const auto write_slot = [&](std::uint32_t slot, const GearPiece &g) {
+            m.aot_store8(slot, 1u);
+            m.aot_store8(slot + 1u, g.kind);
+            m.aot_store16(slot + 2u, g.id);
+            for (std::uint32_t i = 4u; i < 12u; ++i) m.aot_store8(slot + i, 0u);
+        };
+        for (const GearPiece &g : pieces) {
+            // Worn: slot 0 is the weapon (either kind), then armor by kind.
+            const std::uint32_t worn = (g.kind >= 5u ? 0u : 1u + g.kind) * 12u;
+            write_slot(sys + kWornSlots + worn, g);
+            write_slot(sys + kWornRecordSlots + worn, g);
+            std::uint32_t free_slot = 0u;
+            bool boxed = false;
+            for (std::uint32_t i = 0; i < kEquipmentBoxSlots && !boxed; ++i) {
+                const std::uint32_t slot = sys + kEquipmentBox + i * 12u;
+                if (m.aot_load8(slot) != 1u) { if (free_slot == 0u) free_slot = slot; continue; }
+                boxed = m.aot_load8(slot + 1u) == g.kind && m.aot_load16(slot + 2u) == g.id;
+            }
+            if (!boxed && free_slot != 0u) write_slot(free_slot, g);
+            std::fprintf(stderr, "[mhfu] test gear: kind %u id %u worn%s\n", g.kind, g.id,
+                         boxed ? "" : (free_slot != 0u ? ", added to the box" : ", box full"));
+        }
+    }
+
     void on_vblank(GuestMemory &m) override {
+        apply_test_wealth(m);
         static const char *hunter_env = std::getenv("PSPRECOMP_MHFU_HUNTER_HP");
         static const char *monster_env = std::getenv("PSPRECOMP_MHFU_MONSTER_HP");
         if (hunter_env != nullptr && *hunter_env != '\0') {
