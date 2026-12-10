@@ -24,6 +24,19 @@ spanning several original game engines instead of being tied to one.
 | **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
 | **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first training quest: hunt and carve a Popo, deliver, "Objective cleared!", the reward screen, Quest Results, saving, and back to the Training School. The reward screen's background shows as noise (open bug); walking back into the village is not tested yet | scripted test runs |
 
+Proof, taken automatically by the test runs ([all evidence, with the frame
+and build of each](docs/evidence/README.md)):
+
+| Monster Hunter Freedom Unite | | |
+|---|---|---|
+| ![Raw Meat obtained](docs/evidence/mhfu/quest1_18270_carve.png) | ![Objective cleared](docs/evidence/mhfu/quest1_20700_objective_cleared.png) | ![Back at the Training School](docs/evidence/mhfu/quest1_25900_training_school.png) |
+| Carving the first Popo | "Objective cleared!" | After results and saving, back at the Training School |
+
+| Coded Arms | | MHFU open bug |
+|---|---|---|
+| ![Training briefing](docs/evidence/codedarms/training_2000_menu.png) | ![In the training level](docs/evidence/codedarms/training_6400_in_level.png) | ![Reward screen background as noise](docs/evidence/mhfu/questend1_24000_reward_noise_bug.png) |
+| Save loaded, training briefing | In the level, native PC build | Reward screen: menu works, background is noise |
+
 - **One shared core.** Both games run on the same host (PSP system
   emulation, DirectX 12 renderer, audio, input, Lua, mod tools, test tools).
   Each game adds only a small adapter, so a fix in the core reaches every
