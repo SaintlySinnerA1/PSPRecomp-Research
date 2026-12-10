@@ -149,5 +149,38 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
+        @{
+            # Buying: the general store counter, 8 cross through the
+            # first-visit talk, Buy, Herb, amount 1, "That will be 20z. OK?"
+            # Yes. The money drops by 20 (save_trained has 257z).
+            Name     = 'buy'
+            Stop     = 8000
+            FromSave = 'save_trained'
+            Script   = '@buy_buttons.txt'
+            Walk     = '4000@10300,11150;11120,9260'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LOG_ZENNY = '1' }
+            ShotAt   = @(7100, 7900)
+            Expect   = @('\[mhfu\] zenny: 257 -> 237')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
+            # Forging: Iron Ore and other materials in the Item Box (test
+            # box), 50,000z (test money). The Smithy stall, cross every 200
+            # vblanks: first-visit talk, Weaponcraft, Great Swd/Long Swd,
+            # Buster Sword (500z + 3 Iron Ore), Yes, "Equip this item now?"
+            # Yes. The box loses 3 Iron Ore (id 202).
+            Name     = 'craft'
+            Stop     = 10400
+            FromSave = 'save_trained'
+            Script   = '@craft_buttons.txt'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_ZENNY = '50000'
+                          PSPRECOMP_MHFU_BOX = '202:20,203:20,204:20,292:20,289:20,290:20,298:20' }
+            ShotAt   = @(9300, 10300)
+            Expect   = @('\[mhfu\] test box: item 202 x20', '\[mhfu\] box: item 202 20 -> 17')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
     )
 }

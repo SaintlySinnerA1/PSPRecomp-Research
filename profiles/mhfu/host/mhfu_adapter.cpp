@@ -59,6 +59,8 @@ constexpr std::uint32_t kGameSysPointer = 0x089CC558u;
 constexpr std::uint32_t kZenny = 0x696F0u;            // u32
 constexpr std::uint32_t kPouch = 0x6AEA6u;            // 24 x (u16 item id, u16 count); ids index text table 1
 constexpr std::uint32_t kPouchSlots = 24u;
+constexpr std::uint32_t kBox = 0x3428u;        // Item Box: 1000 x (u16 id, u16 count), in the save
+constexpr std::uint32_t kBoxSlots = 1000u;
 // Quest time left, frames at 30/s counting down: *(0x08A62D9C)+0x10 and
 // *(0x089CBD0C)+0x558 (the same value twice).
 constexpr std::uint32_t kQuestTimerObject = 0x08A62D9Cu;
@@ -438,6 +440,27 @@ public:
     //   PSPRECOMP_MHFU_GEAR=best|k:id,...  once a hunter is loaded, wear these
     //     pieces (kind:id) and put them in the equipment box. The hunter's
     //     look and stats follow at the next area load (a quest departure).
+    // PSPRECOMP_MHFU_LOG_ZENNY=1: log every change of the money once a
+    // hunter is loaded ("[mhfu] zenny: 257 -> 237"), for shop and reward tests.
+    void log_zenny(GuestMemory &m) {
+        static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_LOG_ZENNY"); return e != nullptr && *e == '1'; }();
+        static std::int64_t last = -1;
+        static int stable = 0;
+        if (!on) return;
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        if (!in_ram(sys) || m.aot_load8(sys + kWornSlots) != 1u) return;
+        const std::uint32_t now = m.aot_load32(sys + kZenny);
+        if (last < 0 || stable < 60) {  // the save is still loading over the block
+            stable = (last == static_cast<std::int64_t>(now)) ? stable + 1 : 0;
+            last = now;
+            return;
+        }
+        if (static_cast<std::int64_t>(now) != last) {
+            std::fprintf(stderr, "[mhfu] zenny: %lld -> %u\n", static_cast<long long>(last), now);
+            last = now;
+        }
+    }
+
     void apply_test_wealth(GuestMemory &m) {
         static const char *zenny_env = std::getenv("PSPRECOMP_MHFU_ZENNY");
         static const char *gear_env = std::getenv("PSPRECOMP_MHFU_GEAR");
@@ -528,7 +551,7 @@ public:
                 if (now != last && display_frame_ >= quiet_until) std::fprintf(stderr, "[mhfu] pouch: item %u %u -> %u\n", id, last, now);
                 last = now;
             }
-        ++display_frame_;
+
         if (live_frames < 60 || mhfu::overlay_changes() == done_for) return;
         done_for = mhfu::overlay_changes();
         for (const char *p = env; *p != '\0';) {
@@ -553,9 +576,65 @@ public:
     }
     std::uint32_t display_frame_ = 0u;
 
+    // PSPRECOMP_MHFU_BOX=id:count,...: the same for the Item Box (1000 slots
+    // at GameSys + 0x3428, kept in the save), for crafting tests. Applied
+    // once per overlay change while a hunter is live; changes the game makes
+    // to those items are logged ("[mhfu] box: item 202 10 -> 7").
+    void apply_test_box(GuestMemory &m) {
+        static const char *env = std::getenv("PSPRECOMP_MHFU_BOX");
+        static std::uint32_t done_for = ~0u;
+        static int live_frames = 0;
+        static std::map<std::uint32_t, std::uint32_t> watched;
+        static std::uint32_t seen_overlays = 0u, quiet_until = 0u;
+        if (env == nullptr || *env == '\0') return;
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        if (!in_ram(sys)) return;
+        live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
+        if (mhfu::overlay_changes() != seen_overlays) {
+            seen_overlays = mhfu::overlay_changes();
+            quiet_until = display_frame_ + 600u;
+        }
+        const auto count_of = [&](std::uint32_t id) {
+            std::uint32_t n = 0u;
+            for (std::uint32_t i = 0; i < kBoxSlots; ++i)
+                if (m.aot_load16(sys + kBox + i * 4u) == id) n += m.aot_load16(sys + kBox + i * 4u + 2u);
+            return n;
+        };
+        if (live_frames >= 60 && display_frame_ % 30u == 0u)
+            for (auto &[id, last] : watched) {
+                const std::uint32_t now = count_of(id);
+                if (now != last && display_frame_ >= quiet_until) std::fprintf(stderr, "[mhfu] box: item %u %u -> %u\n", id, last, now);
+                last = now;
+            }
+        if (live_frames < 60 || mhfu::overlay_changes() == done_for) return;
+        done_for = mhfu::overlay_changes();
+        for (const char *p = env; *p != '\0';) {
+            char *end = nullptr;
+            const unsigned long id = std::strtoul(p, &end, 0);
+            if (end == p || *end != ':') break;
+            const unsigned long count = std::strtoul(end + 1, &end, 0);
+            p = *end == ',' ? end + 1 : end;
+            if (id == 0u || id > 0xFFFFu || count == 0u) continue;
+            std::uint32_t slot = 0u;
+            for (std::uint32_t i = 0; i < kBoxSlots && slot == 0u; ++i)
+                if (m.aot_load16(sys + kBox + i * 4u) == id) slot = sys + kBox + i * 4u;
+            for (std::uint32_t i = 0; i < kBoxSlots && slot == 0u; ++i)
+                if (m.aot_load16(sys + kBox + i * 4u) == 0u) slot = sys + kBox + i * 4u;
+            if (slot == 0u) { std::fprintf(stderr, "[mhfu] test box: full, item %lu left out\n", id); continue; }
+            m.aot_store16(slot, static_cast<std::uint16_t>(id));
+            if (m.aot_load16(slot + 2u) < count) m.aot_store16(slot + 2u, static_cast<std::uint16_t>(std::min(count, 99ul)));
+            std::fprintf(stderr, "[mhfu] test box: item %lu x%u in slot %u\n", id,
+                         static_cast<unsigned>(m.aot_load16(slot + 2u)), static_cast<unsigned>((slot - sys - kBox) / 4u));
+            watched[static_cast<std::uint32_t>(id)] = count_of(static_cast<std::uint32_t>(id));
+        }
+    }
+
     void on_vblank(GuestMemory &m) override {
+        log_zenny(m);
         apply_test_wealth(m);
         apply_test_pouch(m);
+        apply_test_box(m);
+        ++display_frame_;
         // PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left
         // (frames at 30 per second, counting down; two copies, both kept) to
         // test time-up failure. Found by diffing two dumps 600 vblanks apart.

@@ -24,7 +24,7 @@ Some items (feel, long play sessions) need a person to play.
 | Item | State | Notes |
 |---|---|---|
 | Pokke Village, free movement, talking to NPCs | ✅ | Elder, Training School |
-| Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Smithy (Equipment Shop stall, 11365, 9415): ~20 ✕ of first-visit talk, then Weaponcraft / Armorcraft / Decorations, weapon groups and the craft list. Buying and forging untested (0z, no materials) |
+| Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Smithy (Equipment Shop stall, 11365, 9415): ~20 ✕ of first-visit talk, then Weaponcraft / Armorcraft / Decorations, weapon groups and the craft list. Buying works (`buy`: Herb, 257z → 237z) and forging works (`craft`: Buster Sword from 3 Iron Ore + 500z, then equipped), 2026-12-10. Armor and upgrades untested |
 | Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
 | Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). "Mountain Herb Picking" taken and departed: the gate's □ "Depart on a Quest" loads the Snowy Mountains camp with "Time limit: 50 min." (regression `elderquest`), and cleared by delivering 10 Mountain Herbs at the camp red box (regression `deliver`, test pouch) |
 | Guild Hall (Gathering Hall, single player) | ⬜ | |

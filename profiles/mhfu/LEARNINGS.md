@@ -711,6 +711,28 @@ seen. Tested: camp, area 1, area 2, back to camp.
   none flagged differently, so whatever lets the hunter up (ivy, a
   scripted climb) is not in this mesh. Open.
 
+## 2026-12-10: Buying, the Item Box, forging
+
+- **Buying:** at the general store counter, 9 presses get through the
+  first-visit talk (any button advances it) to Buy / Sell / Buy (to Box).
+  Buy → Herb → "How many will you buy? 01" → "That will be 20z. OK?
+  [Yes]": the money goes 257z → 237z and the Herb is in the pouch.
+  Items you cannot afford are greyed. Regression `buy`
+  (`PSPRECOMP_MHFU_LOG_ZENNY=1` logs "[mhfu] zenny: 257 -> 237").
+- **Item Box:** 1000 slots of (u16 id, u16 count) at GameSys + 0x3428,
+  ending where the saved pouch copy starts (+0x43C8; the live pouch is
+  +0x6AEA6). Found by buying a Herb "to Box" (slot 0).
+  `PSPRECOMP_MHFU_BOX=id:count,...` fills it (the save load overwrites it
+  once, then it is applied again). Material ids (text table 1): 202 Iron
+  Ore, 203 Earth Crystal, 204 Machalite Ore, 289 Mystery Bone, 290 Unknown
+  Skull, 292 Bone, 298 Wyvern Fang, 340 Giaprey Scale, 382 Kut-Ku Scale.
+- **Forging:** the Smithy, ✕ every 200 vblanks: Weaponcraft → Great
+  Swd/Long Swd → "Create which weapon?" Buster Sword 500z → "Creating
+  this requires the raw materials ... plus 500z. OK? [Yes]" → a before /
+  after attack panel (Bone Kris 98, Buster Sword 288) → "Equip this item
+  now? [Yes]". Each Buster Sword takes 3 Iron Ore (box 20 → 17 → 14 →
+  11 over three). Regression `craft`.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
