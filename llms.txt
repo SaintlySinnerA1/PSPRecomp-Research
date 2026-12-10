@@ -17,6 +17,7 @@
 - [docs/env_switches.tsv](docs/env_switches.tsv): every switch, machine-readable
 - [docs/TESTING.md](docs/TESTING.md): scripted, deterministic test runs and per-game regressions
 - [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are
+- [docs/REFERENCES.md](docs/REFERENCES.md): outside PSP technical references by subject (local library: tools/refs/fetch_refs.sh)
 - [docs/RISKS.md](docs/RISKS.md): what breaks at scale and what guards against it
 
 ## Games (each has a README of facts and a dated LEARNINGS journal ending in open questions)

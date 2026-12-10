@@ -21,6 +21,7 @@ Read in this order:
 0. [docs/FRAMEWORK.md](docs/FRAMEWORK.md): the layers, the adapter, what is shared and what is per game. Then [docs/STANDARDS.md](docs/STANDARDS.md) (units, axes, assets, skeletons, capability names), [docs/TESTING.md](docs/TESTING.md) (one test harness for all games), [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md), [docs/RISKS.md](docs/RISKS.md).
 1. [docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md): what breaks when bringing up a game, and the fix (symptom → cause → fix). **Search it for the exact error text first.**
 2. [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md): the `PSPRECOMP_*` switches for testing and debugging. All 187 are listed in [docs/env_switches.tsv](docs/env_switches.tsv).
+2b. [docs/REFERENCES.md](docs/REFERENCES.md): outside PSP knowledge (pspsdk, uOFW, VFPU manual, hardware docs, PPSSPP) by subject, kept in a local library built by `tools/refs/fetch_refs.sh`. **Look things up there before guessing how the PSP behaves.**
 3. [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are. Check it before "fixing" something that looks odd.
 4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROFILE_GUIDE.md](docs/PROFILE_GUIDE.md), [docs/SOURCE_PROVENANCE.md](docs/SOURCE_PROVENANCE.md): framework structure and rules.
 5. Each game has two files of its own:
