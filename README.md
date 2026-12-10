@@ -195,8 +195,9 @@ from game memory), and the docs say which kind of evidence there is.
 3. **Planning before building.** Bigger changes are planned first, and the
    reasons are recorded in [DECISIONS.md](docs/DECISIONS.md). "Discussion
    between AI assistants" here means helper agents researching or reviewing
-   for the main agent, plus outside reviews the creator passes on; there is
-   no standing panel of AIs.
+   for the main agent, and the creator sometimes planning with ChatGPT and
+   bringing the results (plans, briefs, reviews) to Claude; there is no
+   standing panel of AIs.
 4. **Small steps, compiled every time.** Changes are made in small pieces and
    built straight away; a build error is fixed before anything else.
 5. **Automated play-testing.** Scripted runs drive the games with timed
