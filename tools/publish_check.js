@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// Publish check: run before every push (and before anything becomes public).
+//   node tools/publish_check.js            # files in the index (what a commit would hold)
+//   node tools/publish_check.js --history  # every file in every commit of HEAD
+// Exit code 1 when anything is found. See CONTRIBUTING.md "What never goes in".
+//
+// Personal strings (names, e-mail addresses, home paths) to search for are read
+// from a file OUTSIDE the repo so the check itself does not publish them:
+//   $PUBLISH_CHECK_PRIVATE, else C:/dev/recomp/publish_check.private.txt
+//   (one string per line, case-insensitive; '#' comments).
+"use strict";
+const { execFileSync } = require("child_process");
+const fs = require("fs");
+
+const history = process.argv.includes("--history");
+const git = (...args) => execFileSync("git", args, { maxBuffer: 1 << 30 });
+
+// Paths that are game data, recompiled code, dumps, credentials.
+const forbiddenPath = [
+    [/\.(iso|cso|pbp|prx|elf|pmf|at3|ppm|ram)$/i, "game data or dump"],
+    [/(^|\/)(BOOT|EBOOT|DATA)\.BIN$/i, "game executable or archive"],
+    [/(^|\/)(PSP_GAME|PSP_DATA|SAVEDATA)\//i, "disc or save folder"],
+    [/(^|\/)generated\/|generated_unit_\d+\.cpp$|overlay_table\.inc$/, "recompiled game code"],
+    [/(^|\/)(shots_[^/]*|golden|runs|captures|ram_dump[^/]*|frame_dump[^/]*)\//, "test output / captures"],
+    [/\/re\/out\//, "RE database built from game bytes"],
+    [/\.(erf|gff|mmh|msh|mdb|dds)$/i, "third-party game asset"],
+    [/(^|\/)(\.env(\..*)?|credentials[^/]*\.json|secrets[^/]*\.json|settings\.local\.json|local\.games\.psd1)$/, "credentials or machine-local settings"],
+    [/\.(pem|key|pfx)$/i, "private key"],
+];
+// Large binaries need to be on this list (licence recorded in THIRD_PARTY.md).
+const allowedBinary = [
+    /^profiles\/vcs\/third_party\/ffmpeg\//, /^third_party\//,
+    /\.spv$/,                                              // compiled shaders; the sources sit beside them
+    /^profiles\/vcs\/data\/VCSProject2DFX_Lights\.bin$/,   // from Project2DFX (MIT): tools/import_project2dfx_lights.py
+];
+const kMaxBytes = 2 * 1024 * 1024;
+
+const secretContent = [
+    [/-----BEGIN (RSA |EC |OPENSSH |)PRIVATE KEY-----/, "private key"],
+    [/\bgh[pousr]_[A-Za-z0-9]{36,}\b/, "GitHub token"],
+    [/\bsk-(ant-)?[A-Za-z0-9_-]{20,}\b/, "API key"],
+    [/\bAKIA[0-9A-Z]{16}\b/, "AWS key"],
+    [/\bxox[abp]-[A-Za-z0-9-]{10,}\b/, "Slack token"],
+];
+
+let personal = [];
+const privateFile = process.env.PUBLISH_CHECK_PRIVATE || "C:/dev/recomp/publish_check.private.txt";
+if (fs.existsSync(privateFile)) {
+    personal = fs.readFileSync(privateFile, "utf8").split(/\r?\n/).map((s) => s.trim())
+        .filter((s) => s && !s.startsWith("#")).map((s) => s.toLowerCase());
+} else {
+    console.warn(`note: ${privateFile} not found; personal-string search skipped`);
+}
+
+// [path, blob id] pairs to check.
+let entries = [];
+if (history) {
+    const seen = new Set();
+    for (const commit of git("rev-list", "HEAD").toString().split("\n").filter(Boolean)) {
+        for (const line of git("ls-tree", "-r", commit).toString().split("\n").filter(Boolean)) {
+            const [meta, path] = line.split("\t");
+            const blob = meta.split(" ")[2];
+            const key = path + "\0" + blob;
+            if (!seen.has(key)) { seen.add(key); entries.push([path, blob, commit.slice(0, 8)]); }
+        }
+    }
+} else {
+    for (const line of git("ls-files", "-s").toString().split("\n").filter(Boolean)) {
+        const [meta, path] = line.split("\t");
+        entries.push([path, meta.split(" ")[1], "index"]);
+    }
+}
+
+const problems = [];
+const blobsDone = new Map();
+for (const [path, blob, where] of entries) {
+    for (const [re, why] of forbiddenPath) if (re.test(path)) problems.push(`${where} ${path}: ${why}`);
+    let result = blobsDone.get(blob);
+    if (result === undefined) {
+        result = [];
+        const data = git("cat-file", "blob", blob);
+        const binary = data.subarray(0, 8000).includes(0);
+        if (data.length > kMaxBytes && !allowedBinary.some((re) => re.test(path)))
+            result.push(`large file (${(data.length / 1048576).toFixed(1)} MB)`);
+        if (binary && !allowedBinary.some((re) => re.test(path)) && !/\.(png|jpg|ico|ttf|otf)$/i.test(path))
+            result.push("binary file not on the allow list");
+        if (!binary) {
+            const text = data.toString("utf8");
+            for (const [re, why] of secretContent) if (re.test(text)) result.push(why);
+            const lower = text.toLowerCase();
+            for (const p of personal) if (lower.includes(p)) result.push("personal string (see private list)");
+        }
+        blobsDone.set(blob, result);
+    }
+    for (const r of result) problems.push(`${where} ${path}: ${r}`);
+}
+
+if (problems.length) {
+    console.log(`${problems.length} problem(s):`);
+    for (const p of problems.slice(0, 200)) console.log("  " + p);
+    if (problems.length > 200) console.log(`  ... ${problems.length - 200} more`);
+    process.exit(1);
+}
+console.log(`publish check: ${entries.length} file versions clean`);

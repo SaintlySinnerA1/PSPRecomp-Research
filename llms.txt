@@ -1,0 +1,33 @@
+# PSPRecomp
+
+> Static recompilation of PSP games into native Windows programs, with one shared host runtime, a per-game adapter, a Lua modding platform, and a written record of everything learned. No game data is in this repository; every user builds from their own disc. Read AGENTS.md first: it holds the rules (never commit game data, GPL code is reference only, tests never touch real saves) and the conventions (fix in the right layer, write a journal entry for every fix).
+
+## Start
+
+- [AGENTS.md](AGENTS.md): map of the knowledge, hard rules, build steps, working conventions
+- [docs/FRAMEWORK.md](docs/FRAMEWORK.md): layers, the game adapter, what is shared and what is per game
+- [docs/STANDARDS.md](docs/STANDARDS.md): units, axes, asset formats, skeleton names, capability names
+- [CONTRIBUTING.md](CONTRIBUTING.md): what never goes in, how work is done
+
+## Porting and debugging
+
+- [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md): step by step, from disc to gameplay
+- [docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md): symptom -> cause -> fix from real ports; search it for the exact error text
+- [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md): the PSPRECOMP_* switches
+- [docs/env_switches.tsv](docs/env_switches.tsv): every switch, machine-readable
+- [docs/TESTING.md](docs/TESTING.md): scripted, deterministic test runs and per-game regressions
+- [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are
+- [docs/RISKS.md](docs/RISKS.md): what breaks at scale and what guards against it
+
+## Games (each has a README of facts and a dated LEARNINGS journal ending in open questions)
+
+- [profiles/codedarms/LEARNINGS.md](profiles/codedarms/LEARNINGS.md): Coded Arms, playable, fully named, mod platform
+- [profiles/codedarms/MODDING.md](profiles/codedarms/MODDING.md): Lua mod API
+- [profiles/codedarms/re/symbols.txt](profiles/codedarms/re/symbols.txt): Coded Arms function and global names
+- [profiles/mhfu/README.md](profiles/mhfu/README.md), [profiles/mhfu/LEARNINGS.md](profiles/mhfu/LEARNINGS.md): Monster Hunter Freedom Unite, overlays, first quest
+- [profiles/vcs/README.md](profiles/vcs/README.md): upstream's GTA: Vice City Stories profile
+
+## Data
+
+- [configs/nids.csv](configs/nids.csv): PSP import names (library, NID, name)
+- [THIRD_PARTY.md](THIRD_PARTY.md): licences of everything that came from others

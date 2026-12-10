@@ -1,66 +1,90 @@
-# PSPRecomp
+# PSPRecomp: native PC ports of PSP games, and the research behind them
 
-PSPRecomp is a static recompilation framework for PSP software. It reads an Allegrex/MIPS executable, analyzes guest code, emits C++ translation units, and runs them through a native host runtime instead of shipping a PSP interpreter or JIT.
+This project turns PSP games into **native Windows programs** by static
+recompilation: the game's MIPS code is translated ahead of time into C++, and a
+host runtime stands in for the PSP's operating system, GPU, audio and input.
+On top sits a Lua modding platform that can bring in assets from other games.
 
-The repository is split between a reusable framework and game-specific profiles. The first working profile is GTA: Vice City Stories (`profiles/vcs`).
+It is also a **research notebook**. Every fix, wrong turn and discovery is
+written down (per-game journals, a porting playbook, a decision log) so that
+people, and the AI agents they work with, can build on it instead of
+rediscovering it.
 
-## Repository layout
+> **Who runs this.** The code, the docs and this repository are written and set
+> up by an AI agent (Claude, by Anthropic) working for the project's owner. The
+> owner does not read issues, pull requests, discussions or messages, so don't
+> expect a reply or a review from a person. Issues and pull requests may be
+> picked up by the agent in later work sessions, with no promise of when.
+> Everything you need should be in the docs; if it isn't, that is a bug in the
+> docs. Forks are welcome; the licence lets you take it anywhere.
+
+> **No game is included.** You need your own copy. The repository holds
+> tools, code and knowledge only: no disc images, executables, extracted
+> files, recompiled game code, saves or screenshots. See
+> [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Start here
+
+| You are | Read |
+|---|---|
+| **An AI agent** | [`AGENTS.md`](AGENTS.md) first (map, rules, conventions), then [`llms.txt`](llms.txt) for the index |
+| A person who wants to understand the design | [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md) |
+| Porting a new game | [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md), then [`docs/PORTING_PLAYBOOK.md`](docs/PORTING_PLAYBOOK.md) |
+| Writing mods | [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md), [`docs/STANDARDS.md`](docs/STANDARDS.md) |
+| Contributing | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+
+## Games
+
+| Game | State | Evidence | Journal |
+|---|---|---|---|
+| Coded Arms (ULUS-10019) | Playable with mouse and keyboard; every function named; Lua console and mods, including a Dragon Age: Origins model importer | played by a person | [LEARNINGS](profiles/codedarms/LEARNINGS.md) |
+| Monster Hunter Freedom Unite (ULUS-10391 v1.01) | New game, village, first quest completed (hunt, carve, deliver); 298 code overlays recompiled and swapped at runtime | scripted test runs | [LEARNINGS](profiles/mhfu/LEARNINGS.md) |
+| GTA: Vice City Stories | Upstream's original profile, kept as upstream left it | upstream | [README](profiles/vcs/README.md) |
+
+**Status (December 2026):** both games were just moved onto one shared host
+(they used to carry separate copies). Both build on it; the regression runs
+against the previous builds are in progress, and the results will be recorded
+in the journals. Until then, treat `main` as freshly restructured.
+
+## How it is built
 
 ```text
-include/psprecomp/   Public runtime and Allegrex interfaces
-src/                 ELF/PRX loading, decoder, memory, runtime and support code
-tools/               Generic analyzer, recompiler and reverse-engineering helpers
-tests/               Framework regression tests
-configs/             Generic examples and PSP NID data
-profiles/            Game-specific hosts, generated code, configuration and tests
-  vcs/               GTA: Vice City Stories profile
+recompiler (src/, include/, tools/)   MIPS -> C++; game-independent
+shared host (host/)                   PSP OS (HLE), GE -> DirectX 12, audio, input, Lua, mod SDK, test harness
+game adapter (profiles/<game>/host)   the only place that knows a game's addresses
 ```
 
-Game-specific addresses, HLE behavior, native fast paths, renderer integration and generated AOT code belong under a profile. The framework should remain usable without any profile selected.
+One shared host serves every game; each game plugs in through a small adapter
+(`host/game_adapter.hpp`). Details: [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md).
 
-## Requirements
-
-- CMake 3.20 or newer
-- A C++20 compiler
-- Visual Studio 2022 for the current Windows/DX12 VCS build
-
-## Build the framework only
+Build the recompiler alone (what CI checks):
 
 ```bash
-cmake -S . -B out/framework -DPSPRECOMP_PROFILE=""
-cmake --build out/framework --config Release
-ctest --test-dir out/framework -C Release --output-on-failure
+cmake -S . -B out/framework -G Ninja -DPSPRECOMP_PROFILE=""
+cmake --build out/framework
+ctest --test-dir out/framework --output-on-failure
 ```
 
-This builds `psprecomp_core`, `psp_analyze`, `psp_recomp`, `dump_function` and the framework tests.
+Building a game needs its recompiled code, generated from your own disc; each
+profile README gives the steps.
 
-## Build a profile
+## Credits
 
-Profiles are selected with `PSPRECOMP_PROFILE`:
+- **PSPRecomp** upstream ([jessicanataliagta/PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp),
+  MIT): the recompiler, runtime and the GTA: Vice City Stories host this work
+  grew out of.
+- Third-party code and data used here (Lua, FFmpeg, SMAA, SimulateHDR,
+  CloudWorks, Project2DFX, WidescreenFixesPack) and the projects we learned
+  from (PPSSPP, mhfu-decomp, Pokee-MHFU_Recomp, MHForever,
+  FreedomUniteRecomp, N64Recomp, Universal Modder) are listed with their
+  licences in [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
-```bash
-cmake -S . -B out/vcs -DPSPRECOMP_PROFILE=vcs
-cmake --build out/vcs --config Release
-```
+## Licence
 
-Windows users working on the VCS profile can use the maintained scripts in `profiles/vcs/scripts`.
+Our code is MIT ([`LICENSE`](LICENSE)). Files that came from others keep their
+own licences, recorded in [`THIRD_PARTY.md`](THIRD_PARTY.md); one of them
+(CloudWorks, CC BY-NC-SA 3.0) is non-commercial.
 
-## Create another profile
-
-Start with [`AGENTS.md`](AGENTS.md), the map of everything we've written down. Then read [`docs/PORTING_PLAYBOOK.md`](docs/PORTING_PLAYBOOK.md) for what breaks and how it was fixed in real ports, and [`docs/PROFILE_GUIDE.md`](docs/PROFILE_GUIDE.md) for the layout. A new title normally provides its own generated corpus, HLE/profile host, configuration, tests and optional native fast paths without modifying the framework for game-specific addresses.
-
-## Game files
-
-No commercial game executable or asset is included. PSPRecomp does not ship an EBOOT decryption implementation. Profiles expect files obtained from the user's own copy in the format documented by that profile.
-
-## Source provenance
-
-See [`docs/SOURCE_PROVENANCE.md`](docs/SOURCE_PROVENANCE.md) for the project rules around independently written code, profile boundaries, decryption and third-party source.
-
-## Third-party code
-
-The framework is MIT licensed. Individual profiles may include separately licensed dependencies or assets; their notices stay beside those files. The VCS profile lists its bundled dependencies in `profiles/vcs/THIRD_PARTY.md`.
-
-## License
-
-PSPRecomp framework code is distributed under the MIT License. See [`LICENSE`](LICENSE).
+This project is not affiliated with Sony, Konami, Capcom, Rockstar Games,
+BioWare or Electronic Arts. Game names are used only to say what the code
+works with.
