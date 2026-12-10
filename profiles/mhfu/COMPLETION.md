@@ -40,7 +40,7 @@ Some items (feel, long play sessions) need a person to play.
 | Training School → back to the village | ✅ | `quest1`: Finish Training → Exit School → YES, village by ~27,700 (2026-12-10) |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
 | Every map loads and plays | ⬜ | each map is its own stage overlay |
-| Big monster fights (each monster's overlay) | ⬜ | combat test switches exist (`PSPRECOMP_MHFU_HUNTER_HP`, `_MONSTER_HP`, 2026-12-10); next an event-driven autopilot to reach and fight one |
+| Big monster fights (each monster's overlay) | ⬜ | combat test switches exist (`PSPRECOMP_MHFU_HUNTER_HP`, `_MONSTER_HP`, 2026-12-10); the hunt autopilot (`PSPRECOMP_HUNT`) kills and carves Popos on its own; a big monster not tried yet |
 | Gathering, mining, bug catching, fishing | ⬜ | |
 | Treasure hunting | ⬜ | |
 | Ending / credits | ⬜ | |

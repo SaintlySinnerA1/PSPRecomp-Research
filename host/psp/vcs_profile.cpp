@@ -1820,6 +1820,10 @@ void run_click_navigator(bool gameplay) {
 // the same picture but runs ~10x slower. When no GPU frame arrives (movies
 // are written straight to RAM and shown by the CPU path), the shot is taken
 // from the displayed framebuffer in guest RAM instead.
+// Extra shot vblanks asked for at run time (the hunt autopilot shoots its
+// own events when PSPRECOMP_HUNT_LOG is set).
+std::vector<std::uint64_t> g_extra_shots;
+
 void run_shot_schedule(psprecomp::GuestMemory &memory) {
     static const char *dir = std::getenv("PSPRECOMP_SHOT_DIR");
     if (dir == nullptr || *dir == '\0') return;
@@ -1883,7 +1887,8 @@ void run_shot_schedule(psprecomp::GuestMemory &memory) {
         }
         return;
     }
-    const bool listed = std::find(at.begin(), at.end(), vblank) != at.end();
+    const bool listed = std::find(at.begin(), at.end(), vblank) != at.end() ||
+                        std::find(g_extra_shots.begin(), g_extra_shots.end(), vblank) != g_extra_shots.end();
     if (listed || (every != 0u && vblank != 0u && vblank % every == 0u)) {
         ge_gpu_backend_request_snapshot();
         requested_at = vblank;
@@ -2066,11 +2071,168 @@ void run_walk(psprecomp::GuestMemory &memory) {
     g_walk.ly = static_cast<std::uint8_t>(std::clamp(128.0f - 127.0f * forward, 0.0f, 255.0f));
 }
 
+// PSPRECOMP_HUNT=<start vblank>: the hunt autopilot. Each vblank it picks the
+// nearest live actor from the game adapter (actors(), "actors" capability),
+// walks to it with the camera-relative stick, and inside
+// PSPRECOMP_HUNT_RANGE (default 220 units) taps PSPRECOMP_HUNT_ATTACK (a
+// button mask). When the target's HP reaches 0 it walks onto the body and
+// taps PSPRECOMP_HUNT_CARVE until it is carved out (it leaves the actor list,
+// or its carves_left reaches 0)
+// or after PSPRECOMP_HUNT_CARVES taps (default 20), then
+// takes the next target. PSPRECOMP_HUNT_SHEATHE (a mask) is tapped once
+// before carving, for games whose carve button attacks while armed.
+// PSPRECOMP_HUNT_KIND=k only hunts that kind;
+// PSPRECOMP_HUNT_KILLS=n stops after n kills. A target that gets no closer
+// for 600 vblanks is skipped. Waits while a PSPRECOMP_WALK route is walking.
+// Logs [hunt] lines (PSPRECOMP_HUNT_LOG=N adds positions every N vblanks).
+// Use with the combat test switches for long fights.
+std::uint32_t hunt_buttons = 0u;
+
+void steer_stick(const float eye[3], const float target[3], float ux, float uz) {
+    float fx = target[0] - eye[0], fz = target[2] - eye[2];
+    const float flen = std::sqrt(fx * fx + fz * fz);
+    if (flen < 1e-3f) return;
+    fx /= flen;
+    fz /= flen;
+    const float forward = ux * fx + uz * fz;
+    const float right = ux * -fz + uz * fx;
+    g_walk.active = true;
+    g_walk.lx = static_cast<std::uint8_t>(std::clamp(128.0f + 127.0f * right, 0.0f, 255.0f));
+    g_walk.ly = static_cast<std::uint8_t>(std::clamp(128.0f - 127.0f * forward, 0.0f, 255.0f));
+}
+
+void run_hunt() {
+    static const char *start_text = std::getenv("PSPRECOMP_HUNT");
+    hunt_buttons = 0u;
+    if (start_text == nullptr || *start_text == '\0' || g_walk.active) return;
+    static const std::uint64_t start = std::strtoull(start_text, nullptr, 0);
+    static const std::uint32_t attack = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_HUNT_ATTACK"));
+    static const std::uint32_t carve = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_HUNT_CARVE"));
+    static const std::uint32_t sheathe = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_HUNT_SHEATHE"));
+    static const std::uint64_t carves = parse_environment_u64("PSPRECOMP_HUNT_CARVES", 20u);
+    static const std::uint64_t kills_wanted = parse_environment_u64("PSPRECOMP_HUNT_KILLS", ~0ull);
+    static const float range = static_cast<float>(parse_environment_u64("PSPRECOMP_HUNT_RANGE", 220u));
+    static const char *kind_text = std::getenv("PSPRECOMP_HUNT_KIND");
+    enum class Phase { Seek, Carve, Done };
+    static Phase phase = Phase::Seek;
+    static std::uint32_t target_id = 0u;
+    static host::Vec3 body{};
+    static std::uint64_t carved = 0u, kills = 0u, phase_since = 0u, best_since = 0u;
+    static float best = 0.0f;
+    static std::vector<std::uint32_t> skipped;
+    if (display_vblank_index < start || phase == Phase::Done) return;
+    if (!host::game().has(host::kCapActors)) {
+        std::cerr << "[hunt] the game adapter has no actors(); hunt off\n";
+        phase = Phase::Done;
+        return;
+    }
+    host::CameraState camera;
+    std::vector<host::Actor> actors;
+    if (!host::game().camera(camera) || !host::game().actors(actors)) return;
+    const float eye[3] = {camera.eye.x, camera.eye.y, camera.eye.z};
+    host::Vec3 player = camera.target;
+    host::game().player_position(player);
+    const float me[3] = {player.x, player.y, player.z};
+    const auto distance_to = [&](const host::Vec3 &p) { return std::hypot(p.x - me[0], p.z - me[2]); };
+    const auto tap = [&](std::uint32_t mask, std::uint64_t period) {
+        if ((display_vblank_index - phase_since) % period < 6u) hunt_buttons |= mask;
+    };
+    const auto walk_to = [&](const host::Vec3 &p, float d) { steer_stick(eye, me, (p.x - me[0]) / d, (p.z - me[2]) / d); };
+    const host::Actor *target = nullptr;
+    for (const host::Actor &a : actors) if (a.id == target_id) target = &a;
+    if (phase == Phase::Seek) {
+        if (target == nullptr || target->hp <= 0.0f) {
+            if (target != nullptr) {  // it died
+                ++kills;
+                body = target->position;
+                carved = 0u;
+                phase = Phase::Carve;
+                phase_since = display_vblank_index;
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " killed 0x" << std::hex << target_id << std::dec
+                          << " (kills " << kills << ")\n";
+                return;
+            }
+            target = nullptr;
+            float nearest = 0.0f;
+            for (const host::Actor &a : actors) {
+                if (a.hp <= 0.0f || (kind_text != nullptr && a.kind != std::atoi(kind_text))) continue;
+                if (std::find(skipped.begin(), skipped.end(), a.id) != skipped.end()) continue;
+                const float d = distance_to(a.position);
+                if (target == nullptr || d < nearest) { target = &a; nearest = d; }
+            }
+            if (target == nullptr) {
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " nothing left to hunt (kills " << kills << ")\n";
+                phase = Phase::Done;
+                return;
+            }
+            target_id = target->id;
+            best = nearest;
+            best_since = display_vblank_index;
+            phase_since = display_vblank_index;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " target 0x" << std::hex << target_id << std::dec
+                      << " kind " << target->kind << " hp " << target->hp << " at " << nearest << " units\n";
+        }
+        const float d = distance_to(target->position);
+        static const std::uint64_t log_every = parse_environment_u64("PSPRECOMP_HUNT_LOG");
+        if (log_every != 0u && display_vblank_index % log_every == 0u)
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " me (" << me[0] << "," << me[2] << ") target ("
+                      << target->position.x << "," << target->position.z << ") hp " << target->hp << " d " << d << "\n";
+        if (d < best - 15.0f) { best = d; best_since = display_vblank_index; }
+        if (d > range) {
+            if (display_vblank_index - best_since > 600u) {
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " no progress on 0x" << std::hex << target_id
+                          << std::dec << ", skipped\n";
+                skipped.push_back(target_id);
+                target_id = 0u;
+                return;
+            }
+            walk_to(target->position, d);
+        } else {
+            best_since = display_vblank_index;
+            // Face it with a short nudge, then attack.
+            if ((display_vblank_index - phase_since) % 24u == 0u) walk_to(target->position, d);
+            tap(attack, 24u);
+        }
+        return;
+    }
+    // Carve: stand on the body, tap the carve button.
+    if (target != nullptr) body = target->position;  // a body can still slide after the kill
+    const float d = distance_to(body);
+    static const std::uint64_t carve_log = parse_environment_u64("PSPRECOMP_HUNT_LOG");
+    if (carve_log != 0u && display_vblank_index % carve_log == 0u) {
+        std::cerr << "[hunt] vblank=" << display_vblank_index << " carving: me (" << me[0] << "," << me[2]
+                  << ") body (" << body.x << "," << body.z << ") d " << d << " taps " << carved
+                  << " carves left " << (target != nullptr ? target->carves_left : -1) << "\n";
+        g_extra_shots.push_back(display_vblank_index + 2u);
+    }
+    // The first carve taps also close a kill dialog; then one sheathe tap (with
+    // a weapon drawn the carve button may attack instead), 90 vblanks in.
+    const std::uint64_t since = display_vblank_index - phase_since;
+    if (since >= 90u && since < 96u) hunt_buttons |= sheathe;
+    if (since < 90u) tap(carve, 60u);
+    if (since < 120u) return;
+    if (d > range && since < 400u) {  // where it stood to attack is close enough to carve
+        walk_to(body, d);
+        return;
+    }
+    // Carved out: the body left the list, or the game says no carves are left.
+    const bool gone = target == nullptr || target->carves_left == 0;
+    if (!gone) tap(carve, 60u);
+    if (gone || ((display_vblank_index - phase_since) % 60u == 5u && ++carved >= carves)) {
+        std::cerr << "[hunt] vblank=" << display_vblank_index
+                  << (gone ? " body carved out after " : " body still there after ") << carved << " carve taps\n";
+        target_id = 0u;
+        phase = kills >= kills_wanted ? Phase::Done : Phase::Seek;
+        if (phase == Phase::Done) std::cerr << "[hunt] done (kills " << kills << ")\n";
+    }
+}
+
 // Every displayed vblank: the shared test harness (docs/DIAGNOSTICS.md).
 void run_test_harness(psprecomp::GuestMemory &memory) {
     run_shot_schedule(memory);
     run_watch(memory);
     run_walk(memory);
+    run_hunt();
 }
 
 void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
@@ -2246,7 +2408,7 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | click_nav_buttons;
+                            live_control().buttons | click_nav_buttons | hunt_buttons;
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
     }

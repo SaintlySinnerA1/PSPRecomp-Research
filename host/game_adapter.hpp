@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 1;
+constexpr int kGameAdapterVersion = 2;  // 2: actors()
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -50,6 +50,15 @@ std::uint32_t capability_from_name(const std::string &name);
 
 struct Vec3 {
     float x{}, y{}, z{};
+};
+
+// One of the game's own characters (kCapActors): monsters, NPCs.
+struct Actor {
+    std::uint32_t id{};    // stable while the actor lives (e.g. its guest address)
+    std::int32_t kind{};   // the game's own type number
+    Vec3 position;
+    float hp{};            // <= 0: dead
+    std::int32_t carves_left{-1};  // for games with carving; -1 = not known
 };
 
 struct CameraState {
@@ -106,6 +115,8 @@ public:
     virtual bool player_health(float & /*hp*/, float & /*max*/) const { return false; }
     virtual bool set_player_health(float) { return false; }
     virtual bool teleport(const Vec3 &) { return false; }
+    // The game's characters right now (kCapActors); false if not available.
+    virtual bool actors(std::vector<Actor> &) const { return false; }
 
     // ---- Lua ---------------------------------------------------------------
     // The game's own extras on top of the shared SDK (game.* functions that

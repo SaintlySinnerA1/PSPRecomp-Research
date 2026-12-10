@@ -34,5 +34,23 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 30
         }
+        @{
+            # The hunt autopilot (docs/DIAGNOSTICS.md): quest1's walk to area 1,
+            # then no script: find, kill and carve two Popos. Event-driven, so
+            # it tolerates runs that are not exactly repeatable.
+            Name     = 'hunt'
+            Stop     = 23000
+            FromSave = 'save_village'
+            Script   = '@hunt_buttons.txt'
+            Walk     = '@hunt_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_DETOUR_FROM = '19700'
+                          PSPRECOMP_HUNT = '17300'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_CARVE = '0x2000'
+                          PSPRECOMP_HUNT_SHEATHE = '0x8000'; PSPRECOMP_HUNT_KIND = '70'; PSPRECOMP_HUNT_KILLS = '2'
+                          PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(17000)
+            Expect   = @('\[hunt\] vblank=\d+ killed .*\(kills 2\)', '\[hunt\] vblank=\d+ body carved out')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 30
+        }
     )
 }

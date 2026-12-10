@@ -372,6 +372,34 @@ two movie shots (6,800 the title logo, 8,200 a Tigrex).
 - Not yet checked: god mode under real damage (nothing in Basic Practice
   hits back) and whether big monsters use the same list.
 
+## 2026-12-10: The hunt autopilot
+
+The combat switches only help if a script can still finish the fight, and
+fixed-time scripts can't: a kill lands at a different vblank each run
+(runs are not exactly repeatable). So the harness got an event-driven
+autopilot, `PSPRECOMP_HUNT` (shared, in `vcs_profile.cpp`), fed by a new
+adapter query `actors()` (`GameAdapter` version 2: id, kind, position, HP,
+carves left). It walks to the nearest live monster, taps attack in range,
+then sheathes and carves until the body is carved out.
+
+What it took to get carving right (each was a wrong turn first):
+- **Camera target is not the hunter.** The look-at point drifts away while
+  the hunter stands still (it "walked" 1,500 units in a straight line with
+  no stick input). `player_position()` now reads the hunter object's +0x80.
+- **Monster +0x5D0 is not a position.** It holds still, then jumps to the
+  hunter's exact position: likely "where it was last hit". +0x40 is live.
+- **○ with a weapon drawn attacks** (the scripted `quest1` presses □ to
+  sheathe first), so the autopilot taps `_SHEATHE` once after the kill
+  dialog.
+- **Running at the body overshoots it.** A "face the body" nudge was a full
+  stick run past it. Carving from where the hunter stood to attack works.
+- **Carved out:** the body can stay in the list. Byte +0x54F went 1 → 0 on
+  the carve (3 → 2 → 1 in the scripted run), then the slot was reused.
+
+Result (run `hunt17`, Basic Practice): two Popos killed and carved out
+with no button script after the walk to area 1. The other three were not
+reachable (not loaded in this area).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

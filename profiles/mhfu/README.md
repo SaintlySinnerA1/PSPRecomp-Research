@@ -151,8 +151,8 @@ The save state machine is `sub_088BA870`; its object holds the state at +0xC. Th
 | [0x089CBD04] | active camera: +0x00 FOV, +0x04 far, +0x08 aspect, **+0x20 eye, +0x30 look-at = hunter** (village and hunts) |
 | stage overlay +0x41C (village 0x09D6351C) | zone table: x, y, z, radius, type, id per 24-byte entry (doors, signs, tutorial triggers) |
 | village 0x09D635C0.. | talk points (type 6): Elder (10509, 8533) id 0x11 |
-| [0x08A62D7C] | the hunter: int16 **+0x324 HP** (green bar), **+0x45E max HP** (bar frame) |
-| [0x09C122B0] +0x1220 | 20 monster pointers; each monster: int16 **+0x2E4 HP**, +0x1E8 kind byte (Popo 0x46) |
+| [0x08A62D7C] | the hunter: +0x80 position (x, y, z floats), int16 **+0x324 HP** (green bar), **+0x45E max HP** (bar frame) |
+| [0x09C122B0] +0x1220 | 20 monster pointers; each monster: +0x40 position, int16 **+0x2E4 HP**, +0x1E8 kind byte (Popo 0x46), +0x54F carves left (byte, Popo-tested) |
 
 **Controls** (the game's own): stick moves; in the village □ is the action (doors, bed, talk); on a hunt ○ is the action (supply box, gather) and Start opens the quest menu (□ there zooms the map). Text pages: ✕ next, Left/Right turn pages, ○ exits tutorials. Yes/No prompts start on No.
 
