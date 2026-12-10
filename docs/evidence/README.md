@@ -7,6 +7,9 @@ at a fixed frame (vblank), then shrunk to the PSP's 480×272 with
 script reach the same frame, so each image can be reproduced with your own
 copy of the game.
 
+Exception: the Dragon Age crossover images at the end are development
+captures (1280×720 JPEG), not scripted test frames.
+
 Rules (enforced by `tools/publish_check.js`): only here, at most 300 KB each,
 each listed below. No video, no asset dumps, no full-size captures. Game
 images belong to their publishers and are shown only to document what this
@@ -34,3 +37,20 @@ Build: commit 98468e7. Scenarios: `profiles/codedarms/test/regress.psd1`.
 |---|---|---|
 | `codedarms/training_2000_menu.png` | `training`, 2,000 | Save loaded; the Sector 00 Training briefing before the level loads |
 | `codedarms/training_6400_in_level.png` | `training`, 6,400 | In the training level after the Lua probe spawned enemies and the scripted walk |
+
+## Coded Arms × Dragon Age: Origins (crossover mods)
+
+Captured during development sessions, 7–8 December 2026, with the mods in
+`profiles/codedarms/mods/` (`dao_dragon`, `ca_puppets`). Dragon Age content
+(models, animations, the Mountain Top level, sounds) was loaded at run time
+from a locally installed copy of the game; no Dragon Age files are in this
+repository. Dragon Age: Origins belongs to Electronic Arts / BioWare.
+
+| Image | Shows |
+|---|---|
+| `codedarms/dao_dragon_soldiers.jpg` | The High Dragon and Dragon Age soldiers fighting in a Dragon Age level, with the Coded Arms HUD and pistol |
+| `codedarms/dao_dragon_fire.jpg` | The dragon breathing fire (a mod sprite effect using Dragon Age's flame texture) |
+| `codedarms/dao_dragon_war.jpg` | "Dragon War" scenario: the dragon against an army of soldiers on the mountain |
+| `codedarms/dao_puppets_retarget.jpg` | Coded Arms soldier models playing retargeted Dragon Age animations (labels above each); a Dragon Age soldier on the left plays the original |
+| `codedarms/dao_darkspawn_horde.jpg` | Ferelden soldiers against a darkspawn horde (hurlocks and genlocks); unit counts at the top |
+| `codedarms/dao_archers.jpg` | Archers with Dragon Age bows and quivers; the horde in the distance |

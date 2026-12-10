@@ -37,6 +37,19 @@ and build of each](docs/evidence/README.md)):
 | ![Training briefing](docs/evidence/codedarms/training_2000_menu.png) | ![In the training level](docs/evidence/codedarms/training_6400_in_level.png) | ![Reward screen background as noise](docs/evidence/mhfu/questend1_24000_reward_noise_bug.png) |
 | Save loaded, training briefing | In the level, native PC build | Reward screen: menu works, background is noise |
 
+Crossover experiment: **Dragon Age: Origins** content running inside Coded Arms
+through the Lua mod layer (`profiles/codedarms/mods/`). Models, animations,
+levels and sounds are read at run time from your own installed copy of Dragon
+Age; none of it is in this repository. These are captures from development
+sessions in December 2026, not automated tests.
+
+| Dragon Age in Coded Arms | | |
+|---|---|---|
+| ![High Dragon with soldiers](docs/evidence/codedarms/dao_dragon_soldiers.jpg) | ![The dragon breathes fire](docs/evidence/codedarms/dao_dragon_fire.jpg) | ![Dragon War on the mountain](docs/evidence/codedarms/dao_dragon_war.jpg) |
+| The High Dragon and Dragon Age soldiers in a Dragon Age level | Fire breath, with the Coded Arms HUD | "Dragon War": the dragon against a soldier army |
+| ![Coded Arms soldiers playing Dragon Age animations](docs/evidence/codedarms/dao_puppets_retarget.jpg) | ![Darkspawn horde](docs/evidence/codedarms/dao_darkspawn_horde.jpg) | ![Archers with quivers](docs/evidence/codedarms/dao_archers.jpg) |
+| Coded Arms soldiers playing Dragon Age animations (a Dragon Age soldier on the left for comparison) | Soldiers against a darkspawn horde | Archers with Dragon Age bows and quivers |
+
 - **One shared core.** Both games run on the same host (PSP system
   emulation, DirectX 12 renderer, audio, input, Lua, mod tools, test tools).
   Each game adds only a small adapter, so a fix in the core reaches every
