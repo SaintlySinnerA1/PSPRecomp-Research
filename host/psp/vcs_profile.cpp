@@ -2118,7 +2118,7 @@ void run_hunt() {
     static std::uint32_t target_id = 0u;
     static host::Vec3 body{};
     static std::uint64_t carved = 0u, kills = 0u, phase_since = 0u, best_since = 0u;
-    static float best = 0.0f;
+    static float best = 0.0f, best_hp = 0.0f;
     static std::vector<std::uint32_t> skipped;
     if (display_vblank_index < start || phase == Phase::Done) return;
     if (!host::game().has(host::kCapActors)) {
@@ -2161,12 +2161,18 @@ void run_hunt() {
                 if (target == nullptr || d < nearest) { target = &a; nearest = d; }
             }
             if (target == nullptr) {
+                if (!skipped.empty()) {  // give the skipped ones another try
+                    std::cerr << "[hunt] vblank=" << display_vblank_index << " retrying " << skipped.size() << " skipped\n";
+                    skipped.clear();
+                    return;
+                }
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " nothing left to hunt (kills " << kills << ")\n";
                 phase = Phase::Done;
                 return;
             }
             target_id = target->id;
             best = nearest;
+            best_hp = target->hp;
             best_since = display_vblank_index;
             phase_since = display_vblank_index;
             std::cerr << "[hunt] vblank=" << display_vblank_index << " target 0x" << std::hex << target_id << std::dec
@@ -2177,7 +2183,10 @@ void run_hunt() {
         if (log_every != 0u && display_vblank_index % log_every == 0u)
             std::cerr << "[hunt] vblank=" << display_vblank_index << " me (" << me[0] << "," << me[2] << ") target ("
                       << target->position.x << "," << target->position.z << ") hp " << target->hp << " d " << d << "\n";
+        // Progress: getting closer, or doing damage (a hit monster may flee
+        // to just outside the attack range).
         if (d < best - 15.0f) { best = d; best_since = display_vblank_index; }
+        if (target->hp < best_hp) { best_hp = target->hp; best = d; best_since = display_vblank_index; }
         if (d > range) {
             if (display_vblank_index - best_since > 600u) {
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " no progress on 0x" << std::hex << target_id
@@ -3297,6 +3306,80 @@ std::uint32_t load_savedata_file(psprecomp::Runtime &runtime, std::uint32_t para
     return 0u;
 }
 
+// PARAM.SFO for a save folder, as the PSP writes it on SAVE and MAKEDATA:
+// the game's sfoParam block (@0x80: title[0x80], savedataTitle[0x80],
+// detail[0x400], parentalLevel u8; layout as in pspsdk's
+// psputility_savedata.h) in the public PSF format ("\0PSF", version 1.1,
+// a key table and a data table; keys sorted). MHFU's Data Install check
+// counts the folder's system files (ICON0, PIC1, PARAM.SFO) and refuses
+// the install when one is missing.
+bool write_savedata_param_sfo(psprecomp::Runtime &runtime, std::uint32_t parameter_address) {
+    auto &memory = runtime.memory();
+    const std::uint32_t sfo = parameter_address + 0x80u;
+    const std::string game = read_fixed_string(memory, parameter_address + kSavedataGameNameOffset, 13u);
+    const std::string save = read_fixed_string(memory, parameter_address + kSavedataSaveNameOffset, 20u);
+    struct Entry { std::string key; std::vector<std::uint8_t> value; std::uint32_t max; bool text; };
+    const auto text = [](const std::string &s, std::uint32_t max) {
+        Entry e{"", std::vector<std::uint8_t>(s.begin(), s.end()), max, true};
+        if (e.value.size() >= max) e.value.resize(max - 1u);
+        e.value.push_back(0u);
+        return e;
+    };
+    std::vector<Entry> entries;
+    auto add = [&](const char *key, Entry e) { e.key = key; entries.push_back(std::move(e)); };
+    add("CATEGORY", text("MS", 4u));
+    const std::uint32_t parental = memory.load8(sfo + 0x500u);
+    add("PARENTAL_LEVEL", Entry{"", {static_cast<std::uint8_t>(parental), 0u, 0u, 0u}, 4u, false});
+    add("SAVEDATA_DETAIL", text(read_fixed_string(memory, sfo + 0x100u, 0x400u), 0x400u));
+    add("SAVEDATA_DIRECTORY", text(game + save, 64u));
+    add("SAVEDATA_TITLE", text(read_fixed_string(memory, sfo + 0x80u, 0x80u), 0x80u));
+    add("TITLE", text(read_fixed_string(memory, sfo, 0x80u), 0x80u));
+    std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) { return a.key < b.key; });
+
+    std::vector<std::uint8_t> keys, data;
+    std::vector<std::uint8_t> index;
+    const auto put16 = [](std::vector<std::uint8_t> &v, std::uint32_t x) { v.push_back(x & 0xFFu); v.push_back((x >> 8u) & 0xFFu); };
+    const auto put32 = [&](std::vector<std::uint8_t> &v, std::uint32_t x) { put16(v, x & 0xFFFFu); put16(v, x >> 16u); };
+    for (const Entry &e : entries) {
+        put16(index, static_cast<std::uint32_t>(keys.size()));
+        put16(index, e.text ? 0x0204u : 0x0404u);  // utf-8 text / u32
+        put32(index, static_cast<std::uint32_t>(e.value.size()));
+        put32(index, e.max);
+        put32(index, static_cast<std::uint32_t>(data.size()));
+        keys.insert(keys.end(), e.key.begin(), e.key.end());
+        keys.push_back(0u);
+        data.insert(data.end(), e.value.begin(), e.value.end());
+        data.resize(data.size() + (e.max - e.value.size()), 0u);
+    }
+    while (keys.size() % 4u != 0u) keys.push_back(0u);
+    const std::uint32_t key_table = 20u + static_cast<std::uint32_t>(index.size());
+    const std::uint32_t data_table = key_table + static_cast<std::uint32_t>(keys.size());
+    std::vector<std::uint8_t> out = {0u, 'P', 'S', 'F'};
+    put32(out, 0x00000101u);
+    put32(out, key_table);
+    put32(out, data_table);
+    put32(out, static_cast<std::uint32_t>(entries.size()));
+    out.insert(out.end(), index.begin(), index.end());
+    out.insert(out.end(), keys.begin(), keys.end());
+    out.insert(out.end(), data.begin(), data.end());
+    const auto path = savedata_directory(runtime, parameter_address) / "PARAM.SFO";
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    if (!file) return false;
+    file.write(reinterpret_cast<const char *>(out.data()), static_cast<std::streamsize>(out.size()));
+    return file.good();
+}
+
+// The folder's system files: icons (when the game supplies them) and PARAM.SFO.
+bool write_savedata_system_files(psprecomp::Runtime &runtime, std::uint32_t parameter_address) {
+    return write_savedata_auxiliary(runtime, parameter_address, kSavedataIcon0Offset, "ICON0.PNG") &&
+           write_savedata_auxiliary(runtime, parameter_address, kSavedataIcon1Offset, "ICON1.PMF") &&
+           write_savedata_auxiliary(runtime, parameter_address, kSavedataPic1Offset, "PIC1.PNG") &&
+           write_savedata_auxiliary(runtime, parameter_address, kSavedataSnd0Offset, "SND0.AT3") &&
+           write_savedata_param_sfo(runtime, parameter_address);
+}
+
 std::uint32_t save_savedata_file(psprecomp::Runtime &runtime, std::uint32_t parameter_address,
                                  const std::filesystem::path &path, bool raw_mode) {
     const std::uint32_t source = runtime.memory().load32(parameter_address + kSavedataDataBufferOffset);
@@ -3306,14 +3389,7 @@ std::uint32_t save_savedata_file(psprecomp::Runtime &runtime, std::uint32_t para
         return raw_mode ? 0x80110328u : 0x80110388u;
     }
     if (!write_guest_file(runtime, path, source, size)) return raw_mode ? 0x80110329u : 0x80110385u;
-    if (!raw_mode) {
-        if (!write_savedata_auxiliary(runtime, parameter_address, kSavedataIcon0Offset, "ICON0.PNG") ||
-            !write_savedata_auxiliary(runtime, parameter_address, kSavedataIcon1Offset, "ICON1.PMF") ||
-            !write_savedata_auxiliary(runtime, parameter_address, kSavedataPic1Offset, "PIC1.PNG") ||
-            !write_savedata_auxiliary(runtime, parameter_address, kSavedataSnd0Offset, "SND0.AT3")) {
-            return 0x80110385u;
-        }
-    }
+    if (!raw_mode && !write_savedata_system_files(runtime, parameter_address)) return 0x80110385u;
     return 0u;
 }
 
@@ -3457,7 +3533,7 @@ void write_psp_datetime(psprecomp::GuestMemory &memory, std::uint32_t address,
 // result counts @12, entry arrays @24; each entry is 80 bytes (mode, pad,
 // u64 size, three ScePspDateTime, name[16]). ICON0/ICON1/PIC1/SND0/PARAM.SFO
 // are "system" files. The PSP sorts the rest into secure/normal from
-// PARAM.SFO's file list, which our saves don't write, so data files go to
+// PARAM.SFO's file list, which our PARAM.SFO does not carry, so data files go to
 // the normal list (or the secure list when the game gave no normal list).
 std::uint32_t list_savedata_files(psprecomp::Runtime &runtime, std::uint32_t parameter_address) {
     auto &memory = runtime.memory();
@@ -3501,6 +3577,10 @@ std::uint32_t list_savedata_files(psprecomp::Runtime &runtime, std::uint32_t par
         memory.copy_in(entry + 64u, bytes);
     }
     for (const auto &list : lists) memory.store32(list.count_address, list.count);
+    if (std::getenv("PSPRECOMP_SAVEDATA_DIAG") != nullptr)
+        std::cerr << "[hle] savedata files: secure " << lists[0].count << "/" << lists[0].max << " normal "
+                  << lists[1].count << "/" << lists[1].max << " system " << lists[2].count << "/" << lists[2].max
+                  << " (" << files.size() << " files in the folder)\n";
     return 0u;
 }
 
@@ -3578,7 +3658,10 @@ std::uint32_t execute_savedata_operation(psprecomp::Runtime &runtime, std::uint3
     case 11u: // LIST
         return list_savedata_directories(runtime, parameter_address);
     case 13u: // MAKEDATASECURE
-    case 14u: // MAKEDATA
+    case 14u: // MAKEDATA: also creates the folder's system files
+        if (const std::uint32_t result = save_savedata_file(runtime, parameter_address, data_path, true); result != 0u)
+            return result;
+        return write_savedata_system_files(runtime, parameter_address) ? 0u : 0x80110329u;
     case 17u: // WRITEDATASECURE
     case 18u: // WRITEDATA
         return save_savedata_file(runtime, parameter_address, data_path, true);

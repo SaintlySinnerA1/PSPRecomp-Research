@@ -400,11 +400,35 @@ Result (run `hunt17`, Basic Practice): two Popos killed and carved out
 with no button script after the walk to area 1. The other three were not
 reachable (not loaded in this area).
 
+## 2026-12-10: Options, and Data Install needs PARAM.SFO
+
+- **Options** (Game Menu, Down ×2): Language, Sound, BGM/FX level, Quick
+  Continue, Background Loading, Data Install, Default Settings. Right
+  toggles a value; ○ asks "Save Game Settings?" (Yes is the default), then
+  "overwrite?", and saves (savedata mode 1, result 0).
+- **Data Install** (Game Menu, Down ×4; three ✕ pages, then Left + ✕ on
+  "Install the Install Data?"): MAKEDATASECURE (mode 13) then 183
+  WRITEDATA calls (mode 18) into `ULUS10391DAT`, 605 MB, done before vblank
+  20,000 at test speed. It ends with "Data Install option has been set to
+  ON".
+- **Bug: the option would not turn ON afterwards.** Right on "DATA INSTALL"
+  lists the folder (FILES, mode 12) and stayed OFF. The game asks for up
+  to 3 system files and we returned 0: our MAKEDATA wrote only the data
+  file, and no save ever wrote PARAM.SFO. Copying the icons in (2 of 3)
+  was not enough; a placeholder PARAM.SFO (3 of 3) turned it ON. Fix in
+  the shared host: MAKEDATA and the normal saves now write the icons the
+  game supplies and a real PARAM.SFO (PSF 1.1 from the game's sfoParam
+  block). Every save folder now has one, as on a PSP.
+- **Still open:** after "Save Game Settings" (the game loads the save,
+  then writes it), Options shows DATA INSTALL OFF again, and a fresh boot
+  opens no installed file (`PSPRECOMP_IO_DIAG`). Not chased further: on
+  PC the install only shortens UMD loads.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
 - ~~Training School → back to the village~~: works; `quest1` now ends in the village (Finish Training → Exit School → "Return to Pokke Village?" Left, ✕; `arcade_task → lobby_task`, `stage098 → stage139`).
-- Data Install: try it now that FILES/GETSIZE answer.
+- Data Install: the ON setting is lost at "Save Game Settings" and installed files are never read (entry above); low priority.
 - ~~Combat test switches~~: `PSPRECOMP_MHFU_HUNTER_HP` and `PSPRECOMP_MHFU_MONSTER_HP` (above). Still to do: a monster freeze (only to isolate a bug), and checking god mode against real damage.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
 - Verify the addresses taken from Pokee (system pointer 0x089CC558, pad 0x08A62D94).

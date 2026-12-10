@@ -16,8 +16,8 @@ Some items (feel, long play sessions) need a person to play.
 | Character creation, name entry (OSK) | ✅ | name auto-accepted (`MHFU_OSK_TEXT`) |
 | New save, save at the bed, Continue | ✅ | `save_village` |
 | Saving after a quest | ✅ | `quest1` |
-| Data Install (`ULUS10391DAT`) | ⬜ | FILES/GETSIZE now implemented; install not tried yet |
-| Options menu (sound, controls, display) | ⬜ | |
+| Data Install (`ULUS10391DAT`) | 🟡 | install completes (183 files, 605 MB) and the option turns ON once saves carry PARAM.SFO (2026-12-10); the ON is lost at "Save Game Settings" and the game never reads the installed files. Little value on PC (it only shortens UMD loads) |
+| Options menu (sound, controls, display) | ✅ | opens from the Game Menu, Right toggles (Quick Continue ON), "Save Game Settings" saves (2026-12-10) |
 | Importing a Freedom 2 save | ➖ | |
 
 ## 2. Village and hubs
