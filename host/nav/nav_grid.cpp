@@ -103,7 +103,7 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
     // layers whose body span it is inside.
     std::vector<std::uint8_t> blocked(layers_.size(), 0u);
     for (const auto &t : triangles) {
-        if (t.kind != CollisionTriangle::Kind::Solid || t.normal.y >= settings_.floor_min_normal_y) continue;
+        if (t.kind == CollisionTriangle::Kind::Water || t.normal.y >= settings_.floor_min_normal_y) continue;
         const float span = std::max({std::hypot(t.v[1].x - t.v[0].x, t.v[1].z - t.v[0].z, t.v[1].y - t.v[0].y),
                                      std::hypot(t.v[2].x - t.v[0].x, t.v[2].z - t.v[0].z, t.v[2].y - t.v[0].y),
                                      std::hypot(t.v[2].x - t.v[1].x, t.v[2].z - t.v[1].z, t.v[2].y - t.v[1].y)});
@@ -175,7 +175,75 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
                     }
             }
         }
+
+    // 5. Ledge links, from rim layers (walkable, with a 4-neighbour that is
+    // not walkable at that height) to walkable ground within reach that is a
+    // climb above or a drop below. Nothing in between may stand taller than
+    // the higher end (that would be a wall, not a ledge).
+    links_.assign(layers_.size(), {});
+    if (settings_.climb > settings_.step || settings_.drop > settings_.step) {
+        const int reach = std::max(1, static_cast<int>(std::ceil(settings_.ledge_reach / cell)));
+        for (int cz = 0; cz < depth_; ++cz)
+            for (int cx = 0; cx < width_; ++cx) {
+                const Cell &c = cells_[index(cx, cz)];
+                for (int k = 0; k < c.count; ++k) {
+                    const std::uint32_t a = c.first + k;
+                    if (!layers_[a].walkable) continue;
+                    const float h = layers_[a].height;
+                    bool rim = false;
+                    for (int d = 0; d < 4 && !rim; ++d) {
+                        const int nx = cx + dx4[d], nz = cz + dz4[d];
+                        if (nx < 0 || nz < 0 || nx >= width_ || nz >= depth_) continue;
+                        const int n = layer_near(nx, nz, h, settings_.step);
+                        rim = n < 0 || !layers_[static_cast<std::size_t>(n)].walkable;
+                    }
+                    if (!rim) continue;
+                    // The nearest target per direction (16 sectors) is enough.
+                    std::uint32_t best[16];
+                    float best_d[16];
+                    for (int s = 0; s < 16; ++s) { best[s] = ~0u; best_d[s] = 1e30f; }
+                    for (int oz = -reach; oz <= reach; ++oz)
+                        for (int ox = -reach; ox <= reach; ++ox) {
+                            const int d2 = ox * ox + oz * oz;
+                            if (d2 == 0 || d2 > reach * reach) continue;
+                            const int nx = cx + ox, nz = cz + oz;
+                            if (nx < 0 || nz < 0 || nx >= width_ || nz >= depth_) continue;
+                            const Cell &n = cells_[index(nx, nz)];
+                            for (int m = 0; m < n.count; ++m) {
+                                const Layer &b = layers_[n.first + m];
+                                const float dh = b.height - h;
+                                if (!b.walkable || std::abs(dh) <= settings_.step) continue;
+                                if (dh > 0.0f ? dh > settings_.climb : -dh > settings_.drop) continue;
+                                // Nothing taller than the higher end in between.
+                                const float top = std::max(h, b.height) + settings_.step;
+                                const int steps = static_cast<int>(std::ceil(std::sqrt(static_cast<float>(d2))));
+                                bool clear = true;
+                                for (int i = 1; i < steps && clear; ++i) {
+                                    const int ix = cx + static_cast<int>(std::lround(static_cast<double>(ox) * i / steps));
+                                    const int iz = cz + static_cast<int>(std::lround(static_cast<double>(oz) * i / steps));
+                                    const Cell &ic = cells_[index(ix, iz)];
+                                    bool low = ic.count == 0;
+                                    for (int q = 0; q < ic.count; ++q) low = low || layers_[ic.first + q].height <= top;
+                                    clear = low;
+                                }
+                                if (!clear) continue;
+                                const float dist = std::sqrt(static_cast<float>(d2));
+                                const int sector = static_cast<int>((std::atan2(static_cast<float>(oz), static_cast<float>(ox)) + 3.14159265f) / 6.2831853f * 16.0f) & 15;
+                                if (dist < best_d[sector]) { best_d[sector] = dist; best[sector] = n.first + m; }
+                            }
+                        }
+                    for (int s = 0; s < 16; ++s)
+                        if (best[s] != ~0u) links_[a].push_back(best[s]);
+                }
+            }
+    }
     return true;
+}
+
+std::size_t NavGrid::link_count() const {
+    std::size_t n = 0u;
+    for (const auto &l : links_) n += l.size();
+    return n;
 }
 
 bool NavGrid::snap(const Vec3 &point, float search, Vec3 &snapped) const {
@@ -226,7 +294,9 @@ bool NavGrid::line_clear(int ax, int az, int alayer, int bx, int bz, int blayer,
 bool NavGrid::find_path(const Vec3 &from, const Vec3 &to, std::vector<Vec3> &out, const std::vector<Circle> &avoid_in) const {
     out.clear();
     Vec3 start, goal;
-    if (!snap(from, settings_.agent_radius * 4.0f, start) || !snap(to, settings_.agent_radius * 4.0f, goal)) return false;
+    why_.clear();
+    if (!snap(from, settings_.agent_radius * 4.0f, start)) { why_ = "start is not near walkable ground"; return false; }
+    if (!snap(to, settings_.agent_radius * 4.0f, goal)) { why_ = "goal is not near walkable ground"; return false; }
     // Circles around the start or the goal would wall them in: drop those.
     std::vector<Circle> avoid;
     for (const Circle &c : avoid_in)
@@ -280,8 +350,26 @@ bool NavGrid::find_path(const Vec3 &from, const Vec3 &to, std::vector<Vec3> &out
                 open.push({next + heuristic(n), n});
             }
         }
+        // Ledge links: a climb or a drop costs its length plus a fixed
+        // penalty, so routes keep to level ground when it is not much longer.
+        for (const std::uint32_t n : links_[static_cast<std::size_t>(l)]) {
+            const int nc = layer_cell[n];
+            if (static_cast<int>(n) != g && !avoid.empty() && avoided(nc % width_, nc / width_, avoid)) continue;
+            const float next = cost[static_cast<std::size_t>(l)] +
+                               std::hypot(static_cast<float>(nc % width_ - cx), static_cast<float>(nc / width_ - cz)) + 8.0f;
+            if (next < cost[n]) {
+                cost[n] = next;
+                parent[n] = l;
+                open.push({next + heuristic(static_cast<int>(n)), static_cast<int>(n)});
+            }
+        }
     }
-    if (!reached) return false;
+    if (!reached) {
+        std::size_t seen = 0u;
+        for (const float c : cost) seen += c < std::numeric_limits<float>::max() ? 1u : 0u;
+        why_ = "not connected: " + std::to_string(seen) + " cells reachable from the start";
+        return false;
+    }
     std::vector<int> chain;
     for (int l = g; l != -1; l = parent[static_cast<std::size_t>(l)]) chain.push_back(l);
     std::reverse(chain.begin(), chain.end());
@@ -311,6 +399,7 @@ std::string NavGrid::describe() const {
     text << width_ << "x" << depth_ << " cells of " << settings_.cell << ", " << layers_.size() << " layers, " << walkable
          << " walkable, x " << min_x_ << ".." << (min_x_ + width_ * settings_.cell) << " z " << min_z_ << ".."
          << (min_z_ + depth_ * settings_.cell);
+    if (const std::size_t links = link_count()) text << ", " << links << " ledge links";
     return text.str();
 }
 

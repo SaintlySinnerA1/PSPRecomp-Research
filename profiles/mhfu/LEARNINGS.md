@@ -551,6 +551,67 @@ reachable (not loaded in this area).
   piece, the most); a Popo dies in 870 vblanks instead of 2,550.
   `PSPRECOMP_MHFU_ZENNY=500000` holds 500,000z in the village.
 
+## 2026-12-10: Gathering, area exits, and where the navmesh stops
+
+**Gather points.** The object at 0x08A62D9C holds the area table (+96) and
+a bias (+80). Stage ids come from 0x09CE4808 + byte(GameSys+0x6AF10)*8
+(count, ids pointer); the hunter's stage is the u16 at
+*(*0x089CBD04+2692)+0x29A (camp 98; Snowy Mountains is 98, 92-97, 99,
+100, 6). Each point record is 24 bytes until x = -1: x y z radius floats,
+u16 id, u16 uses left (it counts down per gather), u16 kind (0 plant,
+3 mining, 4 bug), 0xFF none. The gather button is circle (0x2000). The
+high halfword we first read as "the id changing" is the uses-left count.
+In area 1 (stage 99) gathering gave Herb, Sap Plant and Huskberry.
+
+**Exits.** The loaded stage object is *(*(0x09A4F1A0)); its method at
+vtable+40 is `lui v0; jr ra; addiu v0`, which returns the area's table
+(found via Pokee, MIT). +16 the spot list (24-byte spots, type u16 at +2,
+x y z radius), +62 its count; +48 the exit list (52-byte exits: +0 the
+destination stage, x y z radius, +20 height, +36 arrival x y z, +48
+facing), +61 its count. A walk step `xN` walks into the exit to area N.
+
+**The area's collision.** *(0x09D19A94) points 8 bytes into the current
+area's "HITS" block (501 x 501 cells of 40, the cell table, the mesh
+pointer at +0x24). Old areas' meshes stay in RAM, so scanning RAM picked
+stale ones after an area change; the adapter now reads this pointer and
+only scans when it is missing. Waypoints wait two seconds after an area
+id change (`area_settled()`), because the lists load after the id; and
+a route whose start is off the new mesh waits instead of failing for 300
+vblanks after the mesh changes (the hunter still has the old area's
+coordinates for a moment).
+
+**Test pouch.** `PSPRECOMP_MHFU_POUCH="173:10"` puts items in the pouch
+(GameSys+0x6AEA6, 24 x u16 id, u16 count) once the hunter is live. Item
+ids are text table 1 indexes: 93 Huskberry, 163 Herb, 168 Sap Plant,
+173 Mountain Herbs.
+
+**Where routes stop.** Triangles with no surface group (flags & 0xFF0000
+== 0) are the scenery shell (9700-unit fans in area 95) and cliff faces;
+they are now `Bounds` (never floor; steep ones still block). Keeping the
+small ones as floor let the hunt regression route off the map edge, so
+all of them are scenery (`kBoundsEdge` 0). Snowy Mountains is built from raised
+ledges: groups 0x8002 at y 200 and 0x8003 at y 500 in area 1, which hold
+gather point 0x1a and the exit to stage 92. Their sides have no wall
+triangles at all. Walking into a 200-unit ledge does not climb it, and
+pressing circle, cross or triangle there does nothing (play test,
+`climb2`); walking into the slanted cliff below the y 500 ledge does not
+climb either. So the planner has optional ledge links (`Settings::climb`
+/ `drop`; drops are on for MHFU, climbs off) and the areas behind a climb
+stay unreachable for now. Area 2 (stage 95) is an open meadow whose exits
+and points also sit up slopes or ledges the planner cannot reach. How the
+game connects them (ivy, a specific ledge height, an action) is open.
+
+**The offline probe.** `profiles/mhfu/tools/nav_probe.cpp` builds the
+same grid from a RAM dump and plans one route, printing why it fails and
+how far along the straight line the start's region reaches. Use it to tune
+navigation in seconds instead of a five-minute run.
+
+**The roamer.** `PSPRECOMP_GATHER` picks the nearest wanted point,
+routes to it, taps until it is used up or gives nothing, then (with
+`_ROAM=N`) takes the exit to the least-visited area, remembering exits it
+could not reach, and (with `_HOME=area`) walks back over the exits it has
+seen. Tested: camp, area 1, area 2, back to camp.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

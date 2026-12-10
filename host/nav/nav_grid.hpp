@@ -10,6 +10,8 @@
 // whose body height they cross. Layers near a wall or near a floor edge (a
 // drop or the end of the mesh) are removed by the agent radius. Neighbouring
 // layers connect when their heights differ by at most the step height.
+// Optional ledge links join the rim of one walkable region to ground a climb
+// above or a drop below it (Settings::climb / drop).
 #include "game_adapter.hpp"
 
 #include <cstdint>
@@ -25,6 +27,12 @@ struct Settings {
     float step = 45.0f;          // max height change between neighbouring cells
     float floor_min_normal_y = 0.7f;
     float water_clearance = 25.0f;  // ground lower than water + this is not walkable
+    // Ledges: from the rim of walkable ground, a route may climb onto ground
+    // up to `climb` higher or drop onto ground up to `drop` lower, within
+    // `ledge_reach` across. 0 turns each off.
+    float climb = 0.0f;
+    float drop = 0.0f;
+    float ledge_reach = 240.0f;
 };
 
 class NavGrid {
@@ -45,7 +53,9 @@ public:
     // The walkable layer nearest to (x, y, z) within `search` units; false if none.
     bool snap(const Vec3 &point, float search, Vec3 &snapped) const;
 
+    std::size_t link_count() const;
     std::string describe() const;  // size, cells, layers, walkable count
+    const std::string &why() const { return why_; }  // why the last find_path failed
     // Top-down picture (binary PPM): walkable layers green by height,
     // blocked layers red, nothing black. Debugging aid.
     bool write_ppm(const std::string &path, const std::vector<Vec3> &route = {}) const;
@@ -70,6 +80,8 @@ private:
     int width_{}, depth_{};
     std::vector<Cell> cells_;
     std::vector<Layer> layers_;
+    std::vector<std::vector<std::uint32_t>> links_;  // ledge links per layer (climb / drop targets)
+    mutable std::string why_;
 };
 
 } // namespace host::nav

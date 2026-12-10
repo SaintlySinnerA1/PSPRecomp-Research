@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 3;  // 2: actors(); 3: collision_mesh()
+constexpr int kGameAdapterVersion = 5;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits()
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -44,6 +44,8 @@ enum Capability : std::uint32_t {
     kCapCollision = 1u << 8, // ground / ray queries against the game world
     kCapPause = 1u << 9,     // freeze / step the simulation
     kCapWorldMesh = 1u << 10, // the current area's collision triangles (navigation)
+    kCapGather = 1u << 11,    // gather points (plants, mining, bugs) in the current area
+    kCapLandmarks = 1u << 12, // area exits and the game's marked spots (beds, boxes, fishing)
 };
 const char *capability_name(Capability capability);
 // "player" -> kCapPlayer; 0 if unknown.
@@ -67,11 +69,37 @@ struct CollisionTriangle {
     enum class Kind : std::uint8_t {
         Solid,  // ground and walls
         Water,  // a water surface: ground below it is not walkable
+        Bounds, // scenery past the playable ground: never floor; steep parts block
     };
     Vec3 v[3];
     Vec3 normal;              // unit; normal.y near 1 is floor
     std::uint32_t flags{};    // the game's own surface flags
     Kind kind{Kind::Solid};
+};
+
+// A place the player gathers from (kCapGather): stand within `radius` of
+// `position` and press the game's gather button.
+struct GatherPoint {
+    enum class Kind : std::uint8_t { Plant, Mining, Bug, Other };
+    Vec3 position;
+    float radius{};
+    Kind kind{Kind::Other};
+    std::uint32_t id{};  // the game's own
+    std::int32_t uses_left{-1};  // -1 = not known
+};
+
+// A place the game marks in the current area (kCapLandmarks). An exit
+// changes area when the player walks into it (within `radius`); `to_area`
+// is the game's id of the area it leads to and `arrival` where the player
+// appears there. Spots are things to stand at and use (a bed, a box).
+struct Landmark {
+    enum class Kind : std::uint8_t { Exit, Spot };
+    Kind kind{Kind::Spot};
+    Vec3 position;
+    float radius{};
+    std::int32_t to_area{-1};      // exits
+    Vec3 arrival;                  // exits
+    std::uint32_t game_type{};     // spots: the game's own type number
 };
 
 struct CameraState {
@@ -134,6 +162,16 @@ public:
     // `revision` changes whenever a different mesh is returned, so callers
     // rebuild their navigation only then. False if not available right now.
     virtual bool collision_mesh(std::vector<CollisionTriangle> &, std::uint64_t & /*revision*/) const { return false; }
+    // Gather points of the area the player is in (kCapGather).
+    virtual bool gather_points(std::vector<GatherPoint> &) const { return false; }
+    // Exits and marked spots of the area the player is in (kCapLandmarks).
+    virtual bool landmarks(std::vector<Landmark> &) const { return false; }
+    // How the player character moves over the collision mesh, for route
+    // planning: ledge heights it climbs onto by walking into them, heights it
+    // drops from safely, and the steepest floor (least normal y). 0 = use the
+    // planner default. False = no ledges (plain walking only).
+    struct MovementLimits { float climb{}; float drop{}; float floor_min_normal_y{}; };
+    virtual bool movement_limits(MovementLimits &) const { return false; }
 
     // ---- Lua ---------------------------------------------------------------
     // The game's own extras on top of the shared SDK (game.* functions that

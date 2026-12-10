@@ -41,6 +41,7 @@ std::vector<std::pair<std::string, std::uint64_t>> take_hle_times();
 #include <ios>
 #include <iomanip>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <deque>
@@ -1951,6 +1952,7 @@ struct WalkState {
     std::uint8_t ly{128u};
 };
 WalkState g_walk;
+bool g_walk_pending = false;  // a PSPRECOMP_WALK script still has waypoints
 
 void steer_stick(const float eye[3], const float target[3], float ux, float uz);
 
@@ -1979,7 +1981,23 @@ host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
         revision = now;
         g_nav_area_changed_at = display_vblank_index;
         changed = true;
-        grid.build(triangles);
+        // PSPRECOMP_NAV_FLOOR_NY: the least normal y that counts as floor (default
+        // 0.7, about 45 degrees); PSPRECOMP_NAV_STEP: the highest step up.
+        static const host::nav::Settings settings = [] {
+            host::nav::Settings s;
+            // The game's own movement limits first, then the overrides.
+            if (host::GameAdapter::MovementLimits limits; host::game().movement_limits(limits)) {
+                s.climb = limits.climb;
+                s.drop = limits.drop;
+                if (limits.floor_min_normal_y > 0.0f) s.floor_min_normal_y = limits.floor_min_normal_y;
+            }
+            if (const char *v = std::getenv("PSPRECOMP_NAV_CLIMB")) s.climb = std::strtof(v, nullptr);
+            if (const char *v = std::getenv("PSPRECOMP_NAV_DROP")) s.drop = std::strtof(v, nullptr);
+            if (const char *v = std::getenv("PSPRECOMP_NAV_FLOOR_NY")) s.floor_min_normal_y = std::strtof(v, nullptr);
+            if (const char *v = std::getenv("PSPRECOMP_NAV_STEP")) s.step = std::strtof(v, nullptr);
+            return s;
+        }();
+        grid.build(triangles, settings);
         std::cerr << "[nav] vblank=" << display_vblank_index << " grid " << grid.describe() << " from "
                   << triangles.size() << " triangles\n";
     }
@@ -2045,8 +2063,14 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         if (!avoid.empty())
             std::cerr << "[nav] vblank=" << display_vblank_index << " avoiding " << avoid.size() << " characters\n";
         if (!grid.find_path(me, {to_x, me.y, to_z}, route, avoid)) {
+            // Just after an area change the hunter can still stand at the old
+            // area's coordinates while the new mesh is in: wait for the move.
+            if (grid.why().rfind("start", 0) == 0 && display_vblank_index < g_nav_area_changed_at + 300u) {
+                route_owner = ~0ull;
+                return RouteStep::Wait;
+            }
             std::cerr << "[nav] vblank=" << display_vblank_index << " no route from " << me.x << ',' << me.z << " to ("
-                      << to_x << ',' << to_z << ")\n";
+                      << to_x << ',' << to_z << "): " << grid.why() << "\n";
             route_owner = ~0ull;
             return RouteStep::Failed;
         }
@@ -2078,12 +2102,46 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
     return RouteStep::Walk;
 }
 
+// Where to walk to take the exit to `area` (games with landmarks): a
+// walkable point inside its trigger (the centre itself can be off the mesh).
+// True once the area id has stayed the same for two seconds (and is known).
+bool area_settled() {
+    static std::int32_t area = -1;
+    static std::uint64_t since = 0u;
+    std::int32_t now = -1;
+    if (!host::game().has(host::kCapArea)) return true;
+    if (!host::game().area_id(now)) return false;
+    if (now != area) { area = now; since = display_vblank_index; }
+    return display_vblank_index >= since + 120u;
+}
+
+bool exit_position(int area, float &x, float &z) {
+    std::vector<host::Landmark> marks;
+    if (!host::game().has(host::kCapLandmarks) || !host::game().landmarks(marks)) return false;
+    for (const host::Landmark &l : marks) {
+        if (l.kind != host::Landmark::Kind::Exit || l.to_area != area) continue;
+        x = l.position.x;
+        z = l.position.z;
+        std::uint64_t revision = 0u;
+        bool changed = false;
+        host::nav::NavGrid &grid = nav_grid(revision, changed);
+        host::Vec3 snapped;
+        if (!grid.empty() && grid.snap(l.position, l.radius * 0.8f, snapped)) {
+            x = snapped.x;
+            z = snapped.z;
+        }
+        return true;
+    }
+    return false;
+}
+
 void run_walk(psprecomp::GuestMemory &memory) {
     struct Config {
         std::uint64_t start{};
         std::uint32_t camera{};
         std::vector<std::pair<float, float>> points;
         std::vector<bool> planned;  // "gX,Z": route there over the navmesh
+        std::vector<int> exit_to;   // "xN": through the exit to area N (else -1)
     };
     static const Config config = [] {
         Config value{};
@@ -2102,6 +2160,13 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(),
                                           static_cast<float>(std::strtoull(item.c_str() + 1, nullptr, 0)));
                 value.planned.push_back(false);
+                value.exit_to.push_back(-1);
+                continue;
+            }
+            if (!item.empty() && item[0] == 'x') {  // filled in from the game's exits when reached
+                value.points.emplace_back(0.0f, 0.0f);
+                value.planned.push_back(true);
+                value.exit_to.push_back(std::atoi(item.c_str() + 1));
                 continue;
             }
             const bool planned = !item.empty() && item[0] == 'g';
@@ -2111,6 +2176,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
             value.points.emplace_back(std::strtof(item.substr(0, comma).c_str(), nullptr),
                                       std::strtof(item.substr(comma + 1).c_str(), nullptr));
             value.planned.push_back(planned);
+            value.exit_to.push_back(-1);
         }
         return value;
     }();
@@ -2123,6 +2189,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
     static const std::uint64_t detour_from = parse_environment_u64("PSPRECOMP_WALK_DETOUR_FROM", ~0ull);
     static float check_distance = 0.0f;
     g_walk.active = false;
+    g_walk_pending = !config.points.empty() && next < config.points.size();
     if (config.points.empty() || display_vblank_index < config.start || next >= config.points.size()) return;
     const std::uint32_t camera = memory.aot_load32(config.camera);
     float eye[3], target[3];
@@ -2136,11 +2203,36 @@ void run_walk(psprecomp::GuestMemory &memory) {
         return;
     }
     if (config.planned[next]) {
+        if (!area_settled()) return;  // a new area loads its lists after its id changes
         // Planned waypoint: follow a navmesh route; the walker's position is
         // the player's (the camera target drifts).
         host::Vec3 me;
         if (!host::game().player_position(me)) return;
-        switch (follow_route(next, goal_x, goal_z, me, goal_x, goal_z, true)) {
+        const int exit_to = config.exit_to[next];
+        std::int32_t in_area = -1;
+        if (exit_to >= 0 && host::game().area_id(in_area) && in_area == exit_to) {
+            std::cerr << "[walk] vblank=" << display_vblank_index << " took the exit to area " << exit_to << "\n";
+            ++next;
+            check_vblank = 0u;
+            return;
+        }
+        if (exit_to >= 0 && !exit_position(exit_to, goal_x, goal_z)) {
+            static std::uint64_t warned = ~0ull;
+            if (warned != next) std::cerr << "[walk] vblank=" << display_vblank_index << " no exit to area " << exit_to << " here\n";
+            warned = next;
+            return;
+        }
+        const RouteStep step = follow_route(next, goal_x, goal_z, me, goal_x, goal_z, true);
+        if (exit_to >= 0 && step == RouteStep::LeftArea) {
+            std::int32_t area = -1;
+            host::game().area_id(area);
+            std::cerr << "[walk] vblank=" << display_vblank_index << " took the exit to area " << exit_to << " (now in " << area << ")\n";
+            ++next;
+            check_vblank = 0u;
+            return;
+        }
+        if (exit_to >= 0 && step == RouteStep::Done) return;  // at the exit: the area change follows
+        switch (step) {
         case RouteStep::Walk: break;
         case RouteStep::Wait: return;
         case RouteStep::LeftArea:  // coordinates belong to an area: a new one ends this waypoint
@@ -2251,6 +2343,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
 // Logs [hunt] lines (PSPRECOMP_HUNT_LOG=N adds positions every N vblanks).
 // Use with the combat test switches for long fights.
 std::uint32_t hunt_buttons = 0u;
+bool hunt_busy = false;  // the hunt has started and is not done
 
 void steer_stick(const float eye[3], const float target[3], float ux, float uz) {
     float fx = target[0] - eye[0], fz = target[2] - eye[2];
@@ -2284,6 +2377,7 @@ void run_hunt() {
     static std::uint64_t carved = 0u, kills = 0u, phase_since = 0u, best_since = 0u;
     static float best = 0.0f, best_hp = 0.0f;
     static std::vector<std::uint32_t> skipped;
+    hunt_busy = display_vblank_index >= start && phase != Phase::Done;
     if (display_vblank_index < start || phase == Phase::Done) return;
     if (!host::game().has(host::kCapActors)) {
         std::cerr << "[hunt] the game adapter has no actors(); hunt off\n";
@@ -2413,12 +2507,195 @@ void run_hunt() {
     }
 }
 
+// Gather autopilot (games with the `gather` capability): from vblank
+// PSPRECOMP_GATHER, go to each gather point of the area (nearest first, by
+// navmesh route when there is one) and tap PSPRECOMP_GATHER_BUTTON (a mask)
+// every 45 vblanks until the point is used up (or PSPRECOMP_GATHER_TAPS taps,
+// default 8, bring nothing). PSPRECOMP_GATHER_KINDS (letters p plant,
+// m mining, b bugs; default "p") picks the kinds. With landmarks:
+// PSPRECOMP_GATHER_ROAM=N then takes up to N exits, each time to the area
+// visited least; PSPRECOMP_GATHER_HOME=<area> walks back there afterwards
+// along exits it has seen. Waits while a walk or a hunt runs. Logs [gather].
+std::uint32_t gather_buttons = 0u;
+
+void run_gather() {
+    static const char *start_text = std::getenv("PSPRECOMP_GATHER");
+    gather_buttons = 0u;
+    if (start_text == nullptr || *start_text == '\0' || g_walk.active || g_walk_pending || hunt_busy) return;
+    static const std::uint64_t start = std::strtoull(start_text, nullptr, 0);
+    static const std::uint32_t button = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_GATHER_BUTTON"));
+    static const std::uint64_t taps_wanted = parse_environment_u64("PSPRECOMP_GATHER_TAPS", 8u);
+    static std::uint64_t roam_left = parse_environment_u64("PSPRECOMP_GATHER_ROAM", 0u);
+    static const char *home_text = std::getenv("PSPRECOMP_GATHER_HOME");
+    static const int home = home_text != nullptr && *home_text != '\0' ? std::atoi(home_text) : -1;
+    static const std::string kinds = [] {
+        const char *k = std::getenv("PSPRECOMP_GATHER_KINDS");
+        return std::string(k != nullptr && *k != '\0' ? k : "p");
+    }();
+    static bool finished = false;
+    if (display_vblank_index < start || finished) return;
+    if (!host::game().has(host::kCapGather)) {
+        std::cerr << "[gather] the game adapter has no gather_points(); gather off\n";
+        finished = true;
+        return;
+    }
+    static std::vector<std::uint32_t> done;
+    static std::map<int, int> visits;               // area -> times entered
+    static std::map<int, std::set<int>> links;      // area -> areas its exits lead to
+    static std::set<std::pair<int, int>> blocked;   // (area, to): exits found unreachable
+    static bool roam_counted = false;
+    static std::uint64_t area_since = 0u, since = 0u, taps = 0u;
+    static std::uint32_t current = ~0u;
+    static std::int32_t last_uses = -1;
+    static int area = -1, heading_to = -1;
+    // A new area: every point again, after two seconds for it to load (the
+    // area id changes before the area's lists do).
+    std::int32_t now_area = -1;
+    if (!host::game().area_id(now_area)) return;
+    if (now_area != area) {
+        area = now_area;
+        area_since = display_vblank_index;
+        done.clear();
+        current = ~0u;
+        heading_to = -1;
+        ++visits[area];
+        std::cerr << "[gather] vblank=" << display_vblank_index << " in area " << area << " (visit " << visits[area] << ")\n";
+    }
+    if (display_vblank_index < area_since + 120u) return;
+    std::vector<host::GatherPoint> points;
+    host::Vec3 me;
+    if (!host::game().gather_points(points) || !host::game().player_position(me)) return;
+    const auto walk_toward = [&](float gx, float gz) {
+        host::CameraState camera;
+        if (!host::game().camera(camera)) return;
+        const float eye[3] = {camera.eye.x, camera.eye.y, camera.eye.z};
+        const float here[3] = {me.x, me.y, me.z};
+        const float dx = gx - me.x, dz = gz - me.z, dn = std::max(1.0f, std::hypot(dx, dz));
+        steer_stick(eye, here, dx / dn, dz / dn);
+    };
+    const auto wanted = [&](const host::GatherPoint &p) {
+        const char letter = p.kind == host::GatherPoint::Kind::Plant ? 'p'
+                            : p.kind == host::GatherPoint::Kind::Mining ? 'm'
+                            : p.kind == host::GatherPoint::Kind::Bug ? 'b' : '?';
+        return kinds.find(letter) != std::string::npos && p.uses_left != 0 &&
+               std::find(done.begin(), done.end(), p.id) == done.end();
+    };
+    const host::GatherPoint *point = nullptr;
+    for (const auto &p : points) if (p.id == current && wanted(p)) point = &p;
+    if (point == nullptr && current != ~0u) {  // used up
+        std::cerr << "[gather] vblank=" << display_vblank_index << " point 0x" << std::hex << current << std::dec
+                  << " used up after " << taps << " taps\n";
+        done.push_back(current);
+        current = ~0u;
+    }
+    if (point == nullptr) {
+        float nearest = 0.0f;
+        for (const auto &p : points) {
+            if (!wanted(p)) continue;
+            const float d = std::hypot(p.position.x - me.x, p.position.z - me.z);
+            if (point == nullptr || d < nearest) { point = &p; nearest = d; }
+        }
+        if (point != nullptr) {
+            current = point->id;
+            taps = 0u;
+            since = 0u;
+            last_uses = point->uses_left;
+            std::cerr << "[gather] vblank=" << display_vblank_index << " going to point 0x" << std::hex << current << std::dec
+                      << " at " << point->position.x << ',' << point->position.z << " r" << point->radius << ", "
+                      << point->uses_left << " uses (" << nearest << " units)\n";
+        }
+    }
+    if (point == nullptr) {
+        // Nothing left here: another area, or home, or stop.
+        std::vector<host::Landmark> marks;
+        const bool have_marks = host::game().has(host::kCapLandmarks) && host::game().landmarks(marks);
+        if (heading_to < 0 && !have_marks && host::game().has(host::kCapLandmarks)) return;  // loading
+        if (heading_to < 0 && have_marks) {
+            for (const auto &l : marks)
+                if (l.kind == host::Landmark::Kind::Exit && !blocked.count({area, l.to_area})) links[area].insert(l.to_area);
+            if (roam_left > 0u) {
+                for (const auto &l : marks)
+                    if (l.kind == host::Landmark::Kind::Exit &&
+                        !blocked.count({area, l.to_area}) && (heading_to < 0 || visits[l.to_area] < visits[heading_to]))
+                        heading_to = l.to_area;
+                if (heading_to >= 0) --roam_left;
+                roam_counted = heading_to >= 0;
+            } else if (home >= 0 && area != home) {
+                roam_counted = false;
+                // First hop of a breadth-first path over the exits seen so far.
+                std::map<int, int> first_hop;
+                std::vector<int> queue{area};
+                first_hop[area] = -1;
+                for (std::size_t q = 0; q < queue.size(); ++q)
+                    for (int to : links[queue[q]])
+                        if (!first_hop.count(to)) {
+                            first_hop[to] = first_hop[queue[q]] < 0 ? to : first_hop[queue[q]];
+                            queue.push_back(to);
+                        }
+                if (first_hop.count(home)) heading_to = first_hop[home];
+            }
+            if (heading_to >= 0)
+                std::cerr << "[gather] vblank=" << display_vblank_index << " area " << area << " done; heading to area "
+                          << heading_to << (roam_left == 0u && home >= 0 ? " (toward home)" : "") << "\n";
+        }
+        if (heading_to < 0) {
+            std::cerr << "[gather] vblank=" << display_vblank_index << " finished in area " << area << "\n";
+            finished = true;
+            return;
+        }
+        float gx = 0.0f, gz = 0.0f;
+        if (!exit_position(heading_to, gx, gz)) return;
+        switch (follow_route(0x300000000ull | static_cast<std::uint32_t>(heading_to), gx, gz, me, gx, gz, true)) {
+        case RouteStep::Walk: walk_toward(gx, gz); break;
+        case RouteStep::Failed:
+            std::cerr << "[gather] vblank=" << display_vblank_index << " cannot reach the exit to " << heading_to << "\n";
+            links[area].erase(heading_to);
+            blocked.insert({area, heading_to});
+            if (roam_counted) ++roam_left;  // that step did not happen
+            heading_to = -1;
+            break;
+        default: break;  // Wait, Done (the change follows), LeftArea (handled above next call)
+        }
+        return;
+    }
+    const float d = std::hypot(point->position.x - me.x, point->position.z - me.z);
+    if (d > std::max(40.0f, point->radius * 0.5f) && since == 0u) {
+        float gx = point->position.x, gz = point->position.z;
+        RouteStep step = RouteStep::Walk;
+        if (host::game().has(host::kCapWorldMesh))
+            step = follow_route(0x200000000ull | current, gx, gz, me, gx, gz);
+        if (step == RouteStep::Failed) {
+            std::cerr << "[gather] vblank=" << display_vblank_index << " cannot reach 0x" << std::hex << current << std::dec << "\n";
+            done.push_back(current);
+            current = ~0u;
+            return;
+        }
+        if (step == RouteStep::Wait) return;
+        if (step != RouteStep::Done) {
+            walk_toward(gx, gz);
+            return;
+        }
+    }
+    // There: tap the gather button every 45 vblanks until it is used up.
+    if (since == 0u) since = display_vblank_index;
+    if (point->uses_left != last_uses) { last_uses = point->uses_left; taps = 0u; }
+    const std::uint64_t t = display_vblank_index - since;
+    if (t % 45u < 6u) gather_buttons |= button;
+    if (t % 45u == 5u && ++taps >= taps_wanted) {
+        std::cerr << "[gather] vblank=" << display_vblank_index << " point 0x" << std::hex << current << std::dec
+                  << " gives nothing (" << point->uses_left << " uses left); next\n";
+        done.push_back(current);
+        current = ~0u;
+    }
+}
+
 // Every displayed vblank: the shared test harness (docs/DIAGNOSTICS.md).
 void run_test_harness(psprecomp::GuestMemory &memory) {
     run_shot_schedule(memory);
     run_watch(memory);
     run_walk(memory);
     run_hunt();
+    run_gather();
 }
 
 void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
@@ -2594,7 +2871,7 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | click_nav_buttons | hunt_buttons;
+                            live_control().buttons | click_nav_buttons | hunt_buttons | gather_buttons;
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
     }

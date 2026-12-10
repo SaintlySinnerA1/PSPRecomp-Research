@@ -45,12 +45,18 @@ constexpr std::uint32_t kMonsterHp = 0x2E4u;
 constexpr std::uint32_t kMonsterPosition = 0x40u;     // x, y, z floats (+0x5D0: where it was last hit)
 constexpr std::uint32_t kMonsterCarves = 0x54Fu;     // byte: carves left (Popo: 3 -> 1, then removed)
 constexpr std::uint32_t kMonsterKind = 0x1E8u;       // byte: Popo 0x46
+// The current area's collision ("HITS" block + 8) while a quest runs.
+constexpr std::uint32_t kHitsPointer = 0x09D19A94u;
+constexpr std::uint32_t kHitsMagic = 0x53544948u;  // "HITS"
+constexpr float kBoundsEdge = 0.0f;  // group-less triangles wider than this are scenery
 
 // The game's own block (GameSys): money, the saved hunter, the equipment box.
 // Offsets from Pokee (MIT; THIRD_PARTY.md), checked in our RAM dumps
 // (LEARNINGS 2026-12-10, "Test money and gear").
 constexpr std::uint32_t kGameSysPointer = 0x089CC558u;
 constexpr std::uint32_t kZenny = 0x696F0u;            // u32
+constexpr std::uint32_t kPouch = 0x6AEA6u;            // 24 x (u16 item id, u16 count); ids index text table 1
+constexpr std::uint32_t kPouchSlots = 24u;
 // Worn: 6 x 12 bytes (weapon, legs, head, chest, arms, waist) in the saved
 // hunter (+0x4C0, after its name at +0x4A0) and the hunter record (+0x60),
 // which the game refreshes from the saved one.
@@ -109,7 +115,132 @@ public:
     const char *profile_source_dir() const override { return PSPRECOMP_PROFILE_SOURCE_DIR; }
 
     std::uint32_t capabilities() const override {
-        return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors | host::kCapWorldMesh;
+        return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors | host::kCapWorldMesh |
+               host::kCapGather | host::kCapLandmarks | host::kCapArea;
+    }
+
+    // The area's gather list (Pokee, MIT; LEARNINGS 2026-12-10 "Gathering"):
+    // the object at 0x08A62D9C keeps one list per stage of the map (its word
+    // at +96 the table, +80 added to each entry); the map's stage ids are the
+    // 8-byte entry (count, halfword ids) of 0x09CE4808 picked by the byte at
+    // GameSys + 0x6AF10; the hunter's stage is the halfword at the followed
+    // hunter (*(*0x089CBD04 + 2692)) + 0x29A. Records are 24 bytes until
+    // x = -1: x y z radius floats, u16 id, u16 uses left, kind in the halfword at +20 (0
+    // plant, 3 mining, 4 bugs; 0xFF: none).
+    bool gather_points(std::vector<host::GatherPoint> &out) const override {
+        out.clear();
+        if (runtime_ == nullptr) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        const std::uint32_t object = m.aot_load32(0x08A62D9Cu);
+        const std::uint32_t camera = m.aot_load32(kActiveCamera);
+        if (!in_ram(sys) || !in_ram(object) || !in_ram(camera)) return false;
+        const std::uint32_t followed = m.aot_load32(camera + 2692u);
+        if (!in_ram(followed)) return false;
+        const std::uint16_t stage = m.aot_load16(followed + 0x29Au);
+        const std::uint32_t entry = 0x09CE4808u + m.aot_load8(sys + 0x6AF10u) * 8u;
+        const auto count = static_cast<std::int32_t>(m.aot_load32(entry));
+        const std::uint32_t ids = m.aot_load32(entry + 4u);
+        if (count <= 0 || count > 32 || !in_ram(ids)) return false;
+        std::int32_t index = -1;
+        for (std::int32_t i = 0; i < count && index < 0; ++i)
+            if (m.aot_load16(ids + static_cast<std::uint32_t>(i) * 2u) == stage) index = i;
+        if (index < 0) return false;
+        const std::uint32_t areas = m.aot_load32(object + 96u);
+        if (!in_ram(areas)) return false;
+        const std::uint32_t base = m.aot_load32(areas + static_cast<std::uint32_t>(index) * 4u);
+        if (base == 0u) return true;  // no gathering in this stage
+        const std::uint32_t list = base + m.aot_load32(object + 80u);
+        if (!in_ram(list)) return false;
+        for (std::uint32_t i = 0; i < 64u; ++i) {
+            const std::uint32_t r = list + i * 24u;
+            const float x = std::bit_cast<float>(m.aot_load32(r));
+            if (x == -1.0f) break;
+            const std::uint16_t kind = m.aot_load16(r + 20u);
+            if (kind == 0xFFu || m.aot_load16(r + 22u) == 0xFFu) continue;
+            host::GatherPoint p;
+            p.position = {x, std::bit_cast<float>(m.aot_load32(r + 4u)), std::bit_cast<float>(m.aot_load32(r + 8u))};
+            p.radius = std::bit_cast<float>(m.aot_load32(r + 12u));
+            p.kind = kind == 0u ? host::GatherPoint::Kind::Plant
+                     : kind == 3u ? host::GatherPoint::Kind::Mining
+                     : kind == 4u ? host::GatherPoint::Kind::Bug : host::GatherPoint::Kind::Other;
+            p.id = m.aot_load16(r + 16u);
+            p.uses_left = m.aot_load16(r + 18u);  // counts down per gather
+            out.push_back(p);
+        }
+        return true;
+    }
+
+    // The stage id of the area the hunter is in (98 = Snowy Mountains camp).
+    bool area_id(std::int32_t &out) const override {
+        if (runtime_ == nullptr) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t camera = m.aot_load32(kActiveCamera);
+        if (!in_ram(camera)) return false;
+        const std::uint32_t followed = m.aot_load32(camera + 2692u);
+        if (!in_ram(followed)) return false;
+        out = m.aot_load16(followed + 0x29Au);
+        return true;
+    }
+
+    // Hunters climb ledges up to about two body heights by running into
+    // them (Snowy Mountains is built from 200- and 300-unit ledges) and drop
+    // from any height without harm. Values from the nav probe and play tests.
+    bool movement_limits(MovementLimits &out) const override {
+        out.climb = 0.0f;  // walking into a 200-unit ledge does not climb it (play test)
+        out.drop = 1500.0f;
+        return true;
+    }
+
+    // Exits and spots (LEARNINGS 2026-12-10 "Area exits"). The loaded stage
+    // object is *(*(0x09A4F1A0)); its method +40 is `lui v0; jr ra; addiu v0`
+    // returning the area's table (Pokee): +16 the spot list, +62 its count
+    // (s8), 24-byte spots (+2 type u16, x y z radius floats); +48 the exit
+    // list, +61 its count, 52-byte exits (+0 the stage it leads to, x y z
+    // radius, +20 height, +36 arrival x y z, +48 facing).
+    bool landmarks(std::vector<host::Landmark> &out) const override {
+        out.clear();
+        if (runtime_ == nullptr) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t quest = m.aot_load32(0x09A4F1A0u);
+        if (!in_ram(quest)) return false;
+        const std::uint32_t stage = m.aot_load32(quest);
+        if (!in_ram(stage)) return false;
+        const std::uint32_t vtable = m.aot_load32(stage);
+        if (!in_ram(vtable)) return false;
+        const std::uint32_t method = m.aot_load32(vtable + 40u);
+        if (!in_ram(method)) return false;
+        const std::uint32_t high = m.aot_load32(method), low = m.aot_load32(method + 8u);
+        if ((high & 0xFFFF0000u) != 0x3C020000u || m.aot_load32(method + 4u) != 0x03E00008u ||
+            (low & 0xFFFF0000u) != 0x24420000u)
+            return false;
+        const std::uint32_t table = (high << 16u) + static_cast<std::uint32_t>(static_cast<std::int16_t>(low & 0xFFFFu));
+        if (!in_ram(table)) return false;
+        const auto f = [&](std::uint32_t a) { return std::bit_cast<float>(m.aot_load32(a)); };
+        const std::uint32_t spots = m.aot_load32(table + 16u);
+        const auto spot_count = static_cast<std::int8_t>(m.aot_load8(table + 62u));
+        for (std::int32_t i = 0; in_ram(spots) && i < spot_count; ++i) {
+            const std::uint32_t r = spots + static_cast<std::uint32_t>(i) * 24u;
+            host::Landmark l;
+            l.kind = host::Landmark::Kind::Spot;
+            l.game_type = m.aot_load16(r + 2u);
+            l.position = {f(r + 4u), f(r + 8u), f(r + 12u)};
+            l.radius = f(r + 16u);
+            out.push_back(l);
+        }
+        const std::uint32_t exits = m.aot_load32(table + 48u);
+        const std::uint8_t exit_count = m.aot_load8(table + 61u);
+        for (std::uint32_t i = 0; in_ram(exits) && i < exit_count && i < 16u; ++i) {
+            const std::uint32_t r = exits + i * 52u;
+            host::Landmark l;
+            l.kind = host::Landmark::Kind::Exit;
+            l.to_area = static_cast<std::int32_t>(m.aot_load32(r));
+            l.position = {f(r + 4u), f(r + 8u), f(r + 12u)};
+            l.radius = f(r + 16u);
+            l.arrival = {f(r + 36u), f(r + 40u), f(r + 44u)};
+            out.push_back(l);
+        }
+        return true;
     }
 
     // The area's static collision. MHFU keeps each loaded area's mesh as one
@@ -165,15 +296,36 @@ public:
             cache.overlay_changes = mhfu::overlay_changes();
             cache.rescans = 20u;
         }
-        const bool cached = cache.count != 0u && cache.rescans == 0u && valid(cache.first) &&
-                            valid(cache.first + (cache.count - 1u) * kStride) &&
-                            me.x >= cache.min_x && me.x <= cache.max_x && me.z >= cache.min_z && me.z <= cache.max_z &&
-                            (++cache.checks % 30u != 0u || over_floor(cache.first, cache.count));
+        // In a quest the area's mesh is known exactly: *(0x09D19A94) points
+        // 8 bytes into its "HITS" block (501 x 501 cells of 40, the cell
+        // table, the mesh at +0x24). Old meshes stay in RAM, so the scan
+        // below is only the fallback.
+        std::uint32_t hits_first = 0u, hits_count = 0u;
+        if (const std::uint32_t hits = m.aot_load32(kHitsPointer) - 8u; in_ram(hits) && m.aot_load32(hits) == kHitsMagic) {
+            const std::uint32_t mesh = m.aot_load32(hits + 0x24u);
+            if (mesh >= kBegin && mesh + kStride <= kEnd && valid(mesh - kBegin)) {
+                hits_first = mesh - kBegin;
+                hits_count = 1u;
+                while (hits_first + (hits_count + 1u) * kStride <= kEnd - kBegin && valid(hits_first + hits_count * kStride))
+                    ++hits_count;
+            }
+        }
+        const bool cached = hits_count != 0u
+                                ? hits_first == cache.first && hits_count == cache.count
+                                : cache.count != 0u && cache.rescans == 0u && valid(cache.first) &&
+                                      valid(cache.first + (cache.count - 1u) * kStride) &&
+                                      me.x >= cache.min_x && me.x <= cache.max_x && me.z >= cache.min_z &&
+                                      me.z <= cache.max_z &&
+                                      (++cache.checks % 30u != 0u || over_floor(cache.first, cache.count));
         if (!cached) {
             if (cache.rescans > 0u) --cache.rescans;
             const std::uint32_t old_first = cache.first, old_count = cache.count;
             cache.count = 0u;
-            for (std::uint32_t offset = 0; offset + kStride <= kEnd - kBegin; offset += 4u) {
+            if (hits_count != 0u) {
+                cache.first = hits_first;
+                cache.count = hits_count;
+            }
+            for (std::uint32_t offset = 0; hits_count == 0u && offset + kStride <= kEnd - kBegin; offset += 4u) {
                 if (!valid(offset)) continue;
                 std::uint32_t count = 1u;
                 while (offset + (count + 1u) * kStride <= kEnd - kBegin && valid(offset + count * kStride)) ++count;
@@ -216,6 +368,15 @@ public:
             t.normal = {f[9], f[10], f[11]};
             t.flags = flags;
             if (flags == 0x2u) t.kind = host::CollisionTriangle::Kind::Water;
+            else if ((flags & 0xFF0000u) == 0u) {
+                // No surface group: the outer scenery shell (huge fans in area 95)
+                // and cliff faces. kBoundsEdge 0 = all of it (the small ones made
+                // false routes off the map edge in the hunt regression).
+                float longest = 0.0f;
+                for (int a = 0; a < 3; ++a)
+                    longest = std::max(longest, std::hypot(t.v[a].x - t.v[(a + 1) % 3].x, t.v[a].z - t.v[(a + 1) % 3].z));
+                if (longest > kBoundsEdge) t.kind = host::CollisionTriangle::Kind::Bounds;
+            }
             out.push_back(t);
         }
         revision = cache.revision;
@@ -329,8 +490,43 @@ public:
         }
     }
 
+    // PSPRECOMP_MHFU_POUCH="id:count,...": once the hunter has been live
+    // for a second, hold at least `count` of each item in the pouch (an
+    // existing stack is raised, else the first empty slot). Item ids are
+    // text table 1 indexes: 163 Herb, 173 Mountain Herbs, 93 Huskberry.
+    void apply_test_pouch(GuestMemory &m) {
+        static const char *env = std::getenv("PSPRECOMP_MHFU_POUCH");
+        static bool done = false;
+        static int live_frames = 0;
+        if (env == nullptr || *env == '\0' || done) return;
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        if (!in_ram(sys)) return;
+        live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
+        if (live_frames < 60) return;
+        done = true;
+        for (const char *p = env; *p != '\0';) {
+            char *end = nullptr;
+            const unsigned long id = std::strtoul(p, &end, 0);
+            if (end == p || *end != ':') break;
+            const unsigned long count = std::strtoul(end + 1, &end, 0);
+            p = *end == ',' ? end + 1 : end;
+            if (id == 0u || id > 0xFFFFu || count == 0u) continue;
+            std::uint32_t slot = 0u;
+            for (std::uint32_t i = 0; i < kPouchSlots && slot == 0u; ++i)
+                if (m.aot_load16(sys + kPouch + i * 4u) == id) slot = sys + kPouch + i * 4u;
+            for (std::uint32_t i = 0; i < kPouchSlots && slot == 0u; ++i)
+                if (m.aot_load16(sys + kPouch + i * 4u) == 0u) slot = sys + kPouch + i * 4u;
+            if (slot == 0u) { std::fprintf(stderr, "[mhfu] test pouch: full, item %lu left out\n", id); continue; }
+            m.aot_store16(slot, static_cast<std::uint16_t>(id));
+            if (m.aot_load16(slot + 2u) < count) m.aot_store16(slot + 2u, static_cast<std::uint16_t>(std::min(count, 99ul)));
+            std::fprintf(stderr, "[mhfu] test pouch: item %lu x%u in slot %u\n", id,
+                         static_cast<unsigned>(m.aot_load16(slot + 2u)), static_cast<unsigned>((slot - sys - kPouch) / 4u));
+        }
+    }
+
     void on_vblank(GuestMemory &m) override {
         apply_test_wealth(m);
+        apply_test_pouch(m);
         static const char *hunter_env = std::getenv("PSPRECOMP_MHFU_HUNTER_HP");
         static const char *monster_env = std::getenv("PSPRECOMP_MHFU_MONSTER_HP");
         if (hunter_env != nullptr && *hunter_env != '\0') {
