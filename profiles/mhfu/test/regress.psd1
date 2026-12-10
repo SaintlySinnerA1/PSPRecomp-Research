@@ -115,5 +115,24 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
+        @{
+            # A big monster: Training School -> Beginner Train -> Basic
+            # Practice 7/7 "Hunt the Giadrome" (right x6, cross, Left + cross),
+            # tutorial closed with circle, area 1. The Giadrome stays in areas
+            # the navmesh cannot reach yet (ledges), so MHFU_SUMMON moves it
+            # to the hunter; the hunt autopilot fights it (god mode) to the kill.
+            Name     = 'bigmonster'
+            Stop     = 31500
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@giadrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_HUNTER_HP = 'max'
+                          PSPRECOMP_HUNT = '12500'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000'
+                          PSPRECOMP_HUNT_CARVE = '0x2000'; PSPRECOMP_HUNT_SHEATHE = '0x8000'; PSPRECOMP_HUNT_LOG = '1000' }
+            ShotAt   = @(14000, 31400)
+            Expect   = @('task: arcade_task -> game_task', '\[mhfu\] test summon: kind 77 moved', '\[hunt\] vblank=\d+ killed .*\(kills 1\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 30
+        }
     )
 }

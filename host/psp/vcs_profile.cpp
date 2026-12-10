@@ -2365,7 +2365,10 @@ void run_walk(psprecomp::GuestMemory &memory) {
 // before carving, for games whose carve button attacks while armed.
 // PSPRECOMP_HUNT_KIND=k only hunts that kind;
 // PSPRECOMP_HUNT_KILLS=n stops after n kills. A target that gets no closer
-// for 600 vblanks is skipped. Waits while a PSPRECOMP_WALK route is walking.
+// for 600 vblanks is skipped. Actors in the hunter's area come first; a
+// target in another area (Actor::area, big monsters move) is followed through
+// the exits (landmarks): straight there when an exit leads to its area, else
+// along exits seen so far, else through the least visited exit. Waits while a PSPRECOMP_WALK route is walking.
 // Logs [hunt] lines (PSPRECOMP_HUNT_LOG=N adds positions every N vblanks).
 // Use with the combat test switches for long fights.
 std::uint32_t hunt_buttons = 0u;
@@ -2424,6 +2427,66 @@ void run_hunt() {
     const auto walk_to = [&](const host::Vec3 &p, float d) { steer_stick(eye, me, (p.x - me[0]) / d, (p.z - me[2]) / d); };
     const host::Actor *target = nullptr;
     for (const host::Actor &a : actors) if (a.id == target_id) target = &a;
+    std::int32_t here = -1;
+    const bool have_area = host::game().area_id(here);
+    const auto elsewhere = [&](const host::Actor &a) { return have_area && here >= 0 && a.area >= 0 && a.area != here; };
+    // Following a target into another area: one exit at a time.
+    static std::map<int, int> visits;               // area -> times entered
+    static std::map<int, std::set<int>> links;      // area -> areas its exits lead to
+    static std::set<std::pair<int, int>> blocked;   // (area, to): exits found unreachable
+    static int last_area = -1, heading_to = -1;
+    static std::uint64_t area_since = 0u;
+    if (have_area && here != last_area) {
+        last_area = here;
+        area_since = display_vblank_index;
+        heading_to = -1;
+        ++visits[here];
+    }
+    const auto travel_to = [&](int to) -> bool {
+        if (display_vblank_index < area_since + 120u) return true;  // the area is still loading
+        std::vector<host::Landmark> marks;
+        if (!host::game().has(host::kCapLandmarks)) return false;
+        if (!host::game().landmarks(marks)) return true;  // between areas: wait
+        for (const auto &l : marks)
+            if (l.kind == host::Landmark::Kind::Exit && !blocked.count({here, l.to_area})) links[here].insert(l.to_area);
+        if (heading_to < 0) {
+            if (links[here].count(to)) heading_to = to;
+            if (heading_to < 0) {  // first hop of a breadth-first path over the exits seen so far
+                std::map<int, int> first_hop{{here, -1}};
+                std::vector<int> queue{here};
+                for (std::size_t q = 0; q < queue.size(); ++q)
+                    for (int next : links[queue[q]])
+                        if (!first_hop.count(next)) {
+                            first_hop[next] = first_hop[queue[q]] < 0 ? next : first_hop[queue[q]];
+                            queue.push_back(next);
+                        }
+                if (first_hop.count(to)) heading_to = first_hop[to];
+            }
+            if (heading_to < 0)
+                for (int next : links[here])
+                    if (heading_to < 0 || visits[next] < visits[heading_to]) heading_to = next;
+            if (heading_to < 0) return false;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " target is in area " << to << "; heading to area "
+                      << heading_to << "\n";
+        }
+        float gx = 0.0f, gz = 0.0f;
+        if (!exit_position(heading_to, gx, gz)) return true;  // its landmark is not listed yet
+        switch (follow_route(0x400000000ull | static_cast<std::uint32_t>(heading_to), gx, gz, player, gx, gz, true)) {
+        case RouteStep::Walk: {
+            const float dn = std::max(1.0f, std::hypot(gx - me[0], gz - me[2]));
+            steer_stick(eye, me, (gx - me[0]) / dn, (gz - me[2]) / dn);
+            break;
+        }
+        case RouteStep::Failed:
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " cannot reach the exit to " << heading_to << "\n";
+            links[here].erase(heading_to);
+            blocked.insert({here, heading_to});
+            heading_to = -1;
+            break;
+        default: break;
+        }
+        return true;
+    };
     if (phase == Phase::Seek) {
         if (target == nullptr || target->hp <= 0.0f) {
             if (target != nullptr) {  // it died
@@ -2441,7 +2504,7 @@ void run_hunt() {
             for (const host::Actor &a : actors) {
                 if (a.hp <= 0.0f || (kind_text != nullptr && a.kind != std::atoi(kind_text))) continue;
                 if (std::find(skipped.begin(), skipped.end(), a.id) != skipped.end()) continue;
-                const float d = distance_to(a.position);
+                const float d = distance_to(a.position) + (elsewhere(a) ? 1e6f : 0.0f);
                 if (target == nullptr || d < nearest) { target = &a; nearest = d; }
             }
             if (target == nullptr) {
@@ -2461,6 +2524,16 @@ void run_hunt() {
             phase_since = display_vblank_index;
             std::cerr << "[hunt] vblank=" << display_vblank_index << " target 0x" << std::hex << target_id << std::dec
                       << " kind " << target->kind << " hp " << target->hp << " at " << nearest << " units\n";
+        }
+        if (elsewhere(*target)) {
+            best = 1e9f;  // travelling counts as progress
+            best_since = display_vblank_index;
+            if (travel_to(target->area)) return;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " no way to area " << target->area << " from " << here
+                      << "; skipped\n";
+            skipped.push_back(target_id);
+            target_id = 0u;
+            return;
         }
         const float d = distance_to(target->position);
         static const std::uint64_t log_every = parse_environment_u64("PSPRECOMP_HUNT_LOG");

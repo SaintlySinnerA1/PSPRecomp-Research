@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 5;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits()
+constexpr int kGameAdapterVersion = 6;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -62,6 +62,7 @@ struct Actor {
     Vec3 position;
     float hp{};            // <= 0: dead
     std::int32_t carves_left{-1};  // for games with carving; -1 = not known
+    std::int32_t area{-1};         // the area it is in (area_id() numbering); -1 = not known
 };
 
 // One triangle of the game's static collision (kCapWorldMesh), y up.

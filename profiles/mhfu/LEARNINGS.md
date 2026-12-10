@@ -665,6 +665,34 @@ seen. Tested: camp, area 1, area 2, back to camp.
   the faint seems to be triggered by the damage code, not by reading HP.
   A real repeat faint needs a monster hit (with HUNTER_HP=1).
 
+## 2026-12-10: First big monster (Giadrome), and monsters change areas
+
+- **Where:** Training School, Beginner Train, Basic Practice page 7/7
+  "Basic Training - Hunting: Hunt the Giadrome" (Snowy Mountains, day).
+  On the course page right/left turn pages; ✕ shows "Would you like to
+  begin training? YES [NO]", Left + ✕ starts. A "Fighting Large
+  Monsters" tutorial (7 pages, ○ Exit) opens in camp. The other pages:
+  Basics (Raw Meat), BBQ, Gathering (Honey), Combining (Potion),
+  Fishing (Sushifish), Transport (Carnivore Egg).
+- **Monster area:** byte +0x29A of a monster object is the stage it is in
+  (`area_id` numbering: Popos in area 1 read 99). The Giadrome (kind 77,
+  HP 240 by our field) moves between stages 97, 96 and 100 and its
+  position is in that area's frame, so the hunt autopilot chased a ghost.
+  `host::Actor` now has `area` (adapter v6) and the hunt follows a target
+  in another area through the exits.
+- **Why it still can't reach it:** every way to 96/100 goes up the
+  Snowy Mountains ledges and slopes. In area 2 the exit to 96 is at
+  y 3590 with no collision triangles under most of the way, and the
+  hunter stops on the grassy hill below it. Open question (same as the
+  ledges above): how the game gets the hunter up there.
+- **Test switch:** `PSPRECOMP_MHFU_SUMMON=77` writes the hunter's area into
+  that monster's area byte and puts it 800 units from the hunter. The game
+  takes it: the Giadrome appears, fights (ice spit snowmans the hunter),
+  and with god mode dies at vblank 30085 with the Dual Swords; "Quest
+  completed!" and the reward menu (Take reward, Send to Item Box, End)
+  follow. Its HP field also goes back up at times (22 to 73). Regression
+  `bigmonster`.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

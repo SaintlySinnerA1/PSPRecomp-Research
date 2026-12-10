@@ -40,7 +40,7 @@ Some items (feel, long play sessions) need a person to play.
 | Training School → back to the village | ✅ | `quest1`: Finish Training → Exit School → YES, village by ~27,700 (2026-12-10) |
 | Failing a quest (carting 3×, time up), abandoning | 🟡 | Abandoning works: Start → page 2 → Abandon Quest → Yes, QUEST RETURN, back to the village (regression `abandon`). Time up works: QUEST FAILED, score pages, village (regression `timeup`, test switch `MHFU_QUEST_TIME`). One faint/cart works; 3 carts untested (needs monster damage). 2026-12-10 |
 | Every map loads and plays | 🟡 | Training School, Snowy Mountains camp, area 1 and area 2 load and play (2026-12-10); the navmesh walks camp → 1 → 2 and back. Ledges it cannot climb block the rest. Other maps untested |
-| Big monster fights (each monster's overlay) | ⬜ | combat test switches exist (`PSPRECOMP_MHFU_HUNTER_HP`, `_MONSTER_HP`, 2026-12-10); the hunt autopilot (`PSPRECOMP_HUNT`) kills and carves Popos on its own, in training and in the Snowy Mountains field (by navmesh route); a big monster not tried yet |
+| Big monster fights (each monster's overlay) | 🟡 | First one: the Giadrome (training 7/7) fights and dies, then "Quest completed!" (regression `bigmonster`, 2026-12-10). It is moved to the hunter with `MHFU_SUMMON` because its areas are behind ledges the autopilot cannot climb yet. Other monsters untried |
 | Gathering, mining, bug catching, fishing | 🟡 | Gathering works (Snowy Mountains area 1: Herb, Sap Plant, Huskberry by `PSPRECOMP_GATHER`, 2026-12-10). Mining, bugs and fishing untested |
 | Treasure hunting | ⬜ | |
 | Ending / credits | ⬜ | |

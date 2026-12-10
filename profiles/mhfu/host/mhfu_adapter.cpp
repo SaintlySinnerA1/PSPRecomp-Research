@@ -46,6 +46,7 @@ constexpr std::uint32_t kMonsterHp = 0x2E4u;
 constexpr std::uint32_t kMonsterPosition = 0x40u;     // x, y, z floats (+0x5D0: where it was last hit)
 constexpr std::uint32_t kMonsterCarves = 0x54Fu;     // byte: carves left (Popo: 3 -> 1, then removed)
 constexpr std::uint32_t kMonsterKind = 0x1E8u;       // byte: Popo 0x46
+constexpr std::uint32_t kMonsterArea = 0x29Au;       // byte: the stage it is in (area_id numbering); big monsters move between areas
 // The current area's collision ("HITS" block + 8) while a quest runs.
 constexpr std::uint32_t kHitsPointer = 0x09D19A94u;
 constexpr std::uint32_t kHitsMagic = 0x53544948u;  // "HITS"
@@ -596,6 +597,30 @@ public:
                     if (hp > cap && hp < 30000) m.aot_store16(monster + kMonsterHp, static_cast<std::uint16_t>(cap));
                 }
         }
+        // PSPRECOMP_MHFU_SUMMON=<kind>: when a monster of that kind is in
+        // another area, move it into the hunter's (area byte, and 800 units
+        // from the hunter). Experimental: for fight tests where the way to
+        // the monster's area is not walkable yet.
+        static const char *summon_env = std::getenv("PSPRECOMP_MHFU_SUMMON");
+        if (summon_env != nullptr && *summon_env != '\0') {
+            static const int kind = std::atoi(summon_env);
+            std::int32_t here = -1;
+            const std::uint32_t hunter = hunter_object(m);
+            if (hunter != 0u && area_id(here) && here != 139)
+                for (const std::uint32_t monster : monster_objects(m)) {
+                    if (m.aot_load8(monster + kMonsterKind) != kind) continue;
+                    const int there = m.aot_load8(monster + kMonsterArea);
+                    if (there == here) continue;
+                    m.aot_store8(monster + kMonsterArea, static_cast<std::uint8_t>(here));
+                    for (std::uint32_t i = 0; i < 3u; ++i)
+                        m.aot_store32(monster + kMonsterPosition + i * 4u,
+                                      m.aot_load32(hunter + kHunterPosition + i * 4u));
+                    m.aot_store32(monster + kMonsterPosition, std::bit_cast<std::uint32_t>(
+                        std::bit_cast<float>(m.aot_load32(hunter + kHunterPosition)) + 800.0f));
+                    std::fprintf(stderr, "[mhfu] test summon: kind %d moved from area %d to %d\n", kind, there,
+                                 static_cast<int>(here));
+                }
+        }
     }
 
     bool player_health(float &hp, float &max) const override {
@@ -629,6 +654,7 @@ public:
                               f(monster + kMonsterPosition + 8u)};
             actor.hp = static_cast<std::int16_t>(m.aot_load16(monster + kMonsterHp));
             actor.carves_left = m.aot_load8(monster + kMonsterCarves);
+            actor.area = m.aot_load8(monster + kMonsterArea);
             out.push_back(actor);
         }
         return true;
