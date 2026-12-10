@@ -43,9 +43,10 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_EVENT_DIAG=1` (+ `_FILTER=name`, `_STOP_POLLS=N`) | Log event-flag polls; after N polls of a matching flag, stop and dump **every thread** (state, pc, ra, wait) plus the ready queue. The best first look at a hang |
 | `PSPRECOMP_SCHED_DIAG=1`, `PSPRECOMP_THREAD_DIAG=1` | Scheduler and thread lifecycle |
 | `PSPRECOMP_CALLBACK_DIAG=1` *(MHFU)* | Callback notify and deliver (uid, function, owner thread). "notify" without a later "deliver" means the owner never reached a `*CB` wait that runs callbacks |
-| `PSPRECOMP_HLE_HISTOGRAM=1` | At exit, the most-called imports. Shows what a loop is doing |
+| `PSPRECOMP_HLE_HISTOGRAM=1` | At exit, the most-called imports (top entries only: a missing import may just be lower in the list). Shows what a loop is doing |
 | `PSPRECOMP_HLE_TIME=1` | Time spent per HLE |
-| `PSPRECOMP_TRACE_PC=0x...`, `PSPRECOMP_COUNT_PC` | Report when a guest pc is dispatched. Misses calls chained inside a unit: log `ra` from the HLE side instead |
+| `PSPRECOMP_TRACE_PC=0x...`, `PSPRECOMP_COUNT_PC=a,b,...` (+ `_ARGS=N`) | Report when a guest pc is dispatched / count hits of up to 8 addresses; `_ARGS=N` prints a0..t1 and ra for the first N hits. Both see calls *between* generated units only: a call inside one unit is a C++ goto and is not counted |
+| `PSPRECOMP_GAME_PRINT=1` *(MHFU)* | Print the game's own debug printf (0x0880D9EC) as `[game-print]` |
 | `PSPRECOMP_NO_CHAIN=1` + `PSPRECOMP_TRACE=1` | Full dispatch trace (large). Use with a low `PSPRECOMP_MAX_DISPATCHES` |
 | `PSPRECOMP_WATCH_WRITE=0x...` (+ `_SIZE`) | Report writes to a guest address range |
 | `PSPRECOMP_RAM_DUMP_ON_ERROR=file`, `PSPRECOMP_RAM_DUMP_TRIGGER=path` | Dump user RAM on an error, or when a file appears (diff two dumps to find a variable) |
@@ -61,7 +62,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_NO_IO_TIMING=1` | Make I/O complete instantly (to test whether a bug is timing-related) |
 | `PSPRECOMP_SAVEDATA_DIAG=1` *(MHFU)* | Savedata mode, names and result codes |
 | `PSPRECOMP_MPEG_DIAG=1` | PSMF header, source file, ring buffer, AUs, decoded frames |
-| `PSPRECOMP_AUDIO_DIAG`, `PSPRECOMP_SAS_DIAG`, `PSPRECOMP_ATRAC_DIAG`, `PSPRECOMP_AUDIO_WAV=file` | Audio paths; the last records output to a WAV |
+| `PSPRECOMP_AUDIO_DIAG`, `PSPRECOMP_SAS_DIAG`, `PSPRECOMP_ATRAC_DIAG`, `PSPRECOMP_AUDIO_WAV=file` | Audio paths (`[audio] output` shows each buffer's volume and peak); the last records output to a WAV. Audio needs real-time pacing: with `PSPRECOMP_FRAME_LIMIT=0` the host drops buffers as too far ahead |
 | `PSPRECOMP_GE_DIAG`, `PSPRECOMP_GE_RENDER_TRACE` (+ vblank window) | GE command processing |
 | `PSPRECOMP_GE_TRANSFER_DIAG=1` | GE block transfers (0xEA): source, destination, size; framebuffer readbacks |
 | `PSPRECOMP_GE_TRANSFER_READBACK=0` | Turn off filling framebuffer→RAM copies from a GPU snapshot (on by default with DX12) |

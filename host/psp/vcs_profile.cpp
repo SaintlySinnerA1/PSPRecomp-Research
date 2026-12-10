@@ -9125,10 +9125,19 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         // which is exactly when this one starts.
         const std::uint64_t wait_us =
             start_us > virtual_time_us ? start_us - virtual_time_us : 0u;
-        if (std::getenv("PSPRECOMP_AUDIO_DIAG") != nullptr)
+        if (std::getenv("PSPRECOMP_AUDIO_DIAG") != nullptr) {
+            // Peak of the guest buffer: tells "the game mixed silence" from
+            // "the host lost the samples".
+            std::int32_t peak = 0;
+            if (samples != 0u)
+                for (std::size_t index = 0u; index < bytes / 2u; ++index)
+                    peak = std::max<std::int32_t>(peak, std::abs(static_cast<std::int16_t>(
+                        rt.memory().aot_load16(samples + static_cast<std::uint32_t>(index * 2u)))));
             std::cerr << "[audio] output channel=" << channel << " samples=" << state.sample_count
                       << " blocking=" << blocking << " start_us=" << start_us
-                      << " wait_us=" << wait_us << "\n";
+                      << " wait_us=" << wait_us << " vol=" << left << "/" << right << " peak=" << peak
+                      << " host=" << vcs::audio_output_enabled() << "\n";
+        }
         if (blocking) {
             (void)delay_current_thread(rt, ctx, static_cast<std::uint32_t>(wait_us),
                                        state.sample_count);

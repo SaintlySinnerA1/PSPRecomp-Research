@@ -59,7 +59,7 @@ Some items (feel, long play sessions) need a person to play.
 | Translucent overlays (dialog dimmer) | ✅ | DX12 blended with rounded alpha; fixed 2026-12-10 |
 | Minimap area shapes on a hunt | ✅ | `quest1` shot 18,270; fixed by the DX12 alpha fix (2026-12-10) |
 | Cutscenes / movies | ⬜ | |
-| Music and sound effects | ⬜ | |
+| Music and sound effects | 🟡 | game mixes and the host plays them (real-time capture ~−20 dB, 2026-12-10); needs a listen by a person. Test runs need `PSPRECOMP_FRAME_LIMIT=1` for audio |
 | Steady frame rate (game runs at 30 fps) | 🟡 | realtime-speed diag: median 100%, min 96.7% (2026-12-10); stutter unmeasured |
 
 ## 6. PC comforts

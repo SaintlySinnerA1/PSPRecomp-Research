@@ -57,7 +57,10 @@ $env:PSPRECOMP_SHOT_VBLANKS = $ShotAt
 # renderer, a second run) has game time pushed forward to match the wall clock,
 # loading takes more vblanks, and scripted button/walk timings drift: MHFU's
 # quest1 walk froze in the village that way (2026-12-10). Also ~30% faster.
-# A scenario can set PSPRECOMP_FRAME_LIMIT=1 to test with the limiter.
+# A scenario can set PSPRECOMP_FRAME_LIMIT=1 to test with the limiter. Audio
+# checks need it: without it the game runs ~30x real time and the host mixer
+# drops nearly every buffer as too far ahead (overrun_frames in the summary),
+# so a PSPRECOMP_AUDIO_WAV capture is silent.
 $env:PSPRECOMP_FRAME_LIMIT = "0"
 foreach ($k in $Env.Keys) { Set-Item -Path "env:$k" -Value $Env[$k] }
 

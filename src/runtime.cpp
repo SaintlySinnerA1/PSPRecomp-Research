@@ -116,6 +116,24 @@ inline void count_pc(std::uint32_t pc) noexcept {
     for (std::size_t index = 0u; index < g_counted_pc_size; ++index)
         if (g_counted_pcs[index] == pc) { ++g_counted_pc_hits[index]; return; }
 }
+
+// PSPRECOMP_COUNT_PC_ARGS=N: also print a0..t1 and ra for the first N hits of
+// each counted pc (what is the routine being asked to do?).
+inline void count_pc(const AllegrexContext &ctx) noexcept {
+    for (std::size_t index = 0u; index < g_counted_pc_size; ++index) {
+        if (g_counted_pcs[index] != ctx.pc) continue;
+        const std::uint64_t hit = ++g_counted_pc_hits[index];
+        static const std::uint64_t limit = [] {
+            const char *v = std::getenv("PSPRECOMP_COUNT_PC_ARGS");
+            return v ? std::strtoull(v, nullptr, 0) : 0ull;
+        }();
+        if (hit <= limit)
+            std::cerr << "[count-pc] pc=" << hex32(ctx.pc) << " hit=" << hit << " a0=" << hex32(ctx.gpr[4])
+                      << " a1=" << hex32(ctx.gpr[5]) << " a2=" << hex32(ctx.gpr[6]) << " a3=" << hex32(ctx.gpr[7])
+                      << " t0=" << hex32(ctx.gpr[8]) << " t1=" << hex32(ctx.gpr[9]) << " ra=" << hex32(ctx.gpr[31]) << "\n";
+        return;
+    }
+}
 }
 
 void report_counted_pcs() {
@@ -252,7 +270,7 @@ bool Runtime::account_dispatch_work(AllegrexContext &ctx, bool allow_preemption)
 
 bool Runtime::invoke_chained_call(AllegrexContext &ctx, GuestMemory::AotFastView *shared_aot_mem) {
 #if !defined(PSPRECOMP_AOT_PRODUCTION_FASTPATHS)
-    count_pc(ctx.pc);
+    count_pc(ctx);
 #endif
     if (chain_depth_ >= chain_depth_limit_) return false;
 
@@ -334,7 +352,7 @@ bool Runtime::invoke_chained_call(AllegrexContext &ctx, GuestMemory::AotFastView
 bool Runtime::invoke_chained_unit(AllegrexContext &ctx, std::uint32_t unit_index,
                                   GuestMemory::AotFastView *shared_aot_mem) {
 #if !defined(PSPRECOMP_AOT_PRODUCTION_FASTPATHS)
-    count_pc(ctx.pc);
+    count_pc(ctx);
 #endif
     if (chain_depth_ >= chain_depth_limit_) return false;
     if (unit_index >= kGeneratedUnitFastCapacity || !generated_unit_layout_valid_) return false;

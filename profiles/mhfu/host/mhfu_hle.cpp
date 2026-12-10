@@ -3,11 +3,13 @@
 // checked against its call site in BOOT.BIN.
 #include "mhfu_hle.hpp"
 
+#include "mod_hooks.hpp"
 #include "psprecomp/runtime.hpp"
 
 #include <cstdint>
 #include <algorithm>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -64,6 +66,75 @@ void osk_accept(Runtime &rt) {
 
 // sceKernelGetModuleId / ...ByAddress: one module, the game's own.
 constexpr std::uint32_t kGameModuleUid = 0x00001001u;
+
+// PSPRECOMP_GAME_PRINT=1: print the game's own debug messages. 0x0880D9EC is
+// the game's printf (format in a0, arguments in a1..t3); retail builds send it
+// nowhere. Found from the sound driver's "[PSP]" "(ERR)" "Unknown command
+// '%08X'" calls (2026-12-10). Handles %d %i %u %x %X %s %c %p and widths.
+constexpr std::uint32_t kGamePrintf = 0x0880D9ECu;
+
+std::string read_guest_string(Runtime &rt, std::uint32_t address, std::size_t limit = 256u) {
+    std::string out;
+    for (std::size_t i = 0; i < limit && rt.memory().contains(address + i, 1u); ++i) {
+        const char c = static_cast<char>(rt.memory().load8(address + static_cast<std::uint32_t>(i)));
+        if (c == '\0') break;
+        out.push_back(c);
+    }
+    return out;
+}
+
+bool on_game_print(Runtime &rt, AllegrexContext &ctx, vcs::mod::HookPhase phase) {
+    if (phase != vcs::mod::HookPhase::before) return false;
+    static int printed = 0;
+    if (++printed > 2000) return false;
+    const std::string format = read_guest_string(rt, ctx.gpr[4]);
+    const std::uint32_t args[7] = {ctx.gpr[5], ctx.gpr[6], ctx.gpr[7], ctx.gpr[8], ctx.gpr[9], ctx.gpr[10], ctx.gpr[11]};
+    std::size_t next = 0u;
+    std::string out;
+    for (std::size_t i = 0; i < format.size(); ++i) {
+        if (format[i] != '%' || i + 1 >= format.size()) { out.push_back(format[i]); continue; }
+        std::size_t j = i + 1;
+        std::string spec = "%";
+        while (j < format.size() && std::strchr("-+ #0123456789.l", format[j]) != nullptr) {
+            if (format[j] != 'l') spec.push_back(format[j]);
+            ++j;
+        }
+        if (j >= format.size()) break;
+        const char conv = format[j];
+        i = j;
+        if (conv == '%') { out.push_back('%'); continue; }
+        const std::uint32_t value = next < 7u ? args[next++] : 0u;
+        char buffer[300];
+        if (conv == 's') {
+            const std::string text = read_guest_string(rt, value);
+            std::snprintf(buffer, sizeof buffer, (spec + "s").c_str(), text.c_str());
+        } else if (conv == 'd' || conv == 'i') {
+            std::snprintf(buffer, sizeof buffer, (spec + "d").c_str(), static_cast<std::int32_t>(value));
+        } else if (conv == 'u' || conv == 'x' || conv == 'X' || conv == 'c' || conv == 'o') {
+            std::snprintf(buffer, sizeof buffer, (spec + conv).c_str(), value);
+        } else if (conv == 'p') {
+            std::snprintf(buffer, sizeof buffer, "0x%08X", value);
+        } else {
+            std::snprintf(buffer, sizeof buffer, "<%%%c?>", conv);
+        }
+        out += buffer;
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    std::cerr << "[game-print] " << out << "  (ra=0x" << std::hex << ctx.gpr[31] << std::dec << ")\n";
+    return false;
+}
+
+void install_game_print(Runtime &runtime) {
+    const char *env = std::getenv("PSPRECOMP_GAME_PRINT");
+    if (env == nullptr || *env == '\0' || *env == '0') return;
+    try {
+        vcs::mod::install_mod_hooks(runtime);
+        vcs::mod::set_native_hook(runtime, kGamePrintf, on_game_print);
+        std::cerr << "[game-print] hooked the game's printf\n";
+    } catch (const std::exception &error) {
+        std::cerr << "[game-print] cannot hook: " << error.what() << "\n";
+    }
+}
 
 } // namespace
 
@@ -229,6 +300,7 @@ void install_hle(Runtime &runtime) {
         if (ctx.gpr[4] != 0u) rt.memory().copy_in(ctx.gpr[4], kPsid);
         ctx.set_gpr(2, 0u);
     });
+    install_game_print(runtime);
 }
 
 } // namespace mhfu

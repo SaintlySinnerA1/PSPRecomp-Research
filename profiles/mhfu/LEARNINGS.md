@@ -291,6 +291,47 @@ the delay-slot rule and should not be quoted. The sweep can't see an
 indirect jump into the middle of a function that isn't a registered entry;
 only playing the content finds that.
 
+## 2026-12-10: "No sound" was the test runner, not the game
+
+A WAV capture (`PSPRECOMP_AUDIO_WAV`) of a scripted village walk was 57 s of
+zeros. I took that for a real bug and followed the sound path through the
+game. That path is worth keeping, because it is now mapped:
+
+- **Game side.** Play-sound is 0x08883988(soundobj = [0x08A62EAC], bank,
+  id, ...) (address from Pokee, MIT). It sends 64-byte commands to the
+  Capcom Sound Engine's queue at 0x09A0B6FC (head +4, count +8, capacity +C,
+  buffer +10; type = word − 0x10000000, 14 handlers in a table at
+  0x08932008).
+- **Driver.** `CsePspSndDrvThread` runs a tick function (0x0889F9C4) about
+  once a frame. It owns 32 voice slots at 0x09A0E50C (0x2C bytes each;
+  pending-work bits at +0xC: 0x4000 set voice + key on, 0x8000 key off,
+  0x4 volume, 0x400 pitch, 0x800 and 0x8000 others).
+  `CsePspSasRendThread` (0x088A356C) applies those bits (0x088A43C0 →
+  0x088A4408), then mixes through small wrappers (0x088973F8 key on,
+  0x08897524 set voice, 0x088972A0 core) that check SAS is ready
+  ([0x08A8B30C]).
+- **The game's printf** is 0x0880D9EC. The driver only prints its version
+  banner ("Capcom Sound Engine for [PSP] Ver1.8"), so nothing errs. New
+  switch `PSPRECOMP_GAME_PRINT=1` (`mhfu_hle.cpp`) hooks it natively and
+  prints every message as `[game-print]`.
+- **Where the sound went.** With `PSPRECOMP_SAS_DIAG`, key-ons appear once
+  the walk starts (VAG voices, looping); a run with no input never triggers
+  a sound. `[audio] output` (now with `vol=` and `peak=`) showed 11,779 of
+  17,200 buffers non-silent at full volume. The host mixer then dropped
+  them: it places each buffer on the game's clock, and with
+  `PSPRECOMP_FRAME_LIMIT=0` (the test runner's default since this morning)
+  the game runs ~30× real time, so every buffer lands beyond the ring and
+  counts as `overrun_frames`. With `PSPRECOMP_FRAME_LIMIT=1` the same walk
+  records 100 s of audio, around −20 dB RMS, silent only while loading.
+  `run_game.ps1` now says so.
+- Tools added on the way: `PSPRECOMP_COUNT_PC_ARGS=N` prints a0..t1 and ra
+  for the first N hits of each `PSPRECOMP_COUNT_PC` address. Note that
+  `COUNT_PC` only sees calls *between* generated units: a call inside one
+  unit is a C++ goto. That made 0x088838B0 look unreached at first.
+- Wrong turn: I suspected the recompiler of running a likely-branch's
+  delay slot (which overwrites the compared register) on the not-taken path.
+  The generated C++ for 0x088A4428 is correct.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
