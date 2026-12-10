@@ -26,7 +26,7 @@ Some items (feel, long play sessions) need a person to play.
 | Pokke Village, free movement, talking to NPCs | ✅ | Elder, Training School |
 | Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Smithy (Equipment Shop stall, 11365, 9415): ~20 ✕ of first-visit talk, then Weaponcraft / Armorcraft / Decorations, weapon groups and the craft list. Buying and forging untested (0z, no materials) |
 | Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
-| Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). Taking a quest not tried yet |
+| Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). "Mountain Herb Picking" taken and departed: the gate's □ "Depart on a Quest" loads the Snowy Mountains camp with "Time limit: 50 min." (regression `elderquest`) |
 | Guild Hall (Gathering Hall, single player) | ⬜ | |
 | Training School | 🟡 | Basic Training works; other courses unchecked |
 
@@ -39,7 +39,7 @@ Some items (feel, long play sessions) need a person to play.
 | Reward screen → End → Quest Results → save → Training School | ✅ | `quest1` (2026-12-10) |
 | Training School → back to the village | ✅ | `quest1`: Finish Training → Exit School → YES, village by ~27,700 (2026-12-10) |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
-| Every map loads and plays | ⬜ | each map is its own stage overlay |
+| Every map loads and plays | 🟡 | Training School and the Snowy Mountains base camp load and play (`elderquest`, 2026-12-10). The camp exit is not found yet (walls in every direction tried); needs the navmesh |
 | Big monster fights (each monster's overlay) | ⬜ | combat test switches exist (`PSPRECOMP_MHFU_HUNTER_HP`, `_MONSTER_HP`, 2026-12-10); the hunt autopilot (`PSPRECOMP_HUNT`) kills and carves Popos on its own; a big monster not tried yet |
 | Gathering, mining, bug catching, fishing | ⬜ | |
 | Treasure hunting | ⬜ | |

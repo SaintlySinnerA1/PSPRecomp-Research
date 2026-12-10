@@ -482,6 +482,22 @@ reachable (not loaded in this area).
      textures are now hashed whole (shared renderer, `ge_renderer.cpp`);
      VRAM is only 2 MiB, and regression times did not change.
 
+## 2026-12-10: First Elder quest, Snowy Mountains camp
+
+- **Taking a quest:** after the level list, ✕ on LV★ shows the first quest
+  (01/05 "Mountain Herb Picking", Gathering, 300z, 50 min, Snowy
+  Mountains (Day)), ✕ ✕ accepts. Stop pressing ✕ there: one more talks to
+  the Elder again and cancels the contract.
+- **Departing:** walk to the village zone (9562, 8376) r500 near the Elder
+  and press □ ("Depart on a Quest"). `lobby_task → game_task`, stage
+  `stage098` (the same overlay name as the training map), "Time limit:
+  50 min.", full HUD and minimap. The hunter starts at (15000, 15000).
+- **Camp exit not found.** Walking out 6,000 units N/E/S/W and along
+  AI-route-like lists from the camp dump (records of x, y, z, r400 near
+  0x09BCB5C8) all end at walls; the farthest is a rock gap near
+  (15385, 13855). This is the job for the navmesh (collision) tool, so
+  it waits. New regression `elderquest` covers everything up to the camp.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
