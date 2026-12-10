@@ -42,7 +42,7 @@ Results:
 
 - `prepare_recomp.js` wraps each overlay as an ELF and seeds it with entry points found in *other* images. Overlays call straight into main and into each other: `game_task` has 6,657 calls into main.
 - Everything is generated in about 30 s (184 MB of C++).
-- Coverage: 4 uncovered instructions in main, 5,341 of 1.18 M in overlays.
+- Coverage: 4 uncovered instructions in main, 5,341 of 1.18 M in overlays. (Corrected 2026-12-10: those were not real gaps; see "Overlay coverage sweep".)
 
 The host side is `host/mhfu_overlays.cpp`. It hooks overlay init (0x0890DEBC) and swaps the region's registrations by header index (+4). Dispatch misses trigger the same check as a fallback.
 
@@ -274,6 +274,22 @@ Two bugs, one cause at the end.
   enough to change walk outcomes; `PSPRECOMP_GE_TEX_WATCH_FROM` starts it late.
 - `PSPRECOMP_DMAC_DIAG` (MHFU, sceDmacMemcpy ≥ 64 KB) ruled out DMA: the
   only large copies are at boot.
+- Side effect: the same alpha fix brought back the **minimap area shapes**
+  on a hunt (they were translucent too).
+
+## 2026-12-10: Overlay coverage sweep
+
+`tools/overlay_coverage.js <work root>` compares every image's code range
+(from `work/jobs.tsv`) with codegen's `covered_ranges.txt` and reads the
+words in each gap. Result: **every non-zero word in all 299 images (main
+plus 298 overlays, 1.45 M words) is generated.** The gaps are all harmless:
+259,757 one-word gaps are branch delay slots (emitted with their branch but
+not listed in the ranges), 5,651 two-word gaps are a delay slot plus a zero
+alignment word, and 297 sixteen-word gaps are overlay headers. The
+"5,341 uncovered instructions" figure from 2026-12-09 was measured without
+the delay-slot rule and should not be quoted. The sweep can't see an
+indirect jump into the middle of a function that isn't a registered entry;
+only playing the content finds that.
 
 ## Open questions / next
 

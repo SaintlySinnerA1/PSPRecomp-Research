@@ -50,7 +50,7 @@ Some items (feel, long play sessions) need a person to play.
 |---|---|---|
 | All 11 weapon types | ⬜ | |
 | Item use, Combine, gestures | 🟡 | menus open; use unchecked |
-| Every code overlay loads without a missing function | ⬜ | 298 registered; run a sweep |
+| Every code overlay loads without a missing function | 🟡 | static sweep (`tools/overlay_coverage.js`): every non-zero instruction in all 299 images is generated (2026-12-10); indirect entries mid-function only show up in play |
 
 ## 5. Presentation
 | Item | State | Notes |
