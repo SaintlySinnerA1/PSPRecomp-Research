@@ -332,6 +332,18 @@ game. That path is worth keeping, because it is now mapped:
   delay slot (which overwrites the compared register) on the not-taken path.
   The generated C++ for 0x088A4428 is correct.
 
+## 2026-12-10: The intro movie, and screenshots of it
+
+`newgame` with `PSPRECOMP_MPEG_DIAG` decodes all 1,890 frames of
+`movie_0030.PMF` (64.7 s) into two RAM framebuffers (0x09518000 and
+0x095A0000, 8888, stride 512). The DX12 backend sees no draws, and after 4
+empty frames it hands the window to the CPU path, which shows those buffers.
+Screenshots came from the GPU snapshot only, so none were saved during the
+movie. A RAM dump decoded with the scratch `decode_fb` script showed a
+correct frame. Now `run_shot_schedule` falls back to the displayed guest
+framebuffer when no GPU frame arrives within 8 vblanks, and `newgame` keeps
+two movie shots (6,800 the title logo, 8,200 a Tigrex).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

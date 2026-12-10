@@ -29,7 +29,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 
 | Switch | What it does |
 |---|---|
-| `PSPRECOMP_SHOT_DIR=dir` + `PSPRECOMP_SHOT_VBLANKS="v1,v2"` / `PSPRECOMP_SHOT_EVERY=N` *(MHFU)* | Save the DX12 frame at those vblanks as `shot_<v>.ppm`, at full speed. Movies are not in it |
+| `PSPRECOMP_SHOT_DIR=dir` + `PSPRECOMP_SHOT_VBLANKS="v1,v2"` / `PSPRECOMP_SHOT_EVERY=N` *(MHFU)* | Save the DX12 frame at those vblanks as `shot_<v>.ppm`, at full speed. When no GPU frame comes (movies), the displayed RAM framebuffer is saved instead. Only one shot can be pending: list vblanks at least 2 apart |
 | `PSPRECOMP_FRAME_DUMP_DIR=dir` (+ `_START`, `_LIMIT`, `_DUPLICATES`) | Write the guest framebuffer each frame as PPM. **Software backend only**: DX12 renders on the GPU and the dump stays black |
 | `PSPRECOMP_MPEG_FRAME_DUMP_DIR=dir` | Write some decoded movie frames, to tell decoder output apart from presentation |
 | `PSPRECOMP_DX12_FRAME_TRACE_FILE=path` | Creating that file traces the next DX12 frame's batches |

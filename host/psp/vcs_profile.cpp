@@ -1817,8 +1817,10 @@ void run_click_navigator(bool gameplay) {
 // PSPRECOMP_SHOT_DIR=<dir> with PSPRECOMP_SHOT_VBLANKS="v1,v2,..." and/or
 // PSPRECOMP_SHOT_EVERY=N: save the DX12 frame as shot_<vblank>.ppm. Fast
 // screenshots for scripted runs -- the software backend's frame dump gives
-// the same picture but runs ~10x slower. Movies (CPU frames) are not in it.
-void run_shot_schedule() {
+// the same picture but runs ~10x slower. When no GPU frame arrives (movies
+// are written straight to RAM and shown by the CPU path), the shot is taken
+// from the displayed framebuffer in guest RAM instead.
+void run_shot_schedule(psprecomp::GuestMemory &memory) {
     static const char *dir = std::getenv("PSPRECOMP_SHOT_DIR");
     if (dir == nullptr || *dir == '\0') return;
     static const std::vector<std::uint64_t> at = [] {
@@ -1846,8 +1848,38 @@ void run_shot_schedule() {
                 for (std::size_t i = 0; i + 3u < rgba.size(); i += 4u)
                     out.write(reinterpret_cast<const char *>(rgba.data() + i), 3);
             }
-        } else if (vblank - requested_at > 120u) {
-            pending = false;  // no game frame drawn (movie?) -- give up on this one
+        } else if (vblank - requested_at > 8u) {
+            pending = false;  // no GPU frame (a movie?): read the guest framebuffer
+            const std::uint32_t fb = display_state.frame_buffer;
+            const std::uint32_t stride = display_state.buffer_width;
+            const std::uint32_t format = display_state.pixel_format & 3u;
+            const std::uint32_t bpp = format == 3u ? 4u : 2u;
+            const std::uint32_t w = 480u, h = 272u;
+            if (fb != 0u && stride >= w && memory.contains(fb, static_cast<std::size_t>(stride) * h * bpp)) {
+                const auto path = std::filesystem::path(dir) / ("shot_" + std::to_string(requested_at) + ".ppm");
+                if (std::ofstream out{path, std::ios::binary}) {
+                    out << "P6\n" << w << ' ' << h << "\n255\n";
+                    for (std::uint32_t y = 0; y < h; ++y)
+                        for (std::uint32_t x = 0; x < w; ++x) {
+                            const std::uint32_t at = fb + (y * stride + x) * bpp;
+                            std::uint8_t rgb[3];
+                            if (bpp == 4u) {
+                                const std::uint32_t p = memory.load32(at);
+                                rgb[0] = static_cast<std::uint8_t>(p); rgb[1] = static_cast<std::uint8_t>(p >> 8u);
+                                rgb[2] = static_cast<std::uint8_t>(p >> 16u);
+                            } else {
+                                const std::uint32_t p = memory.load16(at);
+                                auto expand = [](std::uint32_t v, std::uint32_t bits) {
+                                    return static_cast<std::uint8_t>((v * 255u + ((1u << bits) - 1u) / 2u) / ((1u << bits) - 1u));
+                                };
+                                if (format == 0u) { rgb[0] = expand(p & 31u, 5); rgb[1] = expand((p >> 5u) & 63u, 6); rgb[2] = expand((p >> 11u) & 31u, 5); }
+                                else if (format == 1u) { rgb[0] = expand(p & 31u, 5); rgb[1] = expand((p >> 5u) & 31u, 5); rgb[2] = expand((p >> 10u) & 31u, 5); }
+                                else { rgb[0] = expand(p & 15u, 4); rgb[1] = expand((p >> 4u) & 15u, 4); rgb[2] = expand((p >> 8u) & 15u, 4); }
+                            }
+                            out.write(reinterpret_cast<const char *>(rgb), 3);
+                        }
+                }
+            }
         }
         return;
     }
@@ -2036,7 +2068,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
 
 // Every displayed vblank: the shared test harness (docs/DIAGNOSTICS.md).
 void run_test_harness(psprecomp::GuestMemory &memory) {
-    run_shot_schedule();
+    run_shot_schedule(memory);
     run_watch(memory);
     run_walk(memory);
 }

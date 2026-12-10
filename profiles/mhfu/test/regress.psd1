@@ -5,11 +5,12 @@
 @{
     Scenarios = @(
         @{
-            # Title -> new character -> first save -> intro movie -> village.
+            # Title -> new character -> first save -> intro movie (6800 the logo, 8200 a Tigrex;
+            # shots read the RAM framebuffer while the CPU path shows the movie) -> village.
             Name   = 'newgame'
             Stop   = 12500
             Script = '@newgame_buttons.txt'
-            ShotAt = @(2400, 5400, 9000, 12400)
+            ShotAt = @(2400, 5400, 6800, 8200, 9000, 12400)
             Expect = @('\[ovl\] task: edit_task -> lobby_task', '\[ovl\] sub: demo_sub -> game_sub', 'stage066')
             Forbid = @('Missing HLE import', 'Missing AOT')
         },
