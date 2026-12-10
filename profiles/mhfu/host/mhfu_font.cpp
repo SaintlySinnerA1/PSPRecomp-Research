@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
+#include <iterator>
 #include <vector>
 
 #ifdef _WIN32
@@ -52,7 +53,6 @@ struct HostFont {
 #ifdef _WIN32
     HDC dc = nullptr;
     HFONT font = nullptr;
-    HFONT fallback = nullptr;  // symbols Arial lacks
 #endif
 };
 HostFont g_font;
@@ -100,13 +100,31 @@ const HostGlyph &glyph_for(std::uint32_t code) {
         HGDIOBJ previous = nullptr;
         if (code >= 0x20u && GetGlyphIndicesW(g_font.dc, &wide, 1, &index, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR &&
             index == 0xFFFFu) {
-            if (g_font.fallback == nullptr)
-                g_font.fallback = CreateFontW(-kPixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                              OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                                              VARIABLE_PITCH | FF_SWISS, L"Segoe UI Symbol");
-            if (g_font.fallback != nullptr) previous = SelectObject(g_font.dc, g_font.fallback);
+            // Symbols first (★), then CJK fonts that ship with Windows for
+            // the brackets 《》 around dialog titles ("《Abandon Quest》").
+            static const wchar_t *const kFallbacks[] = {L"Segoe UI Symbol", L"Yu Gothic UI", L"MS Gothic",
+                                                        L"Microsoft YaHei"};
+            static HFONT fonts[std::size(kFallbacks)] = {};
+            const wchar_t *used = nullptr;
+            for (std::size_t i = 0; i < std::size(kFallbacks) && used == nullptr; ++i) {
+                if (fonts[i] == nullptr)
+                    fonts[i] = CreateFontW(-kPixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                           OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                           VARIABLE_PITCH | FF_SWISS, kFallbacks[i]);
+                if (fonts[i] == nullptr) continue;
+                const HGDIOBJ before = SelectObject(g_font.dc, fonts[i]);
+                WORD fallback_index = 0;
+                if (GetGlyphIndicesW(g_font.dc, &wide, 1, &fallback_index, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR &&
+                    fallback_index != 0xFFFFu) {
+                    previous = before;
+                    used = kFallbacks[i];
+                } else {
+                    SelectObject(g_font.dc, before);
+                }
+            }
             if (std::getenv("PSPRECOMP_FONT_DIAG") != nullptr)
-                std::fprintf(stderr, "[font] U+%04X not in Arial, using the fallback font\n", static_cast<unsigned>(code));
+                std::fprintf(stderr, "[font] U+%04X not in Arial, using %ls\n", static_cast<unsigned>(code),
+                             used != nullptr ? used : L"nothing (missing-glyph box)");
         }
         GLYPHMETRICS metrics{};
         const MAT2 identity{{0, 1}, {0, 0}, {0, 0}, {0, 1}};

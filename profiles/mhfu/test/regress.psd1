@@ -86,5 +86,20 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
+        @{
+            # Abandon the Elder quest from camp: Start menu page 2, "Abandon
+            # Quest", Yes; QUEST RETURN (~14400), "Would you like to save?" No,
+            # back in the village.
+            Name     = 'abandon'
+            Stop     = 16500
+            FromSave = 'save_trained'
+            Script   = '@abandon_buttons.txt'
+            Walk     = '@abandon_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04' }
+            ShotAt   = @(13800, 14400, 16400)
+            Expect   = @('\[ovl\] task: game_task -> lobby_task', '\[ovl\] stage: stage098 -> stage139')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
     )
 }

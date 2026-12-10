@@ -631,6 +631,22 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - New walk step `b<mask>` taps buttons (6 vblanks down, 24 up). New
   regression `deliver`.
 
+## 2026-12-10: Abandoning a quest, and the 《》 brackets
+
+- **Abandon:** in a quest, Start opens "Menu 1/2" (Items, Combine, Quest
+  Info, Gestures, Advice, Pause); right gives 2/2 (Status, Equipment
+  Detail, Reference, Options, Abandon Quest). Abandon Quest asks
+  "《Abandon Quest》 ... Is this OK? Yes ・ [No]" (No is the default);
+  Yes shows the QUEST RETURN banner, then "Would you like to save?", then
+  the village (`game_task -> lobby_task`, `stage098 -> stage139`).
+  Regression `abandon`.
+- **Missing glyphs:** the dialog title is `~C05《Abandon Quest》~C00`
+  (UTF-8 e3 80 8a / e3 80 8b) and the separator is U+30FB. Our sceLibFont
+  (GDI Arial, then Segoe UI Symbol) had none of them and drew boxes. The
+  fallback is now a chain: Segoe UI Symbol, Yu Gothic UI, MS Gothic,
+  Microsoft YaHei, the first font with the glyph wins
+  (`PSPRECOMP_FONT_DIAG=1` names it per glyph).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
