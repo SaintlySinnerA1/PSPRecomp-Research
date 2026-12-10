@@ -26,7 +26,7 @@ Some items (feel, long play sessions) need a person to play.
 | Pokke Village, free movement, talking to NPCs | ✅ | Elder, Training School |
 | Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Smithy (Equipment Shop stall, 11365, 9415): ~20 ✕ of first-visit talk, then Weaponcraft / Armorcraft / Decorations, weapon groups and the craft list. Buying and forging untested (0z, no materials) |
 | Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
-| Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). "Mountain Herb Picking" taken and departed: the gate's □ "Depart on a Quest" loads the Snowy Mountains camp with "Time limit: 50 min." (regression `elderquest`) |
+| Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). "Mountain Herb Picking" taken and departed: the gate's □ "Depart on a Quest" loads the Snowy Mountains camp with "Time limit: 50 min." (regression `elderquest`), and cleared by delivering 10 Mountain Herbs at the camp red box (regression `deliver`, test pouch) |
 | Guild Hall (Gathering Hall, single player) | ⬜ | |
 | Training School | 🟡 | Basic Training works; other courses unchecked |
 
@@ -34,7 +34,7 @@ Some items (feel, long play sessions) need a person to play.
 | Item | State | Notes |
 |---|---|---|
 | Start a quest, base camp, Supply Box | ✅ | `quest1` |
-| Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700 |
+| Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700; a gathering quest cleared by the delivery box: `deliver` (2026-12-10) |
 | Quest complete → reward screen | ✅ | `quest1`; camp scene behind the menus via GE block transfer + GPU readback (2026-12-10) |
 | Reward screen → End → Quest Results → save → Training School | ✅ | `quest1` (2026-12-10) |
 | Training School → back to the village | ✅ | `quest1`: Finish Training → Exit School → YES, village by ~27,700 (2026-12-10) |

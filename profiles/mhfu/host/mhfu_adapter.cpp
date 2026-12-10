@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <cstring>
 
 #ifndef PSPRECOMP_PROFILE_SOURCE_DIR
@@ -490,20 +491,39 @@ public:
         }
     }
 
-    // PSPRECOMP_MHFU_POUCH="id:count,...": once the hunter has been live
-    // for a second, hold at least `count` of each item in the pouch (an
-    // existing stack is raised, else the first empty slot). Item ids are
-    // text table 1 indexes: 163 Herb, 173 Mountain Herbs, 93 Huskberry.
+    // PSPRECOMP_MHFU_POUCH="id:count,...": each time a hunter has been live
+    // for a second (the village and every quest load a new one), hold at
+    // least `count` of each item in the pouch (an existing stack is raised,
+    // else the first empty slot). Item ids are text table 1 indexes:
+    // 163 Herb, 173 Mountain Herbs, 93 Huskberry.
     void apply_test_pouch(GuestMemory &m) {
         static const char *env = std::getenv("PSPRECOMP_MHFU_POUCH");
-        static bool done = false;
+        static std::uint32_t done_for = ~0u;  // overlay_changes() when last applied
         static int live_frames = 0;
-        if (env == nullptr || *env == '\0' || done) return;
+        if (env == nullptr || *env == '\0') return;
         const std::uint32_t sys = m.aot_load32(kGameSysPointer);
         if (!in_ram(sys)) return;
         live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
-        if (live_frames < 60) return;
-        done = true;
+        // Between applications, log when the game changes a test item's
+        // count (a delivery or use): "[mhfu] pouch: item 173 10 -> 0". Loads
+        // reset the pouch too: quiet for 600 frames after an overlay change.
+        static std::map<std::uint32_t, std::uint32_t> watched;  // id -> last count
+        static std::uint32_t seen_overlays = 0u, quiet_until = 0u;
+        if (mhfu::overlay_changes() != seen_overlays) {
+            seen_overlays = mhfu::overlay_changes();
+            quiet_until = display_frame_ + 600u;
+        }
+        if (live_frames >= 60 && display_frame_ % 30u == 0u)
+            for (auto &[id, last] : watched) {
+                std::uint32_t now = 0u;
+                for (std::uint32_t i = 0; i < kPouchSlots; ++i)
+                    if (m.aot_load16(sys + kPouch + i * 4u) == id) now += m.aot_load16(sys + kPouch + i * 4u + 2u);
+                if (now != last && display_frame_ >= quiet_until) std::fprintf(stderr, "[mhfu] pouch: item %u %u -> %u\n", id, last, now);
+                last = now;
+            }
+        ++display_frame_;
+        if (live_frames < 60 || mhfu::overlay_changes() == done_for) return;
+        done_for = mhfu::overlay_changes();
         for (const char *p = env; *p != '\0';) {
             char *end = nullptr;
             const unsigned long id = std::strtoul(p, &end, 0);
@@ -521,8 +541,10 @@ public:
             if (m.aot_load16(slot + 2u) < count) m.aot_store16(slot + 2u, static_cast<std::uint16_t>(std::min(count, 99ul)));
             std::fprintf(stderr, "[mhfu] test pouch: item %lu x%u in slot %u\n", id,
                          static_cast<unsigned>(m.aot_load16(slot + 2u)), static_cast<unsigned>((slot - sys - kPouch) / 4u));
+            watched[static_cast<std::uint32_t>(id)] = m.aot_load16(slot + 2u);
         }
     }
+    std::uint32_t display_frame_ = 0u;
 
     void on_vblank(GuestMemory &m) override {
         apply_test_wealth(m);

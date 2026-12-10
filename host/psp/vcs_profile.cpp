@@ -1950,6 +1950,7 @@ struct WalkState {
     bool active{};
     std::uint8_t lx{128u};
     std::uint8_t ly{128u};
+    std::uint32_t buttons{};  // "bMASK" steps: tapped while the stick is idle
 };
 WalkState g_walk;
 bool g_walk_pending = false;  // a PSPRECOMP_WALK script still has waypoints
@@ -2142,6 +2143,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
         std::vector<std::pair<float, float>> points;
         std::vector<bool> planned;  // "gX,Z": route there over the navmesh
         std::vector<int> exit_to;   // "xN": through the exit to area N (else -1)
+        std::vector<std::uint32_t> button;  // "bMASK": tap these buttons (a NaN point)
     };
     static const Config config = [] {
         Config value{};
@@ -2161,12 +2163,21 @@ void run_walk(psprecomp::GuestMemory &memory) {
                                           static_cast<float>(std::strtoull(item.c_str() + 1, nullptr, 0)));
                 value.planned.push_back(false);
                 value.exit_to.push_back(-1);
+                value.button.push_back(0u);
+                continue;
+            }
+            if (!item.empty() && item[0] == 'b') {  // tap: 6 vblanks down, 24 up
+                value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(), 0.0f);
+                value.planned.push_back(false);
+                value.exit_to.push_back(-1);
+                value.button.push_back(static_cast<std::uint32_t>(std::strtoul(item.c_str() + 1, nullptr, 0)));
                 continue;
             }
             if (!item.empty() && item[0] == 'x') {  // filled in from the game's exits when reached
                 value.points.emplace_back(0.0f, 0.0f);
                 value.planned.push_back(true);
                 value.exit_to.push_back(std::atoi(item.c_str() + 1));
+                value.button.push_back(0u);
                 continue;
             }
             const bool planned = !item.empty() && item[0] == 'g';
@@ -2177,6 +2188,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                                       std::strtof(item.substr(comma + 1).c_str(), nullptr));
             value.planned.push_back(planned);
             value.exit_to.push_back(-1);
+            value.button.push_back(0u);
         }
         return value;
     }();
@@ -2189,12 +2201,26 @@ void run_walk(psprecomp::GuestMemory &memory) {
     static const std::uint64_t detour_from = parse_environment_u64("PSPRECOMP_WALK_DETOUR_FROM", ~0ull);
     static float check_distance = 0.0f;
     g_walk.active = false;
+    g_walk.buttons = 0u;
     g_walk_pending = !config.points.empty() && next < config.points.size();
     if (config.points.empty() || display_vblank_index < config.start || next >= config.points.size()) return;
     const std::uint32_t camera = memory.aot_load32(config.camera);
     float eye[3], target[3];
     if (!read_guest_floats(memory, camera + 0x20u, eye, 3) || !read_guest_floats(memory, camera + 0x30u, target, 3)) return;
     auto [goal_x, goal_z] = config.points[next];
+    if (std::isnan(goal_x) && config.button[next] != 0u) {
+        static std::uint64_t tap_start = 0u;
+        if (check_vblank == 0u) { check_vblank = 1u; tap_start = display_vblank_index; }
+        const std::uint64_t t = display_vblank_index - tap_start;
+        if (t < 6u) g_walk.buttons = config.button[next];
+        if (t >= 30u) {
+            std::cerr << "[walk] vblank=" << display_vblank_index << " tapped 0x" << std::hex << config.button[next]
+                      << std::dec << "\n";
+            ++next;
+            check_vblank = 0u;
+        }
+        return;
+    }
     if (std::isnan(goal_x)) {
         if (static_cast<float>(display_vblank_index) >= goal_z) {
             ++next;
@@ -2871,7 +2897,7 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | click_nav_buttons | hunt_buttons | gather_buttons;
+                            live_control().buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons;
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
     }

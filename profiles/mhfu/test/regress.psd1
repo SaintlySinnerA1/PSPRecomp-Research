@@ -71,5 +71,20 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
+        @{
+            # The same quest delivered: walk into the camp red box (spot type
+            # 0x21) with 10 Mountain Herbs from the test pouch and press circle:
+            # "Account Item Delivery", then QUEST CLEARED (vblank ~16500).
+            Name     = 'deliver'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@deliver_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_POUCH = '173:10' }
+            ShotAt   = @(16500)
+            Expect   = @('\[walk\] vblank=\d+ tapped 0x2000', '\[mhfu\] pouch: item 173 10 -> 0')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
     )
 }

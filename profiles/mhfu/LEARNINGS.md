@@ -612,6 +612,25 @@ routes to it, taps until it is used up or gives nothing, then (with
 could not reach, and (with `_HOME=area`) walks back over the exits it has
 seen. Tested: camp, area 1, area 2, back to camp.
 
+## 2026-12-10: First Elder quest cleared (delivery)
+
+- **Camp spots** (spot list type, Snowy Mountains camp): 0x18 at
+  (14450, 16250) is the blue supply box (circle opens "Please select an
+  item"), 0x1E at (15630, 15700) is the tent bed (the hunter walks in and
+  sleeps), 0x21 at (15000, 15850) is the red delivery box.
+- **Delivering:** stand next to the red box is not enough; walk into it
+  (facing it) and press circle. With 10 Mountain Herbs in the pouch the
+  game shows "Account Item Delivery" (Mountain Herbs, 50z x 5, reward
+  250z / 250 pts), then QUEST CLEARED (~vblank 16500 in the test), then the
+  reward screen with "Take reward / Send to Item Box / End" and its
+  countdown. All herbs leave the pouch (10 -> 0).
+- **The pouch resets on quest load,** so `PSPRECOMP_MHFU_POUCH` applies
+  again after every overlay change, and logs the game's own changes to
+  those items ("[mhfu] pouch: item 173 10 -> 0"), quiet for 600 frames
+  after a load.
+- New walk step `b<mask>` taps buttons (6 vblanks down, 24 up). New
+  regression `deliver`.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
