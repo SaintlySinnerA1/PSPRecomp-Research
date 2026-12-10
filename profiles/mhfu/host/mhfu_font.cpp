@@ -12,6 +12,8 @@
 #include "psprecomp/runtime.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
@@ -50,6 +52,7 @@ struct HostFont {
 #ifdef _WIN32
     HDC dc = nullptr;
     HFONT font = nullptr;
+    HFONT fallback = nullptr;  // symbols Arial lacks
 #endif
 };
 HostFont g_font;
@@ -90,6 +93,21 @@ const HostGlyph &glyph_for(std::uint32_t code) {
     glyph.advance = kPixelHeight / 3;
 #ifdef _WIN32
     if (g_font.dc != nullptr && code <= 0xFFFFu) {
+        // Arial has no symbols such as ★ (the Elder's quest levels): GDI
+        // would draw its missing-glyph box. Take those from a fallback font.
+        const wchar_t wide = static_cast<wchar_t>(code);
+        WORD index = 0;
+        HGDIOBJ previous = nullptr;
+        if (code >= 0x20u && GetGlyphIndicesW(g_font.dc, &wide, 1, &index, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR &&
+            index == 0xFFFFu) {
+            if (g_font.fallback == nullptr)
+                g_font.fallback = CreateFontW(-kPixelHeight, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                              OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                              VARIABLE_PITCH | FF_SWISS, L"Segoe UI Symbol");
+            if (g_font.fallback != nullptr) previous = SelectObject(g_font.dc, g_font.fallback);
+            if (std::getenv("PSPRECOMP_FONT_DIAG") != nullptr)
+                std::fprintf(stderr, "[font] U+%04X not in Arial, using the fallback font\n", static_cast<unsigned>(code));
+        }
         GLYPHMETRICS metrics{};
         const MAT2 identity{{0, 1}, {0, 0}, {0, 0}, {0, 1}};
         const DWORD size = GetGlyphOutlineW(g_font.dc, code, GGO_GRAY8_BITMAP, &metrics, 0, nullptr, &identity);
@@ -108,6 +126,7 @@ const HostGlyph &glyph_for(std::uint32_t code) {
                     glyph.pixels[static_cast<std::size_t>(y) * glyph.width + x] =
                         static_cast<std::uint8_t>((raw[static_cast<std::size_t>(y) * pitch + x] * 15 + 32) / 64);
         }
+        if (previous != nullptr) SelectObject(g_font.dc, previous);
     }
 #else
     (void)code;
@@ -239,6 +258,14 @@ void install_font_hle(Runtime &runtime) {
     });
     runtime.register_hle("sceLibFont", 0x980F4895u, [](Runtime &rt, AllegrexContext &ctx) {  // GetCharGlyphImage(font, code, *image)
         draw_glyph(rt, ctx.gpr[6], glyph_for(ctx.gpr[5]));
+        if (ctx.gpr[5] >= 0x80u && std::getenv("PSPRECOMP_FONT_DIAG") != nullptr && rt.memory().contains(ctx.gpr[6], 24u)) {
+            auto &m = rt.memory();
+            std::fprintf(stderr, "[font] glyph U+%04X format %u at (%d,%d) into 0x%08X pitch %u (%ux%u)\n",
+                         static_cast<unsigned>(ctx.gpr[5]), m.load32(ctx.gpr[6]),
+                         static_cast<std::int32_t>(m.load32(ctx.gpr[6] + 4u)) >> 6,
+                         static_cast<std::int32_t>(m.load32(ctx.gpr[6] + 8u)) >> 6, m.load32(ctx.gpr[6] + 20u),
+                         m.load16(ctx.gpr[6] + 16u), m.load16(ctx.gpr[6] + 12u), m.load16(ctx.gpr[6] + 14u));
+        }
         ctx.set_gpr(2, 0u);
     });
 }

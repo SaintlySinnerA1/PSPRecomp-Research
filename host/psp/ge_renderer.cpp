@@ -2120,7 +2120,12 @@ std::uint64_t texture_source_signature(const psprecomp::GuestMemory &memory,
             mix64(tail ^ (static_cast<std::uint64_t>(end - i) << 56u));
         }
     };
-    if (size <= 4096u) {
+    // VRAM textures are the dynamic ones (glyph atlases, CPU-drawn images),
+    // and VRAM is only 2 MiB, so hash them whole: MHFU writes a new 4-bit
+    // glyph (the Elder's ★) into a 32 KiB atlas that the samples missed,
+    // and the old atlas stayed cached.
+    const bool in_vram = (texture.base & 0x1F000000u) == 0x04000000u;
+    if (size <= 4096u || (in_vram && size <= 512u * 1024u)) {
         hash_range(0u, size);
     } else {
         constexpr std::size_t blocks = 16u;

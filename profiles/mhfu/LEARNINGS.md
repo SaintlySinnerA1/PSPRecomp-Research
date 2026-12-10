@@ -461,6 +461,27 @@ reachable (not loaded in this area).
   "Create which weapon?" (Buster Sword 500z, Bone Blade, Iron Katana,
   Bone). The finished-weapons shop is a Felyne elsewhere.
 
+## 2026-12-10: Elder quests, and the missing ★
+
+- **The Elder's quests wait for Beginner Training.** From `save_village`
+  she only says "go to the Training School". quest1's run ends with the
+  game's own save, so its savedata is a post-training start point (kept
+  as `runs/save_trained`; a trader with a big pack now stands in the
+  village). From there the quest1 walk and button opening reach her, and
+  ✕ every 150 vblanks gives "You got 1500z!" and the quest-level list.
+- **Bug: the list read "LV" with no stars.** The software renderer
+  showed boxes where the stars go, and DX12 showed nothing. Two causes:
+  1. Our sceLibFont draws glyphs from Arial, which has no ★ (U+2605), so
+     GDI returned its missing-glyph box. Glyphs Arial lacks now come from
+     Segoe UI Symbol (`PSPRECOMP_FONT_DIAG=1` logs them and where each
+     glyph is written).
+  2. The game writes glyphs into a 4-bit 256×256 atlas in VRAM
+     (0x040CC000, 32 KiB). The DX12 texture cache checks larger textures
+     by sampling 16 spots of 64 bytes, which missed the new glyph at
+     (1, 149), so the atlas from before the ★ stayed cached. VRAM
+     textures are now hashed whole (shared renderer, `ge_renderer.cpp`);
+     VRAM is only 2 MiB, and regression times did not change.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
