@@ -21,15 +21,15 @@ spanning several original game engines instead of being tied to one.
 | Game | What you can do | How we know |
 |---|---|---|
 | **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
-| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first quest from start to finish (hunt, carve, deliver). Not yet tested much beyond that | scripted test runs |
+| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first training quest: hunt and carve a Popo, deliver, "Objective cleared!", then the reward screen. Leaving the reward screen and returning to the village are not tested yet, and the reward screen's background shows as noise | scripted test runs |
 
 - **One shared core.** Both games run on the same host (PSP system
   emulation, DirectX 12 renderer, audio, input, Lua, mod tools, test tools).
   Each game adds only a small adapter, so a fix in the core reaches every
   game.
 - **Repeatable testing.** Scripted runs drive each game through menus and
-  gameplay and check the results. MHFU's new game and first quest pass on the
-  shared core, reaching the same moments at the same frames as the earlier
+  gameplay and check the results. MHFU's new game and first quest (up to
+  "Objective cleared!") pass on the shared core, reaching the same moments at the same frames as the earlier
   build; Coded Arms reaches its training level the same way.
 - **Rebuild it from your own disc.** Each game's README lists the steps that
   turn your copy into a native build. You don't have to repeat the reverse
@@ -111,7 +111,8 @@ makes no promises about timescales.
   shared interface meant to work across games.
 - **Porters and reverse engineers:** a recompiler and host that already run
   two very different games, a playbook of what breaks and how it was fixed,
-  and full symbol maps (Coded Arms: every function named).
+  and symbol maps (Coded Arms: every function has a proposed name; the
+  names are AI-proposed and not yet independently verified).
 - **People working with AI agents:** documentation written so that an agent
   can read it, reproduce the results and continue the work
   ([`AGENTS.md`](AGENTS.md), [`llms.txt`](llms.txt)), plus a record of how

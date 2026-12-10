@@ -5,6 +5,10 @@
 //   node re/merge_proposals.js re/proposals/runtime.txt --apply    # append high-confidence lines
 //   ... --apply --medium                                             # also medium (comment keeps "medium:")
 //
+// Caution: the confidence label is the proposer's own rating. Nothing here
+// checks that a name matches what the function does (see re/README.md,
+// "Naming status").
+//
 // Never overwrites: an address or name that symbols.txt already has is
 // reported as a conflict and skipped.
 "use strict";

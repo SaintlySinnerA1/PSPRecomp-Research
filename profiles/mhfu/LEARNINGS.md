@@ -193,10 +193,30 @@ the first quest from the village save) with its button scripts and routes.
 
 **Tested after the move:** `newgame` and `quest1` pass on the shared host; "Objective cleared!" is on screen at vblank 20,700 as before. Run time 216 s vs 214 s for the pre-merge build (new game scenario).
 
-## Open questions / next
+## 2026-12-10: The first quest, start to reward screen
+
+Correcting the record: until now this journal had no entry for finishing the
+hunt, and the README claimed "start to finish", which was more than was
+checked.
+
+- **What `quest1` proves** (`test/regress.psd1`): from the village save,
+  Training School → Basic Practice → camp → area 1 → kill and carve a Popo →
+  back to camp → deliver. "Objective cleared!" is on screen at vblank 20,700.
+- **What happens next** (run `questend1`, to vblank 29,000): the hunter waits
+  in camp, then at ~22,800 the **reward screen** opens: "Take reward / Send to
+  Item Box / End" and "Time Remaining" counting down from 100. ✕ on "Take
+  reward" opens the reward box (3–4 items). The overlay log shows
+  `stage098 → stage099 → stage098` and no move back to the village task.
+- **Bug: the reward screen's background is noise** (coloured static with a
+  band at the top), where the PSP shows a picture. Not investigated yet;
+  likely an image the GPU path never wrote back to guest memory, or a
+  texture read in the wrong format.
+- **Not yet tested:** choosing "End", and the return to the village. The run
+  only pressed ✕, which re-entered the reward box each time.
+
 
 - Minimap area shapes missing on a hunt (above). Compare with a software-backend frame.
-- Finish Basic Training: leave the camp, kill a Popo, carve Raw Meat ×2, deliver. Then: quest complete → rewards → back to the village (an overlay swap path).
+- Reward screen: background renders as noise (above). Then choose End → back to the village (an overlay swap path; untested).
 - Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
 - Data Install (`ULUS10391DAT`) needs savedata FILES/GETSIZE, which currently return 0 without filling anything.
@@ -204,4 +224,3 @@ the first quest from the village save) with its button scripts and routes.
 - Overlay-safe mod hooks: re-apply after each overlay swap, keyed by overlay name + offset.
 - Name functions: start from mhfu-decomp (CC0) names, as Coded Arms did with its `re/` database.
 - Performance is unmeasured; generated code is still `-O1`.
-- Move the shared host (copied from Coded Arms) into one library both games use.

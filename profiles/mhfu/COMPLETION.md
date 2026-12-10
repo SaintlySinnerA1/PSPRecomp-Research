@@ -34,7 +34,8 @@ Some items (feel, long play sessions) need a person to play.
 |---|---|---|
 | Start a quest, base camp, Supply Box | ✅ | `quest1` |
 | Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700 |
-| Quest complete → rewards → back to the village | ⬜ | next |
+| Quest complete → reward screen | 🟡 | reward menu and box work; background is noise (2026-12-10) |
+| Reward screen → End → back to the village | ⬜ | next |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
 | Every map loads and plays | ⬜ | each map is its own stage overlay |
 | Big monster fights (each monster's overlay) | ⬜ | needs combat test switches |

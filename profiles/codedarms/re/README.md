@@ -104,6 +104,17 @@ symbols with globals, tables and vtables, December 2026). About 2,900 are
 "medium" (good inference, marked `medium:` in the comment); treat those as
 a strong hint, not a proof, and fix them when the code says otherwise.
 
+**None of the names is independently verified yet.** They were proposed by
+AI subagents reading disassembly, each rating its own confidence;
+`merge_proposals.js` merged "high" ones on that self-rating alone. It checks
+duplicate names and addresses, not whether a name describes what the
+function does. A "high" name is therefore one agent's confident guess.
+Names that were used to build working features (the console commands, mod
+hooks, the DAO importer) have been exercised in the game; the rest have not.
+Planned: decompile with Ghidra, have a separate agent name each function
+blind, and mark names `verified` where both agree (open question in
+LEARNINGS.md).
+
 The proposal files keep the names together with longer notes. The most
 useful notes for modding are at the top of these files and in their
 `# ----` group headers:

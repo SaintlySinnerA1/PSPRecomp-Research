@@ -183,5 +183,6 @@ MHFU's host was a copy of this one; both now build the same `host/` folder
 
 - Escape-gate level exit was never reproduced live; a random walk can't reach a gate reliably.
 - About 115 medium-confidence function names in `re/proposals/` are still unreviewed.
+- **Verify the names.** All names (high included) are self-rated AI proposals; none is independently checked. Plan: Ghidra decompilation per function, a blind second naming pass, compare, mark agreed names verified and list disagreements.
 - SPLINE (0x06) is unimplemented; not used by the game.
 - Shared host: done (2026-12-09). Next: route the Lua `game.*` functions through the adapter so mods can ask what a game supports (docs/STANDARDS.md §5).
