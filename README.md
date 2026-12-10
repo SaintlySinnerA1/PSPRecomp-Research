@@ -1,52 +1,113 @@
-# PSPRecomp: native PC ports of PSP games, and the research behind them
+# PSPRecomp Research: old games as native PC programs, and a sandbox to mod them
 
-This project turns PSP games into **native Windows programs** by static
-recompilation: the game's MIPS code is translated ahead of time into C++, and a
-host runtime stands in for the PSP's operating system, GPU, audio and input.
-On top sits a Lua modding platform that can bring in assets from other games.
+**In plain words:** this project takes PlayStation Portable games and turns
+them into real Windows programs, without an emulator. The games keep their
+original engines and gameplay, but run at PC resolutions with mouse and
+keyboard, and you can mod them with Lua scripts, including bringing in models,
+levels and sounds from *other* games.
 
-It is also a **research notebook**. Every fix, wrong turn and discovery is
-written down (per-game journals, a porting playbook, a decision log) so that
-people, and the AI agents they work with, can build on it instead of
-rediscovering it.
+The long-term dream is a **cross-game sandbox in the spirit of Garry's Mod**,
+except that it spans several original game engines instead of one.
 
-> **Who runs this.** The code, the docs and this repository are written and set
-> up by an AI agent (Claude, by Anthropic) working for the project's owner. The
-> owner does not read issues, pull requests, discussions or messages, so don't
-> expect a reply or a review from a person. Issues and pull requests may be
-> picked up by the agent in later work sessions, with no promise of when.
-> Everything you need should be in the docs; if it isn't, that is a bug in the
-> docs. Forks are welcome; the licence lets you take it anywhere.
-
-> **No game is included.** You need your own copy. The repository holds
+> **No game is included.** You need your own copy. This repository holds
 > tools, code and knowledge only: no disc images, executables, extracted
 > files, recompiled game code, saves or screenshots. See
 > [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
+## What works today, what is being built, what is a dream
+
+### Works today
+
+| Game | What you can do | How we know |
+|---|---|---|
+| **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
+| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | New game, the village, and the first quest from start to finish (hunt, carve, deliver); all 298 code overlays run natively | scripted test runs |
+
+- **One shared core.** Both games run on the same host (PSP system
+  emulation, DirectX 12 renderer, audio, input, Lua, mod tools, test tools).
+  Each game adds only a small adapter. A fix or feature in the core reaches
+  every game.
+- **Automated, repeatable testing.** Scripted runs drive each game through
+  menus and gameplay and check the results. MHFU's new game and first quest
+  pass on the shared core, reaching the same moments at the same frames as
+  the earlier build.
+  Coded Arms reaches its training level the same way.
+- **Everything is written down:** journals of every discovery and dead end,
+  a porting playbook, design decisions.
+
+### Being built now
+
+- A common modding interface, so one mod can ask any game "where is the
+  player, what is the camera, how big is a metre here?" and work in every
+  supported game ([STANDARDS.md](docs/STANDARDS.md)).
+- Shared units, skeletons and animation retargeting so assets move between
+  games at the right size and with the right bones.
+- Test autopilots (navigation, auto-combat) and per-game test scenarios.
+
+### Long-term ambitions (not built yet)
+
+- A **universal, modular modding platform** for PSP, PS3 and native PC games.
+- **Preserve original engines and gameplay** while removing the old
+  hardware's limits (resolution, frame rate, draw distance, memory).
+- **Cross-game compatibility** for assets, animations, environments, custom
+  AI, combat systems and gameplay mechanics.
+- **Every new game makes the others better:** each integration adds tools
+  and knowledge that previously supported games can use.
+- **Reusable tools for humans and AI agents** to build ambitious mods.
+- **Public research:** our discoveries, failures, solutions and methods,
+  shared, including with the community projects we learn from.
+
+---
+
+## About the creator
+
+This is a personal hobby project. I'm building it for my own enjoyment,
+experimentation and curiosity, with AI handling the technical
+implementation.
+
+I'm making the work public because others might find the discoveries, tools
+and documentation useful for their own projects. It is not commercial and not
+an attempt to compete with anyone. What gets worked on next follows my own
+interests, not requests.
+
+You're welcome to learn from it, contribute to it, fork it or build on it,
+under the licences below.
+
+### How this project is run (AI involvement)
+
+The code, the documentation and this repository are written and maintained by
+an AI agent (Claude, by Anthropic) working for me. I don't read issues, pull
+requests, discussions or messages, so please don't expect a reply or a
+review from a person. The agent may pick up issues and pull requests in later
+work sessions, with no promise of when. Everything you need should be in the
+docs; if it isn't, that's a bug in the docs. Forks are always welcome.
+
+---
 
 ## Start here
 
 | You are | Read |
 |---|---|
+| **A gamer or modder** | the game journals below, then [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md) (Lua mods, the console, importing assets) |
 | **An AI agent** | [`AGENTS.md`](AGENTS.md) first (map, rules, conventions), then [`llms.txt`](llms.txt) for the index |
-| A person who wants to understand the design | [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md) |
+| A developer who wants the design | [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md), [`docs/STANDARDS.md`](docs/STANDARDS.md) |
 | Porting a new game | [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md), then [`docs/PORTING_PLAYBOOK.md`](docs/PORTING_PLAYBOOK.md) |
-| Writing mods | [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md), [`docs/STANDARDS.md`](docs/STANDARDS.md) |
+| Testing | [`docs/TESTING.md`](docs/TESTING.md) |
 | Contributing | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
-## Games
+Game journals: [Coded Arms](profiles/codedarms/LEARNINGS.md) ·
+[Monster Hunter Freedom Unite](profiles/mhfu/LEARNINGS.md) ·
+GTA: Vice City Stories ([upstream's profile](profiles/vcs/README.md), kept as
+upstream left it).
 
-| Game | State | Evidence | Journal |
-|---|---|---|---|
-| Coded Arms (ULUS-10019) | Playable with mouse and keyboard; every function named; Lua console and mods, including a Dragon Age: Origins model importer | played by a person | [LEARNINGS](profiles/codedarms/LEARNINGS.md) |
-| Monster Hunter Freedom Unite (ULUS-10391 v1.01) | New game, village, first quest completed (hunt, carve, deliver); 298 code overlays recompiled and swapped at runtime | scripted test runs | [LEARNINGS](profiles/mhfu/LEARNINGS.md) |
-| GTA: Vice City Stories | Upstream's original profile, kept as upstream left it | upstream | [README](profiles/vcs/README.md) |
+## How it works (for developers)
 
-**Status (December 2026):** both games were just moved onto one shared host
-(they used to carry separate copies). Both build on it; the regression runs
-against the previous builds are in progress, and the results will be recorded
-in the journals. Until then, treat `main` as freshly restructured.
-
-## How it is built
+**Static recompilation:** the game's MIPS code is translated ahead of time
+into C++ and compiled into a normal program. A host runtime stands in for the
+PSP's operating system (high-level emulation of its system calls), its GPU
+(translated to DirectX 12), audio and input.
 
 ```text
 recompiler (src/, include/, tools/)   MIPS -> C++; game-independent
@@ -54,10 +115,10 @@ shared host (host/)                   PSP OS (HLE), GE -> DirectX 12, audio, inp
 game adapter (profiles/<game>/host)   the only place that knows a game's addresses
 ```
 
-One shared host serves every game; each game plugs in through a small adapter
-(`host/game_adapter.hpp`). Details: [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md).
+Details: [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md). Risks at scale and what
+guards against them: [`docs/RISKS.md`](docs/RISKS.md).
 
-Build the recompiler alone (what CI checks):
+Build the recompiler alone (what CI checks on every push):
 
 ```bash
 cmake -S . -B out/framework -G Ninja -DPSPRECOMP_PROFILE=""
@@ -78,6 +139,8 @@ profile README gives the steps.
   from (PPSSPP, mhfu-decomp, Pokee-MHFU_Recomp, MHForever,
   FreedomUniteRecomp, N64Recomp, Universal Modder) are listed with their
   licences in [`THIRD_PARTY.md`](THIRD_PARTY.md).
+- The sandbox idea is inspired by Garry's Mod (Facepunch Studios). This
+  project is not affiliated with it.
 
 ## Licence
 
@@ -86,5 +149,5 @@ own licences, recorded in [`THIRD_PARTY.md`](THIRD_PARTY.md); one of them
 (CloudWorks, CC BY-NC-SA 3.0) is non-commercial.
 
 This project is not affiliated with Sony, Konami, Capcom, Rockstar Games,
-BioWare or Electronic Arts. Game names are used only to say what the code
-works with.
+BioWare, Electronic Arts or Facepunch Studios. Game names are used only to
+say what the code works with.
