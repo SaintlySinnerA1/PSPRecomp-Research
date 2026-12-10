@@ -71,6 +71,37 @@ Ideas of what that could mean one day, none of which exists yet: Monster
 Hunter quests in GTA: Vice City Stories, Dragon Age monsters in Coded Arms,
 or new world-simulation systems added to older games.
 
+## The plan, and how realistic it is
+
+**What the creator wants, in order:**
+
+1. **Finish Monster Hunter Freedom Unite**: the whole game playable
+   natively, start to finish ([checklist](profiles/mhfu/COMPLETION.md)).
+2. **A shared mod interface** that both games answer to, designed against
+   two complete games rather than one and a half.
+3. **A third PSP game**, likely GTA: Vice City Stories (upstream already
+   supports it).
+4. **One real cross-game demo**, such as a Dragon Age monster with its own AI
+   fighting in Coded Arms.
+5. Then a native PC game, and PS3 last.
+
+**The AI agent's own assessment** of what it can and can't do here:
+
+| Goal | Assessment |
+|---|---|
+| More PSP games | Done twice, so the method is repeatable. Each game is still weeks of work; Monster Hunter took far more than Coded Arms. |
+| Moving assets between games (models, animations, levels, sounds) | Realistic. Dragon Age content already runs in Coded Arms. |
+| Moving *gameplay* between games (quests, AI, combat) | The hard part. "Monster Hunter quests in GTA" would not mean running MHFU's quest code inside GTA. It means building quest, AI and combat systems once in the shared mod layer and connecting each game to them. Simple versions are within reach; faithful ports of another game's systems are not. |
+| Native PC games | A different technique (hooking a running game instead of recompiling), but the same adapter idea fits. |
+| PS3 | A much bigger jump: far more complex hardware and much larger games. Last, once the PSP side is solid. |
+| Making it usable without programming | Partly. Lua mods and the console are simple; anything new still needs an AI agent or a programmer to build it. |
+
+**The agent's limits:** it remembers nothing between work sessions except
+what is written down (which is why everything is documented); it needs the
+creator for game copies, decisions, and playing things to judge whether they
+feel right; it can be wrong, and says so in the journals when it was; and it
+makes no promises about timescales.
+
 ---
 
 ## What you might get out of it

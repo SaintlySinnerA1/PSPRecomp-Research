@@ -1,0 +1,70 @@
+# MHFU: what "100% done" means
+
+The goal: the whole game playable natively, start to finish, as on a PSP.
+This is the checklist; the journal ([LEARNINGS.md](LEARNINGS.md)) says how
+each item was done. Keep it current.
+
+✅ verified (test or played) · 🟡 partly works / open bug · ⬜ not checked yet · ➖ out of scope for now
+
+"Verified" means a scripted regression (`test/regress.psd1`) where possible.
+Some items (feel, long play sessions) need a person to play.
+
+## 1. Boot, menus, saves
+| Item | State | Notes |
+|---|---|---|
+| Language select, logos, title, Game Menu | ✅ | `newgame` scenario |
+| Character creation, name entry (OSK) | ✅ | name auto-accepted (`MHFU_OSK_TEXT`) |
+| New save, save at the bed, Continue | ✅ | `save_village` |
+| Data Install (`ULUS10391DAT`) | ⬜ | savedata FILES/GETSIZE return nothing yet |
+| Options menu (sound, controls, display) | ⬜ | |
+| Importing a Freedom 2 save | ➖ | |
+
+## 2. Village and hubs
+| Item | State | Notes |
+|---|---|---|
+| Pokke Village, free movement, talking to NPCs | ✅ | Elder, Training School |
+| Shops, Smithy (forge and upgrade), Item Box | ⬜ | |
+| Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
+| Village Elder quests (offline quest board) | ⬜ | |
+| Guild Hall (Gathering Hall, single player) | ⬜ | |
+| Training School | 🟡 | Basic Training works; other courses unchecked |
+
+## 3. Quests
+| Item | State | Notes |
+|---|---|---|
+| Start a quest, base camp, Supply Box | ✅ | `quest1` |
+| Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700 |
+| Quest complete → rewards → back to the village | ⬜ | next |
+| Failing a quest (carting 3×, time up), abandoning | ⬜ | |
+| Every map loads and plays | ⬜ | each map is its own stage overlay |
+| Big monster fights (each monster's overlay) | ⬜ | needs combat test switches |
+| Gathering, mining, bug catching, fishing | ⬜ | |
+| Treasure hunting | ⬜ | |
+| Ending / credits | ⬜ | |
+
+## 4. Systems
+| Item | State | Notes |
+|---|---|---|
+| All 11 weapon types | ⬜ | |
+| Item use, Combine, gestures | 🟡 | menus open; use unchecked |
+| Every code overlay loads without a missing function | ⬜ | 298 registered; run a sweep |
+
+## 5. Presentation
+| Item | State | Notes |
+|---|---|---|
+| 3D rendering, HUD | ✅ | |
+| Minimap area shapes on a hunt | 🟡 | only the arrow and camp icon show |
+| Cutscenes / movies | ⬜ | |
+| Music and sound effects | ⬜ | |
+| Steady frame rate (game runs at 30 fps) | ⬜ | performance unmeasured; generated code at `-O1` |
+
+## 6. PC comforts
+| Item | State | Notes |
+|---|---|---|
+| Keyboard and controller | 🟡 | scripted pad input verified; not yet played by a person |
+| Higher resolution, widescreen | ⬜ | |
+| Mouse camera | ⬜ | |
+
+## 7. Out of scope for now
+- Ad hoc multiplayer (needs networking; later).
+- DATA.BIN files 0..2 (not used so far).
