@@ -431,6 +431,30 @@ reachable (not loaded in this area).
   our MPEG path with no new HLE calls. Script: `200:0x4000;700:0x8;
   1100:0x4000;1500:0x8;1800:0x40;1950:0x4000;2200:0x40;2300:0x4000`.
 
+## 2026-12-10: Village zones, the general store, the Item Box, 11 weapons
+
+- **Zone table, read from a RAM dump in the village:** 0x09D6351C holds
+  records of 24 bytes (x, y, z, radius, type, id). Talk points (type 6)
+  follow it: Elder (10509, 8533), (9640, 10440), (8800, 10170) and
+  (12280, 11450). Four r300 zones at the stalls: (10815, 9075),
+  (10950, 9160), (11120, 9260) and (11365, 9415). Inside the house the
+  same address holds the house's table: (2448, 1180) r150,
+  (1790, 965) r150, (2340, 640) r100, (2100, 1300) r80 = Item Box, and
+  (1900, 816) r100.
+- **General store:** walk `4000@10300,11150;11120,9260` (it stops at the
+  counter), then ✕. Six ✕ go through the greeting to Buy / Sell / Buy
+  (to Box), then ✕ opens the Buy list (Herb 20z, Potion 66z ...).
+- **House and Item Box:** the walk to (9640, 10440) stops at the house
+  door, and □ enters. Then walk to (2100, 1300) and press □ for "Open
+  Item Box": Put In Item, Take Out Item, Combine, Change Equipment,
+  Arrange, Sell. Change Equipment: ✕ on a weapon, then ✕ to confirm
+  (bowguns and the bow also ask to unequip the armor; ✕). ○ ×3 closes.
+- **Starter equipment box:** row 1 has Bone Kris (worn), Bone Blade, Bone,
+  Longhorn, Bone Gunlance, Bone Scythe, Bone Club, Ivory Horn, Shooter's
+  Barrel and Bone Shooter; row 2 has Hunter's Bow I and five Mafumofu
+  pieces. Each was equipped in its own run and drawn on the hunter's
+  back, with no guest errors.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
