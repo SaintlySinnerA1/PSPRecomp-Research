@@ -134,5 +134,20 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 30
         }
+        @{
+            # Using an item: 5 Potions (test pouch, id 7) in the Elder quest;
+            # in camp L+circle (8448) on the item bar, then square (32768)
+            # drinks one (green aura; the count drops to 0 here).
+            Name     = 'item'
+            Stop     = 14000
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@item_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_POUCH = '7:5' }
+            ShotAt   = @(13650, 13800)
+            Expect   = @('\[walk\] vblank=\d+ tapped 0x8000', '\[mhfu\] pouch: item 7 1 -> 0')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
     )
 }

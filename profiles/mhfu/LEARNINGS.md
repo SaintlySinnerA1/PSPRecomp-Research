@@ -688,10 +688,28 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - **Test switch:** `PSPRECOMP_MHFU_SUMMON=77` writes the hunter's area into
   that monster's area byte and puts it 800 units from the hunter. The game
   takes it: the Giadrome appears, fights (ice spit snowmans the hunter),
-  and with god mode dies at vblank 30085 with the Dual Swords; "Quest
+  and with god mode dies at vblank 30085 to the starter Sword and Shield; "Quest
   completed!" and the reward menu (Take reward, Send to Item Box, End)
   follow. Its HP field also goes back up at times (22 to 73). Regression
   `bigmonster`.
+
+## 2026-12-10: Using an item, and why area 2 stays shut
+
+- **Item bar:** with Potions in the pouch (test pouch, id 7) the bar at
+  the bottom right shows "Potion" and the count. L+○ moves along the bar,
+  □ (weapon sheathed) drinks it: green aura, count down by one. Regression
+  `item`. Item names are text table 1: 7 Potion, 8 Mega Potion, 13 Power
+  Juice, 21 Cool Drink, 22 Hot Drink, 35 Gunpowder.
+- **Area 1 ledge 0x8002:** seen in play it is a rock wall taller than the
+  hunter, so not climbing it is right. It (with the exit to 92) and the
+  upper ring (0x8003) are a separate piece of floor, probably entered
+  from above.
+- **Area 2:** the high plateau with the exit to 96 (y ~3500, groups 6, a,
+  9, 8006, 800a: these carry flag 0x100, the rest 0x300) has no walkable
+  connection to the meadow even with every group-less triangle as floor
+  and a floor slope limit of 0.35. HITS has only 104 steep triangles and
+  none flagged differently, so whatever lets the hunter up (ivy, a
+  scripted climb) is not in this mesh. Open.
 
 ## Open questions / next
 

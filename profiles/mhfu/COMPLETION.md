@@ -28,7 +28,7 @@ Some items (feel, long play sessions) need a person to play.
 | Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
 | Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). "Mountain Herb Picking" taken and departed: the gate's □ "Depart on a Quest" loads the Snowy Mountains camp with "Time limit: 50 min." (regression `elderquest`), and cleared by delivering 10 Mountain Herbs at the camp red box (regression `deliver`, test pouch) |
 | Guild Hall (Gathering Hall, single player) | ⬜ | |
-| Training School | 🟡 | Basic Training works; other courses unchecked |
+| Training School | 🟡 | Beginner Train → Basic Practice has 7 courses (Basics, BBQ, Gathering, Combining, Fishing, Transport, Hunting). Basics (`quest1`) and Hunting: Giadrome (`bigmonster`) played; the rest unchecked. Only Beginner Train is offered at this point (2026-12-10) |
 
 ## 3. Quests
 | Item | State | Notes |
@@ -49,7 +49,7 @@ Some items (feel, long play sessions) need a person to play.
 | Item | State | Notes |
 |---|---|---|
 | All 11 weapon types | 🟡 | all 11 starter weapons equip from the Item Box and their models render on the hunter (2026-12-10). Only Sword and Shield attacks tested (hunt) |
-| Item use, Combine, gestures | 🟡 | menus open; use unchecked |
+| Item use, Combine, gestures | 🟡 | Drinking a Potion from the item bar works (regression `item`, 2026-12-10). Combine and gestures: menus open, unchecked |
 | Every code overlay loads without a missing function | 🟡 | static sweep (`tools/overlay_coverage.js`): every non-zero instruction in all 299 images is generated (2026-12-10); indirect entries mid-function only show up in play |
 
 ## 5. Presentation
