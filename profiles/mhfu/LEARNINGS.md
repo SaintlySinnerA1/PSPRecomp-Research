@@ -524,6 +524,10 @@ reachable (not loaded in this area).
   area intro (`PSPRECOMP_NAV_AREA_GRACE`, 1200 vblanks); after a stall
   the replan routes around characters nearby (a Popo stood in the way).
   Tested: camp → area 1 → (12000, 9000) → (17500, 12600), all by route.
+- **Field hunt:** the hunt autopilot now chases its target by route when
+  the game has a world mesh (straight at it if there is no route). In
+  area 1 it killed and carved a Popo (kind 70, as in training); the rest
+  of the herd fled out of the area. `elderquest` now ends with that kill.
 
 ## Open questions / next
 

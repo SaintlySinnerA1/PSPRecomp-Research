@@ -2026,6 +2026,7 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         }
     }
     if (plan) {
+        const bool replan_same_owner = owner == route_owner && revision == route_revision;
         if (owner != route_owner) replans = 0;
         route_owner = owner;
         route_revision = revision;
@@ -2054,9 +2055,13 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         // A new area often opens with an intro the player cannot move in.
         static const std::uint64_t grace = parse_environment_u64("PSPRECOMP_NAV_AREA_GRACE", 1200u);
         progress_at = std::max(display_vblank_index, g_nav_area_changed_at + grace);
-        std::cerr << "[nav] vblank=" << display_vblank_index << " route to (" << to_x << ',' << to_z << "): " << route.size() << " turns";
-        for (const auto &p : route) std::cerr << ' ' << static_cast<int>(p.x) << ',' << static_cast<int>(p.z);
-        std::cerr << "\n";
+        // A chased target moves all the time: log those replans only when
+        // the way is not straight.
+        if (!(replan_same_owner && route.size() == 1u)) {
+            std::cerr << "[nav] vblank=" << display_vblank_index << " route to (" << to_x << ',' << to_z << "): " << route.size() << " turns";
+            for (const auto &p : route) std::cerr << ' ' << static_cast<int>(p.x) << ',' << static_cast<int>(p.z);
+            std::cerr << "\n";
+        }
         if (ppm_dir != nullptr && *ppm_dir != '\0')
             grid.write_ppm(std::string(ppm_dir) + "/nav_" + std::to_string(display_vblank_index) + ".ppm", route);
     }
@@ -2354,7 +2359,20 @@ void run_hunt() {
                 target_id = 0u;
                 return;
             }
-            walk_to(target->position, d);
+            // With a world mesh, go by route (around rocks and water); if
+            // there is none for this target, straight at it.
+            static std::uint32_t unroutable = 0u;
+            host::Vec3 next = target->position;
+            if (target_id != unroutable && host::game().has(host::kCapWorldMesh)) {
+                float gx = next.x, gz = next.z;
+                switch (follow_route(0x100000000ull | target_id, next.x, next.z, player, gx, gz)) {
+                case RouteStep::Walk: next.x = gx; next.z = gz; break;
+                case RouteStep::Failed: unroutable = target_id; break;
+                default: break;
+                }
+            }
+            const float dn = distance_to(next);
+            if (dn > 1.0f) walk_to(next, dn);
         } else {
             best_since = display_vblank_index;
             // Face it with a short nudge, then attack.
