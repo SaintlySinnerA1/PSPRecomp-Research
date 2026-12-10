@@ -37,7 +37,7 @@ Some items (feel, long play sessions) need a person to play.
 | Hunt, carve, deliver, "Objective cleared!" | ✅ | `quest1`, vblank 20,700 |
 | Quest complete → reward screen | ✅ | `quest1`; camp scene behind the menus via GE block transfer + GPU readback (2026-12-10) |
 | Reward screen → End → Quest Results → save → Training School | ✅ | `quest1` (2026-12-10) |
-| Training School → back to the village | ⬜ | next |
+| Training School → back to the village | ✅ | `quest1`: Finish Training → Exit School → YES, village by ~27,700 (2026-12-10) |
 | Failing a quest (carting 3×, time up), abandoning | ⬜ | |
 | Every map loads and plays | ⬜ | each map is its own stage overlay |
 | Big monster fights (each monster's overlay) | ⬜ | needs combat test switches |

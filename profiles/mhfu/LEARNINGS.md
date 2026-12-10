@@ -278,7 +278,7 @@ Two bugs, one cause at the end.
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
-- Training School → back to the village: not tested yet.
+- ~~Training School → back to the village~~: works; `quest1` now ends in the village (Finish Training → Exit School → "Return to Pokke Village?" Left, ✕; `arcade_task → lobby_task`, `stage098 → stage139`).
 - Data Install: try it now that FILES/GETSIZE answer.
 - Combat testing: add env-gated test switches (invincible hunter, low monster HP / high damage, freeze a monster only to isolate a bug), found by RAM-diffing before/after a hit. Build them as documented mod hooks.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
