@@ -424,6 +424,13 @@ reachable (not loaded in this area).
   opens no installed file (`PSPRECOMP_IO_DIAG`). Not chased further: on
   PC the install only shortens UMD loads.
 
+## 2026-12-10: Gallery
+
+- Game Menu, Down ×1, ✕: three entries (01 Opening, 02 MHF2 Opening, 03
+  Promotion Video). ✕ plays, ○ stops and returns. All three play through
+  our MPEG path with no new HLE calls. Script: `200:0x4000;700:0x8;
+  1100:0x4000;1500:0x8;1800:0x40;1950:0x4000;2200:0x40;2300:0x4000`.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
