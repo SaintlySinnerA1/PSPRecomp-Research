@@ -1995,6 +1995,7 @@ host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
             // The game's own movement limits first, then the overrides.
             if (host::GameAdapter::MovementLimits limits; host::game().movement_limits(limits)) {
                 s.climb = std::max(limits.climb, limits.climb_action);
+                if (limits.agent_radius > 0.0f) s.agent_radius = limits.agent_radius;
                 g_nav_climb_button = limits.climb_action > limits.climb ? limits.climb_button : 0u;
                 s.drop = limits.drop;
                 if (limits.floor_min_normal_y > 0.0f) s.floor_min_normal_y = limits.floor_min_normal_y;
@@ -2122,13 +2123,21 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
     // not lift the hunter is repeated every 120 vblanks, 4 tries at most.
     if (g_nav_climb_button != 0u && route[step].y > me.y + 100.0f &&
         std::hypot(route[step].x - me.x, route[step].z - me.z) < 400.0f) {
-        static std::uint64_t climb_key = ~0ull, climb_since = 0u;
+        static std::uint64_t climb_key = ~0ull, climb_since = 0u, rose_at = 0u;
+        static float start_y = 0.0f, top_y = 0.0f;
         const std::uint64_t key = (route_owner * 31u + route_revision) * 131u + step;
         if (key != climb_key) {
             climb_key = key;
-            climb_since = display_vblank_index;
+            climb_since = rose_at = display_vblank_index;
+            start_y = top_y = me.y;
             std::cerr << "[nav] vblank=" << display_vblank_index << " climbing at " << me.x << ',' << me.y << ',' << me.z
                       << " to " << route[step].x << ',' << route[step].y << ',' << route[step].z << "\n";
+        }
+        if (me.y > top_y + 2.0f) { top_y = me.y; rose_at = display_vblank_index; }
+        // Rising (a pull-up, or ivy at about a unit a vblank): keep steering.
+        if (top_y > start_y + 20.0f && display_vblank_index < rose_at + 240u) {
+            progress_at = display_vblank_index;
+            return RouteStep::Walk;
         }
         const std::uint64_t t = display_vblank_index - climb_since;
         if (t >= 480u) {

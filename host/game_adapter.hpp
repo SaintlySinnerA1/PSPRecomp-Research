@@ -71,6 +71,7 @@ struct CollisionTriangle {
         Solid,  // ground and walls
         Water,  // a water surface: ground below it is not walkable
         Bounds, // scenery past the playable ground: never floor; steep parts block
+        Climbable, // a wall the player climbs (ivy, vines): links its foot to its top
     };
     Vec3 v[3];
     Vec3 normal;              // unit; normal.y near 1 is floor
@@ -180,6 +181,7 @@ public:
         float floor_min_normal_y{};
         float climb_action{};
         std::uint32_t climb_button{};
+        float agent_radius{};  // keep this far from walls and edges (0: the grid's default)
     };
     virtual bool movement_limits(MovementLimits &) const { return false; }
 

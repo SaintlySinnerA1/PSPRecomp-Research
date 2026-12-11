@@ -95,6 +95,22 @@ int main(int argc, char **argv) {
         }
         tris.push_back(t);
     }
+    // Ivy (wall flags 0xA00/0xA01, not the 0x80000000 side caps): always in, as Climbable.
+    if (const std::uint32_t ivy_hits = dump.u32(0x09D19A90u) - 8u; dump.u32(ivy_hits) == 0x53544948u) {
+        std::size_t ivy = 0u;
+        for (std::uint32_t r = dump.u32(ivy_hits + 0x24u); r + 56u <= ivy_hits + dump.u32(ivy_hits + 4u) && dump.has(r, 56u); r += 56u) {
+            const std::uint32_t fl = dump.u32(r) & 0x8000FFFFu;
+            if (fl != 0xA00u && fl != 0xA01u) continue;
+            host::CollisionTriangle t;
+            for (int k = 0; k < 3; ++k) t.v[k] = {dump.f32(r + 4u + k * 12u), dump.f32(r + 8u + k * 12u), dump.f32(r + 12u + k * 12u)};
+            t.normal = {dump.f32(r + 40u), dump.f32(r + 44u), dump.f32(r + 48u)};
+            t.flags = dump.u32(r);
+            t.kind = host::CollisionTriangle::Kind::Climbable;
+            tris.push_back(t);
+            ++ivy;
+        }
+        std::cerr << "ivy: " << ivy << " triangles\n";
+    }
     if (std::getenv("WALLS") != nullptr && std::strcmp(std::getenv("WALLS"), "0") != 0) {
         std::vector<std::uint32_t> skip;
         if (const char *s = std::getenv("WALL_SKIP"))
@@ -127,6 +143,8 @@ int main(int argc, char **argv) {
     if (argc > 6) settings.step = std::strtof(argv[6], nullptr);
     if (argc > 7) settings.climb = std::strtof(argv[7], nullptr);
     if (argc > 8) settings.drop = std::strtof(argv[8], nullptr);
+    settings.agent_radius = 40.0f;  // the MHFU adapter's value
+    if (const char *r = std::getenv("AGENT_RADIUS")) settings.agent_radius = std::strtof(r, nullptr);
     host::nav::NavGrid grid;
     grid.build(tris, settings);
     std::cout << "mesh 0x" << std::hex << mesh << std::dec << ", " << tris.size() << " triangles; grid " << grid.describe() << "\n";

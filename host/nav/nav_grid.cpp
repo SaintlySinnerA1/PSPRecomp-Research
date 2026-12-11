@@ -103,7 +103,9 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
     // layers whose body span it is inside.
     std::vector<std::uint8_t> blocked(layers_.size(), 0u);
     for (const auto &t : triangles) {
-        if (t.kind == CollisionTriangle::Kind::Water || t.normal.y >= settings_.floor_min_normal_y) continue;
+        if (t.kind == CollisionTriangle::Kind::Water || t.kind == CollisionTriangle::Kind::Climbable ||
+            t.normal.y >= settings_.floor_min_normal_y)
+            continue;
         const float span = std::max({std::hypot(t.v[1].x - t.v[0].x, t.v[1].z - t.v[0].z, t.v[1].y - t.v[0].y),
                                      std::hypot(t.v[2].x - t.v[0].x, t.v[2].z - t.v[0].z, t.v[2].y - t.v[0].y),
                                      std::hypot(t.v[2].x - t.v[1].x, t.v[2].z - t.v[1].z, t.v[2].y - t.v[1].y)});
@@ -236,6 +238,79 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
                         if (best[s] != ~0u) links_[a].push_back(best[s]);
                 }
             }
+    }
+
+    // 6. Climbable walls (ivy): triangles that touch (within a cell) form a
+    // strip; the walkable layer in front of its foot links to the walkable
+    // layer behind its top. One-way: the way down is a drop link.
+    {
+        std::vector<std::size_t> climbable;
+        for (std::size_t i = 0; i < triangles.size(); ++i)
+            if (triangles[i].kind == CollisionTriangle::Kind::Climbable) climbable.push_back(i);
+        std::vector<int> strip(climbable.size(), -1);
+        int strips = 0;
+        const auto touch = [&](const CollisionTriangle &a, const CollisionTriangle &b) {
+            for (const Vec3 &p : a.v)
+                for (const Vec3 &q : b.v)
+                    if (std::abs(p.x - q.x) < cell && std::abs(p.y - q.y) < cell && std::abs(p.z - q.z) < cell) return true;
+            return false;
+        };
+        for (std::size_t i = 0; i < climbable.size(); ++i) {
+            if (strip[i] >= 0) continue;
+            strip[i] = strips;
+            std::vector<std::size_t> todo{i};
+            while (!todo.empty()) {
+                const std::size_t j = todo.back();
+                todo.pop_back();
+                for (std::size_t k = 0; k < climbable.size(); ++k)
+                    if (strip[k] < 0 && touch(triangles[climbable[j]], triangles[climbable[k]])) {
+                        strip[k] = strips;
+                        todo.push_back(k);
+                    }
+            }
+            ++strips;
+        }
+        for (int s = 0; s < strips; ++s) {
+            float lo = 1e30f, hi = -1e30f, sx = 0.0f, sz = 0.0f, nx = 0.0f, nz = 0.0f;
+            int n = 0;
+            for (std::size_t i = 0; i < climbable.size(); ++i) {
+                if (strip[i] != s) continue;
+                const CollisionTriangle &t = triangles[climbable[i]];
+                for (const Vec3 &p : t.v) { lo = std::min(lo, p.y); hi = std::max(hi, p.y); sx += p.x; sz += p.z; ++n; }
+                nx += t.normal.x;
+                nz += t.normal.z;
+            }
+            const float nl = std::hypot(nx, nz);
+            if (n == 0 || nl < 1e-3f || hi - lo < settings_.step * 2.0f) continue;
+            nx /= nl;
+            nz /= nl;
+            const float cx = sx / static_cast<float>(n), cz = sz / static_cast<float>(n);
+            // The walkable layer nearest a point (search a few cells around).
+            const auto nearest = [&](float x, float y, float z, float dy) -> std::int64_t {
+                int gx = 0, gz = 0;
+                if (!cell_of(x, z, gx, gz)) return -1;
+                std::int64_t best_layer = -1;
+                float best_d = 1e30f;
+                const int r = std::max(1, static_cast<int>(std::ceil(settings_.ledge_reach / cell)));
+                for (int oz = -r; oz <= r; ++oz)
+                    for (int ox = -r; ox <= r; ++ox) {
+                        const int px = gx + ox, pz = gz + oz;
+                        if (px < 0 || pz < 0 || px >= width_ || pz >= depth_) continue;
+                        const Cell &c = cells_[index(px, pz)];
+                        for (int m = 0; m < c.count; ++m) {
+                            const Layer &l = layers_[c.first + m];
+                            if (!l.walkable || std::abs(l.height - y) > dy) continue;
+                            const float d = std::hypot(static_cast<float>(ox), static_cast<float>(oz)) + std::abs(l.height - y) / cell;
+                            if (d < best_d) { best_d = d; best_layer = c.first + m; }
+                        }
+                    }
+                return best_layer;
+            };
+            const float out = settings_.agent_radius * 2.0f;
+            const std::int64_t foot = nearest(cx + nx * out, lo, cz + nz * out, 150.0f);
+            const std::int64_t top = nearest(cx - nx * out, hi, cz - nz * out, 150.0f);
+            if (foot >= 0 && top >= 0 && foot != top) links_[static_cast<std::size_t>(foot)].push_back(static_cast<std::uint32_t>(top));
+        }
     }
     return true;
 }

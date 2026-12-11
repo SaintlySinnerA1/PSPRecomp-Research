@@ -210,8 +210,12 @@ public:
         out.drop = 1500.0f;
         // ... but standing, then circle toward it does (LEARNINGS 2026-12-10;
         // the Jungle 113 ledge to the exit to 117 is 216 high, 2026-12-11).
-        out.climb_action = 260.0f;
+        // 320: area 1's second ledge rises 300, 92's about 300 (2026-12-11).
+        out.climb_action = 320.0f;
         out.climb_button = 0x2000u;
+        // 40, not the default 60: the terraces in area 2 and the ledges in 92
+        // are too narrow to keep 60 from both edges (no route at 60).
+        out.agent_radius = 40.0f;
         return true;
     }
 
@@ -473,8 +477,10 @@ public:
             const char *v = std::getenv("PSPRECOMP_MHFU_WALLS");
             return v != nullptr && std::strcmp(v, "0") != 0;
         }();
+        // Ivy (wall flags 0xA00/0xA01, LEARNINGS 2026-12-10) is always passed
+        // on, as Climbable: the grid links its foot to its top.
         if (const std::uint32_t hits = m.aot_load32(kWallHitsPointer) - 8u;
-            walls && !out.empty() && in_ram(hits) && m.aot_load32(hits) == kHitsMagic) {
+            !out.empty() && in_ram(hits) && m.aot_load32(hits) == kHitsMagic) {
             const std::uint32_t mesh = m.aot_load32(hits + 0x24u);
             const std::uint32_t end = hits + m.aot_load32(hits + 4u);
             if (mesh >= kBegin && mesh > hits && end > mesh && end <= kEnd && (end - mesh) / kStride < 100000u) {
@@ -485,7 +491,10 @@ public:
                     std::memcpy(&flags, ram + offset, 4u);
                     std::memcpy(f, ram + offset + 4u, sizeof(f));
                     if (f[10] >= 0.7f) continue;  // walls only; floor comes from the floor mesh
+                    const bool ivy = (flags & 0x8000FFFFu) == 0xA00u || (flags & 0x8000FFFFu) == 0xA01u;  // not the side caps
+                    if (!walls && !ivy) continue;
                     host::CollisionTriangle w;
+                    if (ivy) w.kind = host::CollisionTriangle::Kind::Climbable;
                     w.v[0] = {f[0], f[1], f[2]};
                     w.v[1] = {f[3], f[4], f[5]};
                     w.v[2] = {f[6], f[7], f[8]};

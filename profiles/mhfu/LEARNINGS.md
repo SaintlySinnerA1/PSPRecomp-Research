@@ -1031,6 +1031,30 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - Velocidrome (kind 27) killed in 119 (~35800); quest cleared, saved
   (runs/save_cleared7). runs/velo_buttons.txt: 8 Right presses from card 1.
 
+## 2026-12-11: Ivy in routes; the Bulldrome (LV★★ 05) cleared
+
+- The Bulldrome (kind 68) starts in 96 (the summit), which is reached only
+  by climbing: 99 → 92 → 93 → 100 → 96, or up area 2 (95). The first try
+  went round 98/99/95.
+- **Ivy as links.** CollisionTriangle has a new kind, Climbable. The MHFU
+  adapter passes the wall mesh's ivy faces (flags 0xA00/0xA01 without the
+  0x80000000 side caps) as Climbable even with walls off. NavGrid::build
+  groups touching Climbable triangles into strips and links the walkable
+  layer in front of each strip's foot to the one behind its top
+  (one-way). Climbable triangles do not block like walls.
+- **Climb limit 320** (area 1's second ledge and 92's ledges rise ~300) and
+  **agent radius 40** (MovementLimits::agent_radius, new): at 60 the area 2
+  terraces and the 92 ledges are too narrow to keep clear of both edges, so
+  no route existed. With 40 nav_probe routes area 2 from the entrance up
+  the terraces and both ivy strips to the exit to 96, and 92 to 93.
+- The route climb keeps steering while the hunter rises (ivy takes ~600
+  vblanks), and only re-tries when it has not risen.
+- Run bull2: the hunt climbed four area-2 ledges and both ivy strips on its
+  own, entered 96, followed the Bulldrome 96 → 97 → 100 → 96 and killed it
+  (~87000); saved (runs/save_cleared8). One area-1 climb failed ("could
+  not climb") and it took area 2 instead. From save_cleared7 the Elder
+  opens the LV★★ cards straight away, so q5_buttons (4 Right) picks card 05.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
