@@ -768,8 +768,14 @@ seen. Tested: camp, area 1, area 2, back to camp.
   Ivory Horn 17285. Each draws its own HUD (Long Sword spirit gauge,
   Gunlance shells, Hunting Horn notes). The Bone Blade (Great Sword)
   had no kill by 19000: its slow draw attacks miss Popos that walk off.
-- Gunners (Shooter's Barrel, Bone Shooter, Hunter's Bow I; text table 5
-  ids 1, 70, 116) need aiming and ammo: not tried.
+- Gunners (text table 5 ids: 1 Shooter's Barrel, 70 Bone Shooter, 116
+  Hunter's Bow I; `GEAR=6:<id>`): the bow kills a Popo with △ (vblank
+  18421; "No Coating" shows). The bowguns need ammo in the pouch (96
+  Normal S Lv1 shows as "Normal S Lv1 ∞", 97 Lv2, 99 Pierce Lv1, 102
+  Pellet Lv1); with it they draw and run at the Popo but no shot lands
+  with the hunt's △ taps: the facing nudge every 24 vblanks probably
+  keeps them from standing still to fire. An autopilot limit; bowgun
+  shooting is untested.
 
 ## 2026-12-10: Carting out three times
 
