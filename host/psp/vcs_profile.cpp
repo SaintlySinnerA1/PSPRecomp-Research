@@ -2466,8 +2466,11 @@ void run_hunt() {
                 for (int next : links[here])
                     if (heading_to < 0 || visits[next] < visits[heading_to]) heading_to = next;
             if (heading_to < 0) return false;
-            std::cerr << "[hunt] vblank=" << display_vblank_index << " target is in area " << to << "; heading to area "
-                      << heading_to << "\n";
+            if (to < 0)
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " roaming from area " << here << " to area " << heading_to << "\n";
+            else
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " target is in area " << to << "; heading to area "
+                          << heading_to << "\n";
         }
         float gx = 0.0f, gz = 0.0f;
         if (!exit_position(heading_to, gx, gz)) return true;  // its landmark is not listed yet
@@ -2478,7 +2481,7 @@ void run_hunt() {
             break;
         }
         case RouteStep::Failed:
-            std::cerr << "[hunt] vblank=" << display_vblank_index << " cannot reach the exit to " << heading_to << "\n";
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " cannot reach the exit to " << heading_to << " at (" << gx << "," << gz << ")\n";
             links[here].erase(heading_to);
             blocked.insert({here, heading_to});
             heading_to = -1;
@@ -2512,6 +2515,14 @@ void run_hunt() {
                     std::cerr << "[hunt] vblank=" << display_vblank_index << " retrying " << skipped.size() << " skipped\n";
                     skipped.clear();
                     return;
+                }
+                // PSPRECOMP_HUNT_ROAM=1: small monsters exist only in the
+                // area the hunter is in, so when this one runs dry and more
+                // kills are wanted, go to the least-visited neighbouring area.
+                static const bool roam = parse_environment_u64("PSPRECOMP_HUNT_ROAM") != 0u;
+                if (roam && kills < kills_wanted && have_area) {
+                    if (display_vblank_index < area_since + 240u) return;  // its monsters may not be loaded yet
+                    if (travel_to(-2)) return;
                 }
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " nothing left to hunt (kills " << kills << ")\n";
                 phase = Phase::Done;

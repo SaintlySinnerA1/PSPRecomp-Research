@@ -711,8 +711,10 @@ public:
         }
         // PSPRECOMP_MHFU_SUMMON=<kind>: when a monster of that kind is in
         // another area, move it into the hunter's (area byte, and 800 units
-        // from the hunter). Experimental: for fight tests where the way to
-        // the monster's area is not walkable yet.
+        // from the hunter). Also, once per area visit, one in this area but
+        // more than 3000 units away (small monsters on ledges the navmesh
+        // cannot reach). Experimental: for fight tests where the way to the
+        // monster is not walkable yet.
         static const char *summon_env = std::getenv("PSPRECOMP_MHFU_SUMMON");
         if (summon_env != nullptr && *summon_env != '\0') {
             static const int kind = std::atoi(summon_env);
@@ -722,7 +724,17 @@ public:
                 for (const std::uint32_t monster : monster_objects(m)) {
                     if (m.aot_load8(monster + kMonsterKind) != kind) continue;
                     const int there = m.aot_load8(monster + kMonsterArea);
-                    if (there == here) continue;
+                    static std::map<std::uint32_t, std::uint32_t> pulled;  // monster -> overlay change it was pulled in
+                    if (there == here) {
+                        const float dx = std::bit_cast<float>(m.aot_load32(monster + kMonsterPosition)) -
+                                         std::bit_cast<float>(m.aot_load32(hunter + kHunterPosition));
+                        const float dz = std::bit_cast<float>(m.aot_load32(monster + kMonsterPosition + 8u)) -
+                                         std::bit_cast<float>(m.aot_load32(hunter + kHunterPosition + 8u));
+                        const auto it = pulled.find(monster);
+                        if (std::hypot(dx, dz) < 3000.0f || (it != pulled.end() && it->second == mhfu::overlay_changes()))
+                            continue;
+                        pulled[monster] = mhfu::overlay_changes();
+                    }
                     m.aot_store8(monster + kMonsterArea, static_cast<std::uint8_t>(here));
                     for (std::uint32_t i = 0; i < 3u; ++i)
                         m.aot_store32(monster + kMonsterPosition + i * 4u,

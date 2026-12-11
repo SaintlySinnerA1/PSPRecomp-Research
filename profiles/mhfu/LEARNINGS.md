@@ -803,6 +803,33 @@ seen. Tested: camp, area 1, area 2, back to camp.
   stage085, the Guild Manager welcomes the hunter. Regression `hall`.
   Farm and Kitchen ("??????") are still locked.
 
+## 2026-12-10: More Elder quests, hunt roaming, and the climbing wall
+
+- After the first clear the Elder asks for a level (LV★ to LV★★★★★★,
+  ????); ○ on "What level" opens the LV★ list: 5 quests, paged with
+  right. ✕ picks one, ✕ on [Yes], ✕ through "When you're ready to set
+  off..." (presses at 7700, 8100, 8500, 8900, 9300 from save_cleared1);
+  a further ✕ talks to her again (✕ also talks), and extra ✕ during the
+  Yes/No ran into "Giving up?".
+- Cleared by delivery with a test pouch: 2 "An Anteka in the Snow" (3
+  Anteka Antlers, item 329) and 4 "Sinking Feeling" (Popo Tongues, item
+  304; it goes to the night map: stage107, same camp layout). Saves in
+  runs/save_cleared2 and save_cleared3. Neither unlocks the Farm or the
+  Kitchen.
+- Quest 3 "Hunt the Carnivore!" (slay 5 Giaprey) is not done: kind 69 is
+  the Anteka (not Giaprey), kind 70 the Popo. The Giaprey seem to be in
+  areas past climbable walls: area 1's exit to 92 at (13972, 4804) and
+  area 2's exits to 94 (6780, 6209) and 96 (14460, 5849) have no walkable
+  route in the navmesh. A kind 5 (hp 160) stands on area 2's plateau;
+  moving it next to the hunter (`SUMMON` now also pulls same-area
+  monsters further than 3000 units) does not stick: it is back at once.
+  A straight-line walk (`x,z` waypoint) in the field does not move the
+  hunter at all (village straight walks work): open.
+- `PSPRECOMP_HUNT_ROAM=1`: small monsters exist only in the hunter's
+  area, so when the area has none left and more kills are wanted the
+  hunt goes to the least-visited neighbouring area. Returning to area 2
+  respawns its Anteka (kills 4 and 5 there).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
