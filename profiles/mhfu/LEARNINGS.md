@@ -733,6 +733,44 @@ seen. Tested: camp, area 1, area 2, back to camp.
   now? [Yes]". Each Buster Sword takes 3 Iron Ore (box 20 → 17 → 14 →
   11 over three). Regression `craft`.
 
+## 2026-12-10: The house, Select Destination, training courses, Combine
+
+- **House:** inside (stage066) the door shows "□: Exit, △: Select
+  Destination". The list is Home, four locked "??????" entries and
+  Training School: the Farm, Kitchen and Guild Hall wait for story
+  progress (save_trained is just after Beginner Training). The bed is "□:
+  Save Game Data", the shelf "□: Open Bookshelf". The village zone table
+  (0x09D6351C, type in the high half) also lists type-2 doors at
+  (9562, 8376), (10840, 12340), (10270, 11420) and a type-8 zone at the
+  bridge (12283, 11787); (10840, 12340) shows no prompt yet.
+- **Training courses:** all of Basic Practice 2-6 (BBQ, Gathering,
+  Combining, Fishing, Transport) start and load the Snowy Mountains camp
+  in training gear (right ×(n-1), ✕, Left, ✕, then ○ through the intro).
+- **Combine:** Start → down → Combine → ✕ Material A (Herb), down + ✕
+  Material B (Blue Mushroom) → Combine: "Success: Potion", success rate
+  95%. Regression `combine` (ids 163 Herb, 177 Blue Mushroom, 43 Raw
+  Meat, 48 Well-Done Steak, 161 Honey, 230 Sushifish, 878 Carnivore Egg).
+- **Stray □ presses:** elderquest_buttons.txt presses □ five times at the
+  gate (11900-12500); the last ones land in the quest and use the
+  selected item, so a test pouch loses a few items before the walk
+  starts. Harmless for the current tests.
+
+## 2026-12-10: Blademaster weapons in a fight
+
+- Training quests hand out their own gear, so `PSPRECOMP_MHFU_GEAR` has no
+  effect there (a first sweep "passed" with the training Sword and Shield
+  every time). On the Elder quest it works.
+- Elder quest, camp → area 1 (`x99`), hunt one Popo with △, god mode,
+  `GEAR=5:<id>` (text table 3 ids: 3 Buster Sword, 28 Bone Blade, 48 Bone,
+  99 Bone Club, 178 Bone Kris, 246 Bone Scythe, 512 Longhorn, 522 Bone
+  Gunlance, 581 Ivory Horn). Kills by vblank: Bone Kris 17869, Bone 16881,
+  Bone Club 16905, Bone Scythe 16973, Longhorn 17007, Bone Gunlance 18001,
+  Ivory Horn 17285. Each draws its own HUD (Long Sword spirit gauge,
+  Gunlance shells, Hunting Horn notes). The Bone Blade (Great Sword)
+  had no kill by 19000: its slow draw attacks miss Popos that walk off.
+- Gunners (Shooter's Barrel, Bone Shooter, Hunter's Bow I; text table 5
+  ids 1, 70, 116) need aiming and ammo: not tried.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

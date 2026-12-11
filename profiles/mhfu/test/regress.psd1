@@ -182,5 +182,21 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
+        @{
+            # Combining: Herb (163) and Blue Mushroom (177) in the pouch (test
+            # pouch); in camp Start, down to Combine, cross (Material A: Herb),
+            # down + cross (Material B: Blue Mushroom), Combine: "Success:
+            # Potion". The mushroom count drops.
+            Name     = 'combine'
+            Stop     = 14700
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@combine_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_POUCH = '163:5,177:5' }
+            ShotAt   = @(14500)
+            Expect   = @('\[mhfu\] pouch: item 177 5 -> 4')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
     )
 }

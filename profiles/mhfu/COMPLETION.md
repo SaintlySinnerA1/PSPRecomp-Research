@@ -25,10 +25,10 @@ Some items (feel, long play sessions) need a person to play.
 |---|---|---|
 | Pokke Village, free movement, talking to NPCs | ✅ | Elder, Training School |
 | Shops, Smithy (forge and upgrade), Item Box | 🟡 | Item Box (Put In, Take Out, Change Equipment) and the general store (talk, Buy/Sell/Buy to Box, Buy list) work (2026-12-10). Smithy (Equipment Shop stall, 11365, 9415): ~20 ✕ of first-visit talk, then Weaponcraft / Armorcraft / Decorations, weapon groups and the craft list. Buying works (`buy`: Herb, 257z → 237z) and forging works (`craft`: Buster Sword from 3 Iron Ore + 500z, then equipped), 2026-12-10. Armor and upgrades untested |
-| Farm, Felyne Kitchen, Felyne Comrades | ⬜ | |
+| Farm, Felyne Kitchen, Felyne Comrades | ⬜ | Locked in our saves: the house door "Select Destination" shows four "??????" entries (2026-12-10). Needs story progress or a progressed save |
 | Village Elder quests (offline quest board) | 🟡 | after Beginner Training (save `runs/save_trained`, quest1's save) the Elder gives 1500z and opens the quest levels LV★ to LV★★★★★★ (2026-12-10; the stars needed two fixes). "Mountain Herb Picking" taken and departed: the gate's □ "Depart on a Quest" loads the Snowy Mountains camp with "Time limit: 50 min." (regression `elderquest`), and cleared by delivering 10 Mountain Herbs at the camp red box (regression `deliver`, test pouch) |
-| Guild Hall (Gathering Hall, single player) | ⬜ | |
-| Training School | 🟡 | Beginner Train → Basic Practice has 7 courses (Basics, BBQ, Gathering, Combining, Fishing, Transport, Hunting). Basics (`quest1`) and Hunting: Giadrome (`bigmonster`) played; the rest unchecked. Only Beginner Train is offered at this point (2026-12-10) |
+| Guild Hall (Gathering Hall, single player) | ⬜ | Locked like the Farm (see above) |
+| Training School | 🟡 | Beginner Train → Basic Practice has 7 courses (Basics, BBQ, Gathering, Combining, Fishing, Transport, Hunting). Basics (`quest1`) and Hunting: Giadrome (`bigmonster`) played; the other five start and load camp; their goals are not played. Only Beginner Train is offered at this point (2026-12-10) |
 
 ## 3. Quests
 | Item | State | Notes |
@@ -48,8 +48,8 @@ Some items (feel, long play sessions) need a person to play.
 ## 4. Systems
 | Item | State | Notes |
 |---|---|---|
-| All 11 weapon types | 🟡 | all 11 starter weapons equip from the Item Box and their models render on the hunter (2026-12-10). Only Sword and Shield attacks tested (hunt) |
-| Item use, Combine, gestures | 🟡 | Drinking a Potion from the item bar works (regression `item`, 2026-12-10). Combine and gestures: menus open, unchecked |
+| All 11 weapon types | 🟡 | all 11 starter weapons equip from the Item Box and their models render on the hunter (2026-12-10). Blademaster weapons fight: 7 of 8 starter types killed a Popo on the Elder quest (2026-12-10); the Great Sword did not in time, gunners untried |
+| Item use, Combine, gestures | 🟡 | Drinking a Potion from the item bar works (regression `item`, 2026-12-10). Combining works (`combine`: Herb + Blue Mushroom = Potion). Gestures unchecked |
 | Every code overlay loads without a missing function | 🟡 | static sweep (`tools/overlay_coverage.js`): every non-zero instruction in all 299 images is generated (2026-12-10); indirect entries mid-function only show up in play |
 
 ## 5. Presentation
