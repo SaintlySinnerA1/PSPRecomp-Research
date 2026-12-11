@@ -934,15 +934,32 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - **Night map = day map with other ids**: camp 107 (day 98), area 1 108
   (99), 104 (95), 101 (92), 102 (93), 103 (94), 105 (96), 109 (100);
   the day climbing routes work unchanged (x108/x101/x102).
+- **Species ids** (the actor byte +0x1E8) match Pokee (MIT) `lock_on.cpp`
+  icon ids where both list them: 5 Bullfango, 19 Vespoid, 35 Giaprey,
+  69 Anteka, 70 Popo, 77 Giadrome. Kinds 10 and 29 have no icon there.
+- **Quest 5 is "Slay the Blangos!"** (board shows 05/05, main monsters
+  Blango and Anteka, SnwMntains(Nght)). Blango is species 61 (0x3D).
+- **Kind 29 is a breakable ice block**, not a monster: an actor with hp
+  80 at a round spot, its origin under the floor, that blocks the 102
+  corridor toward 103 (the hunter stops ~450 units short). Attacks from
+  ~500 units break it (`PSPRECOMP_HUNT_RANGE=520`, screenshots show the
+  hunter hacking at a blue ice block): 2 in 102, 1 in 103. By day they
+  are absent and the corridor is open. Kind 10 (area 101) has no icon
+  either and may be the same sort of object.
+- **Two lists.** The adapter's actors come from the 20-slot list at
+  *(0x09C122B0)+0x1220 (monsters and objects such as the ice blocks).
+  Pokee (MIT) documents the quest entity list: manager *(0x09D19860),
+  newest node at +0x19030, node +4 older, +12 entity, +36 type (1 =
+  player). In 102 at night it holds the hunter and the three Anteka,
+  not the ice blocks.
 - **Quest 5 (Slay the Blangos!)**: census at night: 108 Anteka x3 +
   kind 19, 104 kind 5 + Popo x3, 101 kind 10, 102 **kind 29 x2** +
-  Anteka x3. The two kind 29 sit at round spawn coordinates
-  (6950, 10787) and (7476, 11121) that never change (live monsters have
-  fractional ones), **under the floor** (y 118 and -182 where the snow is
-  at ~170 and ~154: buried Blangos), and the hunter stops ~450 units short of each of
-  them in the 102 corridor toward 103, where the floor is a smooth slope
-  and no wall crosses (by day the same corridor was passable): their
-  bodies, or something tied to them, block it. Not cleared yet.
+  Anteka x3; 103 Vespoid x2 + Giaprey x2; 105 Anteka x4; 109 Anteka
+  x3. No Blango in any of them: **they are in 106** (day 97, the night
+  summit, reached 102 → 109 → 106): three Blangos there, killed by the
+  hunt (`HUNT_KIND=61`), and the quest clears ("Slay the Blangos!",
+  ✕ through reward/score/save, village; runs/save_cleared5). With all
+  five LV★ quests cleared, Farm and Kitchen are still "??????".
 - `exit_position` now picks, among several exits to the same area, the
   nearest one the navmesh reaches (93/102 have two each to 92 and 94).
 
