@@ -2129,23 +2129,35 @@ bool area_settled() {
 }
 
 bool exit_position(int area, float &x, float &z) {
+    // An area can have several exits to the same neighbour (MHFU 93/102 has
+    // two each to 92 and 94); take the nearest one the navmesh can reach
+    // from the player, else the nearest.
     std::vector<host::Landmark> marks;
     if (!host::game().has(host::kCapLandmarks) || !host::game().landmarks(marks)) return false;
+    std::uint64_t revision = 0u;
+    bool changed = false;
+    host::nav::NavGrid &grid = nav_grid(revision, changed);
+    host::Vec3 me{};
+    const bool have_me = host::game().player_position(me);
+    std::vector<std::pair<float, host::Vec3>> candidates;  // (distance, walk-to point)
     for (const host::Landmark &l : marks) {
         if (l.kind != host::Landmark::Kind::Exit || l.to_area != area) continue;
-        x = l.position.x;
-        z = l.position.z;
-        std::uint64_t revision = 0u;
-        bool changed = false;
-        host::nav::NavGrid &grid = nav_grid(revision, changed);
+        host::Vec3 at = l.position;
         host::Vec3 snapped;
-        if (!grid.empty() && grid.snap(l.position, l.radius * 0.8f, snapped)) {
-            x = snapped.x;
-            z = snapped.z;
-        }
-        return true;
+        if (!grid.empty() && grid.snap(l.position, l.radius * 0.8f, snapped)) at = snapped;
+        candidates.push_back({have_me ? std::hypot(at.x - me.x, at.z - me.z) : 0.0f, at});
     }
-    return false;
+    if (candidates.empty()) return false;
+    std::sort(candidates.begin(), candidates.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    const host::Vec3 *pick = &candidates.front().second;
+    if (have_me && !grid.empty() && candidates.size() > 1u) {
+        std::vector<host::Vec3> route;
+        for (const auto &c : candidates)
+            if (grid.find_path(me, c.second, route)) { pick = &c.second; break; }
+    }
+    x = pick->x;
+    z = pick->z;
+    return true;
 }
 
 void run_walk(psprecomp::GuestMemory &memory) {

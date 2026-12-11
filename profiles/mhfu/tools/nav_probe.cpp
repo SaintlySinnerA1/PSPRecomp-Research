@@ -11,6 +11,8 @@
 // Prints the grid, the route or why there is none. Classification matches
 // MhfuAdapter::collision_mesh (0x500 left out, 0x2 water, no group with an
 // edge over 0 = bounds; BOUNDS_EDGE=<n> changes that limit to compare).
+// WALLS=1 adds the steep triangles of the wall mesh (*(0x09D19A90), same
+// layout); WALL_SKIP=<hex>,<hex> leaves wall triangles with those flags out.
 #include "nav/nav_grid.hpp"
 
 #include <algorithm>
@@ -80,6 +82,33 @@ int main(int argc, char **argv) {
             if (longest > limit) t.kind = host::CollisionTriangle::Kind::Bounds;
         }
         tris.push_back(t);
+    }
+    if (std::getenv("WALLS") != nullptr && std::strcmp(std::getenv("WALLS"), "0") != 0) {
+        std::vector<std::uint32_t> skip;
+        if (const char *s = std::getenv("WALL_SKIP"))
+            for (const char *q = s; *q != 0;) {
+                char *end = nullptr;
+                skip.push_back(static_cast<std::uint32_t>(std::strtoul(q, &end, 16)));
+                q = *end == ',' ? end + 1 : end;
+                if (end == q && *q != 0) break;
+            }
+        const std::uint32_t wall_hits = dump.u32(0x09D19A90u) - 8u;
+        std::size_t added = 0u;
+        if (dump.u32(wall_hits) == 0x53544948u)
+            for (std::uint32_t r = dump.u32(wall_hits + 0x24u); dump.has(r, 56u); r += 56u) {
+                const float nx = dump.f32(r + 40u), ny = dump.f32(r + 44u), nz = dump.f32(r + 48u);
+                const float len = nx * nx + ny * ny + nz * nz;
+                if (!(len > 0.98f && len < 1.02f)) break;
+                const std::uint32_t flags = dump.u32(r);
+                if (ny >= 0.7f || std::find(skip.begin(), skip.end(), flags) != skip.end()) continue;
+                host::CollisionTriangle t;
+                for (int k = 0; k < 3; ++k) t.v[k] = {dump.f32(r + 4u + k * 12u), dump.f32(r + 8u + k * 12u), dump.f32(r + 12u + k * 12u)};
+                t.normal = {nx, ny, nz};
+                t.flags = flags;
+                tris.push_back(t);
+                ++added;
+            }
+        std::cerr << "walls: " << added << " triangles added\n";
     }
     host::nav::Settings settings;
     if (argc > 5) settings.floor_min_normal_y = std::strtof(argv[5], nullptr);

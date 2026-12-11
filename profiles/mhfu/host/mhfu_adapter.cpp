@@ -50,6 +50,10 @@ constexpr std::uint32_t kMonsterKind = 0x1E8u;       // byte: Popo 0x46
 constexpr std::uint32_t kMonsterArea = 0x29Au;       // byte: the stage it is in (area_id numbering); big monsters move between areas
 // The current area's collision ("HITS" block + 8) while a quest runs.
 constexpr std::uint32_t kHitsPointer = 0x09D19A94u;
+// The area's wall mesh: a second HITS block of the same layout (nearly all
+// steep triangles; ivy faces are flags 0xA00/0xA01). Found 2026-12-11 in
+// RAM dumps of areas 92, 93, 95, 96 (LEARNINGS).
+constexpr std::uint32_t kWallHitsPointer = 0x09D19A90u;
 constexpr std::uint32_t kHitsMagic = 0x53544948u;  // "HITS"
 constexpr float kBoundsEdge = 0.0f;  // group-less triangles wider than this are scenery
 
@@ -285,6 +289,10 @@ public:
                         pads.vertices.insert(pads.vertices.end(), tri.v, tri.v + 3);
             }
         }
+        // Compare with the record radius, not one already widened (that
+        // chained outward: 4636 for a 500 exit, 2026-12-11).
+        std::vector<float> widened;
+        for (const host::Landmark &l : marks) widened.push_back(l.radius);
         for (const host::Vec3 &v : pads.vertices) {
             host::Landmark *nearest = nullptr;
             float best = 0.0f;
@@ -293,8 +301,12 @@ public:
                 const float d = std::hypot(v.x - l.position.x, v.z - l.position.z);
                 if (nearest == nullptr || d < best) { nearest = &l; best = d; }
             }
-            if (nearest != nullptr && best < nearest->radius + 900.0f) nearest->radius = std::max(nearest->radius, best);
+            if (nearest != nullptr && best < nearest->radius + 900.0f) {
+                float &w = widened[static_cast<std::size_t>(nearest - marks.data())];
+                w = std::max(w, best);
+            }
         }
+        for (std::size_t i = 0; i < marks.size(); ++i) marks[i].radius = widened[i];
     }
 
     // The area's static collision. MHFU keeps each loaded area's mesh as one
@@ -432,6 +444,35 @@ public:
                 if (longest > kBoundsEdge) t.kind = host::CollisionTriangle::Kind::Bounds;
             }
             out.push_back(t);
+        }
+        // Walls (opt-in, PSPRECOMP_MHFU_WALLS=1): the floor mesh alone lets
+        // routes run through ice walls and rock faces (area 102), but with
+        // every wall triangle in, the camp lost a third of its walkable
+        // ground (2026-12-11), so they are not on by default.
+        static const bool walls = [] {
+            const char *v = std::getenv("PSPRECOMP_MHFU_WALLS");
+            return v != nullptr && std::strcmp(v, "0") != 0;
+        }();
+        if (const std::uint32_t hits = m.aot_load32(kWallHitsPointer) - 8u;
+            walls && !out.empty() && in_ram(hits) && m.aot_load32(hits) == kHitsMagic) {
+            const std::uint32_t mesh = m.aot_load32(hits + 0x24u);
+            if (mesh >= kBegin && mesh + kStride <= kEnd) {
+                for (std::uint32_t offset = mesh - kBegin, n = 0u;
+                     n < 20000u && offset + kStride <= kEnd - kBegin && valid(offset); offset += kStride, ++n) {
+                    std::uint32_t flags;
+                    float f[13];
+                    std::memcpy(&flags, ram + offset, 4u);
+                    std::memcpy(f, ram + offset + 4u, sizeof(f));
+                    if (f[10] >= 0.7f) continue;  // walls only; floor comes from the floor mesh
+                    host::CollisionTriangle w;
+                    w.v[0] = {f[0], f[1], f[2]};
+                    w.v[1] = {f[3], f[4], f[5]};
+                    w.v[2] = {f[6], f[7], f[8]};
+                    w.normal = {f[9], f[10], f[11]};
+                    w.flags = flags;
+                    out.push_back(w);
+                }
+            }
         }
         revision = cache.revision;
         return !out.empty();

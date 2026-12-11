@@ -57,6 +57,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_SUMMON=kind` *(MHFU)* | When a monster of that kind is in another area, move it into the hunter's area, 800 units away (experimental; for fights where the way there is not walkable yet). Logs `[mhfu] test summon` |
 | `PSPRECOMP_WALK` token `cX,Z` | Climb: stand, tap `PSPRECOMP_WALK_CLIMB` (default 0x2000) with the stick toward X,Z, keep steering while the player rises (ledges, ivy); up to 4 tries |
 | `PSPRECOMP_MHFU_LOG_POS=N` *(MHFU)* | Log the hunter position and area every N frames |
+| `PSPRECOMP_MHFU_WALLS=1` *(MHFU)* | Add the wall mesh (steep triangles, *(0x09D19A90)) to the collision the navmesh uses; off by default because it over-blocks (LEARNINGS 2026-12-11) |
 | `PSPRECOMP_HUNT_ROAM_WAIT=N` | With HUNT_ROAM: wait N vblanks in an empty area (respawns) before roaming on |
 | `PSPRECOMP_WALK_CAMERA_PROGRESS=1` | Straight waypoints measure progress from the camera target (the old way) instead of the player position, for button scripts timed with it |
 | `PSPRECOMP_WALK_DEBUG=1` | Straight walk waypoints log `[walk] debug at (x,z) eye (...) target (...) stick lx,ly` every 30 vblanks |

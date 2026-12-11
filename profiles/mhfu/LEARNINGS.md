@@ -917,6 +917,35 @@ seen. Tested: camp, area 1, area 2, back to camp.
   wait N vblanks of an empty area before roaming. The roam also prints
   "[hunt] area A has kind K xN ..." and the area's exits once per visit.
 
+## 2026-12-11: The wall mesh pointer, and quest 5 at night
+
+- **Wall mesh pointer: 0x09D19A90**, right before the floor's 0x09D19A94:
+  it points 8 bytes into a second "HITS" block whose +0x24 is the wall
+  mesh (same 56-byte triangles). Checked in areas 92, 93, 95, 96 and
+  102. Groups: 0 (cave sides, scenery), 0x1010000, 0x1030000,
+  0x2050000, 0x100000, 0x20000, ivy 0xA00/0xA01.
+- **Walls in the navmesh over-block.** With every steep wall triangle in
+  (adapter `PSPRECOMP_MHFU_WALLS=1`, nav_probe `WALLS=1`), the night
+  camp (107) lost 37% of its walkable cells and split in two (group
+  0x1010000 cuts it; `WALL_SKIP=1010000` reconnects it), and area 102
+  disconnected from its exits. So walls stay out by default; why they
+  over-block (low rims inside the agent's height band? cave ceilings?) is
+  open.
+- **Night map = day map with other ids**: camp 107 (day 98), area 1 108
+  (99), 104 (95), 101 (92), 102 (93), 103 (94), 105 (96), 109 (100);
+  the day climbing routes work unchanged (x108/x101/x102).
+- **Quest 5 (Slay the Blangos!)**: census at night: 108 Anteka x3 +
+  kind 19, 104 kind 5 + Popo x3, 101 kind 10, 102 **kind 29 x2** +
+  Anteka x3. The two kind 29 sit at round spawn coordinates
+  (6950, 10787) and (7476, 11121) that never change (live monsters have
+  fractional ones), **under the floor** (y 118 and -182 where the snow is
+  at ~170 and ~154: buried Blangos), and the hunter stops ~450 units short of each of
+  them in the 102 corridor toward 103, where the floor is a smooth slope
+  and no wall crosses (by day the same corridor was passable): their
+  bodies, or something tied to them, block it. Not cleared yet.
+- `exit_position` now picks, among several exits to the same area, the
+  nearest one the navmesh reaches (93/102 have two each to 92 and 94).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
