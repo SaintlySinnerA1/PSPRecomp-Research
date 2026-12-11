@@ -2285,7 +2285,11 @@ void run_walk(psprecomp::GuestMemory &memory) {
         steer_stick(eye, target, dx / distance, dz / distance);
         return;
     }
-    const float dx = goal_x - target[0], dz = goal_z - target[2];
+    // Straight waypoint: measure from the player when the game reports it
+    // (in MHFU fields the camera target lags far behind the hunter).
+    host::Vec3 at{target[0], target[1], target[2]};
+    host::game().player_position(at);
+    const float dx = goal_x - at.x, dz = goal_z - at.z;
     const float distance = std::sqrt(dx * dx + dz * dz);
     if (distance < 30.0f) {
         std::cerr << "[walk] vblank=" << display_vblank_index << " reached " << next << " (" << goal_x << ',' << goal_z << ")\n";
@@ -2351,6 +2355,8 @@ void run_walk(psprecomp::GuestMemory &memory) {
     g_walk.active = true;
     g_walk.lx = static_cast<std::uint8_t>(std::clamp(128.0f + 127.0f * right, 0.0f, 255.0f));
     g_walk.ly = static_cast<std::uint8_t>(std::clamp(128.0f - 127.0f * forward, 0.0f, 255.0f));
+    if (std::getenv("PSPRECOMP_WALK_DEBUG") != nullptr && display_vblank_index % 30u == 0u)
+        std::cerr << "[walk] debug at (" << at.x << "," << at.z << ") eye (" << eye[0] << "," << eye[2] << ") target (" << target[0] << "," << target[2] << ") stick " << int(g_walk.lx) << "," << int(g_walk.ly) << "\n";
 }
 
 // PSPRECOMP_HUNT=<start vblank>: the hunt autopilot. Each vblank it picks the

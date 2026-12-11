@@ -823,8 +823,18 @@ seen. Tested: camp, area 1, area 2, back to camp.
   route in the navmesh. A kind 5 (hp 160) stands on area 2's plateau;
   moving it next to the hunter (`SUMMON` now also pulls same-area
   monsters further than 3000 units) does not stick: it is back at once.
-  A straight-line walk (`x,z` waypoint) in the field does not move the
-  hunter at all (village straight walks work): open.
+  Straight walks in the field: two causes. The hunter cannot move for
+  ~1000 vblanks after entering area 1 (wait with `u` first; the hunt's
+  early "no progress" skips are the same thing), and the walker measured
+  progress from the camera target, which stays at the area's spawn point
+  in MHFU fields. It now uses the adapter's player position when there is
+  one (`PSPRECOMP_WALK_DEBUG=1` logs position, camera and stick every 30
+  vblanks).
+- Area 1 → 92: nav_probe on a RAM dump finds a route only with a 300-unit
+  climb (floor_ny 0.2): from y≈200 near (15357, 7683) up to y≈500 near
+  (15117, 7243). Walking it, the hunter runs into a sheer rock face and
+  stays there: not a ledge the game climbs. The way to 92 is elsewhere
+  (ivy, if MHFU's climbable surfaces are not in the HITS triangles).
 - `PSPRECOMP_HUNT_ROAM=1`: small monsters exist only in the hunter's
   area, so when the area has none left and more kills are wanted the
   hunt goes to the least-visited neighbouring area. Returning to area 2
