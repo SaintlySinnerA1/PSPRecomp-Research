@@ -1967,6 +1967,9 @@ void steer_stick(const float eye[3], const float target[3], float ux, float uz);
 enum class RouteStep { Walk, Wait, Done, Failed, LeftArea };
 
 std::uint64_t g_nav_area_changed_at = 0u;  // vblank of the last collision mesh change
+std::uint32_t g_nav_climb_button = 0u;     // the game's climb button (MovementLimits)
+std::uint32_t g_route_buttons = 0u;        // pressed by follow_route this vblank (climbs)
+std::uint64_t g_route_buttons_at = ~0ull;
 
 host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
     static host::nav::NavGrid grid;
@@ -1991,7 +1994,8 @@ host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
             host::nav::Settings s;
             // The game's own movement limits first, then the overrides.
             if (host::GameAdapter::MovementLimits limits; host::game().movement_limits(limits)) {
-                s.climb = limits.climb;
+                s.climb = std::max(limits.climb, limits.climb_action);
+                g_nav_climb_button = limits.climb_action > limits.climb ? limits.climb_button : 0u;
                 s.drop = limits.drop;
                 if (limits.floor_min_normal_y > 0.0f) s.floor_min_normal_y = limits.floor_min_normal_y;
             }
@@ -2102,7 +2106,8 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         if (ppm_dir != nullptr && *ppm_dir != '\0')
             grid.write_ppm(std::string(ppm_dir) + "/nav_" + std::to_string(display_vblank_index) + ".ppm", route);
     }
-    while (step < route.size() && std::hypot(route[step].x - me.x, route[step].z - me.z) < (step + 1 == route.size() ? 40.0f : 60.0f)) {
+    while (step < route.size() && std::hypot(route[step].x - me.x, route[step].z - me.z) < (step + 1 == route.size() ? 40.0f : 60.0f) &&
+           !(g_nav_climb_button != 0u && route[step].y > me.y + 100.0f)) {
         ++step;
         if (step < route.size()) { best = std::hypot(route[step].x - me.x, route[step].z - me.z); progress_at = display_vblank_index; }
     }
@@ -2112,6 +2117,33 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
     }
     goal_x = route[step].x;
     goal_z = route[step].z;
+    // A ledge link up that needs the climb button (MHFU): stand 30 vblanks,
+    // then the button with the stick toward the top for 20; a try that does
+    // not lift the hunter is repeated every 120 vblanks, 4 tries at most.
+    if (g_nav_climb_button != 0u && route[step].y > me.y + 100.0f &&
+        std::hypot(route[step].x - me.x, route[step].z - me.z) < 400.0f) {
+        static std::uint64_t climb_key = ~0ull, climb_since = 0u;
+        const std::uint64_t key = (route_owner * 31u + route_revision) * 131u + step;
+        if (key != climb_key) {
+            climb_key = key;
+            climb_since = display_vblank_index;
+            std::cerr << "[nav] vblank=" << display_vblank_index << " climbing at " << me.x << ',' << me.y << ',' << me.z
+                      << " to " << route[step].x << ',' << route[step].y << ',' << route[step].z << "\n";
+        }
+        const std::uint64_t t = display_vblank_index - climb_since;
+        if (t >= 480u) {
+            std::cerr << "[nav] vblank=" << display_vblank_index << " could not climb at " << me.x << ',' << me.z << "\n";
+            climb_key = ~0ull;
+            route_owner = ~0ull;
+            return RouteStep::Failed;
+        }
+        progress_at = display_vblank_index;  // not a stall
+        if (t % 120u < 30u) return RouteStep::Wait;  // stand still first
+        if (t % 120u < 50u) {
+            g_route_buttons = g_nav_climb_button;
+            g_route_buttons_at = display_vblank_index;
+        }
+    }
     return RouteStep::Walk;
 }
 
@@ -2532,9 +2564,10 @@ void run_hunt() {
     static std::map<int, int> visits;               // area -> times entered
     static std::map<int, std::set<int>> links;      // area -> areas its exits lead to
     static std::set<std::pair<int, int>> blocked;   // (area, to): exits found unreachable
-    static int last_area = -1, heading_to = -1;
+    static int last_area = -1, heading_to = -1, came_from = -1;
     static std::uint64_t area_since = 0u;
     if (have_area && here != last_area) {
+        came_from = last_area;
         last_area = here;
         area_since = display_vblank_index;
         heading_to = -1;
@@ -2545,6 +2578,17 @@ void run_hunt() {
         std::vector<host::Landmark> marks;
         if (!host::game().has(host::kCapLandmarks)) return false;
         if (!host::game().landmarks(marks)) return true;  // between areas: wait
+        // Just after an area change the list can still be the last area's
+        // (MHFU Jungle, 2026-12-11: phantom exits sent the hunter in circles).
+        // A real list has no exit to its own area and, for a while at least,
+        // one back to where the hunter came from.
+        bool to_self = false, back = came_from < 0;
+        for (const auto &l : marks)
+            if (l.kind == host::Landmark::Kind::Exit) {
+                to_self = to_self || l.to_area == here;
+                back = back || l.to_area == came_from;
+            }
+        if (to_self || (!back && display_vblank_index < area_since + 600u)) return true;
         for (const auto &l : marks)
             if (l.kind == host::Landmark::Kind::Exit && !blocked.count({here, l.to_area})) links[here].insert(l.to_area);
         if (heading_to < 0) {
@@ -2571,8 +2615,31 @@ void run_hunt() {
                           << heading_to << "\n";
         }
         float gx = 0.0f, gz = 0.0f;
-        if (!exit_position(heading_to, gx, gz)) return true;  // its landmark is not listed yet
-        switch (follow_route(0x400000000ull | static_cast<std::uint32_t>(heading_to), gx, gz, player, gx, gz, true)) {
+        static std::uint64_t silent_since = 0u;
+        static int silent_kind = 0;
+        const auto silent = [&](int kind) {  // log once when travel stays idle 600 vblanks
+            if (kind != silent_kind) { silent_kind = kind; silent_since = display_vblank_index; }
+            else if (kind != 0 && display_vblank_index == silent_since + 600u)
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " travel to area " << heading_to << " idle ("
+                          << (kind == 1 ? "exit not listed" : "route waiting") << ")\n";
+        };
+        if (!exit_position(heading_to, gx, gz)) {  // its landmark is not listed yet
+            silent(1);
+            // Just after an area change the list can still be the last area's
+            // (MHFU Jungle 113 -> 112 gave 112 a phantom exit to 117,
+            // 2026-12-11): an exit that stays unlisted is dropped.
+            if (display_vblank_index >= silent_since + 300u) {
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " area " << here << " has no exit to " << heading_to
+                          << "; forgetting it\n";
+                links[here].erase(heading_to);
+                heading_to = -1;
+                silent_kind = 0;
+            }
+            return true;
+        }
+        const RouteStep travel_step = follow_route(0x400000000ull | static_cast<std::uint32_t>(heading_to), gx, gz, player, gx, gz, true);
+        silent(travel_step == RouteStep::Wait ? 2 : 0);
+        switch (travel_step) {
         case RouteStep::Walk: {
             const float dn = std::max(1.0f, std::hypot(gx - me[0], gz - me[2]));
             steer_stick(eye, me, (gx - me[0]) / dn, (gz - me[2]) / dn);
@@ -2660,6 +2727,21 @@ void run_hunt() {
             phase_since = display_vblank_index;
             std::cerr << "[hunt] vblank=" << display_vblank_index << " target 0x" << std::hex << target_id << std::dec
                       << " kind " << target->kind << " hp " << target->hp << " at " << nearest << " units\n";
+        }
+        // Area changes spent chasing this target: past 16 the way there is
+        // not found (MHFU Jungle 117, 2026-12-11), so skip it for a while
+        // rather than walk in circles.
+        static std::uint32_t chase_hops = 0u, chase_target = 0u;
+        static int chase_area = -1;
+        if (chase_target != target_id) { chase_target = target_id; chase_hops = 0u; chase_area = here; }
+        if (here != chase_area) { chase_area = here; ++chase_hops; }
+        if (elsewhere(*target) && chase_hops > 16u) {
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " " << chase_hops << " area changes without reaching area "
+                      << target->area << "; skipped\n";
+            chase_target = 0u;
+            skipped.push_back(target_id);
+            target_id = 0u;
+            return;
         }
         if (elsewhere(*target)) {
             best = 1e9f;  // travelling counts as progress
@@ -3131,7 +3213,8 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons;
+                            live_control().buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons |
+                            (g_route_buttons_at == display_vblank_index ? g_route_buttons : 0u);
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
     }

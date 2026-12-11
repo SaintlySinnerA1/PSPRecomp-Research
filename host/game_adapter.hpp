@@ -171,7 +171,16 @@ public:
     // planning: ledge heights it climbs onto by walking into them, heights it
     // drops from safely, and the steepest floor (least normal y). 0 = use the
     // planner default. False = no ledges (plain walking only).
-    struct MovementLimits { float climb{}; float drop{}; float floor_min_normal_y{}; };
+    // climb: ledges walked up without a button. climb_action/climb_button:
+    // higher ledges (up to climb_action) taken by standing, then the button
+    // with the stick toward the ledge (MHFU: circle, ~220 units).
+    struct MovementLimits {
+        float climb{};
+        float drop{};
+        float floor_min_normal_y{};
+        float climb_action{};
+        std::uint32_t climb_button{};
+    };
     virtual bool movement_limits(MovementLimits &) const { return false; }
 
     // ---- Lua ---------------------------------------------------------------

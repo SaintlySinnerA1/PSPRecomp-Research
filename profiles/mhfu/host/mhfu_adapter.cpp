@@ -56,6 +56,10 @@ constexpr std::uint32_t kHitsPointer = 0x09D19A94u;
 constexpr std::uint32_t kWallHitsPointer = 0x09D19A90u;
 constexpr std::uint32_t kHitsMagic = 0x53544948u;  // "HITS"
 constexpr float kBoundsEdge = 0.0f;  // group-less triangles wider than this are scenery
+// ... unless most of the area's floor has no group (the Jungle camp, 2026-12-11):
+// there the ground itself is group-less and only the big planes (the sea
+// floor spans the whole map) are scenery.
+constexpr float kBoundsEdgeUngrouped = 3000.0f;
 
 // The game's own block (GameSys): money, the saved hunter, the equipment box.
 // Offsets from Pokee (MIT; THIRD_PARTY.md), checked in our RAM dumps
@@ -204,6 +208,10 @@ public:
     bool movement_limits(MovementLimits &out) const override {
         out.climb = 0.0f;  // walking into a 200-unit ledge does not climb it (play test)
         out.drop = 1500.0f;
+        // ... but standing, then circle toward it does (LEARNINGS 2026-12-10;
+        // the Jungle 113 ledge to the exit to 117 is 216 high, 2026-12-11).
+        out.climb_action = 260.0f;
+        out.climb_button = 0x2000u;
         return true;
     }
 
@@ -369,11 +377,14 @@ public:
         std::uint32_t hits_first = 0u, hits_count = 0u;
         if (const std::uint32_t hits = m.aot_load32(kHitsPointer) - 8u; in_ram(hits) && m.aot_load32(hits) == kHitsMagic) {
             const std::uint32_t mesh = m.aot_load32(hits + 0x24u);
-            if (mesh >= kBegin && mesh + kStride <= kEnd && valid(mesh - kBegin)) {
+            // The block's size (+4) ends the triangle array exactly. The array
+            // can hold degenerate triangles (zero normal; two in the Jungle
+            // camp, 2026-12-11), so they are skipped below, not taken as the end.
+            const std::uint32_t end = hits + m.aot_load32(hits + 4u);
+            if (mesh >= kBegin && mesh > hits && end > mesh && end <= kEnd && (end - mesh) % kStride == 0u &&
+                (end - mesh) / kStride < 100000u && valid(mesh - kBegin)) {
                 hits_first = mesh - kBegin;
-                hits_count = 1u;
-                while (hits_first + (hits_count + 1u) * kStride <= kEnd - kBegin && valid(hits_first + hits_count * kStride))
-                    ++hits_count;
+                hits_count = (end - mesh) / kStride;
             }
         }
         const bool cached = hits_count != 0u
@@ -420,13 +431,22 @@ public:
             }
         }
         out.clear();
+        std::uint32_t grouped = 0u, considered = 0u;
+        for (std::uint32_t i = 0; i < cache.count; ++i) {
+            std::uint32_t flags;
+            std::memcpy(&flags, ram + cache.first + i * kStride, 4u);
+            if (flags == 0x500u || flags == 0x2u) continue;
+            ++considered;
+            if ((flags & 0xFF0000u) != 0u) ++grouped;
+        }
+        const float bounds_edge = grouped * 2u >= considered ? kBoundsEdge : kBoundsEdgeUngrouped;
         for (std::uint32_t i = 0; i < cache.count; ++i) {
             const std::uint8_t *p = ram + cache.first + i * kStride;
             std::uint32_t flags;
             float f[13];
             std::memcpy(&flags, p, 4u);
             std::memcpy(f, p + 4u, sizeof(f));
-            if (flags == 0x500u) continue;
+            if (flags == 0x500u || !valid(cache.first + i * kStride)) continue;
             host::CollisionTriangle t;
             t.v[0] = {f[0], f[1], f[2]};
             t.v[1] = {f[3], f[4], f[5]};
@@ -441,7 +461,7 @@ public:
                 float longest = 0.0f;
                 for (int a = 0; a < 3; ++a)
                     longest = std::max(longest, std::hypot(t.v[a].x - t.v[(a + 1) % 3].x, t.v[a].z - t.v[(a + 1) % 3].z));
-                if (longest > kBoundsEdge) t.kind = host::CollisionTriangle::Kind::Bounds;
+                if (longest > bounds_edge) t.kind = host::CollisionTriangle::Kind::Bounds;
             }
             out.push_back(t);
         }
@@ -456,9 +476,10 @@ public:
         if (const std::uint32_t hits = m.aot_load32(kWallHitsPointer) - 8u;
             walls && !out.empty() && in_ram(hits) && m.aot_load32(hits) == kHitsMagic) {
             const std::uint32_t mesh = m.aot_load32(hits + 0x24u);
-            if (mesh >= kBegin && mesh + kStride <= kEnd) {
-                for (std::uint32_t offset = mesh - kBegin, n = 0u;
-                     n < 20000u && offset + kStride <= kEnd - kBegin && valid(offset); offset += kStride, ++n) {
+            const std::uint32_t end = hits + m.aot_load32(hits + 4u);
+            if (mesh >= kBegin && mesh > hits && end > mesh && end <= kEnd && (end - mesh) / kStride < 100000u) {
+                for (std::uint32_t offset = mesh - kBegin; offset + kStride <= end - kBegin; offset += kStride) {
+                    if (!valid(offset)) continue;
                     std::uint32_t flags;
                     float f[13];
                     std::memcpy(&flags, ram + offset, 4u);

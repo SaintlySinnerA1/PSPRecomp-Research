@@ -979,6 +979,58 @@ seen. Tested: camp, area 1, area 2, back to camp.
   screens, save, village (runs/save_cleared6). Farm and Kitchen are still
   "??????" after it.
 
+## 2026-12-11: LV★★ (Jungle and Desert open)
+
+- After the urgent quest the Elder explains the Jungle and the Desert
+  (night/day, a book on the house bookshelf); then "What level of Quest
+  would you like to take?" and the level list with the cursor on LV★★
+  (the bottom entry is now "????"). From save_cleared6: ✕ every 300 from
+  7400 to 10100, ✕ 10500 (level), ✕ 10900 (LV★★) shows card 01/18 by
+  ~11200; Right steps through the cards.
+- LV★★ (18): 01-03 Gathering Snowy/Jungle/Desert (12z); 04 The Carnivorous
+  Leader (CLEAR); 05 Reckless Bulldrome Hunter (Snowy day); 06 Slay the
+  Giaprey!; 07 The Pack of Blangos (night); 08 The Taboo of Negligence!
+  (gathering, night, 20 min); 09 Hunt Down the Velocidrome! (Jungle day);
+  10 Jungle Menace (Jungle night); 11 Rarest of the Rare Beasts (Jungle
+  night); 12 Hunt the Rare Forest Congas! (Jungle day); 13 Attack of the
+  Giant Bugs! (Jungle day); 14 Collect to Combine (Jungle day); 15 Hunt the
+  Gendrome! (Desert day); 16 The Land Shark (Desert day); 17 Liver of
+  Legend! (Desert day); 18 Gone Fishin' (Desert day).
+- Species ids from Pokee's icon table for these: Cephadrome 8, Velociprey
+  16, Velocidrome 27, Gendrome 28, Ioprey 30, Congalala 52, Bulldrome 68.
+
+## 2026-12-11: The Jungle (navmesh fixes; Velocidrome cleared)
+
+- Jungle day ids: camp 110, then 111-120 (the Velocidrome quest: 110 →
+  111 → 112 → 113 → ledge → 117 → 119). The camp has no exit pads.
+- **Triangle count from the HITS header.** `+4` of the HITS block is its
+  size; `(hits + size - mesh) / 56` is the exact triangle count (whole in
+  every area checked: Jungle camp 488 floor / 247 wall, Snowy 107 503/254,
+  102 1288/231). The array can hold degenerate triangles (zero normal: two
+  in the Jungle camp), so they are skipped. Scanning until the first bad
+  triangle had stopped the Jungle camp at 287 of 488.
+- **Ungrouped ground.** In the Snowy Mountains nearly all ground has a
+  surface group (flags `0x1xxxx`), so "no group = scenery" worked. The
+  Jungle camp's ground is ungrouped (0x300 x216, 0x400, 0xb00; only 44
+  grouped), and a sea-floor plane spans the whole map. Rule now: if fewer
+  than half the floor triangles are grouped, only ungrouped triangles with
+  an edge over 3000 are scenery (adapter and nav_probe; BOUNDS_EDGE still
+  overrides in the probe). Snowy results are unchanged.
+- **Stale exit lists.** For a moment after an area change the landmark list
+  is still the old area's. The hunt recorded those as the new area's links
+  and went in circles (114 "led" to 110-120). A list with an exit to the
+  current area is now ignored (the old list always has one: the exit just
+  taken). Also: an exit that stays unlisted 300 vblanks is forgotten, and
+  after 16 area changes without reaching the target's area it is skipped.
+- **Button climbs in routes.** 113's exit to 117 is on a ledge 216 above
+  the floor. MovementLimits now has `climb_action` / `climb_button`
+  (MHFU 260, circle): the grid gets ledge links up to 260 and
+  follow_route, when the next point is >100 higher, stands 30 vblanks then
+  holds circle with the stick toward the top (retries every 120 vblanks, 4
+  tries). It climbed the 113 ledge first time.
+- Velocidrome (kind 27) killed in 119 (~35800); quest cleared, saved
+  (runs/save_cleared7). runs/velo_buttons.txt: 8 Right presses from card 1.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

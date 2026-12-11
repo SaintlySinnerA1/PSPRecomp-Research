@@ -64,10 +64,22 @@ int main(int argc, char **argv) {
     }
     const std::uint32_t mesh = dump.u32(hits + 0x24u);
     std::vector<host::CollisionTriangle> tris;
-    for (std::uint32_t r = mesh; dump.has(r, 56u); r += 56u) {
+    // Same rule as the adapter: group-less ground (most of the mesh) keeps its
+    // small triangles; BOUNDS_EDGE overrides.
+    std::uint32_t grouped = 0u, considered = 0u;
+    for (std::uint32_t r = mesh; r + 56u <= hits + dump.u32(hits + 4u) && dump.has(r, 56u); r += 56u) {
+        const std::uint32_t fl = dump.u32(r);
+        if (fl == 0x500u || fl == 0x2u) continue;
+        ++considered;
+        if ((fl & 0xFF0000u) != 0u) ++grouped;
+    }
+    const float auto_edge = grouped * 2u >= considered ? 0.0f : 3000.0f;
+    // The block size (+4) ends the array; degenerate triangles inside it are skipped.
+    const std::uint32_t mesh_end = hits + dump.u32(hits + 4u);
+    for (std::uint32_t r = mesh; r + 56u <= mesh_end && dump.has(r, 56u); r += 56u) {
         const float nx = dump.f32(r + 40u), ny = dump.f32(r + 44u), nz = dump.f32(r + 48u);
         const float len = nx * nx + ny * ny + nz * nz;
-        if (!(len > 0.98f && len < 1.02f)) break;
+        if (!(len > 0.98f && len < 1.02f)) continue;
         const std::uint32_t flags = dump.u32(r);
         if (flags == 0x500u) continue;
         host::CollisionTriangle t;
@@ -76,7 +88,7 @@ int main(int argc, char **argv) {
         t.flags = flags;
         if (flags == 0x2u) t.kind = host::CollisionTriangle::Kind::Water;
         else if ((flags & 0xFF0000u) == 0u) {
-            const float limit = std::getenv("BOUNDS_EDGE") ? std::strtof(std::getenv("BOUNDS_EDGE"), nullptr) : 0.0f;
+            const float limit = std::getenv("BOUNDS_EDGE") ? std::strtof(std::getenv("BOUNDS_EDGE"), nullptr) : auto_edge;
             float longest = 0.0f;
             for (int a = 0; a < 3; ++a) longest = std::max(longest, std::hypot(t.v[a].x - t.v[(a + 1) % 3].x, t.v[a].z - t.v[(a + 1) % 3].z));
             if (longest > limit) t.kind = host::CollisionTriangle::Kind::Bounds;
@@ -95,10 +107,10 @@ int main(int argc, char **argv) {
         const std::uint32_t wall_hits = dump.u32(0x09D19A90u) - 8u;
         std::size_t added = 0u;
         if (dump.u32(wall_hits) == 0x53544948u)
-            for (std::uint32_t r = dump.u32(wall_hits + 0x24u); dump.has(r, 56u); r += 56u) {
+            for (std::uint32_t r = dump.u32(wall_hits + 0x24u); r + 56u <= wall_hits + dump.u32(wall_hits + 4u) && dump.has(r, 56u); r += 56u) {
                 const float nx = dump.f32(r + 40u), ny = dump.f32(r + 44u), nz = dump.f32(r + 48u);
                 const float len = nx * nx + ny * ny + nz * nz;
-                if (!(len > 0.98f && len < 1.02f)) break;
+                if (!(len > 0.98f && len < 1.02f)) continue;
                 const std::uint32_t flags = dump.u32(r);
                 if (ny >= 0.7f || std::find(skip.begin(), skip.end(), flags) != skip.end()) continue;
                 host::CollisionTriangle t;
