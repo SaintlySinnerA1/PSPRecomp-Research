@@ -28,7 +28,7 @@
             FromSave = 'save_village'
             Script   = '@quest1_buttons.txt'
             Walk     = '@quest1_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_DETOUR_FROM = '19700' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_DETOUR_FROM = '19700'; PSPRECOMP_WALK_CAMERA_PROGRESS = '1' }
             ShotAt   = @(13400, 16590, 18270, 20700, 23600, 24800, 25900, 27350, 27900)
             Expect   = @('stage: stage139 -> stage098', 'stage: stage098 -> stage099', 'stage: stage099 -> stage098', '\[walk\] vblank=\d+ reached 48', 'task: game_task -> arcade_task', 'task: arcade_task -> lobby_task', 'stage: stage098 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT')

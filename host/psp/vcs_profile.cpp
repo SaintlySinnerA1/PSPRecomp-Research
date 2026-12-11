@@ -1945,7 +1945,10 @@ void run_watch(psprecomp::GuestMemory &memory) {
 // opt-in from a vblank so older scripted routes keep their timing. "u<vblank>" in the list
 // waits until that
 // vblank (stick released), so a route can stop for a talk the button script
-// does and then walk on. Logs [walk] lines.
+// does and then walk on. "gX,Z" routes there over the navmesh, "xN" through
+// the exit to area N, "bMASK" taps buttons (decimal or 0x), "cX,Z" climbs a
+// ledge or ivy toward X,Z (see the climb block). Straight waypoints measure
+// progress from the adapter's player position when it has one. Logs [walk] lines.
 struct WalkState {
     bool active{};
     std::uint8_t lx{128u};
@@ -2063,6 +2066,15 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             }
         if (!avoid.empty())
             std::cerr << "[nav] vblank=" << display_vblank_index << " avoiding " << avoid.size() << " characters\n";
+        // Exit pads other than the goal: a route across one would leave the
+        // area (measured in MHFU: the way from 93's middle to its exit to 92
+        // passes the exit to 100).
+        std::vector<host::Landmark> marks;
+        if (host::game().has(host::kCapLandmarks) && host::game().landmarks(marks))
+            for (const host::Landmark &l : marks)
+                if (l.kind == host::Landmark::Kind::Exit &&
+                    std::hypot(l.position.x - to_x, l.position.z - to_z) > l.radius + 150.0f)
+                    avoid.push_back({l.position, l.radius + 60.0f});
         if (!grid.find_path(me, {to_x, me.y, to_z}, route, avoid)) {
             // Just after an area change the hunter can still stand at the old
             // area's coordinates while the new mesh is in: wait for the move.
@@ -2144,6 +2156,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
         std::vector<bool> planned;  // "gX,Z": route there over the navmesh
         std::vector<int> exit_to;   // "xN": through the exit to area N (else -1)
         std::vector<std::uint32_t> button;  // "bMASK": tap these buttons (a NaN point)
+        std::vector<bool> climb;    // "cX,Z": stand, then action button + stick toward X,Z (ledges, ivy)
     };
     static const Config config = [] {
         Config value{};
@@ -2164,6 +2177,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.planned.push_back(false);
                 value.exit_to.push_back(-1);
                 value.button.push_back(0u);
+                value.climb.push_back(false);
                 continue;
             }
             if (!item.empty() && item[0] == 'b') {  // tap: 6 vblanks down, 24 up
@@ -2171,6 +2185,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.planned.push_back(false);
                 value.exit_to.push_back(-1);
                 value.button.push_back(static_cast<std::uint32_t>(std::strtoul(item.c_str() + 1, nullptr, 0)));
+                value.climb.push_back(false);
                 continue;
             }
             if (!item.empty() && item[0] == 'x') {  // filled in from the game's exits when reached
@@ -2178,10 +2193,12 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.planned.push_back(true);
                 value.exit_to.push_back(std::atoi(item.c_str() + 1));
                 value.button.push_back(0u);
+                value.climb.push_back(false);
                 continue;
             }
             const bool planned = !item.empty() && item[0] == 'g';
-            if (planned) item.erase(0, 1);
+            const bool climb = !item.empty() && item[0] == 'c';
+            if (planned || climb) item.erase(0, 1);
             const auto comma = item.find(',');
             if (comma == std::string::npos) continue;
             value.points.emplace_back(std::strtof(item.substr(0, comma).c_str(), nullptr),
@@ -2189,6 +2206,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
             value.planned.push_back(planned);
             value.exit_to.push_back(-1);
             value.button.push_back(0u);
+            value.climb.push_back(climb);
         }
         return value;
     }();
@@ -2226,6 +2244,49 @@ void run_walk(psprecomp::GuestMemory &memory) {
             ++next;
             check_vblank = 0u;
         }
+        return;
+    }
+    if (config.climb[next]) {
+        // Climb (measured in MHFU, 2026-12-10): pushing into a ledge only runs
+        // in place; standing still, then the action button with the stick
+        // toward the ledge, pulls the hunter up (ledges up to ~220 units, and
+        // onto ivy, which then climbs about one unit a vblank while the stick
+        // is held). PSPRECOMP_WALK_CLIMB = the button mask (default 0x2000,
+        // circle). An attempt that does not lift the hunter is retried (stand,
+        // button) up to 4 times; the step ends 60 vblanks after the last rise.
+        static const std::uint32_t climb_button = static_cast<std::uint32_t>(
+            std::strtoul(std::getenv("PSPRECOMP_WALK_CLIMB") ? std::getenv("PSPRECOMP_WALK_CLIMB") : "0x2000", nullptr, 0));
+        static std::uint64_t attempt_at = 0u, rose_at = 0u;
+        static float start_y = 0.0f, top_y = 0.0f;
+        static int attempts = 0;
+        host::Vec3 me{target[0], target[1], target[2]};
+        host::game().player_position(me);
+        if (check_vblank == 0u) {
+            check_vblank = attempt_at = rose_at = display_vblank_index;
+            start_y = top_y = me.y;
+            attempts = 1;
+        }
+        if (me.y > top_y + 2.0f) { top_y = me.y; rose_at = display_vblank_index; }
+        const bool risen = top_y > start_y + 20.0f;
+        const std::uint64_t t = display_vblank_index - attempt_at;
+        const auto finish = [&](const char *what) {
+            std::cerr << "[walk] vblank=" << display_vblank_index << ' ' << what << " toward " << next << " (" << goal_x << ','
+                      << goal_z << ") after " << attempts << " tries, now at " << me.x << ',' << me.y << ',' << me.z << "\n";
+            ++next;
+            check_vblank = 0u;
+        };
+        if (risen && display_vblank_index - rose_at >= 60u) { finish("climbed"); return; }
+        if (!risen && t >= 120u) {
+            if (attempts >= 4) { finish("could not climb"); return; }
+            ++attempts;
+            attempt_at = display_vblank_index;
+            return;
+        }
+        if (!risen && t < 30u) return;  // stand still first
+        const float dx = goal_x - me.x, dz = goal_z - me.z;
+        const float d = std::max(1.0f, std::sqrt(dx * dx + dz * dz));
+        steer_stick(eye, target, dx / d, dz / d);
+        if (!risen && t < 50u) g_walk.buttons = climb_button;
         return;
     }
     if (config.planned[next]) {
@@ -2287,8 +2348,11 @@ void run_walk(psprecomp::GuestMemory &memory) {
     }
     // Straight waypoint: measure from the player when the game reports it
     // (in MHFU fields the camera target lags far behind the hunter).
+    // PSPRECOMP_WALK_CAMERA_PROGRESS=1 keeps the camera target, for button
+    // scripts timed with it (MHFU regression quest1).
     host::Vec3 at{target[0], target[1], target[2]};
-    host::game().player_position(at);
+    static const bool camera_progress = parse_environment_u64("PSPRECOMP_WALK_CAMERA_PROGRESS") != 0u;
+    if (!camera_progress) host::game().player_position(at);
     const float dx = goal_x - at.x, dz = goal_z - at.z;
     const float distance = std::sqrt(dx * dx + dz * dz);
     if (distance < 30.0f) {
@@ -2431,6 +2495,22 @@ void run_hunt() {
         if ((display_vblank_index - phase_since) % period < 6u) hunt_buttons |= mask;
     };
     const auto walk_to = [&](const host::Vec3 &p, float d) { steer_stick(eye, me, (p.x - me[0]) / d, (p.z - me[2]) / d); };
+    // Exit pads: walking onto one leaves the area. True when p is inside a
+    // pad's margin and nearer its centre than the hunter is now (so moving
+    // away from the pad the hunter arrived by is fine); sets pad.
+    host::Vec3 pad{};
+    float pad_radius = 0.0f;
+    const auto on_exit_pad = [&](const host::Vec3 &p) {
+        std::vector<host::Landmark> marks;
+        if (!host::game().has(host::kCapLandmarks) || !host::game().landmarks(marks)) return false;
+        for (const host::Landmark &l : marks) {
+            if (l.kind != host::Landmark::Kind::Exit) continue;
+            const float to = std::hypot(p.x - l.position.x, p.z - l.position.z);
+            const float now = std::hypot(me[0] - l.position.x, me[2] - l.position.z);
+            if (to < l.radius + 160.0f && to < now) { pad = l.position; pad_radius = l.radius; return true; }
+        }
+        return false;
+    };
     const host::Actor *target = nullptr;
     for (const host::Actor &a : actors) if (a.id == target_id) target = &a;
     std::int32_t here = -1;
@@ -2528,6 +2608,33 @@ void run_hunt() {
                 static const bool roam = parse_environment_u64("PSPRECOMP_HUNT_ROAM") != 0u;
                 if (roam && kills < kills_wanted && have_area) {
                     if (display_vblank_index < area_since + 240u) return;  // its monsters may not be loaded yet
+                    static std::uint64_t census_for = ~0ull;
+                    if (census_for != area_since) {  // once per visit: what lives here
+                        census_for = area_since;
+                        std::map<int, int> kinds;
+                        for (const host::Actor &a : actors) if (a.hp > 0.0f && !elsewhere(a)) ++kinds[a.kind];
+                        std::cerr << "[hunt] vblank=" << display_vblank_index << " area " << here << " has";
+                        for (const auto &[k, n] : kinds) std::cerr << " kind " << k << " x" << n;
+                        std::cerr << (kinds.empty() ? " nothing\n" : "\n");
+                        std::vector<host::Landmark> marks;
+                        if (host::game().has(host::kCapLandmarks) && host::game().landmarks(marks)) {
+                            std::cerr << "[hunt] area " << here << " exits:";
+                            for (const host::Landmark &l : marks)
+                                if (l.kind == host::Landmark::Kind::Exit)
+                                    std::cerr << " to " << l.to_area << " at (" << l.position.x << "," << l.position.z << ") r " << l.radius;
+                            std::cerr << "\n";
+                        }
+                    }
+                    // PSPRECOMP_HUNT_ROAM_WAIT=N: small monsters respawn in
+                    // place; wait N vblanks of an empty area before leaving.
+                    static const std::uint64_t roam_wait = parse_environment_u64("PSPRECOMP_HUNT_ROAM_WAIT");
+                    static std::uint64_t empty_since = 0u, empty_seen = 0u, empty_area_since = ~0ull;
+                    if (empty_area_since != area_since || display_vblank_index > empty_seen + 30u) {
+                        empty_area_since = area_since;  // a new empty spell (something was hunted between)
+                        empty_since = display_vblank_index;
+                    }
+                    empty_seen = display_vblank_index;
+                    if (display_vblank_index < empty_since + roam_wait) return;
                     if (travel_to(-2)) return;
                 }
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " nothing left to hunt (kills " << kills << ")\n";
@@ -2581,13 +2688,37 @@ void run_hunt() {
                 default: break;
                 }
             }
+            // Stop short of exit pads: chasing a monster that stands by an
+            // exit would otherwise carry the hunter into the next area.
             const float dn = distance_to(next);
-            if (dn > 1.0f) walk_to(next, dn);
+            host::Vec3 ahead{me[0], next.y, me[2]};
+            if (dn > 1.0f) { ahead.x += (next.x - me[0]) * 60.0f / dn; ahead.z += (next.z - me[2]) * 60.0f / dn; }
+            // (unless the target is past the pad: then the pad is the way,
+            // as for a monster a test switch keeps moving to another area)
+            if (on_exit_pad(ahead) && d < std::hypot(pad.x - me[0], pad.z - me[2]) + pad_radius) {
+                static std::uint64_t told = 0u;
+                if (display_vblank_index > told + 300u) {
+                    told = display_vblank_index;
+                    std::cerr << "[hunt] vblank=" << display_vblank_index << " holding back from an exit pad (target "
+                              << d << " units away)\n";
+                }
+                // stand (no stick): the monster usually comes to the hunter
+            } else if (dn > 1.0f) {
+                walk_to(next, dn);
+            }
         } else {
             best_since = display_vblank_index;
-            // Face it with a short nudge, then attack.
-            if ((display_vblank_index - phase_since) % 24u == 0u) walk_to(target->position, d);
-            tap(attack, 24u);
+            // Face it with a short nudge, then attack, unless the lunge
+            // would carry the hunter onto an exit pad: then wait for it.
+            const float dd = std::max(1.0f, d);
+            const host::Vec3 lunge{me[0] + (target->position.x - me[0]) * 120.0f / dd, me[1],
+                                   me[2] + (target->position.z - me[2]) * 120.0f / dd};
+            if (on_exit_pad(lunge)) {
+                // stand (no stick): the monster usually comes to the hunter
+            } else {
+                if ((display_vblank_index - phase_since) % 24u == 0u) walk_to(target->position, d);
+                tap(attack, 24u);
+            }
         }
         return;
     }
@@ -2608,7 +2739,8 @@ void run_hunt() {
     if (since < 90u) tap(carve, 60u);
     if (since < 120u) return;
     if (d > range && since < 400u) {  // where it stood to attack is close enough to carve
-        walk_to(body, d);
+        const host::Vec3 ahead{me[0] + (body.x - me[0]) * 60.0f / d, body.y, me[2] + (body.z - me[2]) * 60.0f / d};
+        if (!on_exit_pad(ahead)) walk_to(body, d);  // not onto an exit pad
         return;
     }
     // Carved out: the body left the list, or the game says no carves are left.

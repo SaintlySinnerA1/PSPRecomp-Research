@@ -840,6 +840,83 @@ seen. Tested: camp, area 1, area 2, back to camp.
   hunt goes to the least-visited neighbouring area. Returning to area 2
   respawns its Anteka (kills 4 and 5 there).
 
+## 2026-12-10: Climbing ledges and ivy (the way up in area 2)
+
+- **The wall mesh.** Besides the floor array the adapter uses (HITS, mostly
+  flat triangles), each area keeps a second array of the same 56-byte
+  triangles, nearly all vertical: area 2 (day) has it at 0x094687DC, 1135
+  triangles (1014 steep), found by scanning a RAM dump for runs of valid
+  triangles. Its flags group the walls: 0 (most), 0x1010000, 0x1030000,
+  0x2050000 (rock faces), 0x100000 (rock mounds), and two tiny groups that
+  are **ivy**: 0xA00/0xA01 faces with 0x80000000 side caps. Area 2 has two
+  strips: B at z = 9750, x 6750..7000, y 850..1450 (faces +z) and A at
+  x = 8500, z 8250..8500, y 1400..3450 (faces -x).
+- **Floor flags with the high bit** (0x80010300, 0x80060100, 0x800A0100)
+  are the exit pads (to 99 at y -300, 94 at y 1500, 96 at y 3500).
+- **Ledges.** The terraces under strip B step up about 200 units at a
+  time (y 0, 220, 410, 580, 630, 850; floor groups 0x20300, 0x40300).
+  Pushing the stick into a ledge only runs in place, for any time. What
+  climbs: stand still, then ○ with the stick toward the ledge (○ while
+  running does nothing). The hunter pulls up (y 0 → 220 in ~30
+  vblanks). On ivy the same start grabs the vines; holding the stick
+  toward the wall then climbs about one unit a vblank, and the hunter
+  steps off at the top (y 850 → 1452 in ~600 vblanks; strip A y 1500 →
+  3452). A grab sometimes misses: retry.
+- **Walker `cX,Z`** (new): stand 30 vblanks, ○ (`PSPRECOMP_WALK_CLIMB`)
+  plus stick toward X,Z, keep steering while the hunter rises, finish 60
+  vblanks after the last rise; up to 4 tries. Logs "[walk] ... climbed
+  toward N (...) after K tries, now at x,y,z".
+- Route from area 1 into area 2 and up (runs/area2_plateau_walk.txt):
+  `g7300,10700;6996,10522;c6950,10480;6834,10348;c6650,10450;6680,10430;
+  c6583,10225;6600,10230;c6583,10108;6600,10100;c6750,9880;c6800,9880;
+  6875,9800;c6875,9600;6875,9450;g8380,8375;c8700,8375`. From the shelf
+  (y 1500) `x94` works, and from the plateau (y 3450) `x96` reaches
+  area 96, a snowfield with Popos.
+- The hunter cannot move for ~1000 vblanks after entering a field area
+  (and the Elder quest start), and `PSPRECOMP_MHFU_LOG_POS=N` (new) logs
+  its position every N frames.
+
+## 2026-12-11: Up to the Giaprey, and exit pads bigger than exits
+
+- **Snowy Mountains (day) layout, by walking it.** Camp 98 → area 1
+  (stage 099) → 95 (area 2, terraces and ivy up to 94 and the 96
+  summit), → 92 (ice cave, behind two ledges at x≈15300, z≈7700 and
+  7300: y 0 → 200 → 500) → 93 (three more ledges at x 16300..16800,
+  y 600 → 900 → 1200 → 1450, then the exit) → 94 and 100. Census per
+  area (kind x count): 99 Popo (70) x3, 95 kind 5 x1 + Anteka (69) x3,
+  96 Popo x3, 92 kind 10 x1, 93 **Giaprey (kind 35)** x3 + kind 19,
+  94 Giaprey x2 + kind 19, 100 Anteka x3. Routes (not committed, they
+  are test inputs): runs/area1_to92_walk.txt, area92_to93_walk.txt.
+- **Quest 3 (Hunt the Carnivore!, 5 Giaprey) clears** with that route
+  and `PSPRECOMP_HUNT_KIND=35 HUNT_ROAM=1 HUNT_ROAM_WAIT=1200`: 3 in 93,
+  2 in 94, ~45000 vblanks; ✕ every 500 vblanks from 38000 gets through
+  the reward menu (it times out by itself), the score page and back to
+  the village with a save (runs/save_cleared4).
+- **Exit pads are not the exit circles.** The exit record (52 bytes:
+  to-area, centre, radius, height 1000, ..., arrival) is a circle, but
+  the area changes when the hunter stands on the exit's floor pad
+  (high flag bit, 0x80010b00 in 93), a box that reaches past it: 93's
+  exit to 100 has r 1000 around (12500, 4500) and a pad x 11550..13043,
+  z 3751..5324. Giaprey gather right at that corner, so the chase, the
+  attack lunge and the carve walk each carried the hunter into 100.
+  The adapter now widens each exit's radius to its pad's corners (once
+  the new area's mesh is in: exits switch first), and the shared hunt
+  keeps off pads (backs away instead of lunging; carves only off-pad);
+  routes treat other exits' pads as obstacles.
+- The game's randomness differs run to run (monsters move differently
+  with the same inputs), so one passing run is not proof: these were
+  checked over 6 runs (q3d..q3k).
+- **Old scripted walks leaned on the old measure.** With straight
+  waypoints measured from the hunter (2026-12-10), the training-camp
+  zig-zag in quest1/hunt/route_area1 no longer stumbled onto the exit
+  pad: the old camera-target measure called those waypoints stuck and the
+  hunter wandered across it. hunt and route_area1 now use `x99`; quest1
+  keeps its walk (its button script is timed to it) with
+  `PSPRECOMP_WALK_CAMERA_PROGRESS=1`.
+- `PSPRECOMP_HUNT_ROAM_WAIT=N` (new): small monsters respawn in place;
+  wait N vblanks of an empty area before roaming. The roam also prints
+  "[hunt] area A has kind K xN ..." and the area's exits once per visit.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

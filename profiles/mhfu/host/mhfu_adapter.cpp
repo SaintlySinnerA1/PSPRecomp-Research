@@ -251,7 +251,50 @@ public:
             l.arrival = {f(r + 36u), f(r + 40u), f(r + 44u)};
             out.push_back(l);
         }
+        widen_exits_to_pads(out);
         return true;
+    }
+
+    // The exit record holds a circle (radius, then a height), but the game
+    // leaves the area when the hunter steps on the exit's floor pad: floor
+    // triangles with the high flag bit (0x80010b00 ...), often a box that
+    // reaches past the circle (area 93's exit to 100: circle r 1000 around
+    // (12500, 4500), pad x 11550..13043, z 3751..5324; measured 2026-12-11).
+    // Widen each exit's radius to cover the pad vertices nearest to it, so
+    // walkers keeping off exits keep off the whole pad.
+    void widen_exits_to_pads(std::vector<host::Landmark> &marks) const {
+        // After an area change the exits switch at once but the new mesh
+        // loads later: drop the old pads and wait for a new mesh revision.
+        auto &pads = pad_cache_;
+        if (mhfu::overlay_changes() != pads.overlay_changes) {
+            pads.overlay_changes = mhfu::overlay_changes();
+            pads.stale_revision = pads.revision;
+            pads.revision = ~0ull - 1u;  // take the next mesh read
+            pads.vertices.clear();
+            pads.calls = 0u;
+        }
+        if (pads.calls++ % 30u == 0u) {
+            std::vector<host::CollisionTriangle> triangles;
+            std::uint64_t revision = 0u;
+            if (collision_mesh(triangles, revision) && revision != pads.revision &&
+                (revision != pads.stale_revision || pads.calls > 900u)) {  // (an overlay change that kept the area)
+                pads.revision = revision;
+                pads.vertices.clear();
+                for (const host::CollisionTriangle &tri : triangles)
+                    if ((tri.flags & 0x80000000u) != 0u && tri.normal.y >= 0.7f)
+                        pads.vertices.insert(pads.vertices.end(), tri.v, tri.v + 3);
+            }
+        }
+        for (const host::Vec3 &v : pads.vertices) {
+            host::Landmark *nearest = nullptr;
+            float best = 0.0f;
+            for (host::Landmark &l : marks) {
+                if (l.kind != host::Landmark::Kind::Exit) continue;
+                const float d = std::hypot(v.x - l.position.x, v.z - l.position.z);
+                if (nearest == nullptr || d < best) { nearest = &l; best = d; }
+            }
+            if (nearest != nullptr && best < nearest->radius + 900.0f) nearest->radius = std::max(nearest->radius, best);
+        }
     }
 
     // The area's static collision. MHFU keeps each loaded area's mesh as one
@@ -668,6 +711,15 @@ public:
         apply_test_box(m);
         apply_test_poke(m);
         ++display_frame_;
+        // PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and
+        // area every N frames while a hunter is live.
+        static const unsigned log_pos = static_cast<unsigned>(std::strtoul(std::getenv("PSPRECOMP_MHFU_LOG_POS") ? std::getenv("PSPRECOMP_MHFU_LOG_POS") : "0", nullptr, 0));
+        if (log_pos != 0u && display_frame_ % log_pos == 0u) {
+            host::Vec3 at;
+            std::int32_t area = -1;
+            if (hunter_object(m) != 0u && player_position(at) && area_id(area))
+                std::fprintf(stderr, "[mhfu] pos frame %u area %d (%.0f, %.0f, %.0f)\n", display_frame_, static_cast<int>(area), at.x, at.y, at.z);
+        }
         // PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left
         // (frames at 30 per second, counting down; two copies, both kept) to
         // test time-up failure. Found by diffing two dumps 600 vblanks apart.
@@ -794,6 +846,14 @@ private:
         std::uint32_t overlay_changes{}, rescans{};
     };
     mutable MeshCache mesh_cache_;
+    struct PadCache {
+        std::uint64_t revision{~0ull};
+        std::uint64_t calls{};
+        std::uint64_t overlay_changes{~0ull};
+        std::uint64_t stale_revision{~0ull};  // the mesh revision when the area changed
+        std::vector<host::Vec3> vertices;  // exit-pad floor triangle corners
+    };
+    mutable PadCache pad_cache_;
 };
 
 } // namespace
