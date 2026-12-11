@@ -963,6 +963,22 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - `exit_position` now picks, among several exits to the same area, the
   nearest one the navmesh reaches (93/102 have two each to 92 and 94).
 
+## 2026-12-11: The LV★ urgent quest (The Carnivorous Leader)
+
+- After all five LV★ Elder quests the Elder talks about the Giadrome
+  (about 10 boxes; ✕ every 300 vblanks from 7400 gets through), then the
+  level list has **Urgent Quest** at the bottom with the cursor on it:
+  "The Carnivorous Leader" (Giadrome + Giaprey, Snowy Mountains day,
+  900z, fee 150z). Accepting ends with "When you're ready to set off ...
+  press □ at the entrance": **one** ✕ closes that box; a second ✕ talks
+  to the Elder again and offers to cancel the contract (Yes is the
+  default). Then □ at the gate and ✕ to depart (runs/urgent_buttons.txt,
+  urgent_walk.txt).
+- The hunt (`HUNT_KIND=77 HUNT_ROAM=1`) from area 93 followed the
+  Giadrome 93 → 100 → 96 and killed it (~49500); ✕ through the end
+  screens, save, village (runs/save_cleared6). Farm and Kitchen are still
+  "??????" after it.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
