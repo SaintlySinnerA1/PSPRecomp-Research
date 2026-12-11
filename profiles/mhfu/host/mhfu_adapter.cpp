@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <map>
 #include <cstring>
 
@@ -576,6 +577,37 @@ public:
     }
     std::uint32_t display_frame_ = 0u;
 
+    // PSPRECOMP_MHFU_POKE=offset:hexbytes,... writes bytes into GameSys
+    // (the saved hunter block) once a hunter has been live 60 frames, again
+    // after each overlay change; for progress experiments (quest-clear bits
+    // at +0x4428..0x445F). Logs "[mhfu] test poke".
+    void apply_test_poke(GuestMemory &m) {
+        static const char *env = std::getenv("PSPRECOMP_MHFU_POKE");
+        static std::uint32_t done_for = ~0u;
+        static int live_frames = 0;
+        if (env == nullptr || *env == '\0') return;
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        if (!in_ram(sys)) return;
+        live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
+        if (live_frames < 60 || mhfu::overlay_changes() == done_for) return;
+        done_for = mhfu::overlay_changes();
+        for (const char *p = env; *p != '\0';) {
+            char *end = nullptr;
+            const unsigned long offset = std::strtoul(p, &end, 0);
+            if (end == p || *end != ':') break;
+            p = end + 1;
+            unsigned n = 0;
+            while (std::isxdigit(static_cast<unsigned char>(p[0])) && std::isxdigit(static_cast<unsigned char>(p[1]))) {
+                const char hex[3] = {p[0], p[1], '\0'};
+                m.aot_store8(sys + static_cast<std::uint32_t>(offset) + n, static_cast<std::uint8_t>(std::strtoul(hex, nullptr, 16)));
+                p += 2;
+                ++n;
+            }
+            if (*p == ',') ++p;
+            std::fprintf(stderr, "[mhfu] test poke: %u bytes at GameSys+0x%lx\n", n, offset);
+        }
+    }
+
     // PSPRECOMP_MHFU_BOX=id:count,...: the same for the Item Box (1000 slots
     // at GameSys + 0x3428, kept in the save), for crafting tests. Applied
     // once per overlay change while a hunter is live; changes the game makes
@@ -634,6 +666,7 @@ public:
         apply_test_wealth(m);
         apply_test_pouch(m);
         apply_test_box(m);
+        apply_test_poke(m);
         ++display_frame_;
         // PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left
         // (frames at 30 per second, counting down; two copies, both kept) to

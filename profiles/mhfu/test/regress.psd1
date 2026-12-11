@@ -216,5 +216,21 @@
             Forbid   = @('Missing HLE import', 'Missing AOT', 'killed 0x')
             TimeoutMin = 30
         }
+        @{
+            # The Guild Hall: save_cleared1 (made by finishing the Elder quest
+            # delivery, End, Sell Yes, through the score pages, save Yes) lists
+            # the Offline and Online Gathering Halls in the house door's Select
+            # Destination. Offline loads stage085 and the Guild Manager talks.
+            Name     = 'hall'
+            Stop     = 7000
+            FromSave = 'save_cleared1'
+            Script   = '@hall_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04' }
+            ShotAt   = @(5700, 6900)
+            Expect   = @('stage: stage066 -> stage085')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
     )
 }

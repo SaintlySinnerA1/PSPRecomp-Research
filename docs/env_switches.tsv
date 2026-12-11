@@ -140,15 +140,16 @@ PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1326		PSPRECOMP_KEY_FILE=<pa
 PSPRECOMP_LOOK_FILE	profiles/codedarms/host/codedarms_adapter_moved.inc:511		PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for testing the aiming path without a real mouse. Re-read every 6 vblanks.
 PSPRECOMP_LUA_DIR	host/lua/console_lua.cpp:777		
 PSPRECOMP_MAX_DISPATCHES	host/platform/main.cpp:105	profiles/vcs/host/main.cpp	
-PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:584		
-PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:466		
-PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:659		
-PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:446		
-PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:660		
-PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:530		
-PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:641		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
-PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:683		PSPRECOMP_MHFU_SUMMON=<kind>: when a monster of that kind is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Experimental: for fight tests where the way to the monster's area is not walkable yet.
-PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:465		
+PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:616		
+PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:467		
+PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:692		
+PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:447		
+PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:693		
+PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:585		
+PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:531		
+PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:674		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
+PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:716		PSPRECOMP_MHFU_SUMMON=<kind>: when a monster of that kind is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Experimental: for fight tests where the way to the monster's area is not walkable yet.
+PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:466		
 PSPRECOMP_MODCAM_DIAG	host/mod/mod_render_dx12.inl:445		
 PSPRECOMP_MODERN_AMMO	profiles/codedarms/host/game_tweaks.cpp:43		
 PSPRECOMP_MODS_DIR	host/lua/console_lua.cpp:733		

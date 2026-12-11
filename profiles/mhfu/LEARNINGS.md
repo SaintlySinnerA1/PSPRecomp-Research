@@ -787,6 +787,22 @@ seen. Tested: camp, area 1, area 2, back to camp.
   "Basic Training - Hunting", reward 0z, then the score pages, save, and
   back to the Training School. Regression `cart`.
 
+## 2026-12-10: A cleared quest, and the Guild Hall opens
+
+- After QUEST CLEARED (delivery) the "Account Item Delivery" menu offers
+  Take reward / Send to Item Box (item by item) / End. End asks "Sell
+  remaining items?" (default No; Left + ✕ = Yes). Then the Quest Score
+  pages (reward 300z, Guild points), "Would you like to save?" Yes, and
+  the village (game_task -> lobby_task). Zenny 257 -> 2478 overall.
+- GameSys bytes that changed: +0x444A 00 -> 80 (a quest-clear bit), the
+  quest names at +0x428 / +0x67DF2, counters near +0x67D88. Setting all of
+  +0x4428..0x445F to ff by hand (`PSPRECOMP_MHFU_POKE`, new) changes
+  nothing in Select Destination: the unlocks live elsewhere.
+- Loading that save (`runs/save_cleared1`): the house door's Select
+  Destination now lists Offline and Online Gathering Hall. Offline loads
+  stage085, the Guild Manager welcomes the hunter. Regression `hall`.
+  Farm and Kitchen ("??????") are still locked.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
