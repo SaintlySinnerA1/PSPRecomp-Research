@@ -198,5 +198,23 @@
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
+        @{
+            # Carting out: the Giadrome course with the hunter's HP held at 1
+            # (any hit faints). Fainted and carted to camp three times (each
+            # time the summon moves the Giadrome from area 1 to camp), then
+            # Quest Failed; cross through the score pages and the save prompt
+            # back to the Training School.
+            Name     = 'cart'
+            Stop     = 29000
+            FromSave = 'save_trained'
+            Script   = '@cart_buttons.txt'
+            Walk     = '@giadrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_HUNTER_HP = '1'
+                          PSPRECOMP_HUNT = '12500'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000' }
+            ShotAt   = @(23000, 24000)
+            Expect   = @('kind 77 moved from area 99 to 98', 'task: game_task -> arcade_task')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'killed 0x')
+            TimeoutMin = 30
+        }
     )
 }

@@ -771,6 +771,16 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - Gunners (Shooter's Barrel, Bone Shooter, Hunter's Bow I; text table 5
   ids 1, 70, 116) need aiming and ammo: not tried.
 
+## 2026-12-10: Carting out three times
+
+- With `PSPRECOMP_MHFU_HUNTER_HP=1` (held every frame) any monster hit
+  drops HP to 0 and the game's own faint follows, every time (writing 0
+  ourselves fainted only once). On the Giadrome course (summoned): the
+  hunter is carted to camp twice (the summon then pulls the Giadrome
+  from area 1 to camp), the third faint ends the quest: Quest Failed,
+  "Basic Training - Hunting", reward 0z, then the score pages, save, and
+  back to the Training School. Regression `cart`.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
