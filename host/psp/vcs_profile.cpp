@@ -1948,7 +1948,8 @@ void run_watch(psprecomp::GuestMemory &memory) {
 // does and then walk on. "gX,Z" routes there over the navmesh, "xN" through
 // the exit to area N, "bMASK" taps buttons (decimal or 0x), "cX,Z" climbs a
 // ledge or ivy toward X,Z (see the climb block), "w" waits until the gather
-// autopilot has finished (it runs meanwhile). Straight waypoints measure
+// autopilot has finished (it runs meanwhile), "sK" until PSPRECOMP_CTRL_STEPS
+// step K has fired. Straight waypoints measure
 // progress from the adapter's player position when it has one. Logs [walk] lines.
 struct WalkState {
     bool active{};
@@ -1958,10 +1959,14 @@ struct WalkState {
 };
 WalkState g_walk;
 bool g_walk_pending = false;  // a PSPRECOMP_WALK script still has waypoints
+std::size_t steps_fired();  // PSPRECOMP_CTRL_STEPS, below
+void run_steps(psprecomp::GuestMemory &memory);
 bool g_walk_waits_gather = false;  // the walk is at a "w" item: the gather may run
 bool g_gather_finished = false;    // the gather autopilot has finished
 
 void steer_stick(const float eye[3], const float target[3], float ux, float uz);
+extern float g_steer_dir[2];
+extern std::uint64_t g_steer_at;
 
 // Navmesh routes for planned waypoints ("gX,Z" in PSPRECOMP_WALK, and the
 // hunt's approach). The grid is rebuilt when the adapter's collision mesh
@@ -2300,6 +2305,15 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.climb.push_back(false);
                 continue;
             }
+            if (!item.empty() && item[0] == 's') {  // wait for PSPRECOMP_CTRL_STEPS step K: y = -1 - K
+                value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(),
+                                          -1.0f - static_cast<float>(std::strtoul(item.c_str() + 1, nullptr, 0)));
+                value.planned.push_back(false);
+                value.exit_to.push_back(-1);
+                value.button.push_back(0u);
+                value.climb.push_back(false);
+                continue;
+            }
             if (!item.empty() && item[0] == 'u') {
                 value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(),
                                           static_cast<float>(std::strtoull(item.c_str() + 1, nullptr, 0)));
@@ -2364,6 +2378,15 @@ void run_walk(psprecomp::GuestMemory &memory) {
         if (t >= 30u) {
             std::cerr << "[walk] vblank=" << display_vblank_index << " tapped 0x" << std::hex << config.button[next]
                       << std::dec << "\n";
+            ++next;
+            check_vblank = 0u;
+        }
+        return;
+    }
+    if (std::isnan(goal_x) && goal_z < -1.5f) {
+        const auto wanted = static_cast<std::size_t>(-1.0f - goal_z + 0.5f);
+        if (steps_fired() >= wanted) {
+            std::cerr << "[walk] vblank=" << display_vblank_index << " step " << wanted << " fired; walking on\n";
             ++next;
             check_vblank = 0u;
         }
@@ -2557,6 +2580,9 @@ void run_walk(psprecomp::GuestMemory &memory) {
     const float forward = ux * fx + uz * fz;
     const float right = ux * -fz + uz * fx;
     g_walk.active = true;
+    g_steer_dir[0] = ux;
+    g_steer_dir[1] = uz;
+    g_steer_at = display_vblank_index;
     g_walk.lx = static_cast<std::uint8_t>(std::clamp(128.0f + 127.0f * right, 0.0f, 255.0f));
     g_walk.ly = static_cast<std::uint8_t>(std::clamp(128.0f - 127.0f * forward, 0.0f, 255.0f));
     if (std::getenv("PSPRECOMP_WALK_DEBUG") != nullptr && display_vblank_index % 30u == 0u)
@@ -2583,8 +2609,14 @@ void run_walk(psprecomp::GuestMemory &memory) {
 // Use with the combat test switches for long fights.
 std::uint32_t hunt_buttons = 0u;
 bool hunt_busy = false;  // the hunt has started and is not done
+std::uint64_t g_hunt_kills = 0u;  // for the stall watch
 
+float g_steer_dir[2] = {0.0f, 0.0f};  // world direction of the last steer_stick (for the blocked watch)
+std::uint64_t g_steer_at = 0u;
 void steer_stick(const float eye[3], const float target[3], float ux, float uz) {
+    g_steer_dir[0] = ux;
+    g_steer_dir[1] = uz;
+    g_steer_at = display_vblank_index;
     float fx = target[0] - eye[0], fz = target[2] - eye[2];
     const float flen = std::sqrt(fx * fx + fz * fz);
     if (flen < 1e-3f) return;
@@ -2762,6 +2794,7 @@ void run_hunt() {
         if (target == nullptr || target->hp <= 0.0f) {
             if (target != nullptr) {  // it died
                 ++kills;
+                ++g_hunt_kills;
                 body = target->position;
                 carved = 0u;
                 phase = Phase::Carve;
@@ -3188,12 +3221,103 @@ void run_gather() {
 }
 
 // Every displayed vblank: the shared test harness (docs/DIAGNOSTICS.md).
+// PSPRECOMP_STALL_EXIT=N: while the hunt runs, end the run when N vblanks pass
+// with no kill, no area change and no move of more than 600 units from where
+// the hunter stood when the last progress was seen. Logs
+// "[stall] ... area A at (x,z)" (one line, for the per-map list of navigation
+// trouble spots) and stops like PSPRECOMP_STOP_VBLANK. Counts only while the
+// adapter reports an area.
+std::string g_stall_stop;
+void run_stall_watch() {
+    static const std::uint64_t limit = parse_environment_u64("PSPRECOMP_STALL_EXIT");
+    if (limit == 0u || !g_stall_stop.empty()) return;
+    static std::uint64_t since = 0u, kills_seen = 0u;
+    static std::int32_t area_seen = -2;
+    static host::Vec3 anchor{};
+    if (!hunt_busy) { since = 0u; return; }
+    host::Vec3 me{};
+    if (!host::game().player_position(me)) return;
+    std::int32_t area = -1;
+    host::game().area_id(area);
+    // PSPRECOMP_STALL_IGNORE_AREA=A: an area where standing still is expected
+    // (MHFU: 139, the village, where a finished quest shows its results).
+    static const std::uint64_t ignore = parse_environment_u64("PSPRECOMP_STALL_IGNORE_AREA", ~0ull);
+    if (area < 0 || static_cast<std::uint64_t>(area) == ignore) { since = 0u; return; }
+    const bool progress = since == 0u || g_hunt_kills != kills_seen || area != area_seen ||
+                          std::hypot(me.x - anchor.x, me.z - anchor.z) > 600.0f;
+    if (progress) {
+        since = display_vblank_index;
+        kills_seen = g_hunt_kills;
+        area_seen = area;
+        anchor = me;
+        return;
+    }
+    if (display_vblank_index - since < limit) return;
+    std::ostringstream why;
+    why << "no hunt progress for " << limit << " vblanks: area " << area << " at (" << me.x << "," << me.z
+        << "), kills " << g_hunt_kills;
+    g_stall_stop = why.str();
+    std::cerr << "[stall] vblank=" << display_vblank_index << " " << g_stall_stop << "\n";
+}
+
+// PSPRECOMP_BLOCKED_LOG=N: when the autopilot (walk, hunt, gather) has steered
+// for N vblanks in a row and the hunter has moved less than 80 units, log
+// "[blocked] vblank=V area A at (x,y,z) pushing (dx,dz)" and take a screenshot
+// (shot_<V+1> in PSPRECOMP_SHOT_DIR), so each spot where it runs in place can
+// be looked at. A spot (same area, within 300 units) gets one screenshot;
+// later hits there only count, and the counts are logged at exit.
+void run_blocked_watch() {
+    static const std::uint64_t window = parse_environment_u64("PSPRECOMP_BLOCKED_LOG");
+    if (window == 0u) return;
+    struct Spot { std::int32_t area; float x, z; int hits; };
+    static std::vector<Spot> spots;
+    static std::uint64_t since = 0u;
+    static host::Vec3 start{};
+    static bool registered = false;
+    if (!registered) {
+        registered = true;
+        std::atexit([] {
+            for (const Spot &s : spots)
+                std::cerr << "[blocked] spot area " << s.area << " at (" << s.x << "," << s.z << "): " << s.hits << " times\n";
+        });
+    }
+    host::Vec3 me{};
+    const bool steering = g_steer_at + 1u >= display_vblank_index && g_steer_at != 0u;
+    if (!steering || !host::game().player_position(me)) { since = 0u; return; }
+    if (since == 0u || std::hypot(me.x - start.x, me.z - start.z) >= 80.0f) {
+        since = display_vblank_index;
+        start = me;
+        return;
+    }
+    if (display_vblank_index - since < window) return;
+    std::int32_t area = -1;
+    host::game().area_id(area);
+    std::cerr << "[blocked] vblank=" << display_vblank_index << " area " << area << " at (" << me.x << "," << me.y << ","
+              << me.z << ") pushing (" << g_steer_dir[0] << "," << g_steer_dir[1] << ")";
+    auto spot = std::find_if(spots.begin(), spots.end(), [&](const Spot &s) {
+        return s.area == area && std::hypot(s.x - me.x, s.z - me.z) < 300.0f;
+    });
+    if (spot == spots.end()) {
+        spots.push_back({area, me.x, me.z, 1});
+        g_extra_shots.push_back(display_vblank_index + 1u);
+        std::cerr << " (new spot; shot_" << display_vblank_index + 1u << ")";
+    } else {
+        ++spot->hits;
+    }
+    std::cerr << "\n";
+    since = display_vblank_index;  // the next report needs another full window
+    start = me;
+}
+
 void run_test_harness(psprecomp::GuestMemory &memory) {
     run_shot_schedule(memory);
     run_watch(memory);
+    run_steps(memory);
     run_walk(memory);
     run_hunt();
     run_gather();
+    run_stall_watch();
+    run_blocked_watch();
 }
 
 void dump_ram_if_requested(const psprecomp::GuestMemory &memory) {
@@ -3333,6 +3457,161 @@ const std::vector<ScriptedPress> &controller_script() {
     return presses;
 }
 
+// PSPRECOMP_CTRL_STEPS="cond:buttons[:frames];...": presses that wait for
+// the game instead of a fixed vblank, run in order. A step fires on the first
+// vblank its condition holds, at least 12 vblanks after the previous press
+// ended (so the game sees the release); its press lasts frames (default 6).
+// Conditions, joined by "&&":
+//   +N            N vblanks after the previous step fired (or the steps began)
+//   @N            from vblank N on
+//   ADDR[.w]OPVAL guest memory: ADDR is hex, "*OFF" follows a pointer
+//                 ("0x09A4F1A0*0x40.8" = byte at [0x09A4F1A0]+0x40); .w is
+//                 8, 16 or 32 (default); "&MASK" may follow; OP is = or !=;
+//                 "~K" at the end: must hold for K vblanks in a row
+// Buttons may be 0 (a wait only). A step waiting 3000 vblanks logs once.
+// Each firing logs "[steps] k/n vblank=V". The walk can wait for step k
+// with "sK" (PSPRECOMP_WALK).
+struct StepCondition {
+    enum Kind { After, At, Memory } kind{After};
+    std::uint64_t number{};
+    std::vector<std::uint32_t> path;  // base, then offsets after each pointer
+    int width{32};
+    std::uint32_t mask{0xFFFFFFFFu};
+    std::uint32_t value{};
+    bool not_equal{};
+    std::uint32_t hold{1u};
+    std::uint32_t held{};
+};
+struct Step {
+    std::vector<StepCondition> conditions;
+    std::uint32_t buttons{};
+    std::uint32_t frames{6u};
+    std::string text;
+};
+struct StepRun {
+    std::vector<Step> steps;
+    std::size_t next{};
+    std::uint64_t fired_at{};     // vblank the last step fired (or the steps began)
+    std::uint64_t press_end{};
+    std::uint32_t buttons{};
+    std::uint64_t waiting_since{};
+    bool warned{};
+    bool started{};
+};
+StepRun g_steps = [] {
+    StepRun run;
+    const char *text = std::getenv("PSPRECOMP_CTRL_STEPS");
+    if (text == nullptr) return run;
+    std::stringstream stream(text);
+    std::string item;
+    while (std::getline(stream, item, ';')) {
+        if (item.empty()) continue;
+        Step step;
+        step.text = item;
+        std::string cond = item, rest;
+        const std::size_t colon = item.find(':');
+        if (colon == std::string::npos) continue;
+        cond = item.substr(0, colon);
+        rest = item.substr(colon + 1u);
+        const std::size_t colon2 = rest.find(':');
+        step.buttons = static_cast<std::uint32_t>(std::strtoul(rest.substr(0, colon2).c_str(), nullptr, 0));
+        if (colon2 != std::string::npos) step.frames = static_cast<std::uint32_t>(std::strtoul(rest.substr(colon2 + 1u).c_str(), nullptr, 0));
+        std::size_t at = 0;
+        while (at <= cond.size()) {
+            const std::size_t amp = cond.find("&&", at);
+            std::string c = cond.substr(at, amp == std::string::npos ? std::string::npos : amp - at);
+            at = amp == std::string::npos ? cond.size() + 1u : amp + 2u;
+            if (c.empty()) continue;
+            StepCondition sc;
+            if (c[0] == '+' || c[0] == '@') {
+                sc.kind = c[0] == '+' ? StepCondition::After : StepCondition::At;
+                sc.number = std::strtoull(c.c_str() + 1, nullptr, 0);
+            } else {
+                sc.kind = StepCondition::Memory;
+                const std::size_t tilde = c.find('~');
+                if (tilde != std::string::npos) {
+                    sc.hold = std::max(1u, static_cast<std::uint32_t>(std::strtoul(c.c_str() + tilde + 1u, nullptr, 0)));
+                    c = c.substr(0, tilde);
+                }
+                std::size_t op = c.find("!=");
+                sc.not_equal = op != std::string::npos;
+                if (!sc.not_equal) op = c.find('=');
+                if (op == std::string::npos) continue;
+                sc.value = static_cast<std::uint32_t>(std::strtoul(c.c_str() + op + (sc.not_equal ? 2u : 1u), nullptr, 0));
+                std::string lhs = c.substr(0, op);
+                const std::size_t mask = lhs.find('&');
+                if (mask != std::string::npos) {
+                    sc.mask = static_cast<std::uint32_t>(std::strtoul(lhs.c_str() + mask + 1u, nullptr, 0));
+                    lhs = lhs.substr(0, mask);
+                }
+                const std::size_t dot = lhs.find('.');
+                if (dot != std::string::npos) {
+                    sc.width = std::atoi(lhs.c_str() + dot + 1u);
+                    lhs = lhs.substr(0, dot);
+                }
+                std::stringstream parts(lhs);
+                std::string part;
+                while (std::getline(parts, part, '*')) sc.path.push_back(static_cast<std::uint32_t>(std::strtoul(part.c_str(), nullptr, 16)));
+                if (sc.path.empty()) continue;
+            }
+            step.conditions.push_back(sc);
+        }
+        run.steps.push_back(step);
+    }
+    return run;
+}();
+
+bool step_memory_holds(psprecomp::GuestMemory &memory, const StepCondition &c) {
+    auto readable = [](std::uint32_t a, std::uint32_t n) { return a >= 0x08800000u && a + n <= 0x0A000000u; };
+    std::uint32_t address = c.path[0];
+    for (std::size_t i = 1; i < c.path.size(); ++i) {
+        if (!readable(address, 4u)) return false;
+        address = memory.aot_load32(address) + c.path[i];
+    }
+    const std::uint32_t bytes = static_cast<std::uint32_t>(c.width / 8);
+    if (!readable(address, bytes)) return false;
+    const std::uint32_t value = c.width == 8 ? memory.aot_load8(address)
+                              : c.width == 16 ? memory.aot_load16(address) : memory.aot_load32(address);
+    return ((value & c.mask) == c.value) != c.not_equal;
+}
+
+std::size_t steps_fired() { return g_steps.next; }
+
+void run_steps(psprecomp::GuestMemory &memory) {
+    StepRun &run = g_steps;
+    const std::uint64_t now = display_vblank_index;
+    run.buttons = now < run.press_end ? run.buttons : 0u;
+    if (run.steps.empty() || run.next >= run.steps.size()) return;
+    if (!run.started) { run.started = true; run.fired_at = now; run.waiting_since = now; }
+    Step &step = run.steps[run.next];
+    bool ok = now >= run.press_end + 12u;
+    for (StepCondition &c : step.conditions) {
+        switch (c.kind) {
+        case StepCondition::After: ok = ok && now >= run.fired_at + c.number; break;
+        case StepCondition::At: ok = ok && now >= c.number; break;
+        case StepCondition::Memory:
+            c.held = step_memory_holds(memory, c) ? c.held + 1u : 0u;  // kept current even while other conditions wait
+            ok = ok && c.held >= c.hold;
+            break;
+        }
+    }
+    if (!ok) {
+        if (!run.warned && now >= run.waiting_since + 3000u) {
+            run.warned = true;
+            std::cerr << "[steps] vblank=" << now << " step " << run.next + 1u << "/" << run.steps.size()
+                      << " still waiting: " << step.text << "\n";
+        }
+        return;
+    }
+    std::cerr << "[steps] " << run.next + 1u << "/" << run.steps.size() << " vblank=" << now << " " << step.text << "\n";
+    run.buttons = step.buttons;
+    run.press_end = now + step.frames;
+    run.fired_at = now;
+    run.waiting_since = now;
+    run.warned = false;
+    ++run.next;
+}
+
 // PSPRECOMP_CTRL_FILE=<path>: a text file holding "buttons [lx ly]" that is
 // re-read every 30 ms, so an external tool can drive the game interactively
 // (press, look at the screen, decide). A missing or empty file means idle.
@@ -3369,7 +3648,7 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons |
+                            live_control().buttons | g_steps.buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons |
                             (g_route_buttons_at == display_vblank_index ? g_route_buttons : 0u);
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
@@ -10079,6 +10358,11 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         }
         static const std::uint64_t stop_vblank =
             parse_environment_u64("PSPRECOMP_STOP_VBLANK");
+        if (!g_stall_stop.empty()) {
+            ctx.set_gpr(2, 0u);
+            rt.stop("Stall stop: " + g_stall_stop);
+            return false;
+        }
         if (stop_vblank != 0u && display_vblank_index >= stop_vblank) {
             ctx.set_gpr(2, 0u);
             rt.stop("VBlank diagnostic stop at " + std::to_string(display_vblank_index));

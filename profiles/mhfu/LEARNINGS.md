@@ -1246,6 +1246,119 @@ seen. Tested: camp, area 1, area 2, back to camp.
 - Open: the grid's climb choice in 99 (why the walk's line works and the
   grid's does not), and the 95/104 cliff.
 
+## 2026-12-12: LV★★★ opens
+
+- After the Khezu the Elder speaks of two new areas, the Forest and Hills
+  and the Swamp (books on the house bookshelf), says to gather materials
+  and improve equipment (there will be more than one Khezu), and that a
+  distant Pelagus was heard last night. The level list then has the cursor
+  on LV★★★ (LV★★ is not marked CLEAR!; the bottom entry is "????").
+- From save_cleared20: ✕ every 300 from 7400 to 11600 (15 presses) shows
+  card 01/15; Right every 150 steps through. Accepting card n: ✕ at T,
+  T+400, T+800, T+1200, T+1600 with T = 12300 + (n-1)*150 (card → fee text
+  → Yes → "When you're ready" → closed); then the Khezu timings shifted by
+  T + 1600 - 13000 (walk on at 14000+, □ 15000-16200+, ✕ 16400+).
+- LV★★★ (15): 01 Gathering Swamp, 02 Gathering Forest and Hills, 03 Shadow
+  in the Snow (Khezu; CLEAR!), 04 The Subterranean Glutton (gathering,
+  Snowy night, Giadrome/Blango), 05 Blango Slaying Tactics (Snowy night),
+  06 A Swarm of Hermitaurs (Jungle day, Congalala/Hermitaur), 07 The
+  Lurking Desert Giant (Daimyo Hermitaur, Desert day), 08 Water Wyvern in
+  the Desert (Plesioth), 09 Slay the Genprey! (Desert day), 10 Gypceros:
+  Venomous Terror (Swamp night), 11 Attack of the Blue Kut-Ku (Swamp
+  night), 12 The Mischief-maker (Congalala, Swamp day), 13 Fang of the
+  Iodrome! (Swamp day), 14 Slay the Great Kut-Ku! (Forest and Hills day),
+  15 A Killing from Mushrooms (gathering, Forest and Hills day).
+
+## 2026-12-12: Faster testing: story progress by switch, waits on game state
+
+Why: playing every quest in order takes 30-60 minutes a quest, and a timed
+button script breaks whenever the game shows different dialogue (twice
+today). The plan is to test each new monster, map and feature once.
+
+- **LV★★★ so far:** 14 Slay the Great Kut-Ku! (Forest and Hills day, first
+  visit; stage021 -> 039/035/036/033/038, killed at 45037), 13 Fang of the
+  Iodrome! (Swamp, first visit; stage151..160), 12 Congalala, 10 Gypceros.
+  11 Blue Kut-Ku and 07 Daimyo Hermitaur failed in a batch (not looked at
+  yet). After the first LV★★★ clear the Elder skips her LV★★★ introduction,
+  and the LV★★ quest-card timings fit again.
+- **Species ids** (from Pokee's lock-on table): Genprey 13, Gypceros 20,
+  Plesioth 21, Iodrome 31, Blue Kut-Ku 38, Daimyo Hermitaur 48,
+  Hermitaur 66.
+- **Story progress is the quest-clear bits.** Village RAM dumps from twelve
+  saves in story order: the bytes at GameSys+0x444C grow one bit per clear
+  (+0x444E bit 0 = the LV★★ urgent; +0x444F 0x40 Kut-Ku, 0x20 Iodrome,
+  0x10 Congalala, 0x04 Gypceros: card n = bit 16+n of the u32 at +0x444C).
+  Setting +0x4428..0x445F to ff (`PSPRECOMP_MHFU_POKE=0x4428:ff…`) makes the
+  Elder play every story event still owed, one after another (each ✕ while
+  the hunter is free talks to her again): the Blangonga returned and was
+  slain, the Volcano opens, Elder Dragon rumours, a reward, Tigrex, the
+  Farm's ice barrier, the Pokke Ticket, Guild requests... Earlier (12-10)
+  the same poke changed nothing in Select Destination; the Elder is where
+  it shows. Other bytes that change with progress: +0x524, +0x530, +0x538
+  (changed when the Elder stopped giving the LV★★★ introduction), and
+  +0x6ADEA..0x6ADED (looks like maps visited: +0x6ADED gains 0x10 with the
+  first Forest and Hills trip, 0x40 with the first Swamp trip).
+- **Dialogue state:** 50 RAM dumps 50 vblanks apart through a known Elder
+  conversation, labelled from screenshots (printing, waiting, Yes/No, card
+  list, free). The byte at 0x09971527 is 0 while a message box is open and
+  1 otherwise. No byte tells printing from waiting, but ✕ while printing
+  only finishes the text, so "✕ while the box is open" is safe except at a
+  Yes/No (✕ = the highlighted answer).
+- **New: `PSPRECOMP_CTRL_STEPS`** (host, any game): presses that wait for
+  a condition instead of a fixed vblank, in order. `+N` (after the last
+  step), `@N` (from vblank N), or guest memory `ADDR[*OFF][.8|.16|.32][&MASK]=V`
+  or `!=V`, with `~K` = held for K vblanks; joined by `&&`. A step fires
+  at least 12 vblanks after the previous press ended. The walk waits for
+  step K with `sK`. Checked: `@7300&&0x09971527.8=0:0` fired at 7300 as
+  the Elder's box opened.
+
+## 2026-12-12: All village levels open; LV★★★★★★ cleared with test switches
+
+- **The whole story backlog in one run** (save_cleared24 + all clear bits
+  set): ✕ every 120 vblanks from 7700 plays every owed Elder event and
+  ends at about 27,000 with "A Troublesome Pair" (LV★★★★★★ 01/09,
+  Rathalos + Rathian, Forest and Hills day, fee 1400z) accepted. The level
+  list then shows LV★ to LV★★★★★★ all CLEAR! and an "Urgent Quest" entry.
+  More ✕ only cancels and re-accepts that quest ("What's the matter? ...
+  cancel [Yes]").
+- **Navigation, the first try:** with MONSTER_HP=1 both showed hp 1, but
+  the hunter could not reach area 40 (exits to 37, 40 and 21 "cannot
+  reach"), and from vblank ~58,000 to the stop at 120,000 it sat in area
+  42 with every exit failing.
+- **`PSPRECOMP_MHFU_SUMMON` now takes a list** ("11,1"). With it both
+  monsters were pulled to the hunter and the quest cleared (Rathian killed
+  at 39049; the Rathalos fell too). Results: 8400z reward, Update
+  Information: new G-Level Training courses at the Training School. Then
+  game_task -> movie_task (demo_sub, an in-engine cutscene, not identified
+  yet) -> the village. The save (runs/save_allopen) has every village level
+  open. Rathalos is kind 11 and Rathian kind 1 (Pokee's table).
+- **New: `PSPRECOMP_STALL_EXIT=N`** (host, any game): ends a run when the
+  hunt makes no progress for N vblanks (no kill, no area change, no move of
+  600+ units). It logs "[stall] ... area A at (x,z)", one line per stuck
+  spot, for a per-map list of navigation trouble.
+  `PSPRECOMP_STALL_IGNORE_AREA` (MHFU: 139, the village) is an area where
+  standing still is expected. Use N of 9000 or more: results screens count.
+
+## 2026-12-12: Running in place, logged with screenshots
+
+- **New: `PSPRECOMP_BLOCKED_LOG=N`** (host, any game): when the autopilot has
+  steered for N vblanks and the hunter moved under 80 units, it logs
+  "[blocked] vblank=V area A at (x,y,z) pushing (dx,dz)" and takes one
+  screenshot per spot (same area, within 300 units). At exit it logs each
+  spot with its hit count. The walk, hunt and gather steering all record
+  their direction (g_steer_dir).
+- **First use** (the Rathalos quest without summon, with STALL_EXIT=9000):
+  15 spots in Forest and Hills. Worst: area 39 (8621,9333) 8 times, area 35
+  (8655,7630) 6 times, area 38 (10928,16913) 5 times. The stall stop ended
+  the run at 62,595 (area 35, no progress for 9000 vblanks) instead of
+  120,000. The screenshots show the hunter pushing into rock ledges and
+  low walls that the navmesh counts as walkable (Forest and Hills has many
+  climb-only or drop-only ledges). In one, the hunter stands on a rock with
+  the camera inside it. Hitting the same ledge 8 times means the planner
+  does not remember a blocked edge.
+- **Next fix:** on a blocked report, try the climb, then mark that edge as
+  impassable for this mesh revision, as bad_climbs does, and replan.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

@@ -839,7 +839,7 @@ public:
                     if (hp > cap && hp < 30000) m.aot_store16(monster + kMonsterHp, static_cast<std::uint16_t>(cap));
                 }
         }
-        // PSPRECOMP_MHFU_SUMMON=<kind>: when a monster of that kind is in
+        // PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in
         // another area, move it into the hunter's (area byte, and 800 units
         // from the hunter). Also, once per area visit, one in this area but
         // more than 3000 units away (small monsters on ledges the navmesh
@@ -847,12 +847,23 @@ public:
         // monster is not walkable yet.
         static const char *summon_env = std::getenv("PSPRECOMP_MHFU_SUMMON");
         if (summon_env != nullptr && *summon_env != '\0') {
-            static const int kind = std::atoi(summon_env);
+            static const std::vector<int> kinds = [] {
+                std::vector<int> out;
+                for (const char *p = summon_env; *p != '\0';) {
+                    char *end = nullptr;
+                    const long k = std::strtol(p, &end, 0);
+                    if (end == p) break;
+                    out.push_back(static_cast<int>(k));
+                    p = *end == ',' ? end + 1 : end;
+                }
+                return out;
+            }();
             std::int32_t here = -1;
             const std::uint32_t hunter = hunter_object(m);
             if (hunter != 0u && area_id(here) && here != 139)
                 for (const std::uint32_t monster : monster_objects(m)) {
-                    if (m.aot_load8(monster + kMonsterKind) != kind) continue;
+                    const int kind = m.aot_load8(monster + kMonsterKind);
+                    if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) continue;
                     const int there = m.aot_load8(monster + kMonsterArea);
                     static std::map<std::uint32_t, std::uint32_t> pulled;  // monster -> overlay change it was pulled in
                     if (there == here) {
