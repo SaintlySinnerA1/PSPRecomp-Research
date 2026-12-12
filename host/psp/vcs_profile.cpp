@@ -2049,6 +2049,12 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
     bool changed = false;
     host::nav::NavGrid &grid = nav_grid(revision, changed);
     if (grid.empty()) return RouteStep::Wait;
+    // Tops of climbs that failed in this area: later routes keep off them.
+    // Both grids sent the hunter up the same rock pile for a whole quest
+    // (MHFU Snowy night 104, 2026-12-12).
+    static std::vector<host::nav::NavGrid::Circle> bad_climbs;
+    static std::uint64_t bad_climbs_revision = ~0ull;
+    if (revision != bad_climbs_revision) { bad_climbs.clear(); bad_climbs_revision = revision; }
     if (end_on_area_change && owner == route_owner && revision != route_revision) {
         route_owner = ~0ull;
         return RouteStep::LeftArea;
@@ -2098,6 +2104,7 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             }
         if (!avoid.empty())
             std::cerr << "[nav] vblank=" << display_vblank_index << " avoiding " << avoid.size() << " characters\n";
+        avoid.insert(avoid.end(), bad_climbs.begin(), bad_climbs.end());
         // Exit pads other than the goal: a route across one would leave the
         // area (measured in MHFU: the way from 93's middle to its exit to 92
         // passes the exit to 100).
@@ -2174,6 +2181,9 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         if (t >= 480u) {
             climb_key = ~0ull;
             route_owner = ~0ull;
+            bad_climbs.push_back({route[step], 120.0f});
+            std::cerr << "[nav] vblank=" << display_vblank_index << " keeping off the top at " << route[step].x << ','
+                      << route[step].z << " from now on in this area\n";
             if (!g_nav_strict) {
                 std::cerr << "[nav] vblank=" << display_vblank_index << " could not climb at " << me.x << ',' << me.z
                           << ", replanning with all walls\n";
@@ -2751,9 +2761,19 @@ void run_hunt() {
                 // every 600 vblanks (with every way blocked this spun every
                 // other vblank in the Desert, 2026-12-12); roam meanwhile.
                 static std::uint64_t retried_at = 0u;
-                if (!skipped.empty() && display_vblank_index >= retried_at + 600u) {
+                // ...and not within 1800 vblanks of the latest skip: a skip
+                // takes 600 vblanks itself, so the retry came at once and the
+                // hunter never roamed (a Blango up a cliff in MHFU Snowy
+                // night 104, 2026-12-12).
+                static std::size_t skipped_seen = 0u;
+                static std::uint64_t skipped_grew_at = 0u;
+                if (skipped.size() > skipped_seen) skipped_grew_at = display_vblank_index;
+                skipped_seen = skipped.size();
+                if (!skipped.empty() && display_vblank_index >= retried_at + 600u &&
+                    (parse_environment_u64("PSPRECOMP_HUNT_ROAM") == 0u || display_vblank_index >= skipped_grew_at + 1800u)) {
                     std::cerr << "[hunt] vblank=" << display_vblank_index << " retrying " << skipped.size() << " skipped\n";
                     skipped.clear();
+                    skipped_seen = 0u;
                     retried_at = display_vblank_index;
                     return;
                 }
@@ -2808,6 +2828,7 @@ void run_hunt() {
                         return;
                     }
                 }
+                if (!skipped.empty()) return;  // their retry is still to come
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " nothing left to hunt (kills " << kills << ")\n";
                 phase = Phase::Done;
                 return;
@@ -2856,21 +2877,32 @@ void run_hunt() {
         if (target->hp < best_hp) { best_hp = target->hp; best = d; best_since = display_vblank_index; }
         if (d > range) {
             if (display_vblank_index - best_since > 600u) {
+                // The next try uses the other grid: this skip comes before the
+                // follower's own stall count reaches all walls, and a hunter
+                // pressed into a rock retried the same route for 170000
+                // vblanks (MHFU Snowy night 104, 2026-12-12).
+                g_nav_strict = !g_nav_strict;
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " no progress on 0x" << std::hex << target_id
-                          << std::dec << ", skipped\n";
+                          << std::dec << ", skipped" << (g_nav_strict ? " (next try with all walls)" : "") << "\n";
                 skipped.push_back(target_id);
                 target_id = 0u;
                 return;
             }
             // With a world mesh, go by route (around rocks and water); if
             // there is none for this target, straight at it.
+            // A failed route sends the hunter straight at the target for a
+            // while, then routing is tried again (with failed climbs left
+            // out): kept for good, it walked a hunter into a rock for a whole
+            // quest (MHFU Snowy night 104, 2026-12-12).
             static std::uint32_t unroutable = 0u;
+            static std::uint64_t unroutable_at = 0u;
+            if (target_id == unroutable && display_vblank_index > unroutable_at + 1200u) unroutable = 0u;
             host::Vec3 next = target->position;
             if (target_id != unroutable && host::game().has(host::kCapWorldMesh)) {
                 float gx = next.x, gz = next.z;
                 switch (follow_route(0x100000000ull | target_id, next.x, next.z, player, gx, gz)) {
                 case RouteStep::Walk: next.x = gx; next.z = gz; break;
-                case RouteStep::Failed: unroutable = target_id; break;
+                case RouteStep::Failed: unroutable = target_id; unroutable_at = display_vblank_index; break;
                 default: break;
                 }
             }

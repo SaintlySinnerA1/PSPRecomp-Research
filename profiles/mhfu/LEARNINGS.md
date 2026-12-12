@@ -1152,6 +1152,40 @@ seen. Tested: camp, area 1, area 2, back to camp.
   is reached. bugs2: 20 kills across 111, 113, 115, 118 by ~54540, cleared
   (runs/save_cleared15). Still no LV★★ urgent after 8 LV★★ quests.
 
+## 2026-12-12: Giaprey cleared; the Blango cliff in Snowy night 104 (open)
+
+- 06 Slay the Giaprey! is "Slay 20 Giaprey" (kind 35, Snowy day): 20
+  kills by ~78170, cleared (runs/save_cleared16).
+- 07 The Pack of Blangos is "Slay 5 Blangos" (kind 61, Snowy night, stage
+  ids 101-108; camp 107 → 108 → 104). Six tries, no kill. The only Blango
+  in 104 stands above a cliff ~245 high that runs along x 5940-6860 at
+  z ~10600; the grid offers a climb anywhere along it and none works.
+  What each try showed, and what stays:
+  - The hunt's own "no progress, skipped" (600 vblanks) came before the
+    follower's third stall, so all walls never got a turn: a skip now
+    switches the next try to the other grid.
+  - A failed climb now keeps later routes in the area off its top (an avoid
+    circle, r 120, cleared on an area change). Along a long cliff it only
+    moves the try along: 9 tops in one run.
+  - After one failed route the hunt walked straight at that target for the
+    rest of the quest (into the rock). Now for 1200 vblanks, then routing
+    again.
+  - A skipped target was retried at once (the skip takes 600 vblanks, the
+    retry gate was 600), so the hunter never roamed: retries now also wait
+    1800 vblanks after the latest skip, when roaming (`PSPRECOMP_HUNT_ROAM`).
+    Without roaming the delay left nothing to do, the hunt ended "nothing
+    left to hunt" and elderquest, bigmonster and cart failed; now the retry
+    is at once there, and a hunt with targets waiting for their retry never
+    ends.
+  - Tried and taken out: no climbs at all in an area after two failures.
+    From 104's entrance (from 108) nothing else is reachable on foot, so
+    every exit failed too.
+- The `pos frame` log in 104 printed one fixed position for the whole run
+  while the follower's own positions moved: do not trust it there.
+- Open: why the 104 cliff climb fails (a different climb, a wall in front,
+  or not climbable at all). A RAM dump in 104 and a probe of the cliff
+  band are the next step; meanwhile the other quests go first.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
