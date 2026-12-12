@@ -1104,6 +1104,43 @@ seen. Tested: camp, area 1, area 2, back to camp.
   starting gear. gend7, `PSPRECOMP_MHFU_GEAR=best` and no HP cap: killed in
   144 at ~23460, Monster Log updated, saved, village.
 
+## 2026-12-12: LV★★ progress (Cephadrome, Yian Kut-Ku)
+
+- Card N is N-1 Right presses from card 01; everything after them in
+  q5_buttons shifts (N-5)*80 vblanks (and so do the walk's wait and the
+  hunt start). With `PSPRECOMP_MHFU_GEAR=best` and HUNTER_HP=max, no
+  monster HP cap:
+  - 16 The Land Shark (Cephadrome, kind 8, Desert day): found in 145,
+    worn down over several meetings (720 → 47 → dead ~37560), cleared
+    (runs/save_cleared11).
+  - 10 Jungle Menace (Yian Kut-Ku, kind 6, Jungle night): the night Jungle
+    uses stage ids 1-26 (camp then 4, 5, 1, 2, 3, 18, 26, 23 on the way);
+    a Rathalos also showed up. The Kut-Ku was left at 18 HP and died as
+    it moved to 23; quest cleared (runs/save_cleared12).
+- Cards 10-13: Jungle Menace (Kut-Ku), Rarest of the Rare Beasts
+  (Congalala, Jungle night), Hunt the Rare Forest Congas! (Velocidrome,
+  Conga; slaying), Attack of the Giant Bugs! (Vespoid, Hornetaur;
+  slaying). Ids: Kut-Ku 6, Vespoid 19, Hornetaur 24, Conga 62,
+  Congalala 52.
+- After 6 LV★★ quests (Velocidrome, Bulldrome, Gendrome, Cephadrome,
+  Kut-Ku, plus the urgent from LV★) the bottom entry is still "????": no
+  LV★★ urgent yet; Farm/Kitchen still locked.
+
+## 2026-12-12: Congalala, 10 Congas, rolling out of snags
+
+- 11 Rarest of the Rare Beasts (Congalala, kind 52, Jungle night): cleared
+  ~71660; on return "New Quest at the Training School: Congalala
+  Training" (runs/save_cleared13).
+- 12 Hunt the Rare Forest Congas! is "Slay 10 Congas" (kind 62, Jungle
+  day). congas1 reached 9 kills, then the hunter stood wedged in 112 at
+  (11863,15957) for 140000 vblanks: replanning (also with all walls) gave
+  routes, but walking did not move it a unit.
+- Fix: on each "no progress" replan the follower rolls aside: for 45
+  vblanks the stick points 300 units across the way (alternate sides each
+  time) and the dodge button (✕, `PSPRECOMP_NAV_DODGE`, 0 = no button)
+  is pressed once after the stick is set. congas2: 11 rolls, 10 kills by
+  ~53870, cleared (runs/save_cleared14).
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

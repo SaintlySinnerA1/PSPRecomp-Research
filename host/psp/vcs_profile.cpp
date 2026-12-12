@@ -1974,6 +1974,11 @@ std::uint32_t g_nav_climb_button = 0u;     // the game's climb button (MovementL
 bool g_nav_strict = false;
 std::uint32_t g_route_buttons = 0u;        // pressed by follow_route this vblank (climbs)
 std::uint64_t g_route_buttons_at = ~0ull;
+// After a stall: roll sideways (dodge button, stick across the way) for a
+// moment before going on. A hunter wedged between scenery did not move a
+// unit for 140000 vblanks by walking (MHFU Jungle 112, 2026-12-12).
+std::uint64_t g_route_dodge_until = 0u;
+int g_route_dodge_side = 1;
 
 host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
     static host::nav::NavGrid grid;
@@ -2069,7 +2074,9 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             }
             ++replans;
             plan = true;
-            std::cerr << "[nav] vblank=" << display_vblank_index << " no progress at " << me.x << ',' << me.z << ", replanning\n";
+            g_route_dodge_until = display_vblank_index + 45u;
+            g_route_dodge_side = -g_route_dodge_side;
+            std::cerr << "[nav] vblank=" << display_vblank_index << " no progress at " << me.x << ',' << me.z << ", rolling aside and replanning\n";
         }
     }
     if (plan) {
@@ -2185,6 +2192,19 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         if (t % 120u < 30u) return RouteStep::Wait;  // stand still first
         if (t % 120u < 50u) {
             g_route_buttons = g_nav_climb_button;
+            g_route_buttons_at = display_vblank_index;
+        }
+    }
+    if (display_vblank_index < g_route_dodge_until) {
+        static const std::uint32_t dodge = static_cast<std::uint32_t>(
+            std::strtoul(std::getenv("PSPRECOMP_NAV_DODGE") ? std::getenv("PSPRECOMP_NAV_DODGE") : "0x4000", nullptr, 0));
+        const float dx = goal_x - me.x, dz = goal_z - me.z;
+        const float d = std::max(1.0f, std::hypot(dx, dz));
+        goal_x = me.x - dz / d * 300.0f * static_cast<float>(g_route_dodge_side);
+        goal_z = me.z + dx / d * 300.0f * static_cast<float>(g_route_dodge_side);
+        const std::uint64_t left = g_route_dodge_until - display_vblank_index;
+        if (left > 30u && left <= 38u && dodge != 0u) {  // the stick is set first, then the button
+            g_route_buttons = dodge;
             g_route_buttons_at = display_vblank_index;
         }
     }
