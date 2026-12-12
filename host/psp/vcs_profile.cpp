@@ -2791,6 +2791,22 @@ void run_hunt() {
                     empty_seen = display_vblank_index;
                     if (display_vblank_index < empty_since + roam_wait) return;
                     if (travel_to(-2)) return;
+                    // Every exit failed just now (blocked for a while): wait
+                    // for the blocks to expire and roam again rather than end
+                    // the hunt (MHFU Jungle 111, Hornetaurs in the way,
+                    // 2026-12-12: stopped at 7 of 20 Vespoids).
+                    bool waiting = false;
+                    for (const auto &[key, when] : blocked)
+                        if (key.first == here && display_vblank_index < when + 3000u) waiting = true;
+                    if (waiting && kills < kills_wanted) {
+                        static std::uint64_t told = 0u;
+                        if (display_vblank_index > told + 3000u) {
+                            told = display_vblank_index;
+                            std::cerr << "[hunt] vblank=" << display_vblank_index << " every exit of area " << here
+                                      << " failed; waiting to try them again\n";
+                        }
+                        return;
+                    }
                 }
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " nothing left to hunt (kills " << kills << ")\n";
                 phase = Phase::Done;

@@ -1141,6 +1141,17 @@ seen. Tested: camp, area 1, area 2, back to camp.
   is pressed once after the stick is set. congas2: 11 rolls, 10 kills by
   ~53870, cleared (runs/save_cleared14).
 
+## 2026-12-12: Slay 20 Vespoids
+
+- 13 Attack of the Giant Bugs! is "Slay 20 Vespoids" (kind 19, Jungle
+  day). The sword hits them in the air with no change. bugs1 stopped at 7:
+  in 111 three Hornetaurs (kind 24) stood around the hunter, every exit
+  failed in turn, and the roam ended with "nothing left to hunt".
+- Fix: when every exit of the area failed only a moment ago (blocks expire
+  after 3000 vblanks) the hunt waits and roams again, until the kill count
+  is reached. bugs2: 20 kills across 111, 113, 115, 118 by ~54540, cleared
+  (runs/save_cleared15). Still no LV★★ urgent after 8 LV★★ quests.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
