@@ -2147,6 +2147,10 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             return RouteStep::Failed;
         }
         progress_at = display_vblank_index;  // not a stall
+        // Two button tries, then two of plain walking: some "ledges" in the
+        // grid are steep slopes or low steps the button does nothing on
+        // (MHFU Desert 147 and 144, rises of ~110, 2026-12-12).
+        if (t >= 240u) return RouteStep::Walk;
         if (t % 120u < 30u) return RouteStep::Wait;  // stand still first
         if (t % 120u < 50u) {
             g_route_buttons = g_nav_climb_button;
@@ -2685,9 +2689,14 @@ void run_hunt() {
                 if (target == nullptr || d < nearest) { target = &a; nearest = d; }
             }
             if (target == nullptr) {
-                if (!skipped.empty()) {  // give the skipped ones another try
+                // Give the skipped ones another try, but not more often than
+                // every 600 vblanks (with every way blocked this spun every
+                // other vblank in the Desert, 2026-12-12); roam meanwhile.
+                static std::uint64_t retried_at = 0u;
+                if (!skipped.empty() && display_vblank_index >= retried_at + 600u) {
                     std::cerr << "[hunt] vblank=" << display_vblank_index << " retrying " << skipped.size() << " skipped\n";
                     skipped.clear();
+                    retried_at = display_vblank_index;
                     return;
                 }
                 // PSPRECOMP_HUNT_ROAM=1: small monsters exist only in the

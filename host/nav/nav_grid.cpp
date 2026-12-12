@@ -102,9 +102,47 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
     // 2. Walls: sample each steep triangle densely; a sample blocks the
     // layers whose body span it is inside.
     std::vector<std::uint8_t> blocked(layers_.size(), 0u);
-    for (const auto &t : triangles) {
+    // Obstacles: group touching triangles; only compact groups block.
+    std::vector<std::uint8_t> obstacle_ok(triangles.size(), 0u);
+    {
+        std::vector<std::size_t> obs;
+        for (std::size_t i = 0; i < triangles.size(); ++i)
+            if (triangles[i].kind == CollisionTriangle::Kind::Obstacle) obs.push_back(i);
+        std::vector<int> group(obs.size(), -1);
+        const auto touch = [&](const CollisionTriangle &a, const CollisionTriangle &b) {
+            for (const Vec3 &p : a.v)
+                for (const Vec3 &q : b.v)
+                    if (std::abs(p.x - q.x) < 1.0f && std::abs(p.y - q.y) < 1.0f && std::abs(p.z - q.z) < 1.0f) return true;
+            return false;
+        };
+        for (std::size_t i = 0; i < obs.size(); ++i) {
+            if (group[i] >= 0) continue;
+            std::vector<std::size_t> members{i}, todo{i};
+            group[i] = static_cast<int>(i);
+            while (!todo.empty()) {
+                const std::size_t j = todo.back();
+                todo.pop_back();
+                for (std::size_t k = 0; k < obs.size(); ++k)
+                    if (group[k] < 0 && touch(triangles[obs[j]], triangles[obs[k]])) {
+                        group[k] = static_cast<int>(i);
+                        todo.push_back(k);
+                        members.push_back(k);
+                    }
+            }
+            float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+            for (const std::size_t m : members)
+                for (const Vec3 &p : triangles[obs[m]].v) {
+                    x0 = std::min(x0, p.x); x1 = std::max(x1, p.x);
+                    z0 = std::min(z0, p.z); z1 = std::max(z1, p.z);
+                }
+            if (std::max(x1 - x0, z1 - z0) <= settings_.obstacle_max_extent)
+                for (const std::size_t m : members) obstacle_ok[obs[m]] = 1u;
+        }
+    }
+    for (std::size_t ti = 0; ti < triangles.size(); ++ti) {
+        const auto &t = triangles[ti];
         if (t.kind == CollisionTriangle::Kind::Water || t.kind == CollisionTriangle::Kind::Climbable ||
-            t.normal.y >= settings_.floor_min_normal_y)
+            (t.kind == CollisionTriangle::Kind::Obstacle && !obstacle_ok[ti]) || t.normal.y >= settings_.floor_min_normal_y)
             continue;
         const float span = std::max({std::hypot(t.v[1].x - t.v[0].x, t.v[1].z - t.v[0].z, t.v[1].y - t.v[0].y),
                                      std::hypot(t.v[2].x - t.v[0].x, t.v[2].z - t.v[0].z, t.v[2].y - t.v[0].y),

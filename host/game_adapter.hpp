@@ -72,6 +72,8 @@ struct CollisionTriangle {
         Water,  // a water surface: ground below it is not walkable
         Bounds, // scenery past the playable ground: never floor; steep parts block
         Climbable, // a wall the player climbs (ivy, vines): links its foot to its top
+        Obstacle,  // a wall that blocks only if its connected group is compact
+                   // (a rock or pillar, not a cliff line; Settings::obstacle_max_extent)
     };
     Vec3 v[3];
     Vec3 normal;              // unit; normal.y near 1 is floor

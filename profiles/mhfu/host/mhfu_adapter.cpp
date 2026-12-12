@@ -261,6 +261,10 @@ public:
             const std::uint32_t r = exits + i * 52u;
             host::Landmark l;
             l.kind = host::Landmark::Kind::Exit;
+            // The Desert lists extra records with a flag in the upper half
+            // (0x1008F, 0x10092) placed off the map (20000,-9500): not exits
+            // the hunter can take (2026-12-12).
+            if ((m.aot_load32(r) & 0xFFFF0000u) != 0u) continue;
             l.to_area = static_cast<std::int32_t>(m.aot_load32(r));
             l.position = {f(r + 4u), f(r + 8u), f(r + 12u)};
             l.radius = f(r + 16u);
@@ -492,9 +496,12 @@ public:
                     std::memcpy(f, ram + offset + 4u, sizeof(f));
                     if (f[10] >= 0.7f) continue;  // walls only; floor comes from the floor mesh
                     const bool ivy = (flags & 0x8000FFFFu) == 0xA00u || (flags & 0x8000FFFFu) == 0xA01u;  // not the side caps
-                    if (!walls && !ivy) continue;
                     host::CollisionTriangle w;
+                    // Without PSPRECOMP_MHFU_WALLS=1 the walls come in as
+                    // Obstacles: only compact groups (rocks, the Desert's
+                    // boulders) block; cliff lines would close narrow ways.
                     if (ivy) w.kind = host::CollisionTriangle::Kind::Climbable;
+                    else if (!walls) w.kind = host::CollisionTriangle::Kind::Obstacle;
                     w.v[0] = {f[0], f[1], f[2]};
                     w.v[1] = {f[3], f[4], f[5]};
                     w.v[2] = {f[6], f[7], f[8]};

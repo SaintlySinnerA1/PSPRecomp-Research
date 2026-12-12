@@ -1055,6 +1055,38 @@ seen. Tested: camp, area 1, area 2, back to camp.
   not climb") and it took area 2 instead. From save_cleared7 the Elder
   opens the LV★★ cards straight away, so q5_buttons (4 Right) picks card 05.
 
+## 2026-12-12: The Desert (Gendrome, LV★★ 15)
+
+- Desert day ids: camp 140, then 141-147 (144 is a dark cave; the Gendrome
+  started in 141/146 and moved 141 → 144 → 143 → 146). 14 Right presses
+  from card 01 pick card 15; everything after shifts 800 vblanks from
+  q5_buttons (runs/gend_buttons.txt).
+- **Flagged exit records.** The Desert's exit lists include records whose
+  first word has a flag in the upper half (0x1008F, 0x10092: areas 143 and
+  146 plus 0x10000), placed off the map at (20000,-9500) and (29500,20000).
+  The adapter skips them; the hunt had tried to route to "area 65679".
+- **Retry spin.** With every way to the target blocked, "skipped" then
+  "retrying" alternated every other vblank (9214 lines, the hunter
+  standing still). Retries now wait 600 vblanks and the hunter roams.
+- **Rocks.** 141 is open sand with boulders; the boulders are only in the
+  wall mesh (off by default), so routes ran into them ("stuck ... giving
+  up"). All walls on closes the narrow corridor to 147. New triangle kind
+  Obstacle: wall-mesh triangles (not ivy) come in as Obstacles, the grid
+  groups touching ones (shared vertices) and only groups at most
+  `obstacle_max_extent` across block (800; 1000 closed the way up area 1's
+  ledges, 2000 closed 141's corridor). With 800 every probed route still
+  works (area 2 climbs, 92, area 1, Jungle camp, 113, Snowy 107) and 141
+  routes around its rock. `PSPRECOMP_MHFU_WALLS=1` still adds all walls.
+- **Slopes taken for ledges.** Two climbs in the Desert (147 to 141, 144 to
+  145; rises of ~110) failed: ○ does nothing on them. A route climb now
+  makes two button tries, then two tries of plain walking toward the top.
+- Without help the Gendrome was not killed (gend2, gend3): the hunter fought
+  it in 144 for ~12000 vblanks, it fled, and the 147 → 141 climb (walking
+  did not help either) and two stuck routes in 144 kept the hunter from
+  following. With `PSPRECOMP_MHFU_MONSTER_HP=60` (gend4) it died in 144
+  at ~23900: Objective cleared, rewards, save, village
+  (runs/save_cleared9). Open: the 147 ledge and the 144 routes.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
