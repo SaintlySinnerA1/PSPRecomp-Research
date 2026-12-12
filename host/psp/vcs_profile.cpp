@@ -1947,7 +1947,8 @@ void run_watch(psprecomp::GuestMemory &memory) {
 // vblank (stick released), so a route can stop for a talk the button script
 // does and then walk on. "gX,Z" routes there over the navmesh, "xN" through
 // the exit to area N, "bMASK" taps buttons (decimal or 0x), "cX,Z" climbs a
-// ledge or ivy toward X,Z (see the climb block). Straight waypoints measure
+// ledge or ivy toward X,Z (see the climb block), "w" waits until the gather
+// autopilot has finished (it runs meanwhile). Straight waypoints measure
 // progress from the adapter's player position when it has one. Logs [walk] lines.
 struct WalkState {
     bool active{};
@@ -1957,6 +1958,8 @@ struct WalkState {
 };
 WalkState g_walk;
 bool g_walk_pending = false;  // a PSPRECOMP_WALK script still has waypoints
+bool g_walk_waits_gather = false;  // the walk is at a "w" item: the gather may run
+bool g_gather_finished = false;    // the gather autopilot has finished
 
 void steer_stick(const float eye[3], const float target[3], float ux, float uz);
 
@@ -2289,6 +2292,14 @@ void run_walk(psprecomp::GuestMemory &memory) {
         std::stringstream stream(spec.substr(at + 1));
         std::string item;
         while (std::getline(stream, item, ';')) {
+            if (item == "w") {  // wait for the gather: y = -1
+                value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(), -1.0f);
+                value.planned.push_back(false);
+                value.exit_to.push_back(-1);
+                value.button.push_back(0u);
+                value.climb.push_back(false);
+                continue;
+            }
             if (!item.empty() && item[0] == 'u') {
                 value.points.emplace_back(std::numeric_limits<float>::quiet_NaN(),
                                           static_cast<float>(std::strtoull(item.c_str() + 1, nullptr, 0)));
@@ -2338,6 +2349,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
     static float check_distance = 0.0f;
     g_walk.active = false;
     g_walk.buttons = 0u;
+    g_walk_waits_gather = false;
     g_walk_pending = !config.points.empty() && next < config.points.size();
     if (config.points.empty() || display_vblank_index < config.start || next >= config.points.size()) return;
     const std::uint32_t camera = memory.aot_load32(config.camera);
@@ -2354,6 +2366,16 @@ void run_walk(psprecomp::GuestMemory &memory) {
                       << std::dec << "\n";
             ++next;
             check_vblank = 0u;
+        }
+        return;
+    }
+    if (std::isnan(goal_x) && goal_z < 0.0f) {
+        if (g_gather_finished) {
+            std::cerr << "[walk] vblank=" << display_vblank_index << " gather finished; walking on\n";
+            ++next;
+            check_vblank = 0u;
+        } else {
+            g_walk_waits_gather = true;
         }
         return;
     }
@@ -2913,7 +2935,16 @@ void run_hunt() {
             if (dn > 1.0f) { ahead.x += (next.x - me[0]) * 60.0f / dn; ahead.z += (next.z - me[2]) * 60.0f / dn; }
             // (unless the target is past the pad: then the pad is the way,
             // as for a monster a test switch keeps moving to another area)
-            if (on_exit_pad(ahead) && d < std::hypot(pad.x - me[0], pad.z - me[2]) + pad_radius) {
+            // Held back 240 vblanks in a row: walk on anyway. The pad circle
+            // is widened to the pad's far corners, so it can cover the spot
+            // where the hunter arrives (MHFU 94 from 93: r 1337, the hunter
+            // stood there with the Khezu 2146 away, 2026-12-12); at worst
+            // the hunter steps into the next area and comes back.
+            static std::uint64_t held_since = 0u, held_last = 0u;
+            const bool hold = on_exit_pad(ahead) && d < std::hypot(pad.x - me[0], pad.z - me[2]) + pad_radius;
+            if (hold && display_vblank_index > held_last + 2u) held_since = display_vblank_index;
+            if (hold) held_last = display_vblank_index;
+            if (hold && display_vblank_index < held_since + 240u) {
                 static std::uint64_t told = 0u;
                 if (display_vblank_index > told + 300u) {
                     told = display_vblank_index;
@@ -2987,7 +3018,7 @@ std::uint32_t gather_buttons = 0u;
 void run_gather() {
     static const char *start_text = std::getenv("PSPRECOMP_GATHER");
     gather_buttons = 0u;
-    if (start_text == nullptr || *start_text == '\0' || g_walk.active || g_walk_pending || hunt_busy) return;
+    if (start_text == nullptr || *start_text == '\0' || g_walk.active || (g_walk_pending && !g_walk_waits_gather) || hunt_busy) return;
     static const std::uint64_t start = std::strtoull(start_text, nullptr, 0);
     static const std::uint32_t button = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_GATHER_BUTTON"));
     static const std::uint64_t taps_wanted = parse_environment_u64("PSPRECOMP_GATHER_TAPS", 8u);
@@ -3002,7 +3033,7 @@ void run_gather() {
     if (display_vblank_index < start || finished) return;
     if (!host::game().has(host::kCapGather)) {
         std::cerr << "[gather] the game adapter has no gather_points(); gather off\n";
-        finished = true;
+        finished = g_gather_finished = true;
         return;
     }
     static std::vector<std::uint32_t> done;
@@ -3107,6 +3138,7 @@ void run_gather() {
         if (heading_to < 0) {
             std::cerr << "[gather] vblank=" << display_vblank_index << " finished in area " << area << "\n";
             finished = true;
+            g_gather_finished = true;
             return;
         }
         float gx = 0.0f, gz = 0.0f;

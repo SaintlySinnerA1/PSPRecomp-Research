@@ -1186,6 +1186,66 @@ seen. Tested: camp, area 1, area 2, back to camp.
   or not climbable at all). A RAM dump in 104 and a probe of the cliff
   band are the next step; meanwhile the other quests go first.
 
+## 2026-12-12: LV★★ deliveries and the LV★★ urgent quest
+
+- New walk step `w`: wait until the gather autopilot has finished (it may
+  run while the walk waits there), then walk on. Gather then deliver in
+  one script.
+- 08 The Taboo of Negligence! is "Deliver 15 Mountain Herbs" (Snowy night,
+  20 min). The gather roam (5 areas) picked 6 Herbs and could not route
+  home from 103, so time ran out. With `PSPRECOMP_MHFU_POUCH=173:15` the
+  night camp (107) red box is where the day camp's is (15000, 15850): walk
+  in, ○, "Objective cleared!", cleared (runs/save_cleared17).
+- Item ids (text table 1, read from a RAM dump: the item names are one
+  string after another in id order; 7, 93, 163, 173 matched): 142
+  Goldenfish Bait, 162 Sunset Herb, 164 Antidote Herb, 165 Fire Herb, 167
+  Sleep Herb, 175 Special Mushroom, 176 Select Mushroom, 177 Blue
+  Mushroom, 183 Spicy Mushroom, 184 Chaos Mushroom, 240 Small Goldenfish,
+  241 Goldenfish, 303 White Liver, 308 Piscine Liver, 318 Dragon Herb.
+- Camp red boxes (spot type 0x21, from the stage's spot list): Jungle day
+  camp 110 at (10736, 12190) (also 0x17 at (11400, 13740), 0x18 supply box
+  (9900, 12170), 0x1E bed (11132, 13014)); Desert day camp 140 at (8477,
+  13553) (0x18 (8700, 12378), 0x1E (9088, 13192)).
+- 14 Collect to Combine: "Deliver 10 Special Mushrooms" (Jungle day),
+  pouch 175:10, cleared (save_cleared18). 17 Liver of Legend!: "Deliver 3
+  Piscine Livers" (Desert day), pouch 308:3, cleared (save_cleared19).
+  18 Gone Fishin': "Deliver 2 Goldenfish" (Desert day).
+- **The LV★★ urgent quest** opened after 12 LV★★ quests (all but 01-03
+  gathering, 07 Blangos and 18 Goldenfish). The Elder: a Khezu (white,
+  blind, electric; a Flash Bomb does not stop it, a Shock Trap does) is
+  coming toward the village. Then the level list with the cursor on
+  **Urgent Quest**: "Shadow in the Snow" (Hunting, Khezu + Giaprey, Snowy
+  Mountains day, 2100z, fee 350z). From save_cleared19 ✕ every 300 from
+  7400 to 11900 accepts it; one more ✕ (12500) closes "When you're ready
+  to set off". Khezu is kind 15 (Red Khezu 45).
+- Walking past the Farm entrance (a route from the Elder toward the Desert
+  red box's coordinates, after a quest accept went wrong) makes the Farm
+  Felyne explain Pokke Farm (crops, insects, ore; a lift to the
+  waterside).
+
+## 2026-12-12: LV★★ urgent cleared (Khezu)
+
+- Accepting: ✕ every 300 from 7400 to 11900, then ✕ 12500 and 13000 (one
+  more than the LV★ urgent: the first only finishes printing "When you're
+  ready"); walk on at 14000, □ at the gate 15000-16200, ✕ 16400; camp 98
+  by ~19000 (runs/khezu_buttons.txt).
+- The Khezu starts in 94 (the cave). Routing there failed both ways: from
+  95 the exits to 94 and 96 are above the cliff (the same layout as the
+  night 104), and from 99 the grid's second climb toward 92 fails (to
+  15211,7123 from 15323,7188) while the old walk's climb (c15117,7243 from
+  15317,7363) works. So the walk from the LV★ urgent (camp → 99 → 92 →
+  93) runs first, shifted 3000 vblanks, and the hunt starts at 27000.
+- In 94 the hunter stood at its arrival spot for the rest of the try: the
+  hunt held back from the exit pad to 93, whose circle is widened to the
+  pad's far corners (r 1337) and covers the arrival spot. A hold now ends
+  after 240 vblanks in a row.
+- khezu4: the hunter followed it 94 → 93 → 100 → 97 → 96 → 95 → 94 and
+  killed it at ~78540 (best gear, HUNTER_HP=max, no HP cap); reward, the
+  gallery movie "Light in the Dark" (Khezu Ecology), save, village
+  (runs/save_cleared20).
+- Open: the grid's climb choice in 99 (why the walk's line works and the
+  grid's does not), and the 95/104 cliff.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
