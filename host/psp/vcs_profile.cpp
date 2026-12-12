@@ -1968,6 +1968,10 @@ enum class RouteStep { Walk, Wait, Done, Failed, LeftArea };
 
 std::uint64_t g_nav_area_changed_at = 0u;  // vblank of the last collision mesh change
 std::uint32_t g_nav_climb_button = 0u;     // the game's climb button (MovementLimits)
+// Set when a route fails on the ground (stuck, a climb that does not work):
+// the area's grid is rebuilt with every Obstacle group blocking (cliff bands
+// as well as rocks), and the route planned again. Cleared on an area change.
+bool g_nav_strict = false;
 std::uint32_t g_route_buttons = 0u;        // pressed by follow_route this vblank (climbs)
 std::uint64_t g_route_buttons_at = ~0ull;
 
@@ -1975,7 +1979,9 @@ host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
     static host::nav::NavGrid grid;
     static std::uint64_t revision = 0u;
     static std::uint64_t checked_at = ~0ull;
+    static bool built_strict = false;
     changed = false;
+    if (g_nav_strict != built_strict) checked_at = ~0ull;  // rebuild now
     if (checked_at == display_vblank_index) { revision_out = revision; return grid; }
     if (checked_at != ~0ull && display_vblank_index - checked_at < 30u && !grid.empty()) {
         revision_out = revision;
@@ -1984,10 +1990,15 @@ host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
     checked_at = display_vblank_index;
     std::vector<host::CollisionTriangle> triangles;
     std::uint64_t now = 0u;
-    if (host::game().has(host::kCapWorldMesh) && host::game().collision_mesh(triangles, now) && now != revision) {
-        revision = now;
-        g_nav_area_changed_at = display_vblank_index;
+    const bool got = host::game().has(host::kCapWorldMesh) && host::game().collision_mesh(triangles, now);
+    if (got && now != revision) g_nav_strict = false;
+    if (got && (now != revision || g_nav_strict != built_strict)) {
+        if (now != revision) {
+            revision = now;
+            g_nav_area_changed_at = display_vblank_index;
+        }
         changed = true;
+        built_strict = g_nav_strict;
         // PSPRECOMP_NAV_FLOOR_NY: the least normal y that counts as floor (default
         // 0.7, about 45 degrees); PSPRECOMP_NAV_STEP: the highest step up.
         static const host::nav::Settings settings = [] {
@@ -2006,9 +2017,11 @@ host::nav::NavGrid &nav_grid(std::uint64_t &revision_out, bool &changed) {
             if (const char *v = std::getenv("PSPRECOMP_NAV_STEP")) s.step = std::strtof(v, nullptr);
             return s;
         }();
-        grid.build(triangles, settings);
+        host::nav::Settings use = settings;
+        if (built_strict) use.obstacle_max_extent = 1e30f;
+        grid.build(triangles, use);
         std::cerr << "[nav] vblank=" << display_vblank_index << " grid " << grid.describe() << " from "
-                  << triangles.size() << " triangles\n";
+                  << triangles.size() << " triangles" << (built_strict ? " (all walls)" : "") << "\n";
     }
     revision_out = revision;
     return grid;
@@ -2042,9 +2055,16 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         if (d < best - 15.0f) { best = d; progress_at = display_vblank_index; }
         else if (display_vblank_index > progress_at + 120u) {
             if (replans >= 3) {
+                route_owner = ~0ull;
+                if (!g_nav_strict) {
+                    std::cerr << "[nav] vblank=" << display_vblank_index << " stuck at " << me.x << ',' << me.z
+                              << " going to (" << to_x << ',' << to_z << "), replanning with all walls\n";
+                    g_nav_strict = true;
+                    return RouteStep::Wait;
+                }
                 std::cerr << "[nav] vblank=" << display_vblank_index << " stuck at " << me.x << ',' << me.z
                           << " going to (" << to_x << ',' << to_z << "), giving up\n";
-                route_owner = ~0ull;
+                g_nav_strict = false;  // all walls did not help: back to the usual grid
                 return RouteStep::Failed;
             }
             ++replans;
@@ -2088,8 +2108,9 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
                 return RouteStep::Wait;
             }
             std::cerr << "[nav] vblank=" << display_vblank_index << " no route from " << me.x << ',' << me.z << " to ("
-                      << to_x << ',' << to_z << "): " << grid.why() << "\n";
+                      << to_x << ',' << to_z << "): " << grid.why() << (g_nav_strict ? " (all walls; back to the usual grid)" : "") << "\n";
             route_owner = ~0ull;
+            g_nav_strict = false;  // all walls can close every way (the Desert camp)
             return RouteStep::Failed;
         }
         step = 0u;
@@ -2121,8 +2142,11 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
     // A ledge link up that needs the climb button (MHFU): stand 30 vblanks,
     // then the button with the stick toward the top for 20; a try that does
     // not lift the hunter is repeated every 120 vblanks, 4 tries at most.
+    // Only a rise of more than half the way across (ledges here rose 0.75+;
+    // the Desert 147 slope, 113 over ~400, is walked).
     if (g_nav_climb_button != 0u && route[step].y > me.y + 100.0f &&
-        std::hypot(route[step].x - me.x, route[step].z - me.z) < 400.0f) {
+        std::hypot(route[step].x - me.x, route[step].z - me.z) < 400.0f &&
+        route[step].y - me.y > 0.5f * std::hypot(route[step].x - me.x, route[step].z - me.z)) {
         static std::uint64_t climb_key = ~0ull, climb_since = 0u, rose_at = 0u;
         static float start_y = 0.0f, top_y = 0.0f;
         const std::uint64_t key = (route_owner * 31u + route_revision) * 131u + step;
@@ -2141,9 +2165,16 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         }
         const std::uint64_t t = display_vblank_index - climb_since;
         if (t >= 480u) {
-            std::cerr << "[nav] vblank=" << display_vblank_index << " could not climb at " << me.x << ',' << me.z << "\n";
             climb_key = ~0ull;
             route_owner = ~0ull;
+            if (!g_nav_strict) {
+                std::cerr << "[nav] vblank=" << display_vblank_index << " could not climb at " << me.x << ',' << me.z
+                          << ", replanning with all walls\n";
+                g_nav_strict = true;
+                return RouteStep::Wait;
+            }
+            std::cerr << "[nav] vblank=" << display_vblank_index << " could not climb at " << me.x << ',' << me.z << "\n";
+            g_nav_strict = false;
             return RouteStep::Failed;
         }
         progress_at = display_vblank_index;  // not a stall
@@ -2576,7 +2607,14 @@ void run_hunt() {
     // Following a target into another area: one exit at a time.
     static std::map<int, int> visits;               // area -> times entered
     static std::map<int, std::set<int>> links;      // area -> areas its exits lead to
-    static std::set<std::pair<int, int>> blocked;   // (area, to): exits found unreachable
+    // (area, to) -> when that exit was found unreachable. It is tried again
+    // after 3000 vblanks: one bad moment (a stuck spot, a wrong grid) wrote
+    // off the Desert camp's exits for good (2026-12-12).
+    static std::map<std::pair<int, int>, std::uint64_t> blocked;
+    const auto is_blocked = [&](int from, int to) {
+        const auto it = blocked.find({from, to});
+        return it != blocked.end() && display_vblank_index < it->second + 3000u;
+    };
     static int last_area = -1, heading_to = -1, came_from = -1;
     static std::uint64_t area_since = 0u;
     if (have_area && here != last_area) {
@@ -2603,7 +2641,7 @@ void run_hunt() {
             }
         if (to_self || (!back && display_vblank_index < area_since + 600u)) return true;
         for (const auto &l : marks)
-            if (l.kind == host::Landmark::Kind::Exit && !blocked.count({here, l.to_area})) links[here].insert(l.to_area);
+            if (l.kind == host::Landmark::Kind::Exit && !is_blocked(here, l.to_area)) links[here].insert(l.to_area);
         if (heading_to < 0) {
             if (links[here].count(to)) heading_to = to;
             if (heading_to < 0) {  // first hop of a breadth-first path over the exits seen so far
@@ -2661,7 +2699,7 @@ void run_hunt() {
         case RouteStep::Failed:
             std::cerr << "[hunt] vblank=" << display_vblank_index << " cannot reach the exit to " << heading_to << " at (" << gx << "," << gz << ")\n";
             links[here].erase(heading_to);
-            blocked.insert({here, heading_to});
+            blocked[{here, heading_to}] = display_vblank_index;
             heading_to = -1;
             break;
         default: break;

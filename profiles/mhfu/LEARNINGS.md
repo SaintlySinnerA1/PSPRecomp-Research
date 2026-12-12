@@ -1086,6 +1086,23 @@ seen. Tested: camp, area 1, area 2, back to camp.
   following. With `PSPRECOMP_MHFU_MONSTER_HP=60` (gend4) it died in 144
   at ~23900: Objective cleared, rewards, save, village
   (runs/save_cleared9). Open: the 147 ledge and the 144 routes.
+- **147 → 141 was a slope, not a ledge.** The route's next point rose 113
+  over ~400; the follower pressed ○ for any rise over 100. Climbs now need
+  a rise of more than half the distance across (real ledges here: 0.75+).
+  Across that slope runs a cliff band (a long wall group, so not an
+  Obstacle); the way up is a gap at its east end.
+- **All walls as a fallback.** When a route fails on the ground (stuck, a
+  climb that does not work) the grid is rebuilt with every wall group
+  blocking and the route planned again; it goes back to the usual grid
+  when that also fails, or on an area change. All walls by default breaks
+  5 of 8 probed routes (area 1, Jungle camp, 113, 141, 102), so it is only
+  a fallback. In gend5 it left the hunter in the Desert camp for 50000
+  vblanks (every exit closed and the area never changed): fixed.
+- **Unreachable exits expire** after 3000 vblanks in the hunt.
+- gend6 (no help): the hunter now follows the Gendrome through 144, 147,
+  141 and back, fighting it often, but does not kill it by 115000 with the
+  starting gear. gend7, `PSPRECOMP_MHFU_GEAR=best` and no HP cap: killed in
+  144 at ~23460, Monster Log updated, saved, village.
 
 ## Open questions / next
 
