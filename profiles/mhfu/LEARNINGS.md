@@ -1500,6 +1500,25 @@ Genprey! (32), Blango Slaying Tactics (33).
 - Species 77 (with the Blangos) is Giadrome: the Subterranean Glutton card
   lists Giadrome and Blango.
 
+## 2026-12-13: Volcano delivery box: ring approach, push, settle
+
+- Volcano is stage 161; its camp red box (spot 0x21) centre is (8640, 8014),
+  inside the cart: the grid route there jams ("not connected" at the cart).
+- `pTYPE` now: within the spot's radius counts as arrived; if the route to
+  the centre fails, it picks the nearest reachable point on a ring of 150
+  around it (once per waypoint, skipping the point where it jammed), walks
+  there, pushes toward the centre for 60 vblanks, then stands still to
+  vblank +240 before the next item. ○ right after the push did not deliver;
+  ~200 vblanks later it did ("Paw Pass Ticket delivered", "Objective
+  cleared!"). Gathering - Volcanic Zone cleared with POUCH=927:1
+  (save_cleared36).
+- LV★★★★ board (15 cards): 01 Gathering - Volcanic Zone, 02 The Ruler of the
+  Snow (cleared), 03 Red Shadow in the Swampland, 04 Twin Velocidrome,
+  05 Attack of the Giant Bugs!, 06 Battle of the Blos, 07 Trapped by Yian
+  Kut-Ku, 08 The Ioprey Leader, 09 Basarios: Unseen Peril, 10 Commander in
+  the Flames, 11 Ioprey Hunting, 12 A Band of Ceanataurs, 13 More Coal
+  Please, 14 The Frozen Dictator, 15 Hermitaur Buffet.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

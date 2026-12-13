@@ -2337,6 +2337,11 @@ bool exit_position(int area, float &x, float &z, float *centre_x = nullptr, floa
     return true;
 }
 
+// The "pTYPE" walk item's ring approach (see there).
+static std::size_t ring_for = ~std::size_t{0}, ring_tried_for = ~std::size_t{0};
+static bool ring_used = false, ring_force = false;
+static float ring_x = 0.0f, ring_z = 0.0f;
+
 void run_walk(psprecomp::GuestMemory &memory) {
     struct Config {
         std::uint64_t start{};
@@ -2554,7 +2559,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
         }
         if (const int type = config.spot[next]; type >= 0) {
             std::vector<host::Landmark> marks;
-            float best = 1e30f;
+            float best = 1e30f, reach = 200.0f;
             if (host::game().has(host::kCapLandmarks) && host::game().landmarks(marks))
                 for (const auto &l : marks)
                     if (l.kind == host::Landmark::Kind::Spot && static_cast<int>(l.game_type) == type &&
@@ -2562,6 +2567,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                         best = std::hypot(l.position.x - me.x, l.position.z - me.z);
                         goal_x = l.position.x;
                         goal_z = l.position.z;
+                        reach = l.radius > 0.0f ? l.radius : 200.0f;
                     }
             static std::size_t told = ~std::size_t{0};
             if (best > 1e29f) {
@@ -2572,6 +2578,72 @@ void run_walk(psprecomp::GuestMemory &memory) {
             if (told != next + 100000u) {
                 std::cerr << "[walk] vblank=" << display_vblank_index << " spot of type 0x" << std::hex << type << std::dec << " at " << goal_x << ',' << goal_z << "\n";
                 told = next + 100000u;
+            }
+            // The centre can be inside a solid object (the MHFU Volcano camp's
+            // red box sits in a cart, 2026-12-13): when no route reaches it,
+            // walk to the nearest reachable point on a ring 150 around it.
+            if (ring_for != next) {  // once per waypoint (and again after a failed route)
+                ring_for = next;
+                ring_used = false;
+                std::uint64_t revision = 0u;
+                bool changed = false;
+                host::nav::NavGrid &grid = nav_grid(revision, changed);
+                std::vector<host::Vec3> route;
+                const host::Vec3 centre{goal_x, me.y, goal_z};
+                const bool force = ring_force;
+                ring_force = false;
+                if (!grid.empty() && (force || !grid.find_path(me, centre, route))) {
+                    float pick = 1e30f, px = goal_x, pz = goal_z;
+                    for (int k = 0; k < 8; ++k) {
+                        const float a = 0.785398f * static_cast<float>(k);
+                        const host::Vec3 c{goal_x + 150.0f * std::cos(a), me.y, goal_z + 150.0f * std::sin(a)};
+                        const float d = std::hypot(c.x - me.x, c.z - me.z);
+                        if (force && d < 120.0f) continue;  // where it jammed
+                        if (d < pick && grid.find_path(me, c, route)) { pick = d; px = c.x; pz = c.z; }
+                    }
+                    if (pick < 1e29f) {
+                        ring_used = true;
+                        ring_x = px;
+                        ring_z = pz;
+                        std::cerr << "[walk] vblank=" << display_vblank_index << " no route to the spot's centre; going to " << px << ',' << pz << "\n";
+                    }
+                }
+            }
+            const float centre_x = goal_x, centre_z = goal_z;
+            if (ring_used) {
+                goal_x = ring_x;
+                goal_z = ring_z;
+                best = std::hypot(goal_x - me.x, goal_z - me.z);
+                reach = 60.0f;
+            }
+            // From a ring point, walk into the object for 60 vblanks (the
+            // red box takes ○ only when the hunter is against it).
+            static std::uint64_t push_since = 0u;
+            static std::size_t push_for = ~std::size_t{0};
+            if (ring_used && (best <= reach || push_for == next)) {
+                if (push_for != next) { push_for = next; push_since = display_vblank_index; }
+                if (display_vblank_index < push_since + 60u) {
+                    const float dx = centre_x - me.x, dz = centre_z - me.z;
+                    const float dn = std::max(1.0f, std::hypot(dx, dz));
+                    steer_stick(eye, target, dx / dn, dz / dn);
+                    return;
+                }
+                // Then stand still: ○ straight after the push does not
+                // deliver (Volcano 2026-12-13; ~200 vblanks later it does).
+                if (display_vblank_index < push_since + 240u) {
+                    return;
+                }
+                std::cerr << "[walk] vblank=" << display_vblank_index << " pushed into the spot; now "
+                          << std::hypot(centre_x - me.x, centre_z - me.z) << " from its centre\n";
+                ++next;
+                check_vblank = 0u;
+                return;
+            }
+            if (best <= reach) {
+                std::cerr << "[walk] vblank=" << display_vblank_index << " at the spot (" << best << " from its centre)\n";
+                ++next;
+                check_vblank = 0u;
+                return;
             }
         }
         const RouteStep step = follow_route(next, goal_x, goal_z, me, goal_x, goal_z, true);
@@ -2600,6 +2672,15 @@ void run_walk(psprecomp::GuestMemory &memory) {
             check_vblank = 0u;
             return;
         case RouteStep::Failed:
+            // A spot: try the ring around it once before giving up (a route
+            // to the centre can exist on the grid and still jam in a cart).
+            if (config.spot[next] >= 0 && ring_tried_for != next) {
+                ring_tried_for = next;
+                ring_for = ~std::size_t{0};
+                ring_force = true;
+                std::cerr << "[walk] vblank=" << display_vblank_index << " route to the spot failed; trying around it\n";
+                return;
+            }
             ++next;
             check_vblank = 0u;
             return;
