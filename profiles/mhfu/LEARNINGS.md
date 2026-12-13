@@ -1447,6 +1447,39 @@ Same Forest and Hills run as above (rath7 -> rath10):
   (140 -> 144), it walks on toward the zone centre for 600 vblanks, then
   gives the exit up. Each area's exits are logged on the first visit.
 
+## 2026-12-13: Village LV★★★: every hunting and slaying quest cleared
+
+All with MONSTER_HP=1 (SUMMON for a monster that goes to its nest), from
+save_cleared24 on. Clears: Blue Kut-Ku (25), Daimyo (26), Purple Poison
+Menace (27), Aim for the Jungle Crab (28), Water Wyvern in the Desert (29),
+A Swarm of Hermitaurs (30), Master of the Giant Lake (31), Slay the
+Genprey! (32), Blango Slaying Tactics (33).
+
+- **The board grows with clears:** 15 cards, then 16 (Purple Poison
+  Menace), 17 (Aim for the Jungle Crab), 18 (Master of the Giant Lake).
+  Screenshot the list (runs/lv3_list.ps1) before each run.
+- **Read the goal on page 2 of the card** (□ flips the pages): Hermitaurs
+  is "Slay 10", Genprey "Slay 20", Blango "Slay 10". The old batch counts
+  (5, 10) were guesses and made the runs look like failures.
+- **Species ids seen in quests** (hp at normal HP where known): Rathian 1,
+  Kut-Ku 6, Rathalos 11, Genprey 13, Khezu 15, Gypceros 20 (1200),
+  Plesioth 21, Iodrome 31, Blue Kut-Ku 38, Purple Poison Menace's monster
+  39 (1400), Master of the Giant Lake's 46, Daimyo Hermitaur 48, Blangonga
+  51, Congalala 52, Blango 61, Hermitaur 66 (96-108), Giaprey 69 (62; it is
+  not Blango: 14 kills of it did not count), Popo 70 (102), the Blango
+  quest's large monster 77 (400). Not certain which game names 39, 46 and
+  77 are.
+- **Maps by stage:** Jungle day 001-005, 018, 019, 022, 023, 026 and 110-120
+  (two different sets; which is which is not yet clear); Swamp night 016,
+  044, 067-075; Snowy night 101-109; Desert day 140-150; Swamp day 151-160;
+  Forest and Hills 021, 032-043.
+- **The hunter's kill count is not the game's.** Genprey: the hunter counted
+  19 when the game cleared at 20. The quest's own counter should be found
+  and used ("[hunt] done" on the game's count, not ours).
+- Slaying runs: ask for exactly the goal, and keep STALL_EXIT larger than
+  the time from the last kill to the reward presses, or the run stops on
+  the reward screen.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
