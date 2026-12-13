@@ -1392,6 +1392,16 @@ without summon, BLOCKED_LOG=90, STALL_EXIT=9000):
 - There are no unit tests for host/nav yet. NPC hunters will depend on it,
   so it needs them.
 
+## 2026-12-12: Hunt: walk straight at a near exit the grid cannot reach
+
+In Forest and Hills 42 the grid said "not connected" for both exits (to 34
+and 43), including the one the hunter had just come in by, and the hunter
+stood there for the rest of the quest (stall at vblank 61015, 1 kill).
+travel_to now walks straight at an exit within 2500 units for 900 vblanks
+before giving it up. Same run: the hunter left 42 four times, 7 kills, no
+stall. Left: ping-pong between two areas (38 and 32, 39 and the camp 21),
+and one spot in 38 (11592,14896) hit 13 times.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

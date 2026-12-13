@@ -2808,6 +2808,26 @@ void run_hunt() {
             }
             return true;
         }
+        // No route to a near exit: walk straight at it for a while before
+        // giving it up. The grid can cut the hunter off from the exit it just
+        // came through (MHFU Forest and Hills 42: "not connected" to both
+        // exits, the hunter stood there for the rest of the quest,
+        // 2026-12-12).
+        static std::int32_t straight_from = -1, straight_to = -1;
+        static std::uint64_t straight_until = 0u;
+        if (straight_from == here && straight_to == heading_to) {
+            if (display_vblank_index < straight_until) {
+                const float dn = std::max(1.0f, std::hypot(gx - me[0], gz - me[2]));
+                steer_stick(eye, me, (gx - me[0]) / dn, (gz - me[2]) / dn);
+                return true;
+            }
+            straight_from = straight_to = -1;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " walking straight did not reach the exit to " << heading_to << "\n";
+            links[here].erase(heading_to);
+            blocked[{here, heading_to}] = display_vblank_index;
+            heading_to = -1;
+            return true;
+        }
         const RouteStep travel_step = follow_route(0x400000000ull | static_cast<std::uint32_t>(heading_to), gx, gz, player, gx, gz, true);
         silent(travel_step == RouteStep::Wait ? 2 : 0);
         switch (travel_step) {
@@ -2817,6 +2837,14 @@ void run_hunt() {
             break;
         }
         case RouteStep::Failed:
+            if (std::hypot(gx - me[0], gz - me[2]) < 2500.0f) {
+                straight_from = here;
+                straight_to = heading_to;
+                straight_until = display_vblank_index + 900u;
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " no route to the exit to " << heading_to << " at (" << gx
+                          << "," << gz << "); walking straight at it\n";
+                break;
+            }
             std::cerr << "[hunt] vblank=" << display_vblank_index << " cannot reach the exit to " << heading_to << " at (" << gx << "," << gz << ")\n";
             links[here].erase(heading_to);
             blocked[{here, heading_to}] = display_vblank_index;
