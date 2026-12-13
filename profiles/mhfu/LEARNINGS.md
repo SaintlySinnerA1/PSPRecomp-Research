@@ -1402,6 +1402,25 @@ before giving it up. Same run: the hunter left 42 four times, 7 kills, no
 stall. Left: ping-pong between two areas (38 and 32, 39 and the camp 21),
 and one spot in 38 (11592,14896) hit 13 times.
 
+## 2026-12-13: Hunt: roaming, cut-off targets, failed ledges
+
+Same Forest and Hills run as above (rath7 -> rath10):
+
+- **Roaming** picks the neighbour entered longest ago, not the one with the
+  fewest visits. Fewest visits sent the hunter from 39 into the camp (a dead
+  end) again and again until the counts caught up.
+- **Cut-off target:** with no known path to the target's area and an exit
+  into it already failed, the target is skipped at once. Before, the hunter
+  wandered to the least-visited neighbour: 38 <-> 32 eight times for a
+  Rathalos in the nest (40).
+- **Failed climb:** the top and 200 units either way along the ledge
+  (across the climb direction) are kept off, radius 120 each. Before, the
+  planner tried the next top 120 units along, three times. One wide circle
+  (300) made it worse: the foot is inside it, and circles around the hunter
+  are dropped when planning, so the same climb came straight back.
+- **Result:** kills 7 -> 9, immediate back-tracks 39 -> 15, worst spot
+  23 -> 13 pushes, failed climbs 2.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

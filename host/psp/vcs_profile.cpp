@@ -2218,14 +2218,27 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             return RouteStep::Walk;
         }
         const std::uint64_t t = display_vblank_index - climb_since;
+        // After a failure the planner picked the next top 120 units along
+        // the same ledge, three times over (Forest and Hills 38, 23 pushes at
+        // one foot, 2026-12-13). So the top and 200 units either way along
+        // the ledge (across the climb) are kept off. One wide circle did not
+        // work: the foot is inside it, and circles around the hunter are
+        // dropped when planning.
+        const auto keep_off_ledge = [&](std::vector<host::nav::NavGrid::Circle> &list) {
+            const float cx = route[step].x - me.x, cz = route[step].z - me.z;
+            const float cl = std::max(1.0f, std::hypot(cx, cz));
+            const float px = -cz / cl, pz = cx / cl;
+            for (const float k : {0.0f, -200.0f, 200.0f})
+                list.push_back({{route[step].x + px * k, route[step].y, route[step].z + pz * k}, 120.0f});
+        };
         if (t >= 480u) {
             climb_key = ~0ull;
             route_owner = ~0ull;
-            bad_climbs.push_back({route[step], 120.0f});
+            keep_off_ledge(bad_climbs);
             // and for later visits to this area (a re-entered area clears
             // bad_climbs; the same failed 298-high climb in Forest and Hills
             // 35 was tried again on every visit, 2026-12-12)
-            if (remember_blocks && here_area >= 0) blocked_by_area[here_area].push_back({route[step], 120.0f});
+            if (remember_blocks && here_area >= 0) keep_off_ledge(blocked_by_area[here_area]);
             std::cerr << "[nav] vblank=" << display_vblank_index << " keeping off the top at " << route[step].x << ','
                       << route[step].z << " from now on in this area\n";
             if (!g_nav_strict) {
@@ -2736,6 +2749,10 @@ void run_hunt() {
         return it != blocked.end() && display_vblank_index < it->second + 3000u;
     };
     static int last_area = -1, heading_to = -1, came_from = -1;
+    // When each area was last entered: roaming goes to the neighbour seen
+    // longest ago. Fewest visits sent the hunter between 39 and the camp
+    // (a dead end) again and again until the counts caught up (2026-12-12).
+    static std::map<int, std::uint64_t> last_visit;
     static std::uint64_t area_since = 0u;
     if (have_area && here != last_area) {
         came_from = last_area;
@@ -2743,6 +2760,7 @@ void run_hunt() {
         area_since = display_vblank_index;
         heading_to = -1;
         ++visits[here];
+        last_visit[here] = display_vblank_index;
     }
     const auto travel_to = [&](int to) -> bool {
         if (display_vblank_index < area_since + 120u) return true;  // the area is still loading
@@ -2775,9 +2793,17 @@ void run_hunt() {
                         }
                 if (first_hop.count(to)) heading_to = first_hop[to];
             }
+            // No known way to the target's area, and an exit into it has
+            // already failed: give the target up rather than wander (Forest
+            // and Hills nest 40: 38 <-> 32 back and forth, 2026-12-12).
+            if (heading_to < 0 && to >= 0)
+                for (const auto &b : blocked)
+                    if (b.first.second == to && is_blocked(b.first.first, to)) return false;
             if (heading_to < 0)
-                for (int next : links[here])
-                    if (heading_to < 0 || visits[next] < visits[heading_to]) heading_to = next;
+                for (int next : links[here]) {
+                    const auto seen = [&](int a) { const auto it = last_visit.find(a); return it == last_visit.end() ? 0u : it->second; };
+                    if (heading_to < 0 || seen(next) < seen(heading_to)) heading_to = next;
+                }
             if (heading_to < 0) return false;
             if (to < 0)
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " roaming from area " << here << " to area " << heading_to << "\n";
