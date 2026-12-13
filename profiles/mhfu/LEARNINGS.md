@@ -1421,6 +1421,32 @@ Same Forest and Hills run as above (rath7 -> rath10):
 - **Result:** kills 7 -> 9, immediate back-tracks 39 -> 15, worst spot
   23 -> 13 pushes, failed climbs 2.
 
+## 2026-12-13: LV★★★ list grows; Blue Kut-Ku, Daimyo cleared; Desert exits
+
+- **The card list grows as quests are cleared.** After Gypceros it had 16
+  cards: a new 07 "The Purple Poison Menace" (Desert day; its large
+  monster is kind 39, hp 1400) moved Daimyo to 08 and Blue Kut-Ku to 12.
+  The batch's 11 and 07 had taken Gypceros again and the new quest; that
+  was the "failure". Check the list (Right through it with a screenshot
+  per card) before trusting a card number.
+- **Species ids confirmed in game:** Gypceros 20 (hp 1200), Blue Kut-Ku 38,
+  Daimyo Hermitaur 48, kind 39 in Purple Poison Menace. The hunt census
+  now logs hp per kind and, once, every monster in the quest with its area.
+- **Cleared:** 12 Attack of the Blue Kut-Ku (save_cleared25), 08 The
+  Lurking Desert Giant (save_cleared26), both with MONSTER_HP=1.
+- **Desert day is stages 140-150** (Swamp night is 016/044/067-073).
+  Exits: 140: 141 144; 141: 140 147; 142: 143 144 150; 143: 141 142;
+  144: 142 145 147; 145: 144 150; 147: 141 144; 150: 145 142. No listed
+  exit leads to 149, where a Daimyo at hp 1 goes (its nest, as Forest and
+  Hills 40); PSPRECOMP_MHFU_SUMMON=48 brought it out. A Daimyo burrows and
+  comes up elsewhere (143 -> 141 several times).
+- **Exit fixes** (vcs_profile.cpp): exit zones can reach past the mesh
+  (150 -> 145 is centred at x 14700, r 1500; the mesh ends at 13484), so
+  the walk-to point is snapped within 1.2 r when 0.8 r finds nothing. And
+  when the hunter is at the walk-to point but the area has not changed
+  (140 -> 144), it walks on toward the zone centre for 600 vblanks, then
+  gives the exit up. Each area's exits are logged on the first visit.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

@@ -2291,7 +2291,7 @@ bool area_settled() {
     return display_vblank_index >= since + 120u;
 }
 
-bool exit_position(int area, float &x, float &z) {
+bool exit_position(int area, float &x, float &z, float *centre_x = nullptr, float *centre_z = nullptr) {
     // An area can have several exits to the same neighbour (MHFU 93/102 has
     // two each to 92 and 94); take the nearest one the navmesh can reach
     // from the player, else the nearest.
@@ -2303,11 +2303,17 @@ bool exit_position(int area, float &x, float &z) {
     host::Vec3 me{};
     const bool have_me = host::game().player_position(me);
     std::vector<std::pair<float, host::Vec3>> candidates;  // (distance, walk-to point)
+    std::vector<host::Vec3> centres;
     for (const host::Landmark &l : marks) {
         if (l.kind != host::Landmark::Kind::Exit || l.to_area != area) continue;
         host::Vec3 at = l.position;
+        centres.push_back(l.position);
         host::Vec3 snapped;
-        if (!grid.empty() && grid.snap(l.position, l.radius * 0.8f, snapped)) at = snapped;
+        // Exit zones can reach past the area's collision mesh: MHFU Desert
+        // 150 -> 145 is centred at x 14700 with radius 1500, the mesh ends at
+        // 13484 (2026-12-13), so a second, wider try.
+        if (!grid.empty() && (grid.snap(l.position, l.radius * 0.8f, snapped) || grid.snap(l.position, l.radius * 1.2f, snapped)))
+            at = snapped;
         candidates.push_back({have_me ? std::hypot(at.x - me.x, at.z - me.z) : 0.0f, at});
     }
     if (candidates.empty()) return false;
@@ -2320,6 +2326,13 @@ bool exit_position(int area, float &x, float &z) {
     }
     x = pick->x;
     z = pick->z;
+    if (centre_x != nullptr && centre_z != nullptr) {  // the zone centre nearest the walk-to point
+        const host::Vec3 *best = &centres.front();
+        for (const auto &c : centres)
+            if (std::hypot(c.x - x, c.z - z) < std::hypot(best->x - x, best->z - z)) best = &c;
+        *centre_x = best->x;
+        *centre_z = best->z;
+    }
     return true;
 }
 
@@ -2780,6 +2793,13 @@ void run_hunt() {
         if (to_self || (!back && display_vblank_index < area_since + 600u)) return true;
         for (const auto &l : marks)
             if (l.kind == host::Landmark::Kind::Exit && !is_blocked(here, l.to_area)) links[here].insert(l.to_area);
+        static std::set<int> exits_logged;
+        if (exits_logged.insert(here).second) {
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " area " << here << " exits to:";
+            for (const auto &l : marks)
+                if (l.kind == host::Landmark::Kind::Exit) std::cerr << ' ' << l.to_area;
+            std::cerr << '\n';
+        }
         if (heading_to < 0) {
             if (links[here].count(to)) heading_to = to;
             if (heading_to < 0) {  // first hop of a breadth-first path over the exits seen so far
@@ -2820,7 +2840,8 @@ void run_hunt() {
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " travel to area " << heading_to << " idle ("
                           << (kind == 1 ? "exit not listed" : "route waiting") << ")\n";
         };
-        if (!exit_position(heading_to, gx, gz)) {  // its landmark is not listed yet
+        float cx = 0.0f, cz = 0.0f;
+        if (!exit_position(heading_to, gx, gz, &cx, &cz)) {  // its landmark is not listed yet
             silent(1);
             // Just after an area change the list can still be the last area's
             // (MHFU Jungle 113 -> 112 gave 112 a phantom exit to 117,
@@ -2849,6 +2870,26 @@ void run_hunt() {
             }
             straight_from = straight_to = -1;
             std::cerr << "[hunt] vblank=" << display_vblank_index << " walking straight did not reach the exit to " << heading_to << "\n";
+            links[here].erase(heading_to);
+            blocked[{here, heading_to}] = display_vblank_index;
+            heading_to = -1;
+            return true;
+        }
+        // At the walk-to point and still in this area: the zone's trigger is
+        // further out (MHFU Desert 140 -> 144: the point snapped onto the
+        // mesh is reached and nothing happens, 2026-12-13). Walk on toward
+        // the zone centre; after 600 vblanks give the exit up.
+        static std::uint64_t at_point_since = 0u;
+        static int at_point_for = -1;
+        if (std::hypot(gx - me[0], gz - me[2]) < 160.0f && std::hypot(cx - gx, cz - gz) > 50.0f) {
+            if (at_point_for != heading_to * 1000 + here) { at_point_for = heading_to * 1000 + here; at_point_since = display_vblank_index; }
+            if (display_vblank_index < at_point_since + 600u) {
+                const float dn = std::max(1.0f, std::hypot(cx - me[0], cz - me[2]));
+                steer_stick(eye, me, (cx - me[0]) / dn, (cz - me[2]) / dn);
+                return true;
+            }
+            at_point_for = -1;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " at the exit to " << heading_to << " but the area did not change\n";
             links[here].erase(heading_to);
             blocked[{here, heading_to}] = display_vblank_index;
             heading_to = -1;
@@ -2931,11 +2972,27 @@ void run_hunt() {
                     static std::uint64_t census_for = ~0ull;
                     if (census_for != area_since) {  // once per visit: what lives here
                         census_for = area_since;
-                        std::map<int, int> kinds;
-                        for (const host::Actor &a : actors) if (a.hp > 0.0f && !elsewhere(a)) ++kinds[a.kind];
+                        // count and highest hp per kind (hp tells a large monster
+                        // from a small one when the kind id is not known yet)
+                        std::map<int, std::pair<int, float>> kinds;
+                        for (const host::Actor &a : actors)
+                            if (a.hp > 0.0f && !elsewhere(a)) {
+                                auto &k = kinds[a.kind];
+                                ++k.first;
+                                k.second = std::max(k.second, a.hp);
+                            }
                         std::cerr << "[hunt] vblank=" << display_vblank_index << " area " << here << " has";
-                        for (const auto &[k, n] : kinds) std::cerr << " kind " << k << " x" << n;
+                        for (const auto &[k, n] : kinds) std::cerr << " kind " << k << " x" << n.first << " (hp " << n.second << ")";
                         std::cerr << (kinds.empty() ? " nothing\n" : "\n");
+                        // and, once, every monster in the quest with its area
+                        static bool listed_all = false;
+                        if (!listed_all) {
+                            listed_all = true;
+                            std::cerr << "[hunt] vblank=" << display_vblank_index << " quest monsters:";
+                            for (const host::Actor &a : actors)
+                                if (a.hp > 0.0f) std::cerr << " kind " << a.kind << " hp " << a.hp << " area " << a.area << ";";
+                            std::cerr << "\n";
+                        }
                         std::vector<host::Landmark> marks;
                         if (host::game().has(host::kCapLandmarks) && host::game().landmarks(marks)) {
                             std::cerr << "[hunt] area " << here << " exits:";
