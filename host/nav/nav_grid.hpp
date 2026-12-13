@@ -33,6 +33,9 @@ struct Settings {
     float climb = 0.0f;
     float drop = 0.0f;
     float ledge_reach = 240.0f;
+    // A climb is refused when a wall between its ends rises more than this
+    // above the top (a cliff face, not a ledge).
+    float ledge_wall_margin = 150.0f;
     // Obstacle triangles block only in connected groups whose x/z extent is
     // at most this (free-standing rocks); larger groups are ignored.
     float obstacle_max_extent = 800.0f;  // 1000 closed a way up in MHFU area 1; 800 still catches the Desert rocks

@@ -221,6 +221,35 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
     // climb above or a drop below. Nothing in between may stand taller than
     // the higher end (that would be a wall, not a ledge).
     links_.assign(layers_.size(), {});
+    // The highest wall in each cell, from every wall triangle, including the
+    // ones that do not block walking (cliff lines kept out of step 2): a
+    // "ledge" with a wall between that rises far above its top is a cliff
+    // face (MHFU Forest and Hills 35: rises of 170-300 under faces to y 2000
+    // were tried as climbs and failed every time, 2026-12-12).
+    std::vector<float> wall_top;
+    if (settings_.climb > settings_.step) {
+        wall_top.assign(static_cast<std::size_t>(width_) * depth_, -1e30f);
+        for (const auto &tri : triangles) {
+            if (tri.kind == CollisionTriangle::Kind::Water || tri.kind == CollisionTriangle::Kind::Climbable ||
+                tri.kind == CollisionTriangle::Kind::Bounds || tri.normal.y >= settings_.floor_min_normal_y)
+                continue;
+            const float span = std::max({std::hypot(tri.v[1].x - tri.v[0].x, tri.v[1].z - tri.v[0].z),
+                                         std::hypot(tri.v[2].x - tri.v[0].x, tri.v[2].z - tri.v[0].z),
+                                         std::hypot(tri.v[2].x - tri.v[1].x, tri.v[2].z - tri.v[1].z)});
+            const int steps = std::clamp(static_cast<int>(span / (cell * 0.5f)) + 1, 1, 400);
+            const float hi = std::max({tri.v[0].y, tri.v[1].y, tri.v[2].y});
+            for (int i = 0; i <= steps; ++i)
+                for (int j = 0; j <= steps - i; ++j) {
+                    const float u = static_cast<float>(i) / steps, w = static_cast<float>(j) / steps;
+                    int wx, wz;
+                    if (!cell_of(tri.v[0].x + (tri.v[1].x - tri.v[0].x) * u + (tri.v[2].x - tri.v[0].x) * w,
+                                 tri.v[0].z + (tri.v[1].z - tri.v[0].z) * u + (tri.v[2].z - tri.v[0].z) * w, wx, wz))
+                        continue;
+                    float &top = wall_top[index(wx, wz)];
+                    top = std::max(top, hi);
+                }
+        }
+    }
     if (settings_.climb > settings_.step || settings_.drop > settings_.step) {
         const int reach = std::max(1, static_cast<int>(std::ceil(settings_.ledge_reach / cell)));
         for (int cz = 0; cz < depth_; ++cz)
@@ -265,6 +294,17 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
                                     bool low = ic.count == 0;
                                     for (int q = 0; q < ic.count; ++q) low = low || layers_[ic.first + q].height <= top;
                                     clear = low;
+                                }
+                                // A climb under a much taller wall is a cliff face.
+                                if (clear && dh > 0.0f && !wall_top.empty()) {
+                                    const float limit = b.height + settings_.ledge_wall_margin;
+                                    for (int i = 0; i <= steps && clear; ++i) {
+                                        const int ix = cx + static_cast<int>(std::lround(static_cast<double>(ox) * i / steps));
+                                        const int iz = cz + static_cast<int>(std::lround(static_cast<double>(oz) * i / steps));
+                                        // the far end's own walls can be the next terrace up
+                                        if (i == steps) break;
+                                        clear = wall_top[index(ix, iz)] <= limit;
+                                    }
                                 }
                                 if (!clear) continue;
                                 const float dist = std::sqrt(static_cast<float>(d2));

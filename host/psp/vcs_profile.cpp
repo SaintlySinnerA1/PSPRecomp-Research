@@ -2063,6 +2063,15 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
     static std::vector<host::nav::NavGrid::Circle> bad_climbs;
     static std::uint64_t bad_climbs_revision = ~0ull;
     if (revision != bad_climbs_revision) { bad_climbs.clear(); bad_climbs_revision = revision; }
+    // Places just ahead of where the hunter pushed without getting nearer
+    // its next turn (a ledge or low wall the mesh counts as walkable: MHFU
+    // Forest and Hills, one ledge hit 8 times in a run, 2026-12-12). Kept
+    // per area, so they hold after leaving and coming back; planning keeps
+    // off them. PSPRECOMP_NAV_REMEMBER_BLOCKS=0 turns this off.
+    static std::map<std::int32_t, std::vector<host::nav::NavGrid::Circle>> blocked_by_area;
+    static const bool remember_blocks = parse_environment_u64("PSPRECOMP_NAV_REMEMBER_BLOCKS", 1u) != 0u;
+    std::int32_t here_area = -1;
+    if (host::game().has(host::kCapArea)) host::game().area_id(here_area);
     if (end_on_area_change && owner == route_owner && revision != route_revision) {
         route_owner = ~0ull;
         return RouteStep::LeftArea;
@@ -2088,6 +2097,20 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             }
             ++replans;
             plan = true;
+            // Not while chasing a monster (owner 0x1...): a target that walks
+            // away looks like no progress (a Popo in Snowy 99, regression
+            // elderquest, 2026-12-12).
+            if (remember_blocks && here_area >= 0 && (owner >> 32u) != 1u) {
+                const float dx = route[step].x - me.x, dz = route[step].z - me.z;
+                const float dl = std::max(1.0f, std::hypot(dx, dz));
+                const float ahead = std::min(dl, 110.0f);
+                if (dl > 80.0f) {  // not when the turn itself is just out of reach
+                    host::Vec3 at{me.x + dx / dl * ahead, me.y, me.z + dz / dl * ahead};
+                    blocked_by_area[here_area].push_back({at, 55.0f});
+                    std::cerr << "[nav] vblank=" << display_vblank_index << " remembering a block in area " << here_area
+                              << " at " << at.x << ',' << at.z << " (" << blocked_by_area[here_area].size() << " there)\n";
+                }
+            }
             g_route_dodge_until = display_vblank_index + 45u;
             g_route_dodge_side = -g_route_dodge_side;
             std::cerr << "[nav] vblank=" << display_vblank_index << " no progress at " << me.x << ',' << me.z << ", rolling aside and replanning\n";
@@ -2113,6 +2136,15 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
         if (!avoid.empty())
             std::cerr << "[nav] vblank=" << display_vblank_index << " avoiding " << avoid.size() << " characters\n";
         avoid.insert(avoid.end(), bad_climbs.begin(), bad_climbs.end());
+        if (remember_blocks && here_area >= 0) {
+            const auto found = blocked_by_area.find(here_area);
+            if (found != blocked_by_area.end())
+                for (const auto &c : found->second)
+                    // the goal and the hunter's own spot stay usable
+                    if (std::hypot(c.centre.x - to_x, c.centre.z - to_z) > c.radius + 40.0f &&
+                        std::hypot(c.centre.x - me.x, c.centre.z - me.z) > c.radius + 10.0f)
+                        avoid.push_back(c);
+        }
         // Exit pads other than the goal: a route across one would leave the
         // area (measured in MHFU: the way from 93's middle to its exit to 92
         // passes the exit to 100).
@@ -2190,6 +2222,10 @@ RouteStep follow_route(std::uint64_t owner, float to_x, float to_z, const host::
             climb_key = ~0ull;
             route_owner = ~0ull;
             bad_climbs.push_back({route[step], 120.0f});
+            // and for later visits to this area (a re-entered area clears
+            // bad_climbs; the same failed 298-high climb in Forest and Hills
+            // 35 was tried again on every visit, 2026-12-12)
+            if (remember_blocks && here_area >= 0) blocked_by_area[here_area].push_back({route[step], 120.0f});
             std::cerr << "[nav] vblank=" << display_vblank_index << " keeping off the top at " << route[step].x << ','
                       << route[step].z << " from now on in this area\n";
             if (!g_nav_strict) {

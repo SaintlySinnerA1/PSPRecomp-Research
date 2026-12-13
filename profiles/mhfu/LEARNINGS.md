@@ -1359,6 +1359,39 @@ today). The plan is to test each new monster, map and feature once.
 - **Next fix:** on a blocked report, try the climb, then mark that edge as
   impassable for this mesh revision, as bad_climbs does, and replan.
 
+## 2026-12-12: Ledges: cliff faces were taken for climbs; blocks remembered
+
+Measured on the same Forest and Hills run each time (the Rathalos quest
+without summon, BLOCKED_LOG=90, STALL_EXIT=9000):
+
+- **Block memory** (vcs_profile.cpp, follow_route): on a "no progress"
+  replan, the spot about 110 units ahead toward the next turn goes on a
+  per-area avoid list that survives leaving the area. Failed climbs go on it
+  too: bad_climbs was cleared on every area change, so the same climb was
+  retried on each visit. Not used while chasing a monster (route owner
+  0x1...): a Popo walking away looks like no progress, and the remembered
+  "blocks" closed in around it (regression elderquest failed, 2026-12-12).
+  `PSPRECOMP_NAV_REMEMBER_BLOCKS=0` turns it off.
+- **Why climbs kept failing.** RAM dumps in areas 39 and 35: each area has
+  two HITS blocks back to back, walls (*0x09D19A90, almost all steep) then
+  floor (*0x09D19A94). The adapter already passes the walls on, but only
+  compact groups block walking, and the grid's ledge test only compared
+  floor heights. At the failing climbs (rises 165-300) the wall between the
+  two levels rises to y 2000: a cliff face, not a ledge. At the climbs that
+  worked, the wall ends just above the top. Wall flags do not separate the
+  two (0x0, 0x2050000 and 0x1030000 appear at both).
+- **Fix** (nav_grid.cpp step 5): a per-cell highest-wall map from every wall
+  triangle (cliff lines included, ivy, water and bounds not). A climb link is
+  refused when a wall between its ends rises more than
+  Settings::ledge_wall_margin (150) above the top.
+- **Result:** blocked hits 47 -> 25, worst spot 11 -> 7. The cliff-face
+  climbs in 39 and 35 are gone, and the hunter takes 39 -> 38 directly.
+  Left: a 0 -> 500 climb in area 38 (7 hits), and area 42, where neither
+  exit (to 34, to 43) is reachable once the hunter is in it (a drop it
+  cannot climb back?).
+- There are no unit tests for host/nav yet. NPC hunters will depend on it,
+  so it needs them.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
