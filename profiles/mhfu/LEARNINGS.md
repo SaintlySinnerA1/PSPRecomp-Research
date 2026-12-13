@@ -1480,6 +1480,26 @@ Genprey! (32), Blango Slaying Tactics (33).
   the time from the last kill to the reward presses, or the run stops on
   the reward screen.
 
+## 2026-12-13: Deliveries by spot type; LV★★★ urgent; LV★★★★ opens
+
+- **Walk item `pTYPE`** (vcs_profile.cpp run_walk): route to the nearest
+  spot of the game's type TYPE in the current area. `p0x21;b0x2000` walks
+  into the camp's red box and presses ○, in any camp (Forest and Hills
+  camp 21: the box at (10350, 10640)). With PSPRECOMP_MHFU_POUCH this does
+  a gathering quest: 18 A Killing from Mushrooms, pouch 175:10, cleared
+  (save_cleared34). Paw Pass Ticket is item 927 (gathering quests 01, 02).
+- **Its clear starts the LV★★★ urgent.** At the Elder: "Now the Blangonga
+  has returned...", and the dialogue itself accepts "The Ruler of the Snow"
+  (Blangonga 51, Snowy day, stage 098). ✕ every 120 from 7300 for 15
+  presses, one more at 12100 to close "When you're ready...", walk at
+  12400, □ ×9 from 13400, ✕ 14800, hunt 17900; more ✕ re-opens the Elder
+  and cancels the contract. Cleared with MONSTER_HP=1 (save_cleared35).
+- **LV★★★★ opens:** the Elder introduces the Volcano, rumours of an Elder
+  Dragon, and the Blangonga reward; the LV★★★★ list starts with
+  "Gathering - Volcano" (15 cards).
+- Species 77 (with the Blangos) is Giadrome: the Subterranean Glutton card
+  lists Giadrome and Blango.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

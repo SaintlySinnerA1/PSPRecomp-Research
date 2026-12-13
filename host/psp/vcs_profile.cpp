@@ -1949,7 +1949,8 @@ void run_watch(psprecomp::GuestMemory &memory) {
 // the exit to area N, "bMASK" taps buttons (decimal or 0x), "cX,Z" climbs a
 // ledge or ivy toward X,Z (see the climb block), "w" waits until the gather
 // autopilot has finished (it runs meanwhile), "sK" until PSPRECOMP_CTRL_STEPS
-// step K has fired. Straight waypoints measure
+// step K has fired, "pTYPE" routes to the nearest spot of the game's type
+// TYPE (MHFU: p0x21 is the camp's red delivery box). Straight waypoints measure
 // progress from the adapter's player position when it has one. Logs [walk] lines.
 struct WalkState {
     bool active{};
@@ -2345,6 +2346,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
         std::vector<int> exit_to;   // "xN": through the exit to area N (else -1)
         std::vector<std::uint32_t> button;  // "bMASK": tap these buttons (a NaN point)
         std::vector<bool> climb;    // "cX,Z": stand, then action button + stick toward X,Z (ledges, ivy)
+        std::vector<int> spot;      // "pTYPE": route to the nearest spot of the game's type TYPE (else -1)
     };
     static const Config config = [] {
         Config value{};
@@ -2365,6 +2367,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.exit_to.push_back(-1);
                 value.button.push_back(0u);
                 value.climb.push_back(false);
+                value.spot.push_back(-1);
                 continue;
             }
             if (!item.empty() && item[0] == 's') {  // wait for PSPRECOMP_CTRL_STEPS step K: y = -1 - K
@@ -2374,6 +2377,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.exit_to.push_back(-1);
                 value.button.push_back(0u);
                 value.climb.push_back(false);
+                value.spot.push_back(-1);
                 continue;
             }
             if (!item.empty() && item[0] == 'u') {
@@ -2383,6 +2387,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.exit_to.push_back(-1);
                 value.button.push_back(0u);
                 value.climb.push_back(false);
+                value.spot.push_back(-1);
                 continue;
             }
             if (!item.empty() && item[0] == 'b') {  // tap: 6 vblanks down, 24 up
@@ -2391,6 +2396,17 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.exit_to.push_back(-1);
                 value.button.push_back(static_cast<std::uint32_t>(std::strtoul(item.c_str() + 1, nullptr, 0)));
                 value.climb.push_back(false);
+                value.spot.push_back(-1);
+                continue;
+            }
+            if (!item.empty() && item[0] == 'p') {  // filled in from the game's spots when reached
+                // MHFU: p0x21 = the camp's red delivery box (walk in, then b0x2000)
+                value.points.emplace_back(0.0f, 0.0f);
+                value.planned.push_back(true);
+                value.exit_to.push_back(-1);
+                value.button.push_back(0u);
+                value.climb.push_back(false);
+                value.spot.push_back(static_cast<int>(std::strtol(item.c_str() + 1, nullptr, 0)));
                 continue;
             }
             if (!item.empty() && item[0] == 'x') {  // filled in from the game's exits when reached
@@ -2399,6 +2415,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 value.exit_to.push_back(std::atoi(item.c_str() + 1));
                 value.button.push_back(0u);
                 value.climb.push_back(false);
+                value.spot.push_back(-1);
                 continue;
             }
             const bool planned = !item.empty() && item[0] == 'g';
@@ -2412,6 +2429,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
             value.exit_to.push_back(-1);
             value.button.push_back(0u);
             value.climb.push_back(climb);
+            value.spot.push_back(-1);
         }
         return value;
     }();
@@ -2533,6 +2551,28 @@ void run_walk(psprecomp::GuestMemory &memory) {
             if (warned != next) std::cerr << "[walk] vblank=" << display_vblank_index << " no exit to area " << exit_to << " here\n";
             warned = next;
             return;
+        }
+        if (const int type = config.spot[next]; type >= 0) {
+            std::vector<host::Landmark> marks;
+            float best = 1e30f;
+            if (host::game().has(host::kCapLandmarks) && host::game().landmarks(marks))
+                for (const auto &l : marks)
+                    if (l.kind == host::Landmark::Kind::Spot && static_cast<int>(l.game_type) == type &&
+                        std::hypot(l.position.x - me.x, l.position.z - me.z) < best) {
+                        best = std::hypot(l.position.x - me.x, l.position.z - me.z);
+                        goal_x = l.position.x;
+                        goal_z = l.position.z;
+                    }
+            static std::size_t told = ~std::size_t{0};
+            if (best > 1e29f) {
+                if (told != next) std::cerr << "[walk] vblank=" << display_vblank_index << " no spot of type 0x" << std::hex << type << std::dec << " here\n";
+                told = next;
+                return;
+            }
+            if (told != next + 100000u) {
+                std::cerr << "[walk] vblank=" << display_vblank_index << " spot of type 0x" << std::hex << type << std::dec << " at " << goal_x << ',' << goal_z << "\n";
+                told = next + 100000u;
+            }
         }
         const RouteStep step = follow_route(next, goal_x, goal_z, me, goal_x, goal_z, true);
         if (exit_to >= 0 && step == RouteStep::LeftArea) {
