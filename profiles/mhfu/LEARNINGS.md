@@ -1519,6 +1519,38 @@ Genprey! (32), Blango Slaying Tactics (33).
   the Flames, 11 Ioprey Hunting, 12 A Band of Ceanataurs, 13 More Coal
   Please, 14 The Frozen Dictator, 15 Hermitaur Buffet.
 
+## 2026-12-13: Village LV★★★★ and its urgent cleared; LV★★★★★ opens
+
+- **PSPRECOMP_HUNT_KIND takes a comma list** (`6,38`): "Trapped by Yian
+  Kut-Ku" is "Hunt the Yian Kut-Ku and Blue Yian Kut-Ku".
+- **Do not SUMMON monsters that enter later.** SUMMON rewrites the area byte
+  every frame; a big monster that has not made its entrance stays a record
+  off the map (The Frozen Dictator: fixed at (9589, 9529), never shown), and
+  with two big monsters the second never appeared after the first died.
+  Without SUMMON both quests cleared (the hunter walks to the area).
+- **Species (kind byte), LV★★★★:** Basarios 22, Red Khezu 45, Velocidrome 27,
+  Blos (Battle of the Blos) 26, White Monoblos (The Silver Horn) 44,
+  67 (Commander in the Flames, Volcano 058; Supreme Ruler of the Swamp,
+  Swamp day 151), 54 (The Frozen Dictator, Snowy night 107; The Elder
+  Dragon of Wind, Jungle 001), Tigrex 75 (urgent "Absolute Power", Snowy
+  night; arrives in area 106 around vblank 40000). Small: Hornetaur 24,
+  Ceanataur 73 (11 kills cleared "slay 10"; kind 30, hp 120, is not),
+  Ioprey 25 (Volcano 058), 29 is a flyer (hp 20) the hunter cannot reach.
+  Coal is item 212.
+- **The board grows as quests clear** (The Silver Horn, Supreme Ruler of the
+  Swamp were inserted mid-list; cleared Elder Dragon of Wind left it): list
+  the cards (lv3_list.ps1) before each batch and check the first stage.
+- **Urgent "Absolute Power"** comes after More Coal Please (15 Coal,
+  delivered with p0x21); Ioprey Hunting and Hermitaur Buffet were not
+  needed. Its dialogue is longer than LV★★★'s: ✕ every 300 from 7400 for 17
+  presses, one more at 14100 to close "Good luck!", walk u14400, □ from
+  15400, ✕ 16800, hunt 19900, HUNT_KIND=75. Clearing it opens LV★★★★★ and
+  the Tigrex Screamer (Farm ice barrier).
+- **Open:** Ioprey Hunting (slay 20) stalls at 15–17: Ioprey stop
+  appearing in reachable areas (SUMMON=25 did not help). Hermitaur Buffet
+  is on stage 089, a map with no exit records (exit_count 0, 62 triangles
+  in camp): the hunter stays in camp.
+
 ## Open questions / next
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).

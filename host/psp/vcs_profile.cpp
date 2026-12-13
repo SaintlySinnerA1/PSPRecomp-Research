@@ -2782,7 +2782,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
 // or after PSPRECOMP_HUNT_CARVES taps (default 20), then
 // takes the next target. PSPRECOMP_HUNT_SHEATHE (a mask) is tapped once
 // before carving, for games whose carve button attacks while armed.
-// PSPRECOMP_HUNT_KIND=k only hunts that kind;
+// PSPRECOMP_HUNT_KIND=k only hunts that kind (or a comma list: 6,38);
 // PSPRECOMP_HUNT_KILLS=n stops after n kills. A target that gets no closer
 // for 600 vblanks is skipped. Actors in the hunter's area come first; a
 // target in another area (Actor::area, big monsters move) is followed through
@@ -2823,7 +2823,19 @@ void run_hunt() {
     static const std::uint64_t carves = parse_environment_u64("PSPRECOMP_HUNT_CARVES", 20u);
     static const std::uint64_t kills_wanted = parse_environment_u64("PSPRECOMP_HUNT_KILLS", ~0ull);
     static const float range = static_cast<float>(parse_environment_u64("PSPRECOMP_HUNT_RANGE", 220u));
-    static const char *kind_text = std::getenv("PSPRECOMP_HUNT_KIND");
+    static const std::vector<int> kinds = [] {
+        std::vector<int> out;
+        if (const char *text = std::getenv("PSPRECOMP_HUNT_KIND")) {
+            for (const char *c = text; *c != '\0';) {
+                char *end = nullptr;
+                const long v = std::strtol(c, &end, 0);
+                if (end == c) { ++c; continue; }
+                out.push_back(static_cast<int>(v));
+                c = end;
+            }
+        }
+        return out;
+    }();
     enum class Phase { Seek, Carve, Done };
     static Phase phase = Phase::Seek;
     static std::uint32_t target_id = 0u;
@@ -3058,7 +3070,7 @@ void run_hunt() {
             target = nullptr;
             float nearest = 0.0f;
             for (const host::Actor &a : actors) {
-                if (a.hp <= 0.0f || (kind_text != nullptr && a.kind != std::atoi(kind_text))) continue;
+                if (a.hp <= 0.0f || (!kinds.empty() && std::find(kinds.begin(), kinds.end(), a.kind) == kinds.end())) continue;
                 if (std::find(skipped.begin(), skipped.end(), a.id) != skipped.end()) continue;
                 const float d = distance_to(a.position) + (elsewhere(a) ? 1e6f : 0.0f);
                 if (target == nullptr || d < nearest) { target = &a; nearest = d; }
