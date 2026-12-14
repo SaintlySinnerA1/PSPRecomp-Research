@@ -66,6 +66,7 @@ constexpr float kBoundsEdgeUngrouped = 3000.0f;
 // (LEARNINGS 2026-12-10, "Test money and gear").
 constexpr std::uint32_t kGameSysPointer = 0x089CC558u;
 constexpr std::uint32_t kZenny = 0x696F0u;            // u32
+constexpr std::uint32_t kQuestClearBits = 0x4448u;  // quest-clear bitfield in GameSys (see apply_test_quest_clear)
 constexpr std::uint32_t kPouch = 0x6AEA6u;            // 24 x (u16 item id, u16 count); ids index text table 1
 constexpr std::uint32_t kPouchSlots = 24u;
 constexpr std::uint32_t kBox = 0x3428u;        // Item Box: 1000 x (u16 id, u16 count), in the save
@@ -648,6 +649,43 @@ public:
     // least `count` of each item in the pouch (an existing stack is raised,
     // else the first empty slot). Item ids are text table 1 indexes:
     // 163 Herb, 173 Mountain Herbs, 93 Huskberry.
+    // PSPRECOMP_MHFU_QUEST_CLEAR="bit,bit,lo-hi,...": mark quests cleared, to
+    // reach later content without replaying quests already tested. Bits of
+    // the quest-clear bitfield at GameSys + 0x4448 (bit n: byte n / 8, mask
+    // 1 << n % 8). Village LV5 (2026-12-13): Runaway Diablos 89, Fierce Black
+    // Horn 90, Ultimate Crab Dinner 91, Black Rock in the Swamp 92, Seeking
+    // the Strange Mask 93, Terror of the Gravios 94, Check the Ancient Tower
+    // 95, Empress's Blazing Throne 96. Applied (OR) each time a hunter has been
+    // live for a second, like the pouch; the game saves it with its next save.
+    void apply_test_quest_clear(GuestMemory &m) {
+        static const char *env = std::getenv("PSPRECOMP_MHFU_QUEST_CLEAR");
+        static std::uint32_t done_for = ~0u;
+        static int live_frames = 0;
+        if (env == nullptr || *env == '\0') return;
+        const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+        if (!in_ram(sys)) return;
+        live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
+        if (live_frames < 60 || mhfu::overlay_changes() == done_for) return;
+        done_for = mhfu::overlay_changes();
+        int set = 0;
+        for (const char *p = env; *p != '\0';) {
+            char *end = nullptr;
+            const unsigned long lo = std::strtoul(p, &end, 0);
+            if (end == p) { ++p; continue; }
+            unsigned long hi = lo;
+            if (*end == '-') { const char *q = end + 1; hi = std::strtoul(q, &end, 0); }
+            for (unsigned long bit = lo; bit <= hi && bit < 4096u; ++bit) {
+                const std::uint32_t a = sys + kQuestClearBits + static_cast<std::uint32_t>(bit / 8u);
+                const std::uint8_t mask = static_cast<std::uint8_t>(1u << (bit % 8u));
+                const std::uint8_t old = m.aot_load8(a);
+                if ((old & mask) == 0u) { m.aot_store8(a, static_cast<std::uint8_t>(old | mask)); ++set; }
+            }
+            p = end;
+            while (*p == ',' || *p == ' ') ++p;
+        }
+        std::fprintf(stderr, "[mhfu] test quest clear: %d bits set\n", set);
+    }
+
     void apply_test_pouch(GuestMemory &m) {
         static const char *env = std::getenv("PSPRECOMP_MHFU_POUCH");
         static std::uint32_t done_for = ~0u;  // overlay_changes() when last applied
@@ -786,6 +824,7 @@ public:
         log_zenny(m);
         apply_test_wealth(m);
         apply_test_pouch(m);
+        apply_test_quest_clear(m);
         apply_test_box(m);
         apply_test_poke(m);
         ++display_frame_;

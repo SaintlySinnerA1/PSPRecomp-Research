@@ -1562,3 +1562,42 @@ Genprey! (32), Blango Slaying Tactics (33).
 - Overlay-safe mod hooks: re-apply after each overlay swap, keyed by overlay name + offset.
 - Name functions: start from mhfu-decomp (CC0) names, as Coded Arms did with its `re/` database.
 - Performance is unmeasured; generated code is still `-O1`.
+
+## 2026-12-13: Village LV★★★★★ and LV★★★★★★; quest-clear bits; exit after save
+
+- **Quest-clear bitfield.** Each cleared quest sets one bit at GameSys + 0x4448
+  (GameSys = word at 0x089CC558; seen at 0x0999E1E8). Bit n is byte n / 8, mask
+  1 << (n % 8). Bits follow the Elder's board order: LV★★★★★ Runaway Diablos 89
+  through Empress 96, Mist 97, Overseer 98 (bit numbers past 96 read from RAM
+  diffs); A Troublesome Pair 104, Dual Plesioth 105, Pink Dance 106, Four Horns
+  107, Shogun's Encampment 108, Attack of the Rathalos 109. Per-quest clear
+  counts (u16) sit near GameSys + 0x4720. Found by diffing village RAM dumps of
+  saves one clear apart; the save file itself is encrypted and differs almost
+  entirely between saves, so diff RAM, not the save.
+- **PSPRECOMP_MHFU_QUEST_CLEAR="bits"** (comma list, ranges lo-hi) ORs those
+  bits in a second after a hunter goes live; the game's next save keeps them.
+  Used to skip quests that repeat a monster + map + type already tested. Setting
+  89-103 made the Elder offer the LV★★★★★ urgent; setting 105-109 shows
+  LV★★★★★★ CLEAR!! with no urgent: the last row stays "????" and the Elder
+  points to the Gathering Hall.
+- **PSPRECOMP_EXIT_AFTER_SAVE=N** ends the run N vblanks after a save file is
+  written once PSPRECOMP_HUNT has started, instead of idling in the village
+  until PSPRECOMP_STOP_VBLANK. Save writes now log "[savedata] vblank=V wrote F".
+- **Species (kind byte):** Kirin 33, Diablos 14, Gravios 17, Black Diablos 43,
+  Black Gravios 47, Rathalos 1, Rathian 11, Pink Rathian 37, Akantor-class
+  "Overseer of the Ancients" 64, Elder Dragon of Mist 59.
+- **A Troublesome Pair** (Rathalos + Rathian, Forest and Hills day): Rathian
+  flies to her nest at low HP, which the hunter can't reach; PSPRECOMP_MHFU_SUMMON
+  =1,11 keeps both in reach and the quest clears.
+- **New Elder dialogue** after an urgent clear runs on every run from that save
+  until a later save exists; lv3_batch gets -Talk N (extra ✕ presses) and
+  -TalkShift (vblanks the board opens late; 3000 after the LV★★★★★ urgent).
+- **Board drift:** clears insert, remove or rotate cards (Kirin comes and goes),
+  so list the board before each batch and check the first stage of each run.
+- **Parallel lanes:** three games at once from copies of one save run fine; the
+  14 regressions in three lanes take ~6 min instead of ~25. Quest clears made in
+  separate lanes land in separate saves, so chained progress stays serial.
+- **Parked:** Tower area 130 has no exits in its stage table (exit pointer 0, one
+  type 0x17 spot), so climbing it likely goes through floor pads; Shakalaka
+  (Seeking the Strange Mask) kind unconfirmed; Ioprey kill count stalls at 15-17
+  of 20; Hermitaur map 089 has no exits.

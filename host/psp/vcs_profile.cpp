@@ -4766,8 +4766,30 @@ std::filesystem::path savedata_directory(const psprecomp::Runtime &runtime, std:
     return savedata_root(runtime) / (game + save);
 }
 
+bool write_guest_file_now(psprecomp::Runtime &runtime, const std::filesystem::path &path,
+                          std::uint32_t buffer, std::uint32_t size);
+
+// PSPRECOMP_EXIT_AFTER_SAVE=N: end the run N vblanks after a save file is
+// written once the hunt (PSPRECOMP_HUNT) has started, so a test that clears a
+// quest stops once the cleared state is on disk instead of idling in the
+// village until PSPRECOMP_STOP_VBLANK.
+std::uint64_t g_exit_at_vblank = 0u;
+
 bool write_guest_file(psprecomp::Runtime &runtime, const std::filesystem::path &path,
                       std::uint32_t buffer, std::uint32_t size) {
+    const bool written = write_guest_file_now(runtime, path, buffer, size);
+    if (written && size != 0u) {
+        std::cerr << "[savedata] vblank=" << display_vblank_index << " wrote " << path.filename().string() << " (" << size << " bytes)\n";
+        static const std::uint64_t after = parse_environment_u64("PSPRECOMP_EXIT_AFTER_SAVE");
+        static const std::uint64_t hunt = parse_environment_u64("PSPRECOMP_HUNT");
+        if (after != 0u && hunt != 0u && display_vblank_index >= hunt && g_exit_at_vblank == 0u)
+            g_exit_at_vblank = display_vblank_index + after;
+    }
+    return written;
+}
+
+bool write_guest_file_now(psprecomp::Runtime &runtime, const std::filesystem::path &path,
+                          std::uint32_t buffer, std::uint32_t size) {
     if (size == 0u) return true;
     if (buffer == 0u || !runtime.memory().contains(buffer, size)) return false;
     std::error_code directory_error;
@@ -10641,6 +10663,11 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         if (!g_stall_stop.empty()) {
             ctx.set_gpr(2, 0u);
             rt.stop("Stall stop: " + g_stall_stop);
+            return false;
+        }
+        if (g_exit_at_vblank != 0u && display_vblank_index >= g_exit_at_vblank) {
+            ctx.set_gpr(2, 0u);
+            rt.stop("Exit after save at " + std::to_string(display_vblank_index));
             return false;
         }
         if (stop_vblank != 0u && display_vblank_index >= stop_vblank) {
