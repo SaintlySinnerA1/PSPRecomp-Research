@@ -3748,6 +3748,9 @@ const std::vector<ScriptedPress> &controller_script() {
 //                 ("0x09A4F1A0*0x40.8" = byte at [0x09A4F1A0]+0x40); .w is
 //                 8, 16 or 32 (default); "&MASK" may follow; OP is = or !=;
 //                 "~K" at the end: must hold for K vblanks in a row
+// "N|cond:buttons" repeats instead: press buttons every N vblanks until cond
+// holds, then go on without pressing (e.g. "300|0x08A8C995.8=1:0x4000" pages
+// through dialogue until a menu opens, however long the text takes).
 // Buttons may be 0 (a wait only). A step waiting 3000 vblanks logs once.
 // Each firing logs "[steps] k/n vblank=V". The walk can wait for step k
 // with "sK" (PSPRECOMP_WALK).
@@ -3766,6 +3769,7 @@ struct Step {
     std::vector<StepCondition> conditions;
     std::uint32_t buttons{};
     std::uint32_t frames{6u};
+    std::uint64_t repeat_every{};  // "N|cond": press every N vblanks until cond holds
     std::string text;
 };
 struct StepRun {
@@ -3793,6 +3797,10 @@ StepRun g_steps = [] {
         if (colon == std::string::npos) continue;
         cond = item.substr(0, colon);
         rest = item.substr(colon + 1u);
+        if (const std::size_t bar = cond.find('|'); bar != std::string::npos) {
+            step.repeat_every = std::max<std::uint64_t>(1u, std::strtoull(cond.c_str(), nullptr, 0));
+            cond = cond.substr(bar + 1u);
+        }
         const std::size_t colon2 = rest.find(':');
         step.buttons = static_cast<std::uint32_t>(std::strtoul(rest.substr(0, colon2).c_str(), nullptr, 0));
         if (colon2 != std::string::npos) step.frames = static_cast<std::uint32_t>(std::strtoul(rest.substr(colon2 + 1u).c_str(), nullptr, 0));
@@ -3864,6 +3872,31 @@ void run_steps(psprecomp::GuestMemory &memory) {
     if (run.steps.empty() || run.next >= run.steps.size()) return;
     if (!run.started) { run.started = true; run.fired_at = now; run.waiting_since = now; }
     Step &step = run.steps[run.next];
+    if (step.repeat_every != 0u) {
+        bool done = true;
+        for (StepCondition &c : step.conditions) {
+            switch (c.kind) {
+            case StepCondition::After: done = done && now >= run.waiting_since + c.number; break;
+            case StepCondition::At: done = done && now >= c.number; break;
+            case StepCondition::Memory:
+                c.held = step_memory_holds(memory, c) ? c.held + 1u : 0u;
+                done = done && c.held >= c.hold;
+                break;
+            }
+        }
+        if (done && now >= run.press_end + 12u) {
+            std::cerr << "[steps] " << run.next + 1u << "/" << run.steps.size() << " vblank=" << now << " done " << step.text << "\n";
+            run.fired_at = now;
+            run.waiting_since = now;
+            run.warned = false;
+            ++run.next;
+        } else if (!done && now >= run.fired_at + step.repeat_every && now >= run.press_end + 12u) {
+            run.buttons = step.buttons;
+            run.press_end = now + step.frames;
+            run.fired_at = now;
+        }
+        return;
+    }
     bool ok = now >= run.press_end + 12u;
     for (StepCondition &c : step.conditions) {
         switch (c.kind) {

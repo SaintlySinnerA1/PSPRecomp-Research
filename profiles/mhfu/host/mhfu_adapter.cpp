@@ -657,11 +657,16 @@ public:
     // the Strange Mask 93, Terror of the Gravios 94, Check the Ancient Tower
     // 95, Empress's Blazing Throne 96. Applied (OR) each time a hunter has been
     // live for a second, like the pouch; the game saves it with its next save.
+    // PSPRECOMP_MHFU_QUEST_CLEAR_AT=0x4428 counts the bits from another GameSys
+    // offset instead (to probe the Guild Hall quest flags).
     void apply_test_quest_clear(GuestMemory &m) {
         static const char *env = std::getenv("PSPRECOMP_MHFU_QUEST_CLEAR");
         static std::uint32_t done_for = ~0u;
         static int live_frames = 0;
         if (env == nullptr || *env == '\0') return;
+        static const char *at_env = std::getenv("PSPRECOMP_MHFU_QUEST_CLEAR_AT");
+        static const std::uint32_t at = at_env != nullptr && *at_env != '\0'
+            ? static_cast<std::uint32_t>(std::strtoul(at_env, nullptr, 0)) : kQuestClearBits;
         const std::uint32_t sys = m.aot_load32(kGameSysPointer);
         if (!in_ram(sys)) return;
         live_frames = hunter_object(m) != 0u ? live_frames + 1 : 0;
@@ -675,7 +680,7 @@ public:
             unsigned long hi = lo;
             if (*end == '-') { const char *q = end + 1; hi = std::strtoul(q, &end, 0); }
             for (unsigned long bit = lo; bit <= hi && bit < 4096u; ++bit) {
-                const std::uint32_t a = sys + kQuestClearBits + static_cast<std::uint32_t>(bit / 8u);
+                const std::uint32_t a = sys + at + static_cast<std::uint32_t>(bit / 8u);
                 const std::uint8_t mask = static_cast<std::uint8_t>(1u << (bit % 8u));
                 const std::uint8_t old = m.aot_load8(a);
                 if ((old & mask) == 0u) { m.aot_store8(a, static_cast<std::uint8_t>(old | mask)); ++set; }

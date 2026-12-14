@@ -1584,8 +1584,8 @@ Genprey! (32), Blango Slaying Tactics (33).
   written once PSPRECOMP_HUNT has started, instead of idling in the village
   until PSPRECOMP_STOP_VBLANK. Save writes now log "[savedata] vblank=V wrote F".
 - **Species (kind byte):** Kirin 33, Diablos 14, Gravios 17, Black Diablos 43,
-  Black Gravios 47, Rathalos 1, Rathian 11, Pink Rathian 37, Akantor-class
-  "Overseer of the Ancients" 64, Elder Dragon of Mist 59.
+  Black Gravios 47, Rathalos 1, Rathian 11, Pink Rathian 37, "Overseer of the Ancients" 64
+  (species not confirmed; the earlier "Akantor-class" was a guess), Elder Dragon of Mist 59.
 - **A Troublesome Pair** (Rathalos + Rathian, Forest and Hills day): Rathian
   flies to her nest at low HP, which the hunter can't reach; PSPRECOMP_MHFU_SUMMON
   =1,11 keeps both in reach and the quest clears.
@@ -1601,3 +1601,39 @@ Genprey! (32), Blango Slaying Tactics (33).
   type 0x17 spot), so climbing it likely goes through floor pads; Shakalaka
   (Seeking the Strange Mask) kind unconfirmed; Ioprey kill count stalls at 15-17
   of 20; Hermitaur map 089 has no exits.
+
+## 2026-12-14: Guild Hall: quest-clear bits, HR, urgents, menu steps
+
+- **One quest-clear bitfield** at GameSys +0x4428 (the village bits at +0x4448
+  are part of it, from bit 256). Bit n is quest id n of the table at
+  0x0899C1C8 (u16 ids): 1-10, 101-109, hall 1001-1022 / 1101-1126 / 1201-1220
+  (bits 19-86, Low Rank LV1-LV5), 2001-2015 / 2101-2130 / 2201-2240 (High),
+  3001-3030 / 3101-3130 / 3201-3240 (G), 4001-4007, then the village 10001...
+  The bit order and the HR byte (+0x44BC, HR minus 1) are from the Pokee
+  reference notes (MIT), checked here. Found by diffing village RAM dumps of
+  the saves before and after the first hall quest (only +0x442A bit 3 = id
+  1001 changed in the field).
+- PSPRECOMP_MHFU_QUEST_CLEAR_AT=0x4428 makes PSPRECOMP_MHFU_QUEST_CLEAR count
+  from there; PSPRECOMP_MHFU_POKE=0x44bc:02 sets HR 3.
+- **Urgent and key quests** are flags in the quest packs, DATA.BIN entries
+  5342-5352: a pack starts with one word per quest (record offsets); record +3
+  bit 0x02 urgent, 0x04 key; quest id is the u16 at record +0x18, the name at
+  +0x34 then the goal. Hall urgents: 1104 Blangonga, 1201 Tigrex, 1218 Shen
+  Gaoren (Fortress, HR3), 2120 Lao-Shan Lung, 2201 2 Tigrex, 2225 Shen Gaoren
+  (Town), 2226 Akantor, 3009 2 Hypnocatrice, 3103 Nargacuga, 3228 Yama
+  Tsukami, 3233 Ukanlos. Setting an urgent's own bit greys the menu's
+  "Urgent Quest" row; it turns red when available, and the menu cursor then
+  starts on it.
+- **Hall UI bytes** (heap, stable across runs): 0x08A8C8E4 = 1 roaming / 3
+  talking or in a menu; 0x08A8C995 = 1 quest board open; 0x08A8C8D0 = 1 in the
+  level menu (also 1 while roaming, so test it with 8E4 = 3).
+- **Repeat-until steps** in PSPRECOMP_CTRL_STEPS: `N|cond:buttons` presses the
+  buttons every N vblanks until cond holds. Replaces fixed ✕ timings, which
+  drifted by one press between runs (cancelled or wrong quests).
+- A save made in the hall loads into the hall with a greeting box; dismiss it
+  with `300|0x08A8C8E4.8=1~60:0x4000` before walking.
+- Leaving with a quest: walk toward the door (4450,4700 then 5300,4520) while
+  pressing □; □ alone without walking did not depart.
+- Village ★6 still holds 10509 (Shen Gaoren urgent), 10510 Rajang and 10511
+  Lao-Shan Lung; per Pokee, village 7★ opens once 10501 and 10509 are cleared.
+
