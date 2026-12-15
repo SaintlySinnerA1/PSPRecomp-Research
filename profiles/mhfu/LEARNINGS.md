@@ -1637,3 +1637,29 @@ Genprey! (32), Blango Slaying Tactics (33).
 - Village ★6 still holds 10509 (Shen Gaoren urgent), 10510 Rajang and 10511
   Lao-Shan Lung; per Pokee, village 7★ opens once 10501 and 10509 are cleared.
 
+- **Level menu and board bytes** (lobby_task data, stable): 0x09B19F7E = level
+  menu cursor row (0 LV★ ... 4 LV★★★★★, 5 Urgent, 6 Event); 0x09B19F7C = card
+  index on the board; 0x09B04058 (u16) = the shown card's quest id. The menu
+  opens on a row that varies, so pick with `150|0x09B19F7E.8=ROW~20:0x10` and a
+  card with `120|0x09B04058.16=ID~20:0x20`. Rows hold: row 0 ids 1001-1022,
+  row 1 ids 101-109, row 3 ids 1101-1126 (so the ids are not in row order).
+- **Fortress quests** (stage 014 camp, 010/030/028): 1218 The Approaching
+  Gaoren (Shen Gaoren, kind 55) and 1124 A Giant Dragon Invades! (Lao-Shan
+  Lung, kind 7) load, play their intros and the dragons walk the areas with
+  the hunter under them. Not cleared: the autopilot's hits never land (HP held
+  at 30 stays 30 for 50,000 vblanks). Parked: aim at a reachable part.
+- **High Rank counter** is the second (yellow) girl, talked to from 4350,5340 ->
+  4350,5200 -> 4200,5200; first visit has a longer intro (menu at ~17600).
+  Rows: 0 = LV6 ids 2001-2013 (HR4), 1 = LV7 2101-2127 (HR5), 2 = LV8
+  2201-2236 (HR6), then the urgent row and Event. The packs hold the lists:
+  5347 / 5348 / 5349. With every High Rank bit set except urgents, LV8 shows
+  22 of its 36: Silver Rathalos 2214, Gold Rathian 2215, Fatalis 2223-2227,
+  Nargacuga 2228/2229 stay hidden (another unlock; not found yet).
+- **Cleared:** 2202 The Rajang in the Snow (Snowy, stage 094; Rajang flees at
+  low HP, SUMMON 53 finished it). The reward screen needs ✕ presses.
+- **New maps load and play:** Town 179 (2219, Teostra kind 65 never reached:
+  camp 179 exits to 176/177, no route to 178), Great Arena 089 (2230 Two
+  Queens: one of two killed with SUMMON 37,1,11), Battleground 008 (2232
+  Kirin kind 33 beside the hunter, not killed). The arenas' camp areas have
+  no exits in the stage table (the arena is entered through a gate), so the
+  autopilot cannot walk there yet.
