@@ -1912,3 +1912,31 @@ to the first one, and RAM dumps confirmed both.
 - The peddler granny by the Elder (about (9450, 8780)) only offers Buy /
   Sell / Buy (to Box). The Felyne in front of the house tells fables. The
   NPC on the path below the house explains Epic Hunting Quests.
+
+## 2026-12-15: Treshi and the treasure quests
+
+- **Treshi** stands at the back of the Guild Hall, at about (5816, 5151).
+  His handler is lobby 0x09A9D590:
+  - While story flag 12 is clear, he plays his introduction (dialogue
+    0x1D), which sets the flag.
+  - Once it is set, he opens the quest counter in mode 5 (0x09A87360 sets
+    the counter type at +0x69). Mode 5 builds the list from quest list 33,
+    which holds 4001-4007 (builder 0x09A89D60).
+  - So the "????" at the Training School was a wrong guess.
+- **How to reach him** from save_hall1:
+  - Run the hall walk, then about 20 ✕ and 6 ○ to close the receptionist
+    chat. Then walk `u12200;4350,5340;g5696,5271;5816,5151`.
+  - □ and ✕ give the introduction, and □ again opens
+    "TreasureHuntersQuest 01/06". The first quest is "Treasure in the
+    Mountains!": 1000z reward, 500z fee, 20 min, Snowy Mountains (Day),
+    Giadrome, "two hunters or less, no personal items".
+  - ✕ (fee Yes) gives "Very well... bring back a bag with loot". Further
+    ✕ talks to him again and asks whether to break the contract, so stop
+    pressing there.
+- **The quest:**
+  - `g5300,4520` and □ at the gate load stage098 with an empty item bar.
+  - Treshi waits at the camp at about (14798, 15296). ○ gives his talk:
+    look everywhere, monsters may drop treasure, bring it to me for points.
+  - Gathering works; the plant spot 0x1b in area 99 gave Mega Potions.
+  - Handing in a scored treasure for points is not tested yet, because
+    Mega Potions are not treasure.

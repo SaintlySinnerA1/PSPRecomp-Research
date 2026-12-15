@@ -42,7 +42,7 @@ Some items (feel, long play sessions) need a person to play.
 | Every map loads and plays | 🟡 | Village maps (Snowy, Jungle, Desert, Swamp, Volcano, Forest and Hills, Great Forest, Tower, Fortress, Town, Battleground, Castle Schrade, Great Arena, Old maps of G Rank) load and their quests clear (2026-12-11 to 12-15). The autopilot cannot reach arena camps or climb everywhere; those were cleared with test switches |
 | Big monster fights (each monster's overlay) | ✅ | Every monster met in village, Guild Hall and G Rank quests fights and dies, from Giadrome to Ukanlos and the three Fatalis (2026-12-15). Most were cleared with HP capped by test switch; full-HP long fights blunt the weapon and the autopilot does not sharpen |
 | Gathering, mining, bug catching, fishing | 🟡 | Gathering works (Snowy Mountains area 1: Herb, Sap Plant, Huskberry by `PSPRECOMP_GATHER`, 2026-12-10). Mining, bugs and fishing untested |
-| Treasure hunting | ⬜ | Treasure quests 4001-4007 are quest list 33 with unlock conditions in code, but no board opened so far offers them; the locked Solo Training "????" is the likely home (2026-12-15) |
+| Treasure hunting | 🟡 | Treshi at the back of the Guild Hall introduces treasure hunting (story flag 12), then opens the treasure counter (list 33, 4001-4007). "Treasure in the Mountains!" is contracted for 500z and departs to the Snowy Mountains with an empty item bar; Treshi talks at camp and gathering works (2026-12-15). Handing in a treasure for points, and the quest's end, not tested |
 | Ending / credits | ✅ | After 3233 Absolute Zero (Ukanlos, the G urgent): save, then the ending movie and the full staff roll (~6.5 min) play, and the game returns to the Guild Hall with Update Information (2026-12-15) |
 
 ## 4. Systems
