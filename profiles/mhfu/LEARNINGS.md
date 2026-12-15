@@ -1811,3 +1811,20 @@ Genprey! (32), Blango Slaying Tactics (33).
   is for playing with others ("Challenge Quests"), so it needs real ad hoc
   networking. That leaves the locked Solo "????" as the most likely home of
   the treasure quests.
+- **Pokke Farm loads.** On the village bridge zone (12283, 11787) the game
+  shows "□: Go to Pokke Farm". □ loads stage046, where the game plays the
+  farm intro flyover, says an item was added to the item box, then gives
+  control.
+- **House (stage066):** the Poogie pet walks about and reacts to ✕. "△ Select Destination" lists:
+  - Home
+  - Pokke Farm
+  - "??????"
+  - Offline Gathering Hall
+  - Online Gathering Hall
+  - Training School
+- **Two entries stay locked with story flags 0-479 all set** (60 bytes of
+  ff at GameSys+0x508): the house's "??????" (probably the Felyne Kitchen)
+  and the Solo Training "????". The conditions the lobby and Training School
+  code check are all story flags or quest clears that are already set, so
+  these locks hang on something else (a counter, such as chefs hired or
+  points). Parked.
