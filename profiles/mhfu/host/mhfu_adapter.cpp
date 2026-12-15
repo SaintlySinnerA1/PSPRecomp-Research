@@ -185,6 +185,7 @@ public:
                      : kind == 3u ? host::GatherPoint::Kind::Mining
                      : kind == 4u ? host::GatherPoint::Kind::Bug : host::GatherPoint::Kind::Other;
             p.id = m.aot_load16(r + 16u);
+            p.type = kind;
             p.uses_left = m.aot_load16(r + 18u);  // counts down per gather
             out.push_back(p);
         }

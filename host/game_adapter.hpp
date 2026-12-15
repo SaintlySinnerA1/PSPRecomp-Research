@@ -82,7 +82,8 @@ struct CollisionTriangle {
 };
 
 // A place the player gathers from (kCapGather): stand within `radius` of
-// `position` and press the game's gather button.
+// `position` and press the game's gather button (for points worked with a
+// tool, such as mining or bug catching, some games use the tool's button).
 struct GatherPoint {
     enum class Kind : std::uint8_t { Plant, Mining, Bug, Other };
     Vec3 position;
@@ -90,6 +91,7 @@ struct GatherPoint {
     Kind kind{Kind::Other};
     std::uint32_t id{};  // the game's own
     std::int32_t uses_left{-1};  // -1 = not known
+    std::uint32_t type{};  // the game's own type number, for logs
 };
 
 // A place the game marks in the current area (kCapLandmarks). An exit

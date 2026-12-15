@@ -559,7 +559,7 @@ a bias (+80). Stage ids come from 0x09CE4808 + byte(GameSys+0x6AF10)*8
 *(*0x089CBD04+2692)+0x29A (camp 98; Snowy Mountains is 98, 92-97, 99,
 100, 6). Each point record is 24 bytes until x = -1: x y z radius floats,
 u16 id, u16 uses left (it counts down per gather), u16 kind (0 plant,
-3 mining, 4 bug), 0xFF none. The gather button is circle (0x2000). The
+3 mining, 4 bug; confirmed 2026-12-15), 0xFF none. The gather button is circle (0x2000) for plants; mining and bugs use the tool with square, see 2026-12-15. The
 high halfword we first read as "the id changing" is the uses-left count.
 In area 1 (stage 99) gathering gave Herb, Sap Plant and Huskberry.
 
@@ -1953,3 +1953,32 @@ to the first one, and RAM dumps confirmed both.
     equivalent, "High Score Updated".
   - It saves (vblank 108916) and goes game_task -> lobby_task, back in the
     Guild Hall (run tres_end).
+
+## 2026-12-15: Mining and bug catching work with the tool button (□)
+
+- **Why nothing was mined before:** the gather autopilot pressed ○ at every
+  point. In MHFU, ○ gathers plants only. Mining and bug catching use the
+  selected item: with the pickaxe or the bugnet in the item bar, □ swings it.
+  Near a point the tool's icon on the item bar loses its red X; that is the
+  game saying "in range".
+- **Point types confirmed** (a new log line, `[gather] area A point 0xID type
+  T ...`, lists every point of an area once per visit):
+  - type 0: plants
+  - type 3: mining
+  - type 4: bugs, marked in the field by green glowing specks
+  - Only these three appear in the Snowy Mountains (areas 92-96, 99, 100) and
+    the Volcano (161-166). Area 99's type 4 point at (14800, 10000) is the
+    meadow beside the lake, not the lake: I first took it for fishing. Fishing
+    spots are not in this list.
+- **New switch `PSPRECOMP_GATHER_TOOL_BUTTON`** (shared host): the button
+  tapped at mining and bug points, default the gather button. MHFU: 0x8000
+  (□), with `PSPRECOMP_MHFU_POUCH` putting the tool in slot 0 so it is the
+  selected item.
+- **Mining** (`snow_m2`): Elder quest "Mountain Herb Picking", Snowy area 92
+  point 0x0. Four swings gave "Iron Ore obtained." and the point was used up;
+  the Iron Pickaxe stack went 10 -> 4 (pickaxes wear out).
+- **Bug catching** (`snow_bug2`): area 99 point 0x19 with the Bugnet gave
+  Bitterbug, Insect Husk, Carpenterbug and Royal Rhino, then the point was
+  used up; the Bugnet stack went 10 -> 4.
+- The Volcano runs reached few points because its navmesh blocks most routes
+  there (area 162 to 163/166). That is a navmesh gap, not a gathering problem.

@@ -3330,7 +3330,10 @@ void run_hunt() {
 // navmesh route when there is one) and tap PSPRECOMP_GATHER_BUTTON (a mask)
 // every 45 vblanks until the point is used up (or PSPRECOMP_GATHER_TAPS taps,
 // default 8, bring nothing). PSPRECOMP_GATHER_KINDS (letters p plant,
-// m mining, b bugs; default "p") picks the kinds. With landmarks:
+// m mining, b bugs, o other; default "p") picks the kinds.
+// PSPRECOMP_GATHER_TOOL_BUTTON (a mask; default the gather button) is tapped
+// instead at mining and bug points, for games that work those with the tool
+// from the item bar (MHFU: square, with a pickaxe or bugnet selected first). Each visit lists the area's points with the game's type number. With landmarks:
 // PSPRECOMP_GATHER_ROAM=N then takes up to N exits, each time to the area
 // visited least; PSPRECOMP_GATHER_HOME=<area> walks back there afterwards
 // along exits it has seen. Waits while a walk or a hunt runs. Logs [gather].
@@ -3343,6 +3346,7 @@ void run_gather() {
     static const std::uint64_t start = std::strtoull(start_text, nullptr, 0);
     static const std::uint32_t button = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_GATHER_BUTTON"));
     static const std::uint64_t taps_wanted = parse_environment_u64("PSPRECOMP_GATHER_TAPS", 8u);
+    static const std::uint32_t tool_button = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_GATHER_TOOL_BUTTON", button));
     static std::uint64_t roam_left = parse_environment_u64("PSPRECOMP_GATHER_ROAM", 0u);
     static const char *home_text = std::getenv("PSPRECOMP_GATHER_HOME");
     static const int home = home_text != nullptr && *home_text != '\0' ? std::atoi(home_text) : -1;
@@ -3383,6 +3387,15 @@ void run_gather() {
     std::vector<host::GatherPoint> points;
     host::Vec3 me;
     if (!host::game().gather_points(points) || !host::game().player_position(me)) return;
+    static std::int32_t listed_area = -1;
+    static std::uint64_t listed_since = 0u;
+    if (listed_area != area || listed_since != area_since) {  // once per visit: every point and its game type
+        listed_area = area;
+        listed_since = area_since;
+        for (const auto &p : points)
+            std::cerr << "[gather] area " << area << " point 0x" << std::hex << p.id << std::dec << " type " << p.type
+                      << " at " << p.position.x << ',' << p.position.z << " r" << p.radius << ", " << p.uses_left << " uses\n";
+    }
     const auto walk_toward = [&](float gx, float gz) {
         host::CameraState camera;
         if (!host::game().camera(camera)) return;
@@ -3394,7 +3407,7 @@ void run_gather() {
     const auto wanted = [&](const host::GatherPoint &p) {
         const char letter = p.kind == host::GatherPoint::Kind::Plant ? 'p'
                             : p.kind == host::GatherPoint::Kind::Mining ? 'm'
-                            : p.kind == host::GatherPoint::Kind::Bug ? 'b' : '?';
+                            : p.kind == host::GatherPoint::Kind::Bug ? 'b' : 'o';
         return kinds.find(letter) != std::string::npos && p.uses_left != 0 &&
                std::find(done.begin(), done.end(), p.id) == done.end();
     };
@@ -3499,7 +3512,8 @@ void run_gather() {
     if (since == 0u) since = display_vblank_index;
     if (point->uses_left != last_uses) { last_uses = point->uses_left; taps = 0u; }
     const std::uint64_t t = display_vblank_index - since;
-    if (t % 45u < 6u) gather_buttons |= button;
+    const bool tool = point->kind == host::GatherPoint::Kind::Mining || point->kind == host::GatherPoint::Kind::Bug;
+    if (t % 45u < 6u) gather_buttons |= tool ? tool_button : button;
     if (t % 45u == 5u && ++taps >= taps_wanted) {
         std::cerr << "[gather] vblank=" << display_vblank_index << " point 0x" << std::hex << current << std::dec
                   << " gives nothing (" << point->uses_left << " uses left); next\n";

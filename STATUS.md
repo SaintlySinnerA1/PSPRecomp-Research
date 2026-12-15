@@ -42,10 +42,8 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Mining, bug catching, fishing.** The gather autopilot reaches the spots,
-   but no ore, bugs or fish have been obtained yet. The adapter labels
-   gather kind 4 as "Bug"; it is fishing water, so the label needs fixing.
-   Then rerun on a Volcano and a fishing quest.
+1. **Fishing.** Mining and bug catching work (tool from the item bar, □).
+   Fishing points are not in the gather list; find one (bait + □).
 2. **Felyne Comrade:** hire one from the Felyne Granny and take it on a hunt.
 3. **Bowguns** firing under the autopilot; **gestures**.
 4. **Leftovers:**
@@ -82,6 +80,7 @@ change to shared code is checked against it.
 ## Log (newest first, about two weeks)
 
 - **2026-12-15**
+  - Mining and bug catching work: the tool is used with □, not ○.
   - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
     by watching many test runs: no stutter seen.
   - Added this STATUS page.
