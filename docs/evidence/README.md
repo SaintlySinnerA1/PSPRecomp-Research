@@ -30,6 +30,8 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | `mhfu/quest1_25900_training_school.png` | `quest1`, 25,900 | After saving, back at the Training School: "You're back, huh?" |
 | `mhfu/kitchen_natural.jpg` | `gran_e`, `gran_kit2` | The Felyne Granny outside the house hires out chefs, then the Felyne Kitchen intro and its Order Food menu (no test pokes) |
 | `mhfu/farm_natural.jpg` | `farm_d`, `farm_e` | The farm man's Renovate menu, "Go to Pokke Farm", and the farm's intro (no test pokes) |
+| `mhfu/treasure.jpg` | `hn_d`, `tres_b`, `tres_c`, `tres_gath`, `tres_give` | Treshi in the Guild Hall, the treasure quest card, departure, gathering, and treasure handed in at camp for 13000 points |
+| `mhfu/treasure_end.jpg` | `tres_end` | The treasure quest at its time limit: rewards, score screens (13000 points, High Score Updated), back in the Guild Hall |
 
 ## Coded Arms (ULUS-10019)
 

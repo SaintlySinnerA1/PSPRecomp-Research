@@ -1940,3 +1940,16 @@ to the first one, and RAM dumps confirmed both.
   - Gathering works; the plant spot 0x1b in area 99 gave Mega Potions.
   - Handing in a scored treasure for points is not tested yet, because
     Mega Potions are not treasure.
+- **Handing in treasure.** Treasure items are ids 1164-1182 in the item
+  name table (1164 Pokke Snowman, 1165 Felyne Crown, 1167 Dynasty Vase,
+  1168 Mysterious Mask, 1170 AncntCatKingStat...). With
+  `PSPRECOMP_MHFU_POUCH=1167:3,1165:2`, ○ at Treshi in camp gives
+  "Wooooooo! This is really an incredible treasure!". It then shows
+  "Delivered Treasure & Points": Dynasty Vase 3000 x3, Felyne Crown 2000
+  x2, total 13000, and the pouch empties.
+- **The end.** The quest runs to its 20-minute limit, then:
+  - "QUEST CLEARED", the reward screen (Take reward / Send to Item Box),
+    and the score screens: 13000 treasure points, Pokke Points
+    equivalent, "High Score Updated".
+  - It saves (vblank 108916) and goes game_task -> lobby_task, back in the
+    Guild Hall (run tres_end).
