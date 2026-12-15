@@ -1715,3 +1715,12 @@ Genprey! (32), Blango Slaying Tactics (33).
   no board opened so far. 3231/3232 (Fatalis variants) stay hidden with every
   bit 0-511 set and HR up to 100; the quest records hold no unlock field, so
   the rule is in code (not found yet).
+- Fatalis (kind 2) does not die from the monster HP field (+kMonsterHp) that
+  kills every other monster: at 0 it stands, at 1 with the autopilot it
+  takes no fatal hit. HUNTER_HP=30000 keeps the hunter up through its
+  one-shots (no faints), and walking into it while attacking (a tried
+  HUNT_PRESS switch, reverted) still left it alive. Likely another HP copy
+  or per-part HP for Fatalis; needs RAM diffs during a real hit. Parked
+  with 2223/3230-3232.
+- Village 7-9 stars hold no monster not already played (Monoblos, Basarios
+  and Lunastra are in village 3-4 stars), so they count as repeats.
