@@ -60,7 +60,7 @@ Some items (feel, long play sessions) need a person to play.
 | Minimap area shapes on a hunt | ✅ | `quest1` shot 18,270; fixed by the DX12 alpha fix (2026-12-10) |
 | Cutscenes / movies | 🟡 | intro movie (`movie_0030.PMF`) plays all 1,890 frames; `newgame` shots 6,800 and 8,200 show it (2026-12-10). Gallery (Game Menu, Down ×1) lists Opening, MHF2 Opening and Promotion Video; all three play (2026-12-10). The other movies (in-game events) and movie sound unchecked |
 | Music and sound effects | ✅ | the game mixes and the host plays them (real-time capture ~−20 dB, 2026-12-10). A village recording was listened to by a person: "sounds like the PSP" (2026-12-15). Test runs need `PSPRECOMP_FRAME_LIMIT=1` for audio |
-| Steady frame rate (game runs at 30 fps) | 🟡 | realtime-speed diag: median 100%, min 96.7% (2026-12-10); stutter unmeasured |
+| Steady frame rate (game runs at 30 fps) | ✅ | realtime-speed diag: median 100%, min 96.7% (2026-12-10). A person watched many test runs and saw no stutter (2026-12-15) |
 
 ## 6. PC comforts
 | Item | State | Notes |

@@ -33,8 +33,7 @@ the ending on the native build:
   normal play. Treasure hunting is checked end to end.
 
 Still open: a few game-side checks (mining, bug catching and fishing;
-bowguns firing; gestures; going on a hunt with a Felyne Comrade), one check
-only a person can do, and the PC extras, which count toward "done". Feature checklist:
+bowguns firing; gestures; going on a hunt with a Felyne Comrade), and the PC extras, which count toward "done". Feature checklist:
 [profiles/mhfu/COMPLETION.md](profiles/mhfu/COMPLETION.md).
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
@@ -61,7 +60,7 @@ change to shared code is checked against it.
 
 ## Waiting on a person
 
-- **Stutter:** play a while and say whether frame pacing feels smooth.
+- Nothing right now.
 
 ## Standing decisions
 
@@ -83,7 +82,8 @@ change to shared code is checked against it.
 ## Log (newest first, about two weeks)
 
 - **2026-12-15**
-  - Audio confirmed by ear: it sounds like the PSP.
+  - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
+    by watching many test runs: no stutter seen.
   - Added this STATUS page.
   - Treasure quests checked end to end: Treshi in the Guild Hall, contract,
     departure, gathering, treasure handed in for points, Quest Cleared,
