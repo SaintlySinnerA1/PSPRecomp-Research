@@ -33,8 +33,8 @@ the ending on the native build:
   normal play. Treasure hunting is checked end to end.
 
 Still open: a few game-side checks (mining, bug catching and fishing;
-bowguns firing; gestures; going on a hunt with a Felyne Comrade), checks
-only a person can do, and the PC extras. Feature checklist:
+bowguns firing; gestures; going on a hunt with a Felyne Comrade), one check
+only a person can do, and the PC extras, which count toward "done". Feature checklist:
 [profiles/mhfu/COMPLETION.md](profiles/mhfu/COMPLETION.md).
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
@@ -54,15 +54,14 @@ change to shared code is checked against it.
      can't reach.
    - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
    - The Data Install option.
-5. Then report MHFU as finished.
+5. **PC extras** (part of "done": this is a port):
+   - higher resolution and widescreen
+   - mouse camera
+6. Then report MHFU as finished.
 
 ## Waiting on a person
 
-- **Audio:** listen to the village audio clip and confirm music and effects
-  sound right.
 - **Stutter:** play a while and say whether frame pacing feels smooth.
-- **Scope:** do the PC extras (higher resolution and widescreen, mouse
-  camera) count toward "MHFU done", or come after it?
 
 ## Standing decisions
 
@@ -71,6 +70,8 @@ change to shared code is checked against it.
   map or quest type gets a full natural run.
 - **Parallel runs:** up to 3 game instances at once for independent tests.
   Chained progress stays serial, and nothing is built while runs are going.
+- **Scope of "done":** a port is done when the game plays start to finish
+  and the PC extras work (higher resolution, widescreen, mouse camera).
 - **Controls:** the PSP control feel is not polished. Controls move to a
   modern scheme after the game is finished.
 - **Parked ideas:** ideas raised in discussion (natural NPC pathfinding, the
@@ -82,6 +83,8 @@ change to shared code is checked against it.
 ## Log (newest first, about two weeks)
 
 - **2026-12-15**
+  - Audio confirmed by ear: it sounds like the PSP.
+  - Added this STATUS page.
   - Treasure quests checked end to end: Treshi in the Guild Hall, contract,
     departure, gathering, treasure handed in for points, Quest Cleared,
     score, save.
