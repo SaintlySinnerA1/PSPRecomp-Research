@@ -703,6 +703,8 @@ public:
         // Between applications, log when the game changes a test item's
         // count (a delivery or use): "[mhfu] pouch: item 173 10 -> 0". Loads
         // reset the pouch too: quiet for 600 frames after an overlay change.
+        // A count of 0 ("230:0") only watches the item: nothing is added, and
+        // getting one logs "[mhfu] pouch: item 230 0 -> 1" (fishing, carving).
         static std::map<std::uint32_t, std::uint32_t> watched;  // id -> last count
         static std::uint32_t seen_overlays = 0u, quiet_until = 0u;
         if (mhfu::overlay_changes() != seen_overlays) {
@@ -726,7 +728,14 @@ public:
             if (end == p || *end != ':') break;
             const unsigned long count = std::strtoul(end + 1, &end, 0);
             p = *end == ',' ? end + 1 : end;
-            if (id == 0u || id > 0xFFFFu || count == 0u) continue;
+            if (id == 0u || id > 0xFFFFu) continue;
+            if (count == 0u) {  // watch only
+                std::uint32_t have = 0u;
+                for (std::uint32_t i = 0; i < kPouchSlots; ++i)
+                    if (m.aot_load16(sys + kPouch + i * 4u) == id) have += m.aot_load16(sys + kPouch + i * 4u + 2u);
+                watched.emplace(static_cast<std::uint32_t>(id), have);
+                continue;
+            }
             std::uint32_t slot = 0u;
             for (std::uint32_t i = 0; i < kPouchSlots && slot == 0u; ++i)
                 if (m.aot_load16(sys + kPouch + i * 4u) == id) slot = sys + kPouch + i * 4u;

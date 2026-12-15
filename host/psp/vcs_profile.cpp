@@ -3395,6 +3395,12 @@ void run_gather() {
         for (const auto &p : points)
             std::cerr << "[gather] area " << area << " point 0x" << std::hex << p.id << std::dec << " type " << p.type
                       << " at " << p.position.x << ',' << p.position.z << " r" << p.radius << ", " << p.uses_left << " uses\n";
+        std::vector<host::Landmark> spots;
+        if (host::game().has(host::kCapLandmarks) && host::game().landmarks(spots))
+            for (const auto &l : spots)
+                if (l.kind == host::Landmark::Kind::Spot)
+                    std::cerr << "[gather] area " << area << " spot type " << l.game_type << " at " << l.position.x << ','
+                              << l.position.z << " r" << l.radius << '\n';
     }
     const auto walk_toward = [&](float gx, float gz) {
         host::CameraState camera;
