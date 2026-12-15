@@ -156,7 +156,7 @@ PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:695
 PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:663		
 PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:667		
 PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:848		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
-PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:892		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
+PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:894		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:482		
 PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:588		
 PSPRECOMP_MODCAM_DIAG	host/mod/mod_render_dx12.inl:445		

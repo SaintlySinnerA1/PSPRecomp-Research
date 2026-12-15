@@ -1663,3 +1663,22 @@ Genprey! (32), Blango Slaying Tactics (33).
   Kirin kind 33 beside the hunter, not killed). The arenas' camp areas have
   no exits in the stage table (the arena is entered through a gate), so the
   autopilot cannot walk there yet.
+
+## 2026-12-14: Giant monsters clear; MONSTER_HP=0 kill test
+
+- PSPRECOMP_MHFU_MONSTER_HP=0 now writes 0 (before, 0 was ignored). With it,
+  1124 A Giant Dragon Invades! (Lao-Shan, Fortress 014), 1218 The Approaching
+  Gaoren (Shen Gaoren, Fortress 014) and 2226 Rise to the Summit (Akantor,
+  stage 088) all reach "Quest Cleared", pay out and save. So the fights and
+  quest flow work; only the autopilot's hits miss these big bodies (a range of
+  900 did not help: it attacks the centre, not a reachable part).
+- More LV8 cards appear as other bits are set: High Rank incl. urgents = 24,
+  plus village bits 256-511 = 25 (adds Legendary Black Dragon 2223, Rise to
+  the Summit 2226, The Approaching Gaoren 2225). Silver Rathalos, Gold
+  Rathian, Nargacuga still hidden.
+- Akantor's first clear (time-out fail too) adds the "Akantor Ecology"
+  gallery movie; Fatalis 2223 is Castle Schrade, stage 025.
+- Also cleared with MONSTER_HP=0: 2219 The War of Immolation (Teostra, Town
+  179) and 2232 Phantasmic Battle (Kirin, Battleground 008). Fatalis 2223
+  (Castle Schrade 025) does NOT die at HP 0: it stands there; its death likely
+  needs a hit (next: HP 1 plus attacks).

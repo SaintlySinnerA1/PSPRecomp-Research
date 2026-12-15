@@ -876,8 +876,10 @@ public:
             }
         }
         if (monster_env != nullptr && *monster_env != '\0') {
+            // "0" writes 0 too (a kill test for monsters the autopilot cannot
+            // reach or hit, e.g. the Fortress dragons and Akantor).
             static const int cap = std::atoi(monster_env);
-            if (cap > 0)
+            if (cap > 0 || (cap == 0 && monster_env[0] == '0'))
                 for (const std::uint32_t monster : monster_objects(m)) {
                     const auto hp = static_cast<std::int16_t>(m.aot_load16(monster + kMonsterHp));
                     if (hp > cap && hp < 30000) m.aot_store16(monster + kMonsterHp, static_cast<std::uint16_t>(cap));
