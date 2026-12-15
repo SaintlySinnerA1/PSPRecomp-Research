@@ -1804,3 +1804,10 @@ Genprey! (32), Blango Slaying Tactics (33).
   Training School Points (clear time, record updates), a conversion to
   Pokke Points, the reward and a save, then the game returns to
   arcade_task.
+- **Group Training with the WLAN switch on:** the new test switch
+  `PSPRECOMP_MHFU_WLAN_ON=1` makes the switch read on. The game then goes
+  straight to "A communications error has occurred." and back to the
+  Training School menu, with no crash. Its description says Group Training
+  is for playing with others ("Challenge Quests"), so it needs real ad hoc
+  networking. That leaves the locked Solo "????" as the most likely home of
+  the treasure quests.

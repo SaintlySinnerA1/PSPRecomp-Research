@@ -223,7 +223,13 @@ void install_hle(Runtime &runtime) {
         for (std::uint32_t i = 0; i < 6u; ++i) rt.memory().store8(ctx.gpr[4] + i, kMac[i]);
         ctx.set_gpr(2, 0u);
     });
-    runtime.register_hle("sceWlanDrv", 0xD7763699u, [](Runtime &, AllegrexContext &ctx) { ctx.set_gpr(2, 0u); });
+    // PSPRECOMP_MHFU_WLAN_ON=1 (test): the switch reads "on", to see the
+    // menus behind it (Training School Group Training). Ad-hoc calls still
+    // fail as on a PSP with nobody near.
+    runtime.register_hle("sceWlanDrv", 0xD7763699u, [](Runtime &, AllegrexContext &ctx) {
+        static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_WLAN_ON"); return v != nullptr && *v == '1'; }();
+        ctx.set_gpr(2, on ? 1u : 0u);
+    });
 
     // sceKernelPrintf(format, ...): libc's diagnostics ("libc:%s: should be
     // called from main thread"). The format is printed unexpanded.
