@@ -28,6 +28,8 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | `mhfu/quest1_23600_results.png` | `quest1`, 23,600 | Quest Results: "Quest Cleared, Basic Training - Basics", reward 150z |
 | `mhfu/quest1_24800_save_prompt.png` | `quest1`, 24,800 | "Would you like to save?" after the quest (Yes is chosen next) |
 | `mhfu/quest1_25900_training_school.png` | `quest1`, 25,900 | After saving, back at the Training School: "You're back, huh?" |
+| `mhfu/kitchen_natural.jpg` | `gran_e`, `gran_kit2` | The Felyne Granny outside the house hires out chefs, then the Felyne Kitchen intro and its Order Food menu (no test pokes) |
+| `mhfu/farm_natural.jpg` | `farm_d`, `farm_e` | The farm man's Renovate menu, "Go to Pokke Farm", and the farm's intro (no test pokes) |
 
 ## Coded Arms (ULUS-10019)
 

@@ -1857,3 +1857,58 @@ Genprey! (32), Blango Slaying Tactics (33).
   - □ there plays a short reaction and returns, as expected with no chef hired.
 - Still open: what hires the first chef in normal play (a guide says the
   Wandering Chef hides in a barrel near the house), and the Felyne Comrades.
+
+## 2026-12-15: The ending plays; what opens the Farm
+
+- **Ending.** The ending comes after 3233 "Absolute Zero" (Ukanlos, the G
+  urgent). It was cleared at `MONSTER_HP=0` from save_hall1 with every other
+  bit set, and this time without `PSPRECOMP_EXIT_AFTER_SAVE`, so the run
+  went on after the save. The sequence:
+  - The game saves (vblank 66016), then goes game_task -> movie_task with
+    demo_sub.
+  - It plays about 6.5 minutes of ending: movie scenes (snowy village,
+    hunters, the Felyne kitchen) and the full "MONSTER HUNTER FREEDOM UNITE
+    STAFF" roll with clips beside the names.
+  - It returns movie_task -> lobby_task in the Guild Hall, with "Update
+    Information" (new Training School courses: G-Level Training, Terra
+    S.Ceanataur, Rajang).
+
+  The movie frames come out 480x272 in shots, the PSP's size, so a montage
+  must crop them at that size.
+- **Flag 28 (Pokke Farm on the house list)** is set by command 30 of the
+  lobby's dialogue-script interpreter, 0x09A960D8. It switches on the word
+  at +4 of its object (0..0x66, jump table 0x09B0EDD0), and other commands set
+  flags 12 and 199. So a conversation sets it, not a quest clear. Which NPC
+  says it is not known yet. A save played normally up to the LV★★ urgent
+  (save_cleared20) still had Farm and Kitchen locked when entering the
+  house.
+
+## 2026-12-15: Felyne Granny opens the kitchen; the farm man sets flag 28
+
+Both locks were waiting on village NPCs nobody had talked to. A guide
+answer ("a Felyne Granny outside your house sells chefs or comrades") led
+to the first one, and RAM dumps confirmed both.
+- **Felyne Granny** (a woman with a large basket, beside the house at
+  about (11000, 11721)). Walk `4000@g10950,11800;11000,11721`, then □ and
+  about 30 ✕:
+  - She explains Felyne Chefs and Felyne Comrades, then shows a Hire list
+    (name, kitchen level, skills).
+  - The first chef costs 0z and the rest 150z each. Hiring all five ends
+    with "You cannot hire any more Felynes".
+  - The kitchen word GameSys+0x696F4 then reads 2.
+  - In the same run, the house's "□ Enter the Felyne Kitchen" plays the
+    kitchen intro with the chefs. "Order Food" opens Today's Meals (Meal
+    A / Meal B).
+- **Farm man** (by the farm bridge, at about (11517, 11904)). Walk
+  `4000@g11450,11880;11517,11904`, then □ and about 30 ✕:
+  - He introduces Pokke Farm, Treshi and Pokke Points.
+  - Halfword GameSys+0x50A goes from 0 to 0xD000, which sets flags 28, 30
+    and 31 (the flag array is GameSys+0x508, one bit per flag, set by
+    0x0884FAC4).
+  - His menu: Renovate (Field Raw+1 130pts, Fishing Field+1 230pts,
+    Mining Point+1 400pts), Point Exchange, Explain Points.
+  - Then `g12280,11450` reaches "Go to Pokke Farm", and □ loads stage046
+    with the farm intro.
+- The peddler granny by the Elder (about (9450, 8780)) only offers Buy /
+  Sell / Buy (to Box). The Felyne in front of the house tells fables. The
+  NPC on the path below the house explains Epic Hunting Quests.
