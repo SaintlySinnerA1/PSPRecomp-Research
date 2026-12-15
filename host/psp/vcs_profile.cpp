@@ -2845,6 +2845,14 @@ void run_hunt() {
     static std::vector<std::uint32_t> skipped;
     hunt_busy = display_vblank_index >= start && phase != Phase::Done;
     if (display_vblank_index < start || phase == Phase::Done) return;
+    // No attack button: the hunter walks up to every target and never swings.
+    // A day of MHFU Guild Hall runs went by like that before anyone noticed
+    // (2026-12-15), so say it once.
+    static bool warned_attack = false;
+    if (attack == 0u && !warned_attack) {
+        warned_attack = true;
+        std::cerr << "[hunt] PSPRECOMP_HUNT_ATTACK is not set: the hunter will not attack\n";
+    }
     if (!host::game().has(host::kCapActors)) {
         std::cerr << "[hunt] the game adapter has no actors(); hunt off\n";
         phase = Phase::Done;

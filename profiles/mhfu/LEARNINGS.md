@@ -1729,3 +1729,41 @@ Genprey! (32), Blango Slaying Tactics (33).
   on a hit, and the autopilot landed ~1 hit per 25000 vblanks; three full
   50-minute runs at HP 1 (HUNTER_HP=30000, ranges 300/500/800) all timed out
   with no hit. Fatalis needs better aim (its hitboxes, not the centre).
+
+## 2026-12-15: The Guild Hall batches never attacked; Fatalis cleared; the G Fatalis unlock rule
+
+- **Root cause of the "autopilot cannot hit Fatalis" entries above:** the
+  scratch batch scripts for the Guild Hall runs never set
+  `PSPRECOMP_HUNT_ATTACK` (the regression tests do, `0x1000`). With
+  attack 0 the hunter walks up to the target and never swings; the rare
+  "hits" were other inputs. With `HUNT_ATTACK=0x1000`,
+  `HUNT_CARVE=0x2000` and `HUNT_SHEATHE=0x8000`, Fatalis at HP 1 died about 400 vblanks
+  into the hunt at range 220 and at 400, and 2223 "Legendary Black Dragon" cleared, paid out,
+  unlocked gallery movies and saved. The HP-field notes and the "needs better aim" note
+  above are wrong. The aim is fine, and so is the HP field. The
+  hunt now logs once when `PSPRECOMP_HUNT_ATTACK` is unset.
+- **3230-3232 unlock rule** (lobby_task 0x09A8A878 switches on quest id;
+  the condition function is game_sub 0x09C19680):
+  - 3230 is condition 164: 3009 cleared, and every quest of list 7 cleared.
+    The lists are pointers at 0x09CCF310[n] with counts at 0x09CCF338[n],
+    checked by 0x09C1AB30.
+  - 3231 is condition 165: story flags 213, 214, 215 and 216, list 8, and condition 164.
+  - 3232 is condition 166: flag 217, lists 6 and 9, and condition 165.
+- **Story flags:** they are bits in u16 words at GameSys+0x508. Bit n is word n>>4, bit n&15; read by 0x0884FB38 and
+  set by 0x0884FAC4. On a monster kill, 0x0886F670 sets them when the mode byte
+  ([[0x08A62D9C]+76]+68) is 5:
+  - kind 54 sets 213
+  - kind 65 (Teostra) sets 214
+  - kind 59 sets 215
+  - kind 2 (Fatalis) sets 216
+  - kind 36 sets 217
+
+  Flags 213-217 live in the word at GameSys+0x522 (bits 5-9). Poke
+  `0x522:e013` to set them and keep bit 12, which was already set in the test save.
+- **Results with attacks on** (HP capped with `MONSTER_HP`, `HUNTER_HP=30000`, range 220):
+  - 3230 "Legendary Black Dragon" (G, Castle Schrade 025) cleared.
+  - 3231 "The End Times" (Crimson Fatalis, volcano 088) cleared.
+  - 3232 "Ancestral Dragon" (White Fatalis, stage 124) cleared.
+  - 3231 and 3232 came onto the G★★★ board only with flags 213-217 poked, which confirms the rule above.
+  - G Lavasioth 3106 at HP 30 now kills all three of its monsters across areas and saves. The "loses targets" note above was the same missing attack.
+- **Full HP is a separate gap:** at HP 2000, Fatalis outlasted a whole 50-minute quest. The hunter fought the whole time, but the weapon went blunt and the autopilot never sharpens. A whetstone step would help long fights.
