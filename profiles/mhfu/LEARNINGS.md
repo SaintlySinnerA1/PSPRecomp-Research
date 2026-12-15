@@ -1828,3 +1828,32 @@ Genprey! (32), Blango Slaying Tactics (33).
   code check are all story flags or quest clears that are already set, so
   these locks hang on something else (a counter, such as chefs hired or
   points). Parked.
+
+## 2026-12-15: The house's "??????" is the Felyne Kitchen
+
+- **Select Destination** in the house builds six rows in lobby_task
+  0x09A637D0; each row's lock is 0x09A63A08(menu, index), a switch:
+  - 0 Home: always.
+  - 1 Pokke Farm: condition 5 (story flag 28).
+  - 2 Felyne Kitchen: 0x09C1B968, the word at GameSys+0x696F4 is non-zero.
+  - 3/4 Offline and Online Gathering Hall: condition 7 (story flag 0).
+  - 5 Training School: not 0x0885057C.
+
+  A locked row prints label 0x25, "??????". Whether an open row can be
+  picked from where the hunter stands comes from 0x09A63948.
+- **The kitchen word** (GameSys+0x696F4) starts the kitchen block. Five chef
+  records of 0x70 bytes follow from +0x696FC. Its values run 0 to 7, set by the
+  kitchen's lobby scenes (1, 4, 5, 6, 7 written in lobby_task) and read by
+  game_sub's jump tables at 0x09CF9440/60/80. The Pokee notes (MIT) call it
+  "0 before the kitchen opens". Every RAM dump of the test saves, the
+  naturally played village LV★★★ ones included, has it at 0 with no chef, and flag 28
+  clear. So the event that hires the first chef never ran in these saves.
+- **With the word poked to 1** (`PSPRECOMP_MHFU_POKE=0x696f4:0100`):
+  - The house list shows Felyne Kitchen, greyed from Home.
+  - In the house at about (1816, 938) the bar reads "□ Enter the Felyne Kitchen".
+  - □ loads the kitchen room, stage013, and the walk route
+    4760,5520 → 4800,5100 → 4850,5030 → 5160,5030 → 5100,5240 → 5060,5275
+    reaches "Order Food" at the low table.
+  - □ there plays a short reaction and returns, as expected with no chef hired.
+- Still open: what hires the first chef in normal play (a guide says the
+  Wandering Chef hides in a barrel near the house), and the Felyne Comrades.
