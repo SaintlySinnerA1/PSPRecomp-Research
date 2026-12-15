@@ -1682,3 +1682,36 @@ Genprey! (32), Blango Slaying Tactics (33).
   179) and 2232 Phantasmic Battle (Kirin, Battleground 008). Fatalis 2223
   (Castle Schrade 025) does NOT die at HP 0: it stands there; its death likely
   needs a hit (next: HP 1 plus attacks).
+
+## 2026-12-15: G Rank counter and first G clears
+
+- G Rank counter: talk from 4350,5340 -> 4350,5060 -> 4200,5060. First visit
+  explains the G-level urgent. Rows: 0 LV G1 (HR7, ids 3001-3025), 1 LV G2
+  (HR8, 3101-3127), 2 LV G3 (HR9, 3201-3233), 3 Urgent, 4 Event. To leave for
+  the quest walk 4200,5060 -> 4200,5200 -> 4450,4700 -> 5300,4520 (going
+  4350,5060 -> 4350,5200 -> 4450,4700 snags at ~5190,4640 short of the door).
+- 4200,5480 is a lady who hands out the all-quests-cleared prize (a songstress
+  video) when every bit is set.
+- Fatalis 2223 at MONSTER_HP=1 with the autopilot: Fatalis fights, flies and
+  carts the hunter 3 times (one-shots beat the per-frame HUNTER_HP=max top-up),
+  "Quest Failed". It needs a landed hit to die.
+- Cleared at MONSTER_HP=0 (maps load, quest flow, reward, save): 3011 Old
+  Jungle (stage 203/204), 3012 Plum D.Hermitaur, 3020 Emerald Congalala, 3023
+  Purple Gypceros on the Old Swamp (228/229), 3106 Lavasioth (161), 3110
+  Terra Shogun Ceanataur, 3117 Yian Garuga (261/266), 3120 Copper Blangonga
+  (219/222). With HP capped at 30 instead, the autopilot fights on all these
+  maps (Lavasioth to 27, Copper Blangonga to 7) but loses targets between
+  areas on the unfamiliar maps.
+- Also cleared at MONSTER_HP=0: 3233 Absolute Zero (Ukanlos, stage 080),
+  3209 Silver Rathalos and 3210 Gold Rathian (Tower 057), 3229 Shen Gaoren
+  defend the Town (179), 3007 Vespoid Queen (022), 3104 Nargacuga (232),
+  3107 Old Volcano (062), 3124 Great Forest (254), 3003 Old Desert gathering
+  (216, QUEST_TIME=300), 3103 Ever-Present Shadow (Nargacuga urgent, 264),
+  3228 The Floating Dragon (Yama Tsukami, Tower 121).
+- The G urgent row shows one quest, chosen by HR (byte +0x44BC = HR-1): HR7
+  (06) = 3103 Nargacuga, HR8 (07) = 3228 Yama Tsukami, HR9 (08) = 3233
+  Ukanlos; its own bit must be clear. With nothing due it reads "????".
+- G Event board is empty (download quests). Treasure quests 4001-4007 are on
+  no board opened so far. 3231/3232 (Fatalis variants) stay hidden with every
+  bit 0-511 set and HR up to 100; the quest records hold no unlock field, so
+  the rule is in code (not found yet).
