@@ -4,6 +4,7 @@
 
 ## Start
 
+- [STATUS.md](STATUS.md): where things stand now, recent log, next steps, what waits on a person (read first)
 - [AGENTS.md](AGENTS.md): map of the knowledge, hard rules, build steps, working conventions
 - [docs/FRAMEWORK.md](docs/FRAMEWORK.md): layers, the game adapter, what is shared and what is per game
 - [docs/STANDARDS.md](docs/STANDARDS.md): units, axes, asset formats, skeleton names, capability names
@@ -25,7 +26,7 @@
 - [profiles/codedarms/LEARNINGS.md](profiles/codedarms/LEARNINGS.md): Coded Arms, playable, fully named, mod platform
 - [profiles/codedarms/MODDING.md](profiles/codedarms/MODDING.md): Lua mod API
 - [profiles/codedarms/re/symbols.txt](profiles/codedarms/re/symbols.txt): Coded Arms function and global names
-- [profiles/mhfu/README.md](profiles/mhfu/README.md), [profiles/mhfu/LEARNINGS.md](profiles/mhfu/LEARNINGS.md): Monster Hunter Freedom Unite, overlays, first quest
+- [profiles/mhfu/README.md](profiles/mhfu/README.md), [profiles/mhfu/LEARNINGS.md](profiles/mhfu/LEARNINGS.md): Monster Hunter Freedom Unite, plays from boot to the ending; [profiles/mhfu/COMPLETION.md](profiles/mhfu/COMPLETION.md) is the feature checklist
 - [profiles/vcs/README.md](profiles/vcs/README.md): upstream's GTA: Vice City Stories profile
 
 ## Data

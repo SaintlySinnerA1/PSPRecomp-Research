@@ -16,7 +16,12 @@ anything game-specific and never contains a game's addresses.
 
 ## Where the knowledge is
 
-Read in this order:
+**First, [STATUS.md](STATUS.md):** where the project stands, what changed in
+the last two weeks, what is next and what is waiting on a person. Read it at
+the start of every session and again after any context summary or reset, and
+update it in the same commit as any change of state.
+
+Then read in this order:
 
 0. [docs/FRAMEWORK.md](docs/FRAMEWORK.md): the layers, the adapter, what is shared and what is per game. Then [docs/STANDARDS.md](docs/STANDARDS.md) (units, axes, assets, skeletons, capability names), [docs/TESTING.md](docs/TESTING.md) (one test harness for all games), [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md), [docs/RISKS.md](docs/RISKS.md).
 1. [docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md): what breaks when bringing up a game, and the fix (symptom → cause → fix). **Search it for the exact error text first.**
@@ -32,7 +37,7 @@ Read in this order:
 |---|---|---|---|
 | `profiles/vcs` | GTA: Vice City Stories | Upstream's original profile | [README](profiles/vcs/README.md) |
 | `profiles/codedarms` | Coded Arms (ULUS-10019) | Playable; mod platform; every function has a proposed name (unverified, see re/README) | [LEARNINGS](profiles/codedarms/LEARNINGS.md), [MODDING](profiles/codedarms/MODDING.md), [CONSOLE](profiles/codedarms/CONSOLE.md), [re/README](profiles/codedarms/re/README.md) |
-| `profiles/mhfu` | Monster Hunter Freedom Unite (ULUS-10391 v1.01) | Boots into the village; 298 overlays | [README](profiles/mhfu/README.md), [LEARNINGS](profiles/mhfu/LEARNINGS.md) |
+| `profiles/mhfu` | Monster Hunter Freedom Unite (ULUS-10391 v1.01) | Plays from boot to the ending; village, Guild Hall (Low/High/G), Kitchen, Farm, treasure quests checked; 298 overlays | [README](profiles/mhfu/README.md), [COMPLETION](profiles/mhfu/COMPLETION.md), [LEARNINGS](profiles/mhfu/LEARNINGS.md) |
 
 Machine-readable data:
 
