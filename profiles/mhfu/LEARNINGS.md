@@ -1724,3 +1724,8 @@ Genprey! (32), Blango Slaying Tactics (33).
   with 2223/3230-3232.
 - Village 7-9 stars hold no monster not already played (Monoblos, Basarios
   and Lunastra are in village 3-4 stars), so they count as repeats.
+- Correction: Fatalis has one HP field like the rest (actor +0x2E4; 20000 at
+  HR, one autopilot hit took 191). HP 0 never kills because death is checked
+  on a hit, and the autopilot landed ~1 hit per 25000 vblanks; three full
+  50-minute runs at HP 1 (HUNTER_HP=30000, ranges 300/500/800) all timed out
+  with no hit. Fatalis needs better aim (its hitboxes, not the centre).
