@@ -1767,3 +1767,40 @@ Genprey! (32), Blango Slaying Tactics (33).
   - 3231 and 3232 came onto the G★★★ board only with flags 213-217 poked, which confirms the rule above.
   - G Lavasioth 3106 at HP 30 now kills all three of its monsters across areas and saves. The "loses targets" note above was the same missing attack.
 - **Full HP is a separate gap:** at HP 2000, Fatalis outlasted a whole 50-minute quest. The hunter fought the whole time, but the weapon went blunt and the autopilot never sharpens. A whetstone step would help long fights.
+
+## 2026-12-15: Training School lists, story flags, treasure quests
+
+- **Training School menu** (sign at 8400,9700, □ opens arcade_task): Solo
+  Training, Group Training, Beginner Train, Exit. Group Training needs the
+  WLAN switch, which the port reports off (no ad hoc), so the game asks for
+  it to be switched on.
+- **The Solo list grows with story flags.** In the Guild Hall test saves
+  (every quest-clear bit set by test switch) Solo Training lists only
+  School Rules. With story flags 6, 46, 47 and 209 poked (bits of the
+  GameSys+0x508 words) it lists Battle Training, "????", G-Lv Training,
+  Arrange Item and School Rules. Which flag opens which entry has not been
+  checked. In normal play these are set by events the quest-clear bits skip.
+  Battle Training opens 8 courses ("1/8 Yian Kut-Ku Training, Area: Great
+  Arena") with fixed gear (Poison Battleaxe, Leather Vambraces, Hermitaur
+  Tasset, Green Pants).
+- **"????" stays locked** even with every flag in the first 16 words set,
+  so it hangs on something else (a quest-clear set or a count).
+- **Treasure quests (4001-4007):**
+  - They are list 33 of the quest-list table at 0x089B1FDC. Lists 0-8 are
+    the training levels and 13-21 the key quests per level.
+  - Their unlock conditions (in the lobby_task unlock switch, condition
+    function 0x09C19680):
+    - 4001 has none.
+    - 4002/4003 need condition 10, 4004/4005 condition 12, and 4006 condition 14.
+    - 4007 needs condition 120, which is 3009 cleared.
+  - They are not on the Low Rank counter (exactly 7 rows: 5 levels, Urgent,
+    Event) or past Event on the High Rank counter. Where they are offered is
+    still open; the locked "????" entry and Group Training are the candidates.
+- **A Battle Training course plays end to end.** Solo Training (✕), Battle
+  Training (✕), course 1/8 (✕), then Select Equipment. Left/Right there
+  changes the equipment set; ✕ asks "Are you ready for this training? YES
+  [NO]", so press Left, then ✕. "Yian Kut-Ku Training" loads the Great
+  Arena (stage 089). It was cleared with MONSTER_HP=0. The results show
+  Training School Points (clear time, record updates), a conversion to
+  Pokke Points, the reward and a save, then the game returns to
+  arcade_task.
