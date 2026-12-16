@@ -2118,3 +2118,21 @@ to the first one, and RAM dumps confirmed both.
     circles the hunter while the walk autopilot still reaches its target. A
     rising yaw turns the view left, which is the mouse-left direction (runs
     `mlook`, `mlook2`).
+
+## 2026-12-15: Smithy armor and upgrades
+
+- **Armorcraft:** Weaponcraft / Armorcraft / Decorations comes up about
+  8700 vblanks into the `craft` script. Down then ✕ gives Create Armor /
+  Improve Armor, then Helmet / Plate / Gauntlets / Waist / Leggings, then
+  "Create which armor?". Greyed rows lack materials; R shows what is needed
+  (Mafumofu Hood: Anteka Pelt; Leather Helm: Disk Stone). With Disk Stone
+  (id 201) in the box, the Leather Helm (150z) is made and equipped: box
+  201 20 → 19. Regression `armorcraft`.
+- **Improve Weapon:** after forging, ○ twice returns to Create / Improve
+  Weapon. Improve shows the weapon grid (1/8 pages). The second slot holds
+  a Bone Blade, whose Bone Blade+ (850z) needs 3 Sm Monster Bone (id 281).
+  Yes, then "Equip this item now?" Yes: attack 336 → 384, box 281 20 → 17.
+  The next upgrades (Bone Slasher, Red Stripe, Bone Katana "Wolf") then
+  appear. Regression `improve`.
+- More item ids from the RAM dump: 201 Disk Stone, 281-286 Sm / Med / Lg
+  Monster Bone, Monster Bone+, Hrd / Hvy Monster Bone, 25 Monster Fluid.

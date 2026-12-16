@@ -82,6 +82,8 @@ change to shared code is checked against it.
     Gestures work.
   - PC extras: up to 8x resolution, widescreen (WidenProjection),
     right-drag mouse camera.
+  - Smithy armor crafting and weapon upgrades work (regressions
+    `armorcraft`, `improve`).
   - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
     by watching many test runs: no stutter seen.
   - Added this STATUS page.

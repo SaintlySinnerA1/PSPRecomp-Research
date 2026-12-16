@@ -184,6 +184,38 @@
             TimeoutMin = 15
         }
         @{
+            # Armor: Smithy as in craft, then down to Armorcraft, Create
+            # Armor, Helmet, down to Leather Helm (150z + Disk Stone, id 201),
+            # Yes, "Equip this item now?" Yes.
+            Name     = 'armorcraft'
+            Stop     = 10600
+            FromSave = 'save_trained'
+            Script   = '@armorcraft_buttons.txt'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_BOX = '201:20,202:20,203:20,204:20,292:20,289:20,290:20,298:20' }
+            ShotAt   = @(9800, 10500)
+            Expect   = @('\[mhfu\] box: item 201 20 -> 19')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
+            # Upgrade: forge a Buster Sword as in craft, back out twice,
+            # Improve Weapon, right to the Bone Blade, Bone Blade+ (850z +
+            # 3 Sm Monster Bone, id 281), Yes, equip Yes.
+            Name     = 'improve'
+            Stop     = 11800
+            FromSave = 'save_trained'
+            Script   = '@improve_buttons.txt'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_BOX = '281:20,201:20,202:20,203:20,204:20,292:20,289:20,290:20,298:20' }
+            ShotAt   = @(11100, 11300)
+            Expect   = @('\[mhfu\] box: item 281 20 -> 17')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
             # Combining: Herb (163) and Blue Mushroom (177) in the pouch (test
             # pouch); in camp Start, down to Combine, cross (Material A: Herb),
             # down + cross (Material B: Blue Mushroom), Combine: "Success:
