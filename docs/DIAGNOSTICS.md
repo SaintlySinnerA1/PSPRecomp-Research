@@ -59,6 +59,14 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_LOG_POS=N` *(MHFU)* | Log the hunter position and area every N frames |
 | `PSPRECOMP_MHFU_WALLS=1` *(MHFU)* | Add the wall mesh (steep triangles, *(0x09D19A90)) to the collision the navmesh uses; off by default because it over-blocks (LEARNINGS 2026-12-11) |
 | `PSPRECOMP_HUNT_ROAM_WAIT=N` | With HUNT_ROAM: wait N vblanks in an empty area (respawns) before roaming on |
+| `PSPRECOMP_HUNT_AIM=1` | Ranged hunt (games with the `aim` capability): in range the hunter stands still and the adapter points its drawn bow or bowgun at the target every vblank (`aim_at`: body facing, aim heading, pitch). Logs `[hunt] ... aim on/off` with `PSPRECOMP_HUNT_LOG` |
+| `PSPRECOMP_HUNT_AIM_HOLD=mask` | With HUNT_AIM: buttons held while aimed (the bow's R) |
+| `PSPRECOMP_HUNT_AIM_HEIGHT=N` | With HUNT_AIM: aim N units above the target's origin (default 100) |
+| `PSPRECOMP_HUNT_AIM_MIN=N` | With HUNT_AIM: step back when nearer than N (default 300; 100 suits bowguns), or when the pitch cannot reach (a flyer overhead) |
+| `PSPRECOMP_HUNT_FIRE_EVERY=N` | With HUNT_AIM: tap `PSPRECOMP_HUNT_ATTACK` every N vblanks (default 24) |
+| `PSPRECOMP_HUNT_AIM_GIVEUP=N` | With HUNT_AIM: after N/2 aimed vblanks without damage close in to half the range; after N more, skip the target (default 1200; it is retried later). Logs `[hunt] ... no damage on ...` |
+| `PSPRECOMP_HUNT_RELOAD=mask:N` | With HUNT_AIM: tap a reload every N vblanks in range (MHFU bowguns: `0x1000:150`) |
+| `PSPRECOMP_MHFU_AIM_LOG=N` | MHFU: log every Nth `aim_at` call (`[aim] class ... action ... yaw ... pitch`) |
 | `PSPRECOMP_WALK_CAMERA_PROGRESS=1` | Straight waypoints measure progress from the camera target (the old way) instead of the player position, for button scripts timed with it |
 | `PSPRECOMP_WALK_DEBUG=1` | Straight walk waypoints log `[walk] debug at (x,z) eye (...) target (...) stick lx,ly` every 30 vblanks |
 | `PSPRECOMP_HUNT_ROAM=1` | When the hunter's area has no target left and `PSPRECOMP_HUNT_KILLS` is not reached, walk to the least-visited neighbouring area and keep hunting (small monsters exist only in the current area). Logs `[hunt] ... roaming from area A to area B` |

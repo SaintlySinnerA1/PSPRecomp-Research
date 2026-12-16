@@ -11,6 +11,8 @@
 #include "psprecomp/runtime.hpp"
 
 #include <algorithm>
+#include <array>
+#include <iostream>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -41,6 +43,20 @@ constexpr std::uint32_t kHunter = 0x08A62D7Cu;        // -> the hunter object
 constexpr std::uint32_t kHunterHp = 0x324u;         // the green bar
 constexpr std::uint32_t kHunterPosition = 0x80u;     // x, y, z floats
 constexpr std::uint32_t kHunterMaxHp = 0x45Eu;      // the bar's frame (100 at the start, up to 150)
+// Ranged aim (see aim_at): followed-hunter fields, from Pokee (MIT).
+constexpr std::uint32_t kFollowedHunter = 2692u;
+constexpr std::uint32_t kWeaponClass = 488u;
+constexpr std::uint32_t kFacing = 500u;
+constexpr std::uint32_t kAimHeading = 800u;
+constexpr std::uint32_t kAction = 804u;
+constexpr std::uint32_t kAimPitch = 1662u;
+constexpr std::uint16_t kBowgunAction = 1001u;
+constexpr std::uint16_t kBowActions = 1400u;
+constexpr std::uint16_t kBowActionsEnd = 1500u;
+constexpr std::uint32_t kWeaponJumpTable = 0x09C0C830u;
+constexpr std::uint32_t kWeaponClasses = 11u;
+constexpr std::uint32_t kBowCase = 0x09A8AF98u;
+constexpr float kMuzzleHeight = 120.0f;  // above the hunter's position (the feet); a guess, checked by hits
 constexpr std::uint32_t kMonsterList = 0x09C122B0u;   // -> block whose +0x1220 lists monsters
 constexpr std::uint32_t kMonsterSlotsOffset = 0x1220u;
 constexpr std::uint32_t kMonsterSlots = 20u;
@@ -137,7 +153,78 @@ public:
 
     std::uint32_t capabilities() const override {
         return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors | host::kCapWorldMesh |
-               host::kCapGather | host::kCapLandmarks | host::kCapArea;
+               host::kCapGather | host::kCapLandmarks | host::kCapArea | host::kCapAim;
+    }
+
+    // ---- Ranged aim (kCapAim) ----------------------------------------------
+    // Fields of the hunter the camera follows, *(*0x089CBD04 + 2692), from
+    // Pokee (MIT; THIRD_PARTY.md), camera/game_camera.cpp:
+    // - +488 byte: the weapon class (the switch at 0x09A8AF98 over the table
+    //   at 0x09C0C830 picks the bow's handler; its index is the bow).
+    // - +500: the body facing, low 16 bits of the word, 65536 per turn.
+    // - +800 halfword: the aim heading (bowguns), same units.
+    // - +804 halfword: the action; 1001 while a bowgun is drawn (its aim
+    //   function runs every frame); the bow aims in 1400..1499.
+    // - +1662 signed byte: the aim pitch, -100..100; the aim camera turns it
+    //   into the angle (p + 100) * 34 - 2816 (65536 per turn).
+    // The bot writes the heading, the facing and the pitch every frame
+    // while the weapon is up, so the game's own aim and shot code fires
+    // where it points (LEARNINGS 2026-12-16, "Ranged aim bot").
+    bool player_weapon(Weapon &out) const override {
+        if (runtime_ == nullptr) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t hunter = followed_hunter(m);
+        if (hunter == 0u) return false;
+        out.type = m.aot_load8(hunter + kWeaponClass);
+        const std::uint16_t action = m.aot_load16(hunter + kAction);
+        const std::int32_t bow = bow_class(m);
+        const bool bow_up = out.type == bow && action >= kBowActions && action < kBowActionsEnd;
+        if (action == kBowgunAction && !bow_up && out.type >= 0 && out.type < 16) ranged_seen_[out.type] = true;
+        out.ranged = out.type == bow || (out.type >= 0 && out.type < 16 && ranged_seen_[out.type]);
+        out.aiming = bow_up || (action == kBowgunAction && out.ranged);
+        return true;
+    }
+    bool aim_at(const host::Vec3 &point, bool &pitch_clamped) override {
+        pitch_clamped = false;
+        Weapon weapon;
+        if (!player_weapon(weapon) || !weapon.aiming) return false;
+        host::Vec3 me;
+        if (!player_position(me)) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t hunter = followed_hunter(m);
+        const float dx = point.x - me.x, dz = point.z - me.z;
+        const float dy = point.y - (me.y + kMuzzleHeight);
+        const float flat = std::max(1.0f, std::hypot(dx, dz));
+        constexpr float kTurn = 65536.0f / 6.28318530718f;
+        // Facing 0 looks along +z and grows toward +x; a positive pitch
+        // aims up (checked: bow kills on the ground, Remobras shot 600
+        // units overhead; LEARNINGS 2026-12-16).
+        const auto yaw = static_cast<std::uint16_t>(static_cast<std::int32_t>(std::lround(std::atan2(dx, dz) * kTurn)) & 0xFFFF);
+        const float pitch_units = std::atan2(dy, flat) * kTurn;
+        const float wanted = (pitch_units + 2816.0f) / 34.0f - 100.0f;
+        const float pitch = std::clamp(wanted, -100.0f, 100.0f);
+        pitch_clamped = pitch != wanted;
+        m.aot_store16(hunter + kAimHeading, yaw);
+        m.aot_store16(hunter + kFacing, yaw);  // the low half of the word (little-endian)
+        m.aot_store8(hunter + kAimPitch, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::lround(pitch))));
+        static const std::uint64_t log_every = [] {
+            const char *t = std::getenv("PSPRECOMP_MHFU_AIM_LOG");
+            return t != nullptr ? std::strtoull(t, nullptr, 0) : 0ull;
+        }();
+        static std::uint64_t calls = 0u;
+        if (log_every != 0u && calls++ % log_every == 0u)
+            std::cerr << "[aim] class " << weapon.type << " action " << m.aot_load16(hunter + kAction) << " me (" << me.x
+                      << "," << me.y << "," << me.z << ") at (" << point.x << "," << point.y << "," << point.z
+                      << ") yaw " << yaw << " pitch " << pitch << (pitch_clamped ? " (clamped)" : "") << "\n";
+        return true;
+    }
+    bool player_yaw(float &out) const override {
+        if (runtime_ == nullptr) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t hunter = followed_hunter(m);
+        if (hunter == 0u) return false;
+        out = static_cast<float>(m.aot_load16(hunter + kFacing)) * 6.28318530718f / 65536.0f;
+        return true;
     }
 
     // The area's gather list (Pokee, MIT; LEARNINGS 2026-12-10 "Gathering"):
@@ -985,7 +1072,21 @@ public:
     }
 
 private:
+    static std::uint32_t followed_hunter(GuestMemory &m) {
+        const std::uint32_t camera = m.aot_load32(kActiveCamera);
+        if (!in_ram(camera)) return 0u;
+        const std::uint32_t hunter = m.aot_load32(camera + kFollowedHunter);
+        return in_ram(hunter) ? hunter : 0u;
+    }
+    // The bow's weapon class: the index whose jump-table entry is the bow's
+    // case (only while game_task, which holds both, is loaded); -1 if not.
+    static std::int32_t bow_class(GuestMemory &m) {
+        for (std::uint32_t i = 0; i < kWeaponClasses; ++i)
+            if (m.aot_load32(kWeaponJumpTable + i * 4u) == kBowCase) return static_cast<std::int32_t>(i);
+        return -1;
+    }
     psprecomp::Runtime *runtime_{nullptr};
+    mutable std::array<bool, 16> ranged_seen_{};  // weapon classes seen in the bowgun aim action
     struct MeshCache {
         std::uint32_t first{}, count{};  // offset from 0x08800000, triangles
         float min_x{}, max_x{}, min_z{}, max_z{};

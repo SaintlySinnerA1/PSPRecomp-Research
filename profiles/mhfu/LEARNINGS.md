@@ -2181,3 +2181,53 @@ to the first one, and RAM dumps confirmed both.
     + ✕; 183 WRITEDATA calls; "Data Install option has been set to ON".
 - `runs/save_inst` (installed, option OFF) and `runs/save_inst_on`
   (option ON) are local saves of about 580 MB each.
+
+## 2026-12-16: Ranged aim bot (bows and bowguns)
+
+- **What it is:** `PSPRECOMP_HUNT_AIM=1` turns the hunt autopilot into a
+  ranged hunter. In range it stands still and the game adapter's new
+  `aim_at(point)` (capability `aim`, adapter version 7) writes the hunter's
+  body facing, aim heading and aim pitch straight at the target every
+  vblank; the game's own shot code then fires where it points. Shared code:
+  `host/game_adapter.hpp`, the hunt in `host/psp/vcs_profile.cpp`. MHFU
+  side: `aim_at`, `player_weapon`, `player_yaw` in `mhfu_adapter.cpp`.
+  The same call is meant to drive NPC hunters later (Living World plan).
+- **Fields** (followed hunter `*(*0x089CBD04 + 2692)`; from Pokee, MIT,
+  credited in THIRD_PARTY.md): +488 weapon class byte (5 = heavy bowgun,
+  10 = bow, both logged), +500 low half = body facing, +800 aim heading,
+  +804 action (1001 = bowgun drawn; bow 1400-1499: 1405 drawing, 1415
+  aiming), +1662 signed pitch byte -100..100 with the aim angle
+  `(p + 100) * 34 - 2816` (65536 per turn). The bow's class is the index
+  of 0x09A8AF98 in the jump table 0x09C0C830.
+- **Conventions (measured):** facing 0 looks along +z and grows toward +x
+  (`atan2(dx, dz) * 65536 / 2pi`); a positive pitch aims up. The pitch
+  range is about -15 to +22 degrees, so the bot steps back from a target
+  high overhead (`pitch clamped` in the log).
+- **Bow (Hunter's Bow I, id 116):** kills a Popo (102 HP) from 220-650
+  units, standing in one spot and turning with it (run `aim_bow_a`,
+  killed at vblank 19619). Regression `aimbow`.
+- **Heavy bowgun (Shooter's Barrel):** now hits at range (102 -> 66 in each
+  of three runs; before, it never landed a shot). Up close the herd's other
+  Popos stand in the line of fire, and the clip empties between reloads
+  (`PSPRECOMP_HUNT_RELOAD=0x1000:150`). Holding R made no difference.
+- **Remobras (Ancient Tower, "slay 10"; save_cleared55 card 12, kind 63):**
+  at real HP (144-160) the bow shoots them down 300-670 units overhead
+  (runs `tower_aim1`, `tower_aim2`: 2 kills each in area 123, the old
+  melee run needed `MONSTER_HP=1`). The other eight are higher in the
+  Tower, past area 130's climb; no Remobra respawned in 123 in 50,000
+  vblanks, and `PSPRECOMP_MHFU_SUMMON=63` does not move small monsters.
+  So that quest now waits on Tower climbing, not on aiming.
+- **Shakalaka ("Seeking the Strange Mask", card 10, kind 57, slay 5):** 4
+  kills at real HP (run `shaka_aim3`; the old melee runs got 2). Fixes on
+  the way:
+  - Targets at the edge of the range (~885) took no damage: after 600
+    aimed vblanks without damage the bot closes in to half the range, and
+    after 1200 more it skips the target for a later retry
+    (`PSPRECOMP_HUNT_AIM_GIVEUP`). Closing in killed the next one at once.
+  - **Ghost actors:** slot 0x090CE6D0 reappears after its kill parked at
+    its spawn point (exactly 9955, 11432; y 1.6) with full HP, drawn
+    nowhere, and no shot hurts it. RAM dumps of the slot live (vblank
+    17400) and parked (61800): the parked one has the word at +0x334 = 0
+    (live Shakalaka 1, live kind 12 5) and action +0x324 = 1015 (live
+    1003). Two dumps only, so the adapter does not filter on it yet. The
+    fifth Shakalaka never appeared in 120,000 vblanks; open.

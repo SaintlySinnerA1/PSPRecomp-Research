@@ -6,7 +6,7 @@
 namespace host {
 namespace {
 
-constexpr std::array<std::pair<Capability, const char *>, 13> kCapabilityNames{{
+constexpr std::array<std::pair<Capability, const char *>, 14> kCapabilityNames{{
     {kCapPlayer, "player"},
     {kCapCamera, "camera"},
     {kCapTeleport, "teleport"},
@@ -20,6 +20,7 @@ constexpr std::array<std::pair<Capability, const char *>, 13> kCapabilityNames{{
     {kCapWorldMesh, "worldmesh"},
     {kCapGather, "gather"},
     {kCapLandmarks, "landmarks"},
+    {kCapAim, "aim"},
 }};
 
 } // namespace

@@ -2789,6 +2789,16 @@ void run_walk(psprecomp::GuestMemory &memory) {
 // the exits (landmarks): straight there when an exit leads to its area, else
 // along exits seen so far, else through the least visited exit. Waits while a PSPRECOMP_WALK route is walking.
 // Logs [hunt] lines (PSPRECOMP_HUNT_LOG=N adds positions every N vblanks).
+//
+// Ranged mode (games with the "aim" capability): PSPRECOMP_HUNT_AIM=1. In
+// range the hunter stops walking and the adapter points its drawn weapon at
+// the target every vblank (aim_at: body facing, aim heading and pitch written
+// directly), PSPRECOMP_HUNT_AIM_HOLD (a mask, e.g. R) is held while aimed, and
+// PSPRECOMP_HUNT_ATTACK is tapped every PSPRECOMP_HUNT_FIRE_EVERY vblanks
+// (default 24). PSPRECOMP_HUNT_RELOAD="mask:every" taps a reload. The point
+// aimed at is PSPRECOMP_HUNT_AIM_HEIGHT (default 100) above the target's
+// origin. Closer than PSPRECOMP_HUNT_AIM_MIN (default 300), or so close that
+// the pitch cannot reach (a flyer overhead), the hunter steps back.
 // Use with the combat test switches for long fights.
 std::uint32_t hunt_buttons = 0u;
 bool hunt_busy = false;  // the hunt has started and is not done
@@ -2823,6 +2833,24 @@ void run_hunt() {
     static const std::uint64_t carves = parse_environment_u64("PSPRECOMP_HUNT_CARVES", 20u);
     static const std::uint64_t kills_wanted = parse_environment_u64("PSPRECOMP_HUNT_KILLS", ~0ull);
     static const float range = static_cast<float>(parse_environment_u64("PSPRECOMP_HUNT_RANGE", 220u));
+    static const bool aim_mode = parse_environment_u64("PSPRECOMP_HUNT_AIM") != 0u && host::game().has(host::kCapAim);
+    static const std::uint32_t aim_hold = static_cast<std::uint32_t>(parse_environment_u64("PSPRECOMP_HUNT_AIM_HOLD"));
+    static const float aim_height = static_cast<float>(parse_environment_u64("PSPRECOMP_HUNT_AIM_HEIGHT", 100u));
+    static const float aim_min = static_cast<float>(parse_environment_u64("PSPRECOMP_HUNT_AIM_MIN", 300u));
+    static const std::uint64_t fire_every = std::max<std::uint64_t>(8u, parse_environment_u64("PSPRECOMP_HUNT_FIRE_EVERY", 24u));
+    static const std::uint64_t aim_log = parse_environment_u64("PSPRECOMP_HUNT_LOG");
+    static std::uint32_t reload_mask = 0u;
+    static std::uint64_t reload_every = 0u;
+    if (static bool parsed = false; !parsed) {
+        parsed = true;
+        if (const char *text = std::getenv("PSPRECOMP_HUNT_RELOAD")) {
+            char *end = nullptr;
+            reload_mask = static_cast<std::uint32_t>(std::strtoul(text, &end, 0));
+            if (end != nullptr && *end == ':') reload_every = std::strtoull(end + 1, nullptr, 0);
+        }
+        if (parse_environment_u64("PSPRECOMP_HUNT_AIM") != 0u && !aim_mode)
+            std::cerr << "[hunt] PSPRECOMP_HUNT_AIM: the game adapter cannot aim (no \"aim\" capability)\n";
+    }
     static const std::vector<int> kinds = [] {
         std::vector<int> out;
         if (const char *text = std::getenv("PSPRECOMP_HUNT_KIND")) {
@@ -3218,7 +3246,10 @@ void run_hunt() {
         // to just outside the attack range).
         if (d < best - 15.0f) { best = d; best_since = display_vblank_index; }
         if (target->hp < best_hp) { best_hp = target->hp; best = d; best_since = display_vblank_index; }
-        if (d > range) {
+        // Ranged: a target that took no damage from here is closed in on
+        // (half the range) before it is given up (see the aim branch).
+        static std::uint32_t close_in = 0u;
+        if (d > (aim_mode && target_id == close_in ? range * 0.5f : range)) {
             if (display_vblank_index - best_since > 600u) {
                 // The next try uses the other grid: this skip comes before the
                 // follower's own stall count reaches all walls, and a hunter
@@ -3275,6 +3306,56 @@ void run_hunt() {
                 // stand (no stick): the monster usually comes to the hunter
             } else if (dn > 1.0f) {
                 walk_to(next, dn);
+            }
+        } else if (aim_mode) {
+            best_since = display_vblank_index;
+            const host::Vec3 point{target->position.x, target->position.y + aim_height, target->position.z};
+            bool clamped = false;
+            const bool aimed = host::game().aim_at(point, clamped);
+            static std::uint64_t back_until = 0u;
+            if ((aimed && clamped) || d < aim_min) back_until = display_vblank_index + 30u;
+            if (display_vblank_index < back_until && d > 1.0f) {
+                // step straight away from the target (not onto an exit pad)
+                const host::Vec3 away{me[0] - (target->position.x - me[0]) * 200.0f / d, me[1],
+                                      me[2] - (target->position.z - me[2]) * 200.0f / d};
+                if (!on_exit_pad(away)) walk_to(away, 200.0f);
+            }
+            if (aimed) hunt_buttons |= aim_hold;
+            tap(attack, fire_every);
+            // No damage for PSPRECOMP_HUNT_AIM_GIVEUP vblanks of aimed fire
+            // (default 1200): the shots are blocked, or the actor is not
+            // really there (MHFU lists an idle Shakalaka where none is
+            // drawn, 2026-12-16). Skip it; the skipped list is retried later.
+            static const std::uint64_t give_up = parse_environment_u64("PSPRECOMP_HUNT_AIM_GIVEUP", 1200u);
+            static std::uint32_t watched = 0u;
+            static float watched_hp = 0.0f;
+            static std::uint64_t aimed_for = 0u;
+            if (watched != target_id || target->hp < watched_hp) { watched = target_id; watched_hp = target->hp; aimed_for = 0u; }
+            if (aimed) ++aimed_for;
+            if (aimed_for > give_up / 2u && close_in != target_id && d > range * 0.5f) {
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " no damage on 0x" << std::hex << target_id << std::dec
+                          << " from " << d << "; closing in\n";
+                close_in = target_id;
+                aimed_for = 0u;
+            }
+            if (aimed_for > give_up) {
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " no damage on 0x" << std::hex << target_id << std::dec
+                          << " after " << aimed_for << " aimed vblanks (target area " << target->area << ", hunter area "
+                          << here << ", d " << d << "); skipped\n";
+                skipped.push_back(target_id);
+                target_id = 0u;
+                watched = 0u;
+                return;
+            }
+            if (reload_mask != 0u && reload_every != 0u && (display_vblank_index - phase_since) % reload_every < 6u &&
+                (display_vblank_index - phase_since) >= reload_every)
+                hunt_buttons = (hunt_buttons & ~(attack | aim_hold)) | reload_mask;
+            static std::uint64_t told = 0u;
+            if (aim_log != 0u && display_vblank_index >= told + aim_log) {
+                told = display_vblank_index;
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " aim " << (aimed ? "on" : "off")
+                          << (clamped ? " (pitch clamped)" : "") << " d " << d << " dy " << (point.y - me[1]) << " hp "
+                          << target->hp << "\n";
             }
         } else {
             best_since = display_vblank_index;

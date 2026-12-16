@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-16*
 
 ---
 
@@ -44,12 +44,16 @@ change to shared code is checked against it.
 
 1. MHFU is finished (2026-12-15): the whole game plus the PC extras.
    Waiting on the person for the next step.
-2. Known limits of the test autopilot, not port bugs (the quests load and
-   their monsters fight):
-   - "A Troublesome Pair": the Rathian flies to a nest the hunter can't
-     reach. It clears with `PSPRECOMP_MHFU_SUMMON`.
-   - Remobras (a flyer), Shakalaka, Tower area 130 (climbing), the Ioprey
-     count stall, Hermitaur on 089 (arena gate).
+2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
+   (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
+   `aimbow`). Its leftovers, none of them port bugs:
+   - Remobras: shot down at real HP, but 8 of the 10 live past the Tower
+     climb in area 130 (the bot can't climb there yet).
+   - Shakalaka: 4 of 5 kills; the fifth never spawned. Some monster slots
+     sit parked at a spawn point and can't be hurt (lead: +0x334 = 0).
+   - Heavy bowgun: hits at range; up close the herd blocks its shots.
+   - Still melee-era limits: the Ioprey count stall, Hermitaur on 089
+     (arena gate), "A Troublesome Pair" (clears with `PSPRECOMP_MHFU_SUMMON`).
 
 ## Waiting on a person
 
@@ -73,6 +77,13 @@ change to shared code is checked against it.
   small and are listed in [docs/evidence](docs/evidence/README.md).
 
 ## Log (newest first, about two weeks)
+
+- **2026-12-16**
+  - Ranged aim bot: `aim_at` (adapter version 7, capability `aim`) points
+    the hunter's facing, aim heading and pitch at a target each frame
+    (fields from Pokee, MIT). The bow kills at real HP, Remobras are shot
+    down overhead, Shakalaka went from 2 to 4 kills. A no-damage watch
+    closes in, then skips (`PSPRECOMP_HUNT_AIM_GIVEUP`).
 
 - **2026-12-15**
   - Gathering complete: mining and bug catching (tool with □), fishing

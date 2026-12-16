@@ -72,6 +72,27 @@
             TimeoutMin = 20
         }
         @{
+            # Ranged hunt with the aim bot (PSPRECOMP_HUNT_AIM): Hunter's Bow I
+            # (gunner id 116) on the elderquest route. In range the hunter
+            # stands still, the adapter points body, heading and pitch at the
+            # Popo every vblank, R is held and triangle fires; the Popo (102
+            # HP) dies to arrows alone (2026-12-16, vblank ~19600).
+            Name     = 'aimbow'
+            Stop     = 22000
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@elderquest_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_RTC_FIXED = '1800000000'; PSPRECOMP_MHFU_HUNTER_HP = 'max'
+                          PSPRECOMP_MHFU_GEAR = '6:116'; PSPRECOMP_HUNT = '16400'; PSPRECOMP_HUNT_KIND = '70'; PSPRECOMP_HUNT_KILLS = '1'
+                          PSPRECOMP_HUNT_AIM = '1'; PSPRECOMP_HUNT_RANGE = '700'; PSPRECOMP_HUNT_ATTACK = '0x1000'
+                          PSPRECOMP_HUNT_AIM_HOLD = '0x200'; PSPRECOMP_HUNT_CARVE = '0x2000'; PSPRECOMP_HUNT_SHEATHE = '0x8000'
+                          PSPRECOMP_HUNT_LOG = '600' }
+            ShotAt   = @(18000)
+            Expect   = @('\[hunt\] vblank=\d+ aim on', '\[hunt\] vblank=\d+ killed .*\(kills 1\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'no damage on')
+            TimeoutMin = 25
+        }
+        @{
             # The same quest delivered: walk into the camp red box (spot type
             # 0x21) with 10 Mountain Herbs from the test pouch and press circle:
             # "Account Item Delivery", then QUEST CLEARED (vblank ~16500).

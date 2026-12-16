@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 6;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area
+constexpr int kGameAdapterVersion = 7;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area; 7: aim_at(), player_weapon()
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -46,6 +46,7 @@ enum Capability : std::uint32_t {
     kCapWorldMesh = 1u << 10, // the current area's collision triangles (navigation)
     kCapGather = 1u << 11,    // gather points (plants, mining, bugs) in the current area
     kCapLandmarks = 1u << 12, // area exits and the game's marked spots (beds, boxes, fishing)
+    kCapAim = 1u << 13,       // point the player's drawn ranged weapon at a spot (test bots, NPC brains)
 };
 const char *capability_name(Capability capability);
 // "player" -> kCapPlayer; 0 if unknown.
@@ -172,6 +173,22 @@ public:
     virtual bool gather_points(std::vector<GatherPoint> &) const { return false; }
     // Exits and marked spots of the area the player is in (kCapLandmarks).
     virtual bool landmarks(std::vector<Landmark> &) const { return false; }
+    // The player's weapon (kCapAim). type: the game's own weapon class
+    // number; ranged: a weapon that shoots; aiming: drawn and in the state
+    // where aim_at() works right now.
+    struct Weapon {
+        std::int32_t type{-1};
+        bool ranged{};
+        bool aiming{};
+    };
+    virtual bool player_weapon(Weapon &) const { return false; }
+    // Turn the player and its aim toward `point` (world units) for this
+    // frame: body facing, aim heading and aim pitch, written directly (an
+    // "aim hack" for test bots; the same call can later drive NPC hunters).
+    // False when the player is not aiming a drawn ranged weapon right now;
+    // nothing is changed then. pitch_clamped is set when the point is above
+    // or below what the weapon can aim at from here (step back and retry).
+    virtual bool aim_at(const Vec3 & /*point*/, bool & /*pitch_clamped*/) { return false; }
     // How the player character moves over the collision mesh, for route
     // planning: ledge heights it climbs onto by walking into them, heights it
     // drops from safely, and the steepest floor (least normal y). 0 = use the
