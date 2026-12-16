@@ -1535,7 +1535,9 @@ Genprey! (32), Blango Slaying Tactics (33).
   Dragon of Wind, Jungle 001), Tigrex 75 (urgent "Absolute Power", Snowy
   night; arrives in area 106 around vblank 40000). Small: Hornetaur 24,
   Ceanataur 73 (11 kills cleared "slay 10"; kind 30, hp 120, is not),
-  Ioprey 25 (Volcano 058), 29 is a flyer (hp 20) the hunter cannot reach.
+  Ioprey 25 (Volcano 058; wrong: the Ioprey is 30, and 25 is a large
+  brown monster of the lava areas, 2026-12-16), 29 is a flyer (hp 20) the
+  hunter cannot reach.
   Coal is item 212.
 - **The board grows as quests clear** (The Silver Horn, Supreme Ruler of the
   Swamp were inserted mid-list; cleared Elder Dragon of Wind left it): list
@@ -2263,17 +2265,18 @@ to the first one, and RAM dumps confirmed both.
   object holds its position three times, at +0x80, +0x240 and +0x250;
   writing only +0x80 did nothing (the game put it back from the others).
 
-## 2026-12-16: Test bot leftovers: Hermitaur Buffet, Shakalaka, Pair, heavy bowgun, Ioprey
+## 2026-12-16: Test bot leftovers cleared: Hermitaur Buffet, Shakalaka, Pair, Ioprey; heavy bowgun
 
 - **The game's slain count.** A halfword per monster kind from 0x09A0619C
   counts the kills of the current quest. RAM dumps every 250 vblanks across
-  the first kills: Ioprey (kind 25) went 0, 1, 2, 3 at 0x09A061CE, and
-  Hermitaurs (66) at 0x09A06220, 82 bytes = 41 kinds further on; no other
-  byte followed the kills. Rathalos (1) + Rathian (11) counted 1 and 2 in A
-  Troublesome Pair. A Popo killed on the training quest stayed 0, so only
-  the quest's targets count. Adapter `slain_count(kind)`
-  (`kCapSlainCount`); the hunt logs `game count N` and goes by it when it
-  is higher than its own count.
+  the first kills: kind 25 went 0, 1, 2, 3 at 0x09A061CE, and Hermitaurs
+  (66) at 0x09A06220, 82 bytes = 41 kinds further on; no other byte
+  followed the kills. Rathalos (1) + Rathian (11) counted 1 and 2 in A
+  Troublesome Pair. Every kind counts, not only the quest's target (kinds
+  25 and 30 both did on Ioprey Hunting), so it says nothing about the goal
+  by itself. A Popo killed on the training quest stayed 0 at kind 70; why is
+  not known. Adapter `slain_count(kind)` (`kCapSlainCount`); the hunt
+  logs `game count N` and goes by it when it is higher than its own count.
 - **Hermitaur Buffet (LV★★★★ card 15, "Defeat 20 Hermitaurs") is cleared**
   (run `hbuf_d`, save_cleared36). It is on an arena map: camp 089, then
   arena 091, where Hermitaurs keep walking in.
@@ -2306,14 +2309,16 @@ to the first one, and RAM dumps confirmed both.
   (`PSPRECOMP_HUNT_RELOAD=0x2000:150`); the earlier runs pressed △, the
   fire button. A monster standing in the line of fire now becomes the
   target if it is a hunted kind, or is stepped around (sideways) if not.
-- **Ioprey Hunting (slay 20) stays open at 17.** The game's count agrees
-  with the hunter's, so it is not a miscount. Three runs ended at 17 with
-  the same split: 6 in Volcano stage 063, 9 in 064, 2 in 079. With roaming
-  that goes back to an area with kills once 6000 vblanks have passed since
-  the last visit, the 17th came at vblank 80391 instead of 118421 (run
-  `iop_e`), and then no Ioprey appeared anywhere for the remaining 110,000
-  vblanks. Going straight back and forth between two kill areas brought no
-  respawn at all (run `iop_d`, 15). A walkthrough says area 7 gets Ioprey
-  only after enough time passes; no run has seen that. Whether this is the
-  bot (an area or condition it never meets) or the port (a timed spawn
-  that never fires) is not known yet. No exit leads to stage 066.
+- **Ioprey Hunting (slay 20) is cleared: the Ioprey is kind 30, not 25**
+  (run `iop_g`, save `save_iop_g`, `HUNT_KIND=30`; Quest Cleared at the 20th
+  kill, vblank 74147). Every earlier run hunted kind 25, written down as
+  the Ioprey on 2026-12-13: a large brown monster of the lava areas
+  (Volcano stages 063, 064, 079, hp 160). There are 17 of it per quest
+  (6 + 9 + 2 in three runs), hence the "stall at 17". Kind 30 (hp 120) is
+  the red raptor: 3 each in stages 060 and 061 at the start. The minimap
+  labels stage 061 as area 1 and 059 as area 4. Found by checking a
+  walkthrough (area 1 should hold Ioprey; ours held kind 30) and
+  screenshots of both kinds. Lesson: check a kind's look before naming it.
+  Roaming now goes back to an area with kills once 6000 vblanks have passed
+  since the last visit (kind 25: 17 by vblank 80391 instead of 118421;
+  straight back and forth between two areas found no more).

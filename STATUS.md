@@ -46,16 +46,15 @@ change to shared code is checked against it.
    Waiting on the person for the next step.
 2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
    (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
-   `aimbow`). Its leftovers, none of them port bugs:
+   `aimbow`). Its leftovers are all done; none was a port bug:
    - Cleared by the bot at real HP: Remobras (Tower), Shakalakas, Hermitaur
      Buffet (arena) and A Troublesome Pair (no summon switch). Hidden exit
      records are read, a test-only warp (`PSPRECOMP_HUNT_WARP`) gets past
      walls, ledges and nests, and the bot goes by the game's own slain
      count (`slain_count`).
    - Heavy bowgun: works once the pouch has ammo (reload is ○).
-   - Open: Ioprey Hunting ends at 17 of 20 in every run (same split over
-     three areas); the late "area 7" Ioprey never appear. Bot or port is not
-     known yet.
+   - Ioprey Hunting cleared too: the Ioprey is kind 30; kind 25, noted as
+     the Ioprey before, is a lava-area monster with 17 per quest.
 
 ## Waiting on a person
 
@@ -94,7 +93,8 @@ change to shared code is checked against it.
     Hermitaur Buffet (camp exits after its spots; waits in the arena) and A
     Troublesome Pair (no summon) cleared at real HP. Adapter version 8:
     `slain_count(kind)`, the game's own per-kind kill count. Heavy bowgun
-    needed ammo in the pouch. Ioprey Hunting still ends at 17 of 20.
+    needed ammo in the pouch. Ioprey Hunting cleared once the bot hunted
+    the right kind (30; the old note said 25).
 
 - **2026-12-15**
   - Gathering complete: mining and bug catching (tool with □), fishing

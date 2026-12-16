@@ -3014,11 +3014,10 @@ void run_hunt() {
                 for (int next : links[here]) {
                     const auto seen = [&](int a) { const auto it = last_visit.find(a); return it == last_visit.end() ? 0u : it->second; };
                     // Areas with kills come first once 6000 vblanks have
-                    // passed since the last visit: Ioprey respawn in only
-                    // three Volcano areas, and touring all ten let the quest
-                    // time run out at 17 of 20; going straight back and
-                    // forth between two of them brought no respawn at all
-                    // (15, 2026-12-16).
+                    // passed since the last visit: MHFU kind 25 lives in
+                    // only three Volcano areas; touring all ten took 118000
+                    // vblanks to find 17, this 80000. Going straight back and
+                    // forth between two of them found no more (2026-12-16).
                     const auto rank = [&](int a) {
                         const bool ripe = kills_in.count(a) != 0u && display_vblank_index > seen(a) + 6000u;
                         return std::make_pair(ripe ? 0 : 1, seen(a));

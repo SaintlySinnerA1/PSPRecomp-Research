@@ -299,7 +299,7 @@ public:
 
     // The stage id of the area the hunter is in (98 = Snowy Mountains camp).
     // Slain this quest, a halfword per kind from 0x09A0619C. RAM dumps every
-    // 250 vblanks across the first kills (2026-12-16): Ioprey (kind 25) went
+    // 250 vblanks across the first kills (2026-12-16): kind 25 went
     // 0, 1, 2, 3 at 0x09A061CE and Hermitaurs (66) at 0x09A06220, 82 bytes
     // = 41 kinds further on; no other byte followed the kills.
     bool slain_count(std::int32_t kind, std::int32_t &out) const override {
