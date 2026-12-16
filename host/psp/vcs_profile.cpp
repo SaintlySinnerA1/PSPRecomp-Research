@@ -3038,6 +3038,19 @@ void run_hunt() {
                 return true;
             }
             straight_from = straight_to = -1;
+            // PSPRECOMP_HUNT_WARP=1 (test bots): put the hunter on the
+            // walk-to point at the exit instead, once per exit and area
+            // visit, and let the game do its own area change from there
+            // (MHFU Tower 130: a trunk and root close the hall, 2026-12-16).
+            static const bool warp = parse_environment_u64("PSPRECOMP_HUNT_WARP") != 0u && host::game().has(host::kCapTeleport);
+            static std::uint64_t warped_for = ~0ull;
+            const std::uint64_t warp_key = (area_since << 16u) ^ static_cast<std::uint32_t>(heading_to);
+            if (warp && warped_for != warp_key && host::game().teleport({gx, me[1] + 30.0f, gz})) {
+                warped_for = warp_key;
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " warped to the exit to " << heading_to << " at (" << gx << ","
+                          << gz << ")\n";
+                return true;
+            }
             std::cerr << "[hunt] vblank=" << display_vblank_index << " walking straight did not reach the exit to " << heading_to << "\n";
             links[here].erase(heading_to);
             blocked[{here, heading_to}] = display_vblank_index;

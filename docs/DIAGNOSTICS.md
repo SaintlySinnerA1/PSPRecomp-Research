@@ -65,6 +65,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_HUNT_AIM_MIN=N` | With HUNT_AIM: step back when nearer than N (default 300; 100 suits bowguns), or when the pitch cannot reach (a flyer overhead) |
 | `PSPRECOMP_HUNT_FIRE_EVERY=N` | With HUNT_AIM: tap `PSPRECOMP_HUNT_ATTACK` every N vblanks (default 24) |
 | `PSPRECOMP_HUNT_AIM_GIVEUP=N` | With HUNT_AIM: after N/2 aimed vblanks without damage close in to half the range; after N more, skip the target (default 1200; it is retried later). Logs `[hunt] ... no damage on ...` |
+| `PSPRECOMP_HUNT_WARP=1` | Test bots: when the hunt cannot walk to an exit (no route, then walking straight fails), put the hunter on the exit once per area visit and let the game change areas (adapter `teleport`). Logs `[hunt] ... warped to the exit to N` |
 | `PSPRECOMP_HUNT_RELOAD=mask:N` | With HUNT_AIM: tap a reload every N vblanks in range (MHFU bowguns: `0x1000:150`) |
 | `PSPRECOMP_MHFU_AIM_LOG=N` | MHFU: log every Nth `aim_at` call (`[aim] class ... action ... yaw ... pitch`) |
 | `PSPRECOMP_WALK_CAMERA_PROGRESS=1` | Straight waypoints measure progress from the camera target (the old way) instead of the player position, for button scripts timed with it |

@@ -2231,3 +2231,34 @@ to the first one, and RAM dumps confirmed both.
     (live Shakalaka 1, live kind 12 5) and action +0x324 = 1015 (live
     1003). Two dumps only, so the adapter does not filter on it yet. The
     fifth Shakalaka never appeared in 120,000 vblanks; open.
+
+## 2026-12-16: The Tower's hidden exits; Remobra quest cleared
+
+- **"Check the Ancient Tower" (Remobras, slay 10) is cleared** by the bow
+  bot at real HP (run `tower_f`, save_cleared55 card 12; save
+  `save_tower_f`). Route and kills: 123 (2), 130, 129 (3), 128, 125 (2),
+  127, 83 (3); stage ids. `[hunt] done (kills 10)` at vblank 45729.
+- **Areas whose table lists no exits.** Tower stages 130, 129 and 128 have
+  a null exit pointer (table +48) and count 0 (+61), yet the game takes
+  their exits. RAM dumps in all three: the 52-byte exit records sit right
+  before the table, two sets back to back. In 130 and 129 the two sets are
+  the same; in 128 the east exit leads to 127 in one and to 125 in the
+  other (the game took 125). An area whose table does point at its exits
+  has no records there (Jungle 39 dump). The adapter now reads the
+  records before the table when the table lists none, and drops repeats.
+  - 130: to 123 at (9990, 12776), to 129 at (9990, 6800).
+  - 129: to 130 at (5400, 10845), to 128 at (15100, 11779).
+  - 128: to 127 / 125 at (15600, 11850), to 129 at (4700, 11700).
+  - 127 lists exits to both 197 and 83 at one spot; the game took 83.
+- **Area 130's root.** A trunk with a root around it fills the middle of
+  the hall (walls group 0x1030000 from y -652 to 2027, slanted root
+  surfaces up to y 18). Walking straight at x ~10040 crosses it (one run
+  did, y -155 on top); when the walker sidesteps, it ends up against the
+  trunk at x 9500-9750 and the grid with every wall says the exit side is
+  not connected.
+- **Warp for test bots (`PSPRECOMP_HUNT_WARP=1`, adapter `teleport`).**
+  When walking straight at an exit fails, the hunter is put on the
+  exit's walk-to point once per area visit and the game does its own area
+  change (130 -> 129 in runs `tower_e` and `tower_f`). The hunter
+  object holds its position three times, at +0x80, +0x240 and +0x250;
+  writing only +0x80 did nothing (the game put it back from the others).

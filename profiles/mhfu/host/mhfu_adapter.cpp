@@ -153,7 +153,7 @@ public:
 
     std::uint32_t capabilities() const override {
         return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors | host::kCapWorldMesh |
-               host::kCapGather | host::kCapLandmarks | host::kCapArea | host::kCapAim;
+               host::kCapGather | host::kCapLandmarks | host::kCapArea | host::kCapAim | host::kCapTeleport;
     }
 
     // ---- Ranged aim (kCapAim) ----------------------------------------------
@@ -184,6 +184,23 @@ public:
         out.aiming = bow_up || (action == kBowgunAction && out.ranged);
         return true;
     }
+    // Moves the hunter (test bots only: PSPRECOMP_HUNT_WARP). The object
+    // holds its position three times (+0x80, and +0x240 / +0x250, the last
+    // frame's, which collision sweeps from): writing +0x80 alone, the game
+    // put the hunter back within a frame (2026-12-16, RAM dump in Tower 129).
+    bool teleport(const host::Vec3 &to) override {
+        if (runtime_ == nullptr) return false;
+        GuestMemory &m = runtime_->memory();
+        const std::uint32_t hunter = hunter_object(m);
+        if (hunter == 0u) return false;
+        for (const std::uint32_t at : {kHunterPosition, 0x240u, 0x250u}) {
+            m.aot_store32(hunter + at, std::bit_cast<std::uint32_t>(to.x));
+            m.aot_store32(hunter + at + 4u, std::bit_cast<std::uint32_t>(to.y));
+            m.aot_store32(hunter + at + 8u, std::bit_cast<std::uint32_t>(to.z));
+        }
+        return true;
+    }
+
     bool aim_at(const host::Vec3 &point, bool &pitch_clamped) override {
         pitch_clamped = false;
         Weapon weapon;
@@ -345,8 +362,29 @@ public:
             l.radius = f(r + 16u);
             out.push_back(l);
         }
-        const std::uint32_t exits = m.aot_load32(table + 48u);
-        const std::uint8_t exit_count = m.aot_load8(table + 61u);
+        std::uint32_t exits = m.aot_load32(table + 48u);
+        std::uint32_t exit_count = m.aot_load8(table + 61u);
+        // The Tower's areas 130, 129 and 128 (stage ids) have a null exit
+        // pointer and count 0, yet the game takes their exits. Their records
+        // sit right before the table, two sets back to back (identical in 130
+        // and 129; in 128 the east exit leads to 127 in one and 125 in the
+        // other). RAM dumps in all three, 2026-12-16; an area whose table
+        // does point at its exits has no records there. When the table lists
+        // no exits, read the records before it while they look like exits.
+        const auto looks_like_exit = [&](std::uint32_t r) {
+            const std::uint32_t to = m.aot_load32(r);
+            const float radius = f(r + 16u), height = f(r + 20u), x = f(r + 4u), z = f(r + 12u);
+            return to != 0u && to < 1024u && radius > 0.0f && radius < 5000.0f && height > 0.0f && height < 10000.0f && x > -30000.0f &&
+                   x < 30000.0f && z > -30000.0f && z < 30000.0f;
+        };
+        if (!in_ram(exits) || exit_count == 0u) {
+            std::uint32_t before = 0u;
+            while (before < 16u && in_ram(table - (before + 1u) * 52u) && looks_like_exit(table - (before + 1u) * 52u)) ++before;
+            if (before > 0u) {
+                exits = table - before * 52u;
+                exit_count = before;
+            }
+        }
         for (std::uint32_t i = 0; in_ram(exits) && i < exit_count && i < 16u; ++i) {
             const std::uint32_t r = exits + i * 52u;
             host::Landmark l;
@@ -359,7 +397,11 @@ public:
             l.position = {f(r + 4u), f(r + 8u), f(r + 12u)};
             l.radius = f(r + 16u);
             l.arrival = {f(r + 36u), f(r + 40u), f(r + 44u)};
-            out.push_back(l);
+            const bool repeat = std::any_of(out.begin(), out.end(), [&](const host::Landmark &o) {
+                return o.kind == host::Landmark::Kind::Exit && o.to_area == l.to_area && o.position.x == l.position.x &&
+                       o.position.z == l.position.z;
+            });
+            if (!repeat) out.push_back(l);
         }
         widen_exits_to_pads(out);
         return true;

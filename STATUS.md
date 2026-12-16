@@ -47,8 +47,9 @@ change to shared code is checked against it.
 2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
    (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
    `aimbow`). Its leftovers, none of them port bugs:
-   - Remobras: shot down at real HP, but 8 of the 10 live past the Tower
-     climb in area 130 (the bot can't climb there yet).
+   - Remobras: quest cleared at real HP (10/10 across the Tower). The
+     Tower's areas 130/129/128 hide their exits; the adapter reads them, and
+     a test-only warp (`PSPRECOMP_HUNT_WARP`) gets past area 130's root.
    - Shakalaka: 4 of 5 kills; the fifth never spawned. Some monster slots
      sit parked at a spawn point and can't be hurt (lead: +0x334 = 0).
    - Heavy bowgun: hits at range; up close the herd blocks its shots.
@@ -84,6 +85,10 @@ change to shared code is checked against it.
     (fields from Pokee, MIT). The bow kills at real HP, Remobras are shot
     down overhead, Shakalaka went from 2 to 4 kills. A no-damage watch
     closes in, then skips (`PSPRECOMP_HUNT_AIM_GIVEUP`).
+  - Remobra quest ("Check the Ancient Tower") cleared by the bow bot,
+    10/10 at real HP. The adapter now finds exits the Tower's areas don't
+    list in their table (records just before it); test-only warp
+    `PSPRECOMP_HUNT_WARP` (adapter `teleport`) gets past area 130's root.
 
 - **2026-12-15**
   - Gathering complete: mining and bug catching (tool with □), fishing
