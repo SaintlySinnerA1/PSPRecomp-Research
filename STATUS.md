@@ -42,11 +42,14 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Leftovers:**
-   - Village "A Troublesome Pair": the Rathian flies to a nest the hunter
-     can't reach.
-   - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
-2. Then report MHFU as finished.
+1. MHFU is finished (2026-12-15): the whole game plus the PC extras.
+   Waiting on the person for the next step.
+2. Known limits of the test autopilot, not port bugs (the quests load and
+   their monsters fight):
+   - "A Troublesome Pair": the Rathian flies to a nest the hunter can't
+     reach. It clears with `PSPRECOMP_MHFU_SUMMON`.
+   - Remobras (a flyer), Shakalaka, Tower area 130 (climbing), the Ioprey
+     count stall, Hermitaur on 089 (arena gate).
 
 ## Waiting on a person
 
