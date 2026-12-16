@@ -36,6 +36,7 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | `mhfu/bowguns_gestures.jpg` | `bf_o`, `bh_fire`, `bl_hunt`, `gs_hunt`, `gest` | Light and heavy bowgun firing with ○, a light-bowgun shot killing a Popo, the Great Sword kill, the gesture list and Wave |
 | `mhfu/widescreen.jpg` | `ws_off`, `ws_on` | 21:9 window (1904x816): left without WidenProjection (3D stretched), right with it (proportions kept, more scene at the sides) |
 | `mhfu/mouse_camera.jpg` | `mlook2`, `mlook` | The camera turning around the hunter from a scripted mouse turn (`PSPRECOMP_LOOK_FILE`) |
+| `mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
 | `mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
 
 ## Coded Arms (ULUS-10019)

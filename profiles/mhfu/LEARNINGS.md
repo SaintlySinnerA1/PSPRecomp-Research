@@ -2136,3 +2136,20 @@ to the first one, and RAM dumps confirmed both.
   appear. Regression `improve`.
 - More item ids from the RAM dump: 201 Disk Stone, 281-286 Sm / Med / Lg
   Monster Bone, Monster Bone+, Hrd / Hvy Monster Bone, 25 Monster Fluid.
+
+## 2026-12-15: Every Gallery entry plays; movie sound
+
+- From save_comrade the Gallery lists 17 entries (Opening, MHF2 Opening,
+  Proof of a Hero, Promotion Video, Startling Hunter, The Roaring King,
+  The Sly Hunter, Behold the Kut-Ku!, ...). Run `gall_all` played each for
+  ~500 vblanks: Down, ✕, then ○.
+  - 8 are PMF movies. `PSPRECOMP_MPEG_DIAG` names each file: 002f, 002e,
+    0032, 0033, 0036, 0038, 0035, 0039. Frames decode at stride 512.
+  - 9 are in-engine Ecology scenes rendered at full resolution.
+- Shots of a PMF movie are 480x272. A montage crop sized for the 1440x816
+  game picture shows them tiled three times across the top: not a bug.
+- Movie sound: the intro was recorded with `PSPRECOMP_FRAME_LIMIT=1` and
+  `PSPRECOMP_AUDIO_WAV`. It is loud all through the movie, and the ATRAC
+  path returns 8192-byte blocks. Without the frame limiter the WAV is
+  silent: the run goes faster than the audio clock.
+- Not reached: PMF files 0031, 0034, 0037 and 003a-003e.
