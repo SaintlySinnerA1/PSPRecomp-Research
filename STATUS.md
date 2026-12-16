@@ -47,14 +47,15 @@ change to shared code is checked against it.
 2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
    (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
    `aimbow`). Its leftovers, none of them port bugs:
-   - Remobras: quest cleared at real HP (10/10 across the Tower). The
-     Tower's areas 130/129/128 hide their exits; the adapter reads them, and
-     a test-only warp (`PSPRECOMP_HUNT_WARP`) gets past area 130's root.
-   - Shakalaka: 4 of 5 kills; the fifth never spawned. Some monster slots
-     sit parked at a spawn point and can't be hurt (lead: +0x334 = 0).
-   - Heavy bowgun: hits at range; up close the herd blocks its shots.
-   - Still melee-era limits: the Ioprey count stall, Hermitaur on 089
-     (arena gate), "A Troublesome Pair" (clears with `PSPRECOMP_MHFU_SUMMON`).
+   - Cleared by the bot at real HP: Remobras (Tower), Shakalakas, Hermitaur
+     Buffet (arena) and A Troublesome Pair (no summon switch). Hidden exit
+     records are read, a test-only warp (`PSPRECOMP_HUNT_WARP`) gets past
+     walls, ledges and nests, and the bot goes by the game's own slain
+     count (`slain_count`).
+   - Heavy bowgun: works once the pouch has ammo (reload is ○).
+   - Open: Ioprey Hunting ends at 17 of 20 in every run (same split over
+     three areas); the late "area 7" Ioprey never appear. Bot or port is not
+     known yet.
 
 ## Waiting on a person
 
@@ -89,6 +90,11 @@ change to shared code is checked against it.
     10/10 at real HP. The adapter now finds exits the Tower's areas don't
     list in their table (records just before it); test-only warp
     `PSPRECOMP_HUNT_WARP` (adapter `teleport`) gets past area 130's root.
+  - Test bot leftovers: Shakalaka (warp beside a target on a ledge),
+    Hermitaur Buffet (camp exits after its spots; waits in the arena) and A
+    Troublesome Pair (no summon) cleared at real HP. Adapter version 8:
+    `slain_count(kind)`, the game's own per-kind kill count. Heavy bowgun
+    needed ammo in the pouch. Ioprey Hunting still ends at 17 of 20.
 
 - **2026-12-15**
   - Gathering complete: mining and bug catching (tool with □), fishing

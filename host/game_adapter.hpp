@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 7;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area; 7: aim_at(), player_weapon()
+constexpr int kGameAdapterVersion = 8;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area; 7: aim_at(), player_weapon(); 8: slain_count()
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -47,6 +47,7 @@ enum Capability : std::uint32_t {
     kCapGather = 1u << 11,    // gather points (plants, mining, bugs) in the current area
     kCapLandmarks = 1u << 12, // area exits and the game's marked spots (beds, boxes, fishing)
     kCapAim = 1u << 13,       // point the player's drawn ranged weapon at a spot (test bots, NPC brains)
+    kCapSlainCount = 1u << 14, // the game's own count of monsters slain this quest, by kind
 };
 const char *capability_name(Capability capability);
 // "player" -> kCapPlayer; 0 if unknown.
@@ -189,6 +190,10 @@ public:
     // nothing is changed then. pitch_clamped is set when the point is above
     // or below what the weapon can aim at from here (step back and retry).
     virtual bool aim_at(const Vec3 & /*point*/, bool & /*pitch_clamped*/) { return false; }
+    // How many monsters of this kind (Actor::kind) the game counts as slain
+    // on the current quest (kCapSlainCount). Test bots go by it rather than
+    // by their own count.
+    virtual bool slain_count(std::int32_t /*kind*/, std::int32_t &) const { return false; }
     // How the player character moves over the collision mesh, for route
     // planning: ledge heights it climbs onto by walking into them, heights it
     // drops from safely, and the steepest floor (least normal y). 0 = use the

@@ -2262,3 +2262,58 @@ to the first one, and RAM dumps confirmed both.
   change (130 -> 129 in runs `tower_e` and `tower_f`). The hunter
   object holds its position three times, at +0x80, +0x240 and +0x250;
   writing only +0x80 did nothing (the game put it back from the others).
+
+## 2026-12-16: Test bot leftovers: Hermitaur Buffet, Shakalaka, Pair, heavy bowgun, Ioprey
+
+- **The game's slain count.** A halfword per monster kind from 0x09A0619C
+  counts the kills of the current quest. RAM dumps every 250 vblanks across
+  the first kills: Ioprey (kind 25) went 0, 1, 2, 3 at 0x09A061CE, and
+  Hermitaurs (66) at 0x09A06220, 82 bytes = 41 kinds further on; no other
+  byte followed the kills. Rathalos (1) + Rathian (11) counted 1 and 2 in A
+  Troublesome Pair. A Popo killed on the training quest stayed 0, so only
+  the quest's targets count. Adapter `slain_count(kind)`
+  (`kCapSlainCount`); the hunt logs `game count N` and goes by it when it
+  is higher than its own count.
+- **Hermitaur Buffet (LV★★★★ card 15, "Defeat 20 Hermitaurs") is cleared**
+  (run `hbuf_d`, save_cleared36). It is on an arena map: camp 089, then
+  arena 091, where Hermitaurs keep walking in.
+  - Camp 089's table lists no exits either. Its records sit right after
+    its spots: three records at one exit (6754, 10000) r 600, to 90, 91 and
+    82; the game took 91. The adapter reads them there when none lie
+    before the table.
+  - Arena 091 has no exit records at all. The hunt used to stop there
+    ("nothing left to hunt"); in an area with no exits it now waits for
+    more monsters while the goal is not met.
+  - The game cleared at 20 while the hunter had counted 19 (the reason for
+    the slain count above).
+- **"Seeking the Strange Mask" (Shakalakas, slay 5) is cleared** with the
+  bow (run `shaka_w2`, save `save_shaka_w2`). The fifth Shakalaka stood on
+  a ledge in Jungle area 35, about 150 units above the hunter; the hunter
+  got no closer than 430 units and no arrow landed. With
+  `PSPRECOMP_HUNT_WARP` a target that cannot be reached or hurt is now
+  warped beside (150 units off, at its height) instead of skipped, at most
+  once per 3000 vblanks each. The parked ghost slot (0x090CE6D0) took no
+  damage even from 126 units, so it really is not there.
+- **Far exits with no route are warped to as well.** Jungle 32 -> 40,
+  42 -> 43 and 33 -> 37 had no route and were never visited.
+- **A Troublesome Pair (LV★★★★★★ card 1) clears at real HP without
+  `PSPRECOMP_MHFU_SUMMON`** (run `pair_w1`, save_cleared59 with -Talk 9
+  -TalkShift 3000): the warp took the hunter into Rathian's nest (area 40).
+  Kills at 51161 and 119421.
+- **Heavy bowgun: it had no ammo.** The ammo line of the HUD was empty;
+  with `PSPRECOMP_MHFU_POUCH=96:99,97:99` the Shooter's Barrel hits (6 per
+  shot on a Popo, 102 HP) and killed one (run `gun_line4`). Reload is ○
+  (`PSPRECOMP_HUNT_RELOAD=0x2000:150`); the earlier runs pressed △, the
+  fire button. A monster standing in the line of fire now becomes the
+  target if it is a hunted kind, or is stepped around (sideways) if not.
+- **Ioprey Hunting (slay 20) stays open at 17.** The game's count agrees
+  with the hunter's, so it is not a miscount. Three runs ended at 17 with
+  the same split: 6 in Volcano stage 063, 9 in 064, 2 in 079. With roaming
+  that goes back to an area with kills once 6000 vblanks have passed since
+  the last visit, the 17th came at vblank 80391 instead of 118421 (run
+  `iop_e`), and then no Ioprey appeared anywhere for the remaining 110,000
+  vblanks. Going straight back and forth between two kill areas brought no
+  respawn at all (run `iop_d`, 15). A walkthrough says area 7 gets Ioprey
+  only after enough time passes; no run has seen that. Whether this is the
+  bot (an area or condition it never meets) or the port (a timed spawn
+  that never fires) is not known yet. No exit leads to stage 066.

@@ -2803,6 +2803,7 @@ void run_walk(psprecomp::GuestMemory &memory) {
 std::uint32_t hunt_buttons = 0u;
 bool hunt_busy = false;  // the hunt has started and is not done
 std::uint64_t g_hunt_kills = 0u;  // for the stall watch
+std::uint64_t g_hunt_game_kills = 0u;  // the game's own count of the hunted kinds (kCapSlainCount)
 
 float g_steer_dir[2] = {0.0f, 0.0f};  // world direction of the last steer_stick (for the blocked watch)
 std::uint64_t g_steer_at = 0u;
@@ -2893,6 +2894,26 @@ void run_hunt() {
     host::Vec3 player = camera.target;
     host::game().player_position(player);
     const float me[3] = {player.x, player.y, player.z};
+    // With PSPRECOMP_HUNT_KIND set, the game's own count of those kinds
+    // slain (logged when it changes) is used when it is higher: the
+    // hunter's count is not the game's (Genprey 19 against 20; Hermitaur
+    // Buffet cleared at 20 when the hunter had counted 19, 2026-12-16). A
+    // monster the quest does not ask for is not counted (a Popo on the
+    // training quest stayed 0), so the hunter's own count stays too.
+    if (!kinds.empty() && host::game().has(host::kCapSlainCount)) {
+        static std::int64_t counted = -1;
+        std::int64_t n = 0;
+        bool known = true;
+        for (const int k : kinds) {
+            std::int32_t c = 0;
+            if (host::game().slain_count(k, c)) n += c; else known = false;
+        }
+        if (known) g_hunt_game_kills = static_cast<std::uint64_t>(n);
+        if (known && n != counted) {
+            counted = n;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " game count " << n << "\n";
+        }
+    }
     const auto distance_to = [&](const host::Vec3 &p) { return std::hypot(p.x - me[0], p.z - me[2]); };
     const auto tap = [&](std::uint32_t mask, std::uint64_t period) {
         if ((display_vblank_index - phase_since) % period < 6u) hunt_buttons |= mask;
@@ -2935,6 +2956,7 @@ void run_hunt() {
     // longest ago. Fewest visits sent the hunter between 39 and the camp
     // (a dead end) again and again until the counts caught up (2026-12-12).
     static std::map<int, std::uint64_t> last_visit;
+    static std::map<int, std::uint32_t> kills_in;  // area -> kills made there
     static std::uint64_t area_since = 0u;
     if (have_area && here != last_area) {
         came_from = last_area;
@@ -2991,7 +3013,17 @@ void run_hunt() {
             if (heading_to < 0)
                 for (int next : links[here]) {
                     const auto seen = [&](int a) { const auto it = last_visit.find(a); return it == last_visit.end() ? 0u : it->second; };
-                    if (heading_to < 0 || seen(next) < seen(heading_to)) heading_to = next;
+                    // Areas with kills come first once 6000 vblanks have
+                    // passed since the last visit: Ioprey respawn in only
+                    // three Volcano areas, and touring all ten let the quest
+                    // time run out at 17 of 20; going straight back and
+                    // forth between two of them brought no respawn at all
+                    // (15, 2026-12-16).
+                    const auto rank = [&](int a) {
+                        const bool ripe = kills_in.count(a) != 0u && display_vblank_index > seen(a) + 6000u;
+                        return std::make_pair(ripe ? 0 : 1, seen(a));
+                    };
+                    if (heading_to < 0 || rank(next) < rank(heading_to)) heading_to = next;
                 }
             if (heading_to < 0) return false;
             if (to < 0)
@@ -3086,7 +3118,11 @@ void run_hunt() {
             break;
         }
         case RouteStep::Failed:
-            if (std::hypot(gx - me[0], gz - me[2]) < 2500.0f) {
+            // With PSPRECOMP_HUNT_WARP a far exit is tried too: the straight
+            // walk ends in the warp above (MHFU Jungle 32 -> 40 and 42 -> 43
+            // had no route and were never visited, 2026-12-16).
+            if (std::hypot(gx - me[0], gz - me[2]) < 2500.0f ||
+                (parse_environment_u64("PSPRECOMP_HUNT_WARP") != 0u && host::game().has(host::kCapTeleport))) {
                 straight_from = here;
                 straight_to = heading_to;
                 straight_until = display_vblank_index + 900u;
@@ -3108,6 +3144,7 @@ void run_hunt() {
             if (target != nullptr) {  // it died
                 ++kills;
                 ++g_hunt_kills;
+                if (have_area) ++kills_in[here];
                 body = target->position;
                 carved = 0u;
                 phase = Phase::Carve;
@@ -3149,7 +3186,7 @@ void run_hunt() {
                 // area the hunter is in, so when this one runs dry and more
                 // kills are wanted, go to the least-visited neighbouring area.
                 static const bool roam = parse_environment_u64("PSPRECOMP_HUNT_ROAM") != 0u;
-                if (roam && kills < kills_wanted && have_area) {
+                if (roam && std::max(kills, g_hunt_game_kills) < kills_wanted && have_area) {
                     if (display_vblank_index < area_since + 240u) return;  // its monsters may not be loaded yet
                     static std::uint64_t census_for = ~0ull;
                     if (census_for != area_since) {  // once per visit: what lives here
@@ -3202,12 +3239,28 @@ void run_hunt() {
                     bool waiting = false;
                     for (const auto &[key, when] : blocked)
                         if (key.first == here && display_vblank_index < when + 3000u) waiting = true;
-                    if (waiting && kills < kills_wanted) {
+                    if (waiting && std::max(kills, g_hunt_game_kills) < kills_wanted) {
                         static std::uint64_t told = 0u;
                         if (display_vblank_index > told + 3000u) {
                             told = display_vblank_index;
                             std::cerr << "[hunt] vblank=" << display_vblank_index << " every exit of area " << here
                                       << " failed; waiting to try them again\n";
+                        }
+                        return;
+                    }
+                    // An area with no exits at all is an arena: the quest's
+                    // monsters come in waves. Wait for the next one (MHFU
+                    // Hermitaur Buffet, Desert 091: four, then more walked
+                    // in after the hunt had stopped, 2026-12-16).
+                    bool any_exit = !links[here].empty();
+                    for (const auto &[key, when] : blocked)
+                        if (key.first == here) any_exit = true;
+                    if (!any_exit && std::max(kills, g_hunt_game_kills) < kills_wanted) {
+                        static std::uint64_t told = 0u;
+                        if (display_vblank_index > told + 3000u) {
+                            told = display_vblank_index;
+                            std::cerr << "[hunt] vblank=" << display_vblank_index << " area " << here
+                                      << " has no exits; waiting for more monsters\n";
                         }
                         return;
                     }
@@ -3251,6 +3304,26 @@ void run_hunt() {
             return;
         }
         const float d = distance_to(target->position);
+        // PSPRECOMP_HUNT_WARP (test bots): a target the hunter cannot reach
+        // or cannot hurt is warped next to (150 units on the hunter's side, at
+        // the target's height) instead of skipped, at most once per 3000
+        // vblanks each. A Shakalaka on a ledge in Jungle area 35 stayed 430
+        // units off and took no arrow (2026-12-16).
+        const auto warp_beside = [&]() {
+            static const bool on = parse_environment_u64("PSPRECOMP_HUNT_WARP") != 0u && host::game().has(host::kCapTeleport);
+            static std::uint32_t last_id = 0u;
+            static std::uint64_t last_at = 0u;
+            if (!on || (last_id == target_id && display_vblank_index < last_at + 3000u)) return false;
+            const float k = d > 1.0f ? 150.0f / d : 0.0f;
+            const host::Vec3 to{target->position.x + (me[0] - target->position.x) * k, target->position.y + 30.0f,
+                                target->position.z + (me[2] - target->position.z) * k};
+            if (!host::game().teleport(to)) return false;
+            last_id = target_id;
+            last_at = display_vblank_index;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " warped beside 0x" << std::hex << target_id << std::dec
+                      << " at (" << to.x << "," << to.y << "," << to.z << ")\n";
+            return true;
+        };
         static const std::uint64_t log_every = parse_environment_u64("PSPRECOMP_HUNT_LOG");
         if (log_every != 0u && display_vblank_index % log_every == 0u)
             std::cerr << "[hunt] vblank=" << display_vblank_index << " me (" << me[0] << "," << me[2] << ") target ("
@@ -3263,6 +3336,11 @@ void run_hunt() {
         // (half the range) before it is given up (see the aim branch).
         static std::uint32_t close_in = 0u;
         if (d > (aim_mode && target_id == close_in ? range * 0.5f : range)) {
+            if (display_vblank_index - best_since > 600u && warp_beside()) {
+                best = 1e9f;
+                best_since = display_vblank_index;
+                return;
+            }
             if (display_vblank_index - best_since > 600u) {
                 // The next try uses the other grid: this skip comes before the
                 // follower's own stall count reaches all walls, and a hunter
@@ -3322,6 +3400,47 @@ void run_hunt() {
             }
         } else if (aim_mode) {
             best_since = display_vblank_index;
+            // Another monster in the line of fire takes the shots: the heavy
+            // bowgun's shells hit the herd's front Popo, never the one aimed
+            // at (2026-12-16). A hunted kind there becomes the target; any
+            // other is stepped around (sideways, away from it).
+            const host::Actor *in_line = nullptr;
+            {
+                const float tx = target->position.x - me[0], tz = target->position.z - me[2];
+                const float l2 = tx * tx + tz * tz;
+                float nearest_t = 1.0f;
+                for (const host::Actor &a : actors) {
+                    if (l2 < 1.0f || a.id == target_id || a.hp <= 0.0f || elsewhere(a)) continue;
+                    const float ax = a.position.x - me[0], az = a.position.z - me[2];
+                    const float t = (ax * tx + az * tz) / l2;
+                    if (t <= 0.05f || t >= 0.95f || std::fabs(ax * tz - az * tx) / std::sqrt(l2) > 80.0f) continue;
+                    if (t < nearest_t) { nearest_t = t; in_line = &a; }
+                }
+            }
+            static std::uint64_t aside_until = 0u;
+            static float aside_x = 0.0f, aside_z = 0.0f;
+            if (in_line != nullptr && display_vblank_index >= aside_until) {
+                if (kinds.empty() || std::find(kinds.begin(), kinds.end(), in_line->kind) != kinds.end()) {
+                    std::cerr << "[hunt] vblank=" << display_vblank_index << " 0x" << std::hex << in_line->id << std::dec
+                              << " is in the line of fire; it is the target now\n";
+                    target_id = in_line->id;
+                    best = distance_to(in_line->position);
+                    best_hp = in_line->hp;
+                    return;
+                }
+                const float tx = target->position.x - me[0], tz = target->position.z - me[2];
+                const float side = (in_line->position.x - me[0]) * tz - (in_line->position.z - me[2]) * tx > 0.0f ? 1.0f : -1.0f;
+                const float l = std::max(1.0f, std::hypot(tx, tz));
+                aside_x = -tz / l * side;
+                aside_z = tx / l * side;
+                aside_until = display_vblank_index + 40u;
+                std::cerr << "[hunt] vblank=" << display_vblank_index << " kind " << in_line->kind << " is in the line of fire; stepping aside\n";
+            }
+            if (display_vblank_index < aside_until) {
+                const host::Vec3 to{me[0] + aside_x * 200.0f, me[1], me[2] + aside_z * 200.0f};
+                if (!on_exit_pad(to)) walk_to(to, 200.0f);
+                return;
+            }
             const host::Vec3 point{target->position.x, target->position.y + aim_height, target->position.z};
             bool clamped = false;
             const bool aimed = host::game().aim_at(point, clamped);
@@ -3350,6 +3469,10 @@ void run_hunt() {
                           << " from " << d << "; closing in\n";
                 close_in = target_id;
                 aimed_for = 0u;
+            }
+            if (aimed_for > give_up && warp_beside()) {
+                aimed_for = 0u;
+                return;
             }
             if (aimed_for > give_up) {
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " no damage on 0x" << std::hex << target_id << std::dec
@@ -3414,7 +3537,7 @@ void run_hunt() {
         std::cerr << "[hunt] vblank=" << display_vblank_index
                   << (gone ? " body carved out after " : " body still there after ") << carved << " carve taps\n";
         target_id = 0u;
-        phase = kills >= kills_wanted ? Phase::Done : Phase::Seek;
+        phase = std::max(kills, g_hunt_game_kills) >= kills_wanted ? Phase::Done : Phase::Seek;
         if (phase == Phase::Done) std::cerr << "[hunt] done (kills " << kills << ")\n";
     }
 }

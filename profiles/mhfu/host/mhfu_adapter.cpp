@@ -153,7 +153,7 @@ public:
 
     std::uint32_t capabilities() const override {
         return host::kCapPlayer | host::kCapCamera | host::kCapHealth | host::kCapActors | host::kCapWorldMesh |
-               host::kCapGather | host::kCapLandmarks | host::kCapArea | host::kCapAim | host::kCapTeleport;
+               host::kCapGather | host::kCapLandmarks | host::kCapArea | host::kCapAim | host::kCapTeleport | host::kCapSlainCount;
     }
 
     // ---- Ranged aim (kCapAim) ----------------------------------------------
@@ -298,6 +298,16 @@ public:
     }
 
     // The stage id of the area the hunter is in (98 = Snowy Mountains camp).
+    // Slain this quest, a halfword per kind from 0x09A0619C. RAM dumps every
+    // 250 vblanks across the first kills (2026-12-16): Ioprey (kind 25) went
+    // 0, 1, 2, 3 at 0x09A061CE and Hermitaurs (66) at 0x09A06220, 82 bytes
+    // = 41 kinds further on; no other byte followed the kills.
+    bool slain_count(std::int32_t kind, std::int32_t &out) const override {
+        if (runtime_ == nullptr || kind < 0 || kind >= 256) return false;
+        out = runtime_->memory().aot_load16(0x09A0619Cu + static_cast<std::uint32_t>(kind) * 2u);
+        return true;
+    }
+
     bool area_id(std::int32_t &out) const override {
         if (runtime_ == nullptr) return false;
         GuestMemory &m = runtime_->memory();
@@ -371,6 +381,9 @@ public:
         // other). RAM dumps in all three, 2026-12-16; an area whose table
         // does point at its exits has no records there. When the table lists
         // no exits, read the records before it while they look like exits.
+        // The Desert camp (stage 089) keeps them right after its spots
+        // instead: three records at one exit, to 90, 91 and 82 (RAM dump in
+        // the camp, 2026-12-16). Those are read when none lie before.
         const auto looks_like_exit = [&](std::uint32_t r) {
             const std::uint32_t to = m.aot_load32(r);
             const float radius = f(r + 16u), height = f(r + 20u), x = f(r + 4u), z = f(r + 12u);
@@ -383,6 +396,14 @@ public:
             if (before > 0u) {
                 exits = table - before * 52u;
                 exit_count = before;
+            } else if (in_ram(spots) && spot_count >= 0) {
+                const std::uint32_t after = spots + static_cast<std::uint32_t>(spot_count) * 24u;
+                std::uint32_t n = 0u;
+                while (n < 16u && in_ram(after + n * 52u) && after + (n + 1u) * 52u <= table && looks_like_exit(after + n * 52u)) ++n;
+                if (n > 0u) {
+                    exits = after;
+                    exit_count = n;
+                }
             }
         }
         for (std::uint32_t i = 0; in_ram(exits) && i < exit_count && i < 16u; ++i) {
