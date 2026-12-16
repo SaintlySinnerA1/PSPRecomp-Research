@@ -93,6 +93,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_DMAC_DIAG=1` *(MHFU)* | sceDmacMemcpy copies of 64 KB or more |
 | `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default) |
 | `PSPRECOMP_RTC_FIXED=<unix seconds>` | The PSP clock (sceRtcGetCurrentTick) starts at that time and advances 1/60 s per vblank instead of following the PC clock. Games that seed random numbers from the clock then repeat every roll, so a run can be replayed exactly (MHFU: quest start areas, fish bites) |
+| `PSPRECOMP_LOOK_FILE=<path>` | "yaw pitch" radians added to the mouse look every vblank, re-read every 6 vblanks: tests the mouse camera without a mouse (Coded Arms; MHFU yaw only) |
+| `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; the right-drag mouse camera is off |
 | `PSPRECOMP_INPUT_DIAG=1` | Pad state the game reads |
 
 ## Performance

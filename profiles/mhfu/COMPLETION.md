@@ -66,8 +66,8 @@ Some items (feel, long play sessions) need a person to play.
 | Item | State | Notes |
 |---|---|---|
 | Keyboard and controller | 🟡 | scripted pad input verified; not yet played by a person |
-| Higher resolution, widescreen | ⬜ | |
-| Mouse camera | ⬜ | |
+| Higher resolution, widescreen | ✅ | `InternalScale` up to 8 (3840x2176, checked) or any `InternalWidth`/`InternalHeight`. Widescreen: a window wider than 16:9 shows more world at the sides (21:9 checked); the host narrows each 3D projection (`[Widescreen] WidenProjection`) and keeps the HUD and menus in the middle 16:9. Full-screen 2D pictures (title, loading) stretch; objects culled by the game's own 16:9 view may pop in at the far edges (2026-12-15) |
+| Mouse camera | ✅ | Hold the right mouse button and move the mouse: the camera turns around the hunter through the game's own yaw, so collision, L recentre and the minimap follow. Horizontal only (the game tilts between fixed presets). Checked with a scripted turn (`PSPRECOMP_LOOK_FILE`); a person has not tried it yet (2026-12-15) |
 
 ## 7. Out of scope for now
 - Ad hoc multiplayer (needs networking; later).

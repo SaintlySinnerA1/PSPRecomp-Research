@@ -49,6 +49,7 @@ psprecomp_add_game(
         host/mhfu_overlays.cpp   # swaps overlay code registrations
         host/mhfu_hle.cpp        # imports only MHFU needs so far
         host/mhfu_font.cpp       # sceLibFont from Windows GDI
+        host/mhfu_camera.cpp     # mouse camera (right-drag)
     LIBRARIES mhfu_generated_main mhfu_generated_ovl
     INCLUDES "${MHFU_GENERATED_DIR}"
     RE_DIR "${MHFU_RE_DIR}"

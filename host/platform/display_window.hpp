@@ -84,6 +84,12 @@ struct HostInputState {
 // whose clicks confirm and back out.
 void display_window_set_gameplay(bool gameplay) noexcept;
 
+// Mouse look without the shooter layout: while this is set (by a game whose
+// own keys stay as they are, MHFU), holding the right mouse button and moving
+// the mouse turns the camera (display_window_take_look). The pointer is not
+// grabbed, and the right button does not back out of menus meanwhile.
+void display_window_set_mouse_look(bool mouse_look) noexcept;
+
 // Whether the in-game map is up. Only SELECT closes it, so Esc does that
 // there instead of its usual back (circle), which the map ignores.
 void display_window_set_map(bool map) noexcept;

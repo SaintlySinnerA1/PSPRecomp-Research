@@ -2077,3 +2077,44 @@ to the first one, and RAM dumps confirmed both.
   Popo at vblank 19029 (run `gs_hunt`), just after the old 19000 cutoff.
   All 11 weapon types now fight: ten kill a Popo under the autopilot, and
   the heavy bowgun fires but the autopilot cannot aim it.
+
+## 2026-12-15: PC extras: higher resolution, widescreen, mouse camera
+
+- **Higher resolution** was already in place. `InternalScale=8` renders
+  3840x2176 (run `hires`), with no slowdown at test speed.
+  `InternalResolutionMode=Custom` takes any InternalWidth/InternalHeight.
+- **Widescreen.**
+  - The shared widescreen code expected the game to build a wider camera
+    itself, as VCS does through its aspect function. MHFU builds a 16:9 one.
+  - New `[Widescreen] WidenProjection=true`: when the GE projection matrix
+    completes, the host scales its clip-X column (entries 0, 4, 8, 12) by
+    1/stretch. The window stretches the frame back, so shapes keep their
+    proportions and more of the world shows.
+  - The existing DX12 HUD shrink keeps the 2D interface in the middle 16:9.
+  - Checked at 1904x816 (21:9) against WidenProjection=false. Off, the 3D is
+    stretched; on, the hunter keeps his shape and the sides show more snow
+    and mountains (runs `ws_on`, `ws_off`).
+  - Menus and dialogue stay centred. Full-screen 2D pictures (title logo,
+    loading screen) are stretched.
+  - The game still culls with its own 16:9 view, so objects may pop in at
+    the far edges. Pokee (MIT) instead writes the game's aspect field at
+    [0x089CBD04]+0x8, which also widens culling: a better fix if pop-in
+    shows.
+  - MHFUNative.ini now has `AspectRatio=Stretch` and widescreen on. At 16:9
+    nothing changes. Its header no longer says Coded Arms, and the Coded
+    Arms-only keys are gone (their defaults are the same).
+- **Mouse camera.** Hold the right mouse button and move the mouse.
+  - Hook on the camera update 0x08886E50: the camera is the argument +
+    0xA0; the yaw target is at +0x80 and the drawn yaw at +0x82, u16 with
+    65536 to a turn (facts from Pokee's notes, MIT; our own code). The mouse
+    turn is added to both just before the update, so the game's collision,
+    L recentre and minimap follow.
+  - The window's new `display_window_set_mouse_look` turns on right-drag look
+    without the shooter key layout or pointer capture, and the right button
+    stops backing out of menus meanwhile.
+  - It is on while the camera update has run in the last 10 vblanks.
+  - Horizontal only: the game tilts between fixed presets (D-pad up/down).
+  - Tested with `PSPRECOMP_LOOK_FILE` (0.01 rad per vblank): the view
+    circles the hunter while the walk autopilot still reaches its target. A
+    rising yaw turns the view left, which is the mouse-left direction (runs
+    `mlook`, `mlook2`).

@@ -47,10 +47,7 @@ change to shared code is checked against it.
      can't reach.
    - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
    - The Data Install option.
-2. **PC extras** (part of "done": this is a port):
-   - higher resolution and widescreen
-   - mouse camera
-3. Then report MHFU as finished.
+2. Then report MHFU as finished.
 
 ## Waiting on a person
 
@@ -83,6 +80,8 @@ change to shared code is checked against it.
     set as partner, and went on a hunt (save `save_comrade`).
   - Bowguns fire with ○ (△ only reloads); every weapon type fights.
     Gestures work.
+  - PC extras: up to 8x resolution, widescreen (WidenProjection),
+    right-drag mouse camera.
   - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
     by watching many test runs: no stutter seen.
   - Added this STATUS page.

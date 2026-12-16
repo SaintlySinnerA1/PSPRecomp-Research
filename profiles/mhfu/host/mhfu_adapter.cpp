@@ -4,6 +4,7 @@
 
 #include "game_adapter.hpp"
 
+#include "mhfu_camera.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_overlays.hpp"
 
@@ -553,6 +554,7 @@ public:
     void install(psprecomp::Runtime &runtime) override {
         runtime_ = &runtime;
         mhfu::install_hle(runtime);
+        mhfu::install_mouse_camera(runtime);
     }
 
     // Combat test switches (docs/DIAGNOSTICS.md), off unless set:
@@ -836,6 +838,7 @@ public:
     }
 
     void on_vblank(GuestMemory &m) override {
+        mhfu::mouse_camera_vblank();
         log_zenny(m);
         apply_test_wealth(m);
         apply_test_pouch(m);

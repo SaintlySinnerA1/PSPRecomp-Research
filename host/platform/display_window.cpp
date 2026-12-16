@@ -164,6 +164,8 @@ struct WindowState {
     // True while the player is in control (set from the game's own state by
     // display_window_set_gameplay). Picks the key layout and grabs the mouse.
     std::atomic<bool> gameplay{false};
+    // Right-drag mouse look (display_window_set_mouse_look).
+    std::atomic<bool> mouse_look{false};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
     // Options > Control type, 0..3, and Free look > Invert Y-axis
@@ -542,6 +544,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
     }
     case WM_RBUTTONDOWN:
         if (!state.mouse_captured.load(std::memory_order_relaxed) &&
+            !state.mouse_look.load(std::memory_order_relaxed) &&
             !state.gameplay.load(std::memory_order_relaxed))
             state.menu_back_clicks.fetch_add(1, std::memory_order_relaxed);
         return 0;
@@ -580,7 +583,8 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
                     (raw->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
                     state.mouse_dx.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
                     state.mouse_dy.fetch_add(raw->data.mouse.lLastY, std::memory_order_relaxed);
-                    if (state.mouse_captured.load(std::memory_order_relaxed)) {
+                    if (state.mouse_captured.load(std::memory_order_relaxed) ||
+                        (state.mouse_look.load(std::memory_order_relaxed) && key_down(VK_RBUTTON))) {
                         state.look_dx.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
                         state.look_dy.fetch_add(raw->data.mouse.lLastY, std::memory_order_relaxed);
                     }
@@ -1284,6 +1288,15 @@ void display_window_set_gameplay(bool gameplay) noexcept {
         PostMessageW(window, kMessageCapture, 0, 0);
 }
 
+void display_window_set_mouse_look(bool mouse_look) noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    if (state.mouse_look.exchange(mouse_look, std::memory_order_relaxed) != mouse_look) {
+        state.look_dx.store(0, std::memory_order_relaxed);
+        state.look_dy.store(0, std::memory_order_relaxed);
+    }
+}
+
 void display_window_set_map(bool map) noexcept {
     if (!display_window_enabled()) return;
     window_state().map.store(map, std::memory_order_relaxed);
@@ -1444,6 +1457,7 @@ std::uint32_t display_window_buttons() { return 0u; }
 void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128u; }
 HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
+void display_window_set_mouse_look(bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
 void display_window_set_control_type(int) noexcept {}
 void display_window_set_game_invert_y(bool) noexcept {}

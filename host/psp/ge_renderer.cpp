@@ -593,7 +593,34 @@ void update_ge_transform_state(GeTransformState &state, std::uint32_t command,
         const std::uint32_t index = state.projection_cursor & 0xFu;
         state.projection[index] = decode_float24(data);
         state.projection_cursor = (index + 1u) & 0xFu;
-        if (index == 15u) ge_gpu_backend_note_view(state.view, state.projection);
+        if (index == 15u) {
+            // Widescreen for games that keep a 16:9 camera: scale clip X by
+            // 1/stretch (column-major, so entries 0, 4, 8, 12). The window
+            // stretches the frame back, so shapes keep their proportions and
+            // more of the scene shows at the sides.
+            // The factor is fixed for the run; work it out once.
+            static float widen = 0.0f;  // 0 = not known yet, 1 = off
+            if (widen == 0.0f) {
+                const VcsConfiguration &config = vcs_configuration();
+                if (config.initialized) {
+                    widen = 1.0f;
+                    if (config.widescreen.enabled && config.widescreen.widen_projection) {
+                        const DisplaySurfaceDimensions output =
+                            resolve_display_surface_dimensions(config.display);
+                        const float stretch =
+                            widescreen_stretch_factor(config, output.width, output.height);
+                        if (std::isfinite(stretch) && stretch > 0.0f) widen = 1.0f / stretch;
+                    }
+                }
+            }
+            if (widen > 0.0f && std::abs(widen - 1.0f) > 1.0e-5f) {
+                state.projection[0] *= widen;
+                state.projection[4] *= widen;
+                state.projection[8] *= widen;
+                state.projection[12] *= widen;
+            }
+            ge_gpu_backend_note_view(state.view, state.projection);
+        }
         break;
     }
     case 0x40u:

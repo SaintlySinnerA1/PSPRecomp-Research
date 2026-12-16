@@ -181,6 +181,10 @@ struct WidescreenConfiguration {
     // 0/0 means "auto": derive the ratio from the presentation surface.
     std::uint32_t aspect_x{0u};
     std::uint32_t aspect_y{0u};
+    // The host narrows every 3D projection it receives so the picture widens
+    // without stretching. For games that do not build a wider camera
+    // themselves (VCS does, through its own aspect function).
+    bool widen_projection{false};
 };
 
 // Standalone ProperShaders.ini feature. Values normally supplied by the San
