@@ -2051,3 +2051,29 @@ to the first one, and RAM dumps confirmed both.
 - **Scripts:** the whole kitchen sequence is in run `kit_save`, using
   `PSPRECOMP_RTC_FIXED=1800000000` so the chefs' talk lands at the same time
   in every run.
+
+## 2026-12-15: Bowguns fire with ○; gestures work
+
+- **Bowgun buttons:** △ draws the gun, and △ again reloads ("LOADING"). ○
+  fires: a muzzle flash, one round off the clip, and "RELOAD" when the clip
+  is empty. ✕ rolls, and R + △ aims without firing.
+  - The 2026-12-10 runs tapped △, which only reloads; that is why no shot
+    ever landed.
+  - Both the Bone Shooter (light, `GEAR=6:70`) and the Shooter's Barrel
+    (heavy, `6:1`) fire, with Normal S Lv1 in the pouch (`POUCH=96:99`).
+- **Under the hunt autopilot:** `PSPRECOMP_HUNT_ATTACK=0x2000` fires, and a
+  △ tap every 500 vblanks in the button script reloads.
+  - The light bowgun killed a Popo (102 HP, killed at vblank 20193, run
+    `bl_hunt`).
+  - The heavy bowgun fires and empties its clip next to the Popos, but its
+    shots go wide: a drawn heavy bowgun turns too slowly for the
+    autopilot's facing nudges (run `bh_hunt2`, 10,000 vblanks, HP stayed
+    102). This is an autopilot aiming limit, not a port bug.
+- **Gestures:** Start opens the quest menu (Items, Combine, Quest Info,
+  Gestures, Advice, Pause). Down ×3, then ✕, lists 12 gestures (Wave, Bow,
+  Growl, Call, Dance, Cheer, Mad Head, Praise, Taunt, Frustrtd, Shake Hd,
+  Despair). ✕ on Wave makes the hunter wave (run `gest`).
+- **Great Sword:** with `RTC_FIXED` and more time, the Bone Blade killed its
+  Popo at vblank 19029 (run `gs_hunt`), just after the old 19000 cutoff.
+  All 11 weapon types now fight: ten kill a Popo under the autopilot, and
+  the heavy bowgun fires but the autopilot cannot aim it.

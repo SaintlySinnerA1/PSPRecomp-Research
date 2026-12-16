@@ -33,6 +33,7 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | `mhfu/treasure.jpg` | `hn_d`, `tres_b`, `tres_c`, `tres_gath`, `tres_give` | Treshi in the Guild Hall, the treasure quest card, departure, gathering, and treasure handed in at camp for 13000 points |
 | `mhfu/treasure_end.jpg` | `tres_end` | The treasure quest at its time limit: rewards, score screens (13000 points, High Score Updated), back in the Guild Hall |
 | `mhfu/comrade.jpg` | `kit_kchg`, `kit_conv`, `kit_act`, `cm_ore`, `cmh_ore`, `kit_save` | Kitchen Board Change → chef becomes a comrade (cutscene), partner set on the Comrade Board, Tap on a Volcano quest and in the Shogun Ceanataur fight, bed save |
+| `mhfu/bowguns_gestures.jpg` | `bf_o`, `bh_fire`, `bl_hunt`, `gs_hunt`, `gest` | Light and heavy bowgun firing with ○, a light-bowgun shot killing a Popo, the Great Sword kill, the gesture list and Wave |
 | `mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
 
 ## Coded Arms (ULUS-10019)

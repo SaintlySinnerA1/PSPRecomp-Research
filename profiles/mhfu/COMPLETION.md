@@ -48,8 +48,8 @@ Some items (feel, long play sessions) need a person to play.
 ## 4. Systems
 | Item | State | Notes |
 |---|---|---|
-| All 11 weapon types | 🟡 | all 11 starter weapons equip from the Item Box and their models render on the hunter (2026-12-10). Blademaster weapons fight: 7 of 8 starter types killed a Popo on the Elder quest (2026-12-10); the Great Sword did not in time. The bow kills a Popo; bowguns draw and load ammo but the autopilot does not fire them |
-| Item use, Combine, gestures | 🟡 | Drinking a Potion from the item bar works (regression `item`, 2026-12-10). Combining works (`combine`: Herb + Blue Mushroom = Potion). Gestures unchecked |
+| All 11 weapon types | ✅ | all 11 starter weapons equip from the Item Box and their models render on the hunter (2026-12-10). Ten kill a Popo under the hunt autopilot: 7 Blademaster types (2026-12-10), the Great Sword with more time, the bow (△) and the light bowgun (2026-12-15). Bowguns fire with ○ (△ draws and reloads); the heavy bowgun fires and empties its clip, but the autopilot cannot aim it (it turns too slowly when drawn) |
+| Item use, Combine, gestures | ✅ | Drinking a Potion from the item bar works (regression `item`, 2026-12-10). Combining works (`combine`: Herb + Blue Mushroom = Potion). Gestures: Start → Gestures lists all 12 and Wave plays (2026-12-15) |
 | Every code overlay loads without a missing function | 🟡 | static sweep (`tools/overlay_coverage.js`): every non-zero instruction in all 299 images is generated (2026-12-10); indirect entries mid-function only show up in play |
 
 ## 5. Presentation

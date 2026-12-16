@@ -42,16 +42,15 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Bowguns** firing under the autopilot; **gestures**.
-2. **Leftovers:**
+1. **Leftovers:**
    - Village "A Troublesome Pair": the Rathian flies to a nest the hunter
      can't reach.
    - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
    - The Data Install option.
-3. **PC extras** (part of "done": this is a port):
+2. **PC extras** (part of "done": this is a port):
    - higher resolution and widescreen
    - mouse camera
-4. Then report MHFU as finished.
+3. Then report MHFU as finished.
 
 ## Waiting on a person
 
@@ -82,6 +81,8 @@ change to shared code is checked against it.
     repeat exactly.
   - Felyne Comrade: a chef changed into a comrade at the Kitchen Board,
     set as partner, and went on a hunt (save `save_comrade`).
+  - Bowguns fire with ○ (△ only reloads); every weapon type fights.
+    Gestures work.
   - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
     by watching many test runs: no stutter seen.
   - Added this STATUS page.
