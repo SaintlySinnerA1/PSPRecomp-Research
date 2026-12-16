@@ -18,7 +18,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_CTRL_SCRIPT="v:buttons[:frames[:lx:ly]];..."` | Press PSP buttons at given vblanks (mask values in [PORTING_PLAYBOOK.md §10](PORTING_PLAYBOOK.md#10-input-and-testing)); `lx:ly` (0..255, 128 centre) holds the stick for the same frames |
 | `PSPRECOMP_WALK="start@x,z;x,z;u<vblank>"` + `PSPRECOMP_WALK_CAMERA=ptr` *(MHFU)* | Walk the player through world waypoints: the stick is recomputed every vblank from a camera block (eye at +0x20, target at +0x30). `u<vblank>` waits. `gX,Z` walks there by navmesh route (games with the `worldmesh` capability; ends early if the area changes). Logs `[walk]` reached / stuck |
 | `PSPRECOMP_NAV_FLOOR_NY`, `_STEP`, `_CLIMB`, `_DROP` | Navmesh overrides: the least floor normal y (0.7), the step height (45), ledge climbs and drops (the game adapter's `movement_limits()` sets the defaults; MHFU: drop 1500, no climb) |
-| `PSPRECOMP_GATHER=<vblank>` + `_BUTTON`, `_TAPS` (8), `_KINDS` (`p` plant, `m` mining, `b` bug), `_ROAM=N`, `_HOME=area` | Gather autopilot (games with the `gather` capability): route to the nearest wanted point, tap until it is used up, then the next. `_ROAM` takes N exits to explore further areas (games with `landmarks`); `_HOME` walks back to that area at the end. Waits for the walk and the hunt. Logs `[gather]`. MHFU: `_BUTTON=0x2000` |
+| `PSPRECOMP_GATHER=<vblank>` + `_BUTTON`, `_TOOL_BUTTON`, `_TAPS` (8), `_KINDS` (`p` plant, `m` mining, `b` bug, `o` other), `_ROAM=N`, `_HOME=area` | Gather autopilot (games with the `gather` capability): route to the nearest wanted point, tap until it is used up, then the next. `_TOOL_BUTTON` is tapped instead at mining and bug points (default `_BUTTON`). `_ROAM` takes N exits to explore further areas (games with `landmarks`); `_HOME` walks back to that area at the end. Waits for the walk and the hunt. Each area visit logs every gather point and landmark spot with the game's type number. Logs `[gather]`. MHFU: `_BUTTON=0x2000` (○, plants), `_TOOL_BUTTON=0x8000` (□, with the pickaxe or bugnet selected) |
 | walk step `b<mask>` in `PSPRECOMP_WALK` | Tap these buttons (6 vblanks down, 24 up), then the next step. Logs `[walk] tapped` |
 | walk step `xN` in `PSPRECOMP_WALK` | Walk into the exit to area N (games with `landmarks`); done when the area id is N |
 | `PSPRECOMP_NAV_PPM=<dir>` | Write the navmesh grid and each planned route as `nav_<vblank>.ppm` (top-down: green walkable by height, red blocked, yellow route). Logs `[mesh]` / `[nav]` |
@@ -92,6 +92,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_GE_SKIP_PCS=hex,hex,...` | Skip the draws at these display-list addresses (bisect which draw breaks a picture) |
 | `PSPRECOMP_DMAC_DIAG=1` *(MHFU)* | sceDmacMemcpy copies of 64 KB or more |
 | `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default) |
+| `PSPRECOMP_RTC_FIXED=<unix seconds>` | The PSP clock (sceRtcGetCurrentTick) starts at that time and advances 1/60 s per vblank instead of following the PC clock. Games that seed random numbers from the clock then repeat every roll, so a run can be replayed exactly (MHFU: quest start areas, fish bites) |
 | `PSPRECOMP_INPUT_DIAG=1` | Pad state the game reads |
 
 ## Performance

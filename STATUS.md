@@ -42,19 +42,17 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Fishing.** Mining and bug catching work (tool from the item bar, □).
-   Fishing points are not in the gather list; find one (bait + □).
-2. **Felyne Comrade:** hire one from the Felyne Granny and take it on a hunt.
-3. **Bowguns** firing under the autopilot; **gestures**.
-4. **Leftovers:**
+1. **Felyne Comrade:** hire one from the Felyne Granny and take it on a hunt.
+2. **Bowguns** firing under the autopilot; **gestures**.
+3. **Leftovers:**
    - Village "A Troublesome Pair": the Rathian flies to a nest the hunter
      can't reach.
    - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
    - The Data Install option.
-5. **PC extras** (part of "done": this is a port):
+4. **PC extras** (part of "done": this is a port):
    - higher resolution and widescreen
    - mouse camera
-6. Then report MHFU as finished.
+5. Then report MHFU as finished.
 
 ## Waiting on a person
 
@@ -80,7 +78,9 @@ change to shared code is checked against it.
 ## Log (newest first, about two weeks)
 
 - **2026-12-15**
-  - Mining and bug catching work: the tool is used with □, not ○.
+  - Gathering complete: mining and bug catching (tool with □), fishing
+    (□ to cast, ✕ on the bite). New switch PSPRECOMP_RTC_FIXED makes runs
+    repeat exactly.
   - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
     by watching many test runs: no stutter seen.
   - Added this STATUS page.

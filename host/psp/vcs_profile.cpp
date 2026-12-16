@@ -12809,6 +12809,16 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         const auto current_tick = []() -> std::uint64_t {
             // The wall clock, not the guest's virtual time: a save stamped with
             // the emulated uptime would read as the year 1 in the list.
+            // PSPRECOMP_RTC_FIXED=<unix seconds> starts the clock there and
+            // advances it with the vblank count instead, so a game that seeds
+            // its random numbers from the clock repeats the same rolls every
+            // run (MHFU: random quest start areas, fish bites).
+            static const char *fixed = std::getenv("PSPRECOMP_RTC_FIXED");
+            if (fixed != nullptr && *fixed != '\0') {
+                static const std::uint64_t base = std::strtoull(fixed, nullptr, 0) * 1000000ull;
+                return static_cast<std::uint64_t>(kDaysToUnixEpoch) * kMicrosecondsPerDay + base +
+                       display_vblank_index * 1000000ull / 60ull;
+            }
             const auto now = std::chrono::system_clock::now().time_since_epoch();
             const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
             return static_cast<std::uint64_t>(kDaysToUnixEpoch) * kMicrosecondsPerDay +

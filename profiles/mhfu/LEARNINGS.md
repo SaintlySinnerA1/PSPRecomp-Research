@@ -1982,3 +1982,35 @@ to the first one, and RAM dumps confirmed both.
   used up; the Bugnet stack went 10 -> 4.
 - The Volcano runs reached few points because its navmesh blocks most routes
   there (area 162 to 163/166). That is a navmesh gap, not a gathering problem.
+
+## 2026-12-15: Fishing works: bait and □ to cast, ✕ when the float goes under
+
+- **Where fishing points are:** fishing points are not in the gather list.
+  They are landmark spots of type 23 (0x17), in the same list as the camp's
+  red box (type 33). Each area visit now logs its spots too, as
+  `[gather] area A spot type T at x,z rR`.
+  - Snowy Mountains area 99 has one in the lake at (12191, 9448), r530.
+  - The Jungle has several. Some sit past water the navmesh cannot cross:
+    the area 1 ship deck stops the hunter at the edge, 388 from the centre.
+  - The walk step `p23` reaches the Snowy one.
+- **How to fish:** with bait selected in the item bar (Worm, Cricket...),
+  □ casts. When the float goes fully under, ✕ hooks the fish. □ and ○ do
+  nothing while the line is out. If the bite passes, the game says "You
+  didn't catch anything."
+- **Repeatable runs, a new shared switch:** `PSPRECOMP_RTC_FIXED=<unix
+  seconds>` makes sceRtcGetCurrentTick start at that time and advance
+  1/60 s per vblank, instead of reading the PC clock.
+  - MHFU seeds its random numbers from the clock, so before this every run
+    differed: G quest 3007 started in area 19 or 4 at random, and fish bit
+    at different times.
+  - With the switch, two runs gave byte-identical screenshots.
+  - The bite was then found with one cast and a screenshot every 6 vblanks:
+    the float is under from 20696 to 20726 (save_trained, Elder quest, walk
+    + `p23`, cast 17500, RTC 1800000000).
+  - ✕ at 20705 caught a Bomb Arrowana (run `det_x`); the Worm went 10 -> 9.
+- **Test pouch entries with count 0 only watch an item** (`230:0`); getting
+  one logs `[mhfu] pouch: item 230 0 -> 1`.
+- **Wrong turns:**
+  - The type 4 gather point in Snowy area 99 is the bug meadow beside the
+    lake, not fishing.
+  - Blind □ tapping for an hour caught nothing, because □ never hooks.
