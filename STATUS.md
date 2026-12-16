@@ -42,17 +42,16 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Felyne Comrade:** hire one from the Felyne Granny and take it on a hunt.
-2. **Bowguns** firing under the autopilot; **gestures**.
-3. **Leftovers:**
+1. **Bowguns** firing under the autopilot; **gestures**.
+2. **Leftovers:**
    - Village "A Troublesome Pair": the Rathian flies to a nest the hunter
      can't reach.
    - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
    - The Data Install option.
-4. **PC extras** (part of "done": this is a port):
+3. **PC extras** (part of "done": this is a port):
    - higher resolution and widescreen
    - mouse camera
-5. Then report MHFU as finished.
+4. Then report MHFU as finished.
 
 ## Waiting on a person
 
@@ -81,6 +80,8 @@ change to shared code is checked against it.
   - Gathering complete: mining and bug catching (tool with □), fishing
     (□ to cast, ✕ on the bite). New switch PSPRECOMP_RTC_FIXED makes runs
     repeat exactly.
+  - Felyne Comrade: a chef changed into a comrade at the Kitchen Board,
+    set as partner, and went on a hunt (save `save_comrade`).
   - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
     by watching many test runs: no stutter seen.
   - Added this STATUS page.

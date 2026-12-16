@@ -2014,3 +2014,40 @@ to the first one, and RAM dumps confirmed both.
   - The type 4 gather point in Snowy area 99 is the bug meadow beside the
     lake, not fishing.
   - Blind □ tapping for an hour caught nothing, because □ never hooks.
+
+## 2026-12-15: A Felyne Comrade joins a hunt
+
+- **Spots in the kitchen (stage013).** Rooms without gathering now list their
+  landmark spots too (`PSPRECOMP_GATHER=<vblank>` with `_KINDS=x` only
+  lists them).
+  - Type 1 at (4870, 6260) is the door: "□ Return to Bedroom / △ Select
+    Destination".
+  - Type 13 at (5038, 5274) is Order Food.
+  - Type 11 at (4640, 5430) is the Kitchen Board.
+  - Type 12 at (5450, 5725) is the Felyne Comrade Board.
+  - Type 7 at (5428, 5495) is not identified yet.
+- **Spots in the bedroom (stage066).** Type 5 at (2340, 640) is the bed
+  ("Save Game Data"), type 6 at (2100, 1300) the item box, type 10 at
+  (1900, 816) the bookshelf, and type 1 the two doors.
+- **Making a comrade.** No hired Felyne was a comrade: the Comrade Board
+  said "No Felyne Comrades available". The fix was the Kitchen Board:
+  - Change/Dismiss → Change → pick a chef → "Change this Felyne?". No is
+    the default, so press ← then ✕.
+  - A short cutscene plays and the chef (Tap) becomes a comrade.
+  - Comrade Board → Active/Reserve → Sel Comrade → Tap shows the comrade's
+    card and stamps a paw: Tap is the partner.
+  - In menus ✕ selects and ○ cancels.
+- **Walking in the kitchen.** The chefs start talking (tips, the first-visit
+  intro) when the hunter stands near their counter, and the walk stalls
+  during the talk. Walking from the door straight to a board avoids it:
+  4760,5520 → 4874,5464 → 5417,5730.
+- **New save, `runs/save_comrade`** (from save_gall, local only): bed save
+  right after Tap became the partner.
+- **On a quest.** On offline Guild Hall quest 1123 (Volcano) from that save,
+  the quest HUD lists "Hunter" and "Tap" with status icons, and Tap (green
+  helmet) follows the hunter between areas.
+  - With the hunt autopilot, Tap ran into the Shogun Ceanataur fight next to
+    the hunter (run `cmh_ore`).
+- **Scripts:** the whole kitchen sequence is in run `kit_save`, using
+  `PSPRECOMP_RTC_FIXED=1800000000` so the chefs' talk lands at the same time
+  in every run.

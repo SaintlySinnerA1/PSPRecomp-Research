@@ -3386,7 +3386,7 @@ void run_gather() {
     if (display_vblank_index < area_since + 120u) return;
     std::vector<host::GatherPoint> points;
     host::Vec3 me;
-    if (!host::game().gather_points(points) || !host::game().player_position(me)) return;
+    const bool have_points = host::game().gather_points(points) && host::game().player_position(me);
     static std::int32_t listed_area = -1;
     static std::uint64_t listed_since = 0u;
     if (listed_area != area || listed_since != area_since) {  // once per visit: every point and its game type
@@ -3402,6 +3402,7 @@ void run_gather() {
                     std::cerr << "[gather] area " << area << " spot type " << l.game_type << " at " << l.position.x << ','
                               << l.position.z << " r" << l.radius << '\n';
     }
+    if (!have_points) return;  // rooms without gathering still list their spots
     const auto walk_toward = [&](float gx, float gz) {
         host::CameraState camera;
         if (!host::game().camera(camera)) return;
