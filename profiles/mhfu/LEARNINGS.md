@@ -1555,7 +1555,7 @@ Genprey! (32), Blango Slaying Tactics (33).
 
 - ~~Minimap area shapes missing~~: fixed by the same alpha fix (quest1 shot 18,270 shows areas 1 and 2).
 - ~~Training School → back to the village~~: works; `quest1` now ends in the village (Finish Training → Exit School → "Return to Pokke Village?" Left, ✕; `arcade_task → lobby_task`, `stage098 → stage139`).
-- Data Install: the ON setting is lost at "Save Game Settings" and installed files are never read (entry above); low priority.
+- ~~Data Install: the ON setting is lost at "Save Game Settings"~~: fixed 2026-12-15 (entry below).
 - ~~Combat test switches~~: `PSPRECOMP_MHFU_HUNTER_HP` and `PSPRECOMP_MHFU_MONSTER_HP` (above). Still to do: a monster freeze (only to isolate a bug), and checking god mode against real damage.
 - DATA.BIN files 0..2: different encryption or compression; not needed yet.
 - Verify the addresses taken from Pokee (system pointer 0x089CC558, pad 0x08A62D94).
@@ -2153,3 +2153,31 @@ to the first one, and RAM dumps confirmed both.
   path returns 8192-byte blocks. Without the frame limiter the WAV is
   silent: the run goes faster than the audio clock.
 - Not reached: PMF files 0031, 0034, 0037 and 003a-003e.
+
+## 2026-12-15: Data Install fixed: memory-stick paths reach the save folder
+
+- **Symptom:** after a full install, Options → DATA INSTALL ON → "Save
+  Game Settings" showed OFF again, and a reboot read nothing from the
+  install.
+- **Cause, found with `PSPRECOMP_IO_DIAG`:** after reloading the save, the
+  game checks the install by opening a file directly:
+  `sceIoOpen("ms0:\.\PSP\SAVEDATA\ULUS10391DAT\00000007")`. Not through
+  the savedata utility. The runtime mapped every device to the game folder
+  (`extracted\PSP\SAVEDATA\...`), while the utility writes saves beside the
+  executable (or to `PSPRECOMP_SAVEDATA_DIR` in tests). The open failed and
+  the game showed "Install Data not found ... Data Install Option has been
+  switched to OFF" (logged as `[msgdialog]`).
+- **Fix (shared runtime):**
+  - New `Runtime::set_savedata_root`.
+  - `translate_path` sends `ms0:` / `fatms0:` / `mscmhc0:` paths under
+    `PSP/SAVEDATA/` to that root.
+  - The host sets the root to `savedata_root()` in `install_profile`.
+- **Checked:**
+  - ON survives Save Game Settings (`inst_f`).
+  - A boot from that save opens the installed files 137 times on the way to
+    the village, and the village draws normally (`inst_h`,
+    `PSPRECOMP_FILE_OBJECT_DIAG` logs each open).
+  - The install itself: Game Menu Down ×4 from Continue, ✕ ×4 pages, Left
+    + ✕; 183 WRITEDATA calls; "Data Install option has been set to ON".
+- `runs/save_inst` (installed, option OFF) and `runs/save_inst_on`
+  (option ON) are local saves of about 580 MB each.

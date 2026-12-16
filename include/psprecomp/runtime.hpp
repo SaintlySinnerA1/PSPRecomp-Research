@@ -97,6 +97,12 @@ public:
     void set_game_root(std::filesystem::path root);
     [[nodiscard]] const std::filesystem::path &game_root() const noexcept;
     [[nodiscard]] std::filesystem::path translate_path(const std::string &psp_path) const;
+    // Where the memory stick's PSP/SAVEDATA folder really is (the host keeps
+    // saves beside the executable, not in the game data). Paths a game opens
+    // there directly -- MHFU reads its Data Install files that way -- then
+    // land in the same folders the savedata utility writes. Empty: no
+    // redirect.
+    void set_savedata_root(std::filesystem::path root);
 
     void run(std::uint32_t entry, std::uint64_t max_dispatches = 10'000'000u);
     void stop(std::string reason);
@@ -357,6 +363,7 @@ private:
     std::unordered_map<std::uint32_t, NativeFastPath> native_fast_paths_;
     std::vector<const HleFunction *> import_bindings_;
     std::filesystem::path game_root_;
+    std::filesystem::path savedata_root_;
     bool stopped_{};
     std::string stop_reason_;
     bool hle_histogram_enabled_{};

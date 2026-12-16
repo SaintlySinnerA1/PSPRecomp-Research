@@ -46,7 +46,6 @@ change to shared code is checked against it.
    - Village "A Troublesome Pair": the Rathian flies to a nest the hunter
      can't reach.
    - Remobras, Shakalaka, Tower quest 130, the Ioprey stall, Hermitaur 089.
-   - The Data Install option.
 2. Then report MHFU as finished.
 
 ## Waiting on a person

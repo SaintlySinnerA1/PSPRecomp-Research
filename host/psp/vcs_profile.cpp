@@ -8680,6 +8680,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
     // Coded Arms: the GTA native fast paths and unlocked frame-limiter patch
     // target GTA guest addresses and are not installed.
     media_search_root = runtime.game_root();
+    runtime.set_savedata_root(savedata_root(runtime));
     std::cerr << "[frame-rate] target=" << configured_game_frame_rate()
               << " virtual_display=" << virtual_display_refresh_hz() << " Hz\n";
     file_table = FileTable{};

@@ -2,6 +2,7 @@
 #include "psprecomp/common.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -625,16 +626,36 @@ std::size_t Runtime::function_count() const noexcept { return functions_.size();
 void Runtime::set_game_root(std::filesystem::path root) { game_root_ = std::filesystem::weakly_canonical(std::move(root)); }
 const std::filesystem::path &Runtime::game_root() const noexcept { return game_root_; }
 
+void Runtime::set_savedata_root(std::filesystem::path root) { savedata_root_ = std::move(root); }
+
 std::filesystem::path Runtime::translate_path(const std::string &psp_path) const {
     std::string relative = psp_path;
     const auto colon = relative.find(':');
-    if (colon != std::string::npos) relative.erase(0, colon + 1u);
+    std::string device;
+    if (colon != std::string::npos) {
+        device = relative.substr(0, colon);
+        relative.erase(0, colon + 1u);
+    }
+    for (char &c : device) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     while (!relative.empty() && (relative.front() == '/' || relative.front() == '\\')) relative.erase(relative.begin());
     std::replace(relative.begin(), relative.end(), '\\', '/');
     std::filesystem::path clean;
     for (const auto &part : std::filesystem::path(relative)) {
         if (part == "..") throw Error("Rejected PSP path traversal: " + psp_path);
         if (part != ".") clean /= part;
+    }
+    // Memory stick PSP/SAVEDATA/...: the host's save folder.
+    if (!savedata_root_.empty() && (device == "ms0" || device == "fatms0" || device == "mscmhc0")) {
+        auto it = clean.begin();
+        const auto upper = [](std::string s) {
+            for (char &c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            return s;
+        };
+        if (it != clean.end() && upper(it->string()) == "PSP" && ++it != clean.end() && upper(it->string()) == "SAVEDATA") {
+            std::filesystem::path rest;
+            for (++it; it != clean.end(); ++it) rest /= *it;
+            return savedata_root_ / rest;
+        }
     }
     return game_root_ / clean;
 }
