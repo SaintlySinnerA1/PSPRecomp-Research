@@ -31,10 +31,17 @@ the ending on the native build:
   were cleared with test switches.
 - **Village:** Felyne Kitchen, Pokke Farm, and treasure hunting all open in
   normal play. Treasure hunting is checked end to end.
+- **PC extras:** up to 8x resolution, widescreen, right-drag mouse camera.
+- **Test bot:** walks, hunts (melee and ranged, with an aim hack) and
+  clears every quest on its leftover list on its own.
 
-Still open: a few game-side checks (mining, bug catching and fishing;
-bowguns firing; gestures; going on a hunt with a Felyne Comrade), and the PC extras, which count toward "done". Feature checklist:
-[profiles/mhfu/COMPLETION.md](profiles/mhfu/COMPLETION.md).
+The game is finished (2026-12-15). Remaining yellow rows in the
+[feature checklist](profiles/mhfu/COMPLETION.md) need a person (keyboard
+or controller play), not port work. Modern controls come later.
+
+**Pick up here (new session):** nothing is in progress. Read this file,
+the last LEARNINGS section and `git log -5`, then ask the person what the
+next project is.
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
