@@ -3,7 +3,7 @@
 This is the practical companion to [PROFILE_GUIDE.md](PROFILE_GUIDE.md). The guide says where things go; this file says what breaks, in the order it tends to break, and how we fixed it. Every entry comes from a real port:
 
 - **CA**: Coded Arms, ULUS-10019. One module, no overlays. Playable start to finish, with a mod platform. See `profiles/codedarms`.
-- **MHFU**: Monster Hunter Freedom Unite, ULUS-10391 v1.01. 298 code overlays and an encrypted data archive. As of 2026-12-09 it boots through character creation, the first save and the intro movie into the village. See `profiles/mhfu`.
+- **MHFU**: Monster Hunter Freedom Unite, ULUS-10391 v1.01. 298 code overlays and an encrypted data archive. Finished 2026-12-15: plays start to finish, with PC extras (higher resolution, widescreen, mouse camera). See `profiles/mhfu`.
 
 Entries follow the pattern **symptom → cause → fix**, with the place in the code where the fix lives. When you hit something new, add it here in the same form. A future you, or someone else's AI, will search this file for the exact error text, so quote messages verbatim.
 
