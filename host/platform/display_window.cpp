@@ -166,6 +166,8 @@ struct WindowState {
     std::atomic<bool> gameplay{false};
     // Right-drag mouse look (display_window_set_mouse_look).
     std::atomic<bool> mouse_look{false};
+    // A game's own gameplay layout (display_window_set_gameplay_mapper).
+    std::atomic<GameplayMapper> gameplay_mapper{nullptr};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
     // Options > Control type, 0..3, and Free look > Invert Y-axis
@@ -219,7 +221,15 @@ WindowState &window_state() {
     return state;
 }
 
+// display_window_set_test_keys.
+std::array<std::atomic<bool>, 256> g_test_keys{};
+std::atomic<bool> g_test_keys_active{false};
+
 bool key_down(int virtual_key) noexcept {
+    // A scripted test sees only its own keys, never the real keyboard.
+    if (g_test_keys_active.load(std::memory_order_relaxed))
+        return virtual_key > 0 && virtual_key < 256 &&
+               g_test_keys[static_cast<std::size_t>(virtual_key)].load(std::memory_order_relaxed);
     // GetAsyncKeyState reads the physical mouse buttons; with Windows set to
     // swap them (left-handed) the logical left button -- the one WM_LBUTTONDOWN
     // reports and the player thinks of as "left" -- is the physical right.
@@ -1099,7 +1109,8 @@ HostInputState display_window_input() {
     const std::int32_t mouse_dx = state.mouse_dx.exchange(0, std::memory_order_relaxed);
     const std::int32_t mouse_dy = state.mouse_dy.exchange(0, std::memory_order_relaxed);
     const std::int32_t wheel = state.wheel.exchange(0, std::memory_order_relaxed);
-    if (!state.focused.load(std::memory_order_relaxed) || !host_input_enabled()) return publish();
+    const bool test_keys = g_test_keys_active.load(std::memory_order_relaxed);
+    if ((!state.focused.load(std::memory_order_relaxed) || !host_input_enabled()) && !test_keys) return publish();
 
     // The console is open: its keys are text, not buttons.
     const bool console = console_ui_is_open();
@@ -1115,7 +1126,9 @@ HostInputState display_window_input() {
     static std::array<bool, 256> latched{};
     const int layout = console ? 3 : gameplay ? 0 : movie ? 1 : 2;
     if (layout != last_layout) {
-        for (int key = 1; key < 256; ++key) latched[key] = key_down(key);
+        // (Not on the first reading: nothing was pressed for another layout.)
+        if (last_layout != -1)
+            for (int key = 1; key < 256; ++key) latched[key] = key_down(key);
         last_layout = layout;
     }
     const auto pressed = [&](int key) {
@@ -1129,9 +1142,12 @@ HostInputState display_window_input() {
         if ((key == VK_RETURN || key == VK_TAB) && key_down(VK_MENU)) latched[key] = true;
         return !latched[key & 0xFF];
     };
-    if (gameplay) {
+    const GameplayMapper mapper = gameplay ? state.gameplay_mapper.load(std::memory_order_relaxed) : nullptr;
+    if (gameplay && mapper == nullptr) {
         for (const KeyBinding &binding : kGameplayBindings)
             if (pressed(binding.virtual_key)) input.buttons |= binding.psp_button;
+    } else if (gameplay) {
+        // Left for the mapper, below (it needs the capture state first).
     } else if (movie) {
         // A movie is playing, and only START skips one: let every confirm or
         // back key do it (clicks are handled with the pulses below).
@@ -1146,7 +1162,18 @@ HostInputState display_window_input() {
     const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
     if (state.swallow_left_button.load(std::memory_order_relaxed) && !key_down(VK_LBUTTON))
         state.swallow_left_button.store(false, std::memory_order_relaxed);
-    if (captured && gameplay) {
+    if (mapper != nullptr) {
+        GameplayKeys keys;
+        keys.wheel = wheel;
+        keys.pressed = [&](int key) {
+            const bool mouse = key == VK_LBUTTON || key == VK_RBUTTON || key == VK_MBUTTON ||
+                               key == VK_XBUTTON1 || key == VK_XBUTTON2;
+            if (mouse && !captured && !test_keys) return false;
+            if (key == VK_LBUTTON && state.swallow_left_button.load(std::memory_order_relaxed)) return false;
+            return pressed(key);
+        };
+        mapper(keys, input);
+    } else if (captured && gameplay) {
         for (const KeyBinding &binding : kGameplayMouseBindings) {
             if (binding.virtual_key == VK_LBUTTON &&
                 state.swallow_left_button.load(std::memory_order_relaxed)) continue;
@@ -1156,7 +1183,7 @@ HostInputState display_window_input() {
         }
     }
 
-    if (gameplay) {
+    if (gameplay && mapper == nullptr) {
         int move_x = 0;
         int move_y = 0;
         if (key_down(kMoveLeft)) move_x -= 1;
@@ -1190,7 +1217,8 @@ HostInputState display_window_input() {
         pending_wheel = 0;
     }
     constexpr int kMaxPendingNotches = 3;
-    pending_wheel = std::clamp(pending_wheel + wheel, -kMaxPendingNotches, kMaxPendingNotches);
+    if (mapper == nullptr)
+        pending_wheel = std::clamp(pending_wheel + wheel, -kMaxPendingNotches, kMaxPendingNotches);
     const int clicks = state.menu_clicks.exchange(0, std::memory_order_relaxed);
     const int back_clicks = state.menu_back_clicks.exchange(0, std::memory_order_relaxed);
     std::uint32_t pulse = 0u;
@@ -1218,7 +1246,7 @@ HostInputState display_window_input() {
     const ControlsConfiguration &controls = vcs_configuration().controls;
     state.right_stick_x.store(0, std::memory_order_relaxed);
     state.right_stick_y.store(0, std::memory_order_relaxed);
-    if (const PfnXInputGetState get_state = xinput_get_state()) {
+    if (const PfnXInputGetState get_state = test_keys ? nullptr : xinput_get_state()) {
         XInputStatePacket pad{};
         if (get_state(0u, &pad) == 0u) {
             const std::uint16_t b = pad.gamepad.buttons;
@@ -1286,6 +1314,17 @@ void display_window_set_gameplay(bool gameplay) noexcept {
     if (gameplay && gameplay_vblanks < kCaptureSettleVblanks && ++gameplay_vblanks == kCaptureSettleVblanks &&
         window != nullptr)
         PostMessageW(window, kMessageCapture, 0, 0);
+}
+
+void display_window_set_test_keys(std::span<const int> keys, bool active) noexcept {
+    for (auto &key : g_test_keys) key.store(false, std::memory_order_relaxed);
+    for (const int key : keys)
+        if (key > 0 && key < 256) g_test_keys[static_cast<std::size_t>(key)].store(true, std::memory_order_relaxed);
+    g_test_keys_active.store(active, std::memory_order_relaxed);
+}
+
+void display_window_set_gameplay_mapper(GameplayMapper mapper) noexcept {
+    window_state().gameplay_mapper.store(mapper, std::memory_order_relaxed);
 }
 
 void display_window_set_mouse_look(bool mouse_look) noexcept {
@@ -1458,6 +1497,8 @@ void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128
 HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
 void display_window_set_mouse_look(bool) noexcept {}
+void display_window_set_gameplay_mapper(GameplayMapper) noexcept {}
+void display_window_set_test_keys(std::span<const int>, bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
 void display_window_set_control_type(int) noexcept {}
 void display_window_set_game_invert_y(bool) noexcept {}

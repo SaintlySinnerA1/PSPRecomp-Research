@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 
 namespace vcs {
@@ -89,6 +90,30 @@ void display_window_set_gameplay(bool gameplay) noexcept;
 // the mouse turns the camera (display_window_take_look). The pointer is not
 // grabbed, and the right button does not back out of menus meanwhile.
 void display_window_set_mouse_look(bool mouse_look) noexcept;
+
+// A game's own gameplay layout. While gameplay is on and a mapper is set, the
+// mapper replaces the built-in shooter layout: the gameplay key table, the
+// mouse buttons, WASD and the wheel. The pad, the console and the menu layout
+// are unchanged. Called from the controller poll, never from the window
+// thread.
+struct GameplayKeys {
+    // A key or mouse button (Windows virtual-key code) is down. Keys held when
+    // the layout switched stay up until released; mouse buttons are up while
+    // the mouse is not captured, and the click that captured it is not seen.
+    std::function<bool(int)> pressed;
+    // Wheel notches since the last poll: positive is away from the player.
+    int wheel{};
+};
+using GameplayMapper = void (*)(const GameplayKeys &keys, HostInputState &input);
+// nullptr goes back to the built-in layout.
+void display_window_set_gameplay_mapper(GameplayMapper mapper) noexcept;
+
+// For scripted tests of the PC controls: these virtual keys (and mouse
+// buttons) count as held, through the same path as real ones, even with
+// PSPRECOMP_HOST_INPUT=0 and without focus; the mouse counts as captured.
+// While active, the input is read even with no key held; active false ends
+// it. Needs the window (PSPRECOMP_WINDOW=1).
+void display_window_set_test_keys(std::span<const int> keys, bool active = true) noexcept;
 
 // Whether the in-game map is up. Only SELECT closes it, so Esc does that
 // there instead of its usual back (circle), which the map ignores.

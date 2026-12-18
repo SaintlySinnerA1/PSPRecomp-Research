@@ -5,6 +5,7 @@
 #include "game_adapter.hpp"
 
 #include "mhfu_camera.hpp"
+#include "mhfu_controls.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_overlays.hpp"
 
@@ -50,7 +51,16 @@ constexpr std::uint32_t kFacing = 500u;
 constexpr std::uint32_t kAimHeading = 800u;
 constexpr std::uint32_t kAction = 804u;
 constexpr std::uint32_t kAimPitch = 1662u;
-constexpr std::uint16_t kBowgunAction = 1001u;
+constexpr std::uint16_t kBowgunAction = 1001u;  // drawn and standing; melee weapons use it too
+// Bit 0x8 of the word at +1040 is set while the weapon is out (RAM diff of
+// sheathed and drawn, standing and walking, Bone Shooter and the save's sword and shield,
+// 2026-12-18; Pokee's bow code tests the same bit).
+constexpr std::uint32_t kWeaponState = 1040u;
+constexpr std::uint32_t kWeaponDrawnBit = 0x8u;
+// Weapon classes (+488) measured in runs: 1 light bowgun (Bone Shooter),
+// 4 sword and shield, 5 heavy bowgun, 10 bow.
+constexpr std::int32_t kLightBowgunClass = 1;
+constexpr std::int32_t kHeavyBowgunClass = 5;
 constexpr std::uint16_t kBowActions = 1400u;
 constexpr std::uint16_t kBowActionsEnd = 1500u;
 constexpr std::uint32_t kWeaponJumpTable = 0x09C0C830u;
@@ -179,9 +189,11 @@ public:
         const std::uint16_t action = m.aot_load16(hunter + kAction);
         const std::int32_t bow = bow_class(m);
         const bool bow_up = out.type == bow && action >= kBowActions && action < kBowActionsEnd;
-        if (action == kBowgunAction && !bow_up && out.type >= 0 && out.type < 16) ranged_seen_[out.type] = true;
-        out.ranged = out.type == bow || (out.type >= 0 && out.type < 16 && ranged_seen_[out.type]);
-        out.aiming = bow_up || (action == kBowgunAction && out.ranged);
+        // (Until 2026-12-18 any class seen in action 1001 counted as ranged;
+        // the sword and shield stands in 1001 too.)
+        const bool bowgun = out.type == kLightBowgunClass || out.type == kHeavyBowgunClass;
+        out.ranged = out.type == bow || bowgun;
+        out.aiming = bow_up || (action == kBowgunAction && bowgun);
         return true;
     }
     // Moves the hunter (test bots only: PSPRECOMP_HUNT_WARP). The object
@@ -705,6 +717,7 @@ public:
         runtime_ = &runtime;
         mhfu::install_hle(runtime);
         mhfu::install_mouse_camera(runtime);
+        mhfu::install_modern_controls();
     }
 
     // Combat test switches (docs/DIAGNOSTICS.md), off unless set:
@@ -989,6 +1002,12 @@ public:
 
     void on_vblank(GuestMemory &m) override {
         mhfu::mouse_camera_vblank();
+        {
+            const std::uint32_t hunter = followed_hunter(m);
+            const std::int32_t weapon = hunter != 0u ? m.aot_load8(hunter + kWeaponClass) : -1;
+            const bool drawn = hunter != 0u && (m.aot_load32(hunter + kWeaponState) & kWeaponDrawnBit) != 0u;
+            mhfu::modern_controls_set_bowgun_drawn(drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass));
+        }
         log_zenny(m);
         apply_test_wealth(m);
         apply_test_pouch(m);
@@ -996,6 +1015,33 @@ public:
         apply_test_box(m);
         apply_test_poke(m);
         ++display_frame_;
+        // PSPRECOMP_MHFU_HUNTER_DUMP=v1,v2,...: the followed hunter's first
+        // 0x800 bytes as hex at those display frames, for RAM diffs (how the
+        // weapon-drawn state was found).
+        static const std::vector<std::uint64_t> dump_at = [] {
+            std::vector<std::uint64_t> out;
+            if (const char *text = std::getenv("PSPRECOMP_MHFU_HUNTER_DUMP")) {
+                for (const char *p = text; *p != '\0';) {
+                    char *end = nullptr;
+                    out.push_back(std::strtoull(p, &end, 10));
+                    if (end == p) break;
+                    p = *end == ',' ? end + 1 : end;
+                }
+            }
+            return out;
+        }();
+        if (!dump_at.empty() && std::find(dump_at.begin(), dump_at.end(), display_frame_) != dump_at.end()) {
+            if (const std::uint32_t hunter = followed_hunter(m)) {
+                std::string hex;
+                char byte[4];
+                for (std::uint32_t i = 0; i < 0x800u; ++i) {
+                    std::snprintf(byte, sizeof byte, "%02x", m.aot_load8(hunter + i));
+                    hex += byte;
+                }
+                std::fprintf(stderr, "[mhfu] hunter dump frame %llu at 0x%08X: %s\n",
+                             static_cast<unsigned long long>(display_frame_), hunter, hex.c_str());
+            }
+        }
         // PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and
         // area every N frames while a hunter is live.
         static const unsigned log_pos = static_cast<unsigned>(std::strtoul(std::getenv("PSPRECOMP_MHFU_LOG_POS") ? std::getenv("PSPRECOMP_MHFU_LOG_POS") : "0", nullptr, 0));
@@ -1149,7 +1195,6 @@ private:
         return -1;
     }
     psprecomp::Runtime *runtime_{nullptr};
-    mutable std::array<bool, 16> ranged_seen_{};  // weapon classes seen in the bowgun aim action
     struct MeshCache {
         std::uint32_t first{}, count{};  // offset from 0x08800000, triangles
         float min_x{}, max_x{}, min_z{}, max_z{};

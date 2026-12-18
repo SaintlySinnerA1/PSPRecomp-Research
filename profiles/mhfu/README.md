@@ -154,6 +154,8 @@ The save state machine is `sub_088BA870`; its object holds the state at +0xC. Th
 | [0x08A62D7C] | the hunter: +0x80 position (x, y, z floats), int16 **+0x324 HP** (green bar), **+0x45E max HP** (bar frame) |
 | [0x09C122B0] +0x1220 | 20 monster pointers; each monster: +0x40 position, int16 **+0x2E4 HP**, +0x1E8 kind byte (Popo 0x46), +0x54F carves left (byte, Popo-tested) |
 
+**PC controls** (`host/mhfu_controls.cpp`, 2026-12-18): in the field the mouse turns the camera and the keys are a third-person PC layout (WASD, left click △, right click R, E ○, Space ✕, F interact, R □, Q / wheel L+○ and L+□, middle click L, Tab SELECT, Esc START, arrows D-pad). A drawn bowgun swaps left click and E, so left click fires. Keys live in `mhfu_keys.ini` beside the executable, written with the defaults on first start. `PSPRECOMP_MHFU_CONTROLS=psp` goes back to the PSP layout.
+
 **Controls** (the game's own): stick moves; in the village □ is the action (doors, bed, talk); on a hunt ○ is the action (supply box, gather) and Start opens the quest menu (□ there zooms the map). Text pages: ✕ next, Left/Right turn pages, ○ exits tutorials. Yes/No prompts start on No.
 
 **Other addresses** (from the Pokee notes, not yet verified here):

@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-18*
 
 ---
 
@@ -39,9 +39,17 @@ The game is finished (2026-12-15). Remaining yellow rows in the
 [feature checklist](profiles/mhfu/COMPLETION.md) need a person (keyboard
 or controller play), not port work. Modern controls come later.
 
-**Pick up here (new session):** nothing is in progress. Read this file,
-the last LEARNINGS section and `git log -5`, then ask the person what the
-next project is.
+**Modding MHFU has started (2026-12-18).** First mod: modern keyboard and
+mouse controls (`profiles/mhfu/host/mhfu_controls.cpp`). The mouse always
+turns the camera in the village, the halls and on hunts; WASD moves; left
+click attacks, right click guards or aims, E is the second attack, Q and
+the wheel move along the item bar; keys in `mhfu_keys.ini` beside the exe.
+Checked key by key in scripted runs; not yet played by a person.
+
+**Pick up here (new session):** read this file, the last LEARNINGS section
+("Modern keyboard and mouse controls") and `git log -5`. The controls'
+open items are listed there; ask the person how the controls feel before
+more work on them.
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
@@ -49,8 +57,10 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. MHFU is finished (2026-12-15): the whole game plus the PC extras.
-   Waiting on the person for the next step.
+1. MHFU modding, controls first (2026-12-18): the modern layout is in.
+   Left: 1-4 quick items (needs the item bar's RAM), a check that L+○ /
+   L+□ scroll the item bar, a modern pad layout, no camera turn behind
+   menus.
 2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
    (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
    `aimbow`). Its leftovers are all done; none was a port bug:
@@ -65,7 +75,8 @@ change to shared code is checked against it.
 
 ## Waiting on a person
 
-- Nothing right now.
+- Play MHFU with the modern keyboard and mouse controls and say how they
+  feel (mouse speed, key spots). Scripted runs cannot judge feel.
 
 ## Standing decisions
 
@@ -85,6 +96,18 @@ change to shared code is checked against it.
   small and are listed in [docs/evidence](docs/evidence/README.md).
 
 ## Log (newest first, about two weeks)
+
+- **2026-12-18**
+  - MHFU modern controls: a per-game gameplay key mapper in the shared
+    window (`display_window_set_gameplay_mapper`), Coded Arms unchanged.
+    MHFU now tells the window when the hunter is in the field, so the
+    pointer is grabbed and the mouse camera needs no button. Bowguns swap
+    left click and E while drawn (○ fires, △ reloads).
+  - Found: weapon drawn = bit 0x8 of hunter +1040; weapon classes 1 light
+    bowgun, 4 sword and shield, 5 heavy bowgun, 10 bow. `player_weapon`
+    goes by class now (a sword was being called ranged).
+  - Test path for PC keys: `PSPRECOMP_MHFU_KEY_SCRIPT` through
+    `display_window_set_test_keys` (the real keyboard is ignored then).
 
 - **2026-12-16**
   - Ranged aim bot: `aim_at` (adapter version 7, capability `aim`) points

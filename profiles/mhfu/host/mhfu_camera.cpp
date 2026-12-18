@@ -1,5 +1,6 @@
-// Mouse camera for MHFU: hold the right mouse button and move the mouse to
-// turn the camera around the hunter.
+// Mouse camera for MHFU: the mouse turns the camera around the hunter (with
+// the modern controls, mhfu_controls.cpp, always in the field; with the PSP
+// layout, while the right button is held).
 //
 // USA Freedom Unite (ULUS-10391). The camera update is the function at
 // 0x08886E50; its argument is a parent object and the camera structure is
@@ -12,6 +13,8 @@
 // and follow logic keep working.
 
 #include "mhfu_camera.hpp"
+
+#include "mhfu_controls.hpp"
 
 #include "display_window.hpp"
 #include "psprecomp/runtime.hpp"
@@ -71,21 +74,25 @@ void mouse_camera_vblank() {
     ++g_vblank;
     // On while the game's camera is running (hunts; the village too).
     const bool active = g_vblank - g_last_update < 10u;
-    vcs::display_window_set_mouse_look(active);
+    // With the modern controls the mouse is grabbed in the field and always
+    // turns the camera (right click guards); without them, right-drag turns it.
+    vcs::display_window_set_mouse_look(active && !modern_controls_enabled());
     float yaw = 0.0f, pitch = 0.0f;
     vcs::display_window_take_look(yaw, pitch);
     // PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank (as in
     // Coded Arms), for testing without a real mouse. Re-read every 6 vblanks.
     static const char *look_file = std::getenv("PSPRECOMP_LOOK_FILE");
     if (look_file != nullptr) {
-        static float file_yaw = 0.0f;
+        static float file_yaw = 0.0f, file_pitch = 0.0f;
         if (g_vblank % 6u == 0u) {
             std::ifstream file(look_file);
-            file_yaw = 0.0f;
-            file >> file_yaw;
+            file_yaw = file_pitch = 0.0f;
+            file >> file_yaw >> file_pitch;
         }
         yaw += file_yaw;
+        pitch += file_pitch;
     }
+    modern_controls_vblank(active, pitch);
     if (!active) {
         g_pending = 0.0f;
         return;
@@ -95,8 +102,7 @@ void mouse_camera_vblank() {
     // mouse.
     g_pending += yaw * kUnitsPerRadian;
     // Vertical: MHFU's camera tilts only between fixed presets (D-pad up and
-    // down), so mouse Y is not used yet.
-    (void)pitch;
+    // down); the modern controls turn mouse Y into those steps.
 }
 
 }  // namespace mhfu

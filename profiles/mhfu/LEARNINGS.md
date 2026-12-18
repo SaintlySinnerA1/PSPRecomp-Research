@@ -2322,3 +2322,68 @@ to the first one, and RAM dumps confirmed both.
   Roaming now goes back to an area with kills once 6000 vblanks have passed
   since the last visit (kind 25: 17 by vblank 80391 instead of 118421;
   straight back and forth between two areas found no more).
+
+## 2026-12-18: Modern keyboard and mouse controls (first mod)
+
+- **What:** a third-person PC layout in place of the PSP buttons
+  (`host/mhfu_controls.cpp`). In the field (village, halls, hunts) the
+  pointer is grabbed and the mouse always turns the camera; WASD moves
+  relative to it (the game's stick already does). Left click △ (held for
+  charges), right click R (guard, aim, charge), E ○, Space ✕, F interact
+  (□ in `lobby_task`, ○ in `game_task`), R □, Q and wheel down L+○, wheel
+  up L+□, middle click L, Tab SELECT, Esc START, arrows the D-pad. Keys
+  live in `mhfu_keys.ini` beside the exe, written with the defaults on
+  first start. `PSPRECOMP_MHFU_CONTROLS=psp` gives the old layout back.
+- **Why MHFU had no real keyboard layout before:** it never called
+  `display_window_set_gameplay`, so every key went through the menu table
+  (WASD as the D-pad), and the only gameplay table was Coded Arms' (left
+  click = R). The window now takes a per-game mapper
+  (`display_window_set_gameplay_mapper`); Coded Arms keeps its own table.
+  "In the field" is the camera update running, the same test the mouse
+  camera already used.
+- **One layout for the field and its menus.** The Start menu, item box
+  and shops open while the camera runs, so they get the field keys: Esc
+  opens the menu, E (○) closes it, Space confirms (checked: run
+  `ctl_village`). The mouse still turns the camera behind such menus.
+- **Camera tilt:** MHFU tilts between fixed heights with D-pad up/down, so
+  mouse Y is gathered into steps of 0.17 rad, each a D-pad tap. Mouse down
+  raises the camera to look down, as in other third-person games (run
+  `ctl_village2`, `PSPRECOMP_LOOK_FILE` "0 0.004").
+- **Weapon drawn: bit 0x8 of the word at hunter +1040** (1 sheathed, 9
+  drawn; RAM diff with `PSPRECOMP_MHFU_HUNTER_DUMP`, sheathed/drawn,
+  standing/walking, light bowgun and sword and shield; the only byte that
+  split them in both runs). Pokee's bow code tests the same bit.
+- **Weapon classes (+488) seen:** 1 light bowgun (Bone Shooter), 4 sword
+  and shield, 5 heavy bowgun, 10 bow. Action 1001 is "drawn and standing"
+  for the sword and shield too, so the adapter's old rule (any class seen
+  in action 1001 is ranged) would call a sword ranged; `player_weapon`
+  now goes by class. `aimbow` and `hunt` still pass.
+- **Bowguns: ○ fires, △ reloads** (light bowgun, run `ctl_gun3`: one ○ =
+  one round off the clip, "RELOAD" when empty, △ refills it). So while a
+  bowgun is drawn the layout swaps left click and E: left click fires, E
+  reloads; sheathed, left click (△) draws it. The heavy bowgun (Shooter's Barrel, run `ctl_heavy`) is the same: E (△) refilled the empty clip, then R + left click (R+○) fired with a muzzle flash. So the 2026-12-16 note "Reload is ○" was wrong; that bot run pressed both buttons (attack △, reload ○), which is likely why it still hit.
+- **Testing the PC keys without the real keyboard:**
+  `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` holds keys
+  through the window's own key path (`display_window_set_test_keys`); in
+  that mode the real keyboard and pad are ignored, and input is read even
+  with no key held. `PSPRECOMP_MHFU_CONTROLS_LOG=1` prints what the keys
+  send. Needs `PSPRECOMP_WINDOW=1`.
+- **Wrong turns:**
+  - Item-bar taps were first timed in milliseconds. Scripted runs go about
+    30 times faster than real time, so a 70 ms tap lasted 100+ vblanks and
+    a second tap merged into it. Taps now count vblanks and last at least
+    two pad reads (the window reuses one reading for 4 ms).
+  - The first scripted key of a run was swallowed: the window latches keys
+    held when the layout changes, and its very first reading counted as a
+    change. The first reading no longer latches.
+- **Open / next:**
+  - A person has not played with it yet: feel, mouse speed
+    (`[Controls] MouseSensitivity` in the ini), whether F, R and Q sit well.
+  - Does L+○ / L+□ scroll the item bar? The taps reach the game (log), but
+    the test pouches held one usable item, so no scroll was seen.
+  - 1–4 quick items need the item bar's RAM (cursor and list).
+  - The wheel cannot be scripted yet.
+  - Menus over the field still turn the camera with the mouse; a
+    "menu open" flag would stop that.
+  - The pad keeps the PSP layout; a modern pad layout (Pokee's
+    `modern_pad` is a reference) is still to do.
