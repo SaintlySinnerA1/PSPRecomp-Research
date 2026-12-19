@@ -2931,3 +2931,38 @@ lobby_task loads.
 - With seed 1, the talk at 9800 in the `village` regression lands on gate
   hunter record 16, which stands for the talk (vtalkS1); seeds 2 and 3 meet
   no one or another walker there. The regressions pin seed 1.
+
+## 2026-12-19: A scene director (cinematic villagers)
+
+Same switch. Walkers became actors with task queues (walk, stand, talk,
+wait for the group, leave, come in), and a director per scene stages group
+scenes (host/mhfu_village.cpp, "The director").
+
+- **Gestures.** Lobby motion pack groups 0, 2, 4, 6 and 8 swept on a pinned
+  hunter and a woman (vgest, vgestW; the sweep now holds the villager in
+  place, since walks and runs carry it away). Used: 651-658 talking with an
+  arm out, 659-661 arms folded, 640 hand to the face, 622 and 630 arms
+  flung or a shrug, 620 a raised fist, 625 a stomp, 623 pointing, 859 a
+  wave; sitting: 609 eating, 613, 615 an arm raised, 618. 207/617 lie down,
+  624 a deep bow, 2 walk, 3 run. A gesture holds its last frame, so the
+  director changes it every 50-320 vblanks.
+- **Bodies.** Record +1/+2 (kind, variant) pick the body: kind 3.0 and 4.0
+  are the same armoured hunter, 4.1 and a copy of record 5 (3.1) the
+  trader with his pack, 3.2 a barrel; 3.x and 4.x past those crash
+  (0x088B89B0 on a null pack, vlook3, vlook4). Behaviour class (+0x1E8)
+  picks the motion bank slot (0x09ADB650: resource 0x10 + class). So the
+  lobby has one hunter look; others need armour models loaded. Record +16
+  is talk/pose lists, not a look.
+- **Scenes checked.** An argument filmed from the side (vargue3: face to
+  face, gestures, the stomp, one runs to the gate and is gone, the other
+  shrugs) against the same opening as a chat (vchat3: nobody leaves).
+  Seed 2 over 16000 vblanks: four arguments, many chats, arrivals and
+  departures (vdir2). The hall: parties at the board and counter, hunters
+  sit at the table (vdirH1).
+- `PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700"` (or chat): the two
+  hunters in the plaza start that scene at that node, not before that
+  vblank. The `village` regression uses `chat@7/9000` so someone is at the
+  store front for its talk.
+- Not checked: coming back to the village from the house or a quest (the
+  scene is rebuilt; actors that were present hide and come back in by the
+  gate), an argument in the hall (at the quest board, out by the door).

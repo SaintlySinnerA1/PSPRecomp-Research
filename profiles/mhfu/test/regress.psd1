@@ -363,28 +363,32 @@
         },
         @{
             # Lively Pokke (PSPRECOMP_MHFU_VILLAGE=1, host/mhfu_village.cpp) with
-            # seed 1 (the plan is random; a seed repeats it): one gate hunter,
-            # record 16, comes in, goes out on a quest and comes back; at 9800
-            # the hunter talks to it at the store front and it stands until the
-            # talk closes (a walker walks off mid-talk without the hold, vtalkE).
+            # seed 1 (the plan is random; a seed repeats it). The scene director
+            # runs: hunters come in by the gate, chat, take quests from the
+            # Elder. The opening pair (records 16, 17) is sent to chat at the
+            # store front from 9000 (PSPRECOMP_MHFU_VILLAGE_OPENING); at 9800 the
+            # hunter talks to whoever is there (seed 1: record 19), who stands
+            # until the talk closes (a walker walks off mid-talk without the
+            # hold, vtalkE).
             Name     = 'village'
             Stop     = 11500
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
             Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10430,9420'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000' }
             ShotAt   = @(6000, 10250)
-            Expect   = @('\[village\] seed 1', 'plan: 1 hunters, 2 more people', 'record 16 out on a quest', 'record 16 back in the village', 'record 16 stops to talk')
-            Forbid   = @('Missing HLE import', 'Missing AOT')
+            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         },
         @{
             # The Guild Hall with PSPRECOMP_MHFU_VILLAGE=1: the hall route of
             # 'hall', the welcome pressed through (circle until the hall's
-            # roaming byte), the hunter by the door looking north. Seed 1:
-            # three hunters sit at the table (pose 609), hall record 11 comes
-            # in, stands at random spots and goes out again. The table is
-            # empty without the switch (vhallPlanC).
+            # roaming byte), the hunter by the door. Seed 1: two hunters sit
+            # at the table eating and talking (pose 609 and seated gestures),
+            # parties come in by the door, read the quest board, check in at
+            # the counter and sit down or go out on a quest. The table is empty
+            # without the switch (vhallPlanC).
             Name     = 'hall_lively'
             Stop     = 10000
             FromSave = 'save_cleared1'
@@ -392,7 +396,7 @@
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4700,5700;5300,5720'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(7000, 9600)
-            Expect   = @('stage: stage066 -> stage085', 'hall plan: 3 sitting, 1 coming and going', 'scene 4 record 11 back in the Guild Hall', 'scene 4 record 11 out on a quest')
+            Expect   = @('stage: stage066 -> stage085', 'hall plan: 2 at the table, 0 at the quest board, 4 coming in', 'scene 4: a party comes in', 'scene 4 record \d+ back in the Guild Hall', 'scene 4 record \d+ out on a quest')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         }
