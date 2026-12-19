@@ -115,6 +115,15 @@ void display_window_set_gameplay_mapper(GameplayMapper mapper) noexcept;
 // it. Needs the window (PSPRECOMP_WINDOW=1).
 void display_window_set_test_keys(std::span<const int> keys, bool active = true) noexcept;
 
+// In gameplay, let go of the grabbed mouse so the pointer is free (or grab
+// it again if it is free), as a game's "cursor" key does. The game keeps
+// its gameplay keys; a left click in the window grabs the mouse again.
+void display_window_toggle_pointer() noexcept;
+
+// For scripted tests: a menu click (click true) or pointer move at (u, v),
+// 0..1 on the game picture, as if the real mouse did it. Needs the window.
+void display_window_test_pointer(float u, float v, bool click) noexcept;
+
 // Whether the in-game map is up. Only SELECT closes it, so Esc does that
 // there instead of its usual back (circle), which the map ignores.
 void display_window_set_map(bool map) noexcept;

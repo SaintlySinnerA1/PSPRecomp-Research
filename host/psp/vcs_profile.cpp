@@ -1506,6 +1506,10 @@ struct HighlightBox {
     float center_y() const { return 0.5f * (top + bottom); }
 };
 
+// The game's highlight colour (host_set_menu_highlight); nullptr is the
+// Coded Arms orange below.
+MenuHighlightColor g_menu_highlight = nullptr;
+
 HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
     HighlightBox box{};
     constexpr std::uint32_t kCell = 8u;
@@ -1518,7 +1522,9 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
             const int r = std::to_integer<int>(row[x * 4u + 0u]);
             const int g = std::to_integer<int>(row[x * 4u + 1u]);
             const int b = std::to_integer<int>(row[x * 4u + 2u]);
-            if (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40)
+            const bool marked = g_menu_highlight != nullptr ? g_menu_highlight(r, g, b)
+                                                            : (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40);
+            if (marked)
                 ++weight[static_cast<std::size_t>(y / kCell) * cols + x / kCell];
         }
     }
@@ -14623,5 +14629,6 @@ std::uint32_t mod_input_take_function_keys() { return display_window_take_functi
 const std::uint64_t &host_display_vblank_index() { return display_vblank_index; }
 const bool &host_mod_input_captured() { return g_mod_input_capture; }
 void host_run_click_navigator(bool gameplay) { run_click_navigator(gameplay); }
+void host_set_menu_highlight(MenuHighlightColor color) { g_menu_highlight = color; }
 
 } // namespace vcs

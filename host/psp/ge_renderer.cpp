@@ -533,6 +533,12 @@ float decode_float24(std::uint32_t data) noexcept {
 }
 }
 
+namespace {
+std::atomic<GeWorldAdjust> g_world_adjust{nullptr};
+} // namespace
+
+void ge_set_world_adjust(GeWorldAdjust adjust) noexcept { g_world_adjust.store(adjust, std::memory_order_release); }
+
 void reset_ge_transform_state(GeTransformState &state) noexcept {
     state = GeTransformState{};
     for (std::size_t bone = 0; bone < 8u; ++bone) {
@@ -574,6 +580,9 @@ void update_ge_transform_state(GeTransformState &state, std::uint32_t command,
         const std::uint32_t index = state.world_cursor & 0xFu;
         if (index < state.world.size()) state.world[index] = decode_float24(data);
         state.world_cursor = (index + 1u) & 0xFu;
+        if (index == 11u)
+            if (const GeWorldAdjust adjust = g_world_adjust.load(std::memory_order_acquire))
+                adjust(state.world, state.projection);
         break;
     }
     case 0x3Cu:

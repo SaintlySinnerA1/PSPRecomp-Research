@@ -102,11 +102,12 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_DMAC_DIAG=1` *(MHFU)* | sceDmacMemcpy copies of 64 KB or more |
 | `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default) |
 | `PSPRECOMP_RTC_FIXED=<unix seconds>` | The PSP clock (sceRtcGetCurrentTick) starts at that time and advances 1/60 s per vblank instead of following the PC clock. Games that seed random numbers from the clock then repeat every roll, so a run can be replayed exactly (MHFU: quest start areas, fish bites) |
-| `PSPRECOMP_LOOK_FILE=<path>` | "yaw pitch" radians added to the mouse look every vblank, re-read every 6 vblanks: tests the mouse camera without a mouse (Coded Arms; MHFU: pitch steps the fixed camera tilts) |
+| `PSPRECOMP_LOOK_FILE=<path>` | "yaw pitch" radians added to the mouse look every vblank, re-read every 6 vblanks: tests the mouse camera without a mouse (Coded Arms; MHFU: pitch steps the fixed camera tilts on hunts, and MHFU also reads "yaw pitch until from": only between those vblanks) |
+| `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks: the hunt camera's yaw and the village free camera's turn and tilt |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |
 | `PSPRECOMP_MHFU_CONTROLS=psp` *(MHFU)* | The PSP layout instead of the modern keyboard and mouse one (right-drag turns the camera) |
 | `PSPRECOMP_MHFU_KEYS=<path>` *(MHFU)* | The key file to use instead of `mhfu_keys.ini` beside the executable (written with the defaults if missing) |
-| `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `mhfu_keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. The wheel cannot be scripted |
+| `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `mhfu_keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. `vblank:Click@u,v:0` and `vblank:Hover@u,v:0` are a mouse click or pointer move on the picture (u, v 0..1). The wheel cannot be scripted |
 | `PSPRECOMP_MHFU_CONTROLS_LOG=1` *(MHFU)* | The PSP buttons and stick the modern layout sends, on each change |
 | `PSPRECOMP_MHFU_HUNTER_DUMP=v1,v2,...` *(MHFU)* | The followed hunter's first 0x800 bytes as hex at those vblanks, for RAM diffs |
 | `PSPRECOMP_INPUT_DIAG=1` | Pad state the game reads |

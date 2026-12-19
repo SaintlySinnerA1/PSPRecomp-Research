@@ -111,8 +111,10 @@ constexpr KeyBinding kMenuBindings[] = {
     {'D', kPspRight},
     {VK_RETURN, kPspCross},    // Confirm
     {VK_SPACE, kPspCross},
+    {'F', kPspCross},          // The interact key confirms too
     {VK_ESCAPE, kPspCircle},   // Back (and resume from the pause screen)
     {VK_BACK, kPspCircle},
+    {'I', kPspCircle},         // The inventory key closes what it opened
     {'Q', kPspLTrigger},       // Page left/right where a screen has pages
     {'E', kPspRTrigger},
     {VK_TAB, kPspSelect},      // Leave the map
@@ -1351,6 +1353,28 @@ void display_window_set_game_invert_y(bool invert) noexcept {
     window_state().game_invert_y.store(invert, std::memory_order_relaxed);
 }
 
+void display_window_toggle_pointer() noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    const HWND window = state.window.load(std::memory_order_acquire);
+    if (window == nullptr || !state.gameplay.load(std::memory_order_relaxed)) return;
+    PostMessageW(window, state.mouse_captured.load(std::memory_order_relaxed) ? kMessageRelease : kMessageCapture, 0, 0);
+}
+
+void display_window_test_pointer(float u, float v, bool click) noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    if (click) {
+        state.click_u.store(u, std::memory_order_relaxed);
+        state.click_v.store(v, std::memory_order_relaxed);
+        state.click_pending.store(true, std::memory_order_release);
+    } else {
+        state.hover_u.store(u, std::memory_order_relaxed);
+        state.hover_v.store(v, std::memory_order_relaxed);
+        state.hover_pending.store(true, std::memory_order_release);
+    }
+}
+
 bool display_window_take_menu_click(float &u, float &v) noexcept {
     // PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click
     // there and deleted -- for testing without a real mouse.
@@ -1502,6 +1526,8 @@ void display_window_set_test_keys(std::span<const int>, bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
 void display_window_set_control_type(int) noexcept {}
 void display_window_set_game_invert_y(bool) noexcept {}
+void display_window_toggle_pointer() noexcept {}
+void display_window_test_pointer(float, float, bool) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
 bool display_window_take_menu_hover(float &, float &) noexcept { return false; }
 std::uint32_t display_window_take_function_keys() noexcept { return 0u; }

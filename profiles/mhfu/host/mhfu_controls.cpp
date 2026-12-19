@@ -8,16 +8,23 @@
 // every weapon keeps its moves, holds and combos.
 //
 // Default layout (the field: village, halls, hunts):
-//   WASD move (Left Alt walks)    Mouse 1  main attack (triangle; hold to charge)
-//   Space roll / confirm (cross)  Mouse 2  guard, charge or aim (R)
+//   WASD move (Left Alt walks,    Mouse 1  main attack (triangle; hold to charge)
+//     Left Shift sprints: R)      Mouse 2  guard, charge or aim (R)
 //   (a drawn bowgun swaps them: Mouse 1 fires (circle), E reloads (triangle))
-//   E second attack (circle)      Mouse 3  camera behind the hunter (L)
-//   F interact                    Q, wheel down  next item (L + circle)
-//   R use item (square)           wheel up       previous item (L + square)
-//   Tab map (SELECT)              Esc menu (START)
-//   arrows: the D-pad, for menus that use it
-// F presses square in the village and the halls (talk, doors, bed) and circle
-// on a hunt (gather, carve, supply box), the game's own action buttons there.
+//   Space roll (cross)            Mouse 3  camera behind the hunter (L)
+//   E second attack (circle)      Q, wheel down  next item (L + circle)
+//   F interact                    wheel up       previous item (L + square)
+//   R use item (square)           Esc, I   menu (START)
+//   Tab map (SELECT)              arrows: the D-pad
+// F is the one key for everything you use or talk to: square in the village
+// and the halls (talk, doors, bed, item box), circle on a hunt (gather, carve,
+// supply box).
+// With a menu or dialogue box open the window's menu keys apply instead (the
+// pointer is freed and the camera holds still): WASD or arrows move, Enter,
+// Space or F confirm (cross), Esc, Backspace or I go back (circle).
+// On a hunt a sword swing goes where the camera looks: an attack started with
+// no movement key held pushes the stick forward for a moment, so the hunter
+// turns to the view first (face_camera = off in the ini turns that off).
 //
 // Every key can be changed in mhfu_keys.ini next to the executable (or the
 // file PSPRECOMP_MHFU_KEYS names): lines like "attack = Mouse1, Ctrl". See
@@ -67,9 +74,9 @@ constexpr int kWheelUp = 0x1001;
 constexpr int kWheelDown = 0x1002;
 
 enum Action : int {
-    MoveForward, MoveBack, MoveLeft, MoveRight, Walk,
+    MoveForward, MoveBack, MoveLeft, MoveRight, Walk, Sprint,
     Attack, Special, Attack2, Roll, Interact, UseItem, ItemNext, ItemPrev,
-    Recenter, Map, Menu, DpadUp, DpadDown, DpadLeft, DpadRight,
+    Recenter, Map, Menu, DpadUp, DpadDown, DpadLeft, DpadRight, Cursor,
     kActionCount
 };
 
@@ -84,29 +91,45 @@ constexpr std::array<ActionInfo, kActionCount> kActions{{
     {"move_left", "A", "move (stick left)"},
     {"move_right", "D", "move (stick right)"},
     {"walk", "LAlt", "half stick: walk"},
+    {"sprint", "LShift", "sprint, R (weapon sheathed)"},
     {"attack", "Mouse1", "main attack, triangle"},
     {"special", "Mouse2", "guard / charge / aim, R"},
-    {"attack2", "E, Backspace", "second attack, circle"},
-    {"roll", "Space, Enter", "roll / confirm, cross"},
-    {"interact", "F", "talk, doors (square) in the village; gather, carve (circle) on a hunt"},
+    {"attack2", "E", "second attack, circle"},
+    {"roll", "Space", "roll, cross"},
+    {"interact", "F", "use / talk: square + cross in the village and halls, circle on a hunt"},
     {"use_item", "R", "use the selected item, square"},
     {"item_next", "Q, WheelDown", "next item on the bar, L + circle"},
     {"item_prev", "WheelUp", "previous item on the bar, L + square"},
     {"recenter", "Mouse3", "camera behind the hunter, L"},
     {"map", "Tab", "map, SELECT"},
-    {"menu", "Esc", "menu, START"},
+    {"menu", "Esc, I", "menu, START (in a menu these keys go back)"},
     {"dpad_up", "Up", "D-pad up"},
     {"dpad_down", "Down", "D-pad down"},
     {"dpad_left", "Left", "D-pad left"},
     {"dpad_right", "Right", "D-pad right"},
+    {"cursor", "LCtrl", "free the mouse pointer; again (or a click) goes back to the camera"},
 }};
 
 std::array<std::vector<int>, kActionCount> g_keys;
 bool g_enabled = false;
 std::atomic<bool> g_on_hunt{false};
 std::atomic<bool> g_bowgun_drawn{false};
+std::atomic<bool> g_ranged_drawn{false};
+std::atomic<bool> g_aiming{false};
+// The mouse's motion in the last vblank (radians), for the aim stick.
+std::atomic<float> g_aim_yaw{0.0f}, g_aim_pitch{0.0f};
+// aim_speed in the ini: stick units per radian of mouse motion per vblank,
+// times this. At 1, 0.02 rad in one vblank (a brisk flick) is full stick.
+float g_aim_speed = 1.0f;
+constexpr float kAimStickPerRadian = 127.0f / 0.02f;
 // Camera tilt steps asked for by the mouse (+ down, - up), taken by the poll.
 std::atomic<int> g_tilt_steps{0};
+std::atomic<bool> g_menu_open{false};
+std::atomic<float> g_view_turn{0.0f};
+// face_camera in the ini: attacks begin toward the view on a hunt.
+bool g_face_camera = true;
+// Vblanks the stick is held forward after such an attack starts.
+constexpr std::uint64_t kFaceVblanks = 8u;
 
 #if defined(_WIN32)
 struct KeyName {
@@ -185,14 +208,32 @@ std::filesystem::path keys_file() {
     return "mhfu_keys.ini";
 }
 
+// The first line of a key file written by this version. A file without it
+// was written with an older default layout: it is kept as .old and replaced.
+constexpr const char *kLayoutMark = "; MHFU keys, layout 2";
+
 void load_keys() {
     for (int a = 0; a < kActionCount; ++a) g_keys[a] = parse_keys(kActions[a].defaults, "the defaults");
     const std::filesystem::path path = keys_file();
     std::error_code error;
+    if (std::filesystem::exists(path, error)) {
+        std::ifstream in(path);
+        std::string first;
+        std::getline(in, first);
+        in.close();
+        if (first.rfind(kLayoutMark, 0) != 0) {
+            std::filesystem::path old = path;
+            old += ".old";
+            std::filesystem::rename(path, old, error);
+            std::fprintf(stderr, "[mhfu] controls: %s had the old layout; kept as %s, new defaults written\n",
+                         path.string().c_str(), old.string().c_str());
+        }
+    }
     if (!std::filesystem::exists(path, error)) {
         // First start: write the defaults, so there is a file to edit.
         std::ofstream out(path);
-        out << "; MHFU keyboard and mouse controls. Change a line, then restart the game.\n"
+        out << kLayoutMark << " (2026-12-18)\n"
+               "; MHFU keyboard and mouse controls. Change a line, then restart the game.\n"
                "; Several keys per action: separate them with commas. \"none\" unbinds.\n"
                "; Keys: A-Z 0-9, Space Enter Tab Esc Backspace, Shift LShift RShift Ctrl LCtrl RCtrl\n"
                ";   Alt LAlt RAlt CapsLock, Up Down Left Right, Insert Delete Home End PageUp PageDown,\n"
@@ -201,6 +242,8 @@ void load_keys() {
                ";   Mouse3 middle), WheelUp WheelDown.\n"
                "; Delete this file to get the defaults back.\n\n";
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
+        out << "face_camera = on    ; on a hunt, an attack with no movement key turns the hunter to the view\n";
+        out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -214,6 +257,16 @@ void load_keys() {
         const std::size_t equals = line.find('=');
         if (equals == std::string::npos) continue;
         const std::string name = lower_trimmed(line.substr(0, equals));
+        if (name == "aim_speed") {
+            const float value = static_cast<float>(std::atof(lower_trimmed(line.substr(equals + 1)).c_str()));
+            if (value > 0.0f) g_aim_speed = value;
+            continue;
+        }
+        if (name == "face_camera") {
+            const std::string value = lower_trimmed(line.substr(equals + 1));
+            g_face_camera = !(value == "off" || value == "0" || value == "no" || value == "false");
+            continue;
+        }
         const auto found = std::find_if(kActions.begin(), kActions.end(),
                                         [&](const ActionInfo &info) { return name == info.name; });
         const std::string where = path.filename().string() + " line " + std::to_string(line_number);
@@ -269,31 +322,70 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
             if (std::find(g_keys[a].begin(), g_keys[a].end(), wheel_key) != g_keys[a].end())
                 queue_tap(a == ItemNext ? (kL | kCircle) : (kL | kSquare));
     }
+    // The cursor key, as in Black Desert: the pointer comes free (the camera
+    // stops) while the keys keep working.
+    if (started(Cursor)) vcs::display_window_toggle_pointer();
     if (started(ItemNext)) queue_tap(kL | kCircle);
     if (started(ItemPrev)) queue_tap(kL | kSquare);
     for (int steps = g_tilt_steps.exchange(0, std::memory_order_relaxed); steps != 0; steps += steps > 0 ? -1 : 1)
         queue_tap(steps > 0 ? kDown : kUp);
+    const bool attack_started = started(Attack) || started(Attack2);
     was_down = down;
+
+    // Aiming a bow or bowgun (right click held): the game steers the aim
+    // with the stick, so the mouse drives the stick, its speed the aim's.
+    const bool aiming = g_on_hunt.load(std::memory_order_relaxed) && g_ranged_drawn.load(std::memory_order_relaxed) &&
+                        down[Special];
+    g_aiming.store(aiming, std::memory_order_relaxed);
 
     // Movement: the stick, full or (walking) half way.
     int move_x = (down[MoveRight] ? 1 : 0) - (down[MoveLeft] ? 1 : 0);
     int move_y = (down[MoveBack] ? 1 : 0) - (down[MoveForward] ? 1 : 0);
-    const int reach = down[Walk] ? 60 : 127;
+    const bool hunt = g_on_hunt.load(std::memory_order_relaxed);
+    const bool gun = g_bowgun_drawn.load(std::memory_order_relaxed);
+    const std::uint64_t now = g_vblank.load(std::memory_order_relaxed);
+    // An attack started standing still turns the hunter to the view first:
+    // the stick points forward for a moment (the game turns attacks toward
+    // the stick).
+    static std::uint64_t face_until = 0u;
+    if (g_face_camera && hunt && !gun && move_x == 0 && move_y == 0 && attack_started)
+        face_until = now + kFaceVblanks;
+    const bool facing = move_x == 0 && move_y == 0 && now < face_until;
+    if (facing) move_y = -1;
+    const int reach = down[Walk] && !facing ? 60 : 127;
     // Diagonals at full length, not 1.4 times it, like a stick.
     const float scale = (move_x != 0 && move_y != 0) ? 0.7071f : 1.0f;
-    input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(move_x * reach * scale)), 0, 255));
-    input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(move_y * reach * scale)), 0, 255));
+    float stick_x = static_cast<float>(move_x) * scale, stick_y = static_cast<float>(move_y) * scale;
+    // The free camera (village, halls) is turned away from the game's own
+    // view: turn the stick with it.
+    if (const float turn = g_view_turn.load(std::memory_order_relaxed); turn != 0.0f && (move_x != 0 || move_y != 0)) {
+        const float c = std::cos(turn), s = std::sin(turn);
+        const float x = stick_x, y = stick_y;
+        stick_x = c * x + s * y;
+        stick_y = -s * x + c * y;
+    }
+    input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(stick_x * reach)), 0, 255));
+    input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(stick_y * reach)), 0, 255));
+    if (aiming && move_x == 0 && move_y == 0) {
+        const float gain = kAimStickPerRadian * g_aim_speed;
+        // Mouse left (yaw +) is stick left; mouse down (pitch +) is stick down.
+        const float ax = -g_aim_yaw.load(std::memory_order_relaxed) * gain;
+        const float ay = g_aim_pitch.load(std::memory_order_relaxed) * gain;
+        input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(ax)), 0, 255));
+        input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(ay)), 0, 255));
+    }
 
     std::uint32_t b = 0u;
     // A drawn bowgun fires with circle and reloads with triangle: left click
     // fires and E reloads.
-    const bool gun = g_bowgun_drawn.load(std::memory_order_relaxed);
     if (down[Attack]) b |= gun ? kCircle : kTriangle;
-    if (down[Special]) b |= kR;
+    if (down[Special] || down[Sprint]) b |= kR;
     if (down[Attack2]) b |= gun ? kTriangle : kCircle;
     if (down[Roll]) b |= kCross;
     if (down[UseItem]) b |= kSquare;
-    if (down[Interact]) b |= g_on_hunt.load(std::memory_order_relaxed) ? kCircle : kSquare;
+    // In the village and halls square works doors, the bed and boxes and
+    // cross talks to people (runs elder_x, interact_f), so one key does both.
+    if (down[Interact]) b |= hunt ? kCircle : (kSquare | kCross);
     if (down[Recenter]) b |= kL;
     if (down[Map]) b |= kSelect;
     if (down[Menu]) b |= kStart;
@@ -303,7 +395,6 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     if (down[DpadRight]) b |= kRight;
 
     // The front tap: held for kTapHold, then nothing for kTapGap.
-    const std::uint64_t now = g_vblank.load(std::memory_order_relaxed);
     ++phase_polls;
     if (!tapping && !queue.empty() && now - tap_start >= kTapHold + kTapGap && phase_polls > 2) {
         tapping = true;
@@ -336,9 +427,13 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
 // as in mhfu_keys.ini) from a vblank for a number of vblanks, through the
 // window's real key path (display_window_set_test_keys). For testing the
 // layout without touching the real keyboard; needs PSPRECOMP_WINDOW=1.
+// "vblank:Click@u,v:0" and "vblank:Hover@u,v:0" are a mouse click or pointer
+// move at that vblank, u and v 0..1 across the game picture.
 struct ScriptedKeys {
     std::uint64_t start, end;
     std::vector<int> keys;
+    int pointer{0};  // 1 click, 2 hover
+    float u{}, v{};
 };
 const std::vector<ScriptedKeys> &key_script() {
     static const std::vector<ScriptedKeys> script = [] {
@@ -358,6 +453,12 @@ const std::vector<ScriptedKeys> &key_script() {
             entry.start = std::strtoull(item.c_str(), nullptr, 10);
             entry.end = entry.start + std::strtoull(item.c_str() + c2 + 1, nullptr, 10);
             std::string names = item.substr(c1 + 1, c2 - c1 - 1);
+            if (names.rfind("Click@", 0) == 0 || names.rfind("Hover@", 0) == 0) {
+                entry.pointer = names[0] == 'C' ? 1 : 2;
+                if (std::sscanf(names.c_str() + 6, "%f,%f", &entry.u, &entry.v) != 2) continue;
+                out.push_back(entry);
+                continue;
+            }
             for (char &ch : names) if (ch == '+') ch = ',';
             entry.keys = parse_keys(names, "PSPRECOMP_MHFU_KEY_SCRIPT");
             out.push_back(entry);
@@ -371,8 +472,18 @@ void run_key_script(std::uint64_t vblank) {
     const auto &script = key_script();
     if (script.empty()) return;
     std::vector<int> held;
-    for (const ScriptedKeys &entry : script)
+    for (const ScriptedKeys &entry : script) {
+        if (entry.pointer != 0) {
+            if (vblank == entry.start) {
+                std::fprintf(stderr, "[mhfu] key script: %s at %.3f,%.3f, vblank %llu\n",
+                             entry.pointer == 1 ? "click" : "hover", entry.u, entry.v,
+                             static_cast<unsigned long long>(vblank));
+                vcs::display_window_test_pointer(entry.u, entry.v, entry.pointer == 1);
+            }
+            continue;
+        }
         if (vblank >= entry.start && vblank < entry.end) held.insert(held.end(), entry.keys.begin(), entry.keys.end());
+    }
     static std::vector<int> last{-1};
     if (held == last) return;
     last = held;
@@ -385,7 +496,22 @@ void run_key_script(std::uint64_t vblank) {
 
 bool modern_controls_enabled() { return g_enabled; }
 
+void modern_controls_set_menu_open(bool open) { g_menu_open.store(open, std::memory_order_relaxed); }
+
+bool modern_controls_menu_open() { return g_enabled && g_menu_open.load(std::memory_order_relaxed); }
+
+void modern_controls_set_view_turn(float radians) { g_view_turn.store(radians, std::memory_order_relaxed); }
+
 void modern_controls_set_bowgun_drawn(bool drawn) { g_bowgun_drawn.store(drawn, std::memory_order_relaxed); }
+
+void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
+
+bool modern_controls_aiming() { return g_enabled && g_aiming.load(std::memory_order_relaxed); }
+
+void modern_controls_set_aim_motion(float yaw, float pitch) {
+    g_aim_yaw.store(yaw, std::memory_order_relaxed);
+    g_aim_pitch.store(pitch, std::memory_order_relaxed);
+}
 
 void install_modern_controls() {
     const char *mode = std::getenv("PSPRECOMP_MHFU_CONTROLS");
@@ -403,9 +529,10 @@ void modern_controls_vblank(bool field, float pitch) {
     run_key_script(g_vblank.fetch_add(1u, std::memory_order_relaxed) + 1u);
     g_on_hunt.store(std::strstr(resident_overlay(0), "game_task") != nullptr, std::memory_order_relaxed);
     // In the field the window grabs the mouse (it turns the camera) and the
-    // modern layout applies; elsewhere (title, Game Menu, loading) the menu
-    // keys and a free pointer.
-    vcs::display_window_set_gameplay(field);
+    // modern layout applies; elsewhere (title, Game Menu, loading) and while a
+    // menu or dialogue is open over the field, the menu keys and a free
+    // pointer.
+    vcs::display_window_set_gameplay(field && !g_menu_open.load(std::memory_order_relaxed));
     // MHFU tilts the camera between fixed heights (D-pad up and down), so the
     // mouse's vertical motion is gathered into steps of about 10 degrees.
     static float tilt = 0.0f;

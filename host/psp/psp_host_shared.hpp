@@ -14,5 +14,9 @@ const bool &host_mod_input_captured();
 // The menu-click navigator: a click on a highlighted menu row steers the
 // D-pad there and presses Cross. `gameplay` stops it while the player plays.
 void host_run_click_navigator(bool gameplay);
+// The colour of a game's menu highlight, for the navigator: true for a pixel
+// of the selected item's marker. nullptr (the default) is Coded Arms' orange.
+using MenuHighlightColor = bool (*)(int r, int g, int b);
+void host_set_menu_highlight(MenuHighlightColor color);
 
 } // namespace vcs

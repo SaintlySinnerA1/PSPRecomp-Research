@@ -14,6 +14,20 @@ void modern_controls_vblank(bool field, float pitch);
 // The followed hunter has a bowgun out: there circle fires and triangle
 // reloads, so the main attack and the second attack swap (left click fires).
 void modern_controls_set_bowgun_drawn(bool drawn);
+// The followed hunter has a bow or bowgun out (right click then aims).
+void modern_controls_set_ranged_drawn(bool drawn);
+// The hunter is aiming (ranged weapon out, right click held, on a hunt): the
+// mouse steers the aim through the stick instead of turning the camera.
+bool modern_controls_aiming();
+// The mouse's motion this vblank, radians (yaw + left, pitch + down), for
+// the aim.
+void modern_controls_set_aim_motion(float yaw, float pitch);
 // The modern layout is on.
 bool modern_controls_enabled();
+// A menu or dialogue box is open over the field (set by the adapter from RAM).
+void modern_controls_set_menu_open(bool open);
+bool modern_controls_menu_open();
+// The free camera's turn (radians) away from the game's own view: the keys
+// turn the stick by it so W still walks away from the camera.
+void modern_controls_set_view_turn(float radians);
 } // namespace mhfu

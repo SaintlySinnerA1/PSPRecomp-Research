@@ -2387,3 +2387,180 @@ to the first one, and RAM dumps confirmed both.
     "menu open" flag would stop that.
   - The pad keeps the PSP layout; a modern pad layout (Pokee's
     `modern_pad` is a reference) is still to do.
+
+## 2026-12-18: The "Test" character (a loadable save for play-testing)
+
+- **What it is:** `runs/save_test` (local only, like every save), also put
+  in the player's own SAVEDATA folder (it was empty) so the game's
+  Character Select offers "1 Test". Made from `save_comrade` (post-ending,
+  kitchen and comrade Tap) by test switches, then saved at the bed by the
+  game itself: the save file is encrypted, so every change goes into RAM
+  first.
+- **What it holds** (checked by a clean reload with no switches and a RAM
+  dump):
+  - Name "Test": UTF-16LE at GameSys+0x4A0 (16 bytes; "Hunter" was
+    `48 00 75 00 ...`). The name tag over the hunter changes at once.
+  - 9,999,999z; HR 9 as before.
+  - Every quest-clear byte (+0x4428..+0x445F) and every story flag
+    (+0x508, 60 bytes) set; after the save 476 of 480 flags stay set (the
+    game clears 4 itself).
+  - Item Box: 1,000 stacks of 99, by priority. First the consumables,
+    ammo, coatings, tools and gathered items (ids 1-301). Then every
+    decoration (944-1115). Then monster materials (302-830) and the first
+    ores and coins after them, until the box was full. Left out: the 16
+    "dummy" ids, the Info items (831-859), and quest-supply and delivery
+    items (860-878, 882). Coins and tickets from 884 on, and the
+    treasure/kitchen items (1116-1260), did not fit.
+  - Worn: Ukanlos Soul Hatchet (Sword and Shield) and White Fatalis Z
+    (blademaster). In the equipment box: the strongest weapon of every
+    class and the gunner White Fatalis Z set.
+- **Data found on the way:**
+  - Item names: text table 1 of the text block at `0x089CC560`; real names
+    run from id 1 to 1260 "Embroidered Flag" (id 0 is blank).
+  - **Weapon class:** byte at `0x089785A8 + model`, the model being the
+    u16 at the start of the weapon record (blademaster 24 bytes from
+    0x0895A0EC, gunner 28 from 0x08960CBC). 0x0885CCD0 reads it; it is the
+    hunter's +488 byte. Checked against known weapons: Bone Shooter 1
+    (light bowgun), Shooter's Barrel 5 (heavy), Hunter's Bow 10, Shining
+    Wyvern Blade 4 (Sword and Shield). Eleven classes, 0-10 (MHFU has no
+    Switch Axe; Pokee's table lists one). The strongest by raw are all
+    Ukanlos weapons: Destructor (class 0, blade 677), Trampler (2, 1095),
+    Calamity (3, 814), Soul Hatchet (4, 944), RuinerBlades (6, 945), Slicer
+    (7, 678), Horned Flute (8, 1096), BlazeGunlance (9, 815); gunner
+    Ukanlos Cannon (1, 267), "Ukanlos Flame Bow" (5, 207), Ukanlos Bow
+    (10, 345). Gunner raw is a guess (u16 at +8); the names of classes
+    0/2/3/6-9 come from these names only, not from the game's menus.
+- **Recipe** (one run from save_comrade, ~9,600 vblanks):
+  - Walk: `4000@g10950,11800;11000,11721;g10270,11420;u6300;1830,945;2340,640`
+    with `PSPRECOMP_WALK_CAMERA=89CBD04` and `PSPRECOMP_RTC_FIXED=1800000000`.
+  - Buttons: the save_comrade prefix, then □ at 4700 (Enter House), and
+    at the bed □ 7200, ✕ 7500 (the game writes the save at 7640), then
+    ✕ 8000/8500/9000.
+  - Switches: `PSPRECOMP_MHFU_POKE`, `_BOX` (the 1,000 ids), `_GEAR`, and
+    `_ZENNY`.
+- **Wrong turns:**
+  - A second □ right after entering is the house's "Exit": the hunter
+    walked straight out again, and the walk then stalled at the door.
+  - In the PowerShell run script, a variable `$name` silently replaced the
+    `-Name` parameter (PowerShell names ignore case), so the run went out
+    under the hex name.
+
+## 2026-12-18: Controls, round 2 (Shift run, universal Esc/I/F, village mouse camera, attacks face the camera)
+
+After the user played the first layout: "how do I run?", Esc and I should
+both open the menu and Esc go back, one interact key instead of
+Space/F/Enter, the mouse camera in the village, and a camera like Black
+Desert Online's (the hunter acts where you look).
+
+- **Layout 2** (`mhfu_controls.cpp`): LShift sprint (R; MHFU runs with R
+  held while sheathed: run `hunt_sprint` logged R + stick up), E second
+  attack (Backspace dropped), Space roll (Enter dropped), F interact, Esc
+  and I menu. An `mhfu_keys.ini` without the first line
+  `; MHFU keys, layout 2` is renamed to `mhfu_keys.ini.old` and the new
+  defaults are written, so players with the first layout get the new keys.
+- **Menu open flag** (`mhfu_adapter.cpp`): GameSys (`*0x089CC558`) +0x10
+  is 1 while the START menu is open (village and hunts). Off a hunt the
+  byte at `[0x08A632C8]+0x12F` is 1 when the hunter is free, 0 with the
+  START menu and 5 with the item box or a Yes/No prompt (RAM dumps ram3,
+  ram4, ram6); on a hunt it is always 5, so it is only read off a hunt.
+  With a menu open the window uses its menu table (WASD/arrows move, F or
+  Space confirm, Esc or I or E back) and frees the pointer; the camera
+  stops turning. Checked: Esc opens and closes, I opens and closes (run
+  `free_cam2`).
+- **F everywhere:** off a hunt F presses □ and ✕ together: □ works doors,
+  the bed and boxes, but only ✕ talks to people (run `elder_x`: ✕ opened
+  the elder's dialogue where □ did nothing, with or without the mod). On
+  a hunt F is ○. In menus F confirms (✕). Checked with F alone: house
+  door, Felyne Kitchen door, bed → "save?" Yes (saved), "Exit game?"
+  closed with Esc (run `interact_f2`); elder dialogue through to the quest
+  panel (run `interact_elder2`).
+- **Attacks face the camera** (`face_camera = on` in the ini): on a hunt,
+  with a blade and no movement key held, an attack start holds the stick
+  forward for 8 vblanks, so the hunter turns to the camera's direction
+  before swinging (run `hunt_face`: camera turned ~90°, left click, the
+  hunter drew facing away from the camera).
+- **Village and hall mouse camera.** Those spots have fixed cameras; the
+  hunt camera hook runs there and its yaw changes, but the view ignores
+  it, and the D-pad does nothing. What did not work, in order:
+  - Hooking 0x08886B2C (fills one camera block): never reached, because
+    its caller 0x08812BD0 calls it through `invoke_chained_direct` (a
+    direct call into another generated unit skips guest hooks; only
+    dispatch calls and same-unit gotos that test `guest_hooked` reach
+    them).
+  - Writing a turned eye into the active block (`*0x089CBD04`, eye +0x20,
+    target +0x30) after 0x08812BD0: the next fill puts it back
+    (`PSPRECOMP_WATCH_WRITE` on the eye: our write, then 0x08812D7C's), and
+    writing it just before 0x08814E18 (still inside the fill) did not move
+    the picture either: the game builds its matrices elsewhere.
+  - Turning the GE view matrix: MHFU always sends an identity view and
+    bakes the camera into every world matrix.
+  - What works: as each **world matrix** arrives at the GE
+    (`ge_set_world_adjust`, new in `host/psp/ge_renderer.cpp`), turn it in
+    camera space about the hunter: yaw about the world's up axis, then
+    tilt about the camera's x axis. The hunter's camera-space place and the
+    up axis come from the camera block. Only perspective draws are turned
+    (flat HUD draws keep their place). The keys move the hunter relative
+    to the turned view (the stick is turned by the same angle). Runs
+    `free_cam10`, `free_cam14`, `free_cam18`: the scene swings round the
+    hunter, W walks into the new view, mouse left turns left, mouse down
+    raises the camera (capped at 1.15 rad above level).
+  - **Limits:** the village was built to be seen from its fixed cameras.
+    Turned far round, the edge of the sky backdrop (a grey band) and the
+    edges of the ground show, and the game still culls with its own view,
+    so objects behind its camera can be missing. Draw distance and scale
+    do not single out the sky: the terrain uses the same far origin, and
+    skipping either big-scale draw left the band (runs `free_cam13` to
+    `free_cam17`).
+- **Test switches:** `PSPRECOMP_LOOK_FILE` takes "yaw pitch [until [from]]",
+  so a hunt camera turn can start after the village walk;
+  `PSPRECOMP_MHFU_CAMERA_LOG=1` prints the hunt yaw and the free yaw/pitch.
+- **Corrections to older notes:** the 0x08A8C8xx "Hall UI bytes" are a GE
+  display list being built, not UI state. `save_hall1` loads in the
+  village, so the hall free camera is untested (it runs the same code).
+
+## 2026-12-18: Mouse menus and a Black Desert style camera
+
+The user asked for the mouse on menus, then for the camera to be "just like
+BDO" (Black Desert Online: the camera always follows the mouse, actions go
+where you look, a key frees the cursor).
+
+- **Point-and-click menus.** The shared menu-click navigator (built for
+  Coded Arms: snapshot the frame, find the highlight, step the D-pad until
+  it is under the pointer, click = also confirm) now takes the game's
+  highlight colour (`host_set_menu_highlight`; Coded Arms keeps its orange).
+  MHFU marks the selected item with a green bar: about (20, 135, 65) on the
+  START menu and lists, (15, 100, 15) on Yes/No buttons; grass is a yellower
+  green with red 64..96, so the test is g >= 85, r < 60, g - r >= 60,
+  g - b >= 30. MHFU runs the navigator only with the modern layout and only
+  while a menu is up. Checked (run `menu_mouse`): hovering "Quest Info"
+  moved the bar there without opening it; clicking "Guild Card" walked the
+  bar there and opened its sub-menu. The wheel already moved menu
+  selections (the window drops the game's key mapper on menus); right click
+  already backed out.
+  - Not checked: menus whose cursor is not a green bar (the item box grid
+    may use a frame). On a screen with no highlight found, a click is a
+    plain confirm.
+- **Ctrl frees the pointer** (`cursor = LCtrl`; shared
+  `display_window_toggle_pointer`): the mouse lets go in the field, the keys
+  keep working, Ctrl again or a left click grabs it back. Not testable in a
+  scripted run (test keys count the mouse as grabbed); needs a person.
+- **Hunts: smooth tilt.** Mouse up/down no longer steps the game's fixed
+  camera heights; the picture is tilted about the hunter at the GE, as in
+  the village (world matrices), while the game keeps turning the camera
+  (run `hunt_tilt`).
+- **Bow and bowgun aim follow the mouse.** With a bow (class 10) or bowgun
+  drawn and right click (R) held on a hunt, the game is in its aim mode and
+  steers the aim with the stick, so the mouse's motion each vblank becomes
+  stick deflection (0.02 rad in one vblank = full stick, times `aim_speed`
+  in the ini) and the camera holds; the tilt eases back to level so the
+  game's flat crosshair stays over its target. Run `aim_mouse` (light
+  bowgun): stick 64,153 for a scripted mouse move left and down, and the aim
+  view swung left and down. The bow is untested.
+- **Play log:** the camera now prints one `[camera] vblank N: ...` line per
+  change (field, hunt, free camera, menu open), so a play log shows which
+  camera was in charge. The desktop launcher writes
+  `runs/play_last.log` (local).
+- **Test switch:** `PSPRECOMP_MHFU_KEY_SCRIPT` takes `vblank:Click@u,v:0` and
+  `vblank:Hover@u,v:0` (u, v 0..1 across the picture), through the shared
+  `display_window_test_pointer`.
+

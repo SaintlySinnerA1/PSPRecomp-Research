@@ -26,6 +26,12 @@ struct GeTransformState {
 };
 
 void reset_ge_transform_state(GeTransformState &state) noexcept;
+// A game may change each world matrix as its last entry arrives, before any
+// draw uses it, given the projection in force (MHFU, which bakes its camera
+// into the world matrices, turns the fixed village views with the mouse).
+// Called on the GE thread; nullptr (the default) changes nothing.
+using GeWorldAdjust = void (*)(std::array<float, 12> &world, const std::array<float, 16> &projection);
+void ge_set_world_adjust(GeWorldAdjust adjust) noexcept;
 void update_ge_transform_state(GeTransformState &state, std::uint32_t command,
                                std::uint32_t data) noexcept;
 

@@ -44,10 +44,16 @@ mouse controls (`profiles/mhfu/host/mhfu_controls.cpp`). The mouse always
 turns the camera in the village, the halls and on hunts; WASD moves; left
 click attacks, right click guards or aims, E is the second attack, Q and
 the wheel move along the item bar; keys in `mhfu_keys.ini` beside the exe.
-Checked key by key in scripted runs; not yet played by a person.
+After the person's first play, layout 2: Shift runs, Esc and I open the
+menu and back out, F interacts everywhere, attacks turn to the camera, and
+the village's fixed views turn with the mouse (at the GE). Then a Black
+Desert style pass: mouse menus (hover and click), Left Ctrl frees the
+pointer, smooth tilt on hunts, bow/bowgun aim with the mouse. Checked in
+scripted runs; the person has not played these yet. A desktop launcher
+writes the game's output to the workspace's `runs/play_last.log`.
 
 **Pick up here (new session):** read this file, the last LEARNINGS section
-("Modern keyboard and mouse controls") and `git log -5`. The controls'
+("Controls, round 2") and `git log -5`. The controls'
 open items are listed there; ask the person how the controls feel before
 more work on them.
 
@@ -59,8 +65,8 @@ change to shared code is checked against it.
 
 1. MHFU modding, controls first (2026-12-18): the modern layout is in.
    Left: 1-4 quick items (needs the item bar's RAM), a check that L+○ /
-   L+□ scroll the item bar, a modern pad layout, no camera turn behind
-   menus.
+   L+□ scroll the item bar, a modern pad layout, the bow's mouse aim
+   (bowgun checked), menus without a green bar, the person's verdict.
 2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
    (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
    `aimbow`). Its leftovers are all done; none was a port bug:
@@ -76,7 +82,17 @@ change to shared code is checked against it.
 ## Waiting on a person
 
 - Play MHFU with the modern keyboard and mouse controls and say how they
-  feel (mouse speed, key spots). Scripted runs cannot judge feel.
+  feel (mouse speed, key spots). Scripted runs cannot judge feel. The
+  "Test" character is in the game's save folder for that.
+
+## Community check
+
+Issues and Discussions are open on the public repository (2026-12-18).
+AGENTS.md "Community submissions" says how to check them at the start of
+each session; they are suggestions, not commitments.
+- **Last checked:** 2026-12-18. Nothing submitted yet (0 issues, 0
+  discussions, 0 pull requests).
+- **Waiting on the owner:** none.
 
 ## Standing decisions
 
@@ -98,11 +114,21 @@ change to shared code is checked against it.
 ## Log (newest first, about two weeks)
 
 - **2026-12-18**
+  - MHFU "Test" character: a save with every quest and story flag set,
+    9,999,999z, a full Item Box (1,000 stacks of 99) and the strongest
+    weapon of each class. Built by test switches and saved by the game;
+    recipe and the weapon class table in profiles/mhfu/LEARNINGS.md.
   - MHFU modern controls: a per-game gameplay key mapper in the shared
     window (`display_window_set_gameplay_mapper`), Coded Arms unchanged.
     MHFU now tells the window when the hunter is in the field, so the
     pointer is grabbed and the mouse camera needs no button. Bowguns swap
     left click and E while drawn (○ fires, △ reloads).
+  - MHFU controls round 2: Shift run, Esc/I menu with Esc as back (menu
+    flags found: GameSys+0x10, and `[0x08A632C8]+0x12F` off a hunt), F as
+    the one interact key (□ + ✕ in the village), attacks face the camera,
+    and a village/hall free camera that turns each world matrix at the GE
+    (shared hook `ge_set_world_adjust`; MHFU bakes its camera into the
+    world matrices and sends an identity view).
   - Found: weapon drawn = bit 0x8 of hunter +1040; weapon classes 1 light
     bowgun, 4 sword and shield, 5 heavy bowgun, 10 bow. `player_weapon`
     goes by class now (a sword was being called ranged).

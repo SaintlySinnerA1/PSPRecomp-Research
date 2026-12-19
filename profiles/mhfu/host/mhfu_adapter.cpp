@@ -61,6 +61,7 @@ constexpr std::uint32_t kWeaponDrawnBit = 0x8u;
 // 4 sword and shield, 5 heavy bowgun, 10 bow.
 constexpr std::int32_t kLightBowgunClass = 1;
 constexpr std::int32_t kHeavyBowgunClass = 5;
+constexpr std::int32_t kBowClass = 10;
 constexpr std::uint16_t kBowActions = 1400u;
 constexpr std::uint16_t kBowActionsEnd = 1500u;
 constexpr std::uint32_t kWeaponJumpTable = 0x09C0C830u;
@@ -92,6 +93,14 @@ constexpr float kBoundsEdgeUngrouped = 3000.0f;
 // Offsets from Pokee (MIT; THIRD_PARTY.md), checked in our RAM dumps
 // (LEARNINGS 2026-12-10, "Test money and gear").
 constexpr std::uint32_t kGameSysPointer = 0x089CC558u;
+// Menus over the field (2026-12-18, RAM dumps in the village, a hunt and the
+// bedroom): GameSys + 0x10 is 1 while the START menu is open, on a hunt and
+// in the village alike. Off a hunt, the byte at [0x08A632C8] + 0x12F is 1
+// while the hunter is free and something else in every box seen (0 START
+// menu, 5 the item box and Yes/No prompts); on a hunt it stays 5.
+constexpr std::uint32_t kStartMenuOpen = 0x10u;
+constexpr std::uint32_t kVillageUi = 0x08A632C8u;
+constexpr std::uint32_t kVillageUiMode = 0x12Fu;
 constexpr std::uint32_t kZenny = 0x696F0u;            // u32
 constexpr std::uint32_t kQuestClearBits = 0x4448u;  // quest-clear bitfield in GameSys (see apply_test_quest_clear)
 constexpr std::uint32_t kPouch = 0x6AEA6u;            // 24 x (u16 item id, u16 count); ids index text table 1
@@ -1001,12 +1010,23 @@ public:
     }
 
     void on_vblank(GuestMemory &m) override {
+        {
+            const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+            bool menu = in_ram(sys) && m.aot_load8(sys + kStartMenuOpen) != 0u;
+            if (!menu && std::strstr(mhfu::resident_overlay(0), "game_task") == nullptr) {
+                const std::uint32_t ui = m.aot_load32(kVillageUi);
+                menu = in_ram(ui) && m.aot_load8(ui + kVillageUiMode) != 1u;
+            }
+            mhfu::modern_controls_set_menu_open(menu);
+        }
         mhfu::mouse_camera_vblank();
         {
             const std::uint32_t hunter = followed_hunter(m);
             const std::int32_t weapon = hunter != 0u ? m.aot_load8(hunter + kWeaponClass) : -1;
             const bool drawn = hunter != 0u && (m.aot_load32(hunter + kWeaponState) & kWeaponDrawnBit) != 0u;
             mhfu::modern_controls_set_bowgun_drawn(drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass));
+            mhfu::modern_controls_set_ranged_drawn(
+                drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass || weapon == kBowClass));
         }
         log_zenny(m);
         apply_test_wealth(m);
