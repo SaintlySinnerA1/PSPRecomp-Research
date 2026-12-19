@@ -164,7 +164,7 @@ PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1092
 PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1144		
 PSPRECOMP_MHFU_KEYS	profiles/mhfu/host/mhfu_controls.cpp:204		
 PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_controls.cpp:462		
-PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_world.cpp:559		
+PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_world.cpp:732		
 PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1116		PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
 PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:789		
 PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1145		
@@ -177,9 +177,11 @@ PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1126		PSPRECOMP_MH
 PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1172		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:700		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:230		
-PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_world.cpp:240		
-PSPRECOMP_MHFU_WORLD_LOG	profiles/mhfu/host/mhfu_world.cpp:604		PSPRECOMP_MHFU_WORLD_LOG=N: every monster in the list each N vblanks.
-PSPRECOMP_MHFU_WORLD_TEST	profiles/mhfu/host/mhfu_world.cpp:473		
+PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_world.cpp:264		
+PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/host/mhfu_world.cpp:620		
+PSPRECOMP_MHFU_WORLD_LOG	profiles/mhfu/host/mhfu_world.cpp:777		PSPRECOMP_MHFU_WORLD_LOG=N: every monster in the list each N vblanks.
+PSPRECOMP_MHFU_WORLD_POPULATIONS	profiles/mhfu/host/mhfu_world.cpp:542		
+PSPRECOMP_MHFU_WORLD_TEST	profiles/mhfu/host/mhfu_world.cpp:614		
 PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:808		
 PSPRECOMP_MODCAM_DIAG	host/mod/mod_render_dx12.inl:445		
 PSPRECOMP_MODERN_AMMO	profiles/codedarms/host/game_tweaks.cpp:43		

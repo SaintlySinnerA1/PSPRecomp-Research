@@ -197,6 +197,41 @@
             TimeoutMin = 20
         }
         @{
+            # Living World milestone 02, a dead region: save_lwdead is
+            # save_lwpersist with North's Giadrome dead. The game's Giadrome
+            # must stay out of the field in North (area 255) at the start and
+            # after coming back, and be South's, East's and West's own in
+            # between.
+            Name     = 'livingworld_dead'
+            Stop     = 12600
+            FromSave = 'save_lwdead'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6;12100:T:6;12140:Enter:6;12300:T:6;12340:Enter:6' }
+            ShotAt   = @(12590)
+            Expect   = @('Giadrome of Snowy Mountains North is dead: none in the field here[\s\S]*in the game now: Giadrome #2: HP 150[\s\S]*in the game now: Giadrome #3: HP 200[\s\S]*Giadrome of Snowy Mountains North is dead: none in the field here')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'Giadrome #5', 'first seen')
+            TimeoutMin = 20
+        }
+        @{
+            # Living World milestone 02, small-monster populations: area 99's
+            # Popos are counted (5), two are killed by a test write, the hunter
+            # leaves for camp and comes back; the game spawns 5 again and 2
+            # must be kept out of the field (population 3).
+            Name     = 'livingworld_pop'
+            Stop     = 16000
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@area99_return_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_WORLD_TEST = '13200:kill=70;13300:kill=70' }
+            ShotAt   = @(15990)
+            Expect   = @('took the exit to area 98', 'Popo in area 99 of Snowy Mountains North: 3 live here, 2 kept out of the field')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
+        @{
             # Using an item: 5 Potions (test pouch, id 7) in the Elder quest;
             # in camp L+circle (8448) on the item bar, then square (32768)
             # drinks one (green aura; the count drops to 0 here).

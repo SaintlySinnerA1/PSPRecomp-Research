@@ -2778,3 +2778,43 @@ which is a research pass's reading not yet re-checked.
   standing still), which records appear per story save, then a spawn test (a
   16th list entry, against a control run). A physically bigger village needs
   new collision, drawn geometry and camera views: weeks, so walkers first.
+
+## 2026-12-19: Living World, milestone 02 (dead stays dead, small-monster populations)
+
+- **Out of the field:** writing 255 to a monster's area byte (+0x29A) every
+  vblank takes it out of the hunter's field. hide2A (the hunt autopilot
+  fighting the summoned Giadrome, hidden from 14000) against hide2C (the same
+  without the write): the control's Giadrome went 240 to 40 under attack and
+  stayed on camera; the hidden one froze at 155 from the moment of the write,
+  was in no later shot, and the autopilot stopped finding it and roamed on.
+  hide3A against hideC: area 99's Popos gone from the picture. The game ran
+  on for 6000 vblanks without errors. Its AI still moves it (the position
+  changes), harmlessly. Writing a real area back puts it in again (travel).
+  The runs are deterministic: the two runs' shots are byte-identical before
+  the write.
+- **A dead region stays empty:** at a quest's start, or on arrival, a region
+  whose individual of that kind is dead and that has no live one keeps the
+  game's monster of that kind out of the field (`kept_out`). deadA (save
+  with North's Giadrome dead): area 255 from the first frame; the trip to
+  South wrote South's #2 back in (HP 150, area 97), then East's and West's.
+  Regression `livingworld_dead` goes back to North at the end. Note: a quest
+  whose target is kept out cannot be finished in that region; the hunter has
+  to travel to one where it lives (renewal is milestone 03).
+- **Small-monster populations:** per region, per (area, kind). On a region's
+  first visit to an area the module counts the game's animals for 150 vblanks
+  (the most seen, less kills meanwhile); kills (the quest tally at
+  0x09A0619C, credited to the hunter's area) lower it. After that, the game's
+  live animals beyond the count are kept out of the field, and ones the module
+  kept out come back if a region's count is larger. Ice blocks (kind 29) are
+  not animals. Kept in the world save as `pop area kind count`.
+- popA2 against popC2 (`PSPRECOMP_MHFU_WORLD_POPULATIONS=0`, otherwise the
+  same): area 99 counted 5 Popos; two killed by a test write (HP 0; the game
+  counted both in its tally, so population 3); the hunter walked to camp and
+  back. The game spawned 5 again in both; with populations on, 3 in the field
+  and 2 out at every log tick (journal: "Popo in area 99 of Snowy Mountains
+  North: 3 live here, 2 kept out of the field"), the control 5 in the field.
+  The shots agree (a herd in the control's, one Popo in view in the other).
+  The game did not respawn Popos in place within 9000 vblanks (popA/popC).
+- **Not found yet:** part breaks. The brief lists them with injuries; finding
+  them needs a fight that breaks a part, with RAM dumps around it and a
+  control fight that does not.

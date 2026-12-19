@@ -40,3 +40,40 @@ regions are saved between quests in `SAVEDATA/LivingWorld/world.txt`.
 a monster (or keeps one out of the field) so a dead region stays empty;
 part breaks; small-monster populations without free respawn. Each starts
 with a write against a control run.
+
+## Milestone 02: persistent monsters (2026-12-19)
+
+**Behaviour.** Each region keeps its own large monsters as individuals
+(alive or dead, HP, area, position) across trips and quests, and its small
+monsters as populations per area. A region whose large monster died stays
+without one: the game's monster of that kind is kept out of the field there.
+A region's small monsters are counted on its first visit to an area and only
+go down with kills; whatever the game spawns beyond that is kept out of the
+field. "Out of the field" is the area byte set to 255, which the game neither
+draws nor lets anyone hit.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Damage a monster, leave, return: same monster, same state | M1 runs lw6/lw7 (within a quest), lwsB/lwD (across quests, wounds kept) |
+| Dead stays dead | deadA: North's dead Giadrome out of the field from the first frame and after coming back; regression `livingworld_dead` |
+| A kept-out monster is really out | hide2A vs hide2C: no damage taken from the hunter, not in the picture; the control fought on |
+| No free respawn of small monsters | popA2 vs popC2: after 2 kills and a re-entry, 3 Popos in the field against the control's 5; regression `livingworld_pop` |
+| Regressions | MHFU suite (21 scenarios) |
+
+**Limits.**
+- The game makes only the quest's own monsters, so a region's roster grows
+  with the quests played there; it cannot hold a kind the quest did not
+  spawn.
+- If the quest's target is dead in the starting region, the quest is won
+  only by travelling to a region where it lives.
+- Part breaks are not tracked yet (not located in memory).
+- An animal first met after an area's count (a late spawn) is free until the
+  next visit counts it.
+
+**Next (milestone 03, ecosystem).** Time-driven change in the regions the
+hunter is not in (the Three Banners model: the region in view runs in the
+game, the others by a simple model with the same results): large monsters
+heal and move, small populations recover slowly toward a cap, newcomers
+replace the dead after a while; all on expedition time.
