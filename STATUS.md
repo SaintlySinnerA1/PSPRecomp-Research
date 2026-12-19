@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-18*
 
 ---
 
@@ -66,6 +66,15 @@ change to shared code is checked against it.
 ## Waiting on a person
 
 - Nothing right now.
+
+## Community check
+
+Issues and Discussions are open on the public repository (2026-12-18).
+AGENTS.md "Community submissions" says how to check them at the start of
+each session; they are suggestions, not commitments.
+- **Last checked:** 2026-12-18. Nothing submitted yet (0 issues, 0
+  discussions, 0 pull requests).
+- **Waiting on the owner:** none.
 
 ## Standing decisions
 
