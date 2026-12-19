@@ -2,6 +2,10 @@
 // Publish check: run before every push (and before anything becomes public).
 //   node tools/publish_check.js            # files in the index (what a commit would hold)
 //   node tools/publish_check.js --history  # every file in every commit of HEAD
+//   node tools/publish_check.js --history <rev>  # ... of <rev> (the pre-push hook)
+// With --history it also checks every commit's author, committer and message:
+// e-mail addresses must be GitHub no-reply ones, so a personal address can
+// never be pushed in commit metadata.
 // Exit code 1 when anything is found. See CONTRIBUTING.md "What never goes in".
 //
 // Personal strings (names, e-mail addresses, home paths) to search for are read
@@ -13,6 +17,7 @@ const { execFileSync } = require("child_process");
 const fs = require("fs");
 
 const history = process.argv.includes("--history");
+const historyRev = (history && process.argv[process.argv.indexOf("--history") + 1]) || "HEAD";
 const git = (...args) => execFileSync("git", args, { maxBuffer: 1 << 30 });
 
 // Paths that are game data, recompiled code, dumps, credentials.
@@ -56,7 +61,7 @@ if (fs.existsSync(privateFile)) {
 let entries = [];
 if (history) {
     const seen = new Set();
-    for (const commit of git("rev-list", "HEAD").toString().split("\n").filter(Boolean)) {
+    for (const commit of git("rev-list", historyRev).toString().split("\n").filter(Boolean)) {
         for (const line of git("ls-tree", "-r", commit).toString().split("\n").filter(Boolean)) {
             const [meta, path] = line.split("\t");
             const blob = meta.split(" ")[2];
@@ -72,6 +77,33 @@ if (history) {
 }
 
 const problems = [];
+
+// E-mail addresses allowed in commit metadata: GitHub no-reply ones only
+// (and the co-author line of the AI tool that helped).
+const publicEmail = (e) => /@users\.noreply\.github\.com$/i.test(e) || /^noreply@(github|anthropic)\.com$/i.test(e);
+if (history) {
+    const sep = "\u0001", end = "\u0002";
+    const log = git("log", "--format=%H" + sep + "%an" + sep + "%ae" + sep + "%cn" + sep + "%ce" + sep + "%B" + end, historyRev).toString();
+    for (const rec of log.split(end)) {
+        const f = rec.replace(/^\s+/, "").split(sep);
+        if (f.length < 6) continue;
+        const [hash, an, ae, cn, ce, body] = f;
+        const where = hash.slice(0, 8);
+        if (!publicEmail(ae)) problems.push(`${where} commit author e-mail is not a GitHub no-reply address`);
+        if (!publicEmail(ce)) problems.push(`${where} commit committer e-mail is not a GitHub no-reply address`);
+        for (const m of body.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g))
+            if (!publicEmail(m[0])) problems.push(`${where} commit message holds an e-mail address that is not a no-reply one`);
+        const meta = [an, ae, cn, ce, body].join("\n").toLowerCase();
+        for (const p of personal) if (meta.includes(p)) problems.push(`${where} commit metadata holds a personal string (see private list)`);
+    }
+} else if (personal.length) {
+    // Before committing: the identity the next commit will carry.
+    let email = "";
+    try { email = git("config", "user.email").toString().trim(); } catch (_) {}
+    if (email && !publicEmail(email))
+        problems.push("git user.email is not a GitHub no-reply address: new commits would carry it (git config user.email <id>+<user>@users.noreply.github.com)");
+}
+
 const blobsDone = new Map();
 for (const [path, blob, where] of entries) {
     for (const [re, why] of forbiddenPath) if (re.test(path)) problems.push(`${where} ${path}: ${why}`);
