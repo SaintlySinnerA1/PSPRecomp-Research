@@ -295,7 +295,22 @@ constexpr std::uint64_t kTapGap = 4u;
 constexpr std::size_t kMaxQueuedTaps = 3u;
 std::atomic<std::uint64_t> g_vblank{0u};
 
+// Every key's state at the last gameplay poll, for mod menus drawn by the
+// host (the Living World travel menu): modern_controls_vk_down.
+std::array<std::atomic<bool>, 256> g_vk_down{};
+// A host-drawn menu has the keys: the game gets no buttons and a centred
+// stick (vcs::mod_input_capture would stop this mapper too, and with it the
+// key states such a menu reads).
+std::atomic<bool> g_keys_captured{false};
+
 void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
+    for (int vk = 1; vk < 255; ++vk) g_vk_down[static_cast<std::size_t>(vk)].store(keys.pressed(vk), std::memory_order_relaxed);
+    if (g_keys_captured.load(std::memory_order_relaxed)) {
+        input.buttons = 0u;
+        input.analog_x = 128u;
+        input.analog_y = 128u;
+        return;
+    }
     static std::vector<Tap> queue;
     static std::uint64_t tap_start = 0u;
     static bool tapping = false;
@@ -513,6 +528,10 @@ void modern_controls_set_bowgun_drawn(bool drawn) { g_bowgun_drawn.store(drawn, 
 void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
 
 void modern_controls_set_weapon_drawn(bool drawn) { g_weapon_drawn.store(drawn, std::memory_order_relaxed); }
+void modern_controls_capture_keys(bool captured) { g_keys_captured.store(captured, std::memory_order_relaxed); }
+bool modern_controls_vk_down(int vk) {
+    return vk > 0 && vk < 255 && g_vk_down[static_cast<std::size_t>(vk)].load(std::memory_order_relaxed);
+}
 
 bool modern_controls_aiming() { return g_enabled && g_aiming.load(std::memory_order_relaxed); }
 

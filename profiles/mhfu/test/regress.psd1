@@ -157,6 +157,46 @@
             TimeoutMin = 30
         }
         @{
+            # Living World (milestone 01): in the Giadrome quest's camp, ten
+            # trips by the travel menu through the four Snowy Mountains
+            # regions; South, East and West get their own Giadrome HP (a test
+            # write standing in for a fight) and the second lap must find each
+            # region's own value again. The hunter stays in camp (the walk
+            # only reaches the village gate).
+            Name     = 'livingworld'
+            Stop     = 13800
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6;12100:T:6;12140:Enter:6;12300:T:6;12340:Enter:6;12500:T:6;12540:Enter:6;12700:T:6;12740:Enter:6;12900:T:6;12940:Enter:6;13100:T:6;13140:Enter:6;13300:T:6;13340:Enter:6;13500:T:6;13540:Enter:6;13650:F7:6'
+                          PSPRECOMP_MHFU_WORLD_TEST = '11850:hp=150;12050:hp=120;12250:hp=90' }
+            ShotAt   = @(13700)
+            Expect   = @('\[world\] .*expedition starts in Snowy Mountains North', '\[world\] .*camp arrival point',
+                         'in the game now: Giadrome #2: HP 150[\s\S]*in the game now: Giadrome #3: HP 120[\s\S]*in the game now: Giadrome #4: HP 90[\s\S]*in the game now: Giadrome #1: HP 240[\s\S]*in the game now: Giadrome #2: HP 150[\s\S]*travelled from Snowy Mountains South to Snowy Mountains East')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'Giadrome #5')
+            TimeoutMin = 20
+        }
+        @{
+            # Living World world save: save_lwpersist is save_trained plus the
+            # world save of a run that left South's Giadrome at 150 HP and
+            # East's at 200 (runs lwsA). A new quest must load it and find the
+            # same individuals with the same HP; the character save is never
+            # written (the quest is not finished).
+            Name     = 'livingworld_save'
+            Stop     = 12100
+            FromSave = 'save_lwpersist'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6' }
+            ShotAt   = @(12090)
+            Expect   = @('\[world\] world save loaded \(4 monsters\)', 'Giadrome #1 is back in Snowy Mountains North',
+                         'in the game now: Giadrome #2: HP 150[\s\S]*in the game now: Giadrome #3: HP 200')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'Giadrome #5', 'first seen')
+            TimeoutMin = 20
+        }
+        @{
             # Using an item: 5 Potions (test pouch, id 7) in the Elder quest;
             # in camp L+circle (8448) on the item bar, then square (32768)
             # drinks one (green aura; the count drops to 0 here).

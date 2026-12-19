@@ -2655,3 +2655,126 @@ where you look, a key frees the cursor).
     click Combine, Combine opens.
   - Not checked: the START menu on a hunt (same menu block assumed), and
     other window shapes than the 16:9 picture.
+
+## 2026-12-19: Living World, milestone 01 (regions and travel from camp)
+
+The owner's brief ("MHFU PC: Living World Mod") starts with regions: one map's
+scenery, several regions with their own state, travel between them from camp,
+the quest clock running on. Built as `host/mhfu_world.cpp`, called from the
+adapter's `on_vblank`, off unless `PSPRECOMP_MHFU_LIVING_WORLD=1`. The model is
+the owner's Three Banners one: the region the hunter is in runs in the game
+itself; the others are records the module keeps and writes back on arrival.
+
+- **What a region holds:** its large monsters as individuals (id, kind, HP,
+  max HP, area, position, alive), small monsters slain there (from the quest
+  tally at 0x09A0619C), the areas visited, visits. A large monster is any
+  monster-list entry not of a small kind with HP >= 100 at first sight (the
+  training Giadrome has 240, under the first guess of 300: run lw3).
+- **Travel:** the live monster object of each bound individual gets the
+  destination's individual of the same kind (HP int16 +0x2E4, area byte
+  +0x29A, position +0x40). A region that never had that kind gets a new
+  individual at full HP at the quest's own spawn point for the kind. The
+  hunter goes to the camp start through the adapter's teleport (all three
+  position copies). The quest timer is not touched, so it runs on.
+- **Refused trips:** the current region, away from camp (98/107), and while a
+  game menu or dialogue is up (run lw3: the instructor's opening dialogue was
+  still up when the scripted T came, and nothing opened).
+- **The game takes the written HP:** MONSTER_HP writes to the same field kill
+  on the first hit (2026-12-10, gend4). The world module reads the live HP
+  every vblank, so whatever the game does to it afterwards is what the region
+  keeps.
+
+Measured (Giadrome training quest, save_trained, walk to the village gate
+only, so the hunter stays in camp):
+- lw6: North to South to North to South, with South's Giadrome set to 150
+  between trips. North's came back at 240, South's at 150; the hunter was put
+  back at (15000, 1198, 15000) each time.
+- lw6ctl (control: same script, no travel keys): the HP set to 150 stays 150
+  and the hunter stays where he walked (14703, 1136, 15815). So the swaps and
+  the move in lw6 are the module's, not the game's.
+- lw7: ten trips through all four regions; South, East and West set to 150,
+  120, 90. The second lap found 240/150/120/90 again, one individual per
+  region (#1..#4, never a #5). North's Giadrome had roamed from area 97 to 96
+  while North was current, and that is what North kept. Quest clock 50:00 to
+  49:18 across the run, with no jumps.
+
+Wrong turns:
+- `vcs::mod_input_capture(true)` (the Lua console's capture) also stops the
+  MHFU key mapper, so the key states the travel menu reads froze while the
+  menu was open (lw4: the menu opened and never took Enter). The menu now asks
+  `modern_controls_capture_keys`, which keeps the mapper reading keys but
+  sends the game no buttons and a centred stick.
+- The first arrival point was taken on the first camp frame, while the quest
+  was still loading: the hunter was teleported off the map (lw5). It is now
+  taken after 5 s of the field running in camp with no menu up.
+- Test screenshots (`PSPRECOMP_SHOT_*`) save the game's frame before the mod
+  HUD is drawn, so they never show the banner or menus. The evidence for those
+  is window captures (PrintWindow) taken at the same vblanks.
+
+Limits, for the next milestones:
+- A region whose large monster died would get a new one on the next trip
+  (the game object can be overwritten but not removed). In the training quest
+  the Giadrome is the target, so killing it ends the quest; untested.
+- Small monsters respawn as the game does; only the slain counts are kept.
+- Only the Snowy Mountains map; regions are a table in `reset()`.
+
+### The world save (same night)
+
+- `SAVEDATA/LivingWorld/world.txt` (or under `PSPRECOMP_SAVEDATA_DIR`):
+  text, first line `mhfu-living-world 1`, then `next_id`, and per region its
+  visits, monsters (id kind hp max area x y z alive), slain counts and areas,
+  then the journal. Written to `world.txt.tmp` and renamed over the old file;
+  on each trip, a kill, the end of the expedition and once a minute.
+- At a quest's start, a large monster of a kind the region already has alive
+  is that individual: its HP is written into the game's monster (scaled to
+  this quest's HP if the quest's monster is stronger or weaker), and its last
+  area and position too if they are on this map (day 92..100 and night
+  101..109 use different numbers).
+- A monster that leaves the game's list with HP left (the quest ending, a
+  capture) stays alive in the record. A kill is seen first, as HP 0.
+- Runs: lwsA (fresh, left South 150 and East 200; the menu offers the next
+  region, so the trips went North, South, East, West) wrote the save. lwsB
+  (a new quest from lwsA's save folder) found #2 at 150 and #3 at 200, no new
+  individuals. lwsC (control: the same, with `PSPRECOMP_MHFU_WORLD_FRESH=1`)
+  made new ones at 240. lwD (the save edited to North 100/240): the game's
+  Giadrome held 100 from the quest's first frame (WORLD_LOG); lwE (the save's
+  version edited to 9) set it aside as `world.txt.v9.bak` and started fresh.
+  The character save in lwsA's folder is byte-identical to save_trained's.
+- Regression `livingworld_save` starts from `runs/save_lwpersist` (local,
+  like every save under runs): save_trained plus lwsA's world save.
+
+## 2026-12-19: Pokke Village from RAM (groundwork for a livelier village)
+
+Read from village RAM dumps already on disk (runs/farmdump vblanks 4300 and
+9000, runs/grandump 10400), no new runs. Drawn by `tools/pokke_map.js` (the
+picture is local only). Checked by the map script unless marked "(reported)",
+which is a research pass's reading not yet re-checked.
+
+- **Villagers are a list:** u32 pointers at 0x09B23B3C (lobby_task's BSS), 15
+  in use then empty slots; the word at 0x09B23B8C is 15. All 15 objects share
+  the method table 0x089BB154. Position x, y, z at +0x40; the villager's
+  number is the byte at +0x480 (0..13, 29, 31; Pokee reads its talk type from
+  the same offset). The list likely holds 20 (5 empty slots follow; reported,
+  an inference).
+- **Two already walk:** across the three dumps number 12 moves between three
+  points ((10714, 10046), (10149, 9220), (9319, 9884)) and 29 wanders near the
+  peddler (9550, 8900). The rest stand still.
+- **Stage spots** start at 0x09D63518 (24-byte records, u16 type at +2, then
+  x, y, z, radius); the older note's 0x09D6351C reads 4 bytes in. Types: 2
+  gate (9562, 8376) and the door at (10840, 12340); 3 school sign; 1 house
+  door, (9126, 9130), farm bridge. Four talk points (32-byte records, x at
+  +16) at the Elder, (9640, 10440), (8800, 10170), (12280, 11450).
+- **Collision covers the village:** floor HITS 558 triangles at 0x09750C34
+  (124 of them a skirt out to the 20040 box), walls 146 triangles at
+  0x09746C5C over x 1600..12803, z 395..12671 (the west part is the house and
+  hall scenes). The walls, not the floor, outline where one can walk. So the
+  "second array 0x09750C34, 558" seen in Snowy area 1 earlier is likely the
+  village mesh left in RAM (reported).
+- **Placement table (reported):** 147 records (x, y, z, id 0x66..0xAC) in
+  lobby_task.ovl's data at 0x09B092F8, covering the village, house and hall;
+  145 fall in the map's box. What picks the subset that appears (story, time)
+  is unknown.
+- Next for a livelier village: NPC paths over time (dumps every 150 vblanks
+  standing still), which records appear per story save, then a spawn test (a
+  16th list entry, against a control run). A physically bigger village needs
+  new collision, drawn geometry and camera views: weeks, so walkers first.

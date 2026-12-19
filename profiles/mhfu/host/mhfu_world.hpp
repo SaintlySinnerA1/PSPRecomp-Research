@@ -1,0 +1,36 @@
+#pragma once
+// Living World mode (2026-12-19; the owner's brief "MHFU PC: Living World
+// Mod", milestone 01): a hunting map becomes several regions that share its
+// scenery but keep their own state, and the hunter travels between them from
+// camp. Off unless PSPRECOMP_MHFU_LIVING_WORLD=1; with it off nothing here
+// touches the game.
+//
+// One simulation, two scales (the owner's Three Banners model): the region
+// the hunter is in runs in the game itself; the others are records that the
+// world module keeps and puts back into the game on arrival.
+
+#include "psprecomp/guest_memory.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace mhfu {
+
+// What the adapter knows this vblank, for the world module.
+struct WorldFrame {
+    psprecomp::GuestMemory *memory{nullptr};
+    bool hunt{false};             // a quest's field is running (game_task)
+    bool menu_open{false};        // a game menu or dialogue is up
+    int area{-1};                 // the hunter's area (stage numbering), -1 unknown
+    std::uint32_t hunter{0u};     // hunter object, 0 if none
+    std::vector<std::uint32_t> monsters;  // live monster objects
+    // Moves the hunter (all three position copies); false if it could not.
+    bool (*teleport)(float x, float y, float z){nullptr};
+};
+
+bool world_enabled();
+// Once per vblank, after the adapter's own work. Draws the world's on-screen
+// parts (region banner, travel menu, inspector) into the mod HUD.
+void world_vblank(const WorldFrame &frame);
+
+}  // namespace mhfu

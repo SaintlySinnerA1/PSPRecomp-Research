@@ -154,29 +154,33 @@ PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1403		PSPRECOMP_KEY_FILE=<pa
 PSPRECOMP_LOOK_FILE	profiles/codedarms/host/codedarms_adapter_moved.inc:511	profiles/mhfu/host/mhfu_camera.cpp	PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for testing the aiming path without a real mouse. Re-read every 6 vblanks.
 PSPRECOMP_LUA_DIR	host/lua/console_lua.cpp:777		
 PSPRECOMP_MAX_DISPATCHES	host/platform/main.cpp:105	profiles/vcs/host/main.cpp	
-PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:293		
-PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1008		
+PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:294		
+PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1009		
 PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/host/mhfu_camera.cpp:180		
-PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_controls.cpp:525		
-PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_controls.cpp:421		PSPRECOMP_MHFU_CONTROLS_LOG=1: what the keys press, on each change.
-PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:808		
-PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1091		
-PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1143		
+PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_controls.cpp:544		
+PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_controls.cpp:436		PSPRECOMP_MHFU_CONTROLS_LOG=1: what the keys press, on each change.
+PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:809		
+PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1092		
+PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1144		
 PSPRECOMP_MHFU_KEYS	profiles/mhfu/host/mhfu_controls.cpp:204		
-PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_controls.cpp:447		
-PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1115		PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
-PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:788		
-PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1144		
+PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_controls.cpp:462		
+PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_world.cpp:559		
+PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1116		PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
+PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:789		
+PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1145		
 PSPRECOMP_MHFU_MOUSE_CAMERA	profiles/mhfu/host/mhfu_camera.cpp:191		
-PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:977		
-PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:914		
-PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:882		
-PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:886		
-PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1125		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
-PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1171		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
-PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:699		
+PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:978		
+PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:915		
+PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:883		
+PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:887		
+PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1126		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
+PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1172		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
+PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:700		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:230		
-PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:807		
+PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_world.cpp:240		
+PSPRECOMP_MHFU_WORLD_LOG	profiles/mhfu/host/mhfu_world.cpp:604		PSPRECOMP_MHFU_WORLD_LOG=N: every monster in the list each N vblanks.
+PSPRECOMP_MHFU_WORLD_TEST	profiles/mhfu/host/mhfu_world.cpp:473		
+PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:808		
 PSPRECOMP_MODCAM_DIAG	host/mod/mod_render_dx12.inl:445		
 PSPRECOMP_MODERN_AMMO	profiles/codedarms/host/game_tweaks.cpp:43		
 PSPRECOMP_MODS_DIR	host/lua/console_lua.cpp:733		
@@ -227,7 +231,7 @@ PSPRECOMP_REQUEST_ALLOC_DIAG	src/runtime.cpp:698
 PSPRECOMP_RTC_FIXED	host/psp/vcs_profile.cpp:13056		The wall clock, not the guest's virtual time: a save stamped with the emulated uptime would read as the year 1 in the list. PSPRECOMP_RTC_FIXED=<unix seconds> starts the clock there and advances it with the vblank count instead, so a game that seeds its random numbers from the clock repeats the same
 PSPRECOMP_SAS_DIAG	host/psp/vcs_profile.cpp:4400	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_SAVEDATA_DIAG	host/psp/vcs_profile.cpp:5414		
-PSPRECOMP_SAVEDATA_DIR	host/psp/vcs_profile.cpp:5053		Beside the executable, not inside the game data. A player pointing the runtime at an extracted disc should not have to dig through it to find their progress, and that copy may well be read-only or shared between builds. Falls back to the game root when the configuration has not been initialized, whi
+PSPRECOMP_SAVEDATA_DIR	host/psp/vcs_profile.cpp:5053	profiles/mhfu/host/mhfu_world.cpp	Beside the executable, not inside the game data. A player pointing the runtime at an extracted disc should not have to dig through it to find their progress, and that copy may well be read-only or shared between builds. Falls back to the game root when the configuration has not been initialized, whi
 PSPRECOMP_SCHED_DIAG	host/psp/vcs_profile.cpp:5964	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_SHOT_DIR	host/psp/vcs_profile.cpp:1852		
 PSPRECOMP_SHOT_EVERY	host/psp/vcs_profile.cpp:1864		

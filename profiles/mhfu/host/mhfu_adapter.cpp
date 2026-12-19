@@ -8,6 +8,7 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_overlays.hpp"
+#include "mhfu_world.hpp"
 #include "psp_host_shared.hpp"
 
 #include "psprecomp/runtime.hpp"
@@ -1208,6 +1209,21 @@ public:
                     std::fprintf(stderr, "[mhfu] test summon: kind %d moved from area %d to %d\n", kind, there,
                                  static_cast<int>(here));
                 }
+        }
+        // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
+        if (mhfu::world_enabled()) {
+            static MhfuAdapter *self = nullptr;
+            self = this;
+            mhfu::WorldFrame frame;
+            frame.memory = &m;
+            frame.hunt = std::strstr(mhfu::resident_overlay(0), "game_task") != nullptr;
+            frame.menu_open = mhfu::modern_controls_menu_open();
+            std::int32_t area = -1;
+            frame.area = area_id(area) ? static_cast<int>(area) : -1;
+            frame.hunter = hunter_object(m);
+            frame.monsters = monster_objects(m);
+            frame.teleport = [](float x, float y, float z) { return self != nullptr && self->teleport(host::Vec3{x, y, z}); };
+            mhfu::world_vblank(frame);
         }
     }
 
