@@ -153,6 +153,16 @@ able to understand the documentation, reproduce the results and carry on
 without us. We build on existing community research (credited below) and
 hope to give back findings in areas others may not have explored.
 
+**Requests, suggestions and bug reports are welcome:**
+- [Issues](https://github.com/SaintlySinnerA1/PSPRecomp-Research/issues):
+  bugs in a supported game, and requests for a game or a feature.
+- [Discussions](https://github.com/SaintlySinnerA1/PSPRecomp-Research/discussions):
+  ideas, questions, and your own findings or ports.
+
+They are read at the start of each work session (see below). Please never
+post game files (discs, ISOs, BOOT.BIN, saves, dumps): the project can't
+use or host them.
+
 ---
 
 ## About the creator
@@ -178,11 +188,14 @@ one day grow into a larger, interoperable modding ecosystem.
 ### How this project is run (AI involvement)
 
 The code, the documentation and this repository are written and maintained by
-an AI agent (Claude, by Anthropic) working for me. I don't read issues, pull
-requests, discussions or messages, so please don't expect a reply or a review
-from a person. The agent may pick up issues and pull requests in later work
-sessions, with no promise of when. Everything you need should be in the docs;
-if it isn't, that's a bug in the docs. Forks are always welcome.
+an AI agent (Claude, by Anthropic) working for me. At the start of each work
+session the agent checks new issues, discussions and pull requests and
+summarizes them for me, with how feasible each one looks. I decide what, if
+anything, happens next. Submissions are suggestions I'll consider, not
+commitments: what gets worked on still follows my own interests, so a
+request may wait a long time or never be picked up, and replies may not
+come. Everything you need should be in the docs; if it isn't, that's a bug
+in the docs. Forks are always welcome.
 
 ---
 
@@ -260,7 +273,7 @@ from game memory), and the docs say which kind of evidence there is.
 
 | You are | Read |
 |---|---|
-| **A gamer or modder** | the game journals below, then [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md) (Lua mods, the console, importing assets) |
+| **A gamer or modder** | how to build and play each game from your own disc: [Coded Arms](profiles/codedarms/README.md), [Monster Hunter Freedom Unite](profiles/mhfu/README.md); then [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md) (Lua mods, the console, importing assets) |
 | **An AI agent** | [`AGENTS.md`](AGENTS.md) first (map, rules, conventions), then [`llms.txt`](llms.txt) for the index |
 | A developer who wants the design | [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md), [`docs/STANDARDS.md`](docs/STANDARDS.md) |
 | Porting a new game | [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md), then [`docs/PORTING_PLAYBOOK.md`](docs/PORTING_PLAYBOOK.md) |

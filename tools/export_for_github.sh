@@ -26,6 +26,12 @@ git clone --no-local --no-checkout "$src" "$out"
 cd "$out"
 git checkout -q --detach
 for b in "$@"; do git branch -f "$b" "origin/$b"; done
+# Keep only the branches being exported: the clone's default branch would
+# otherwise stay behind unrewritten, personal authorship and all.
+git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
+    keep=0; for want in "$@"; do [ "$b" = "$want" ] && keep=1; done
+    [ $keep = 1 ] || git branch -q -D "$b"
+done
 git remote remove origin
 git tag -l | xargs -r git tag -d >/dev/null   # local tags are not published
 
@@ -54,5 +60,17 @@ for b in "$@"; do
     git checkout -q "$b"
     node "$src/tools/publish_check.js" --history || { echo "publish check FAILED on $b"; exit 1; }
 done
-echo "authors after export:"; git log --all --format="  %an <%ae>" | sort -u
-echo "export ready in $out (no remote set)"
+echo "identities after export:"; git log --all --format="  %an <%ae>%n  %cn <%ce>" | sort -u
+bad=$(git log --all --format="%ae%n%ce" | grep -v -E '@users\.noreply\.github\.com$|^noreply@(github|anthropic)\.com$' | sort -u)
+[ -z "$bad" ] || { echo "export FAILED: an e-mail that is not a GitHub no-reply address is still in the history"; exit 1; }
+
+# Refuse any later push from this folder that holds a personal identity or file.
+cat > .git/hooks/pre-push <<HOOK
+#!/bin/sh
+# Installed by export_for_github.sh: runs the publish check on what is pushed.
+while read -r lref lsha rref rsha; do
+    case "\$lsha" in *[!0]*) node "$src/tools/publish_check.js" --history "\$lsha" || { echo "push refused: publish check failed for \$lref"; exit 1; } ;; esac
+done
+HOOK
+chmod +x .git/hooks/pre-push
+echo "export ready in $out (no remote set; pre-push check installed)"

@@ -94,6 +94,15 @@ each session; they are suggestions, not commitments.
   discussions, 0 pull requests).
 - **Waiting on the owner:** none.
 
+## Community check
+
+Issues and Discussions are open on the public repository (2026-12-18).
+AGENTS.md "Community submissions" says how to check them at the start of
+each session; they are suggestions, not commitments.
+- **Last checked:** 2026-12-18. Nothing submitted yet (0 issues, 0
+  discussions, 0 pull requests).
+- **Waiting on the owner:** none.
+
 ## Standing decisions
 
 - **Testing shortcuts:** quests of a type already covered are cleared with

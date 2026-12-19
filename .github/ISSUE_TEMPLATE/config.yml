@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ideas, questions and findings
+    url: https://github.com/SaintlySinnerA1/PSPRecomp-Research/discussions
+    about: For open-ended ideas, questions, or sharing your own research, use Discussions.

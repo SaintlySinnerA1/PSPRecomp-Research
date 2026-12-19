@@ -5,11 +5,11 @@ A running journal of porting Coded Arms (USA, ULUS-10019) and turning it into a 
 - [MODDING.md](MODDING.md) and [CONSOLE.md](CONSOLE.md): the mod API and console.
 - [re/README.md](re/README.md) and [re/engine_notes.md](re/engine_notes.md): the code database and engine internals.
 - [re/dao_formats.md](re/dao_formats.md): Dragon Age: Origins file formats.
-- The workspace README (`C:/dev/coded-arms/README.md`): playing, controls, rebuilding.
+- [README.md](README.md): building, playing, controls.
 
 This file is **how we got there**: what we tried, what was true, how we found out. Commit hashes refer to this repository (branch `dao-dragon`).
 
-Lessons that apply to any game also go in `docs/PORTING_PLAYBOOK.md`, and choices in `docs/DECISIONS.md`. Those currently live on the `mhfu` branch (`C:/dev/mhfu/PSPRecomp`).
+Lessons that apply to any game also go in `docs/PORTING_PLAYBOOK.md`, and choices in `docs/DECISIONS.md`.
 
 **Adding to it:** append a dated entry before "Open questions / next", which you should keep current. Say what you tried, what you learned (wrong turns too, briefly), and where it lives. Quote error messages verbatim.
 
