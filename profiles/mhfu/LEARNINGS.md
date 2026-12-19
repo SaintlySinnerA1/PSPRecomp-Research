@@ -2818,3 +2818,58 @@ which is a research pass's reading not yet re-checked.
 - **Not found yet:** part breaks. The brief lists them with injuries; finding
   them needs a fight that breaks a part, with RAM dumps around it and a
   control fight that does not.
+
+## 2026-12-19: Lively Pokke (walking villagers, hunters in and out)
+
+`host/mhfu_village.cpp`, on with `PSPRECOMP_MHFU_VILLAGE=1`. Every finding
+below was checked by a run against a control that differs only by the
+switch under test (run names in brackets, local).
+
+- **Who spawns comes from lobby_task's own tables.** The spawn function at
+  0x09ADBC50 reads a per-scene count (u8 at 0x09B0AE80[scene]) and record
+  array (u32 at 0x09B0AE68[scene]). Scenes: 0 house (2), 1 village (16),
+  2 Felyne Kitchen (22), 3 farm Felynes (10), 4 Guild Hall (8), 5 unknown
+  (2). The Guild Hall is a stage (stage085) of the same lobby_task, so its
+  tables stay loaded (hall run with the plan matches the control).
+- **A record is 24 bytes:** +0 type (talk identity and name; lands at object
+  +0x480), +1 body kind (0 Elder type, 1/2 people, 3 armoured hunter, 5
+  Felyne, 6 Poogie, 7 barrel, 8 kitchen pot/Felyne), +2 variant, +3 flags
+  (0x04 stays put: vwalkD), +4 u16 facing, +8 f32 scale, +16 look data,
+  +20 script. Types 0x1C and 0x20 never spawn; type 7 depends on the area.
+- **Scripts are 20-byte steps** {x, y, z, action, arg} ending in action
+  0xFFFFFFFF; the first step decides where it spawns (vwalkA against vwalkC).
+  Felynes walk with action 0x76 (go) and 0x7A/0x7B (pause): a route of our
+  own in free memory works (vrouteA). People's actions (0x66..0x71) are poses
+  only; their script never advances.
+- **Records can be appended.** Copied to free memory (0x09B48000) with the
+  scene's pointer and count changed, the village took 20 records and drew
+  them all (vaddA, vaddB, vrec7: a copy of record 8 is a second armoured
+  hunter). The live list at 0x09B23B3C (count 0x09B23B8C) holds them.
+- **People walk when the host moves them.** Motion 2 (channel 1: 102), set
+  through 0x09ABD1A0, is a natural walk with root motion of about 1.5 a
+  vblank (vmc2 against vmc620/vmc621); the host only steers (+0x1F4 facing,
+  +0x4D2 the facing it returns to). The game snaps a villager back home when
+  the hunter comes near unless the position copies at +0x200, +0x210, +0x260
+  and +0x490 move with +0x40 (vpeopleA against vpeopleB, found by dump
+  diff). Behaviour class (+0x1E8) 1 people use their own motion bank and
+  are left alone.
+- **Far from the hunter the game stops animating** (about 1800 on), so root
+  motion stops too; the host moves a walker 1.5 a vblank itself when it did
+  not move since the last vblank (vhunt8g stuck at (10178, 8818), vplanD
+  through to the gate).
+- **The departure zone ends at a wall** past the Elder: a villager put at
+  (9400, 8100) never got in (vplanA). Hunters come in and go out at
+  (9640, 8300); while away they wait at (0, -6000, 0), off the map.
+- **Talking:** lobby_task's word 0x09B100C8 is 1 while a conversation is
+  open and 0 otherwise (two talks against three quiet dumps, vtalkE);
+  0x09D16868 points at the villager talked to (it keeps the last one). A
+  walker held while both say it is the one stands for the whole talk
+  (vtalkF, still from 10000 to 11000) where it walked off mid-talk without
+  the hold (vtalkE, gone by 10250).
+- **The plan:** the two chatting women walk the plaza with stops; two copies
+  of the hunter (record 8) come in from the gate, stand at the store or the
+  plaza, walk back and are away 2400 or 1800 vblanks; a man (copy of record 3)
+  and a Felyne (copy of record 12, game-driven route) are added. Regression
+  `village`.
+- Not done: recoloured outfits (look data +16 holds material/colour pairs),
+  the house or hall, day and night.

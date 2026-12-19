@@ -29,6 +29,7 @@ const OverlayEntry kOverlays[] = {
 constexpr std::uint32_t kOverlayMagic = 0x336F574Du;  // "MWo3"
 const OverlayEntry *g_resident[4] = {};
 psprecomp::Runtime::RecompiledFunction g_init_original = nullptr;
+void (*g_loaded_callback)(psprecomp::GuestMemory &, std::uint32_t) = nullptr;
 
 int region_of(std::uint32_t address) {
     for (int i = 0; i < 4; ++i)
@@ -43,8 +44,10 @@ const OverlayEntry *find_overlay(std::uint32_t index) {
 }
 
 void overlay_init_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
-    sync_overlay_region(runtime, ctx.gpr[4]);
+    const std::uint32_t base = ctx.gpr[4];
+    sync_overlay_region(runtime, base);
     g_init_original(runtime, ctx);  // ctx.pc is still kOverlayInitPc
+    if (g_loaded_callback != nullptr) g_loaded_callback(runtime.memory(), base);
 }
 
 bool missing_function_hook(psprecomp::Runtime &runtime, std::uint32_t pc) {
@@ -79,6 +82,10 @@ bool sync_overlay_region(psprecomp::Runtime &runtime, std::uint32_t address) {
 }
 
 std::uint32_t overlay_changes() { return g_overlay_changes; }
+
+void set_overlay_loaded_callback(void (*callback)(psprecomp::GuestMemory &, std::uint32_t base)) {
+    g_loaded_callback = callback;
+}
 
 void install_overlay_manager(psprecomp::Runtime &runtime) {
     g_init_original = runtime.function_at(kOverlayInitPc);

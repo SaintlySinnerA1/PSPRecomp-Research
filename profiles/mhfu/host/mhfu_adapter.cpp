@@ -8,6 +8,7 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_overlays.hpp"
+#include "mhfu_village.hpp"
 #include "mhfu_world.hpp"
 #include "psp_host_shared.hpp"
 
@@ -766,7 +767,10 @@ public:
 
     // The overlay manager owns dispatch misses in the overlay regions, so it
     // must be in place before the shared HLE.
-    void install_early(psprecomp::Runtime &runtime) override { mhfu::install_overlay_manager(runtime); }
+    void install_early(psprecomp::Runtime &runtime) override {
+        mhfu::install_overlay_manager(runtime);
+        mhfu::set_overlay_loaded_callback(&mhfu::village_overlay_loaded);
+    }
     void install(psprecomp::Runtime &runtime) override {
         runtime_ = &runtime;
         mhfu::install_hle(runtime);
@@ -1210,6 +1214,7 @@ public:
                                  static_cast<int>(here));
                 }
         }
+        if (runtime_ != nullptr) mhfu::village_vblank(*runtime_);
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {
             static MhfuAdapter *self = nullptr;

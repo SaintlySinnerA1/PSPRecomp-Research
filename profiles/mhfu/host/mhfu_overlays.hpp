@@ -5,7 +5,7 @@
 // loads a new one.
 #include <cstdint>
 
-namespace psprecomp { class Runtime; }
+namespace psprecomp { class Runtime; class GuestMemory; }
 
 namespace mhfu {
 
@@ -35,5 +35,8 @@ const char *resident_overlay(int region);
 int overlay_count();
 // Bumped on every overlay swap (any region): a new stage or task.
 std::uint32_t overlay_changes();
+// Called after every overlay load, once the overlay's own init has run (its
+// data is fresh from the file then): `base` is its load address.
+void set_overlay_loaded_callback(void (*callback)(psprecomp::GuestMemory &, std::uint32_t base));
 
 } // namespace mhfu

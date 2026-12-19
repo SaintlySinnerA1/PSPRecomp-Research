@@ -52,6 +52,7 @@ psprecomp_add_game(
         host/mhfu_camera.cpp     # mouse camera
         host/mhfu_controls.cpp   # modern keyboard and mouse layout
         host/mhfu_world.cpp      # Living World mode (regions, travel)
+        host/mhfu_village.cpp    # Lively Pokke (villager scripts)
     LIBRARIES mhfu_generated_main mhfu_generated_ovl
     INCLUDES "${MHFU_GENERATED_DIR}"
     RE_DIR "${MHFU_RE_DIR}"

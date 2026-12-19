@@ -360,6 +360,24 @@
             Expect   = @('stage: stage066 -> stage085')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
+        },
+        @{
+            # Lively Pokke (PSPRECOMP_MHFU_VILLAGE=1, host/mhfu_village.cpp): 20
+            # villagers; record 16, a hunter, walks in from the gate, stands at
+            # the store, goes out on a quest (~7600) and comes back (~8800). At
+            # 9800 the hunter talks to record 18 (a walking man) at the store
+            # front: he stands until the talk closes (~11000; he walks off
+            # mid-talk without the hold, vtalkE).
+            Name     = 'village'
+            Stop     = 11500
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10430,9420'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1' }
+            ShotAt   = @(6000, 10250)
+            Expect   = @('\[village\] plan: 5 walkers, village has 20 records', 'record 16 out on a quest', 'record 16 back in the village', 'record 18 stops to talk')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
         }
     )
 }
