@@ -2908,3 +2908,26 @@ welcome is pressed through with `6000|0x08A8C8E4.8=1~40:0x4000`.
   `hall_lively`.
 - Not done: other looks for hall hunters (the look data, or bodies whose
   motions the hall has), talk lines of their own.
+
+## 2026-12-19: Villagers are random, not the same every visit
+
+The fixed routes above became random walks on two place graphs (village and
+hall: nodes joined by straight walks already seen to work; a villager
+blocked on a link counts as there after 90 vblanks). Each villager goes to
+a random spot by the graph's route and stands a random time there. Gate and
+hall hunters visit one to three random spots per trip and are away a random
+time. How many gate hunters (1-3), extra people (1-2, copies of the man or
+the women), which hall seats are taken (1-3 of 4), hall visitors (1-2) and
+wanderers (0-1), and the extra Felyne's three spots are drawn when
+lobby_task loads.
+
+- The generator is seeded from the clock each load, or from
+  `PSPRECOMP_MHFU_VILLAGE_SEED` for tests; `[village] seed N` is logged, so
+  a visit can be replayed.
+- Checked: seeds 1 and 2 give different villages (1 against 2 gate hunters,
+  2 against 1 extra people, different positions at every log), and seed 1
+  twice gives the same log line for line (vrnd1, vrnd2, vrnd1b). Hall seeds 1
+  and 3 take different seats (vhallS1, vhallS3).
+- With seed 1, the talk at 9800 in the `village` regression lands on gate
+  hunter record 16, which stands for the talk (vtalkS1); seeds 2 and 3 meet
+  no one or another walker there. The regressions pin seed 1.

@@ -27,7 +27,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <initializer_list>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -336,11 +338,107 @@ constexpr std::uint32_t kNpcMotion = 0x324u;
 constexpr std::uint32_t kFloorHitsPointer = 0x09D19A94u;  // "HITS" block + 8
 constexpr std::uint32_t kTriangleSize = 56u;
 
-// A route point; stand > 0: stop there that many vblanks.
 // A route point: stand > 0 stops there that many vblanks, in motion pose
 // (-1: the villager's own) and turned to face (-1: as it came; 0x10000 a
 // full turn, 0 faces +z, 0x4000 +x).
 struct Point { float x, z; int stand = 0; int pose = -1; int face = -1; };
+
+// Places villagers walk between: nodes joined by straight walks that were
+// seen to work. A node with stand_max > 0 is a spot to stop at (for a random
+// time in [stand_min, stand_max], facing face unless -1); the others are
+// waypoints. Routes are found on the graph (fewest nodes).
+struct Node { float x, z; int stand_min = 0, stand_max = 0; int face = -1; };
+struct Graph {
+    std::vector<Node> nodes;
+    std::vector<std::vector<int>> links;
+    Graph(std::vector<Node> n, const std::vector<std::array<int, 2>> &edges) : nodes(std::move(n)), links(nodes.size()) {
+        for (const auto &e : edges) { links[e[0]].push_back(e[1]); links[e[1]].push_back(e[0]); }
+    }
+};
+
+// One random generator per load of lobby_task, seeded from
+// PSPRECOMP_MHFU_VILLAGE_SEED (tests) or else from the clock, so every visit
+// differs and a logged seed can be replayed.
+std::mt19937 g_rng;
+int rand_in(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_rng); }
+
+// Plans are kept by scene and record: plan_key(scene, record).
+constexpr int plan_key(int scene, int record) { return scene * 64 + record; }
+
+struct Plan {
+    std::vector<Point> route;  // a fixed loop (no graph)
+    bool trip = false;
+    int away = 0;
+    int delay = 60;      // vblanks before the first step
+    // Random walks: with a graph, the villager goes from spot to spot (spots:
+    // the nodes it may stop at), each time to a random one by the graph's
+    // route. A trip's walker comes in at node gate, visits visits_min to
+    // visits_max random spots, goes back out and is away a random time.
+    const Graph *graph = nullptr;
+    std::vector<int> spots;
+    int gate = -1;
+    int visits_min = 1, visits_max = 1;
+    int away_min = 0, away_max = 0;
+};
+
+// The route (node positions) from node a to node b, a left out; b stands at
+// its spot time.
+std::vector<Point> graph_route(const Graph &g, int a, int b) {
+    std::vector<int> from(g.nodes.size(), -1);
+    std::deque<int> todo{a};
+    from[a] = a;
+    while (!todo.empty() && from[b] < 0) {
+        const int n = todo.front();
+        todo.pop_front();
+        for (int k : g.links[n]) if (from[k] < 0) { from[k] = n; todo.push_back(k); }
+    }
+    std::vector<Point> out;
+    if (from[b] < 0) return out;
+    for (int n = b; n != a; n = from[n]) out.push_back(Point{g.nodes[n].x, g.nodes[n].z});
+    std::reverse(out.begin(), out.end());
+    const Node &end = g.nodes[b];
+    out.back().stand = rand_in(end.stand_min, end.stand_max);
+    out.back().face = end.face;
+    return out;
+}
+
+int random_spot(const std::vector<int> &spots, int not_this) {
+    if (spots.empty()) return not_this;
+    for (int tries = 0; tries < 8; ++tries) {
+        const int s = spots[static_cast<std::size_t>(rand_in(0, static_cast<int>(spots.size()) - 1))];
+        if (s != not_this) return s;
+    }
+    return spots.front();
+}
+
+// A trip: in at the gate, a few random spots, out at the gate. The route's
+// first point is the gate (where it appears), its last the gate (where it
+// goes away).
+std::vector<Point> trip_route(const Plan &p) {
+    const Graph &g = *p.graph;
+    std::vector<Point> out{Point{g.nodes[p.gate].x, g.nodes[p.gate].z}};
+    int at = p.gate;
+    const int visits = rand_in(p.visits_min, p.visits_max);
+    for (int v = 0; v < visits; ++v) {
+        const int to = random_spot(p.spots, at);
+        for (const Point &q : graph_route(g, at, to)) out.push_back(q);
+        at = to;
+    }
+    std::vector<Point> back = graph_route(g, at, p.gate);
+    if (!back.empty()) back.back().stand = 0;
+    for (const Point &q : back) out.push_back(q);
+    return out;
+}
+
+int nearest_node(const Graph &g, float x, float z) {
+    int best = 0;
+    float bd = 1e30f;
+    for (std::size_t i = 0; i < g.nodes.size(); ++i) {
+        const float dx = g.nodes[i].x - x, dz = g.nodes[i].z - z, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = static_cast<int>(i); }
+    }
+    return best;
+}
 struct Walker {
     int record = -1;     // the village record it walks for
     std::vector<Point> route;
@@ -359,15 +457,8 @@ struct Walker {
     float last_x = 0.0f, last_z = 0.0f;  // where the mod left it last vblank
     bool moved = false;
     bool talking = false;
-};
-// Plans are kept by scene and record: plan_key(scene, record).
-constexpr int plan_key(int scene, int record) { return scene * 64 + record; }
-
-struct Plan {
-    std::vector<Point> route;
-    bool trip = false;
-    int away = 0;
-    int delay = 60;      // vblanks before the first step
+    Plan plan;           // what it was given (random walks: its graph and spots)
+    int at = -1;         // a random walker: the node it is at or walking to
 };
 std::map<std::uint32_t, Walker> g_walkers;  // by villager object
 std::map<int, Plan> g_plans;                // by village record
@@ -488,17 +579,29 @@ void walk_people(psprecomp::Runtime &rt) {
             const std::uint32_t record = scene_records(m, scene) + static_cast<std::uint32_t>(index) * kRecordSize;
             if (m.load32(npc + kNpcStep) == m.load32(record + kRecordScript)) plan = found;
         }
-        if (plan == g_plans.end() || plan->second.route.empty()) continue;
+        if (plan == g_plans.end() || (plan->second.route.empty() && plan->second.graph == nullptr)) continue;
         Walker &w = g_walkers[npc];
         if (w.record != plan->first) w = Walker{};
         if (w.route.empty()) {
             w.record = plan->first;
-            w.route = plan->second.route;
+            w.plan = plan->second;
             w.trip = plan->second.trip;
             w.away = plan->second.away;
             w.pause = plan->second.delay;
+            if (w.plan.graph != nullptr && w.trip) {
+                w.route = trip_route(w.plan);
+                w.hidden = true;           // out on a quest until its delay is over
+            } else if (w.plan.graph != nullptr) {
+                w.at = nearest_node(*w.plan.graph, loadf(m, npc + kNpcPosition), loadf(m, npc + kNpcPosition + 8u));
+                const int to = random_spot(w.plan.spots, w.at);
+                w.route = graph_route(*w.plan.graph, w.at, to);
+                w.at = to;
+                if (w.route.empty()) w.route = {Point{w.plan.graph->nodes[w.at].x, w.plan.graph->nodes[w.at].z, 240}};
+            } else {
+                w.route = plan->second.route;
+                w.hidden = w.trip && w.pause > 600;  // a hunter still out on a quest
+            }
             w.next = w.trip ? 1u : 0u;
-            w.hidden = w.trip && w.pause > 600;  // a hunter still out on a quest
         }
         if (!w.pose_known) { w.pose = m.load16(npc + kNpcMotion); w.pose_known = true; }
         const float x = loadf(m, npc + kNpcPosition), y = loadf(m, npc + kNpcPosition + 4u), z = loadf(m, npc + kNpcPosition + 8u);
@@ -512,6 +615,7 @@ void walk_people(psprecomp::Runtime &rt) {
             float fy = -700.0f;
             floor_height(m, home.x, home.z, -700.0f, fy);
             put_villager(m, npc, home.x, fy, home.z);
+            if (w.plan.graph != nullptr) w.route = trip_route(w.plan);   // somewhere else this time
             std::fprintf(stderr, "[village] scene %d record %d back in the %s\n", w.record / 64, w.record % 64,
                          w.record / 64 == kHallScene ? "Guild Hall" : "village");
             w.hidden = false;
@@ -549,10 +653,16 @@ void walk_people(psprecomp::Runtime &rt) {
             w.stalled = 0;
             const bool last = w.next + 1u >= w.route.size();
             w.next = (w.next + 1u) % w.route.size();
+            if (last && !w.trip && w.plan.graph != nullptr) {   // there: choose the next spot
+                const int to = random_spot(w.plan.spots, w.at);
+                std::vector<Point> leg = graph_route(*w.plan.graph, w.at, to);
+                if (!leg.empty()) { w.route = std::move(leg); w.at = to; }
+                w.next = 0u;
+            }
             if (w.trip && last) {   // gone out of the village: away for a while
                 std::fprintf(stderr, "[village] scene %d record %d out on a quest\n", w.record / 64, w.record % 64);
                 w.hidden = true;
-                w.pause = w.away;
+                w.pause = w.plan.graph != nullptr ? rand_in(w.plan.away_min, w.plan.away_max) : w.away;
                 w.walking = false;
                 w.steering = false;
                 w.moved = false;
@@ -610,17 +720,36 @@ void walk_people(psprecomp::Runtime &rt) {
 constexpr int kRecordHunter = 8, kRecordMan = 3, kRecordFelyne = 12;
 constexpr unsigned kTypeHunter = 0x08u, kTypeChat = 0x0Au;  // talk lines: the hunter's, the women's
 
-// The main street between the gate and the plaza, gate end first.
-const std::vector<Point> kStreet = {
-    {9640, 8300}, {9800, 8380}, {10027, 8438}, {10150, 8600}, {10195, 8900}, {10170, 9127}, {10285, 9290},
+// The village's places. Nodes 0..6 are the main street from the departure
+// zone's edge (0, where hunters come in and go out) up to the plaza; the
+// rest are plaza spots and waypoints. Every link is a straight walk taken by
+// an earlier fixed route (vplanD, vroot) or a short one across the open
+// plaza; a villager blocked on one counts as there after 90 vblanks.
+const Graph kVillage{
+    {
+        {9640, 8300}, {9800, 8380}, {10027, 8438}, {10150, 8600}, {10195, 8900}, {10170, 9127}, {10285, 9290},  // 0-6 street
+        {10450, 9300, 300, 900},    // 7 store front
+        {10310, 9560},              // 8
+        {10320, 9850, 200, 600},    // 9 plaza middle
+        {10330, 10250, 200, 500},   // 10 below the house path
+        {10000, 9500, 150, 400},    // 11
+        {10700, 9500, 100, 300},    // 12
+        {10700, 10100, 200, 500},   // 13
+        {9909, 9873, 200, 600},     // 14 where the women chat
+        {10300, 10150, 150, 400},   // 15
+        {10550, 9900},              // 16
+        {10250, 9650, 150, 300},    // 17
+        {10089, 9873, 200, 500},    // 18 where the women chat
+        {11050, 10150, 250, 600},   // 19 by the farm path
+        {10700, 10230},             // 20
+        {10450, 9650, 200, 500},    // 21
+    },
+    {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {6, 8}, {7, 12}, {7, 21}, {8, 9}, {9, 10}, {11, 12}, {12, 13},
+     {13, 14}, {14, 11}, {15, 16}, {16, 17}, {17, 18}, {18, 15}, {19, 20}, {20, 10}, {10, 21}, {21, 19}, {14, 18}, {10, 15},
+     {13, 20}, {13, 16}, {17, 21}, {17, 8}, {9, 17}, {9, 18}, {11, 8}, {12, 21}},
 };
-
-std::vector<Point> trip(std::vector<Point> stops) {
-    std::vector<Point> out = kStreet;
-    for (const Point &p : stops) out.push_back(p);
-    for (auto it = kStreet.rbegin(); it != kStreet.rend(); ++it) out.push_back(*it);
-    return out;
-}
+const std::vector<int> kVillageSpots = {7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 21};
+constexpr int kVillageGate = 0;
 
 // A Felyne walk the game itself runs: go + pause pairs at each point.
 void felyne_route(GuestMemory &m, int record, const std::vector<std::array<float, 3>> &points) {
@@ -660,43 +789,124 @@ constexpr unsigned kTypeRival = 0x13u;
 constexpr int kRecordHunterB = kRecordHunter;
 constexpr int kPoseSit = 609;
 
+// The hall's places: 0 the door (in and out), the quest board (3, 6), the
+// counter (5), the north wall by the shop (7), Treshi's corner (8).
+const Graph kHall{
+    {
+        {4500, 5700},                    // 0 door
+        {4560, 5300}, {4620, 4800},      // 1, 2
+        {4650, 4720, 300, 700, 0x8000},  // 3 quest board
+        {4350, 5000},                    // 4
+        {4250, 5250, 300, 600, 0xC000},  // 5 counter
+        {4820, 4780, 250, 500, 0x8000},  // 6 quest board, east end
+        {5300, 4850, 300, 600, 0x8000},  // 7 north wall
+        {5450, 5450, 200, 500},          // 8 Treshi's corner
+    },
+    {{0, 1}, {1, 2}, {2, 3}, {3, 6}, {2, 4}, {4, 5}, {1, 5}, {6, 7}, {7, 8}, {3, 4}},
+};
+const std::vector<int> kHallSpots = {3, 5, 6, 7, 8};
+
 void apply_hall_plan(GuestMemory &m) {
-    struct Seat { int look; float x, z; int face; };
-    const Seat seats[] = {{kRecordHunter, 5025, 5460, 0xC000}, {kRecordHunterB, 4800, 5260, 0x4000}, {kRecordHunter, 5025, 5260, 0xC000}};
-    for (const Seat &s : seats) {
-        const int r = append_record(m, kHallScene, kVillageScene, s.look, kTypeRival, s.x, 4.0f, s.z);
-        if (r >= 0) g_plans[plan_key(kHallScene, r)] = Plan{{{s.x, s.z, 100000, kPoseSit, s.face}}, false, 0, 30};
+    // One to three of the table's four seats taken, at random.
+    struct Seat { float x, z; int face; };
+    std::vector<Seat> seats = {{5025, 5460, 0xC000}, {4800, 5260, 0x4000}, {5025, 5260, 0xC000}, {4800, 5460, 0x4000}};
+    std::shuffle(seats.begin(), seats.end(), g_rng);
+    const int sitting = rand_in(1, 3);
+    for (int k = 0; k < sitting; ++k) {
+        const Seat &s = seats[static_cast<std::size_t>(k)];
+        const int r = append_record(m, kHallScene, kVillageScene, kRecordHunterB, kTypeRival, s.x, 4.0f, s.z);
+        if (r >= 0) g_plans[plan_key(kHallScene, r)] = Plan{{{s.x, s.z, 100000, kPoseSit, s.face}}, false, 0, rand_in(10, 60)};
     }
-    const int visitor = append_record(m, kHallScene, kVillageScene, kRecordHunterB, kTypeRival, 4500.0f, 4.0f, 5700.0f);
-    if (visitor >= 0)
-        g_plans[plan_key(kHallScene, visitor)] = Plan{{{4500, 5700}, {4560, 5300}, {4620, 4800}, {4650, 4720, 500, -1, 0x8000},
-                                                       {4350, 5000}, {4250, 5250, 400, -1, 0xC000}, {4560, 5500}, {4500, 5700}},
-                                                      true, 1500, 200};
-    const int wanderer = append_record(m, kHallScene, kVillageScene, kRecordHunter, kTypeRival, 5300.0f, 4.0f, 4850.0f);
-    if (wanderer >= 0)
-        g_plans[plan_key(kHallScene, wanderer)] = Plan{{{5300, 4850, 400, -1, 0x8000}, {5450, 5450, 300}, {4820, 4780, 350, -1, 0x8000}}, false, 0, 100};
-    std::fprintf(stderr, "[village] hall plan: Guild Hall has %d records\n", scene_count(m, kHallScene));
+    // One or two come in, see to their business and go out again.
+    const int visitors = rand_in(1, 2);
+    for (int k = 0; k < visitors; ++k) {
+        const int r = append_record(m, kHallScene, kVillageScene, kRecordHunterB, kTypeRival, 4500.0f, 4.0f, 5700.0f);
+        if (r < 0) continue;
+        Plan p;
+        p.trip = true;
+        p.delay = rand_in(60, 1800);
+        p.graph = &kHall;
+        p.spots = kHallSpots;
+        p.gate = 0;
+        p.visits_min = 1; p.visits_max = 3;
+        p.away_min = 900; p.away_max = 2700;
+        g_plans[plan_key(kHallScene, r)] = p;
+    }
+    // Maybe one who stays and wanders.
+    const int wanderers = rand_in(0, 1);
+    for (int k = 0; k < wanderers; ++k) {
+        const int start = random_spot(kHallSpots, -1);
+        const Node &n = kHall.nodes[static_cast<std::size_t>(start)];
+        const int r = append_record(m, kHallScene, kVillageScene, kRecordHunter, kTypeRival, n.x, 4.0f, n.z);
+        if (r < 0) continue;
+        Plan p;
+        p.delay = rand_in(30, 400);
+        p.graph = &kHall;
+        p.spots = kHallSpots;
+        g_plans[plan_key(kHallScene, r)] = p;
+    }
+    std::fprintf(stderr, "[village] hall plan: %d sitting, %d coming and going, %d wandering; Guild Hall has %d records\n",
+                 sitting, visitors, wanderers, scene_count(m, kHallScene));
 }
 
 void apply_plan(GuestMemory &m) {
     if (!plan_enabled()) return;
-    // The two women walk the plaza.
-    g_plans[plan_key(kVillageScene, 10)] = Plan{{{10000, 9500, 200}, {10700, 9500, 0}, {10700, 10100, 300}, {9909, 9873, 420}}, false, 0, 90};
-    g_plans[plan_key(kVillageScene, 11)] = Plan{{{10300, 10150, 260}, {10550, 9900, 0}, {10250, 9650, 200}, {10089, 9873, 500}}, false, 0, 200};
-    // Hunters come in by the gate, stand about, and go out again on a quest.
-    const int hunter_a = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
-    const int hunter_b = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
-    if (hunter_a >= 0) g_plans[plan_key(kVillageScene, hunter_a)] = Plan{trip({{10450, 9300, 900}}), true, 2400, 120};
-    if (hunter_b >= 0) g_plans[plan_key(kVillageScene, hunter_b)] = Plan{trip({{10310, 9560, 0}, {10320, 9850, 600}, {10330, 10250, 500}, {10320, 9850, 0}, {10310, 9560, 0}}), true, 1800, 1500};
-    // A man walks between the store front and the path up to the house.
-    const int man = append_record(m, kVillageScene, kVillageScene, kRecordMan, kTypeChat, 10450.0f, -704.0f, 9650.0f);
-    if (man >= 0) g_plans[plan_key(kVillageScene, man)] = Plan{{{11050, 10150, 300}, {10700, 10230, 0}, {10330, 10250, 360}, {10450, 9650, 280}}, false, 0, 400};
-    // One more Felyne about the plaza, walked by the game.
+    std::uint32_t seed = 0u;
+    if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_SEED"); v != nullptr && *v != 0) seed = static_cast<std::uint32_t>(std::strtoul(v, nullptr, 0));
+    else seed = std::random_device{}();
+    g_rng.seed(seed);
+    std::fprintf(stderr, "[village] seed %u\n", seed);
+    auto roam = [](int delay_max) {
+        Plan p;
+        p.delay = rand_in(30, delay_max);
+        p.graph = &kVillage;
+        p.spots = kVillageSpots;
+        return p;
+    };
+    // The two women walk the plaza from spot to spot.
+    g_plans[plan_key(kVillageScene, 10)] = roam(300);
+    g_plans[plan_key(kVillageScene, 11)] = roam(300);
+    // One to three hunters come in by the gate, see the village and go out
+    // again on a quest; when each first comes, and for how long it is away,
+    // is random.
+    const int hunters = rand_in(1, 3);
+    for (int k = 0; k < hunters; ++k) {
+        const int r = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
+        if (r < 0) continue;
+        Plan p;
+        p.trip = true;
+        p.delay = rand_in(60, 2400);
+        p.graph = &kVillage;
+        p.spots = kVillageSpots;
+        p.gate = kVillageGate;
+        p.visits_min = 1; p.visits_max = 3;
+        p.away_min = 1200; p.away_max = 3600;
+        g_plans[plan_key(kVillageScene, r)] = p;
+    }
+    // One or two more people about the plaza: copies of the man (record 3)
+    // or of the women (10, 11), with the women's talk.
+    const int people = rand_in(1, 2);
+    for (int k = 0; k < people; ++k) {
+        const int looks[] = {kRecordMan, 10, 11};
+        const int look = looks[rand_in(0, 2)];
+        const int start = random_spot(kVillageSpots, -1);
+        const Node &n = kVillage.nodes[static_cast<std::size_t>(start)];
+        const int r = append_record(m, kVillageScene, kVillageScene, look, kTypeChat, n.x, -704.0f, n.z);
+        if (r >= 0) g_plans[plan_key(kVillageScene, r)] = roam(600);
+    }
+    // One more Felyne, walked by the game round three random plaza spots.
     const int felyne = append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, 10450.0f, -704.0f, 9650.0f);
-    felyne_route(m, felyne, {{10450.0f, -704.0f, 9650.0f}, {11200.0f, -704.0f, 10200.0f}, {10700.0f, -704.0f, 10100.0f}});
+    std::vector<std::array<float, 3>> cat;
+    for (int k = 0, at = -1; k < 3; ++k) {
+        at = random_spot(kVillageSpots, at);
+        const Node &n = kVillage.nodes[static_cast<std::size_t>(at)];
+        cat.push_back({n.x, -704.0f, n.z});
+    }
+    felyne_route(m, felyne, cat);
     int village_walkers = 0;
     for (const auto &p : g_plans) village_walkers += p.first / 64 == kVillageScene ? 1 : 0;
-    std::fprintf(stderr, "[village] plan: %d walkers, village has %d records\n", village_walkers, scene_count(m, kVillageScene));
+    std::fprintf(stderr, "[village] plan: %d hunters, %d more people, %d walkers; village has %d records\n",
+                 hunters, people, village_walkers, scene_count(m, kVillageScene));
     apply_hall_plan(m);
 }
 
