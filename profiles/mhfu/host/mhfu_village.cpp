@@ -42,6 +42,7 @@ constexpr std::uint32_t kSceneRecords = 0x09B0AE68u;   // u32 per scene
 constexpr std::uint32_t kRecordSize = 24u;
 constexpr std::uint32_t kRecordScript = 20u;
 constexpr int kVillageScene = 1;
+constexpr int kHallScene = 4;      // the Guild Hall (stage085)
 constexpr std::uint32_t kNpcList = 0x09B23B3Cu;        // u32 pointers
 constexpr std::uint32_t kNpcCount = 0x09B23B8Cu;
 constexpr std::uint32_t kNpcPosition = 0x40u;
@@ -148,51 +149,62 @@ void apply_routes(GuestMemory &m) {
 
 // Appending villagers: the village's record array is copied into mod memory
 // (once per load of lobby_task) and grows there, up to 40 records; each new
-// record gets a one-step script in mod memory.
+// record gets a one-step script in mod memory. Any scene's array can grow
+// (the Guild Hall too): each has its own 0x400 bytes.
 constexpr std::uint32_t kArray = kModData + 0x8000u;
 constexpr std::uint32_t kAddScripts = kModData + 0xC000u;
 constexpr int kMaxRecords = 40;
-bool g_relocated = false;
+constexpr int kScenes = 6;
+bool g_relocated[kScenes] = {};
 std::uint32_t g_add_script = kAddScripts;
 
-void relocate_records(GuestMemory &m) {
-    if (g_relocated) return;
-    const std::uint32_t records = scene_records(m, kVillageScene);
-    const int count = scene_count(m, kVillageScene);
+std::uint32_t scene_array(int scene) { return kArray + static_cast<std::uint32_t>(scene) * 0x400u; }
+
+void relocate_records(GuestMemory &m, int scene) {
+    if (g_relocated[scene]) return;
+    const std::uint32_t records = scene_records(m, scene);
+    const int count = scene_count(m, scene);
     for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(count) * kRecordSize; i += 4u)
-        m.store32(kArray + i, m.load32(records + i));
-    m.store32(kSceneRecords + kVillageScene * 4u, kArray);
-    g_relocated = true;
+        m.store32(scene_array(scene) + i, m.load32(records + i));
+    m.store32(kSceneRecords + static_cast<std::uint32_t>(scene) * 4u, scene_array(scene));
+    g_relocated[scene] = true;
+}
+
+void reset_records() {
+    for (bool &r : g_relocated) r = false;
     g_add_script = kAddScripts;
 }
 
-// Appends a copy of scene's record index (type 0x100: keep its type) standing
-// at x, y, z with that record's first action. Returns the new record's index
-// in the village, or -1.
-int append_record(GuestMemory &m, int scene, int index, unsigned type, float x, float y, float z) {
-    if (scene < 0 || scene > 5 || index < 0 || index >= scene_count(m, scene)) return -1;
+// Appends to scene into a copy of scene's record index (type 0x100: keep its
+// type) standing at x, y, z with that record's first action (or action, when
+// not 0). Returns the new record's index in scene into, or -1.
+int append_record(GuestMemory &m, int into, int scene, int index, unsigned type, float x, float y, float z,
+                  std::uint32_t action = 0u) {
+    if (into < 0 || into >= kScenes || scene < 0 || scene >= kScenes || index < 0 || index >= scene_count(m, scene)) return -1;
     const std::uint32_t src = scene_records(m, scene) + static_cast<std::uint32_t>(index) * kRecordSize;
-    relocate_records(m);
-    const int count = scene_count(m, kVillageScene);
+    relocate_records(m, into);
+    const int count = scene_count(m, into);
     if (count >= kMaxRecords) return -1;
-    const std::uint32_t dst = kArray + static_cast<std::uint32_t>(count) * kRecordSize;
+    const std::uint32_t dst = scene_array(into) + static_cast<std::uint32_t>(count) * kRecordSize;
     for (std::uint32_t i = 0; i < kRecordSize; i += 4u) m.store32(dst + i, m.load32(src + i));
     if (type < 0x100u) m.store8(dst, static_cast<std::uint8_t>(type));
     const std::uint32_t old_script = m.load32(src + kRecordScript);
-    const std::uint32_t action = old_script ? m.load32(old_script + 12u) : 0x66u;
+    if (action == 0u) action = old_script ? m.load32(old_script + 12u) : 0x66u;
     put_step(m, g_add_script, x, y, z, action, 0u);
     put_step(m, g_add_script + kStepSize, 0.0f, 0.0f, 0.0f, kScriptEnd, kScriptEnd);
     m.store32(dst + kRecordScript, g_add_script);
     g_add_script += 2u * kStepSize;
-    m.store8(kSceneCounts + kVillageScene, static_cast<std::uint8_t>(count + 1));
-    std::fprintf(stderr, "[village] add: record %d = scene %d record %d (type %02X, kind %u, action %X) at %.0f,%.0f,%.0f\n",
-                 count, scene, index, m.load8(dst), m.load8(dst + 1u), action, x, y, z);
+    m.store8(kSceneCounts + static_cast<std::uint32_t>(into), static_cast<std::uint8_t>(count + 1));
+    std::fprintf(stderr, "[village] add: scene %d record %d = scene %d record %d (type %02X, kind %u, action %X) at %.0f,%.0f,%.0f\n",
+                 into, count, scene, index, m.load8(dst), m.load8(dst + 1u), action, x, y, z);
     return count;
 }
 
-// PSPRECOMP_MHFU_VILLAGE_ADD="2.9/0C@x,y,z|1.12@x,y,z": appends to the
+// PSPRECOMP_MHFU_VILLAGE_ADD="2.9/0C@x,y,z|4>1.8@x,y,z#6A": appends to the
 // village's records a copy of scene 2's record 9 (type set to 0x0C), standing
-// at x,y,z with that record's first action. An experiment switch.
+// at x,y,z with that record's first action; then to the Guild Hall (scene 4)
+// a copy of the village's record 8 with action 0x6A ("!05" would also set
+// its flags byte to 0x05). An experiment switch.
 void apply_adds(GuestMemory &m) {
     const char *spec = std::getenv("PSPRECOMP_MHFU_VILLAGE_ADD");
     if (spec == nullptr || *spec == 0) return;
@@ -203,15 +215,21 @@ void apply_adds(GuestMemory &m) {
         if (end == std::string::npos) end = s.size();
         const std::string item = s.substr(pos, end - pos);
         pos = end + 1;
-        int scene = -1, index = -1;
-        unsigned type = 0x100u;
+        int scene = -1, index = -1, into = kVillageScene;
+        unsigned type = 0x100u, action = 0u;
         float x = 0, y = 0, z = 0;
         const char *p = item.c_str();
+        if (const char *gt = std::strchr(p, '>')) { into = std::atoi(p); p = gt + 1; }
         if (std::sscanf(p, "%d.%d", &scene, &index) != 2) continue;
+        if (const char *hash = std::strchr(p, '#')) std::sscanf(hash + 1, "%x", &action);
+        unsigned flags = 0x100u;
+        if (const char *bang = std::strchr(p, '!')) std::sscanf(bang + 1, "%x", &flags);
         if (const char *slash = std::strchr(p, '/')) std::sscanf(slash + 1, "%x", &type);
         const char *at = std::strchr(p, '@');
         if (at == nullptr || std::sscanf(at + 1, "%f,%f,%f", &x, &y, &z) != 3) continue;
-        append_record(m, scene, index, type, x, y, z);
+        const int added = append_record(m, into, scene, index, type, x, y, z, action);
+        if (added >= 0 && flags < 0x100u)
+            m.store8(scene_records(m, into) + static_cast<std::uint32_t>(added) * kRecordSize + 3u, static_cast<std::uint8_t>(flags));
     }
 }
 
@@ -319,7 +337,10 @@ constexpr std::uint32_t kFloorHitsPointer = 0x09D19A94u;  // "HITS" block + 8
 constexpr std::uint32_t kTriangleSize = 56u;
 
 // A route point; stand > 0: stop there that many vblanks.
-struct Point { float x, z; int stand = 0; };
+// A route point: stand > 0 stops there that many vblanks, in motion pose
+// (-1: the villager's own) and turned to face (-1: as it came; 0x10000 a
+// full turn, 0 faces +z, 0x4000 +x).
+struct Point { float x, z; int stand = 0; int pose = -1; int face = -1; };
 struct Walker {
     int record = -1;     // the village record it walks for
     std::vector<Point> route;
@@ -339,6 +360,9 @@ struct Walker {
     bool moved = false;
     bool talking = false;
 };
+// Plans are kept by scene and record: plan_key(scene, record).
+constexpr int plan_key(int scene, int record) { return scene * 64 + record; }
+
 struct Plan {
     std::vector<Point> route;
     bool trip = false;
@@ -379,9 +403,10 @@ bool floor_height(const GuestMemory &m, float x, float z, float near_y, float &o
     return found;
 }
 
-// PSPRECOMP_MHFU_VILLAGE_PEOPLE="11:x,z;x,z|10:x,z;x,z": village records whose
-// people walk these points in a loop (an experiment switch; the built-in
-// plan comes later).
+// PSPRECOMP_MHFU_VILLAGE_PEOPLE="11:x,z;x,z|4.8:x,z,stand,pose,face": people
+// who walk these points in a loop, standing 240 vblanks at each (village
+// records, or scene.record; a point may give its stand, pose and facing, as
+// in Point). An experiment switch; the built-in plan is apply_plan.
 void parse_people() {
     const char *spec = std::getenv("PSPRECOMP_MHFU_VILLAGE_PEOPLE");
     if (spec == nullptr) return;
@@ -392,20 +417,24 @@ void parse_people() {
         if (end == std::string::npos) end = s.size();
         const std::string item = s.substr(pos, end - pos);
         pos = end + 1;
-        int record = -1;
+        int record = -1, scene = kVillageScene;
         const std::size_t colon = item.find(':');
-        if (colon == std::string::npos || std::sscanf(item.c_str(), "%d", &record) != 1) continue;
+        if (colon == std::string::npos) continue;
+        if (std::sscanf(item.c_str(), "%d.%d", &scene, &record) != 2) {
+            scene = kVillageScene;
+            if (std::sscanf(item.c_str(), "%d", &record) != 1) continue;
+        }
         std::vector<Point> route;
         std::size_t p = colon + 1;
         while (p < item.size()) {
             std::size_t e = item.find(';', p);
             if (e == std::string::npos) e = item.size();
             Point pt{};
-            if (std::sscanf(item.substr(p, e - p).c_str(), "%f,%f", &pt.x, &pt.z) == 2) route.push_back(pt);
+            pt.stand = 240;
+            if (std::sscanf(item.substr(p, e - p).c_str(), "%f,%f,%d,%d,%i", &pt.x, &pt.z, &pt.stand, &pt.pose, &pt.face) >= 2) route.push_back(pt);
             p = e + 1;
         }
-        for (auto &pt : route) pt.stand = 240;
-        if (!route.empty()) g_plans[record] = Plan{route, false, 0, 60};
+        if (!route.empty()) g_plans[plan_key(scene, record)] = Plan{route, false, 0, 60};
     }
 }
 
@@ -447,13 +476,19 @@ void walk_people(psprecomp::Runtime &rt) {
     for (std::uint32_t i = 0; i < n && i < 64u; ++i) {
         const std::uint32_t npc = m.load32(kNpcList + i * 4u);
         if (npc < 0x08800000u || npc >= 0x0A000000u) continue;
-        const auto plan = g_plans.find(static_cast<int>(m.load16(npc + 0x1E6u)));
-        if (plan == g_plans.end() || m.load8(npc + 0x1E8u) > 1u || plan->second.route.empty()) continue;  // people only
-        // Only the village's own villagers: another scene of lobby_task (the
-        // house, the Guild Hall) has its own records under the same indices.
-        // A person's script never advances, so its step is its record's script.
-        const std::uint32_t record = scene_records(m, kVillageScene) + static_cast<std::uint32_t>(plan->first) * kRecordSize;
-        if (plan->first >= scene_count(m, kVillageScene) || m.load32(npc + kNpcStep) != m.load32(record + kRecordScript)) continue;
+        if (m.load8(npc + 0x1E8u) > 1u) continue;  // people only
+        // Which scene's villager: lobby_task's scenes (village, house, Guild
+        // Hall) share record indices. A person's script never advances, so
+        // its step is its record's script.
+        const int index = static_cast<int>(m.load16(npc + 0x1E6u));
+        auto plan = g_plans.end();
+        for (int scene = 0; scene < kScenes && plan == g_plans.end(); ++scene) {
+            const auto found = g_plans.find(plan_key(scene, index));
+            if (found == g_plans.end() || index >= scene_count(m, scene)) continue;
+            const std::uint32_t record = scene_records(m, scene) + static_cast<std::uint32_t>(index) * kRecordSize;
+            if (m.load32(npc + kNpcStep) == m.load32(record + kRecordScript)) plan = found;
+        }
+        if (plan == g_plans.end() || plan->second.route.empty()) continue;
         Walker &w = g_walkers[npc];
         if (w.record != plan->first) w = Walker{};
         if (w.route.empty()) {
@@ -477,7 +512,8 @@ void walk_people(psprecomp::Runtime &rt) {
             float fy = -700.0f;
             floor_height(m, home.x, home.z, -700.0f, fy);
             put_villager(m, npc, home.x, fy, home.z);
-            std::fprintf(stderr, "[village] record %d back in the village\n", w.record);
+            std::fprintf(stderr, "[village] scene %d record %d back in the %s\n", w.record / 64, w.record % 64,
+                         w.record / 64 == kHallScene ? "Guild Hall" : "village");
             w.hidden = false;
             w.next = 1u;
             continue;
@@ -486,7 +522,7 @@ void walk_people(psprecomp::Runtime &rt) {
         // the conversation closes, then a moment more.
         if (m.load32(kTalkOpen) != 0u && m.load32(kTalkTarget) == npc) {
             if (w.walking) { play_motion(rt, npc, w.pose); w.walking = false; }
-            if (!w.talking) std::fprintf(stderr, "[village] record %d stops to talk\n", w.record);
+            if (!w.talking) std::fprintf(stderr, "[village] scene %d record %d stops to talk\n", w.record / 64, w.record % 64);
             w.talking = true;
             w.steering = false;
             w.moved = false;
@@ -514,7 +550,7 @@ void walk_people(psprecomp::Runtime &rt) {
             const bool last = w.next + 1u >= w.route.size();
             w.next = (w.next + 1u) % w.route.size();
             if (w.trip && last) {   // gone out of the village: away for a while
-                std::fprintf(stderr, "[village] record %d out on a quest\n", w.record);
+                std::fprintf(stderr, "[village] scene %d record %d out on a quest\n", w.record / 64, w.record % 64);
                 w.hidden = true;
                 w.pause = w.away;
                 w.walking = false;
@@ -529,7 +565,11 @@ void walk_people(psprecomp::Runtime &rt) {
                 w.walking = false;
                 w.steering = false;
                 w.moved = false;
-                play_motion(rt, npc, w.pose);
+                play_motion(rt, npc, target.pose >= 0 ? static_cast<std::uint32_t>(target.pose) : w.pose);
+                if (target.face >= 0) {
+                    m.store16(npc + kNpcFacing, static_cast<std::uint16_t>(target.face));
+                    m.store16(npc + 0x4D2u, static_cast<std::uint16_t>(target.face));
+                }
                 continue;
             }
         }
@@ -604,23 +644,60 @@ bool plan_enabled() {
     return on;
 }
 
+// The Guild Hall (scene 4, stage085): hunters at the table, one who comes in
+// to read the quest board and check in at the counter, one who wanders.
+// Type 8 (the village's "Hunter") does not spawn here (0x09ADC578 allows it
+// in area 0x8B only), and the hall's other types open the Guild Manager's,
+// the shop's or Treshi's menus; 0x13 is the rival hunter's talk, the one
+// that fits a hunter (vhallT13 against vhallT0E, vhallT11, vhallN).
+// Seats: the table's benches run north-south at x 4800 (west, facing +x)
+// and x 5025 (east, facing -x), z 5260 and 5460; pose 609 sits there eating
+// (vhallSeat2; 604 slides off by itself). The hall's camera looks -z.
+constexpr unsigned kTypeRival = 0x13u;
+// Not village record 5 (another hunter look): its villager is behaviour class
+// 1, whose own motion bank is not loaded in the hall: the game crashed in its
+// motion player there (vhallPlan, guest_pc 0x088637C4). All use record 8.
+constexpr int kRecordHunterB = kRecordHunter;
+constexpr int kPoseSit = 609;
+
+void apply_hall_plan(GuestMemory &m) {
+    struct Seat { int look; float x, z; int face; };
+    const Seat seats[] = {{kRecordHunter, 5025, 5460, 0xC000}, {kRecordHunterB, 4800, 5260, 0x4000}, {kRecordHunter, 5025, 5260, 0xC000}};
+    for (const Seat &s : seats) {
+        const int r = append_record(m, kHallScene, kVillageScene, s.look, kTypeRival, s.x, 4.0f, s.z);
+        if (r >= 0) g_plans[plan_key(kHallScene, r)] = Plan{{{s.x, s.z, 100000, kPoseSit, s.face}}, false, 0, 30};
+    }
+    const int visitor = append_record(m, kHallScene, kVillageScene, kRecordHunterB, kTypeRival, 4500.0f, 4.0f, 5700.0f);
+    if (visitor >= 0)
+        g_plans[plan_key(kHallScene, visitor)] = Plan{{{4500, 5700}, {4560, 5300}, {4620, 4800}, {4650, 4720, 500, -1, 0x8000},
+                                                       {4350, 5000}, {4250, 5250, 400, -1, 0xC000}, {4560, 5500}, {4500, 5700}},
+                                                      true, 1500, 200};
+    const int wanderer = append_record(m, kHallScene, kVillageScene, kRecordHunter, kTypeRival, 5300.0f, 4.0f, 4850.0f);
+    if (wanderer >= 0)
+        g_plans[plan_key(kHallScene, wanderer)] = Plan{{{5300, 4850, 400, -1, 0x8000}, {5450, 5450, 300}, {4820, 4780, 350, -1, 0x8000}}, false, 0, 100};
+    std::fprintf(stderr, "[village] hall plan: Guild Hall has %d records\n", scene_count(m, kHallScene));
+}
+
 void apply_plan(GuestMemory &m) {
     if (!plan_enabled()) return;
     // The two women walk the plaza.
-    g_plans[10] = Plan{{{10000, 9500, 200}, {10700, 9500, 0}, {10700, 10100, 300}, {9909, 9873, 420}}, false, 0, 90};
-    g_plans[11] = Plan{{{10300, 10150, 260}, {10550, 9900, 0}, {10250, 9650, 200}, {10089, 9873, 500}}, false, 0, 200};
+    g_plans[plan_key(kVillageScene, 10)] = Plan{{{10000, 9500, 200}, {10700, 9500, 0}, {10700, 10100, 300}, {9909, 9873, 420}}, false, 0, 90};
+    g_plans[plan_key(kVillageScene, 11)] = Plan{{{10300, 10150, 260}, {10550, 9900, 0}, {10250, 9650, 200}, {10089, 9873, 500}}, false, 0, 200};
     // Hunters come in by the gate, stand about, and go out again on a quest.
-    const int hunter_a = append_record(m, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
-    const int hunter_b = append_record(m, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
-    if (hunter_a >= 0) g_plans[hunter_a] = Plan{trip({{10450, 9300, 900}}), true, 2400, 120};
-    if (hunter_b >= 0) g_plans[hunter_b] = Plan{trip({{10310, 9560, 0}, {10320, 9850, 600}, {10330, 10250, 500}, {10320, 9850, 0}, {10310, 9560, 0}}), true, 1800, 1500};
+    const int hunter_a = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
+    const int hunter_b = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeHunter, 9640.0f, -959.0f, 8300.0f);
+    if (hunter_a >= 0) g_plans[plan_key(kVillageScene, hunter_a)] = Plan{trip({{10450, 9300, 900}}), true, 2400, 120};
+    if (hunter_b >= 0) g_plans[plan_key(kVillageScene, hunter_b)] = Plan{trip({{10310, 9560, 0}, {10320, 9850, 600}, {10330, 10250, 500}, {10320, 9850, 0}, {10310, 9560, 0}}), true, 1800, 1500};
     // A man walks between the store front and the path up to the house.
-    const int man = append_record(m, kVillageScene, kRecordMan, kTypeChat, 10450.0f, -704.0f, 9650.0f);
-    if (man >= 0) g_plans[man] = Plan{{{11050, 10150, 300}, {10700, 10230, 0}, {10330, 10250, 360}, {10450, 9650, 280}}, false, 0, 400};
+    const int man = append_record(m, kVillageScene, kVillageScene, kRecordMan, kTypeChat, 10450.0f, -704.0f, 9650.0f);
+    if (man >= 0) g_plans[plan_key(kVillageScene, man)] = Plan{{{11050, 10150, 300}, {10700, 10230, 0}, {10330, 10250, 360}, {10450, 9650, 280}}, false, 0, 400};
     // One more Felyne about the plaza, walked by the game.
-    const int felyne = append_record(m, kVillageScene, kRecordFelyne, 0x100u, 10450.0f, -704.0f, 9650.0f);
+    const int felyne = append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, 10450.0f, -704.0f, 9650.0f);
     felyne_route(m, felyne, {{10450.0f, -704.0f, 9650.0f}, {11200.0f, -704.0f, 10200.0f}, {10700.0f, -704.0f, 10100.0f}});
-    std::fprintf(stderr, "[village] plan: %zu walkers, village has %d records\n", g_plans.size(), scene_count(m, kVillageScene));
+    int village_walkers = 0;
+    for (const auto &p : g_plans) village_walkers += p.first / 64 == kVillageScene ? 1 : 0;
+    std::fprintf(stderr, "[village] plan: %d walkers, village has %d records\n", village_walkers, scene_count(m, kVillageScene));
+    apply_hall_plan(m);
 }
 
 std::uint64_t g_vblank = 0u;
@@ -633,12 +710,51 @@ void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
                  scene_count(memory, kVillageScene), scene_records(memory, kVillageScene));
     g_walkers.clear();
     g_plans.clear();
-    g_relocated = false;
+    reset_records();
     parse_people();
     apply_plan(memory);
     apply_adds(memory);
     apply_test(memory);
     apply_routes(memory);
+}
+
+// The scene a live villager was spawned for, or -1: its record index is
+// shared between lobby_task's scenes, its script step tells them apart (a
+// person's never advances).
+int npc_scene(const GuestMemory &m, std::uint32_t npc) {
+    const int index = static_cast<int>(m.load16(npc + 0x1E6u));
+    for (int scene = 0; scene < kScenes; ++scene) {
+        if (index >= scene_count(m, scene)) continue;
+        const std::uint32_t record = scene_records(m, scene) + static_cast<std::uint32_t>(index) * kRecordSize;
+        if (m.load32(npc + kNpcStep) == m.load32(record + kRecordScript)) return scene;
+    }
+    return -1;
+}
+
+// PSPRECOMP_MHFU_VILLAGE_RETYPE="4.9=8": after it spawns, scene 4's record 9
+// gets talk identity 8 (object +0x480). An experiment switch: a record's own
+// type decides whether it spawns in a scene, the object's what it says.
+void apply_retype(GuestMemory &m) {
+    static const std::vector<std::array<int, 3>> list = [] {
+        std::vector<std::array<int, 3>> out;
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_RETYPE");
+        for (const char *p = v; p != nullptr && *p != 0;) {
+            int scene = 0, record = 0;
+            unsigned type = 0;
+            if (std::sscanf(p, "%d.%d=%x", &scene, &record, &type) == 3) out.push_back({scene, record, static_cast<int>(type)});
+            p = std::strchr(p, ',');
+            if (p != nullptr) ++p;
+        }
+        return out;
+    }();
+    if (list.empty()) return;
+    const std::uint32_t n = m.load32(kNpcCount);
+    for (std::uint32_t i = 0; i < n && i < 64u; ++i) {
+        const std::uint32_t npc = m.load32(kNpcList + i * 4u);
+        if (npc < 0x08800000u || npc >= 0x0A000000u) continue;
+        for (const auto &e : list)
+            if (m.load16(npc + 0x1E6u) == e[1] && npc_scene(m, npc) == e[0]) m.store8(npc + 0x480u, static_cast<std::uint8_t>(e[2]));
+    }
 }
 
 void village_vblank(psprecomp::Runtime &runtime) {
@@ -647,6 +763,7 @@ void village_vblank(psprecomp::Runtime &runtime) {
     if (lobby_resident()) {
         motion_sweep(runtime, g_vblank);
         walk_people(runtime);
+        apply_retype(memory);
     }
     static const int log_every = [] {
         const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_LOG");

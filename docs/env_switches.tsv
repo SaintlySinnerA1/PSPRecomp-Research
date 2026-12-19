@@ -175,16 +175,17 @@ PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:887
 PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:891		
 PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1130		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
 PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1176		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
-PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_village.cpp:601		
-PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/host/mhfu_village.cpp:197		
-PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:652		
-PSPRECOMP_MHFU_VILLAGE_NO_FLOOR	profiles/mhfu/host/mhfu_village.cpp:548		
-PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:386		
-PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/host/mhfu_village.cpp:107		
-PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/host/mhfu_village.cpp:293		
-PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/host/mhfu_village.cpp:63		
-PSPRECOMP_MHFU_VILLAGE_WALK_MOTION	profiles/mhfu/host/mhfu_village.cpp:439		
-PSPRECOMP_MHFU_VILLAGE_WALK_SPEED	profiles/mhfu/host/mhfu_village.cpp:438		Extra speed the mod adds (0: the animation's own root motion only).
+PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_village.cpp:641		
+PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/host/mhfu_village.cpp:209		
+PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:769		
+PSPRECOMP_MHFU_VILLAGE_NO_FLOOR	profiles/mhfu/host/mhfu_village.cpp:588		
+PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:411		
+PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:740		
+PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/host/mhfu_village.cpp:108		
+PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/host/mhfu_village.cpp:311		
+PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/host/mhfu_village.cpp:64		
+PSPRECOMP_MHFU_VILLAGE_WALK_MOTION	profiles/mhfu/host/mhfu_village.cpp:468		
+PSPRECOMP_MHFU_VILLAGE_WALK_SPEED	profiles/mhfu/host/mhfu_village.cpp:467		Extra speed the mod adds (0: the animation's own root motion only).
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:701		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:230		
 PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_world.cpp:264		

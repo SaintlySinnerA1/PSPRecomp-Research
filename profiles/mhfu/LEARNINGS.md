@@ -2873,3 +2873,38 @@ switch under test (run names in brackets, local).
   `village`.
 - Not done: recoloured outfits (look data +16 holds material/colour pairs),
   the house or hall, day and night.
+
+## 2026-12-19: The Guild Hall gets hunters
+
+Same switch (`PSPRECOMP_MHFU_VILLAGE=1`); the hall is scene 4 of lobby_task
+(stage085), so its record table can grow the same way. Runs from
+save_cleared1 by the house door's Select Destination; the first visit's
+welcome is pressed through with `6000|0x08A8C8E4.8=1~40:0x4000`.
+
+- **Type decides spawning per area.** 0x09ADC578 lets type 8 (the village
+  "Hunter") spawn in area 0x8B only, or in 0x42 under a further check (likely
+  the online hall): twelve type-8 copies added to the hall never appeared
+  (vhallS), while copies with hall types did (vhallU).
+- **Type also decides the talk.** In the hall 0x12 opens the Hunter's Shoppe,
+  0x0E the Guild Manager's welcome, 0x11 Treshi's treasure talk, and type 8
+  (set on the object at +0x480 after spawning) a box with "?" (vhallN,
+  vhallT0E, vhallT11, vhallR). 0x13 is the rival hunter's talk ("Hmph! You,
+  huh?"), the one that fits a hunter (vhallT13); the hall's kind-4 villager is
+  the rival himself. The name tag reads "Hunter" in every case: it follows
+  the body. Record flag bit 0x01 does not turn talk off (vhallF00, vhallF04).
+- **The table's benches are seats:** x 4800 (west side, facing +x) and 5025
+  (east, facing -x) at z 5260 and 5460 (the stage's type-8 spots). Group-6
+  pose 609 sits there eating; 604 drifts by itself (root motion, about 0.5 a
+  vblank west: vhallSeat2).
+- **Class-1 villagers cannot go to the hall:** a copy of village record 5
+  (kind 3 variant 1, class 1, its own motion bank) crashed the game in its
+  motion player at the hall's load (vhallPlan first run, guest_pc
+  0x088637C4). Hall hunters are copies of record 8 only.
+- **The hall camera looks -z** (north) from wherever the hunter stands.
+- **The plan:** three hunters at the table; one comes in by the door, stands
+  at the quest board (4650, 4720) and the counter (4250, 5250), goes out and
+  is away 1500 vblanks; one wanders between the board and Treshi's corner.
+  The table is empty without the switch (vhallPlanC). Regression
+  `hall_lively`.
+- Not done: other looks for hall hunters (the look data, or bodies whose
+  motions the hall has), talk lines of their own.
