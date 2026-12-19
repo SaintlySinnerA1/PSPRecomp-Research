@@ -23,7 +23,7 @@
 
 ## Games (each has a README of facts and a dated LEARNINGS journal ending in open questions)
 
-- [profiles/codedarms/LEARNINGS.md](profiles/codedarms/LEARNINGS.md): Coded Arms, playable, fully named, mod platform
+- [profiles/codedarms/README.md](profiles/codedarms/README.md), [profiles/codedarms/LEARNINGS.md](profiles/codedarms/LEARNINGS.md): Coded Arms, playable start to finish, fully named, mod platform
 - [profiles/codedarms/MODDING.md](profiles/codedarms/MODDING.md): Lua mod API
 - [profiles/codedarms/re/symbols.txt](profiles/codedarms/re/symbols.txt): Coded Arms function and global names
 - [profiles/mhfu/README.md](profiles/mhfu/README.md), [profiles/mhfu/LEARNINGS.md](profiles/mhfu/LEARNINGS.md): Monster Hunter Freedom Unite, plays from boot to the ending; [profiles/mhfu/COMPLETION.md](profiles/mhfu/COMPLETION.md) is the feature checklist

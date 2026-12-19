@@ -273,7 +273,7 @@ from game memory), and the docs say which kind of evidence there is.
 
 | You are | Read |
 |---|---|
-| **A gamer or modder** | the game journals below, then [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md) (Lua mods, the console, importing assets) |
+| **A gamer or modder** | how to build and play each game from your own disc: [Coded Arms](profiles/codedarms/README.md), [Monster Hunter Freedom Unite](profiles/mhfu/README.md); then [`profiles/codedarms/MODDING.md`](profiles/codedarms/MODDING.md) (Lua mods, the console, importing assets) |
 | **An AI agent** | [`AGENTS.md`](AGENTS.md) first (map, rules, conventions), then [`llms.txt`](llms.txt) for the index |
 | A developer who wants the design | [`docs/FRAMEWORK.md`](docs/FRAMEWORK.md), [`docs/STANDARDS.md`](docs/STANDARDS.md) |
 | Porting a new game | [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md), then [`docs/PORTING_PLAYBOOK.md`](docs/PORTING_PLAYBOOK.md) |

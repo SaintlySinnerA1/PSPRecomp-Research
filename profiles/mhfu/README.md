@@ -4,10 +4,9 @@ A native Windows build of **Monster Hunter Freedom Unite**, ULUS-10391, `DISC_VE
 
 Nothing from the game is in this repository. You build it from your own disc, and everything the steps below produce stays in your workspace.
 
-**Status (2026-12-09):**
-- **Works:** boot, language select, logos, title, Game Menu, character creation (3D hunter, name entry), first save written, intro movie, then the opening scene in the village.
-- **Not reached yet:** free movement in the village, quests, hunts.
-- **Not started:** networking (fails gracefully), function naming beyond the entry point.
+**Status (2026-12-15): finished.** Plays from boot to the staff roll: village and Guild Hall quests in every rank, the Kitchen, the Farm, treasure hunts, saving. PC extras: higher internal resolution (up to 8x), widescreen, keyboard and mouse with a mouse camera. Networking is out of scope (the game shows its own network error). The checklist is [COMPLETION.md](COMPLETION.md); the journal is [LEARNINGS.md](LEARNINGS.md).
+
+The steps below are how the port was first brought up; the sections after them are reference.
 
 ## Build
 

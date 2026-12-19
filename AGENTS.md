@@ -43,7 +43,7 @@ Then read in this order:
 | Profile | Game | State | Docs |
 |---|---|---|---|
 | `profiles/vcs` | GTA: Vice City Stories | Upstream's original profile | [README](profiles/vcs/README.md) |
-| `profiles/codedarms` | Coded Arms (ULUS-10019) | Playable; mod platform; every function has a proposed name (unverified, see re/README) | [LEARNINGS](profiles/codedarms/LEARNINGS.md), [MODDING](profiles/codedarms/MODDING.md), [CONSOLE](profiles/codedarms/CONSOLE.md), [re/README](profiles/codedarms/re/README.md) |
+| `profiles/codedarms` | Coded Arms (ULUS-10019) | Playable; mod platform; every function has a proposed name (unverified, see re/README) | [README](profiles/codedarms/README.md), [LEARNINGS](profiles/codedarms/LEARNINGS.md), [MODDING](profiles/codedarms/MODDING.md), [CONSOLE](profiles/codedarms/CONSOLE.md), [re/README](profiles/codedarms/re/README.md) |
 | `profiles/mhfu` | Monster Hunter Freedom Unite (ULUS-10391 v1.01) | Plays from boot to the ending; village, Guild Hall (Low/High/G), Kitchen, Farm, treasure quests checked; 298 overlays | [README](profiles/mhfu/README.md), [COMPLETION](profiles/mhfu/COMPLETION.md), [LEARNINGS](profiles/mhfu/LEARNINGS.md) |
 
 Machine-readable data:
