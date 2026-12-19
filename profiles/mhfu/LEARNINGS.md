@@ -2564,3 +2564,94 @@ where you look, a key frees the cursor).
   `vblank:Hover@u,v:0` (u, v 0..1 across the picture), through the shared
   `display_window_test_pointer`.
 
+## 2026-12-19: Key layout 3, and the village camera does not turn
+
+- **Layout 3** (the person's request after playing): Q draws or puts away
+  the weapon (△ when sheathed, □ when drawn, from the drawn bit at hunter
+  +1040; run `key_q`: 0x1000 then 0x8000), E uses the item (□), F stays
+  interact, and E, F and Space all advance a dialogue (E joined the shared
+  menu keys as ✕). The second attack (○) moved to Mouse4 or C. An older ini
+  is kept as `.old` and rewritten. Regressions hunt, aimbow, elderquest and
+  Coded Arms pass.
+- **The person reported "W goes the old way" in the village** with the free
+  camera turned. Not reproduced: runs `walk_turn0` / `walk_turn90` hold W
+  through the window's key path and the hunter runs into the turned view.
+  Looking for a cause, the village's own view turned out never to turn:
+  the drawn heading (voted from the world matrices of unrotated scenery,
+  each axis normalised alone because the ground is scaled about 3% unevenly)
+  stays at -2.533 rad while the hunter walks, runs sideways or turns (runs
+  `hold4_*`, `side_*`). The camera block at `*0x089CBD04` is a follow
+  camera that only slides. So the free camera never needs to cancel game
+  turns there; a "hold the view" pass was written, tested and taken out.
+- **The person's play log then showed it**: the stick was being re-aimed
+  for the picture's turn, yet in play the hunter did not follow the mouse.
+  Asked to "use the movement from the battles", the village now turns the
+  game's own camera with the hunt code (run `vgame90`: turned 90 degrees,
+  the follow camera swings behind the hunter and W runs him into the view).
+  **Wrong, corrected the same day:** the person found the camera only
+  tilted. Runs `vcal_0` (no turn) and `vcal_a` (90 degrees) end on the same
+  picture: the village ignores the camera yaw; its fixed angles change as
+  the hunter walks, which `vgame90` mistook for the turn. The picture turn
+  is the default again (the test switch was later removed).
+- **Measured properly, with control runs** (rule from here on: no "it works"
+  without a same-script run that has the change off and comes out different):
+  - The village view never turns. The dominant GE world rotation is the same
+    to three decimals at vblank 3990 and 4490 of a walk (runs `vcamA`,
+    `vcamB`), the GE heading vote stayed -2.533, and no camera-shaped
+    rotation in RAM changes over a walk (dumps `vwalk`, six of them). The
+    pictures differ because the camera slides with the hunter. ("Its fixed
+    angles change as the hunter walks", written above, was itself unchecked
+    and is wrong.)
+  - `*0x089CBD04` is the camera object of the hunt camera hook (object -
+    0xB0; its pose matrix at + 0xC40 and + 0xC80). Rotating its eye, or its
+    eye and pose matrices, after the update changes nothing drawn (runs
+    `vt_m1`, `vt_m2` against `vt_ctl`, identical shots). The village does
+    not draw from it.
+  - W with the picture turn, by the hunter's world position (`LOG_POS`):
+    no turn runs at heading -2.53 (the camera's); turned -1.58 runs at 2.17,
+    turned +1.58 at -1.01, each the turn exactly (runs `dir_0`, `dir_p`,
+    `dir_n`), and in the turned picture he runs up the path away from the
+    camera. Turning while running (`dir_run`, 0.008 rad per vblank), the run
+    heading stays within 0.12 rad of the view, which is the lag of the
+    30-frame average used to measure it.
+  - So the picture turn is right by every measure taken; what the person
+    sees in play is still to be pinned down with them.
+
+  - Pitfall met on the way: MHFU draws every other vblank, so a per-vblank
+    tally of draws is empty on alternate vblanks; a log that prints on even
+    vblanks only can show nothing at all.
+- **Play log:** the launcher now sets `PSPRECOMP_MHFU_CONTROLS_LOG=1`, and
+  each controls line carries the move keys and the camera turn
+  (`keys x,y view turn r`), so the next report shows what the stick did.
+
+## 2026-12-19: The START menu follows the pointer directly
+
+- The person asked for native hover on the main menu instead of the
+  navigator's D-pad walk (about a fifth of a second per step).
+- RAM dumps while stepping Down (run `menu_ram`): a byte going 0,1,2,3 at
+  `0x09A05DFC`, and one at `0x09A052DC`. Writing 1 to each at a chosen
+  vblank (a temporary one-byte test write): the first moved the green bar
+  and its help text to Combine (run `menu_pokeB`), the second did nothing.
+  The byte is `[0x08BF3190] + 0xDE8`.
+- Pages (run `menu_page`): the byte counts over both pages, 0..6 on page 1
+  and 7..12 on page 2 (Right then Down gave 7, 8; Left kept the line, 1).
+  Page 2's seventh line is an empty dash.
+- Screens the menu opens (run `menu_sub`, the pouch): `+ 0xDE4` is 1 while
+  one is up, 0 on the menu itself and when it is closed.
+- Layout on the 1440x816 picture: rows 48 px high from y 192, x 1050..1405;
+  page arrows at y 140..185, x 1035..1075 and 1378..1418.
+- Shared hook `host_set_menu_pointer`: the game handles the pointer for menus
+  it knows (returning buttons to press once), else the navigator walks as
+  before. MHFU: hover writes the row; a click writes it and presses ✕; an
+  arrow click presses Left/Right. Checked (run `menu_hover2`, key script
+  `Hover@u,v` / `Click@u,v`): hover Guild Card, click the right arrow (page
+  2, line kept), hover Status, click Reference (it opened).
+  - Pitfall: `PSPRECOMP_HOVER_FILE` / `PSPRECOMP_CLICK_FILE` were not taken in
+    run `menu_hover1`; the MHFU key script's pointer entries were.
+  - **Confirm reads another copy** (the person's play: a click opened the
+    row selected before). `+ 0x2C8` mirrors the row on the menu itself
+    (every dump: menu_ram 0..3, menu_page 0,7,8,1; screens the menu opens
+    reuse it). Both are written now; run `menu_click3`: hover Guild Card,
+    click Combine, Combine opens.
+  - Not checked: the START menu on a hunt (same menu block assumed), and
+    other window shapes than the 16:9 picture.

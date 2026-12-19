@@ -1509,6 +1509,8 @@ struct HighlightBox {
 // The game's highlight colour (host_set_menu_highlight); nullptr is the
 // Coded Arms orange below.
 MenuHighlightColor g_menu_highlight = nullptr;
+// The game's own pointer handling (host_set_menu_pointer), or nullptr.
+MenuPointer g_menu_pointer = nullptr;
 
 HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
     HighlightBox box{};
@@ -1663,12 +1665,26 @@ void run_click_navigator(bool gameplay) {
         ge_gpu_backend_request_snapshot();
     };
     float u = 0.0f, v = 0.0f;
-    if (display_window_take_menu_click(u, v)) {
+    // A menu the game handles itself: the pointer selects directly, no walk.
+    const auto direct = [&](float pu, float pv, bool click) {
+        if (g_menu_pointer == nullptr) return false;
+        const std::uint32_t buttons = g_menu_pointer(pu, pv, click);
+        if (buttons == kMenuPointerUnknown) return false;
+        if (diag) std::cerr << "[click-nav] direct " << (click ? "click" : "hover") << " " << pu << "," << pv << " press 0x" << std::hex << buttons << std::dec << "\n";
+        if (click) mode = Mode::Click;  // a hover right after must not cancel its press
+        click_nav_buttons = buttons;
+        stop_after_press = true;
+        last_step = 0u;
+        timer = 0;
+        phase = buttons != 0u ? Phase::Press : Phase::Idle;
+        return true;
+    };
+    if (display_window_take_menu_click(u, v) && !direct(u, v, true)) {
         target_u = u;
         target_v = v;
         start_walk(Mode::Click);
     }
-    if (display_window_take_menu_hover(u, v) && !(mode == Mode::Click && phase != Phase::Idle)) {
+    if (display_window_take_menu_hover(u, v) && !(mode == Mode::Click && phase != Phase::Idle) && !direct(u, v, false)) {
         target_u = u;
         target_v = v;
         if (phase == Phase::Idle || phase == Phase::Settle) {
@@ -14630,5 +14646,6 @@ const std::uint64_t &host_display_vblank_index() { return display_vblank_index; 
 const bool &host_mod_input_captured() { return g_mod_input_capture; }
 void host_run_click_navigator(bool gameplay) { run_click_navigator(gameplay); }
 void host_set_menu_highlight(MenuHighlightColor color) { g_menu_highlight = color; }
+void host_set_menu_pointer(MenuPointer pointer) { g_menu_pointer = pointer; }
 
 } // namespace vcs

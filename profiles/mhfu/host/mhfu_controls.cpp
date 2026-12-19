@@ -75,7 +75,7 @@ constexpr int kWheelDown = 0x1002;
 
 enum Action : int {
     MoveForward, MoveBack, MoveLeft, MoveRight, Walk, Sprint,
-    Attack, Special, Attack2, Roll, Interact, UseItem, ItemNext, ItemPrev,
+    Attack, Special, Attack2, Roll, Interact, UseItem, Sheathe, ItemNext, ItemPrev,
     Recenter, Map, Menu, DpadUp, DpadDown, DpadLeft, DpadRight, Cursor,
     kActionCount
 };
@@ -94,11 +94,12 @@ constexpr std::array<ActionInfo, kActionCount> kActions{{
     {"sprint", "LShift", "sprint, R (weapon sheathed)"},
     {"attack", "Mouse1", "main attack, triangle"},
     {"special", "Mouse2", "guard / charge / aim, R"},
-    {"attack2", "E", "second attack, circle"},
+    {"attack2", "Mouse4, C", "second attack, circle"},
     {"roll", "Space", "roll, cross"},
     {"interact", "F", "use / talk: square + cross in the village and halls, circle on a hunt"},
-    {"use_item", "R", "use the selected item, square"},
-    {"item_next", "Q, WheelDown", "next item on the bar, L + circle"},
+    {"use_item", "E", "use the selected item, square (in a dialogue it also advances)"},
+    {"sheathe", "Q", "draw or put away the weapon: triangle to draw, square to put it away"},
+    {"item_next", "WheelDown", "next item on the bar, L + circle"},
     {"item_prev", "WheelUp", "previous item on the bar, L + square"},
     {"recenter", "Mouse3", "camera behind the hunter, L"},
     {"map", "Tab", "map, SELECT"},
@@ -115,6 +116,7 @@ bool g_enabled = false;
 std::atomic<bool> g_on_hunt{false};
 std::atomic<bool> g_bowgun_drawn{false};
 std::atomic<bool> g_ranged_drawn{false};
+std::atomic<bool> g_weapon_drawn{false};
 std::atomic<bool> g_aiming{false};
 // The mouse's motion in the last vblank (radians), for the aim stick.
 std::atomic<float> g_aim_yaw{0.0f}, g_aim_pitch{0.0f};
@@ -210,7 +212,7 @@ std::filesystem::path keys_file() {
 
 // The first line of a key file written by this version. A file without it
 // was written with an older default layout: it is kept as .old and replaced.
-constexpr const char *kLayoutMark = "; MHFU keys, layout 2";
+constexpr const char *kLayoutMark = "; MHFU keys, layout 3";
 
 void load_keys() {
     for (int a = 0; a < kActionCount; ++a) g_keys[a] = parse_keys(kActions[a].defaults, "the defaults");
@@ -232,7 +234,7 @@ void load_keys() {
     if (!std::filesystem::exists(path, error)) {
         // First start: write the defaults, so there is a file to edit.
         std::ofstream out(path);
-        out << kLayoutMark << " (2026-12-18)\n"
+        out << kLayoutMark << " (2026-12-19)\n"
                "; MHFU keyboard and mouse controls. Change a line, then restart the game.\n"
                "; Several keys per action: separate them with commas. \"none\" unbinds.\n"
                "; Keys: A-Z 0-9, Space Enter Tab Esc Backspace, Shift LShift RShift Ctrl LCtrl RCtrl\n"
@@ -383,6 +385,9 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     if (down[Attack2]) b |= gun ? kTriangle : kCircle;
     if (down[Roll]) b |= kCross;
     if (down[UseItem]) b |= kSquare;
+    // One key draws and puts away: the game draws with triangle and puts the
+    // weapon away with square.
+    if (down[Sheathe]) b |= g_weapon_drawn.load(std::memory_order_relaxed) ? kSquare : kTriangle;
     // In the village and halls square works doors, the bed and boxes and
     // cross talks to people (runs elder_x, interact_f), so one key does both.
     if (down[Interact]) b |= hunt ? kCircle : (kSquare | kCross);
@@ -417,7 +422,8 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     static std::uint32_t last_buttons = 0u, last_stick = 0x8080u;
     const std::uint32_t stick = (static_cast<std::uint32_t>(input.analog_x) << 8u) | input.analog_y;
     if (log && (b != last_buttons || stick != last_stick))
-        std::fprintf(stderr, "[mhfu] controls: buttons 0x%04X stick %u,%u%s\n", b, input.analog_x, input.analog_y,
+        std::fprintf(stderr, "[mhfu] controls: buttons 0x%04X stick %u,%u keys %d,%d view turn %.2f%s\n", b, input.analog_x,
+                     input.analog_y, move_x, move_y, g_view_turn.load(std::memory_order_relaxed),
                      g_on_hunt.load(std::memory_order_relaxed) ? " (hunt)" : "");
     last_buttons = b;
     last_stick = stick;
@@ -505,6 +511,8 @@ void modern_controls_set_view_turn(float radians) { g_view_turn.store(radians, s
 void modern_controls_set_bowgun_drawn(bool drawn) { g_bowgun_drawn.store(drawn, std::memory_order_relaxed); }
 
 void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
+
+void modern_controls_set_weapon_drawn(bool drawn) { g_weapon_drawn.store(drawn, std::memory_order_relaxed); }
 
 bool modern_controls_aiming() { return g_enabled && g_aiming.load(std::memory_order_relaxed); }
 

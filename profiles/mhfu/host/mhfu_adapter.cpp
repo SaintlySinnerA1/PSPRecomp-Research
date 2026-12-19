@@ -8,6 +8,7 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_overlays.hpp"
+#include "psp_host_shared.hpp"
 
 #include "psprecomp/runtime.hpp"
 
@@ -130,6 +131,49 @@ struct GearPiece { std::uint8_t kind; std::uint16_t id; };
 constexpr GearPiece kBestGear[] = {{5, 471}, {0, 359}, {1, 374}, {2, 358}, {3, 352}, {4, 350}};
 
 bool in_ram(std::uint32_t p) { return p >= 0x08800000u && p < 0x0A000000u; }
+
+// The START menu under the mouse (2026-12-19, RAM dumps menu_ram, menu_page,
+// menu_sub; a write of one byte, run menu_pokeB, moves the green bar and its
+// help text at once). [0x08BF3190] is the menu's block: + 0xDE8 is the
+// selected row counted over both pages (page 1 rows 0..6, page 2 rows 7..12;
+// page 2's seventh line is an empty dash), + 0xDE4 is 1 while a screen the
+// menu opened (the pouch, combine...) is up. On the 1440x816 picture the rows
+// are 48 px high from y 192, x 1050..1405; the page arrows sit at y 140..185,
+// x 1035..1075 and 1378..1418.
+constexpr std::uint32_t kStartMenuBlock = 0x08BF3190u;
+constexpr std::uint32_t kStartMenuScreen = 0xDE4u;
+constexpr std::uint32_t kStartMenuRow = 0xDE8u;
+// + 0x2C8 holds the same row while the menu itself is up (screens it opens
+// reuse it), and it is the one a confirm reads: writing only + 0xDE8 moved
+// the bar, yet a click opened the row selected before (the person's play).
+constexpr std::uint32_t kStartMenuConfirmRow = 0x2C8u;
+constexpr int kStartMenuPageRows = 7;
+GuestMemory *g_vblank_memory = nullptr;  // set for the length of on_vblank
+
+std::uint32_t start_menu_pointer(float u, float v, bool click) {
+    constexpr std::uint32_t kLeft = 0x0080u, kRight = 0x0020u, kCross = 0x4000u;
+    GuestMemory *m = g_vblank_memory;
+    if (m == nullptr) return vcs::kMenuPointerUnknown;
+    const std::uint32_t sys = m->aot_load32(kGameSysPointer);
+    if (!in_ram(sys) || m->aot_load8(sys + kStartMenuOpen) == 0u) return vcs::kMenuPointerUnknown;
+    const std::uint32_t menu = m->aot_load32(kStartMenuBlock);
+    if (!in_ram(menu) || m->aot_load8(menu + kStartMenuScreen) != 0u) return vcs::kMenuPointerUnknown;
+    const int now = m->aot_load8(menu + kStartMenuRow);
+    if (now >= 2 * kStartMenuPageRows) return vcs::kMenuPointerUnknown;
+    const float x = u * 1440.0f, y = v * 816.0f;
+    if (y >= 140.0f && y < 186.0f) {
+        if (x >= 1030.0f && x < 1080.0f) return click ? kLeft : 0u;
+        if (x >= 1374.0f && x < 1422.0f) return click ? kRight : 0u;
+    }
+    if (x < 1040.0f || x > 1410.0f || y < 192.0f) return 0u;
+    const int line = static_cast<int>((y - 192.0f) / 48.0f);
+    const int page = now / kStartMenuPageRows;
+    if (line >= kStartMenuPageRows || (page == 1 && line == kStartMenuPageRows - 1)) return 0u;
+    const int row = page * kStartMenuPageRows + line;
+    m->aot_store8(menu + kStartMenuRow, static_cast<std::uint8_t>(row));
+    m->aot_store8(menu + kStartMenuConfirmRow, static_cast<std::uint8_t>(row));
+    return click ? kCross : 0u;
+}
 
 // The hunter object, or 0 when there is none (title screen, a max HP out of
 // the game's 50..200 range means the pointer is not the hunter yet).
@@ -1010,6 +1054,9 @@ public:
     }
 
     void on_vblank(GuestMemory &m) override {
+        g_vblank_memory = &m;
+        static const bool pointer_set = [] { vcs::host_set_menu_pointer(&start_menu_pointer); return true; }();
+        (void)pointer_set;
         {
             const std::uint32_t sys = m.aot_load32(kGameSysPointer);
             bool menu = in_ram(sys) && m.aot_load8(sys + kStartMenuOpen) != 0u;
@@ -1025,6 +1072,7 @@ public:
             const std::int32_t weapon = hunter != 0u ? m.aot_load8(hunter + kWeaponClass) : -1;
             const bool drawn = hunter != 0u && (m.aot_load32(hunter + kWeaponState) & kWeaponDrawnBit) != 0u;
             mhfu::modern_controls_set_bowgun_drawn(drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass));
+            mhfu::modern_controls_set_weapon_drawn(drawn);
             mhfu::modern_controls_set_ranged_drawn(
                 drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass || weapon == kBowClass));
         }

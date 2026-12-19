@@ -16,6 +16,8 @@ void modern_controls_vblank(bool field, float pitch);
 void modern_controls_set_bowgun_drawn(bool drawn);
 // The followed hunter has a bow or bowgun out (right click then aims).
 void modern_controls_set_ranged_drawn(bool drawn);
+// The followed hunter has any weapon out (Q then puts it away).
+void modern_controls_set_weapon_drawn(bool drawn);
 // The hunter is aiming (ranged weapon out, right click held, on a hunt): the
 // mouse steers the aim through the stick instead of turning the camera.
 bool modern_controls_aiming();

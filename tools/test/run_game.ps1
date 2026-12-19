@@ -62,6 +62,11 @@ $env:PSPRECOMP_SHOT_VBLANKS = $ShotAt
 # drops nearly every buffer as too far ahead (overrun_frames in the summary),
 # so a PSPRECOMP_AUDIO_WAV capture is silent.
 $env:PSPRECOMP_FRAME_LIMIT = "0"
+# Test runs are silent: at that speed the game's sound comes out of the
+# speakers as stutter (the person heard it from a batch on 2026-12-19, and
+# took it for a lagging intro movie). An audio check sets PSPRECOMP_AUDIO=1
+# (with PSPRECOMP_FRAME_LIMIT=1) in its -Env.
+$env:PSPRECOMP_AUDIO = "0"
 foreach ($k in $Env.Keys) { Set-Item -Path "env:$k" -Value $Env[$k] }
 
 $err = Join-Path $runs "$Name.err"

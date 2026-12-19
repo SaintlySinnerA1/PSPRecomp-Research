@@ -111,6 +111,7 @@ constexpr KeyBinding kMenuBindings[] = {
     {'D', kPspRight},
     {VK_RETURN, kPspCross},    // Confirm
     {VK_SPACE, kPspCross},
+    {'E', kPspCross},          // So does E (MHFU: E, F and Space advance a dialogue)
     {'F', kPspCross},          // The interact key confirms too
     {VK_ESCAPE, kPspCircle},   // Back (and resume from the pause screen)
     {VK_BACK, kPspCircle},

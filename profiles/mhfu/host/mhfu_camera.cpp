@@ -235,6 +235,11 @@ void mouse_camera_vblank() {
     // On a hunt the game's own camera turns; elsewhere (village, halls) the
     // free camera above.
     const bool hunt = std::strstr(resident_overlay(0), "game_task") != nullptr;
+    // The village camera never turns (it keeps one heading and slides with
+    // the hunter; turning its yaw, as on a hunt, changes nothing drawn: runs
+    // vcal_0 / vcal_a, vt_ctl / vt_m1 / vt_m2), so off a hunt the picture is
+    // turned and the stick re-aimed (W follows the view: runs dir_0 / dir_p /
+    // dir_n / dir_run, by the hunter's world position).
     const bool free_camera = active && !hunt && modern_controls_enabled();
     // On hunts the game turns the camera, and the picture is only tilted
     // (smooth up/down instead of the game's fixed heights).

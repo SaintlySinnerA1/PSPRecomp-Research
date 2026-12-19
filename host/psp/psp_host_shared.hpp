@@ -18,5 +18,13 @@ void host_run_click_navigator(bool gameplay);
 // of the selected item's marker. nullptr (the default) is Coded Arms' orange.
 using MenuHighlightColor = bool (*)(int r, int g, int b);
 void host_set_menu_highlight(MenuHighlightColor color);
+// A game's own pointer handling for menus it knows, tried before the
+// navigator's D-pad walk. Given the pointer (0..1 on the picture) and
+// whether it clicked, it returns kMenuPointerUnknown to leave the pointer to
+// the navigator, or the buttons to press once (0: nothing; a click on a row
+// it selected directly returns Cross).
+constexpr std::uint32_t kMenuPointerUnknown = 0xFFFFFFFFu;
+using MenuPointer = std::uint32_t (*)(float u, float v, bool click);
+void host_set_menu_pointer(MenuPointer pointer);
 
 } // namespace vcs
