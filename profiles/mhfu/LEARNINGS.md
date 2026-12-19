@@ -2966,3 +2966,146 @@ scenes (host/mhfu_village.cpp, "The director").
 - Not checked: coming back to the village from the house or a quest (the
   scene is rebuilt; actors that were present hide and come back in by the
   gate), an argument in the hall (at the quest board, out by the door).
+
+## 2026-12-19: NPC hunters in real armour
+
+The user wants low, mid and high rank hunters in the game's armour sets.
+What is known so far (runs arm1, prev1, dyeA/dyeC/dyeO, boxeq, armprev):
+
+- **The lobby's villager bodies are DATA.BIN entries 0x150B-0x1517** (a
+  pack each: skeleton, one pmo, a TMH, motions). Lobby_task loads
+  0x150B-0x150F into the slot table at *(0x09A4F210) (12-byte entries: u16
+  state, u16 file id, pointer); body class n uses entry 16 + n. 0x150B holds
+  all the people (the one armoured hunter included), the rest are the Elder
+  and traders, Felynes and Poogie outfits. No other hunter armour there.
+- **Recolouring works but is not wanted** (the user: use the real sets). The
+  hunter armour is image 0 of the people TMH; every villager object keeps
+  its own GE texture commands (8 words an image from about +0x3800: TPF,
+  TBP, TBW, size, CLUT mode, CBP, CBW, CLOAD), so a per-object CBP gives
+  per-hunter colours; object +0x70 is not what the draw uses (dyeO = dyeC).
+- **Armour files.** file = base[sex][part] + model number, bases u16 at
+  0x089B662C: male legs 0x6C7, body 0x7FF, head 0x81F, chest 0x974, arms
+  0xACA, waist 0xC1C; female 0x052, 0x18A, 0x1AA, 0x2FE, 0x452, 0x59F; bare
+  head = hair 0x959 (male). Model numbers and rarity from the 40-byte armour
+  records (male u16 +0, female +2, who +4, rarity +5). A new hunter wears
+  legs 0x769, chest 0xA31, arms 0xB83 (model 162/189/185: inner wear).
+- **The game block** (*(0x08A62D7C), 0x090B3540 in the village) keeps part
+  packs for 4 hunters x 8 slots at +0x80258 + (hunter*8 + slot)*4, slot
+  sizes at +0x800A8 + slot*8 + 4 (0x8000, 0x2800, 0x4800, 0x7800, 0x5800 x3,
+  0x2000). Slots: 0 legs (main model + skeleton), 1 body, 2 head/hair,
+  3 chest, 4 arms, 5 waist, 6 weapon, 7 a texture. Hunters 1-3 (the
+  multiplayer reservation) are unused in single player.
+- **0x08867F34 (block, object, hunter, slot) builds a part** on a hunter
+  object: slot 0 at +0x50 (motion at +0x80), slot n at +0x830 + (n-1)*0x20
+  (motion at +0x8D0 + (n-1)*0x140). Copying armour files into hunter 1's
+  buffers and calling it put the models on a lobby preview hunter
+  (0x089BB0D8, built as 0x09A60E08 does): +0x50 the legs model, +0x70 the
+  slot 7 texture (arm1). It was not drawn in the village.
+- **Hunter classes** share the core at 0x088CE05C (constructor); 0x088CE298
+  copies a hunter record's equipment into the object. Method tables: base
+  0x089BAECC, core 0x089BAF48 (built by 0x088DCF3C), lobby player
+  0x089BB05C, preview 0x089BB0D8.
+- **Calling game code from the host:** call_guest (invoke_isolated_aot) runs
+  one compiled body and stops at a call into another unit, silently;
+  vcs::call_guest_now runs the dispatcher (call_game in mhfu_village.cpp).
+  The mod heap 0x0B000000-0x0BEC0000 (vcs::mod::mod_alloc) is free memory
+  for armour files; whether the GE draws from it is not tested.
+- **The host can read DATA.BIN** itself (read_data_bin: the table at
+  0x0899A138 and the sector-seeded keystream).
+- **How the player is drawn** (probe1, probe2: PSPRECOMP_MHFU_PROBE logs
+  callers of core functions): the lobby player's own slot 14 (0x09AA94C8)
+  calls the shared character step 0x08865934, which calls slot 15 (+0x3C;
+  0x088D6488 for hunters). Villagers do not go through 0x08865934. A built
+  armour object put in lobby_task's NPC list (20 entries, full with the
+  plan) or stepped with 0x08865934 from the vblank was not drawn (armP,
+  armS against prev1). The base hunter table 0x089BAECC crashed in its
+  set-up (armB). Next: find what the player's draw needs (its slot 15
+  0x09AA98D8 path, a draw list or a flag), or use the game's own
+  other-hunter path (hunters 1-3: at most 3 armoured hunters at a time).
+- **Armoured NPC hunter: drawn and animated (2026-12-19).** Recipe that works
+  (runs armC1/armC2, armR, armM1/armM2 against armH2/prev1 controls):
+  1. Allocate (block heap 0x08859B44, block + 0x80000), memset, 0x08864544,
+     base constructor 0x088CE05C, preview class 0x089BB0D8, its set-up (slot
+     4). The core class's own set-up 0x088DCFCC crashes (null + 0x1C).
+  2. Armour files into hunter 1's part buffers, then 0x08867F34(block, obj,
+     1, part) for parts 0-5.
+  3. Link into object group 2 (hunters): head block + 0x80028 + g*4, tail
+     + 0x80064 + g*4, next +0x1C4, previous +0x1C8, group +0x1C0, count
+     block + 0x800A0. Only grouped objects are updated and drawn. (Group 2
+     with the preview class also drew a large green slab and changed the
+     player's look; both went away with the core class.)
+  4. Switch the method table to the core class 0x089BAF48: its step is the
+     shared 0x08865648 with no pad input (the preview class turns on the
+     analog stick; it is the smithy turntable).
+  5. Motions: hunters share one table (id < 1000: *(0x09A4F204) + 0x40,
+     100 per group). Per channel: data = slot 8 0x088D6108(obj, id), then
+     0x0886574C(obj, id, data, channel). Channel 0 = legs, 1 = upper body:
+     1,101 standing idle; 2,102 walk (moves the root); 0 is empty.
+  6. Every frame: 0x088640F8(obj + 0x80, obj + 0x10, f12-f14 = 1.0), as the
+     villager update does (0x09ABCAC0). It composes the bone world
+     matrices from the object matrix at +0x10 (position row +0x40). Without
+     it the motion runs but the body draws in the bind (T) pose.
+- **Several armoured hunters (2026-12-19, hun3 vs hunC):** each spawned hunter
+  gets its own file buffers; the part builder is pointed at them by swapping
+  hunter 1's buffer pointers for the call. The builder copies a slot's
+  texture into a fixed VRAM area per hunter and slot (0x08866B8C: VRAM base
+  *(block + 0x8023C) + hunter * 0x1A800 + table 0x089A6180[slot]) when the
+  byte flag at block + 0x800A8 + (hunter * 8 + slot) * 8 is 1. Two different
+  sets built as hunter 1 then share one area and the GE hangs (hun27b,
+  hunFar); the same set twice works. With the flag cleared for the build the
+  texture stays in our buffer and any number of sets can coexist. The GE
+  draws models and textures from the mod heap (0x0B000000) fine (hunM1).
+  The game heap (block + 0x80000) holds only about one hunter's files: use
+  the mod heap. (A first count of "full sets" here assumed the five parts of
+  a set share one model number; they do not, see the sets below.)
+- **No cap (hun8):** eight armoured hunters in eight sets, no crash. The part
+  builder's own allocations (model instances, bone nodes; about 0x8000 per
+  hunter) also come from the game heap, which ran out at the sixth hunter
+  (null + 0x250). A hook on the game heap allocator 0x08859B44 hands those
+  to the mod heap while one of our hunters is built. About 0x28000 bytes of
+  mod heap per hunter (object 0x6000, files, instances): the 15 MB mod heap
+  holds dozens; hunters in the same set could share their files.
+- **Armour sets (sets3.js over a village dump):** the pieces of one set do
+  not share model numbers (Leather: head 15, chest/arms/waist/legs 6), and
+  the record index differs per table. They do share the record bytes +5
+  (rarity) and +8..+0x11 (price, defence, resistances); blademaster and
+  gunner versions differ there. Grouping by those gives 358 complete sets
+  for each sex (head, chest, arms, waist, legs, the sex's bit in +4): 67 of
+  rarity 0-3 (low rank: Leather, Chain, Hunter's, Bone, Rathalos...), 140 of
+  4-6 (high rank: S, U, Soul), 151 of 7+ (G rank: X, Z, Kirin S...). Names:
+  text tables 7, 9, 11, 13, 15 (head, chest, arms, waist, legs) at
+  0x089CC560. A head record with model 0 (Kirin Piercing) is bare: the hair
+  file from 0x089B6644 (male 0x959, female 0x2E3).
+- **Files by sex:** bases u16 at 0x089B662C, male then female (legs, body,
+  head, chest, arms, waist): 0x6C7, 0x7FF, 0x81F, 0x974, 0xACA, 0xC1C and
+  0x052, 0x18A, 0x1AA, 0x2FE, 0x452, 0x59F (0x08866E10 adds the model from
+  0x088D6388). Slot 7, the skin texture, is file *(0x089B665C + sex * 2)
+  (0x08866FB0): the player's buffer held 0xF7D, the male one; female 0xF79.
+  The weapon (slot 6) is file 0xD50 + model (0x08866F6C), the model from the
+  blade records (0x0895A0EC, 24 bytes) or gun records (0x08960CBC, 28 bytes).
+  Built on a body (vArm1) the weapon lay flat at its feet; in the village
+  the player's own weapon slot (+0x8D0) is empty (vArmD dump): hunters in
+  town carry no weapon, so the NPC hunters carry none either.
+- **In the director (vArm1 against vArm0, hArm1 against hArm0):** each NPC
+  hunter stays a villager (the director's steering, the talk, the game's
+  walk and gesture motions) and wears a body of our own: the villager's
+  model count (u16 +0x1A0) at 0 hides its model, and each vblank the body
+  copies the villager's matrix (+0x10..+0x4F: position, facing and size),
+  its position copies, and its two motion ids (+0x324, +0x326) when they
+  change; the hunter pack has the villagers' gestures, the hall's seated
+  pose and eating. Same scenes as the control (the looks use their own
+  random stream, so a seed's scenes do not move), the hunters' talk works,
+  house to village and village to hall fine (the hall back to the
+  village not run). A hunter gets a random set of
+  its rank (35 % low, 40 % high, 25 % G) and sex (35 % female) when it first
+  appears. About 190 KB of mod memory a body.
+- **Leaving the lobby frees every grouped object (abArm1 crash):**
+  0x088665A8(block) calls each grouped object's +0x8 method (a1 = 1) and
+  frees it into the block heap (0x08859C40), then resets the heap; a body
+  freed there crashed in the heap code (guest_pc 0x08859C40). Lobby-internal
+  stage changes (village, house, hall) do not call it (block lists are
+  simply re-initialised by 0x088662B8). A hook takes the bodies out of the
+  groups first and keeps them out until a scene is built again; a hook on
+  the free ignores mod memory addresses; lobby_task's next load frees the
+  bodies' mod memory and the next visit builds new ones (abArm2 against
+  abArm0: same stages, 821 KB again). Regression `village_return`.

@@ -18,6 +18,9 @@
 #include "mhfu_overlays.hpp"
 #include "psprecomp/guest_memory.hpp"
 #include "psprecomp/runtime.hpp"
+#include "vcs_profile.hpp"
+#include "mod/mod_hooks.hpp"
+#include "lua/console_lua.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +34,7 @@
 #include <initializer_list>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mhfu {
@@ -265,6 +269,29 @@ bool call_guest(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<
     return true;
 }
 
+// Calls a game function through the dispatcher (call_guest above runs a
+// single compiled body only, so a function that calls into another unit
+// stops at that call).
+std::uint32_t call_game(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args) {
+    vcs::GuestCallNow call;
+    call.function = pc;
+    int i = 0;
+    for (const std::uint32_t a : args) call.args[i++] = a;
+    return vcs::call_guest_now(rt, call).v0;
+}
+
+// The same with float arguments (f12 onwards).
+std::uint32_t call_game_f(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args,
+                          std::initializer_list<float> fargs) {
+    vcs::GuestCallNow call;
+    call.function = pc;
+    int i = 0;
+    for (const std::uint32_t a : args) call.args[i++] = a;
+    i = 0;
+    for (const float f : fargs) call.fargs[i++] = f;
+    return vcs::call_guest_now(rt, call).v0;
+}
+
 // Plays motion id on a villager the way the game starts a script action
 // (0x09ABBC58): set the id, look each channel's motion up through the
 // villager's method (+0x20 in its table), hand it to the animation player at
@@ -396,6 +423,8 @@ struct Graph {
 // PSPRECOMP_MHFU_VILLAGE_SEED (tests) or else from the clock, so every visit
 // differs and a logged seed can be replayed.
 std::mt19937 g_rng;
+std::mt19937 g_looks;   // who wears what: its own stream, so a seed's scenes stay the same
+int rand_look(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_looks); }
 int rand_in(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_rng); }
 
 // Plans are kept by scene and record: plan_key(scene, record).
@@ -558,6 +587,10 @@ struct Actor {
     float last_x = 0.0f, last_z = 0.0f;
     bool moved = false;
     bool talking = false;          // to the hunter
+    // a hunter's armoured body (Armoured hunters)
+    int body = -1;                 // in g_bodies; -1 none yet, -2 none to be had
+    int tier = 0;                  // 0 low, 1 high, 2 G rank
+    bool female = false;
 };
 std::map<int, Actor> g_actors;     // by plan_key(scene, record)
 std::map<int, Group> g_groups;
@@ -1174,6 +1207,314 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
     }
 }
 
+// ---- Armoured hunters ---------------------------------------------------------
+// Every NPC hunter is a villager (a copy of record 8: the director steers it,
+// the hunter can talk to it) wearing a hunter body of our own in one of the
+// game's armour sets (no weapon: in the village and the hall the player
+// carries none either, its weapon slot is empty). The villager's own model is
+// hidden (its model count, +0x1A0, at 0) and each vblank the body takes the
+// villager's matrix (where, facing, size) and its two motion ids. Bodies are
+// built in mod memory when their hunter first appears and freed when
+// lobby_task loads again (the next visit builds its own).
+// PSPRECOMP_MHFU_VILLAGE_ARMOUR=0 leaves the villagers' own body. Recipe and
+// findings: LEARNINGS.md (2026-12-19, armoured NPC hunters).
+constexpr std::uint32_t kGameBlock = 0x08A62D7Cu;      // *: object groups, part buffers, its heap at +0x80000
+constexpr std::uint32_t kHeapAlloc = 0x08859B44u;      // (heap, size, align)
+constexpr std::uint32_t kHeapFree = 0x08859C40u;       // (heap, address)
+constexpr std::uint32_t kFreeGroups = 0x088665A8u;     // (block): every grouped object destroyed (+0x8) and freed
+constexpr std::uint32_t kModMemory = 0x0B000000u, kModMemoryEnd = 0x0C000000u;
+constexpr std::uint32_t kGroupHead = 0x80028u, kGroupTail = 0x80064u, kGroupCount = 0x800A0u;  // + group * 4
+constexpr std::uint32_t kHunterGroup = 2u;             // only grouped objects are updated and drawn
+constexpr std::uint32_t kObjGroup = 0x1C0u, kObjNext = 0x1C4u, kObjPrev = 0x1C8u;
+constexpr std::uint32_t kPartBuffers = 0x80258u;       // + (hunter * 8 + slot) * 4: the part files
+constexpr std::uint32_t kPartFlags = 0x800A8u;         // + (hunter * 8 + slot) * 8: 1 copies the texture to VRAM
+constexpr std::uint32_t kPartBases = 0x089B662Cu;      // u16 [sex][part]: file = base + model (0x08866E10)
+constexpr std::uint32_t kBareBases = 0x089B6644u;      // u16 [sex][part]: hair when no helm (0xFFFF: none)
+constexpr std::uint32_t kSkinFiles = 0x089B665Cu;      // u16 [sex]: slot 7, the skin texture (0x08866FB0)
+constexpr std::uint32_t kBuildPart = 0x08867F34u;      // (block, object, hunter, part)
+constexpr std::uint32_t kComposeBones = 0x088640F8u;   // (motion block, matrix; f12-f14 scale)
+constexpr std::uint32_t kMotionData = 0x088D6108u;     // (object, id): the motion
+constexpr std::uint32_t kPlayChannel = 0x0886574Cu;    // (object, id, motion, channel)
+constexpr std::uint32_t kHunterCore = 0x089BAF48u;     // method table: steps with no pad input
+constexpr std::uint32_t kHunterPreview = 0x089BB0D8u;  // method table: its set-up (+0x10) works, the core's crashes
+constexpr std::uint32_t kNpcModels = 0x1A0u;           // u16: the villager's model count (0: not drawn)
+constexpr std::uint32_t kObjectSize = 0x6000u;
+constexpr std::size_t kMaxBodies = 32u;                // a visit; about 190 KB each in mod memory (of 15 MB)
+
+// The armour tables: 40-byte records, +0 male model, +2 female model, +4 who
+// (bit 0 male, 1 female, 2 blademaster, 3 gunner), +5 rarity (0 = Rare 1),
+// +8..+0x11 price, defence and resistances. Pieces of one set share those.
+struct ArmourTable { std::uint32_t at; int count; int part; };
+constexpr ArmourTable kArmourTables[5] = {
+    {0x08973954u, 415, 0}, {0x08963374u, 436, 2}, {0x08967794u, 420, 3}, {0x0896B934u, 411, 4}, {0x0896F96Cu, 409, 5}};
+
+struct ArmourSet { std::array<int, 6> model{}; };
+std::vector<ArmourSet> g_sets[2][3];   // [female][tier]
+int tier_of(int rarity) { return rarity <= 3 ? 0 : rarity <= 6 ? 1 : 2; }  // low, high, G rank
+
+void scan_armour(const GuestMemory &m) {
+    for (auto &sex : g_sets) for (auto &t : sex) t.clear();
+    for (int sex = 0; sex < 2; ++sex) {
+        std::map<std::array<std::uint8_t, 11>, std::pair<ArmourSet, std::uint32_t>> sets;  // pieces found, as a mask
+        for (const ArmourTable &t : kArmourTables)
+            for (int i = 1; i < t.count; ++i) {
+                const std::uint32_t r = t.at + static_cast<std::uint32_t>(i) * 40u;
+                const std::uint8_t who = m.load8(r + 4u);
+                const int model = m.load16(r + static_cast<std::uint32_t>(sex) * 2u);
+                if ((who & (1u << sex)) == 0u || (model == 0 && t.part != 2)) continue;
+                std::array<std::uint8_t, 11> key{};
+                key[0] = m.load8(r + 5u);
+                for (std::uint32_t k = 0; k < 10u; ++k) key[k + 1u] = m.load8(r + 8u + k);
+                auto &[set, mask] = sets[key];
+                if ((mask & (1u << t.part)) != 0u) continue;
+                mask |= 1u << t.part;
+                set.model[static_cast<std::size_t>(t.part)] = model;
+            }
+        for (const auto &[key, entry] : sets)
+            if (entry.second == 0x3Du) g_sets[sex][tier_of(key[0])].push_back(entry.first);  // parts 0, 2-5
+    }
+    std::fprintf(stderr, "[village] armour: %zu/%zu/%zu male sets, %zu/%zu/%zu female (low/high/G rank)\n", g_sets[0][0].size(),
+                 g_sets[0][1].size(), g_sets[0][2].size(), g_sets[1][0].size(), g_sets[1][1].size(), g_sets[1][2].size());
+}
+
+bool armour_enabled() {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_ARMOUR");
+        return v == nullptr || *v != '0';
+    }();
+    return on;
+}
+
+// DATA.BIN entry id, decrypted (the game's cipher, profiles/mhfu/tools/databin.js:
+// each word's bytes through the table at 0x0899A138, then XOR a keystream
+// seeded by the entry's start sector; the directory is seeded with 0).
+bool read_data_bin(psprecomp::Runtime &rt, std::uint32_t id, std::vector<std::uint8_t> &out) {
+    static std::array<std::uint8_t, 256> table{};
+    static bool have_table = false;
+    GuestMemory &m = rt.memory();
+    if (!have_table) {
+        for (std::uint32_t i = 0; i < 256u; ++i) table[i] = m.load8(0x0899A138u + i);
+        have_table = true;
+    }
+    auto decrypt = [&](std::vector<std::uint8_t> &buf, std::uint32_t seed) {
+        std::uint32_t k0 = (seed & 0xFFFFu) != 0u ? seed & 0xFFFFu : 0x7F8Du;
+        std::uint32_t k1 = (seed >> 16) != 0u ? seed >> 16 : 0x2345u;
+        for (std::size_t i = 0; i + 4 <= buf.size(); i += 4) {
+            for (std::size_t j = 0; j < 4; ++j) buf[i + j] = table[buf[i + j]];
+            k0 = (k0 * 0x7F8Du) % 0xFFF1u;
+            k1 = (k1 * 0x2345u) % 0xFFD9u;
+            const std::uint32_t key = (k1 << 16) | k0;
+            for (std::size_t j = 0; j < 4; ++j) buf[i + j] ^= static_cast<std::uint8_t>(key >> (8 * j));
+        }
+    };
+    std::FILE *f = std::fopen((rt.game_root() / "PSP_GAME" / "USRDIR" / "DATA.BIN").string().c_str(), "rb");
+    if (f == nullptr) return false;
+    // The directory stream is one keystream from 0: decrypt through id + 2 words.
+    std::vector<std::uint8_t> head((id + 2u) * 4u);
+    bool ok = std::fread(head.data(), 1, head.size(), f) == head.size();
+    if (ok) decrypt(head, 0u);
+    std::uint32_t start = 0u, end = 0u;
+    if (ok) {
+        std::memcpy(&start, head.data() + id * 4u, 4);
+        std::memcpy(&end, head.data() + id * 4u + 4u, 4);
+        ok = end > start && end - start < 512u;
+    }
+    if (ok) {
+        out.assign(static_cast<std::size_t>(end - start) * 2048u, 0u);
+        ok = _fseeki64(f, static_cast<long long>(start) * 2048, SEEK_SET) == 0 &&
+             std::fread(out.data(), 1, out.size(), f) == out.size();
+        if (ok) decrypt(out, start);
+    }
+    std::fclose(f);
+    return ok;
+}
+
+// While a body is built every allocation from the game block's heap
+// (0x08859B44: the object's set-up, the part builder's model instances and
+// bone nodes) comes from mod memory: the block heap holds about five hunters,
+// and it is wiped on every stage change while our bodies live on.
+bool g_building_body = false;
+std::vector<std::uint32_t> g_body_memory;   // what the body being built took
+psprecomp::Runtime::RecompiledFunction g_heap_alloc = nullptr;
+std::uint32_t body_alloc(psprecomp::Runtime &rt, std::uint32_t size) {
+    const std::uint32_t at = vcs::mod::mod_alloc(rt, size);
+    if (at != 0u) g_body_memory.push_back(at);
+    return at;
+}
+void body_heap_alloc(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    if (!g_building_body) { g_heap_alloc(rt, ctx); return; }
+    ctx.gpr[2] = body_alloc(rt, ctx.gpr[5]);
+    ctx.pc = ctx.gpr[31];
+}
+// Nothing in mod memory goes back to the game's heap (a guard: the bodies are
+// out of the groups before the game frees them, below).
+psprecomp::Runtime::RecompiledFunction g_heap_free = nullptr;
+void body_heap_free(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    if (ctx.gpr[5] >= kModMemory && ctx.gpr[5] < kModMemoryEnd) { ctx.pc = ctx.gpr[31]; return; }
+    g_heap_free(rt, ctx);
+}
+
+struct Body {
+    std::uint32_t obj = 0u;
+    std::uint32_t motion[2] = {0u, 0u};      // the ids it plays (0: to be set)
+    std::vector<std::uint32_t> memory;       // mod memory it holds
+};
+std::vector<Body> g_bodies;
+psprecomp::Runtime *g_runtime = nullptr;
+bool g_groups_freed = false;   // the game freed its objects (leaving the lobby): no body goes back in until a scene is built again
+
+bool in_group(const GuestMemory &m, std::uint32_t block, std::uint32_t obj) {
+    int n = 0;
+    for (std::uint32_t o = m.load32(block + kGroupHead + kHunterGroup * 4u); o >= 0x08800000u && o < 0x0C000000u && n < 256;
+         o = m.load32(o + kObjNext), ++n)
+        if (o == obj) return true;
+    return false;
+}
+
+void link_body(GuestMemory &m, std::uint32_t obj) {
+    const std::uint32_t block = m.load32(kGameBlock);
+    if (in_group(m, block, obj)) return;
+    const std::uint32_t head = block + kGroupHead + kHunterGroup * 4u, tail = block + kGroupTail + kHunterGroup * 4u;
+    m.store32(obj + kObjNext, 0u);
+    if (m.load32(head) == 0u) { m.store32(head, obj); m.store32(obj + kObjPrev, 0u); }
+    else { m.store32(m.load32(tail) + kObjNext, obj); m.store32(obj + kObjPrev, m.load32(tail)); }
+    m.store32(obj + kObjGroup, kHunterGroup);
+    m.store32(tail, obj);
+    m.store32(block + kGroupCount, m.load32(block + kGroupCount) + 1u);
+}
+
+void unlink_body(GuestMemory &m, std::uint32_t obj) {
+    const std::uint32_t block = m.load32(kGameBlock);
+    if (!in_group(m, block, obj)) return;
+    const std::uint32_t next = m.load32(obj + kObjNext), prev = m.load32(obj + kObjPrev);
+    if (prev != 0u) m.store32(prev + kObjNext, next);
+    else m.store32(block + kGroupHead + kHunterGroup * 4u, next);
+    if (next != 0u) m.store32(next + kObjPrev, prev);
+    else m.store32(block + kGroupTail + kHunterGroup * 4u, prev);
+    m.store32(obj + kObjNext, 0u);
+    m.store32(obj + kObjPrev, 0u);
+    m.store32(block + kGroupCount, m.load32(block + kGroupCount) - 1u);
+}
+
+// A hunter body in set, built through the
+// game's own part builder for hunter 1 (the multiplayer reservation, unused
+// alone): its part buffers point at ours for the call, and its VRAM flags
+// are cleared so each body keeps its textures in its own files (hunter 1's
+// one VRAM area, shared, hung the GE with two different sets).
+std::uint32_t build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female) {
+    GuestMemory &m = rt.memory();
+    const std::uint32_t block = m.load32(kGameBlock), sex = female ? 1u : 0u;
+    std::uint32_t file[8];
+    for (std::uint32_t p = 0; p < 6u; ++p) {
+        const int model = set.model[p];
+        const std::uint32_t bare = m.load16(kBareBases + (sex * 6u + p) * 2u);
+        file[p] = model == 0 && bare != 0xFFFFu && p == 2u ? bare : m.load16(kPartBases + (sex * 6u + p) * 2u) + static_cast<std::uint32_t>(model);
+    }
+    file[6] = 0u;   // the weapon
+    file[7] = m.load16(kSkinFiles + sex * 2u);
+    std::uint32_t buf[8] = {};
+    for (std::uint32_t s = 0; s < 8u; ++s) {
+        if (file[s] == 0u) continue;
+        std::vector<std::uint8_t> data;
+        if (!read_data_bin(rt, file[s], data)) { std::fprintf(stderr, "[village] armour: no file %X\n", file[s]); return 0u; }
+        buf[s] = body_alloc(rt, (static_cast<std::uint32_t>(data.size()) + 63u) & ~63u);
+        if (buf[s] == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
+        for (std::size_t i = 0; i < data.size(); ++i) m.store8(buf[s] + static_cast<std::uint32_t>(i), data[i]);
+    }
+    const std::uint32_t mem = body_alloc(rt, kObjectSize);
+    if (mem == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
+    g_building_body = true;
+    std::uint32_t obj = 0u;
+    call_guest(rt, 0x0880C464u, {mem, 0u, kObjectSize});   // memset
+    call_guest(rt, 0x08864544u, {0x1110u, mem}, &obj);     // object header
+    call_guest(rt, 0x088CE05Cu, {obj});                    // hunter constructor
+    m.store32(obj, kHunterPreview);
+    call_game(rt, m.load32(kHunterPreview + 0x10u), {obj});
+    std::uint32_t saved[8];
+    std::uint8_t flag[8];
+    for (std::uint32_t s = 0; s < 8u; ++s) {
+        saved[s] = m.load32(block + kPartBuffers + (8u + s) * 4u);
+        flag[s] = m.load8(block + kPartFlags + (8u + s) * 8u);
+        m.store32(block + kPartBuffers + (8u + s) * 4u, buf[s]);
+        m.store8(block + kPartFlags + (8u + s) * 8u, 0u);
+    }
+    for (std::uint32_t part = 0; part < 6u; ++part) call_game(rt, kBuildPart, {block, obj, 1u, part});
+    for (std::uint32_t s = 0; s < 8u; ++s) {
+        m.store32(block + kPartBuffers + (8u + s) * 4u, saved[s]);
+        m.store8(block + kPartFlags + (8u + s) * 8u, flag[s]);
+    }
+    g_building_body = false;
+    m.store32(obj, kHunterCore);
+    std::fprintf(stderr, "[village] armour: body %08X, %s, models %d,%d,%d,%d,%d; mod memory %u KB\n", obj, female ? "female" : "male",
+                 set.model[0], set.model[2], set.model[3], set.model[4], set.model[5], vcs::mod::mod_memory_used() / 1024u);
+    return obj;
+}
+
+// A body for a hunter actor, in a random set of its sex and rank; -2 when
+// none can be had (the villager's own body stays).
+int take_body(psprecomp::Runtime &rt, bool female, int tier) {
+    const auto &sets = g_sets[female ? 1 : 0][tier];
+    if (g_bodies.size() >= kMaxBodies || sets.empty() || g_heap_alloc == nullptr) return -2;
+    const ArmourSet &set = sets[static_cast<std::size_t>(rand_look(0, static_cast<int>(sets.size()) - 1))];
+    g_body_memory.clear();
+    const std::uint32_t obj = build_body(rt, set, female);
+    if (obj == 0u) {
+        for (const std::uint32_t at : g_body_memory) vcs::mod::mod_free(at);
+        return -2;
+    }
+    Body b;
+    b.obj = obj;
+    b.memory = g_body_memory;
+    g_bodies.push_back(std::move(b));
+    return static_cast<int>(g_bodies.size()) - 1;
+}
+
+// Out of the group, and (unless mod memory was wiped already) freed.
+void free_bodies(GuestMemory &m, bool free_memory) {
+    if (!g_bodies.empty()) std::fprintf(stderr, "[village] armour: %zu bodies freed\n", g_bodies.size());
+    for (Body &b : g_bodies) {
+        unlink_body(m, b.obj);
+        if (free_memory) for (const std::uint32_t at : b.memory) vcs::mod::mod_free(at);
+    }
+    g_bodies.clear();
+}
+
+// Each vblank, after the actors ran: every hunter wears its body where its
+// villager is, in its motions; the body of a hunter away or in the other
+// scene is out of the group (not updated, not drawn).
+void dress_hunters(psprecomp::Runtime &rt) {
+    if (!armour_enabled() || g_groups_freed) return;
+    GuestMemory &m = rt.memory();
+    for (auto &[k, a] : g_actors) {
+        if (!a.hunter) continue;
+        if (a.npc == 0u || a.hidden) {
+            if (a.body >= 0) {
+                Body &b = g_bodies[static_cast<std::size_t>(a.body)];
+                unlink_body(m, b.obj);
+                b.motion[0] = b.motion[1] = 0u;
+            }
+            continue;
+        }
+        if (a.body == -1) a.body = take_body(rt, a.female, a.tier);
+        if (a.body < 0) continue;   // none: the villager's own body stays
+        Body &b = g_bodies[static_cast<std::size_t>(a.body)];
+        m.store16(a.npc + kNpcModels, 0u);
+        link_body(m, b.obj);
+        for (std::uint32_t i = 0; i < 0x40u; i += 4u) m.store32(b.obj + 0x10u + i, m.load32(a.npc + 0x10u + i));
+        for (const std::uint32_t at : {0x200u, 0x210u, 0x260u, 0x490u})
+            for (std::uint32_t i = 0; i < 12u; i += 4u) m.store32(b.obj + at + i, m.load32(a.npc + kNpcPosition + i));
+        for (std::uint32_t ch = 0; ch < 2u; ++ch) {
+            const std::uint32_t id = m.load16(a.npc + kNpcMotion + ch * 2u);
+            if (id == b.motion[ch]) continue;
+            b.motion[ch] = id;
+            if (const std::uint32_t data = call_game(rt, kMotionData, {b.obj, id})) call_game(rt, kPlayChannel, {b.obj, id, data, ch});
+        }
+        // the bones' world matrices from the body's matrix, as the villager
+        // update does (0x09ABCAC0); without it the body stands in its bind pose
+        call_game_f(rt, kComposeBones, {b.obj + 0x80u, b.obj + 0x10u}, {1.0f, 1.0f, 1.0f});
+    }
+}
+
 void run_actors(psprecomp::Runtime &rt) {
     if (g_actors.empty()) return;
     GuestMemory &m = rt.memory();
@@ -1197,6 +1538,7 @@ void run_actors(psprecomp::Runtime &rt) {
         if (it == live.end()) { a.npc = 0u; continue; }
         if (a.npc != it->second) {
             if (a.seen) reset_actor(a);   // a new object: the scene was built again
+            g_groups_freed = false;
             a.npc = it->second;
             a.seen = true;
         }
@@ -1205,6 +1547,7 @@ void run_actors(psprecomp::Runtime &rt) {
     turn_speakers();
     for (int scene = 0; scene < kScenes; ++scene) if (here[static_cast<std::size_t>(scene)]) direct(m, scene);
     for (auto &[k, a] : g_actors) if (a.npc != 0u) run_actor(rt, a);
+    dress_hunters(rt);
     // Groups nobody has a task for any more.
     if (g_vblank % 600u == 0u)
         for (auto it = g_groups.begin(); it != g_groups.end();) {
@@ -1344,6 +1687,9 @@ Actor *add_hunter(GuestMemory &m, int scene, unsigned type, float x, float y, fl
     Actor &a = g_actors[plan_key(scene, r)];
     a.key = plan_key(scene, r);
     a.hunter = true;
+    const int rank = rand_look(0, 99);
+    a.tier = rank < 35 ? 0 : rank < 75 ? 1 : 2;
+    a.female = rand_look(0, 99) < 35;
     return &a;
 }
 
@@ -1406,6 +1752,7 @@ void apply_plan(GuestMemory &m) {
     if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_SEED"); v != nullptr && *v != 0) seed = static_cast<std::uint32_t>(std::strtoul(v, nullptr, 0));
     else seed = std::random_device{}();
     g_rng.seed(seed);
+    g_looks.seed(seed ^ 0x5EEDu);
     std::fprintf(stderr, "[village] seed %u\n", seed);
     setup_stages();
     g_opening = 0;
@@ -1515,6 +1862,9 @@ void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
     if (base != kTaskBase || !lobby_resident()) return;
     std::fprintf(stderr, "[village] lobby_task loaded: village has %d records at 0x%08X\n",
                  scene_count(memory, kVillageScene), scene_records(memory, kVillageScene));
+    free_bodies(memory, true);
+    g_groups_freed = false;
+    if (armour_enabled() && g_sets[0][0].empty()) scan_armour(memory);
     g_actors.clear();
     g_groups.clear();
     g_notes.clear();
@@ -1592,6 +1942,35 @@ void village_vblank(psprecomp::Runtime &runtime) {
         line += buf;
     }
     std::fprintf(stderr, "[village] vblank=%llu n=%u%s\n", static_cast<unsigned long long>(g_vblank), n, line.c_str());
+}
+
+void install_village_hooks(psprecomp::Runtime &rt) {
+    if (!plan_enabled() || !armour_enabled() || g_heap_alloc != nullptr) return;
+    g_heap_alloc = rt.function_at(kHeapAlloc);
+    if (g_heap_alloc == nullptr) return;
+    rt.register_function(kHeapAlloc, &body_heap_alloc, "mhfu_body_heap_alloc");
+    rt.set_guest_hook(kHeapAlloc, true);
+    // Leaving the lobby (out on a quest) the game destroys and frees every
+    // grouped object (abArm1: it freed a body into its heap and crashed):
+    // the bodies leave the groups first.
+    static psprecomp::Runtime::RecompiledFunction free_groups = rt.function_at(kFreeGroups);
+    g_heap_free = rt.function_at(kHeapFree);
+    if (free_groups != nullptr && g_heap_free != nullptr) {
+        rt.register_function(kFreeGroups, [](psprecomp::Runtime &r, psprecomp::AllegrexContext &ctx) {
+            for (const Body &b : g_bodies) unlink_body(r.memory(), b.obj);
+            g_groups_freed = true;
+            free_groups(r, ctx);
+        }, "mhfu_body_free_groups");
+        rt.set_guest_hook(kFreeGroups, true);
+        rt.register_function(kHeapFree, &body_heap_free, "mhfu_body_heap_free");
+        rt.set_guest_hook(kHeapFree, true);
+    }
+    g_runtime = &rt;
+    // A console reset frees mod memory, and the bodies in it.
+    vcs::lua_console_on_reset([] {
+        if (g_runtime != nullptr) free_bodies(g_runtime->memory(), false);
+        for (auto &[k, a] : g_actors) a.body = -1;
+    });
 }
 
 } // namespace mhfu

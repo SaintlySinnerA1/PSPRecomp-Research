@@ -775,6 +775,7 @@ public:
         runtime_ = &runtime;
         mhfu::install_hle(runtime);
         mhfu::install_mouse_camera(runtime);
+        mhfu::install_village_hooks(runtime);
         mhfu::install_modern_controls();
     }
 

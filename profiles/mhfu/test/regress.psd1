@@ -377,7 +377,7 @@
             Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10430,9420'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000' }
             ShotAt   = @(6000, 10250)
-            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk')
+            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 82,105,109,108,92')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         },
@@ -396,7 +396,23 @@
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4700,5700;5300,5720'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(7000, 9600)
-            Expect   = @('stage: stage066 -> stage085', 'hall plan: 2 at the table, 0 at the quest board, 4 coming in', 'scene 4: a party comes in', 'scene 4 record \d+ back in the Guild Hall', 'scene 4 record \d+ out on a quest')
+            Expect   = @('stage: stage066 -> stage085', 'hall plan: 2 at the table, 0 at the quest board, 4 coming in', 'scene 4: a party comes in', 'scene 4 record \d+ back in the Guild Hall', 'scene 4 record \d+ out on a quest', 'armour: body [0-9A-F]+, female, models 157,174,180,177,166')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 20
+        },
+        @{
+            # 'abandon' with PSPRECOMP_MHFU_VILLAGE=1: the armoured hunters'
+            # bodies leave the object groups before the game frees them on the
+            # way out to the quest (it freed one into its own heap and crashed,
+            # abArm1), and lobby_task's next load frees them and builds new ones.
+            Name     = 'village_return'
+            Stop     = 17500
+            FromSave = 'save_trained'
+            Script   = '@abandon_buttons.txt'
+            Walk     = '@abandon_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
+            ShotAt   = @(5000, 13800, 17400)
+            Expect   = @('armour: body [0-9A-F]+, male, models 5,14,5,5,5', '\[ovl\] task: game_task -> lobby_task', 'armour: 5 bodies freed', '\[ovl\] stage: stage098 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         }
