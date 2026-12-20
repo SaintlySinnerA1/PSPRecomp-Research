@@ -436,6 +436,23 @@
             TimeoutMin = 10
         },
         @{
+            # The village editor's undo and the ground's edges: N adds a
+            # piece, D moves it, Z Z undo both, Y brings the piece back; B
+            # selects the ground (the north edge, nearest the hunter), W
+            # pushes it out from 6000 to 4774, the ground is rebuilt once
+            # the edge rests, Enter saves.
+            Name     = 'village_undo'
+            Stop     = 4800
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Files    = @{ '{runs}\village_undo_layout.txt' = "# regression: village_undo`nground`ncopy 7 4500 2000" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE_LAYOUT = '{runs}\village_undo_layout.txt'; PSPRECOMP_MHFU_KEY_SCRIPT = '4100:f6:3;4140:n:3;4200:d:60;4300:z:3;4340:z:3;4380:y:3;4420:b:3;4460:w:100;4700:enter:3;4740:f6:3' }
+            ShotAt   = @(4410, 4720)
+            Expect   = @('\[edit\] undone \(1 to undo, 1 to redo\)', '\[edit\] undone \(0 to undo, 2 to redo\)', '\[edit\] redone \(1 to undo, 1 to redo\)', '\[edit\] the ground: north edge', '\[edit\] ground rebuilt: x 1500 to 19500, z 4774 to 19500', '\[edit\] saved to .*village_undo_layout\.txt: 2 copies, 0 hidden')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'could not save', 'nothing to undo', 'nothing to redo')
+            TimeoutMin = 10
+        },
+        @{
             # The Guild Hall with PSPRECOMP_MHFU_VILLAGE=1: the hall route of
             # 'hall', the welcome pressed through (circle until the hall's
             # roaming byte), the hunter by the door. Seed 1: two hunters sit

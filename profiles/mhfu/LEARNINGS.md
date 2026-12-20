@@ -3483,8 +3483,8 @@ covered the drag, H (hid mesh 11, the original nearest the plaza), save,
 Delete, and U (the file read back: 1 copy, 1 hidden). `regress.ps1` now
 takes `Files` (written fresh before a run) and `{runs}` in switch values.
 
-**Still to do:** the ground's area as an editable thing; undo of single
-steps; copies' door and talk zones.
+**Still to do:** copies' door and talk zones; ground beyond the collision
+grid (see "Undo and the ground's edges").
 
 ### The marker and the pointer (2026-12-20)
 
@@ -3553,3 +3553,34 @@ panel looked solid (its 0.85 alpha drawn hundreds of times), and the list
 grew without end. The adapter now empties the list once a vblank before the
 editor and the Living World draw. Same script before and after (runs edit13,
 edit14): the leftover text is gone and the panel is see-through again.
+
+### Undo and the ground's edges (2026-12-20)
+
+**Undo** keeps whole layouts (a few dozen copies: small), the layout as it
+was before each step. The editor copies the layout at the start of each
+vblank; when something changes it pushes that copy if a new step starts. A
+step starts on a key press that does one thing, on a pointer press, or
+after 20 vblanks with no change (so a held W is one step); a drag never
+splits. Z and Y swap layouts between the two lists and do nothing else in
+that vblank. Run edit15 and the regression `village_undo`: N, D, Z, Z, Y
+saved the piece where N put it (753, 99); control run undoctl, the same
+keys without Z and Y, saved it moved by D (1489, -420).
+
+**The ground's edges.** The new ground can only lie inside the village's
+collision grid (0 to 20040 on both axes, already checked when a layout is
+read), and the default area (1500 to 19500 x, 6000 to 19500 z) fills most of
+it: the room is about 6000 to the north and little elsewhere. Going further
+means a bigger grid (more or larger cells, at most 4096 of them): not done.
+Building a new ground takes about 40 to 70 ms (runs edit15, edit16), so a
+ground change waits until the edge has rested 20 vblanks (and the button is
+up) and is built once. The camera zone was widened from its own values each
+time, so it could grow but never shrink back; it now starts from the values
+the game made.
+
+**The outline.** The north edge is the foot of the new ground's 3500 unit
+cliff: dots at the floor height there are far below the view and were drawn
+over the near ground in front of the hunter (run edit15). Each dot is now at
+the higher of the floor at the edge and 1000 units in. The hunter's room is
+1500: with 500 the cliff opened right beside them (run edit16). Run edit17:
+a press near the hunter pulled the north edge to 10621, 1500 short of the
+hunter at z 12121.

@@ -65,6 +65,8 @@ them back. A panel at the top left shows the selected piece and the keys.
 | Delete | remove the piece |
 | H | hide the village's own mesh nearest the hunter, or show it again |
 | Ctrl | the pointer (see below), on or off |
+| B | the ground's edges (see below), or back to the pieces; turns the new ground on if it is off |
+| Z, Y | undo, redo |
 | Enter | save to the layout file |
 | U | back to the layout file as saved |
 
@@ -75,6 +77,21 @@ under the pointer). While the pointer is free, Q and E turn the piece (the
 mouse drags do not). Ctrl again gives the mouse back to the camera. The
 selected piece has a dotted yellow footprint and an arrow over it; the other
 pieces show their numbers.
+
+**Undo.** Z undoes one step and Y does it again. A step is one key press
+(N, H, Delete, [ ], G), one pointer press with its drag, or a run of
+held-key moves with no pause longer than a third of a second. U (back to
+the file) is a step too. Up to 200 steps are kept while the game runs.
+
+**The ground.** B selects the edge of the new ground nearest the hunter;
+Tab goes to the next edge. W A S D (or a left-drag) move it as they move a
+piece; with the pointer, a press on the ground brings the nearest edge to
+it, and dragging moves it on. The edges stay inside the village's collision
+grid (0 to 20040 on both axes: the default area can grow about 1500 east,
+6000 north and 540 west and south), at least 4000 apart, and 1500 from the
+hunter, who would otherwise be left by a cliff or off the ground. The
+outline is drawn dotted; the new ground is built once the edge rests (about
+50 ms), not while it moves.
 
 The village is rebuilt about ten times a second while a piece moves (about
 15 ms each). Saving keeps the comment lines at the top of the file and

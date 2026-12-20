@@ -793,8 +793,11 @@ bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
         if (m.load16(r + 0x10u) != 0x3333u || m.load16(r + 0x12u) != 0x3F33u) continue;  // 0.7f, record + 0x10
         const std::uint32_t area = m.load16(r + 0x14u) | (static_cast<std::uint32_t>(m.load16(r + 0x16u)) << 16);
         if (area < part || area + 32u > part + size || (area & 3u) != 0u) continue;
-        float x[4], z[4];
-        for (int k = 0; k < 4; ++k) { x[k] = f(area + 4u * k); z[k] = f(area + 16u + 4u * k); }
+        float x[4], z[4];  // the zone as the game made it (it may be widened already)
+        for (int k = 0; k < 4; ++k) {
+            x[k] = area == g_zone ? std::bit_cast<float>(g_zone_original[k]) : f(area + 4u * k);
+            z[k] = area == g_zone ? std::bit_cast<float>(g_zone_original[4 + k]) : f(area + 16u + 4u * k);
+        }
         const float lx = std::min({x[0], x[1], x[2], x[3]}), hx = std::max({x[0], x[1], x[2], x[3]});
         const float lz = std::min({z[0], z[1], z[2], z[3]}), hz = std::max({z[0], z[1], z[2], z[3]});
         if (!(lx < 10300.0f && hx > 10300.0f && lz < 11150.0f && hz > 11150.0f)) continue;  // round the plaza
@@ -1035,8 +1038,56 @@ struct Editor {
     bool dragging = false;   // a piece follows the pointer while the button is held
     float grab[2]{};         // the piece's centre from the point it was taken at
     float grab_y = 0.0f;     // the height of the flat plane it is dragged over (where it was taken)
+    // Undo: the layout before each step. A step is one key press, one
+    // pointer press and its drag, or a run of held-key changes with no pause
+    // longer than kStepGap vblanks.
+    std::vector<Layout> undo, redo;
+    unsigned quiet = 1000;   // vblanks since the last change
+    bool step_now = false;   // the next change starts a new step
+    // The ground: B selects it; one edge at a time is moved.
+    bool ground_mode = false;
+    int ground_edge = 0;     // 0 east (x0), 1 west (x1), 2 north (z0), 3 south (z1)
+    bool ground_wait = false;  // the ground changed: rebuild once it rests
 };
 Editor g_edit;
+constexpr unsigned kStepGap = 20;
+constexpr std::size_t kUndoSteps = 200;
+constexpr float kGroundLimit = 20040.0f;  // the village's collision grid (layout file check)
+constexpr float kGroundSmallest = 4000.0f;
+const char *const kEdgeNames[4] = {"east edge (x0)", "west edge (x1)", "north edge (z0)", "south edge (z1)"};
+const char *const kEdgeShort[4] = {"east (x0)", "west (x1)", "north (z0)", "south (z1)"};
+
+float &edge_value(GroundSpec &g, int k) { return k == 0 ? g.x0 : k == 1 ? g.x1 : k == 2 ? g.z0 : g.z1; }
+
+// Moves one edge of the ground, kept inside the collision grid, at least
+// kGroundSmallest from the opposite edge, and not past the hunter (who would
+// be left off the ground). True if it moved.
+bool set_edge(GroundSpec &g, int k, float v) {
+    v = std::clamp(v, 0.0f, kGroundLimit);
+    if (g_view.hunter) {
+        constexpr float kRoom = 1500.0f;  // the north edge's cliff is 900 units deep, the rim's hills 3000
+        const float hx = g_view.hunter_pos[0], hz = g_view.hunter_pos[2];
+        if (hx > g.x0 && hx < g.x1 && hz > g.z0 && hz < g.z1) {
+            if (k == 0) v = std::min(v, hx - kRoom);
+            if (k == 1) v = std::max(v, hx + kRoom);
+            if (k == 2) v = std::min(v, hz - kRoom);
+            if (k == 3) v = std::max(v, hz + kRoom);
+        }
+    }
+    if (k == 0) v = std::min(v, g.x1 - kGroundSmallest);
+    if (k == 1) v = std::max(v, g.x0 + kGroundSmallest);
+    if (k == 2) v = std::min(v, g.z1 - kGroundSmallest);
+    if (k == 3) v = std::max(v, g.z0 + kGroundSmallest);
+    float &e = edge_value(g, k);
+    if (std::fabs(v - e) < 0.01f) return false;
+    e = v;
+    return true;
+}
+
+int nearest_edge(const GroundSpec &g, float x, float z) {
+    const float d[4] = {std::fabs(x - g.x0), std::fabs(x - g.x1), std::fabs(z - g.z0), std::fabs(z - g.z1)};
+    return static_cast<int>(std::min_element(d, d + 4) - d);
+}
 
 // Each mesh's x/z box from its streams (as build() finds a copy's centre).
 std::vector<std::array<float, 4>> mesh_boxes(const std::vector<std::uint8_t> &src) {
@@ -1311,6 +1362,55 @@ int ray_piece(const float eye[3], const float dir[3], float &at) {
     return best;
 }
 
+// In ground mode: the ground's outline, dotted, the selected edge brighter
+// with an arrow at its middle. Each dot is at the higher of the floor at the
+// edge and the floor 1000 units in: the north edge is the foot of a 3500
+// unit cliff, and a dot down there would be drawn over the near ground.
+void draw_ground_outline(GuestMemory &m) {
+    using vcs::mod::hud_rect;
+    using vcs::mod::pack_rgba;
+    if (!g_screen.ok || !g_edit.ground_mode) return;
+    const GroundSpec &g = g_layout.ground;
+    const float pulse = 0.65f + 0.35f * std::sin(static_cast<float>(g_vblank) * 0.15f);
+    const float ends[4][4] = {{g.x0, g.z0, g.x0, g.z1}, {g.x1, g.z0, g.x1, g.z1}, {g.x0, g.z0, g.x1, g.z0}, {g.x0, g.z1, g.x1, g.z1}};
+    const float fallback = g_view.hunter ? g_view.hunter_pos[1] : 0.0f;
+    const float inward[4][2] = {{1000.0f, 0.0f}, {-1000.0f, 0.0f}, {0.0f, 1000.0f}, {0.0f, -1000.0f}};
+    auto height = [&](int k, float x, float z) {
+        float a = -1e30f, b = -1e30f;
+        const bool ha = ground_height(m, x, z, a), hb = ground_height(m, x + inward[k][0], z + inward[k][1], b);
+        return ha || hb ? std::max(a, b) : fallback;
+    };
+    for (int k = 0; k < 4; ++k) {
+        const bool chosen = k == g_edit.ground_edge;
+        const float *a = ends[k];
+        const float len = std::hypot(a[2] - a[0], a[3] - a[1]);
+        const int dots = std::clamp(static_cast<int>(len / (chosen ? 150.0f : 300.0f)), 2, 200);
+        const std::uint32_t colour = chosen ? pack_rgba(1.0f, 0.85f, 0.2f, pulse) : pack_rgba(0.6f, 0.9f, 1.0f, 0.7f);
+        const float size = chosen ? 2.5f : 1.5f;
+        for (int d = 0; d <= dots; ++d) {
+            const float t = static_cast<float>(d) / static_cast<float>(dots);
+            const float x = a[0] + (a[2] - a[0]) * t, z = a[1] + (a[3] - a[1]) * t;
+            const float y = height(k, x, z);
+            float px, py;
+            if (to_picture(x, y + 20.0f, z, px, py) && px > -10.0f && px < 490.0f && py > -10.0f && py < 282.0f)
+                hud_rect(px - size * 0.5f, py - size * 0.5f, size, size, colour);
+        }
+        if (chosen) {
+            const float x = (a[0] + a[2]) * 0.5f, z = (a[1] + a[3]) * 0.5f;
+            const float y = height(k, x, z);
+            float px, py;
+            if (to_picture(x, y + 400.0f, z, px, py)) {
+                const float bob = 3.0f * std::sin(static_cast<float>(g_vblank) * 0.12f);
+                for (int row = 0; row < 7; ++row) {
+                    const float w = static_cast<float>(13 - 2 * row);
+                    hud_rect(px - w * 0.5f, py - 14.0f + bob + static_cast<float>(row), w, 1.0f, pack_rgba(1.0f, 0.85f, 0.2f, 1.0f));
+                }
+                hud_rect(px - 1.5f, py - 24.0f + bob, 3.0f, 10.0f, pack_rgba(1.0f, 0.85f, 0.2f, 1.0f));
+            }
+        }
+    }
+}
+
 // The marker: the selected piece's footprint, dotted, and an arrow over it;
 // the other pieces' numbers.
 void draw_marker() {
@@ -1323,7 +1423,7 @@ void draw_marker() {
     for (int i = 0; i < n; ++i) {
         PieceShape s;
         if (!piece_shape(i, s)) continue;
-        const bool selected = i == g_edit.selected;
+        const bool selected = i == g_edit.selected && !g_edit.ground_mode;
         float px, py;
         if (selected) {
             const std::uint32_t colour = pack_rgba(1.0f, 0.85f, 0.2f, pulse);
@@ -1422,13 +1522,17 @@ void draw_editor() {
     using vcs::mod::hud_text;
     using vcs::mod::pack_rgba;
     const Editor &e = g_edit;
-    const float x = 4.0f, y = 4.0f, w = 200.0f, h = 88.0f;
+    const float x = 4.0f, y = 4.0f, w = 200.0f, h = 96.5f;
     hud_rect(x, y, w, h, pack_rgba(0.03f, 0.05f, 0.08f, 0.82f));
     hud_text(x + 5.0f, y + 3.0f, e.dirty ? "Village editor  (not saved)" : "Village editor", 8.0f, pack_rgba(1.0f, 0.88f, 0.45f, 1.0f));
     if (e.pointer) hud_text(x + w - 5.0f, y + 4.0f, "pointer", 6.5f, pack_rgba(0.55f, 1.0f, 0.6f, 1.0f), 2);
     char line[160];
     const int n = static_cast<int>(g_layout.copies.size());
-    if (e.selected >= 0 && e.selected < n) {
+    if (e.ground_mode) {
+        const GroundSpec &g = g_layout.ground;
+        std::snprintf(line, sizeof line, "Ground, %s edge at %.0f:  x %.0f to %.0f, z %.0f to %.0f", kEdgeShort[e.ground_edge],
+                      edge_value(const_cast<GroundSpec &>(g), e.ground_edge), g.x0, g.x1, g.z0, g.z1);
+    } else if (e.selected >= 0 && e.selected < n) {
         const Copy &c = g_layout.copies[static_cast<std::size_t>(e.selected)];
         float cx = 0.0f, cz = 0.0f;
         copy_centre(e.selected, cx, cz);
@@ -1444,6 +1548,7 @@ void draw_editor() {
         "Tab  next piece    X  nearest piece    N  new piece",
         "[ ]  change mesh   Del  remove     H  hide/show nearest original",
         "Ctrl  pointer: click a piece, drag it, click the ground",
+        "B  the ground's edges (Tab next edge)     Z  undo    Y  redo",
         "Enter  save        U  back to the saved file     F6  done",
     };
     float ty = y + 25.0f;
@@ -1512,8 +1617,51 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
     bool changed = false;
     float f[2], r[2];
     view_axes(f, r);
+    const Layout before = g_layout;
 
-    if (key_pressed(VK_TAB) && n > 0) e.selected = ((e.selected < 0 ? 0 : e.selected) + (shift ? n - 1 : 1)) % n;
+    // Undo and redo: whole steps; nothing else happens in that vblank.
+    if (key_pressed('Z') || key_pressed('Y')) {
+        const bool back = key_pressed('Z');
+        auto &from = back ? e.undo : e.redo;
+        auto &to = back ? e.redo : e.undo;
+        if (from.empty()) {
+            say(back ? "nothing to undo" : "nothing to redo");
+        } else {
+            to.push_back(g_layout);
+            g_layout = std::move(from.back());
+            from.pop_back();
+            if (e.selected >= static_cast<int>(g_layout.copies.size())) e.selected = static_cast<int>(g_layout.copies.size()) - 1;
+            if (!g_layout.ground.on) e.ground_mode = false;
+            e.dragging = false;
+            e.step_now = true;
+            e.dirty = e.pending = true;
+            e.ground_wait = false;
+            say(std::string(back ? "undone" : "redone") + " (" + std::to_string(e.undo.size()) + " to undo, " +
+                std::to_string(e.redo.size()) + " to redo)");
+        }
+        e.move_yaw = e.move_pitch = e.turn_yaw = 0.0f;
+        draw_ground_outline(m);
+        draw_marker();
+        draw_editor();
+        return;
+    }
+    if (key_pressed('B')) {
+        if (!g_layout.ground.on) {
+            g_layout.ground.on = true;  // the default area
+            e.ground_mode = true;
+            e.step_now = true;
+            changed = true;
+            say("new ground on (the default area): B again for the pieces");
+        } else {
+            e.ground_mode = !e.ground_mode;
+            if (e.ground_mode && g_view.hunter) e.ground_edge = nearest_edge(g_layout.ground, g_view.hunter_pos[0], g_view.hunter_pos[2]);
+            say(e.ground_mode ? std::string("the ground: ") + kEdgeNames[e.ground_edge] + " (Tab next edge, B back to the pieces)" : "back to the pieces");
+        }
+    }
+    if (e.ground_mode && key_pressed(VK_TAB)) {
+        e.ground_edge = (e.ground_edge + (shift ? 3 : 1)) % 4;
+        say(kEdgeNames[e.ground_edge]);
+    } else if (key_pressed(VK_TAB) && n > 0) e.selected = ((e.selected < 0 ? 0 : e.selected) + (shift ? n - 1 : 1)) % n;
     if (key_pressed('X') && g_view.hunter && n > 0) {
         float best = 1e30f;
         for (int i = 0; i < n; ++i) {
@@ -1522,6 +1670,7 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
             const float d = std::hypot(cx - g_view.hunter_pos[0], cz - g_view.hunter_pos[2]);
             if (d < best) { best = d; e.selected = i; }
         }
+        e.ground_mode = false;
         say("piece " + std::to_string(e.selected + 1) + " (" + format_number(best) + " away)");
     }
     if (key_pressed('N')) {
@@ -1536,7 +1685,9 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         }
         copies.push_back(Copy{mesh, tx - cx, 0.0f, tz - cz, 0.0f, true});
         e.selected = static_cast<int>(copies.size()) - 1;
+        e.ground_mode = false;
         say("new piece: a copy of mesh " + std::to_string(mesh));
+        e.step_now = true;
         changed = true;
     }
     if (key_pressed('H') && g_view.hunter) {
@@ -1560,6 +1711,7 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
                 hidden.erase(it);
                 say("mesh " + std::to_string(best) + " shown again");
             }
+            e.step_now = true;
             changed = true;
         }
     }
@@ -1567,7 +1719,8 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         e.pointer = !e.pointer;
         e.dragging = false;
         vcs::display_window_set_edit_pointer(e.pointer);
-        say(e.pointer ? "pointer: click a piece to pick it, drag it, or click the ground to bring the piece there"
+        say(e.pointer ? (e.ground_mode ? "pointer: press the ground to bring the nearest edge there, and drag it"
+                                     : "pointer: click a piece to pick it, drag it, or click the ground to bring the piece there")
                       : "pointer off: the mouse turns the camera again");
     }
     vcs::EditPointer ep;
@@ -1599,12 +1752,24 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
             if (piece >= 0 && piece_shape(piece, shape)) {
                 // The point taken follows the pointer over the flat plane through it.
                 e.selected = piece;
+                e.ground_mode = false;
+                e.step_now = true;
                 e.grab_y = eye[1] + dir[1] * t;
                 e.dragging = on_plane(e.grab_y, at);
                 e.grab[0] = e.dragging ? shape.cx - at[0] : 0.0f;
                 e.grab[1] = e.dragging ? shape.cz - at[1] : 0.0f;
                 say("piece " + std::to_string(piece + 1) + " (mesh " + std::to_string(copies[static_cast<std::size_t>(piece)].mesh) + ")");
+            } else if (ground && e.ground_mode) {
+                // The nearest edge comes to the point pressed, and follows the drag.
+                e.ground_edge = nearest_edge(g_layout.ground, hit[0], hit[2]);
+                e.step_now = true;
+                if (set_edge(g_layout.ground, e.ground_edge, e.ground_edge < 2 ? hit[0] : hit[2])) changed = true;
+                e.grab_y = hit[1];
+                e.grab[0] = e.grab[1] = 0.0f;
+                e.dragging = true;
+                say(std::string(kEdgeNames[e.ground_edge]) + " to " + format_number(edge_value(g_layout.ground, e.ground_edge)));
             } else if (ground && piece_shape(e.selected, shape)) {
+                e.step_now = true;
                 Copy &c = copies[static_cast<std::size_t>(e.selected)];
                 c.dx += hit[0] - shape.cx;  // its footprint's middle under the pointer
                 c.dz += hit[2] - shape.cz;
@@ -1619,7 +1784,9 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         }
         float at[2];
         PieceShape now;
-        if (e.dragging && ep.down && on_plane(e.grab_y, at) && piece_shape(e.selected, now)) {
+        if (e.ground_mode && e.dragging && ep.down && on_plane(e.grab_y, at)) {
+            if (set_edge(g_layout.ground, e.ground_edge, e.ground_edge < 2 ? at[0] : at[1])) changed = true;
+        } else if (!e.ground_mode && e.dragging && ep.down && on_plane(e.grab_y, at) && piece_shape(e.selected, now)) {
             const float cx = now.cx, cz = now.cz;
             const float tx = at[0] + e.grab[0], tz = at[1] + e.grab[1];
             if (std::fabs(tx - cx) > 0.5f || std::fabs(tz - cz) > 0.5f) {
@@ -1631,7 +1798,16 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         }
         if (!ep.down && ep.presses == 0) e.dragging = false;
     }
-    if (e.selected >= 0 && e.selected < static_cast<int>(copies.size())) {
+    if (e.ground_mode) {
+        const float speed = shift ? 60.0f : 15.0f;
+        const float mx = (key_down('D') || key_down(VK_RIGHT) ? 1.0f : 0.0f) - (key_down('A') || key_down(VK_LEFT) ? 1.0f : 0.0f);
+        const float mz = (key_down('W') || key_down(VK_UP) ? 1.0f : 0.0f) - (key_down('S') || key_down(VK_DOWN) ? 1.0f : 0.0f);
+        constexpr float kUnitsPerRadian = 4000.0f;
+        const float along_r = mx * speed - e.move_yaw * kUnitsPerRadian, along_f = mz * speed - e.move_pitch * kUnitsPerRadian;
+        const float wx = r[0] * along_r + f[0] * along_f, wz = r[1] * along_r + f[1] * along_f;
+        const float move = e.ground_edge < 2 ? wx : wz;  // the part of the move across the edge
+        if (move != 0.0f && set_edge(g_layout.ground, e.ground_edge, edge_value(g_layout.ground, e.ground_edge) + move)) changed = true;
+    } else if (e.selected >= 0 && e.selected < static_cast<int>(copies.size())) {
         Copy &c = copies[static_cast<std::size_t>(e.selected)];
         const int step = key_pressed(VK_OEM_6) ? 1 : key_pressed(VK_OEM_4) ? -1 : 0;
         if (step != 0) {  // another mesh in the same place
@@ -1642,6 +1818,7 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
             c.dx = cx - (b[0] + b[2]) * 0.5f;
             c.dz = cz - (b[1] + b[3]) * 0.5f;
             say("piece " + std::to_string(e.selected + 1) + " is now mesh " + std::to_string(c.mesh));
+            e.step_now = true;
             changed = true;
         }
         const float speed = shift ? 60.0f : 15.0f;
@@ -1675,12 +1852,14 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         if (key_pressed('G') && !c.ground) {
             c.ground = true;
             say("piece " + std::to_string(e.selected + 1) + " back on the ground");
+            e.step_now = true;
             changed = true;
         }
         if (key_pressed(VK_DELETE) || key_pressed(VK_BACK)) {
             say("piece " + std::to_string(e.selected + 1) + " (mesh " + std::to_string(c.mesh) + ") removed");
             copies.erase(copies.begin() + e.selected);
             if (e.selected >= static_cast<int>(copies.size())) e.selected = static_cast<int>(copies.size()) - 1;
+            e.step_now = true;
             changed = true;
         }
     }
@@ -1695,6 +1874,9 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         }
     }
     if (key_pressed('U')) {
+        e.undo.push_back(g_layout);  // Z brings the edits back
+        e.redo.clear();
+        e.step_now = true;
         g_file.have = false;  // read the file again on the next poll
         g_file.tick = 0;
         e.dirty = false;
@@ -1702,9 +1884,31 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         say("back to the saved layout");
     }
     if (changed) {
+        if (e.step_now || (e.quiet > kStepGap && !e.dragging)) {
+            e.undo.push_back(before);
+            if (e.undo.size() > kUndoSteps) e.undo.erase(e.undo.begin());
+            e.redo.clear();
+            e.step_now = false;
+        }
+        e.quiet = 0;
         e.dirty = true;
-        e.pending = true;
+        // A new ground costs about 50 ms to build: wait until the edge rests.
+        const GroundSpec &a = before.ground, &b = g_layout.ground;
+        if (a.on == b.on && (a.x0 != b.x0 || a.x1 != b.x1 || a.z0 != b.z0 || a.z1 != b.z1))
+            e.ground_wait = true;
+        else
+            e.pending = true;
+    } else if (e.quiet < 100000u) {
+        ++e.quiet;
     }
+    if (e.ground_wait && e.quiet >= kStepGap && !(e.dragging && e.pointer)) {
+        e.ground_wait = false;
+        e.pending = true;
+        const GroundSpec &g = g_layout.ground;
+        say("ground rebuilt: x " + format_number(g.x0) + " to " + format_number(g.x1) + ", z " + format_number(g.z0) + " to " +
+            format_number(g.z1));
+    }
+    draw_ground_outline(m);
     draw_marker();
     draw_editor();
 }
