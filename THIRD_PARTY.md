@@ -27,6 +27,8 @@ refuses binaries that are not on its allow list.
 | MHForever | GPL | MHFU formats (read, never copied) |
 | mhfu-decomp | CC0 | symbol names, may be borrowed |
 | Pokee | MIT | may be borrowed with credit. MHFU addresses taken from it: the GameSys pointer 0x089CC558, zenny at +0x696F0, the equipment box at +0x548 and its 12-byte slot shape, the armor lookup 0x0885C83C, weapon records 0x0895A0EC, the text block 0x089CC560, the quest-clear words at +0x4428 and their id table 0x0899C1C8, HR at +0x44BC, the quest-pack record flags (DATA.BIN 5342-5352) (MHFU test switches); the camera update 0x08886E50, camera = argument + 0xA0, yaw target +0x80 and drawn yaw +0x82 (MHFU mouse camera, `profiles/mhfu/host/mhfu_camera.cpp`, our own code); the followed hunter *(0x089CBD04)+2692 and its weapon class +488, facing +500, aim heading +800, action +804 (1001 bowgun, 1400+ bow), aim pitch +1662 and its angle formula, the bow case 0x09A8AF98 in table 0x09C0C830 (MHFU ranged aim bot, `aim_at` in `profiles/mhfu/host/mhfu_adapter.cpp`, our own code) |
+| mhff (svanheulen/mhff, fork IncognitoMan/mhff) | GPL-3.0 | the PMO model format (header, mesh and group records, GE streams); read, never copied (MHFU stage editing, `profiles/mhfu/host/mhfu_stage_edit.cpp`, our own reader) |
+| PMO-Importer (AsteriskAmpersand/PMO-Importer) | GPL-3.0 | the PMO 1.0 header offsets and mesh header size; read, never copied (same) |
 | Universal Modder (rehan-remade/universal-modder) | MIT | ideas: contract-first adapters, evidence levels, publish check (docs/FRAMEWORK.md) |
 | N64Recomp, XenonRecomp, UnleashedRecomp | MIT / various | static recompilation design |
 

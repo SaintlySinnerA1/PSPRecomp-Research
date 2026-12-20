@@ -571,7 +571,7 @@ destination stage, x y z radius, +20 height, +36 arrival x y z, +48
 facing), +61 its count. A walk step `xN` walks into the exit to area N.
 
 **The area's collision.** *(0x09D19A94) points 8 bytes into the current
-area's "HITS" block (501 x 501 cells of 40, the cell table, the mesh
+area's "HITS" block (40 x 40 cells of 501 -- corrected 2026-12-19, see "A bigger Pokke" -- the cell table, the mesh
 pointer at +0x24). Old areas' meshes stay in RAM, so scanning RAM picked
 stale ones after an area change; the adapter now reads this pointer and
 only scans when it is missing. Waypoints wait two seconds after an area
@@ -3109,3 +3109,141 @@ What is known so far (runs arm1, prev1, dyeA/dyeC/dyeO, boxeq, armprev):
   the free ignores mod memory addresses; lobby_task's next load frees the
   bodies' mod memory and the next visit builds new ones (abArm2 against
   abArm0: same stages, 821 KB again). Regression `village_return`.
+
+## 2026-12-19: A bigger Pokke (research, first proof)
+
+Goal (owner): make Pokke Village bigger now that it runs on a PC: more
+ground, more buildings. "Find our own way", in the spirit of the Coded
+Arms x Dragon Age level. This entry maps what the village is made of, how
+the game draws and collides with it, and proves the first step: copies of
+the village's own buildings, placed anywhere, drawn by the game and solid.
+`host/mhfu_stage_edit.cpp`, off unless `PSPRECOMP_MHFU_VILLAGE_BUILD` is set.
+
+**What the village is (found by matching DATA.BIN entries against a
+village RAM dump, scratch `resident.js`).** The stage pack is DATA.BIN
+0x16F2, six parts: 0 the scenery PMO (22 meshes, 79 groups, 46 materials,
+about 11 250 triangles), 1 its TMH textures (42), 2 a second, smaller PMO
+(20 meshes, not identified yet), 3 and 4 small tables, 5 a pair of "HITS"
+collision blocks (walls, then floor). The pack sits in the game heap
+(0x096B26B0 in that dump, not a fixed address). Meshes 0, 8 and 15-17 are
+the far backdrop (mountains, sky band; tens of thousands of units across),
+mesh 7 is the hunter's house, 18-21 lie near the origin (x 1264-2744),
+apart from the village.
+
+**PMO 1.0 as the game reads it.** Header: +8 file size, +0xC clip
+distance, +0x10 scale (3 floats), +0x1C mesh count, +0x1E material count,
++0x20 mesh headers (0x18 bytes each), +0x24 group records (16 bytes),
++0x28 material remap, +0x30 materials, +0x34 mesh data. Mesh header: two
+UV scale floats, two GE state words (+8, copied into a per-mesh table at
+load), u16 material count, first material, group count, first group.
+Group record: material offset, bone count, then the stream, vertex and
+index offsets (relative to the mesh data). Each group's GE stream starts
+with ORIGIN, so its VADDR/IADDR are relative to the stream: the bytes can
+be copied anywhere. Positions are s16 times the header scale / 32768
+(vertex type 0x91A or 0x111A: u16 UV, RGBA4444 colour, s16 position, u8
+or u16 indexes). The format notes of the Monster Hunter modding community
+(svanheulen's mhff and AsteriskAmpersand's PMO-Importer, both GPL-3) were
+read as documentation only; no code was taken. Our reader is our own and
+checked against the game (header offsets per PMO-Importer: +8 is the file
+size, 0x45BE0 for the village, which settles it against mhff's layout).
+
+**How the game draws it.** The stage overlay keeps a model record at
+0x09D639E0 (overlay + 0x8E0), after a 4x4 world matrix at 0x09D639A0:
+- +0 the PMO;
+- +4 **where the mesh data really is: VRAM (0x0414E000)**. The game copies
+  the PMO's mesh data to VRAM at load, and the draw calls it there;
+- +8 a material table (16 bytes each: colour, shadow colour, texture);
+- +0xC a per-mesh table of GE state (8 bytes each, sized to the mesh count
+  at load);
+- +0x10 the scale, +0x20 the TMH, +0x24 texture GE lists, +0x28 their count.
+
+0x08861694 loops over the mesh count read from the PMO header every frame
+and calls 0x0886171C per mesh. That reads groups through the header
+(0x0886272C mesh header, 0x088627B4 group, 0x08862768 remap, 0x08862E54
+the per-mesh table) and emits BASE + CALL to *(+4) plus the group's stream
+offset. The file is read live, never compiled into something else.
+
+**How to add scenery (done).** Build a bigger PMO in mod memory:
+- the original bytes;
+- then the copied streams with their positions moved and turned about the
+  mesh's centre;
+- then a new group table, in which the copied mesh owns the extra groups;
+- then a new mesh header table.
+
+Point +0 at it and +4 at its mesh data in RAM; the GE reads lists from RAM
+just as well. Meshes are never added, because the per-mesh table at +0xC
+has no room. Groups and materials are read from the file only, so extra
+groups are free. Copies reuse the original's materials and textures.
+
+**Mistake, caught by the control run (sb1 vs sb0):** with +4 left at VRAM,
+the new streams were CALLed from VRAM past the uploaded block. The house
+copy drew, but the ground, trees and characters vanished: the GE list ran
+into garbage. Lesson: when a renderer takes a pointer, check whether it is
+the file or a copy made at load.
+
+**Collision (HITS), corrected.** A block is:
+- +0 "HITS", +4 size;
+- +8/+0xC the cell size (501), +0x10/+0x14 the cells across (**40 x 40**,
+  not 501 x 501 of 40 as written earlier), +0x18/+0x1C the origin (0, 0);
+- +0x20 the cell table, indexed cx * 40 + cz with cx = x / 501. Each cell
+  is a list of triangle pointers ending in 0xFFFFFFFF;
+- +0x24 the triangles (56 bytes each);
+- in the order header, table, lists, triangles.
+
+So a block covers 0..20040 on both axes, and the village uses about
+5700..14000: there is room inside the grid on every side. Only
+*(0x09D19A90) (walls + 8) and *(0x09D19A94) (floor + 8) point at the
+blocks, so a rebuilt block in mod memory is swapped in the same way.
+
+The village's walls are **one-sided and partial**: the house has ten wall
+triangles, all on its east face, facing the walkable side, because its
+back is the village edge. Copied walls left the copy open from behind
+(sc1: the hunter walked through). So each copy now also gets a closed box
+of walls round its footprint, facing out and in. The footprint is the x/z
+box of the mesh's lowest 250 units, so roof overhangs are left out.
+
+**Ground.** A copy keeps its height above the floor: the floor height
+under its footprint (centre and four inset corners, the highest floor
+triangle with n.y >= 0.35) is measured at the old spot and the new one,
+and the copy moves by the difference (`[stage] copy of mesh 7: ground -200
+-> -616, dy -416`). The copy waits until the village's own floor block is
+current.
+
+**Proof runs (same script, control first):**
+- sb0/sb1: the house copied 1400 east. The copy draws, and the rest of the
+  frame matches the control.
+- se1/se2: a copy on the village route. The walk is stuck at z 10528
+  against its wall, where the control walks on; se2 stands on the ground.
+- sf1: turned 90 degrees.
+- rt1 (village_return's script with a copy): the copy is freed when the
+  quest stage loads and rebuilt when the village comes back, with the
+  armoured hunters in mod memory too.
+- Regression `village` passes.
+
+**The plan for a bigger Pokke (our own way):**
+1. **Kitbash from the game's own pieces** (this entry). A layout is mesh
+   indexes, moves and turns, never game data, so it can be published.
+   Still to do: hiding an original (a group count of 0 in the rebuilt
+   PMO), so pieces can be moved, not only copied. Also the door and talk
+   zones (the stage overlay's zone table, 0x09D6351C), so a copied house
+   can be used.
+2. **More ground.** The floor block already reaches the grid's edges with
+   large shell triangles. The edge of the village is its one-sided walls
+   and the backdrop meshes. Growing it means:
+   - floor triangles added to the floor block (the same rebuild);
+   - the edge walls moved out, and the backdrop meshes moved out (move =
+     copy + hide);
+   - ground drawn: tiled copies of the game's ground meshes, or a host
+     terrain as in the Coded Arms x Dragon Age level.
+   Past 20040, the grid's cell size or count must change; whether the
+   game's query code takes other counts is not checked yet.
+3. **Pieces from other stages.** Another stage's pack can be loaded from
+   DATA.BIN at runtime, but its textures need the game's model set-up (the
+   TMH upload and the texture GE lists at record +0x24). Find the loader
+   that fills the record.
+4. **New buildings of our own (mods).** Draw a glTF/OBJ model through the
+   framework's mod renderer, and give its triangles to the same HITS
+   rebuild for collision.
+5. **To check before the ground grows:** the camera's clip distance (PMO
+   header +0xC, 77450), fog, the village map screen, the villagers' routes
+   (Lively Pokke's nodes), the gate and exit zones.

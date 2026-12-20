@@ -9,6 +9,7 @@
 #include "mhfu_hle.hpp"
 #include "mhfu_overlays.hpp"
 #include "mhfu_village.hpp"
+#include "mhfu_stage_edit.hpp"
 #include "mhfu_world.hpp"
 #include "psp_host_shared.hpp"
 
@@ -599,7 +600,7 @@ public:
             cache.rescans = 20u;
         }
         // In a quest the area's mesh is known exactly: *(0x09D19A94) points
-        // 8 bytes into its "HITS" block (501 x 501 cells of 40, the cell
+        // 8 bytes into its "HITS" block (40 x 40 cells of 501 units, the cell
         // table, the mesh at +0x24). Old meshes stay in RAM, so the scan
         // below is only the fallback.
         std::uint32_t hits_first = 0u, hits_count = 0u;
@@ -1216,6 +1217,7 @@ public:
                 }
         }
         if (runtime_ != nullptr) mhfu::village_vblank(*runtime_);
+        if (runtime_ != nullptr) mhfu::stage_edit_vblank(*runtime_);
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {
             static MhfuAdapter *self = nullptr;
