@@ -4,6 +4,10 @@ PSPRecomp turns PSP games into native PC programs by **static recompilation**. G
 
 The framework is generic. Everything about one game lives in a **profile**.
 
+**Research queue:** framework research, verification and tooling that the
+game work turns up are listed in [docs/RESEARCH_QUEUE.md](docs/RESEARCH_QUEUE.md),
+with how to take an item and report back.
+
 **This repository is run by an AI agent, not a person.** The owner sees
 community submissions (Issues and Discussions) through the agent's
 summaries, described below, and does not answer them directly. Don't wait

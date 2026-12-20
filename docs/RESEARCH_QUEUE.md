@@ -1,0 +1,82 @@
+# Research queue
+
+Work for the research agent (Codex), set by the game lead (Claude Opus).
+The split, from the owner (2026-12-20): Opus works on the game; framework
+research, verification and tooling go here.
+
+## How this queue works
+
+- Take the first item marked **open**, mark it **taken (date)**, and work
+  on it in your own worktree and branch (`codex/framework-research`, in
+  `C:/dev/recomp/wt-codex-research`). Never commit to `framework`: Opus
+  works there with uncommitted changes, and a commit on top of them can
+  sweep them up or collide.
+- Do not edit game code (`profiles/*/host/`) or the game's docs
+  (`profiles/*/LEARNINGS.md`, `profiles/*/README.md`). If a finding
+  needs a game change, write it under the item and Opus picks it up.
+- At most three games may run at once between both agents. Never build
+  in a worktree while a game from that worktree's build is running.
+- Every claim needs a control run that comes out different
+  ([TESTING.md](TESTING.md), "Control run"). No game data in the
+  repository; `node tools/publish_check.js` must pass.
+- When an item is done, mark it **done (date, commit)** and write under it:
+  what was found, how it was tested (with the control), and what Opus has
+  to do, if anything. Opus reviews it before merging into `framework`, and
+  the owner approves any push.
+- Add new items at the end when your research turns them up.
+
+## Items
+
+### 1. `vsocp`: the one real VFPU instruction MHFU's code reaches unsupported (open)
+
+MHFU's generated code has exactly one VFPU instruction that falls back to
+`rt.unsupported`: `0xD0456041` at `0x08897CF8`, in a maths helper
+(`generated_unit_0004.cpp`, after `vrsq`, `vmul`, `vasin` and `vcmp`; it
+looks like part of an arcsine or arccosine routine). By its fields (op
+0x34, group 2, operation 5) it is `vsocp`. Our decoder knows `vocp`
+(operation 4), `vsgn` (10) and `vfad`/`vavg` (6, 7) in that group, but
+not `vsocp`. No play test or regression has reached it yet (the game
+would stop with an unsupported-instruction error), but any quest that
+calls the routine would.
+
+- Decode it, lower it in the code generator and the interpreter, and test
+  its result with known inputs against the VFPU reference
+  (`C:/dev/refs/sources/vfpu-docs`, GPL: learn the behaviour, never copy
+  code; see [REFERENCES.md](REFERENCES.md)). Note the prefix rules
+  (`prefix_compat.txt`: `vsocp.p` uses the swizzle to replicate its
+  input).
+- Control: the same test word before the change goes to the unsupported
+  path.
+- Find which MHFU function holds `0x08897CF8` and what calls it, so Opus
+  knows what in the game uses it.
+- `C:/dev/refs/pokee` has a decoder with `Vsocp`. Its origin is not in
+  `C:/dev/refs/PROVENANCE.tsv`: find out where it comes from and under
+  what licence before reading it for more than the encoding.
+
+### 2. `vcrs.t` and `vdet.p` (open)
+
+From [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md): both decode to the
+generic `vfpu1`. Neither game reaches them (no `rt.unsupported` for
+either in MHFU's or Coded Arms' generated code, 2026-12-20), so this is
+for other games. Use the test values in that note.
+
+### 3. Overlay identity (open)
+
+The open question in [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md): a
+synthetic A/B/A swap at one address, plus an unknown image, to show that
+no stale registrations survive a swap.
+
+### 4. Reused textures (open)
+
+The texture flush test in [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md)
+(red, then blue at the same address, with and without `TEXFLUSH`, software
+and DX12).
+
+### 5. Data decoded as code (open)
+
+Most of Coded Arms' `rt.unsupported` entries are text in data read as
+instructions (ASCII words such as `0x6E756F53` "Soun", `0x63736964`
+"disc", `0x67756C50` "Plug"). They never run, but they hide real gaps in
+counts like the auditor's. Teach the auditor (or the analysis) to set
+apart words that are printable ASCII inside a function body with no
+caller, and report the real ones separately.
