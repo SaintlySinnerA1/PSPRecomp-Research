@@ -404,20 +404,44 @@
             # Ground past the old collision grid (host/mhfu_stage_edit.cpp,
             # LEARNINGS 2026-12-20 "Ground past the old grid"): ground out to
             # 30000, the grid grown to 61 x 61 cells, a walk west to x 31500.
-            # The hunter follows the ground, climbs the far rim hills and
-            # stops at the area's edge wall (29952, y about 3000). Control run
-            # big2c (PSPRECOMP_MHFU_GRID_GROW=0): through the hills at one
-            # height (y 135) and off the edge to 31477.
+            # The hunter follows the ground and stops at the wall at the foot
+            # of the edge hills (27700), the camera following him all the way
+            # (big2w). Controls: big2c (PSPRECOMP_MHFU_GRID_GROW=0) goes
+            # through the hills at one height (y 135) and off the edge to
+            # 31477; big2 (before the foot walls and the camera zone's height)
+            # climbed to the edge wall (29952, y 3079) and the view cut to the
+            # fixed plaza shot (eye 11088, 138, 12611) at y 1569.
             Name     = 'village_far'
-            Stop     = 12600
+            Stop     = 12000
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;16500,12500;31500,12500'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1500,6000,30000,30000'; PSPRECOMP_MHFU_LOG_POS = '240' }
-            ShotAt   = @(9000, 11000)
-            Expect   = @('new ground: \d+ quads drawn \(\d+ of them big\)', 'village walls at 0x[0-9A-F]+: .* 61 x 61 cells', 'village floor at 0x[0-9A-F]+: \d+ triangles added, \d+ left out, 61 x 61 cells', 'pos frame \d+ area 139 \(299\d\d, [1-9]\d{3}, 125\d\d\)')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'reached 6 \(31500')
+            ShotAt   = @(9000, 11900)
+            Expect   = @('new ground: \d+ quads drawn \(\d+ of them big\)', 'village walls at 0x[0-9A-F]+: .* 61 x 61 cells', 'village floor at 0x[0-9A-F]+: \d+ triangles added, \d+ left out, 61 x 61 cells', 'pos frame \d+ area 139 \(27[5-6]\d\d, -?\d+, 125\d\d\) camera eye \(27[89]\d\d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'reached 6 \(31500', 'camera eye \(11088, 138, 12611\)')
             TimeoutMin = 20
+        },
+        @{
+            # The camera at the edge hills (host/mhfu_stage_edit.cpp,
+            # host/mhfu_ground.cpp, LEARNINGS 2026-12-20 "The camera at the
+            # edge hills"): the default ground, a walk south into the rim
+            # hills. The hunter stops at the wall at the hills' foot (z 17200)
+            # with the camera following (rimwall). Controls: rimdef (before
+            # both fixes) climbed to y 2822 and the view cut to the fixed
+            # plaza shot past y 1351, the camera zone's top; rimfix (zone
+            # height only) climbed to the crest, the camera inside the hill
+            # and the void past the area in view.
+            Name     = 'village_rim'
+            Stop     = 10200
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;16500,12500;16500,16000;16500,19400'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1'; PSPRECOMP_MHFU_LOG_POS = '240' }
+            ShotAt   = @(10100)
+            Expect   = @('village camera zone at 0x[0-9A-F]+: .* y -1729..1351 -> .* y -\d+..\d+', '\[walk\] vblank=\d+ reached 6 \(16500,16000\)', 'pos frame \d+ area 139 \(16\d{3}, -?\d+, 170\d\d\) camera eye \(16\d{3}, \d+, 174\d\d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'reached 7 \(16500,19400', 'camera eye \(11088, 138, 12611\)')
+            TimeoutMin = 15
         },
         @{
             # The in-game village editor (host/mhfu_stage_edit.cpp, LEARNINGS

@@ -398,9 +398,9 @@ bool make_ground(const GroundSpec &spec, const std::vector<std::uint8_t> &pmo, c
             float y = e - 25.0f;                                                // under the island's own ground
             y += smoothstep(400.0f, 4000.0f, d) * 700.0f * (fbm(x, z) - 0.35f);  // rolling ground away from it
             const float rim = std::min({x - spec.x0, spec.x1 - x, spec.z1 - z});  // east, west, south: hills
-            const float r = smoothstep(3000.0f, 0.0f, rim);
+            const float r = smoothstep(kHillWidth, 0.0f, rim);
             y += r * r * (2600.0f + 1400.0f * fbm(x * 1.7f, z * 1.7f));
-            y -= smoothstep(900.0f, 0.0f, z - spec.z0) * 3500.0f;               // north: a cliff, the view stays open
+            y -= smoothstep(kCliffTop, 0.0f, z - spec.z0) * 3500.0f;            // north: a cliff, the view stays open
             hgt[j * vx + i] = y;
         }
     // Smooth it away from the village: each source quad's height reaches
@@ -656,6 +656,34 @@ bool make_ground(const GroundSpec &spec, const std::vector<std::uint8_t> &pmo, c
         const float za = spec.z0 + j * step, zb = za + step;
         if (open[j * nx]) wall(spec.x0, za, spec.x0, zb, H(0, j), H(0, j + 1));
         if (open[j * nx + nx - 1]) wall(spec.x1, za, spec.x1, zb, H(nx, j), H(nx, j + 1));
+    }
+    // And walls at the foot of the edge hills (east, west, south) and the
+    // top of the north cliff, where the new ground beyond is open. The
+    // village camera sits (267, 380, 378) from the hunter, fixed in the
+    // world: up the hills it ends inside the slope (the picture shows the
+    // hill's underside and the black beyond it) and from the crest the
+    // void past the area shows (runs rimdef, rimfix, 2026-12-20). At
+    // kHillFoot in the hills are under 300 high and the camera clears the
+    // slope beyond. The hills stay as scenery.
+    {
+        const int foot = static_cast<int>(std::ceil(kHillFoot / step)), cliff = static_cast<int>(std::ceil(kCliffTop / step));
+        const int ie = foot, iw = nx - foot, jn = cliff, js = nz - foot;  // the walkable quads: ie..iw-1, jn..js-1
+        if (ie < iw && jn < js) {
+            for (int i = ie; i < iw; ++i) {
+                const float xa = spec.x0 + i * step, xb = xa + step;
+                if (open[static_cast<std::size_t>(jn - 1) * nx + i])
+                    wall(xa, spec.z0 + jn * step, xb, spec.z0 + jn * step, H(i, jn), H(i + 1, jn));
+                if (open[static_cast<std::size_t>(js) * nx + i])
+                    wall(xa, spec.z0 + js * step, xb, spec.z0 + js * step, H(i, js), H(i + 1, js));
+            }
+            for (int j = jn; j < js; ++j) {
+                const float za = spec.z0 + j * step, zb = za + step;
+                if (open[static_cast<std::size_t>(j) * nx + ie - 1])
+                    wall(spec.x0 + ie * step, za, spec.x0 + ie * step, zb, H(ie, j), H(ie, j + 1));
+                if (open[static_cast<std::size_t>(j) * nx + iw])
+                    wall(spec.x0 + iw * step, za, spec.x0 + iw * step, zb, H(iw, j), H(iw, j + 1));
+            }
+        }
     }
     out.x0 = spec.x0;
     out.z0 = spec.z0;

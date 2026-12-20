@@ -54,10 +54,8 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Village editor:** the camera lets go on the new ground's rim hills
-   (once the hunter is 1000 to 1500 up; LEARNINGS "Ground past the old
-   grid"). Coming out of a copied house still puts the hunter at the
-   original house.
+1. **Village editor:** coming out of a copied house still puts the hunter
+   at the original house.
 2. **Living World milestone 03 (ecosystem):** time-driven change in the
    regions (LIVING_WORLD.md "Next").
 3. **Lively Pokke:** busier crowds and the visible quest loop (parties
@@ -115,7 +113,8 @@ each session; they are suggestions, not commitments.
     (the stage's spot table, pointer 0x09D63640). The mod HUD list is now
     cleared once a vblank for every game mode. Ground out to 50000: the
     collision grid grows (up to 101 x 101 cells) and far ground is built
-    in big quads.
+    in big quads. The camera follows on the new ground's edge hills (the
+    zone's height band), and the hunter stops at the hills' foot.
   - Ways of working: DS-930 (Japan's AI-driven development guidebook)
     reviewed against our practice. Done: this file brought up to date,
     rules that lived only in the agent's private notes moved into

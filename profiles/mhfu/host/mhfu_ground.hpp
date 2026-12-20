@@ -15,6 +15,11 @@ struct GroundSpec {
     float step = 125.0f;
 };
 
+// The area's edges: hills kHillWidth wide at the east, west and south edges,
+// a cliff kCliffTop deep at the north edge. The hunter walks to the hills'
+// foot (kHillFoot in) and the cliff's top; the rest is scenery.
+constexpr float kHillWidth = 3000.0f, kHillFoot = 2300.0f, kCliffTop = 900.0f;
+
 // One triangle for a HITS block: surface flags and three corners. The
 // block builder works out the normal from the winding (cross(v1 - v0,
 // v2 - v0), as the game's own triangles are wound).

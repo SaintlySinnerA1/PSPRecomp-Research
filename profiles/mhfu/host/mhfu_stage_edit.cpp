@@ -797,11 +797,12 @@ void swap_block(psprecomp::Runtime &rt, std::uint32_t pointer, std::uint32_t h, 
 
 // The zone as the game had it, to put back when the ground changes.
 std::uint32_t g_zone = 0;
-std::uint32_t g_zone_original[8];
+constexpr int kZoneWords = 16;  // corners' x, z; base point; up; depth
+std::uint32_t g_zone_original[kZoneWords];
 
 void restore_camera_zone(GuestMemory &m) {
     if (g_zone == 0u) return;
-    for (int k = 0; k < 8; ++k) m.store32(g_zone + 4u * k, g_zone_original[k]);
+    for (int k = 0; k < kZoneWords; ++k) m.store32(g_zone + 4u * k, g_zone_original[k]);
 }
 
 // The village's camera zones (pack part 4; the pack starts 0x40 before the
@@ -812,7 +813,12 @@ void restore_camera_zone(GuestMemory &m) {
 // values (the main zone: x 4820..13796, z 5568..14310; run pk2 against pk1,
 // 2026-12-19). The main zone is the one round the plaza; it is grown to
 // cover the new ground, corners kept in the game's order (SW, NE, NW, SE).
-bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
+// After the corners (+0x20) comes a height band: a base point whose y
+// (+0x24) is the bottom, an up vector (+0x30: 0, 1, 0) and a depth (+0x3C).
+// The hunter must be inside it too: the main zone's is -1729 up 3080, to y
+// 1351, and on the rim hills the camera let go between hunter y 1346 and 1441
+// (run rimdump, 2026-12-20). It is stretched over the new ground's heights.
+bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g, const Ground &ground) {
     const std::uint32_t pack = pmo - 0x40u;
     if (m.load32(pack) < 5u || m.load32(pack + 4u) != 0x40u) return false;
     const std::uint32_t part = pack + m.load32(pack + 4u + 8u * 4u), size = m.load32(pack + 8u + 8u * 4u);
@@ -822,7 +828,7 @@ bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
         const std::uint32_t r = part + o;
         if (m.load16(r + 0x10u) != 0x3333u || m.load16(r + 0x12u) != 0x3F33u) continue;  // 0.7f, record + 0x10
         const std::uint32_t area = m.load16(r + 0x14u) | (static_cast<std::uint32_t>(m.load16(r + 0x16u)) << 16);
-        if (area < part || area + 32u > part + size || (area & 3u) != 0u) continue;
+        if (area < part || area + 4u * kZoneWords > part + size || (area & 3u) != 0u) continue;
         float x[4], z[4];  // the zone as the game made it (it may be widened already)
         for (int k = 0; k < 4; ++k) {
             x[k] = area == g_zone ? std::bit_cast<float>(g_zone_original[k]) : f(area + 4u * k);
@@ -833,16 +839,29 @@ bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
         if (!(lx < 10300.0f && hx > 10300.0f && lz < 11150.0f && hz > 11150.0f)) continue;  // round the plaza
         if (g_zone != area) {
             g_zone = area;
-            for (int k = 0; k < 8; ++k) g_zone_original[k] = m.load32(area + 4u * k);
+            for (int k = 0; k < kZoneWords; ++k) g_zone_original[k] = m.load32(area + 4u * k);
         }
+        auto orig = [](int k) { return std::bit_cast<float>(g_zone_original[k]); };
         const float nx[4] = {std::min(lx, g.x0), std::max(hx, g.x1), std::min(lx, g.x0), std::max(hx, g.x1)};
         const float nz[4] = {std::max(hz, g.z1), std::min(lz, g.z0), std::min(lz, g.z0), std::max(hz, g.z1)};
         for (int k = 0; k < 4; ++k) {
             m.store32(area + 4u * k, std::bit_cast<std::uint32_t>(nx[k]));
             m.store32(area + 16u + 4u * k, std::bit_cast<std::uint32_t>(nz[k]));
         }
-        if (!g_quiet) std::fprintf(stderr, "[stage] village camera zone at 0x%08X: x %.0f..%.0f z %.0f..%.0f -> x %.0f..%.0f z %.0f..%.0f\n", area, lx, hx,
-                     lz, hz, nx[0], nx[1], nz[1], nz[0]);
+        const float base = orig(9), top = base + orig(15);
+        float new_base = base, new_top = top;
+        if (orig(12) == 0.0f && orig(13) == 1.0f && orig(14) == 0.0f && !ground.heights.empty()) {
+            const auto [lo, hi] = std::minmax_element(ground.heights.begin(), ground.heights.end());
+            new_base = std::min(base, *lo - 500.0f);
+            new_top = std::max(top, *hi + 1000.0f);
+            m.store32(area + 0x24u, std::bit_cast<std::uint32_t>(new_base));
+            m.store32(area + 0x3Cu, std::bit_cast<std::uint32_t>(new_top - new_base));
+        } else {
+            std::fprintf(stderr, "[stage] village camera zone: height band not as expected, left as it is\n");
+        }
+        if (!g_quiet)
+            std::fprintf(stderr, "[stage] village camera zone at 0x%08X: x %.0f..%.0f z %.0f..%.0f y %.0f..%.0f -> x %.0f..%.0f z %.0f..%.0f y %.0f..%.0f\n",
+                         area, lx, hx, lz, hz, base, top, nx[0], nx[1], nz[1], nz[0], new_base, new_top);
         return true;
     }
     std::fprintf(stderr, "[stage] village camera zone not found\n");
@@ -1121,7 +1140,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
     const bool ground_on = spec.on && cached_ok;
     const Ground &ground = ground_on ? cached : no_ground;
     if (ground_on) {
-        widen_camera_zone(m, p, spec);
+        widen_camera_zone(m, p, spec, ground);
         widen_cloud_ring(m, spec);
     }
     // Copies land on the new ground where there is some, else on the village floor.
@@ -1269,7 +1288,7 @@ float &edge_value(GroundSpec &g, int k) { return k == 0 ? g.x0 : k == 1 ? g.x1 :
 bool set_edge(GroundSpec &g, int k, float v) {
     v = std::clamp(v, 0.0f, kGroundMax);
     if (g_view.hunter) {
-        constexpr float kRoom = 1500.0f;  // the north edge's cliff is 900 units deep, the rim's hills 3000
+        constexpr float kRoom = kHillFoot + 200.0f;  // the walls at the hills' foot and the cliff's top must stay outside him
         const float hx = g_view.hunter_pos[0], hz = g_view.hunter_pos[2];
         if (hx > g.x0 && hx < g.x1 && hz > g.z0 && hz < g.z1) {
             if (k == 0) v = std::min(v, hx - kRoom);

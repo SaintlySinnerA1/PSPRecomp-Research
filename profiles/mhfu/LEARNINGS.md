@@ -3699,7 +3699,7 @@ walked on. `PSPRECOMP_MHFU_GROUND_MERGE=0` turns this off.
   through the hills at y 135 and out of the area to 31477. Regression
   `village_far` is big2.
 
-**Found, not fixed: the camera on the rim hills.** Climbing the hills at
+**Found here, fixed in the next section: the camera on the rim hills.** Climbing the hills at
 the edge of the new ground, the view cuts to the fixed plaza shot (eye
 11088, 138, 12611) once the hunter is 1000 to 1500 up, still inside the
 camera zone. In big2 it held at (28203, 429) and was gone at (28896,
@@ -3709,3 +3709,41 @@ stays at y 135, it held until the hunter left the zone at x 30000. So it
 goes by height, and it is older than this change. Not checked: whether
 the zone has a height range or the camera gives up when its eye is under
 the ground (the eye sits uphill of the hunter in both runs).
+
+## 2026-12-20: The camera at the edge hills
+
+**The zone's height.** The village camera's zone area (record +0x14, after
+the four corners' x and z) goes on with a base point (+0x20; its y at +0x24
+is -1728.73 in the main zone), an up vector (+0x30: 0, 1, 0) and a depth
+(+0x3C: 3080). So the zone is a box from y -1729 to 1351, and the camera
+follows only while the hunter is inside it in height too. Run rimdump
+(default ground, a walk south up the rim, position every 20 vblanks, RAM
+dumps every 40) predicted and showed it: followed at hunter y 1346, the
+fixed plaza shot at 1441. The second zone (round the farm end) has -1209
+and 1755. Widening the zone now also stretches the band over the new
+ground: from its lowest point less 500 to its highest plus 1000 (-4654 to
+4785 for the default ground). Run rimfix: the camera follows to the crest
+(y 2822), where rimdef lost it.
+
+**The view on the hills.** Following him up there showed what the cut had
+hidden: the village camera sits at a fixed offset from the hunter in the
+world (266.6, 380, 377.75), so up the steep part of the south and west
+hills its eye is inside the slope. The picture then shows the hill's
+underside and the black where nothing is drawn; from the crest, the void
+past the area (rimfix pictures; rimdef at vblank 9000, hunter at y about
+600, already had the black). The hills were meant as scenery.
+
+**The fix** (`host/mhfu_ground.cpp`). A second ring of walls, both ways, at
+the foot of the hills (`kHillFoot`, 2300 in from the east, west and south
+edges) and at the top of the north cliff (`kCliffTop`, 900 in), where the
+ground beyond is open. There the hills are under 300 high and the slope
+beyond stays under the camera (by about 100 at the steepest noise). The
+outer walls stay. The editor keeps an edge at least `kHillFoot` + 200 from
+the hunter (was 1500), so he is never left between the two rings.
+- rimwall: stops at (16477, 187, 17077), camera eye (16743, 567, 17455),
+  the hills in front of him. Regression `village_rim`.
+- big2w (30000 ground, west): stops at (27577, -11, 12509), camera
+  following. Regression `village_far` now expects this, and forbids the
+  fixed plaza shot.
+- Not walked: the east hills and the north cliff (the same code, other
+  sides).
