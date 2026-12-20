@@ -453,6 +453,53 @@ bool make_ground(const GroundSpec &spec, const std::vector<std::uint8_t> &pmo, c
             draw[j * nx + i] = near;
         }
 
+    // Far ground in big quads. Where a block of quads one texture period
+    // across (kPeriod / step a side: 4 x 4 at step 125) is all open new
+    // ground at least kMergeFrom from the village, and one quad over it
+    // (split as the small ones are) stays within kMergeError of their
+    // corners, it is drawn and walked as that one quad: about a sixteenth
+    // of the memory, so a bigger area fits in the mod heap. The small
+    // corners in and round such a block are set on the big quad's surface,
+    // so small quads beside it meet it without cracks and Ground::height()
+    // gives the surface walked on. PSPRECOMP_MHFU_GROUND_MERGE=0: none.
+    constexpr float kPeriod = 500.0f;  // texture repeat: a whole number of quads, so it has no seams
+    constexpr float kMergeFrom = 2000.0f, kMergeError = 60.0f;
+    std::vector<std::int32_t> block_of(nq, -1);  // a merged quad's block (its first quad)
+    int merge = 1;
+    {
+        const char *env = std::getenv("PSPRECOMP_MHFU_GROUND_MERGE");
+        const float per = kPeriod / step;
+        if (!(env != nullptr && env[0] == '0') && per >= 2.0f && std::fabs(per - std::round(per)) < 1e-3f)
+            merge = static_cast<int>(std::lround(per));
+    }
+    if (merge > 1) {
+        const int K = merge;
+        for (int j0 = 0; j0 + K <= nz; j0 += K)
+            for (int i0 = 0; i0 + K <= nx; i0 += K) {
+                bool ok = true;
+                for (int b = j0; b < j0 + K && ok; ++b)
+                    for (int a = i0; a < i0 + K && ok; ++a) {
+                        const std::size_t q = static_cast<std::size_t>(b) * nx + a;
+                        ok = draw[q] && open[q] && !inside[q] && dist[q] >= kMergeFrom;
+                    }
+                if (!ok) continue;
+                const float c00 = H(i0, j0), c10 = H(i0 + K, j0), c01 = H(i0, j0 + K), c11 = H(i0 + K, j0 + K);
+                auto surface = [&](int a, int b) {
+                    const float u = static_cast<float>(a - i0) / K, v = static_cast<float>(b - j0) / K;
+                    return u + v <= 1.0f ? c00 + (c10 - c00) * u + (c01 - c00) * v
+                                         : c11 + (c01 - c11) * (1.0f - u) + (c10 - c11) * (1.0f - v);
+                };
+                for (int b = j0; b <= j0 + K && ok; ++b)
+                    for (int a = i0; a <= i0 + K && ok; ++a) ok = std::fabs(H(a, b) - surface(a, b)) <= kMergeError;
+                if (!ok) continue;
+                for (int b = j0; b <= j0 + K; ++b)
+                    for (int a = i0; a <= i0 + K; ++a) hgt[static_cast<std::size_t>(b) * vx + a] = surface(a, b);
+                for (int b = j0; b < j0 + K; ++b)
+                    for (int a = i0; a < i0 + K; ++a) block_of[static_cast<std::size_t>(b) * nx + a] = j0 * nx + i0;
+                ++out.merged;
+            }
+    }
+
     // Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept
     // clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
     if (const char *dump = std::getenv("PSPRECOMP_MHFU_GROUND_DUMP"); dump != nullptr && *dump != '\0') {
@@ -470,7 +517,6 @@ bool make_ground(const GroundSpec &spec, const std::vector<std::uint8_t> &pmo, c
 
     // The groups: a vertex per quad corner (each quad gets its own UVs, so
     // the texture repeats every kPeriod units), two triangles per quad.
-    constexpr float kPeriod = 500.0f;  // a whole number of quads, so the texture has no seams
     constexpr std::uint32_t kVtype = 0x111Au;  // u16 UV, RGBA4444, s16 position, u16 indexes (the village's own)
     struct Builder { const Layer *layer; std::vector<std::uint8_t> v; std::vector<std::uint16_t> idx; int quads = 0; };
     std::vector<Builder> builders;
@@ -517,18 +563,26 @@ bool make_ground(const GroundSpec &spec, const std::vector<std::uint8_t> &pmo, c
     };
     for (int j = 0; j < nz; ++j)
         for (int i = 0; i < nx; ++i) {
-            const std::size_t q = j * nx + i;
+            std::size_t q = j * nx + i;
             if (!draw[q]) continue;
-            const float x0 = spec.x0 + i * step, z0 = spec.z0 + j * step, x1 = x0 + step, z1 = z0 + step;
-            const float y00 = H(i, j), y10 = H(i + 1, j), y01 = H(i, j + 1), y11 = H(i + 1, j + 1);
+            // A merged block is drawn once, from its first quad, one period across.
+            int span = 1;
+            if (block_of[q] >= 0) {
+                if (block_of[q] != static_cast<std::int32_t>(q)) continue;
+                span = merge;
+                q = static_cast<std::size_t>(j + span / 2) * nx + i + span / 2;  // its middle, for texture and light
+            }
+            const float size = step * static_cast<float>(span);
+            const float x0 = spec.x0 + i * step, z0 = spec.z0 + j * step, x1 = x0 + size, z1 = z0 + size;
+            const float y00 = H(i, j), y10 = H(i + span, j), y01 = H(i, j + span), y11 = H(i + span, j + span);
             // Quad normal from its diagonals.
-            const float ax = step, ay = y11 - y00, az = step, bx = -step, by = y01 - y10, bz = step;
+            const float ax = size, ay = y11 - y00, az = size, bx = -size, by = y01 - y10, bz = size;
             float n[3] = {ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx};
             const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
             for (float &c : n) c /= len;
             if (n[1] < 0) for (float &c : n) c = -c;
             const float h = 0.25f * (y00 + y10 + y01 + y11);
-            const float xm = x0 + step * 0.5f, zm = z0 + step * 0.5f;
+            const float xm = x0 + size * 0.5f, zm = z0 + size * 0.5f;
             // Grass; snow high up (with a ragged line) or on steep slopes far
             // from the village. (Dirt patches came out square-edged: a quad
             // takes one texture, there is no blending between them yet.)
@@ -542,7 +596,7 @@ bool make_ground(const GroundSpec &spec, const std::vector<std::uint8_t> &pmo, c
             const std::uint16_t g4 = static_cast<std::uint16_t>(std::clamp(std::lround(lit * 15.0f), 0L, 15L));
             const std::uint16_t colour = static_cast<std::uint16_t>(0xF000u | (g4 << 8) | (g4 << 4) | g4);
             const float u0 = std::fmod(i * step, kPeriod) / kPeriod, v0 = std::fmod(j * step, kPeriod) / kPeriod;
-            const float du = step / kPeriod;
+            const float du = size / kPeriod;  // a merged block: the whole period, 0 to 1
             const std::uint16_t base = static_cast<std::uint16_t>(b.quads * 4);
             const float corner[4][5] = {{x0, y00, z0, u0, v0}, {x1, y10, z0, u0 + du, v0}, {x0, y01, z1, u0, v0 + du},
                                         {x1, y11, z1, u0 + du, v0 + du}};

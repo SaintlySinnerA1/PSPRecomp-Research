@@ -29,10 +29,13 @@ hide MESH
 
 - **`ground`**: new ground over the area x0..x1, z0..z1 (game units; the
   default is 1500 6000 19500 19500), in quads of `step` (default 125; keep
-  it a divisor of 500 so the texture repeats without seams). The village's
-  collision grid covers 0..20040 on both axes, so the area must stay inside
-  it. The ground continues the village's own floor at its height, rolls
-  into hills away from it, rises into snowy hills at the east, west and
+  it a divisor of 500 so the texture repeats without seams). The area may
+  reach out to 50000 in x and z; it cannot go below 0 (the game's
+  collision grid starts there, and is made bigger when the ground goes past
+  20040). Far from the village (over 2000 units), blocks of quads are built
+  as one 500-unit quad where that keeps the ground's shape within 60 units,
+  so a big area still fits in the game's memory. The ground continues the
+  village's own floor at its height, rolls into hills away from it, rises into snowy hills at the east, west and
   south edges and drops away at the north edge, so the mountain view stays
   open. It is drawn with the village's own grass and snow and is walkable;
   the village's edge walls with new ground behind them open, and the
@@ -89,10 +92,9 @@ the file) is a step too. Up to 200 steps are kept while the game runs.
 **The ground.** B selects the edge of the new ground nearest the hunter;
 Tab goes to the next edge. W A S D (or a left-drag) move it as they move a
 piece; with the pointer, a press on the ground brings the nearest edge to
-it, and dragging moves it on. The edges stay inside the village's collision
-grid (0 to 20040 on both axes: the default area can grow about 1500 east,
-6000 north and 540 west and south), at least 4000 apart, and 1500 from the
-hunter, who would otherwise be left by a cliff or off the ground. The
+it, and dragging moves it on. The edges stay within 0 to 50000 on both axes
+(the default area can grow about 1500 east and 6000 north, and up to 30000
+west and south), at least 4000 apart, and 1500 from the hunter, who would otherwise be left by a cliff or off the ground. The
 outline is drawn dotted; the new ground is built once the edge rests (about
 50 ms), not while it moves.
 

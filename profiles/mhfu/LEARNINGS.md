@@ -3360,8 +3360,8 @@ Regression `village` passes; `village_ground` is new.
   outside them. The camera record itself: +0x8 100, +0xC 2500, +0x18 the
   eye's offset from the hunter (266.6, 380, 377.75), then 185 the look-at
   height.
-- Beyond 20040 the collision grid must grow (cell size or count; not
-  checked).
+- Beyond 20040 the collision grid must grow: done 2026-12-20 ("Ground
+  past the old grid").
 
 **Switches.** `PSPRECOMP_MHFU_GROUND_DUMP=<file>` writes the quad classes
 (one byte a quad after a header of nx, nz, x0, z0, step) for a top-down
@@ -3483,8 +3483,8 @@ covered the drag, H (hid mesh 11, the original nearest the plaza), save,
 Delete, and U (the file read back: 1 copy, 1 hidden). `regress.ps1` now
 takes `Files` (written fresh before a run) and `{runs}` in switch values.
 
-**Still to do:** ground beyond the collision grid (see "Undo and the
-ground's edges"). Copies' doors: done ("Doors for copied houses").
+**Still to do:** ground beyond the collision grid: done 2026-12-20
+("Ground past the old grid"). Copies' doors: done ("Doors for copied houses").
 
 ### The marker and the pointer (2026-12-20)
 
@@ -3632,3 +3632,80 @@ its villager was not tried.
   to vblank 7300.
 
 Regression `village_door` is door5.
+
+## 2026-12-20: Ground past the old grid
+
+**The limit.** The village's collision blocks (HITS; walls `*(0x09D19A90)`,
+floor `*(0x09D19A94)`, each pointing 8 bytes into its block) are grids of
+40 x 40 cells of 501 units from (0, 0). Nothing past 20040 in x or z had
+walls or floor, so the layout check and the editor kept the ground inside
+0..20040.
+
+**What reads the grid** (RAM dump armZ_dump, vblank 4600, village):
+- 0x09D1A160 points at the collision manager (0x09D19880). +0x210 and
+  +0x214 hold the walls and floor blocks (+8); +0x218/+0x21C and
+  +0x220/+0x224 hold 1/501 for x and z (walls, then floor).
+- The queries are in the sub overlay and read cell size and counts from
+  each block's header (+8/+0xC size, +0x10/+0x14 counts, +0x18/+0x1C
+  origin, +0x20 cell table, +0x24 triangles of 56 bytes). The inside test
+  (0x09C3A470 floor, 0x09C3A558 walls) is x >= 8 and x < size x count - 8.
+  0x09C3B5C0 turns a position into a cell range, clamped to the walls'
+  counts - 1, and stores it as bytes at manager +0x8D0..+0x8D3. 0x09C41790
+  and 0x09C417B8 index the table at cx x rows + cz. 0x09C41568 uses the
+  walls' 1/501 for both blocks.
+- No 40 is built into the code (the 0x27/0x28 constants nearby are motion
+  and object numbers). So the cell size stays 501 (the reciprocals are
+  the manager's, set when the stage loads), walls and floor get the same
+  counts (one cell range serves both), and a side has at most 255 cells
+  (bytes). The origin stays (0, 0): the grid grows only towards +x (west)
+  and +z (south).
+
+**The change** (`host/mhfu_stage_edit.cpp`). When the ground's area goes
+past the grid, both rebuilt blocks get x1 / 501 + 2 columns and z1 / 501 + 2
+rows (61 x 61 for 30000, 101 x 101 for 50000). The game's own cell lists
+move to their new places (cell c goes to (c / old rows) x new rows +
+c % old rows). The area may now reach 50000 in the layout check and the
+editor. `PSPRECOMP_MHFU_GRID_GROW=0` keeps the 40 x 40 grid (for control
+runs).
+
+**Memory: far ground in big quads** (`host/mhfu_ground.cpp`). Ground to
+50000 at the 125 step would be about 160,000 quads, some 32 MB. The mod
+heap is 14.75 MB and holds the old and new layouts together for 8 vblanks.
+Where a 4 x 4 block of quads (one texture period, 500 units) is all open
+ground at least 2000 from the village, and one quad over it stays within
+60 units of the small quads' corners, it is drawn and walked as that one
+quad. The corners in and round it are put on its surface, so small quads
+beside it meet it without cracks and the height lookup gives the surface
+walked on. `PSPRECOMP_MHFU_GROUND_MERGE=0` turns this off.
+- Default ground: 7858 quads drawn, 463 of them big (14803 before).
+- 1500,6000,30000,30000: 11692 quads, 2089 big; model 989,104 bytes,
+  walls 244,032, floor 1,564,384.
+- 0,0,50000,50000 (run maxg): 26168 quads, 8870 big, 3 groups; model
+  1,857,744 bytes, walls 481,104, floor 3,535,632 (101 x 101 cells). About
+  5.9 MB, built in 353 ms; no "no mod memory".
+- Merging on and off on the `village_ground` walk (run vgnomerge,
+  `PSPRECOMP_MHFU_GROUND_MERGE=0`): the same picture at vblank 8500 but for
+  the outline of the far hills.
+
+**Runs** (save_trained, the village_buttons start, the walk camera on, area
+1500,6000,30000,30000):
+- big1 and control big1c (`PSPRECOMP_MHFU_GRID_GROW=0`), walking to
+  (23000, 12500) and (23000, 23000). Both get there: outside the grid the
+  floor query finds nothing and the hunter keeps his last height. In
+  big1c he stays at y 134 over the hills past 20040; in big1 he follows
+  the ground (y 66, 43, 42, 110).
+- big2 and control big2c, walking west to (31500, 12500). big2 climbs the
+  rim hills and stops at the area's edge wall (29952, y 3079). big2c goes
+  through the hills at y 135 and out of the area to 31477. Regression
+  `village_far` is big2.
+
+**Found, not fixed: the camera on the rim hills.** Climbing the hills at
+the edge of the new ground, the view cuts to the fixed plaza shot (eye
+11088, 138, 12611) once the hunter is 1000 to 1500 up, still inside the
+camera zone. In big2 it held at (28203, 429) and was gone at (28896,
+1569). With the default ground on the south rim (run rimdef) it held at
+(16479, 961, 17996) and was gone at (16482, 2088, 18683). In big2c, which
+stays at y 135, it held until the hunter left the zone at x 30000. So it
+goes by height, and it is older than this change. Not checked: whether
+the zone has a height range or the camera gives up when its eye is under
+the ground (the eye sits uphill of the hunter in both runs).

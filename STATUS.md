@@ -40,11 +40,11 @@ resolution, widescreen and a mouse camera. Since then the work is
   village's buildings, new walkable ground round the village, live layout
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
   and an in-game editor on F6: move, turn, hide, pointer picking, undo,
-  the ground's edges, and doors for copied houses.
+  the ground's edges, doors for copied houses, and ground out to 50000.
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
-LEARNINGS sections ("Undo and the ground's edges", the doors entry after
-it). Every recent piece passed its regressions with a control run; none was
+LEARNINGS sections ("Undo and the ground's edges", the doors entry,
+"Ground past the old grid"). Every recent piece passed its regressions with a control run; none was
 tried by hand. Nothing since 2026-12-18 is pushed (see Standing
 decisions).
 
@@ -54,9 +54,10 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Village editor:** ground beyond the collision grid (the grid is
-   0..20040 on both axes; growing it means a bigger grid). Coming out of a
-   copied house still puts the hunter at the original house.
+1. **Village editor:** the camera lets go on the new ground's rim hills
+   (once the hunter is 1000 to 1500 up; LEARNINGS "Ground past the old
+   grid"). Coming out of a copied house still puts the hunter at the
+   original house.
 2. **Living World milestone 03 (ecosystem):** time-driven change in the
    regions (LIVING_WORLD.md "Next").
 3. **Lively Pokke:** busier crowds and the visible quest loop (parties
@@ -112,7 +113,9 @@ each session; they are suggestions, not commitments.
   - Village editor: marker on the selected piece and pointer picking (Ctrl),
     undo/redo (Z/Y), the new ground's edges (B), doors for copied houses
     (the stage's spot table, pointer 0x09D63640). The mod HUD list is now
-    cleared once a vblank for every game mode.
+    cleared once a vblank for every game mode. Ground out to 50000: the
+    collision grid grows (up to 101 x 101 cells) and far ground is built
+    in big quads.
   - Ways of working: DS-930 (Japan's AI-driven development guidebook)
     reviewed against our practice. Done: this file brought up to date,
     rules that lived only in the agent's private notes moved into

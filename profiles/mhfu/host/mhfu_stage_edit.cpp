@@ -436,7 +436,19 @@ struct HitsEdit {
     const std::vector<HitsTriangle> *extra = nullptr;
     // An original triangle (corners, normal) to leave out.
     std::function<bool(const float *corners, const float *normal)> drop;
+    // At least this many cells across in x and z (0: the block's own). The
+    // cells keep their size, so the block reaches further in +x and +z
+    // (the game has no origin offset: nothing below 0). The walls and the
+    // floor must get the same counts: the game clamps both blocks' cell
+    // ranges by the walls' counts (0x09C3B5C0).
+    std::uint32_t cols = 0, rows = 0;
 };
+// The game keeps cell numbers in bytes (0x09C3B5C0 stores them with sb).
+constexpr std::uint32_t kMaxCellsAcross = 255u;
+// How far the new ground may reach (x1, z1). The grid grows to it (cells of
+// 501: 101 a side at most here); the village model's vertices are s16
+// times its scale (58921 in x), so 50000 leaves room.
+constexpr float kGroundMax = 50000.0f;
 
 // The block (its bytes as loaded at address h) rebuilt for address at.
 // Empty when nothing changes or the block is not what this expects.
@@ -446,7 +458,8 @@ std::vector<std::uint8_t> rebuild_hits(const std::vector<std::uint8_t> &src, std
     std::vector<std::uint8_t> out;
     const std::uint32_t size = static_cast<std::uint32_t>(src.size());
     if (size < 0x28u || rd32(src, 0) != kHitsMagic) return out;
-    const std::uint32_t cell_x = rd32(src, 8), cell_z = rd32(src, 0xC), cols = rd32(src, 0x10), rows = rd32(src, 0x14);
+    const std::uint32_t cell_x = rd32(src, 8), cell_z = rd32(src, 0xC);
+    std::uint32_t cols = rd32(src, 0x10), rows = rd32(src, 0x14);
     if (cell_x == 0u || cell_z == 0u || cols == 0u || rows == 0u || cols * rows > 4096u || rd32(src, 0x18) != 0u ||
         rd32(src, 0x1C) != 0u || rd32(src, 0x20) != h + 0x28u)
         return out;
@@ -465,6 +478,20 @@ std::vector<std::uint8_t> rebuild_hits(const std::vector<std::uint8_t> &src, std
             count = std::max(count, (v - tris) / kTriangleSize + 1u);
         }
     }
+    // A bigger grid: the same cells, more of them. A cell's list moves to
+    // its place in the new table (cx * rows + cz, rows being the z count).
+    const std::uint32_t old_rows = rows;
+    const bool grown = edit.cols > cols || edit.rows > rows;
+    if (grown) {
+        const std::uint32_t new_cols = std::max(cols, edit.cols), new_rows = std::max(rows, edit.rows);
+        if (new_cols > kMaxCellsAcross || new_rows > kMaxCellsAcross) return std::vector<std::uint8_t>{};
+        std::vector<std::vector<std::uint32_t>> moved(static_cast<std::size_t>(new_cols) * new_rows);
+        for (std::uint32_t c = 0; c < cells; ++c) moved[(c / old_rows) * new_rows + c % old_rows] = std::move(lists[c]);
+        lists = std::move(moved);
+        cols = new_cols;
+        rows = new_rows;
+    }
+    const std::uint32_t all_cells = cols * rows;
     std::vector<std::uint8_t> triangles(src.begin() + (tris - h), src.begin() + (tris - h) + count * kTriangleSize);
     // Originals left out.
     if (edit.drop) {
@@ -532,18 +559,20 @@ std::vector<std::uint8_t> rebuild_hits(const std::vector<std::uint8_t> &src, std
     }
     if (edit.extra != nullptr)
         for (const HitsTriangle &t : *edit.extra) add(t.flags, t.p);
-    if (added == 0u && dropped == 0u) return out;
+    if (added == 0u && dropped == 0u && !grown) return out;
     // Header | cell table | lists | triangles (the game's own order: the
     // block's size then ends the triangle array exactly, as the adapter's
     // navmesh reader expects).
     std::uint32_t list_words = 0;
     for (const auto &l : lists) list_words += static_cast<std::uint32_t>(l.size()) + 1u;
-    const std::uint32_t lists_at = 0x28u + cells * 4u;
+    const std::uint32_t lists_at = 0x28u + all_cells * 4u;
     const std::uint32_t tri_at = (lists_at + list_words * 4u + 15u) & ~15u;
     out.assign(src.begin(), src.begin() + 0x28);
     out.resize(tri_at);
+    wr32(out, 0x10, cols);
+    wr32(out, 0x14, rows);
     std::uint32_t w = lists_at;
-    for (std::uint32_t c = 0; c < cells; ++c) {
+    for (std::uint32_t c = 0; c < all_cells; ++c) {
         wr32(out, 0x28u + c * 4u, at + w);
         for (const std::uint32_t i : lists[c]) { wr32(out, w, at + tri_at + i * kTriangleSize); w += 4u; }
         wr32(out, w, 0xFFFFFFFFu);
@@ -645,8 +674,8 @@ bool parse_layout(std::istream &in, Layout &out, std::string &error) {
             if (n >= 4) { g.x0 = v[0]; g.z0 = v[1]; g.x1 = v[2]; g.z1 = v[3]; }
             if (n == 5) g.step = v[4];
             if (!(g.x0 < g.x1 && g.z0 < g.z1)) return fail("ground: x0 must be below x1 and z0 below z1");
-            if (g.x0 < 0.0f || g.z0 < 0.0f || g.x1 > 20040.0f || g.z1 > 20040.0f)
-                return fail("ground: the village's collision grid covers 0..20040 on both axes");
+            if (g.x0 < 0.0f || g.z0 < 0.0f || g.x1 > kGroundMax || g.z1 > kGroundMax)
+                return fail("ground: the area must lie within 0..50000 on both axes");
             out.ground = g;
         } else if (w[0] == "copy") {
             if (w.size() < 4 || w.size() > 6) return fail("copy MESH DX DZ [DY|g [TURN]]");
@@ -761,8 +790,9 @@ void swap_block(psprecomp::Runtime &rt, std::uint32_t pointer, std::uint32_t h, 
     original = h + 8u;
     ours = at + 8u;
     m.store32(pointer, ours);
-    if (!g_quiet) std::fprintf(stderr, "[stage] village %s at 0x%08X: %u triangles added, %u left out (was 0x%08X)\n", what, at, added,
-                 dropped, h);
+    if (!g_quiet)
+        std::fprintf(stderr, "[stage] village %s at 0x%08X: %u triangles added, %u left out, %u x %u cells, %zu bytes (was 0x%08X)\n",
+                     what, at, added, dropped, m.load32(at + 0x10u), m.load32(at + 0x14u), size, h);
 }
 
 // The zone as the game had it, to put back when the ground changes.
@@ -1084,8 +1114,8 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
             cached_for[0] = p;
             cached_for[1] = floor;
             cached_for[2] = walls;
-            if (!g_quiet) std::fprintf(stderr, "[stage] new ground: %d quads drawn, %zu floor triangles (%d island quads re-laid), %zu edge walls, %zu groups\n",
-                         cached.drawn, cached.floor.size(), cached.patched, cached.walls.size(), cached.groups.size());
+            if (!g_quiet) std::fprintf(stderr, "[stage] new ground: %d quads drawn (%d of them big), %zu floor triangles (%d island quads re-laid), %zu edge walls, %zu groups\n",
+                         cached.drawn, cached.merged, cached.floor.size(), cached.patched, cached.walls.size(), cached.groups.size());
         }
     }
     const bool ground_on = spec.on && cached_ok;
@@ -1131,7 +1161,25 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
     // Walls: the copies' walls, the new ground's outer edge, and the
     // village's edge walls left out where new walkable ground is behind
     // (or in front of) them.
+    // The collision grid reaches past the new ground's far edges (the game
+    // only finds floor and walls inside it). Off with
+    // PSPRECOMP_MHFU_GRID_GROW=0 (a control: past 20040 the hunter keeps one
+    // height and walks through walls).
+    std::uint32_t grid_cols = 0, grid_rows = 0;
+    if (ground_on) {
+        static const bool grow = [] {
+            const char *e = std::getenv("PSPRECOMP_MHFU_GRID_GROW");
+            return !(e != nullptr && e[0] == '0');
+        }();
+        const std::uint32_t cell_x = m.load32(floor + 8u), cell_z = m.load32(floor + 0xCu);
+        if (grow && cell_x != 0u && cell_z != 0u) {
+            grid_cols = static_cast<std::uint32_t>(spec.x1 / static_cast<float>(cell_x)) + 2u;
+            grid_rows = static_cast<std::uint32_t>(spec.z1 / static_cast<float>(cell_z)) + 2u;
+        }
+    }
     HitsEdit wall_edit;
+    wall_edit.cols = grid_cols;
+    wall_edit.rows = grid_rows;
     wall_edit.copies = &built.placements;
     wall_edit.extra = &ground.walls;
     if (!ground.open.empty())
@@ -1149,6 +1197,8 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
     // The floor is the new ground's alone (copies stand on it, they add none).
     if (!(same_ground && g_floor_ours != 0u && m.load32(kFloorPointer) == g_floor_ours)) {
         HitsEdit floor_edit;
+        floor_edit.cols = grid_cols;
+        floor_edit.rows = grid_rows;
         floor_edit.extra = &ground.floor;
         if (!ground.floor.empty()) floor_edit.drop = [](const float *f, const float *) { return is_skirt(f); };
         swap_block(rt, kFloorPointer, floor, floor_edit, g_floor_original, g_floor_ours, "floor");
@@ -1207,7 +1257,6 @@ struct Editor {
 Editor g_edit;
 constexpr unsigned kStepGap = 20;
 constexpr std::size_t kUndoSteps = 200;
-constexpr float kGroundLimit = 20040.0f;  // the village's collision grid (layout file check)
 constexpr float kGroundSmallest = 4000.0f;
 const char *const kEdgeNames[4] = {"east edge (x0)", "west edge (x1)", "north edge (z0)", "south edge (z1)"};
 const char *const kEdgeShort[4] = {"east (x0)", "west (x1)", "north (z0)", "south (z1)"};
@@ -1218,7 +1267,7 @@ float &edge_value(GroundSpec &g, int k) { return k == 0 ? g.x0 : k == 1 ? g.x1 :
 // kGroundSmallest from the opposite edge, and not past the hunter (who would
 // be left off the ground). True if it moved.
 bool set_edge(GroundSpec &g, int k, float v) {
-    v = std::clamp(v, 0.0f, kGroundLimit);
+    v = std::clamp(v, 0.0f, kGroundMax);
     if (g_view.hunter) {
         constexpr float kRoom = 1500.0f;  // the north edge's cliff is 900 units deep, the rim's hills 3000
         const float hx = g_view.hunter_pos[0], hz = g_view.hunter_pos[2];

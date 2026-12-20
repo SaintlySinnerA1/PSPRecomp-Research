@@ -49,6 +49,7 @@ struct Ground {
     std::vector<std::uint8_t> open;
     std::vector<float> heights;  // at the quads' corners, (nx + 1) x (nz + 1)
     int drawn = 0, patched = 0;
+    int merged = 0;  // of the quads drawn, big ones standing for a block of small ones
     bool is_open(float x, float z) const;
     // The new ground's height at x, z where it is walkable.
     bool height(float x, float z, float &y) const;

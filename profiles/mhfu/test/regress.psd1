@@ -401,6 +401,25 @@
             TimeoutMin = 15
         },
         @{
+            # Ground past the old collision grid (host/mhfu_stage_edit.cpp,
+            # LEARNINGS 2026-12-20 "Ground past the old grid"): ground out to
+            # 30000, the grid grown to 61 x 61 cells, a walk west to x 31500.
+            # The hunter follows the ground, climbs the far rim hills and
+            # stops at the area's edge wall (29952, y about 3000). Control run
+            # big2c (PSPRECOMP_MHFU_GRID_GROW=0): through the hills at one
+            # height (y 135) and off the edge to 31477.
+            Name     = 'village_far'
+            Stop     = 12600
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;16500,12500;31500,12500'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1500,6000,30000,30000'; PSPRECOMP_MHFU_LOG_POS = '240' }
+            ShotAt   = @(9000, 11000)
+            Expect   = @('new ground: \d+ quads drawn \(\d+ of them big\)', 'village walls at 0x[0-9A-F]+: .* 61 x 61 cells', 'village floor at 0x[0-9A-F]+: \d+ triangles added, \d+ left out, 61 x 61 cells', 'pos frame \d+ area 139 \(299\d\d, [1-9]\d{3}, 125\d\d\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'reached 6 \(31500')
+            TimeoutMin = 20
+        },
+        @{
             # The in-game village editor (host/mhfu_stage_edit.cpp, LEARNINGS
             # 2026-12-19 "The in-game village editor"): F6 opens it on a
             # layout of new ground only, N adds a house in front of the hunter,
