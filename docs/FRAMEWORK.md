@@ -27,7 +27,7 @@ Read [ADDING_A_GAME.md](ADDING_A_GAME.md) to bring up a new game,
  |  sound, sky, UI, importers (Dragon Age: Origins, glTF, OBJ)   |
  +-------------------------------+-------------------------------+
  |  Game adapter (per game)      |  Test harness (shared)        |
- |  profiles/<game>/host/*_adapter.cpp   host/test               |
+ |  profiles/<game>/host/*_adapter.cpp   tools/test              |
  +-------------------------------+-------------------------------+
  |  Platform host (per console family, shared by its games)      |
  |  PSP: HLE (threads, files, saves, audio, ctrl, media),        |
@@ -59,13 +59,13 @@ and the feature degrades instead of reading the wrong memory.
 ```
 PSPRecomp/
   src/ include/ tools/        recompiler, runtime, codegen (shared)
-  host/                       the shared PC host library (psprecomp_host)
+  host/                       shared PC host sources, built into each game
     platform/                 window, DX12 presenter, audio out, config, timers
     psp/                      PSP HLE, GE renderer, DX12 GE backend, media
     mod/                      mod SDK: assets, anim, retarget, render, collision ...
     lua/                      Lua host, console, menus, Lua API bindings
-    test/                     scripted input, screenshots, autopilot, watches
     game_adapter.hpp          the adapter interface every game implements
+  tools/test/                 run games, check regressions, compare screenshots
   profiles/
     codedarms/                Coded Arms: adapter, extra HLE, hooks, re/, mods/
     mhfu/                     MHFU: adapter, overlays, extra HLE, font, tools/
@@ -126,10 +126,14 @@ The seams that make this possible, and are kept clean on purpose:
 - the adapter interface (no PSP types in it: positions are floats, code
   addresses are 64-bit);
 - mod rendering goes through `mod_render.hpp`, not straight to the GE backend;
-- the test harness drives input and reads frames through small interfaces
-  (`test/harness.hpp`), not through PSP controller structs.
+- the [test runner](../tools/test/regress.ps1) uses per-game scenarios.
+  The PSP host handles scripted input and frame capture in
+  [vcs_profile.cpp](../host/psp/vcs_profile.cpp).
 
 ## 6. Prior art considered
+
+- [hell2k and Work Time Fun](FRAMEWORK_RESEARCH.md) — a four-word VFPU
+  decoder check, plus proposed tests for overlay swaps and texture reuse.
 
 - **Universal Modder** (MIT, a Claude Code plugin with skills, a CLI and a
   knowledge base, for modding PC games) and its **mashup-mods** workflow, which
@@ -156,8 +160,8 @@ The seams that make this possible, and are kept clean on purpose:
 | Item | State |
 |---|---|
 | One source tree for both games | done 2026-12-09 (`framework` branch, `C:\dev\recomp`) |
-| Shared host library | in progress |
-| Game adapter interface + Coded Arms / MHFU adapters | in progress |
-| Shared test harness + one runner for every game | in progress |
+| Shared host sources | Both games build the same sources via [psprecomp_add_game](../host/host.cmake). |
+| [Game adapter](../host/game_adapter.hpp) | [Coded Arms](../profiles/codedarms/host/codedarms_adapter.cpp) and [MHFU](../profiles/mhfu/host/mhfu_adapter.cpp) each implement it. |
+| [Regression runner](TESTING.md) | Both profiles supply scenarios to the same runner. |
 | Standards (units, assets, animation, physics, gameplay) | written, see [STANDARDS.md](STANDARDS.md) |
 | Cross-game mod (a Coded Arms mod running in MHFU) | not yet |

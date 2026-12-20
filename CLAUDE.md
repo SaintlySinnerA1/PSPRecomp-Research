@@ -1,5 +1,10 @@
 @AGENTS.md
 
+Opus leads MHFU gameplay. Codex handles independent framework research
+and verification. Read the handoff under **Now** in [STATUS.md](STATUS.md)
+and the [research findings](docs/FRAMEWORK_RESEARCH.md) before taking up
+framework work.
+
 ## Technical reference library
 
 Whenever a task touches PSP behaviour (a system call, kernel object, GE

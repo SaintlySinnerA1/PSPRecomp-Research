@@ -23,6 +23,13 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Handoff for Opus (2026-12-20).** Opus remains the primary developer
+and leads MHFU gameplay. Codex handles independent framework research,
+verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
+for two confirmed decoder gaps and proposed overlay and texture tests.
+No change to the gameplay queue. Codex needs owner approval for project
+changes and uses a separate worktree when working alongside Opus.
+
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
 resolution, widescreen and a mouse camera. Since then the work is
