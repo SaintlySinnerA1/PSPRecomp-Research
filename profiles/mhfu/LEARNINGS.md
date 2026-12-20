@@ -3483,8 +3483,8 @@ covered the drag, H (hid mesh 11, the original nearest the plaza), save,
 Delete, and U (the file read back: 1 copy, 1 hidden). `regress.ps1` now
 takes `Files` (written fresh before a run) and `{runs}` in switch values.
 
-**Still to do:** copies' door and talk zones; ground beyond the collision
-grid (see "Undo and the ground's edges").
+**Still to do:** ground beyond the collision grid (see "Undo and the
+ground's edges"). Copies' doors: done ("Doors for copied houses").
 
 ### The marker and the pointer (2026-12-20)
 
@@ -3584,3 +3584,51 @@ the higher of the floor at the edge and 1000 units in. The hunter's room is
 1500: with 500 the cliff opened right beside them (run edit16). Run edit17:
 a press near the hunter pulled the north edge to 10621, 1500 short of the
 hunter at z 12121.
+
+### Doors for copied houses (2026-12-20)
+
+**The spot table.** The village's doors, gate and sign are one table,
+reached through a pointer in the stage overlay's header, **0x09D63640**
+(the table itself is at 0x09D63518, part of the overlay). Records are 24
+bytes: u16 0, u16 type (1 door, 2 gate, 3 sign), x, y, z, radius, and a
+last word (0x20000 for the house door and both gates, 0x40000 for the
+school sign and (9126, 9130), 0x80000 for the farm bridge; its meaning is
+not checked). A record of type 0 ends it, and
+the talk points start right after, so the table cannot grow in place. The
+talk points have their own header pointer, 0x09D63664 (0x09D635B0, 32-byte
+records, x, y, z at +0x10). In a RAM dump (armZ_dump, vblank 4600) the
+only other words holding 0x09D63518 were old stack frames (0x089C....,
+mixed with return addresses), so the header slot is the one to change.
+
+**What the editor does.** The slot is pointed at a table in mod memory: the
+game's records, then for each copy a moved and turned record of each spot
+that belongs to the copied mesh (the same move as the copy's vertices,
+`Placement::apply`). A spot belongs to the smallest mesh whose x/z box,
+grown by 150, holds it (meshes over 6000 wide are skipped, the ground).
+The house door (10270, 11420) belongs to mesh 7; a copy moved by
+4500, 2000 has its door at (14770, 13420). A hidden mesh's spots are
+left out. The table is rebuilt only when it changes and the old one is
+freed 8 vblanks later; a new stage (the house) puts the game's own pointer
+back, and ours is freed at the next village apply. The talk points are left
+alone: they are the villagers' (the Elder's and three more), not the
+buildings', and none belongs to mesh 7 by the same rule (run door1, when
+the talk table was still handled the same way). A talk point copied without
+its villager was not tried.
+
+**Tests.** Same walk, with and without the new table
+(`PSPRECOMP_MHFU_VILLAGE_SPOTS=0`):
+- door4, door4c: the game's own "□ : Enter House" prompt shows at the
+  copy's door only with the table.
+- door5, door5c: □ there at vblank 7300 loads the house (stage139 to
+  stage066), and □ inside comes back out; the control never leaves the
+  village. The hunter comes back out at the original house's door: the
+  game knows only its own way back.
+- hide1, hide1c (`hide 7`, the hall route to the house door): the door
+  is left out and □ does nothing; the control enters the house.
+- edd1: N, D, Z in the editor rebuild the table with each move (two copies'
+  doors), and Z puts the door back with the piece.
+- The walker's first tap, right as it stopped (vblank 7113), did nothing
+  in either run (door4): the prompt was not up yet. The regression waits
+  to vblank 7300.
+
+Regression `village_door` is door5.

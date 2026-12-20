@@ -453,6 +453,24 @@
             TimeoutMin = 10
         },
         @{
+            # A copied house's door (host/mhfu_stage_edit.cpp, LEARNINGS
+            # 2026-12-20 "Doors for copied houses"): the village's spot table
+            # gets a moved copy of the house door, so square at the copy enters
+            # the house (stage066) and square inside comes back out (at the
+            # original door). Control run door5c, PSPRECOMP_MHFU_VILLAGE_SPOTS=0
+            # with the same walk, never leaves the village.
+            Name     = 'village_door'
+            Stop     = 7900
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;15100,12500;15100,13420;14850,13420;u7300;b32768;u7500;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1'; PSPRECOMP_MHFU_VILLAGE_BUILD = '7@4500,2000' }
+            ShotAt   = @(7250, 7400, 7850)
+            Expect   = @('\[stage\] doors and signs at 0x[0-9A-F]+: 1 added \(mesh 7 at 14770, 13420\)', '\[walk\] vblank=\d+ reached 7 \(14850,13420\)', 'stage: stage139 -> stage066', 'stage: stage066 -> stage139')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory')
+            TimeoutMin = 15
+        },
+        @{
             # The Guild Hall with PSPRECOMP_MHFU_VILLAGE=1: the hall route of
             # 'hall', the welcome pressed through (circle until the hall's
             # roaming byte), the hunter by the door. Seed 1: two hunters sit

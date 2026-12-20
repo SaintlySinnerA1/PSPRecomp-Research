@@ -148,8 +148,8 @@ The save state machine is `sub_088BA870`; its object holds the state at +0xC. Th
 | Address | Meaning |
 |---|---|
 | [0x089CBD04] | active camera: +0x00 FOV, +0x04 far, +0x08 aspect, **+0x20 eye, +0x30 look-at = hunter** (village and hunts) |
-| stage overlay +0x41C (village 0x09D6351C) | zone table: x, y, z, radius, type, id per 24-byte entry (doors, signs, tutorial triggers) |
-| village 0x09D635C0.. | talk points (type 6): Elder (10509, 8533) id 0x11 |
+| [0x09D63640] (village table 0x09D63518) | spot table: 24-byte records, u16 type at +2 (1 door, 2 gate, 3 sign), x, y, z, radius, a last word; type 0 ends it (doors, signs, tutorial triggers). The game reads it through this pointer, so copies' doors are added there |
+| [0x09D63664] (village 0x09D635B0) | talk points (type 6, 32-byte records, x at +0x10): Elder (10509, 8533) id 0x11 |
 | [0x08A62D7C] | the hunter: +0x80 position (x, y, z floats), int16 **+0x324 HP** (green bar), **+0x45E max HP** (bar frame) |
 | [0x09C122B0] +0x1220 | 20 monster pointers; each monster: +0x40 position, int16 **+0x2E4 HP**, +0x1E8 kind byte (Popo 0x46), +0x54F carves left (byte, Popo-tested) |
 
@@ -163,7 +163,7 @@ The save state machine is `sub_088BA870`; its object holds the state at +0xC. Th
 
 **New ground round Pokke and layout files** (`host/mhfu_ground.cpp`, 2026-12-19; off unless `PSPRECOMP_MHFU_VILLAGE_GROUND` or a layout file is set): ground all round the village, drawn with its own grass and snow, walkable, with the camera following the hunter over it; the village's edge walls open onto it. `PSPRECOMP_MHFU_VILLAGE_LAYOUT=profiles/mhfu/layouts/pokke_bigger.txt` loads a layout file (ground and copies), read again whenever it is saved while the game runs: the base of a map editor. Format in `layouts/README.md`, findings in LEARNINGS.md ("New ground round Pokke"). A layout can also hide the village's own meshes (`hide MESH`), and the cloud bank round the village is pushed out beyond the new ground (it hid the hunter far south).
 
-**In-game village editor** (`host/mhfu_stage_edit.cpp`, 2026-12-19; with a layout file set): F6 in the village opens a panel; WASD or a left-drag moves the selected piece, Q/E or a right-drag turns it, R/F/G set its height, Tab/X select, N adds a copy in front of the hunter, [ ] change its mesh, Delete removes it, H hides the nearest original, Enter saves the layout file and U goes back to it. Ctrl frees the pointer: click a piece to pick it and drag it, or click the ground to bring it there; the selected piece is marked with a dotted footprint and an arrow. B edits the new ground's edges; Z and Y undo and redo. Keys and limits in `layouts/README.md`; regressions `village_edit`, `village_pointer`, `village_undo`.
+**In-game village editor** (`host/mhfu_stage_edit.cpp`, 2026-12-19; with a layout file set): F6 in the village opens a panel; WASD or a left-drag moves the selected piece, Q/E or a right-drag turns it, R/F/G set its height, Tab/X select, N adds a copy in front of the hunter, [ ] change its mesh, Delete removes it, H hides the nearest original, Enter saves the layout file and U goes back to it. Ctrl frees the pointer: click a piece to pick it and drag it, or click the ground to bring it there; the selected piece is marked with a dotted footprint and an arrow. B edits the new ground's edges; Z and Y undo and redo. A copied house has a working door (□ enters the house) and a hidden one loses its door (`PSPRECOMP_MHFU_VILLAGE_SPOTS=0` turns this off). Keys and limits in `layouts/README.md`; regressions `village_edit`, `village_pointer`, `village_undo`, `village_door`.
 
 **Controls** (the game's own): stick moves; in the village □ is the action (doors, bed, talk); on a hunt ○ is the action (supply box, gather) and Start opens the quest menu (□ there zooms the map). Text pages: ✕ next, Left/Right turn pages, ○ exits tutorials. Yes/No prompts start on No.
 

@@ -41,9 +41,12 @@ hide MESH
 - **`copy`**: a copy of village mesh `MESH` (0..21; 7 is the hunter's
   house), moved by `DX`, `DZ`. `DY` moves it up; `g` or nothing sets it on
   the ground where it lands. `TURN` turns it, in degrees, about its middle.
-  The copy is solid (a box of walls round its footprint).
+  The copy is solid (a box of walls round its footprint). A copy of a
+  piece with a door or sign has it too: □ at a copy of the hunter's house
+  enters the house (you come back out at the original's door).
 - **`hide`**: village mesh `MESH` is not drawn. Copies of it still are,
-  and its walls and floor stay, so a hidden piece is still solid.
+  and its walls and floor stay, so a hidden piece is still solid. Its door
+  or sign goes with it.
 
 ## In-game editor
 

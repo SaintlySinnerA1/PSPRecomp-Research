@@ -884,6 +884,152 @@ void release_if_replaced(GuestMemory &m, std::uint32_t pointer, std::uint32_t &o
     }
 }
 
+std::vector<std::array<float, 4>> mesh_boxes(const std::vector<std::uint8_t> &src);
+
+// ---- Doors and signs ----
+// The village stage's spot table (LEARNINGS 2026-12-10, 2026-12-20): 24-byte
+// records, u16 type at +2 (1 door, 2 gate, 3 sign), then x, y, z, radius and
+// a last word (copied as it is); a record of type 0 ends it. The
+// stage overlay's header holds a pointer to it (0x09D63640 in the village)
+// and the game reads the table through it every time, so a copy of a house
+// gets its door by pointing that slot at a bigger table in mod memory: the
+// game's records, then a moved and turned record for each copy of the mesh a
+// spot belongs to. A spot belongs to the smallest mesh whose x/z box (grown
+// by kSpotMargin) holds it, among meshes no wider than kSpotMesh; a hidden
+// mesh's spots are left out. The talk points after the table (32-byte
+// records, slot 0x09D63664) are the villagers', not the buildings': they
+// are left alone.
+constexpr std::uint32_t kSpotPointer = 0x09D63640u;
+constexpr std::uint32_t kSpotSize = 24u;
+constexpr float kSpotMargin = 150.0f, kSpotMesh = 6000.0f;
+constexpr unsigned kMostSpots = 64u;
+
+struct SpotTable {
+    std::uint32_t pointer, size, position;  // the header slot, record size, offset of x
+    const char *what;
+    std::uint32_t original = 0, ours = 0;
+    std::vector<std::uint8_t> bytes;  // ours as written
+};
+SpotTable g_spots{kSpotPointer, kSpotSize, 4u, "doors and signs"};
+
+bool spot_end(GuestMemory &m, const SpotTable &, std::uint32_t r) { return m.load16(r + 2u) == 0u; }
+
+// The game's own table behind the slot (ours replaced, or a new stage
+// loaded over it): its records, or false when it does not look like one.
+bool game_spots(GuestMemory &m, SpotTable &t, std::vector<std::uint8_t> &out) {
+    const std::uint32_t now = m.load32(t.pointer);
+    if (t.ours != 0u && now != t.ours) {  // a new stage: ours is not used any more
+        free_later(t.ours);
+        t.ours = 0;
+        t.bytes.clear();
+    }
+    const std::uint32_t at = t.ours != 0u ? t.original : now;
+    if (at < 0x09000000u || at >= 0x0A000000u || (at & 3u) != 0u) return false;
+    out.clear();
+    for (unsigned i = 0; i < kMostSpots; ++i) {
+        const std::uint32_t r = at + i * t.size;
+        if (spot_end(m, t, r)) {
+            t.original = at;
+            return true;
+        }
+        const std::size_t o = out.size();
+        out.resize(o + t.size);
+        for (std::uint32_t k = 0; k < t.size; k += 4u) wr32(out, o + k, m.load32(r + k));
+        const float x = rdf(out, o + t.position), z = rdf(out, o + t.position + 8u);
+        if (!(std::fabs(x) < 1e6f && std::fabs(z) < 1e6f)) return false;
+    }
+    return false;
+}
+
+// The mesh a spot belongs to, or -1.
+int spot_mesh(const std::vector<std::array<float, 4>> &boxes, float x, float z) {
+    int best = -1;
+    float best_area = 0.0f;
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        const auto &b = boxes[i];
+        const float w = b[2] - b[0], d = b[3] - b[1];
+        if (w <= 0.0f || w > kSpotMesh || d > kSpotMesh) continue;
+        if (x < b[0] - kSpotMargin || x > b[2] + kSpotMargin || z < b[1] - kSpotMargin || z > b[3] + kSpotMargin) continue;
+        if (best < 0 || w * d < best_area) {
+            best = static_cast<int>(i);
+            best_area = w * d;
+        }
+    }
+    return best;
+}
+
+// Points the slot at the game's records plus the copies' (or back at the
+// game's own table when nothing is added or left out).
+void apply_spots(psprecomp::Runtime &rt, SpotTable &t, const std::vector<std::array<float, 4>> &boxes,
+                 const std::vector<Placement> &placed, const std::vector<int> &hidden) {
+    static const bool off = [] {
+        // PSPRECOMP_MHFU_VILLAGE_SPOTS=0: copies get no doors and hidden pieces keep theirs (the game's own spot table; a control).
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_SPOTS");
+        return v != nullptr && std::strcmp(v, "0") == 0;
+    }();
+    if (off) return;
+    GuestMemory &m = rt.memory();
+    std::vector<std::uint8_t> game;
+    if (!game_spots(m, t, game)) return;
+    std::vector<std::uint8_t> out;
+    int added = 0, dropped = 0;
+    std::string where;
+    for (std::size_t o = 0; o < game.size(); o += t.size) {
+        const float x = rdf(game, o + t.position), z = rdf(game, o + t.position + 8u);
+        const int mesh = spot_mesh(boxes, x, z);
+        if (mesh >= 0 && std::find(hidden.begin(), hidden.end(), mesh) != hidden.end()) {
+            ++dropped;
+        } else {
+            out.insert(out.end(), game.begin() + static_cast<std::ptrdiff_t>(o), game.begin() + static_cast<std::ptrdiff_t>(o + t.size));
+        }
+        if (mesh < 0) continue;
+        for (const Placement &pl : placed) {
+            if (pl.mesh != mesh) continue;
+            float nx = x, ny = rdf(game, o + t.position + 4u), nz = z;
+            pl.apply(nx, ny, nz);
+            const std::size_t r = out.size();
+            out.insert(out.end(), game.begin() + static_cast<std::ptrdiff_t>(o), game.begin() + static_cast<std::ptrdiff_t>(o + t.size));
+            wr32(out, r + t.position, std::bit_cast<std::uint32_t>(nx));
+            wr32(out, r + t.position + 4u, std::bit_cast<std::uint32_t>(ny));
+            wr32(out, r + t.position + 8u, std::bit_cast<std::uint32_t>(nz));
+            ++added;
+            char line[96];
+            std::snprintf(line, sizeof line, "%smesh %d at %.0f, %.0f", where.empty() ? "" : "; ", mesh, nx, nz);
+            where += line;
+        }
+    }
+    if (added == 0 && dropped == 0) {
+        if (t.ours != 0u) {
+            m.store32(t.pointer, t.original);
+            free_later(t.ours);
+            t.ours = 0;
+            t.bytes.clear();
+            if (!g_quiet) std::fprintf(stderr, "[stage] %s: the game's own again\n", t.what);
+        }
+        return;
+    }
+    out.resize(out.size() + t.size, 0u);  // the end record
+    if (t.ours != 0u && out == t.bytes) return;  // unchanged: the game keeps reading the same records
+    const std::uint32_t at = vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(out.size()));
+    if (at == 0u) {
+        std::fprintf(stderr, "[stage] no mod memory for the village %s\n", t.what);
+        return;
+    }
+    m.copy_in(at, out);
+    if (t.ours != 0u) free_later(t.ours);
+    t.ours = at;
+    t.bytes = out;
+    m.store32(t.pointer, at);
+    if (!g_quiet) std::fprintf(stderr, "[stage] %s at 0x%08X: %d added (%s), %d left out with hidden meshes (game's 0x%08X)\n", t.what, at, added,
+                 where.c_str(), dropped, t.original);
+}
+
+void restore_spots(GuestMemory &m, SpotTable &t) {
+    if (t.ours != 0u && m.load32(t.pointer) == t.ours) m.store32(t.pointer, t.original);
+    t.ours = 0;
+    t.bytes.clear();
+}
+
 // Applies the layout to the village (the game's own model at p, floor and
 // walls blocks at floor and walls), replacing what was applied before.
 std::vector<Placement> g_placed;  // the last build's copies, for the editor
@@ -1007,6 +1153,15 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         if (!ground.floor.empty()) floor_edit.drop = [](const float *f, const float *) { return is_skirt(f); };
         swap_block(rt, kFloorPointer, floor, floor_edit, g_floor_original, g_floor_ours, "floor");
     }
+    // Doors and signs of copied (or hidden) pieces. The meshes'
+    // boxes are found once a stage load.
+    static std::vector<std::array<float, 4>> boxes;
+    static std::uint32_t boxes_for = 0;
+    if (boxes_for != p) {
+        boxes = mesh_boxes(src);
+        boxes_for = p;
+    }
+    apply_spots(rt, g_spots, boxes, built.placements, layout.hidden);
     std::fprintf(stderr, "[stage] applied: %d copies, %d hidden, %s, %.0f ms\n", built.copies, built.hidden,
                  ground_on ? (same_ground ? "new ground (kept)" : "new ground") : "no new ground",
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
@@ -1956,6 +2111,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
             }
             if (g_wall_ours != 0u && mem.load32(kWallPointer) == g_wall_ours) mem.store32(kWallPointer, g_wall_original);
             if (g_floor_ours != 0u && mem.load32(kFloorPointer) == g_floor_ours) mem.store32(kFloorPointer, g_floor_original);
+            restore_spots(mem, g_spots);
             g_ours = g_wall_ours = g_floor_ours = 0;
             g_free_later.clear();  // all mod memory goes with the reset
             g_zone = 0;
