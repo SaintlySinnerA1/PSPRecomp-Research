@@ -382,6 +382,25 @@
             TimeoutMin = 20
         },
         @{
+            # New ground round Pokke (host/mhfu_ground.cpp, LEARNINGS 2026-12-19
+            # "New ground round Pokke"): out past the old east edge, where the
+            # same walk without the ground is stuck at 12089,11795 (runs ea0,
+            # gr2 before the edge opened), to 16500,16000, with the camera
+            # following (the grown camera zone; before it, the view froze on the
+            # plaza past x 14000). Copies a house onto the new ground too (off the
+            # route: a copy is solid), so both edits load together.
+            Name     = 'village_ground'
+            Stop     = 8600
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;16500,12500;16500,16000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1'; PSPRECOMP_MHFU_VILLAGE_BUILD = '7@4500,2000'; PSPRECOMP_MHFU_LOG_POS = '120' }
+            ShotAt   = @(7200, 8500)
+            Expect   = @('village camera zone at 0x[0-9A-F]+: x 4820..13796', 'new ground: \d+ quads drawn', 'village floor at 0x[0-9A-F]+: \d+ triangles added', '\[walk\] vblank=\d+ reached 6 \(16500,16000\)', 'pos frame \d+ area 139 \(16\d{3}, -?\d+, 1[3-5]\d{3}\) camera eye \(16\d{3}')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory')
+            TimeoutMin = 15
+        },
+        @{
             # The Guild Hall with PSPRECOMP_MHFU_VILLAGE=1: the hall route of
             # 'hall', the welcome pressed through (circle until the hall's
             # roaming byte), the hunter by the door. Seed 1: two hunters sit

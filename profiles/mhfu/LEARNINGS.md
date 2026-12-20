@@ -3247,3 +3247,122 @@ current.
 5. **To check before the ground grows:** the camera's clip distance (PMO
    header +0xC, 77450), fog, the village map screen, the villagers' routes
    (Lively Pokke's nodes), the gate and exit zones.
+
+## 2026-12-19: New ground round Pokke, its camera, and layout files
+
+The second step of "A bigger Pokke": ground all round the village that the
+game draws, the hunter walks on and the camera follows, and a layout file
+read again while the game runs (the start of a map editor). Copies land on
+the new ground's height where they stand on it (run ex3: a house at
+14346, 13329 on the grass).
+`host/mhfu_ground.cpp`, `host/mhfu_stage_edit.cpp`, `layouts/`.
+
+**The floor block's "skirt".** 134 of the village floor's 558 triangles are
+long, nearly flat fans from the village's walkable edge out to the grid's
+border (a corner at x or z 4 or 20040). They make an invisible floor round
+the whole island; the edge walls are what stop the hunter. Part of the
+real floor is skirt too (the plaza east of x 10800, the low ground at y
+-700 west and east). So "is there floor here" says nothing about where the
+village ends. The new ground leaves the skirt out of the floor block and
+re-lays the island's own skirt-floor quads (623 quads of 125) at the
+skirt's height, so nothing that could be walked before is lost.
+
+**Where the village ends.** A grid of 125-unit quads over the area. Per
+quad: is there floor (5 samples), is it firm (not skirt), and the highest
+point the village draws over it (all triangles, and flat ones only; the
+backdrop meshes 0, 8, 15, 16, 17 and the trees, 3, do not count). The
+village's walls do not make a closed ring (short pieces with gaps), so a
+flood from the firm floor that stops at walls leaked everywhere (run gd2).
+What works: a floor quad is inside when the straight line to its nearest
+firm quad crosses none of the village's walls (gd3). Outside quads are new
+ground unless something of the village stands up through it (more than 150
+over the new ground: a rock, a building) or its flat ground lies just
+below the new ground (within 300: the river bed, which would vanish).
+
+**Heights.** Each new quad starts at the height of the nearest inside
+floor, 25 lower (where the village is drawn it stays on top), with rolling
+noise growing from 400 to 4000 units out, hills rising at the east, west
+and south edges and a drop at the north edge (the mountain view stays open).
+Six box-blur passes over every corner not on an inside quad remove the
+steps where two sources meet (gl1 had white stair-steps at the island's
+edge; gl2 is smooth).
+
+**Drawing.** The new ground is extra groups on village mesh 9 (a ground
+mesh), using its own materials: grass (material offset 7, texture 18) and
+snow (offset 2, texture 28); the textures are checked at load. Each group is
+one block: a GE stream (ORIGIN, BASE 0, IADDR, VADDR, VTYPE 0x111A, PRIMs of
+independent triangles, OFFSET 0, RET), then u16 UV / RGBA4444 / s16
+position vertices, then u16 indexes, at most 16000 quads a group. The UVs
+repeat every 500 units (a whole number of quads; 450 gave seams), and the
+colour is baked from the slope like the game's own. Square dirt patches
+were dropped: a quad takes one texture and there is no blending yet. Snow
+is above a ragged line about 700 over the village, or on steep slopes far
+out.
+
+**Collision.** Two floor triangles per walkable quad (flags 0x10300, wound
+so cross(v1 - v0, v2 - v0) points up, as the game's own), two-sided walls
+along the area's outer edge, and the village's walls with new walkable
+ground within 400 behind or in front of them left out (27 of 146). The
+rebuild now takes added triangles and a filter for originals in general
+(`HitsEdit`).
+
+**The camera.** Past about x 14000 the view snapped to a fixed shot of the
+plaza (eye 11088, 138, 12611) and stayed there (runs ge2, ge4: the eye is
+the hunter plus about (266, 195, 378) until then). The village's camera
+zones are in pack part 4 (the pack begins 0x40 before the PMO: a u32 count,
+then offset and size pairs). A zone record has 0.7f at +0x10 and at +0x14 a
+pointer to its area, four corners: their x values, then their z values. The
+main zone is x 4820..13796, z 5568..14310; the camera follows the hunter
+only inside a zone. Patching its south-east corner's x (pk2) kept the camera
+following past 14000; patching that corner's z instead (pk1) did not, which
+also showed the corner order (SW, NE, NW, SE). The zone round the plaza is
+now grown to the new ground's area (and put back when the layout changes),
+and the camera follows the hunter out to x 16500, z 16000 and back (gl1).
+
+**Layout files.** `PSPRECOMP_MHFU_VILLAGE_LAYOUT=<file>`: lines `ground
+[x0 z0 x1 z1 [step]]` and `copy MESH DX DZ [DY|g [TURN]]`
+(`layouts/README.md`). The file's time is checked twice a second. A changed
+layout is applied over the game's own model and blocks (they stay in
+memory, untouched). The game is pointed at the new ones, and ours from
+before are freed 8 vblanks later, because the frame being drawn may still
+CALL into them. Run lv1: a house copy, then while playing ground and a
+turned copy were added (rebuilt in place, picture changed). lv2: a bad line
+was refused with its line number and the layout in use kept, then an empty
+file gave the village back as the game has it (pictures before and after).
+
+**Runs and checks.** Control: walking east from the plaza without the
+ground is stuck at 12089, 11795 (ea0, gr2). With it: 16500, 12500, then
+16500, 16000 (gl1, gl2). Leaving the village and coming back (rtg1) freed
+and rebuilt everything at the same addresses. The model grows to 1.19 MB,
+the floor block to about 1.7 MB (29660 triangles added), all in mod memory.
+Regression `village` passes; `village_ground` is new.
+
+**Still to do:**
+- An in-game edit mode on the layout file: point at a piece, move or turn
+  it with the mouse, save.
+- Hide or move originals (a group count of 0), and the door and talk zones
+  for copied houses.
+- Joins: a few square edges show where the new ground meets the island's
+  cliff faces, and a quad's single texture gives hard grass/snow edges.
+- Villagers (Lively Pokke) do not use the new ground yet; their route
+  graph is fixed nodes.
+- **Open bug: the hunter vanishes for a while after stopping far south.**
+  Stopping on the new ground past z about 14300 (the old camera zone's
+  south edge, 14310) hides the hunter (the name still shows) and hazes the
+  frame for 100 to 260 vblanks, then all is normal again for as long as one
+  stands there. Runs ex5, ex6 (stop at 15600, 14300: hidden 7480..7560),
+  st2 (14200, 14800: hidden 7240..7480); st1 (15600, 13600) never; the
+  plaza with and without the ground (pz1, pz0) is the same picture. Not a
+  door or talk zone (all r300 circles in the village), not periodic. The
+  camera keeps following. Lead, unchecked: pack part 4 also holds byte
+  grids (values 0x01..0x80, after each camera record) that look like
+  per-place values, maybe light for characters, and the hunter may be read
+  outside them. The camera record itself: +0x8 100, +0xC 2500, +0x18 the
+  eye's offset from the hunter (266.6, 380, 377.75), then 185 the look-at
+  height.
+- Beyond 20040 the collision grid must grow (cell size or count; not
+  checked).
+
+**Switches.** `PSPRECOMP_MHFU_GROUND_DUMP=<file>` writes the quad classes
+(one byte a quad after a header of nx, nz, x0, z0, step) for a top-down
+picture. `PSPRECOMP_MHFU_LOG_POS` now also logs the camera's eye and target.

@@ -1,0 +1,10 @@
+# A bigger Pokke: new ground all round the village, and two more houses on it.
+# Use: PSPRECOMP_MHFU_VILLAGE_LAYOUT=profiles/mhfu/layouts/pokke_bigger.txt
+# Format: README.md in this folder.
+
+ground
+
+# Copies of the hunter's house (mesh 7, middle at about 9846,11329), out on
+# the new ground south-east of the plaza; set on the ground where they land.
+copy 7 4500 2000
+copy 7 3000 4500 g 90

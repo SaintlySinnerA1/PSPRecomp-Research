@@ -54,6 +54,7 @@ psprecomp_add_game(
         host/mhfu_world.cpp      # Living World mode (regions, travel)
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
+        host/mhfu_ground.cpp     # new ground round the village
     LIBRARIES mhfu_generated_main mhfu_generated_ovl
     INCLUDES "${MHFU_GENERATED_DIR}"
     RE_DIR "${MHFU_RE_DIR}"

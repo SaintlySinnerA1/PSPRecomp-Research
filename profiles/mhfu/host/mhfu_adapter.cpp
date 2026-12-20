@@ -1124,7 +1124,17 @@ public:
             host::Vec3 at;
             std::int32_t area = -1;
             if (hunter_object(m) != 0u && player_position(at) && area_id(area))
-                std::fprintf(stderr, "[mhfu] pos frame %u area %d (%.0f, %.0f, %.0f)\n", display_frame_, static_cast<int>(area), at.x, at.y, at.z);
+            {
+                const std::uint32_t cam = m.aot_load32(kActiveCamera);
+                float e[3] = {0, 0, 0}, t[3] = {0, 0, 0};
+                if (in_ram(cam))
+                    for (int k = 0; k < 3; ++k) {
+                        e[k] = std::bit_cast<float>(m.aot_load32(cam + 0x20u + 4u * k));
+                        t[k] = std::bit_cast<float>(m.aot_load32(cam + 0x30u + 4u * k));
+                    }
+                std::fprintf(stderr, "[mhfu] pos frame %u area %d (%.0f, %.0f, %.0f) camera eye (%.0f, %.0f, %.0f) target (%.0f, %.0f, %.0f)\n",
+                             display_frame_, static_cast<int>(area), at.x, at.y, at.z, e[0], e[1], e[2], t[0], t[1], t[2]);
+            }
         }
         // PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left
         // (frames at 30 per second, counting down; two copies, both kept) to

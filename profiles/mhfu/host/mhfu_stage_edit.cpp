@@ -31,6 +31,7 @@
 // game's walls face one way only). Collision layout further down.
 
 #include "mhfu_stage_edit.hpp"
+#include "mhfu_ground.hpp"
 
 #include "lua/console_lua.hpp"
 #include "mod/mod_hooks.hpp"
@@ -43,7 +44,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -216,14 +220,15 @@ struct Placement {
 struct Built {
     std::vector<Placement> placements;
     std::vector<std::uint8_t> bytes;
-    int copies = 0;
+    int copies = 0, generated = 0;
     std::uint32_t vertices = 0;
 };
 
 // The floor's height at x, z (the highest floor there), for ground-following copies.
 using GroundFn = std::function<bool(float x, float z, float &y)>;
 
-Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copies, const GroundFn &ground) {
+Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copies, const GroundFn &ground,
+            const std::vector<ExtraGroup> &generated) {
     Built out;
     const std::uint16_t meshes = rd16(src, 0x1C);
     const std::uint32_t mesh_hdr = rd32(src, 0x20), group_hdr = rd32(src, 0x24), mesh_data = rd32(src, 0x34);
@@ -302,7 +307,7 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
                 if (ground(x, z, h)) now = std::max(now, h);
             }
             if (was > -1e29f && now > -1e29f) dy = now - was;
-            std::fprintf(stderr, "[stage] copy of mesh %d: ground %.0f -> %.0f, dy %.0f\n", c.mesh, was, now, dy);
+            std::fprintf(stderr, "[stage] copy of mesh %d at %.0f,%.0f: ground %.0f -> %.0f, dy %.0f\n", c.mesh, cx + c.dx, cz + c.dz, was, now, dy);
         }
         std::uint32_t moved = 0;
         for (Piece &piece : pieces) {
@@ -343,7 +348,20 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
         out.vertices += moved;
         ++out.copies;
     }
-    if (out.copies == 0) return out;
+    // Generated groups (new ground): their blocks as they are.
+    for (const ExtraGroup &g : generated) {
+        if (g.mesh < 0 || g.mesh >= meshes) continue;
+        pad16(b);
+        const std::uint32_t start = static_cast<std::uint32_t>(b.size()) - mesh_data;
+        b.insert(b.end(), g.block.begin(), g.block.end());
+        std::vector<std::uint8_t> rec(kGroupSize, 0);
+        rec[0] = g.material;
+        const std::uint32_t offs[3] = {start, start + g.vertices_at, start + g.indices_at};
+        std::memcpy(rec.data() + 4, offs, 12);
+        extra.push_back({g.mesh, std::move(rec)});
+        ++out.generated;
+    }
+    if (out.copies == 0 && out.generated == 0) return out;
 
     // The group table, mesh by mesh, each mesh's copies after its own groups.
     pad16(b);
@@ -389,24 +407,32 @@ constexpr std::uint32_t kWallPointer = 0x09D19A90u, kFloorPointer = 0x09D19A94u;
 constexpr std::uint32_t kHitsMagic = 0x53544948u;  // "HITS"
 constexpr std::uint32_t kTriangleSize = 56u;
 
-// The block at h rebuilt for address at, with the triangles inside each placement's
-// footprint copied the same way the scenery was. Empty when nothing is added
-// or the block is not what this expects.
-std::vector<std::uint8_t> rebuild_hits(GuestMemory &m, std::uint32_t h, const std::vector<Placement> &placements,
-                                       std::uint32_t at, std::uint32_t &added) {
-    added = 0;
+// What to change in a block.
+struct HitsEdit {
+    // Copies: the original's triangles under each copied piece, moved the
+    // same way, and a closed box of walls round its footprint (walls only;
+    // the game's own walls face one way only, so copied ones leave a copy
+    // open at the back).
+    const std::vector<Placement> *copies = nullptr;
+    const std::vector<HitsTriangle> *extra = nullptr;
+    // An original triangle (corners, normal) to leave out.
+    std::function<bool(const float *corners, const float *normal)> drop;
+};
+
+// The block (its bytes as loaded at address h) rebuilt for address at.
+// Empty when nothing changes or the block is not what this expects.
+std::vector<std::uint8_t> rebuild_hits(const std::vector<std::uint8_t> &src, std::uint32_t h, const HitsEdit &edit,
+                                       std::uint32_t at, std::uint32_t &added, std::uint32_t &dropped) {
+    added = dropped = 0;
     std::vector<std::uint8_t> out;
-    const std::uint32_t size = m.load32(h + 4u);
-    if (m.load32(h) != kHitsMagic || size < 0x28u || size > 0x200000u) return out;
-    std::vector<std::uint8_t> src(size);
-    m.copy_out(h, src);
+    const std::uint32_t size = static_cast<std::uint32_t>(src.size());
+    if (size < 0x28u || rd32(src, 0) != kHitsMagic) return out;
     const std::uint32_t cell_x = rd32(src, 8), cell_z = rd32(src, 0xC), cols = rd32(src, 0x10), rows = rd32(src, 0x14);
     if (cell_x == 0u || cell_z == 0u || cols == 0u || rows == 0u || cols * rows > 4096u || rd32(src, 0x18) != 0u ||
         rd32(src, 0x1C) != 0u || rd32(src, 0x20) != h + 0x28u)
         return out;
     const std::uint32_t tris = rd32(src, 0x24), cells = cols * rows;
     if (tris < h + 0x28u + cells * 4u || tris >= h + size) return out;
-    // The original lists, as triangle indexes.
     std::vector<std::vector<std::uint32_t>> lists(cells);
     std::uint32_t count = 0;
     for (std::uint32_t c = 0; c < cells; ++c) {
@@ -421,82 +447,73 @@ std::vector<std::uint8_t> rebuild_hits(GuestMemory &m, std::uint32_t h, const st
         }
     }
     std::vector<std::uint8_t> triangles(src.begin() + (tris - h), src.begin() + (tris - h) + count * kTriangleSize);
-    // Copies of the triangles under each placement.
-    for (const Placement &pl : placements) {
-        constexpr float kMargin = 60.0f;
+    // Originals left out.
+    if (edit.drop) {
+        std::vector<std::uint8_t> gone(count, 0);
         for (std::uint32_t i = 0; i < count; ++i) {
             float f[12];
             std::memcpy(f, triangles.data() + i * kTriangleSize + 4u, sizeof f);
-            bool inside = true;
-            for (int k = 0; k < 9 && inside; k += 3)
-                inside = f[k] >= pl.lo[0] - kMargin && f[k] <= pl.hi[0] + kMargin && f[k + 2] >= pl.lo[1] - kMargin &&
-                         f[k + 2] <= pl.hi[1] + kMargin;
-            if (!inside) continue;
-            for (int k = 0; k < 9; k += 3) pl.apply(f[k], f[k + 1], f[k + 2]);
-            const float nx = f[9] * pl.cs + f[11] * pl.sn, nz = -f[9] * pl.sn + f[11] * pl.cs;
-            f[9] = nx;
-            f[11] = nz;
-            const float d = -(f[9] * f[0] + f[10] * f[1] + f[11] * f[2]);
-            const std::size_t o = triangles.size();
-            triangles.resize(o + kTriangleSize);
-            std::memcpy(triangles.data() + o, src.data() + (tris - h) + i * kTriangleSize, 4);  // same surface
-            std::memcpy(triangles.data() + o + 4u, f, sizeof f);
-            std::memcpy(triangles.data() + o + 52u, &d, 4);
-            const std::uint32_t index = static_cast<std::uint32_t>(o / kTriangleSize);
-            float lo[2] = {std::min({f[0], f[3], f[6]}), std::min({f[2], f[5], f[8]})};
-            float hi[2] = {std::max({f[0], f[3], f[6]}), std::max({f[2], f[5], f[8]})};
-            for (std::uint32_t cx = 0; cx < cols; ++cx) {
-                if (hi[0] < static_cast<float>(cx * cell_x) || lo[0] > static_cast<float>((cx + 1u) * cell_x)) continue;
-                for (std::uint32_t cz = 0; cz < rows; ++cz) {
-                    if (hi[1] < static_cast<float>(cz * cell_z) || lo[1] > static_cast<float>((cz + 1u) * cell_z)) continue;
-                    lists[cx * rows + cz].push_back(index);
-                }
+            if (edit.drop(f, f + 9)) { gone[i] = 1; ++dropped; }
+        }
+        if (dropped != 0u)
+            for (auto &l : lists) l.erase(std::remove_if(l.begin(), l.end(), [&](std::uint32_t i) { return gone[i] != 0; }), l.end());
+    }
+    auto file = [&](std::uint32_t index, const float *f) {
+        const float lo[2] = {std::min({f[0], f[3], f[6]}), std::min({f[2], f[5], f[8]})};
+        const float hi[2] = {std::max({f[0], f[3], f[6]}), std::max({f[2], f[5], f[8]})};
+        const int c0 = std::max(0, static_cast<int>(std::floor(lo[0] / cell_x))), c1 = std::min<int>(cols - 1, static_cast<int>(std::floor(hi[0] / cell_x)));
+        const int r0 = std::max(0, static_cast<int>(std::floor(lo[1] / cell_z))), r1 = std::min<int>(rows - 1, static_cast<int>(std::floor(hi[1] / cell_z)));
+        for (int cx = c0; cx <= c1; ++cx)
+            for (int cz = r0; cz <= r1; ++cz) lists[static_cast<std::uint32_t>(cx) * rows + static_cast<std::uint32_t>(cz)].push_back(index);
+    };
+    // A triangle from corners; its normal from the winding.
+    auto add = [&](std::uint32_t flags, const float *p) {
+        const float e1[3] = {p[3] - p[0], p[4] - p[1], p[5] - p[2]}, e2[3] = {p[6] - p[0], p[7] - p[1], p[8] - p[2]};
+        float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+        const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (!(len > 0.0f)) return;
+        for (float &v : n) v /= len;
+        const float f[13] = {p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], n[0], n[1], n[2],
+                             -(n[0] * p[0] + n[1] * p[1] + n[2] * p[2])};
+        const std::size_t o = triangles.size();
+        triangles.resize(o + kTriangleSize);
+        std::memcpy(triangles.data() + o, &flags, 4);
+        std::memcpy(triangles.data() + o + 4u, f, sizeof f);
+        file(static_cast<std::uint32_t>(o / kTriangleSize), f);
+        ++added;
+    };
+    if (edit.copies != nullptr) {
+        for (const Placement &pl : *edit.copies) {
+            constexpr float kMargin = 60.0f;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                float f[12];
+                std::memcpy(f, triangles.data() + i * kTriangleSize + 4u, sizeof f);
+                bool inside = true;
+                for (int k = 0; k < 9 && inside; k += 3)
+                    inside = f[k] >= pl.lo[0] - kMargin && f[k] <= pl.hi[0] + kMargin && f[k + 2] >= pl.lo[1] - kMargin &&
+                             f[k + 2] <= pl.hi[1] + kMargin;
+                if (!inside) continue;
+                for (int k = 0; k < 9; k += 3) pl.apply(f[k], f[k + 1], f[k + 2]);
+                std::uint32_t flags;
+                std::memcpy(&flags, triangles.data() + i * kTriangleSize, 4);
+                add(flags, f);  // same winding, so the same side faces out
             }
-            ++added;
+            if (!(pl.foot_lo[0] < pl.foot_hi[0]) || !(pl.foot_lo[1] < pl.foot_hi[1])) continue;
+            float corner[4][3] = {{pl.foot_lo[0], 0, pl.foot_lo[1]}, {pl.foot_hi[0], 0, pl.foot_lo[1]},
+                                  {pl.foot_hi[0], 0, pl.foot_hi[1]}, {pl.foot_lo[0], 0, pl.foot_hi[1]}};
+            for (auto &c : corner) pl.apply(c[0], c[1], c[2]);
+            const float y0 = pl.base + pl.dy - 300.0f, y1 = pl.top + pl.dy;
+            for (int s = 0; s < 4; ++s) {
+                const float *a = corner[s], *b = corner[(s + 1) % 4];
+                const float q[4][9] = {{a[0], y0, a[2], b[0], y0, b[2], a[0], y1, a[2]}, {b[0], y0, b[2], b[0], y1, b[2], a[0], y1, a[2]},
+                                       {a[0], y0, a[2], a[0], y1, a[2], b[0], y0, b[2]}, {b[0], y0, b[2], a[0], y1, a[2], b[0], y1, b[2]}};
+                for (const auto &t : q) add(0u, t);  // one face, then the other
+            }
         }
     }
-    // A closed box of walls round each copy's footprint, facing out and in
-    // (the game's own walls face one way only and only where the original
-    // can be reached, so the copied ones leave a copy open at the back).
-    for (const Placement &pl : placements) {
-        if (!(pl.foot_lo[0] < pl.foot_hi[0]) || !(pl.foot_lo[1] < pl.foot_hi[1])) continue;
-        float corner[4][3] = {{pl.foot_lo[0], 0, pl.foot_lo[1]}, {pl.foot_hi[0], 0, pl.foot_lo[1]},
-                              {pl.foot_hi[0], 0, pl.foot_hi[1]}, {pl.foot_lo[0], 0, pl.foot_hi[1]}};
-        for (auto &c : corner) pl.apply(c[0], c[1], c[2]);
-        const float y0 = pl.base + pl.dy - 300.0f, y1 = pl.top + pl.dy;
-        auto add = [&](const float *p0, const float *p1, const float *p2) {
-            const float e1[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]}, e2[3] = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
-            float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
-            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-            if (len <= 0.0f) return;
-            for (float &v : n) v /= len;
-            float f[13] = {p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], n[0], n[1], n[2],
-                           -(n[0] * p0[0] + n[1] * p0[1] + n[2] * p0[2])};
-            const std::size_t o = triangles.size();
-            triangles.resize(o + kTriangleSize);
-            const std::uint32_t flags = 0;  // the game's own walls use 0
-            std::memcpy(triangles.data() + o, &flags, 4);
-            std::memcpy(triangles.data() + o + 4u, f, sizeof f);
-            const std::uint32_t index = static_cast<std::uint32_t>(o / kTriangleSize);
-            const float lo[2] = {std::min({p0[0], p1[0], p2[0]}), std::min({p0[2], p1[2], p2[2]})};
-            const float hi[2] = {std::max({p0[0], p1[0], p2[0]}), std::max({p0[2], p1[2], p2[2]})};
-            for (std::uint32_t cx = 0; cx < cols; ++cx) {
-                if (hi[0] < static_cast<float>(cx * cell_x) || lo[0] > static_cast<float>((cx + 1u) * cell_x)) continue;
-                for (std::uint32_t cz = 0; cz < rows; ++cz) {
-                    if (hi[1] < static_cast<float>(cz * cell_z) || lo[1] > static_cast<float>((cz + 1u) * cell_z)) continue;
-                    lists[cx * rows + cz].push_back(index);
-                }
-            }
-            ++added;
-        };
-        for (int s = 0; s < 4; ++s) {
-            const float *a = corner[s], *b = corner[(s + 1) % 4];
-            const float a0[3] = {a[0], y0, a[2]}, a1[3] = {a[0], y1, a[2]}, b0[3] = {b[0], y0, b[2]}, b1[3] = {b[0], y1, b[2]};
-            add(a0, b0, a1); add(b0, b1, a1);  // one face
-            add(a0, a1, b0); add(b0, a1, b1);  // and the other
-        }
-    }
-    if (added == 0u) return out;
+    if (edit.extra != nullptr)
+        for (const HitsTriangle &t : *edit.extra) add(t.flags, t.p);
+    if (added == 0u && dropped == 0u) return out;
     // Header | cell table | lists | triangles (the game's own order: the
     // block's size then ends the triangle array exactly, as the adapter's
     // navmesh reader expects).
@@ -546,10 +563,138 @@ bool floor_height(GuestMemory &m, std::uint32_t h, float x, float z, float &y) {
     return found;
 }
 
+// PSPRECOMP_MHFU_VILLAGE_GROUND: "1" (the default area) or "x0,z0,x1,z1[,step]".
+GroundSpec parse_ground() {
+    GroundSpec g;
+    const char *env = std::getenv("PSPRECOMP_MHFU_VILLAGE_GROUND");
+    if (env == nullptr || *env == '\0' || std::string(env) == "0") return g;
+    g.on = true;
+    float v[5];
+    const int n = std::sscanf(env, "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]);
+    if (n >= 4) { g.x0 = v[0]; g.z0 = v[1]; g.x1 = v[2]; g.z1 = v[3]; }
+    if (n >= 5) g.step = v[4];
+    return g;
+}
+
+// ---- Layout ----
+// What to change in the village: copies of its pieces and new ground. From
+// the switches (PSPRECOMP_MHFU_VILLAGE_BUILD, PSPRECOMP_MHFU_VILLAGE_GROUND)
+// or from a layout file (PSPRECOMP_MHFU_VILLAGE_LAYOUT), which is read again
+// whenever it is saved, while the game runs.
+struct Layout {
+    std::vector<Copy> copies;
+    GroundSpec ground;
+    bool empty() const { return copies.empty() && !ground.on; }
+};
+
+// A layout file, one change a line ('#' starts a comment):
+//   ground [x0 z0 x1 z1 [step]]      new ground over that area (default area if left out)
+//   copy MESH DX DZ [DY|g [TURN]]    a copy of village mesh MESH moved by DX, DZ
+//                                    (DY up, or g: set on the ground), turned TURN degrees
+// See profiles/mhfu/layouts/README.md.
+bool parse_layout(std::istream &in, Layout &out, std::string &error) {
+    out = Layout{};
+    std::string line;
+    int number = 0;
+    auto number_from = [](const std::string &word, float &v) {
+        char *end = nullptr;
+        v = std::strtof(word.c_str(), &end);
+        return end != word.c_str() && *end == '\0';
+    };
+    while (std::getline(in, line)) {
+        ++number;
+        if (const std::size_t hash = line.find('#'); hash != std::string::npos) line.resize(hash);
+        std::istringstream words(line);
+        std::vector<std::string> w;
+        for (std::string word; words >> word;) w.push_back(word);
+        if (w.empty()) continue;
+        auto fail = [&](const char *why) {
+            error = "line " + std::to_string(number) + ": " + why;
+            return false;
+        };
+        if (w[0] == "ground") {
+            GroundSpec g;
+            g.on = true;
+            float v[5];
+            const std::size_t n = w.size() - 1;
+            if (n != 0 && n != 4 && n != 5) return fail("ground takes no numbers, or x0 z0 x1 z1 [step]");
+            for (std::size_t k = 0; k < n; ++k)
+                if (!number_from(w[k + 1], v[k])) return fail("ground: not a number");
+            if (n >= 4) { g.x0 = v[0]; g.z0 = v[1]; g.x1 = v[2]; g.z1 = v[3]; }
+            if (n == 5) g.step = v[4];
+            if (!(g.x0 < g.x1 && g.z0 < g.z1)) return fail("ground: x0 must be below x1 and z0 below z1");
+            if (g.x0 < 0.0f || g.z0 < 0.0f || g.x1 > 20040.0f || g.z1 > 20040.0f)
+                return fail("ground: the village's collision grid covers 0..20040 on both axes");
+            out.ground = g;
+        } else if (w[0] == "copy") {
+            if (w.size() < 4 || w.size() > 6) return fail("copy MESH DX DZ [DY|g [TURN]]");
+            Copy c{-1, 0.0f, 0.0f, 0.0f, 0.0f, true};
+            float mesh = 0;
+            if (!number_from(w[1], mesh) || !number_from(w[2], c.dx) || !number_from(w[3], c.dz)) return fail("copy: not a number");
+            c.mesh = static_cast<int>(mesh);
+            if (c.mesh < 0 || c.mesh >= kVillageMeshes || static_cast<float>(c.mesh) != mesh) return fail("copy: the village has meshes 0..21");
+            if (w.size() > 4 && w[4] != "g") {
+                if (!number_from(w[4], c.dy)) return fail("copy: DY is a number or g");
+                c.ground = false;
+            }
+            if (w.size() > 5 && !number_from(w[5], c.turn)) return fail("copy: TURN is a number");
+            out.copies.push_back(c);
+        } else {
+            return fail("unknown word (ground, copy)");
+        }
+    }
+    return true;
+}
+
+Layout layout_from_switches() {
+    Layout l;
+    l.copies = parse_copies();
+    l.ground = parse_ground();
+    return l;
+}
+
+// The layout file, read again when its time changes (checked twice a second).
+struct LayoutFile {
+    std::string path;
+    std::filesystem::file_time_type seen{};
+    bool have = false;
+    unsigned tick = 0;
+    // True when a new layout was read into out.
+    bool poll(Layout &out) {
+        if (path.empty() || tick++ % 30u != 0u) return false;
+        std::error_code ec;
+        const auto when = std::filesystem::last_write_time(path, ec);
+        if (ec || (have && when == seen)) return false;
+        seen = when;
+        have = true;
+        std::ifstream in(path);
+        if (!in) return false;
+        Layout next;
+        std::string error;
+        if (!parse_layout(in, next, error)) {
+            std::fprintf(stderr, "[stage] layout %s not used: %s\n", path.c_str(), error.c_str());
+            return false;
+        }
+        std::fprintf(stderr, "[stage] layout %s: %zu copies, %s\n", path.c_str(), next.copies.size(),
+                     next.ground.on ? "new ground" : "no new ground");
+        out = std::move(next);
+        return true;
+    }
+};
+
 psprecomp::Runtime *g_rt = nullptr;
-std::uint32_t g_wall_original = 0, g_wall_ours = 0;  // pointer values (block + 8)
-std::vector<Placement> g_placements;
+// Pointer values: the game's and ours (model: the PMO; walls and floor: block + 8).
 std::uint32_t g_original = 0, g_original_data = 0, g_ours = 0, g_failed_for = 0;
+std::uint32_t g_wall_original = 0, g_wall_ours = 0, g_floor_original = 0, g_floor_ours = 0;
+// Blocks of ours the game may still be drawing from: freed a few vblanks
+// after the game was pointed elsewhere (its display lists CALL into them).
+std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;
+unsigned g_vblank = 0;
+constexpr unsigned kFreeAfter = 8u;
+
+void free_later(std::uint32_t block) {
+    if (block != 0u) g_free_later.emplace_back(block, g_vblank + kFreeAfter);
+}
 
 bool village_pmo(GuestMemory &m, std::uint32_t p) {
     if (p < 0x08800000u || p >= 0x0A000000u || (p & 3u) != 0u) return false;
@@ -557,44 +702,207 @@ bool village_pmo(GuestMemory &m, std::uint32_t p) {
            m.load16(p + 0x1Cu) == kVillageMeshes;
 }
 
-} // namespace
+// A block of the village's (same DATA.BIN pack as the model), or 0.
+std::uint32_t village_block(GuestMemory &m, std::uint32_t pointer, std::uint32_t pmo) {
+    const std::uint32_t h = m.load32(pointer) - 8u;
+    if (h < pmo || h >= pmo + 0x100000u || m.load32(h) != kHitsMagic) return 0u;
+    const std::uint32_t size = m.load32(h + 4u);
+    return size >= 0x28u && size <= 0x200000u ? h : 0u;
+}
 
-namespace {
 
-// The village's wall block with the copies' walls, once the village's own
-// block is the current one (it lives in the same DATA.BIN pack as the model).
-bool g_walls_done = false;
-void place_walls(psprecomp::Runtime &rt) {
-    if (g_walls_done || g_placements.empty()) return;
+// Rebuilds the block (the game's own, at h) with the edit and points the
+// game at the result; the previous one of ours is freed later. With
+// nothing to change the game gets its own block back.
+void swap_block(psprecomp::Runtime &rt, std::uint32_t pointer, std::uint32_t h, const HitsEdit &edit, std::uint32_t &original,
+                std::uint32_t &ours, const char *what) {
     GuestMemory &m = rt.memory();
-    const std::uint32_t h = m.load32(kWallPointer) - 8u;
-    if (h < g_original || h >= g_original + 0x100000u) return;  // not the village's walls (yet)
-    g_walls_done = true;
-    std::uint32_t added = 0;
-    const std::size_t size = rebuild_hits(m, h, g_placements, 0u, added).size();
-    if (size == 0u) {
-        std::fprintf(stderr, "[stage] village walls: nothing to copy\n");
+    std::vector<std::uint8_t> src(m.load32(h + 4u));
+    m.copy_out(h, src);
+    std::uint32_t added = 0, dropped = 0;
+    const std::size_t size = rebuild_hits(src, h, edit, 0u, added, dropped).size();
+    const std::uint32_t at = size == 0u ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(size));
+    if (size != 0u && at == 0u) std::fprintf(stderr, "[stage] no mod memory for the village %s (%zu bytes)\n", what, size);
+    if (ours != 0u) free_later(ours - 8u);
+    if (at == 0u) {
+        m.store32(pointer, h + 8u);
+        ours = 0;
         return;
     }
-    const std::uint32_t at = vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(size));
-    if (at == 0u) return;
-    const std::vector<std::uint8_t> block = rebuild_hits(m, h, g_placements, at, added);
-    m.copy_in(at, block);
-    g_wall_original = h + 8u;
-    g_wall_ours = at + 8u;
-    m.store32(kWallPointer, g_wall_ours);
-    std::fprintf(stderr, "[stage] village walls at 0x%08X: %u triangles added (was 0x%08X)\n", at, added, h);
+    m.copy_in(at, rebuild_hits(src, h, edit, at, added, dropped));
+    original = h + 8u;
+    ours = at + 8u;
+    m.store32(pointer, ours);
+    std::fprintf(stderr, "[stage] village %s at 0x%08X: %u triangles added, %u left out (was 0x%08X)\n", what, at, added,
+                 dropped, h);
+}
+
+// The zone as the game had it, to put back when the ground changes.
+std::uint32_t g_zone = 0;
+std::uint32_t g_zone_original[8];
+
+void restore_camera_zone(GuestMemory &m) {
+    if (g_zone == 0u) return;
+    for (int k = 0; k < 8; ++k) m.store32(g_zone + 4u * k, g_zone_original[k]);
+}
+
+// The village's camera zones (pack part 4; the pack starts 0x40 before the
+// PMO, a u32 count then offset/size pairs). The camera follows the hunter
+// only inside a zone; outside them it falls back to a fixed view of the
+// plaza (eye 11088, 138, 12611). A zone record has 0.7f at +0x10 and at
+// +0x14 a pointer to its area: four corners, their x values then their z
+// values (the main zone: x 4820..13796, z 5568..14310; run pk2 against pk1,
+// 2026-12-19). The main zone is the one round the plaza; it is grown to
+// cover the new ground, corners kept in the game's order (SW, NE, NW, SE).
+bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
+    const std::uint32_t pack = pmo - 0x40u;
+    if (m.load32(pack) < 5u || m.load32(pack + 4u) != 0x40u) return false;
+    const std::uint32_t part = pack + m.load32(pack + 4u + 8u * 4u), size = m.load32(pack + 8u + 8u * 4u);
+    if (size == 0u || size > 0x10000u) return false;
+    auto f = [&m](std::uint32_t a) { return std::bit_cast<float>(m.load32(a)); };
+    for (std::uint32_t o = 0; o + 0x18u <= size; o += 2u) {
+        const std::uint32_t r = part + o;
+        if (m.load16(r + 0x10u) != 0x3333u || m.load16(r + 0x12u) != 0x3F33u) continue;  // 0.7f, record + 0x10
+        const std::uint32_t area = m.load16(r + 0x14u) | (static_cast<std::uint32_t>(m.load16(r + 0x16u)) << 16);
+        if (area < part || area + 32u > part + size || (area & 3u) != 0u) continue;
+        float x[4], z[4];
+        for (int k = 0; k < 4; ++k) { x[k] = f(area + 4u * k); z[k] = f(area + 16u + 4u * k); }
+        const float lx = std::min({x[0], x[1], x[2], x[3]}), hx = std::max({x[0], x[1], x[2], x[3]});
+        const float lz = std::min({z[0], z[1], z[2], z[3]}), hz = std::max({z[0], z[1], z[2], z[3]});
+        if (!(lx < 10300.0f && hx > 10300.0f && lz < 11150.0f && hz > 11150.0f)) continue;  // round the plaza
+        if (g_zone != area) {
+            g_zone = area;
+            for (int k = 0; k < 8; ++k) g_zone_original[k] = m.load32(area + 4u * k);
+        }
+        const float nx[4] = {std::min(lx, g.x0), std::max(hx, g.x1), std::min(lx, g.x0), std::max(hx, g.x1)};
+        const float nz[4] = {std::max(hz, g.z1), std::min(lz, g.z0), std::min(lz, g.z0), std::max(hz, g.z1)};
+        for (int k = 0; k < 4; ++k) {
+            m.store32(area + 4u * k, std::bit_cast<std::uint32_t>(nx[k]));
+            m.store32(area + 16u + 4u * k, std::bit_cast<std::uint32_t>(nz[k]));
+        }
+        std::fprintf(stderr, "[stage] village camera zone at 0x%08X: x %.0f..%.0f z %.0f..%.0f -> x %.0f..%.0f z %.0f..%.0f\n", area, lx, hx,
+                     lz, hz, nx[0], nx[1], nz[1], nz[0]);
+        return true;
+    }
+    std::fprintf(stderr, "[stage] village camera zone not found\n");
+    return false;
+}
+
+
+// A block of ours the game has replaced (a new stage) is freed.
+void release_if_replaced(GuestMemory &m, std::uint32_t pointer, std::uint32_t &ours) {
+    if (ours != 0u && m.load32(pointer) != ours) {
+        vcs::mod::mod_free(ours - 8u);
+        ours = 0;
+    }
+}
+
+// Applies the layout to the village (the game's own model at p, floor and
+// walls blocks at floor and walls), replacing what was applied before.
+void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::uint32_t floor, std::uint32_t walls) {
+    GuestMemory &m = rt.memory();
+    std::vector<std::uint8_t> src(kVillagePmoSize);
+    m.copy_out(p, src);
+    Ground ground;
+    restore_camera_zone(m);
+    if (layout.ground.on) {
+        std::vector<std::uint8_t> floor_bytes(m.load32(floor + 4u));
+        m.copy_out(floor, floor_bytes);
+        // The village's walls from above: each triangle's two corners
+        // farthest apart.
+        std::vector<WallSegment> segments;
+        const std::uint32_t t0 = m.load32(walls + 0x24u), wall_end = walls + m.load32(walls + 4u);
+        for (std::uint32_t t = t0; t + kTriangleSize <= wall_end; t += kTriangleSize) {
+            float v[9];
+            for (int k = 0; k < 9; ++k) v[k] = std::bit_cast<float>(m.load32(t + 4u + 4u * k));
+            int a = 0, b = 1;
+            float best = -1.0f;
+            for (int u = 0; u < 3; ++u)
+                for (int w = u + 1; w < 3; ++w) {
+                    const float d = (v[u * 3] - v[w * 3]) * (v[u * 3] - v[w * 3]) + (v[u * 3 + 2] - v[w * 3 + 2]) * (v[u * 3 + 2] - v[w * 3 + 2]);
+                    if (d > best) { best = d; a = u; b = w; }
+                }
+            if (best > 1.0f) segments.push_back({v[a * 3], v[a * 3 + 2], v[b * 3], v[b * 3 + 2]});
+        }
+        if (make_ground(layout.ground, src, floor_bytes, floor, segments, ground) && !ground.groups.empty()) {
+            widen_camera_zone(m, p, layout.ground);
+            std::fprintf(stderr, "[stage] new ground: %d quads drawn, %zu floor triangles (%d island quads re-laid), %zu edge walls, %zu groups\n",
+                         ground.drawn, ground.floor.size(), ground.patched, ground.walls.size(), ground.groups.size());
+        }
+    }
+    // Copies land on the new ground where there is some, else on the village floor.
+    Built built = build(src, layout.copies,
+                        [&m, floor, &ground](float x, float z, float &y) {
+                            return ground.height(x, z, y) || floor_height(m, floor, x, z, y);
+                        },
+                        ground.groups);
+    const std::uint32_t at =
+        built.copies == 0 && built.generated == 0 ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.bytes.size()));
+    if ((built.copies != 0 || built.generated != 0) && at == 0u)
+        std::fprintf(stderr, "[stage] no mod memory for the village model (%zu bytes)\n", built.bytes.size());
+    if (g_ours != 0u) free_later(g_ours);
+    if (at == 0u) {  // nothing (more) to change: the game's own model
+        if (g_ours != 0u) {
+            m.store32(kStageModel + 4u, g_original_data);
+            m.store32(kStageModel, g_original);
+        }
+        g_ours = 0;
+        g_failed_for = p;
+    } else {
+        m.copy_in(at, built.bytes);
+        if (g_ours == 0u) {
+            g_original = p;
+            g_original_data = m.load32(kStageModel + 4u);
+        }
+        g_ours = at;
+        g_failed_for = 0;
+        m.store32(kStageModel + 4u, at + rd32(built.bytes, 0x34));  // the streams, now read from RAM
+        m.store32(kStageModel, at);
+        std::fprintf(stderr, "[stage] village model at 0x%08X: %d copies (%u vertices moved), %d new groups, %zu bytes (was 0x%08X, mesh data 0x%08X)\n",
+                     at, built.copies, built.vertices, built.generated, built.bytes.size(), p, g_original_data);
+    }
+
+    // Walls: the copies' walls, the new ground's outer edge, and the
+    // village's edge walls left out where new walkable ground is behind
+    // (or in front of) them.
+    HitsEdit wall_edit;
+    wall_edit.copies = &built.placements;
+    wall_edit.extra = &ground.walls;
+    if (!ground.open.empty())
+        wall_edit.drop = [&ground](const float *f, const float *n) {
+            const float h = std::sqrt(n[0] * n[0] + n[2] * n[2]);
+            if (h < 0.5f) return false;
+            const float cx = (f[0] + f[3] + f[6]) / 3.0f, cz = (f[2] + f[5] + f[8]) / 3.0f;
+            for (float d = 100.0f; d <= 400.0f; d += 100.0f) {
+                const float ux = n[0] / h * d, uz = n[2] / h * d;
+                if (ground.is_open(cx - ux, cz - uz) || ground.is_open(cx + ux, cz + uz)) return true;
+            }
+            return false;
+        };
+    swap_block(rt, kWallPointer, walls, wall_edit, g_wall_original, g_wall_ours, "walls");
+    HitsEdit floor_edit;
+    floor_edit.extra = &ground.floor;
+    if (!ground.floor.empty()) floor_edit.drop = [](const float *f, const float *) { return is_skirt(f); };
+    swap_block(rt, kFloorPointer, floor, floor_edit, g_floor_original, g_floor_ours, "floor");
 }
 
 } // namespace
 
 void stage_edit_vblank(psprecomp::Runtime &rt) {
-    static const std::vector<Copy> copies = parse_copies();
-    if (copies.empty()) return;
+    static LayoutFile file = [] {
+        LayoutFile f;
+        if (const char *path = std::getenv("PSPRECOMP_MHFU_VILLAGE_LAYOUT"); path != nullptr) f.path = path;
+        return f;
+    }();
+    static Layout layout = layout_from_switches();
+    static bool changed = false;
+    if (file.path.empty() && layout.empty()) return;
+    ++g_vblank;
+    if (file.poll(layout)) changed = true;
     GuestMemory &m = rt.memory();
     if (g_rt == nullptr) {
         g_rt = &rt;
-        // A console reset frees mod memory: give the game its own model and walls back first.
+        // A console reset frees mod memory: give the game its own model and blocks back first.
         vcs::lua_console_on_reset([] {
             if (g_rt == nullptr) return;
             GuestMemory &mem = g_rt->memory();
@@ -603,50 +911,48 @@ void stage_edit_vblank(psprecomp::Runtime &rt) {
                 mem.store32(kStageModel + 4u, g_original_data);
             }
             if (g_wall_ours != 0u && mem.load32(kWallPointer) == g_wall_ours) mem.store32(kWallPointer, g_wall_original);
-            g_ours = g_wall_ours = 0;
-            g_placements.clear();
+            if (g_floor_ours != 0u && mem.load32(kFloorPointer) == g_floor_ours) mem.store32(kFloorPointer, g_floor_original);
+            g_ours = g_wall_ours = g_floor_ours = 0;
+            g_free_later.clear();  // all mod memory goes with the reset
+            g_zone = 0;
         });
     }
-    if (g_wall_ours != 0u && m.load32(kWallPointer) != g_wall_ours) {  // the game has its own walls in again
-        vcs::mod::mod_free(g_wall_ours - 8u);
-        g_wall_ours = 0;
-        g_walls_done = false;
+    for (std::size_t i = 0; i < g_free_later.size();) {
+        if (static_cast<int>(g_vblank - g_free_later[i].second) >= 0) {
+            vcs::mod::mod_free(g_free_later[i].first);
+            g_free_later[i] = g_free_later.back();
+            g_free_later.pop_back();
+        } else {
+            ++i;
+        }
     }
+    release_if_replaced(m, kWallPointer, g_wall_ours);
+    release_if_replaced(m, kFloorPointer, g_floor_ours);
     const std::uint32_t p = m.load32(kStageModel);
     if (g_ours != 0u && p == g_ours) {
-        place_walls(rt);
+        // In the village with our model: apply a changed layout over the
+        // game's own model and blocks.
+        if (!changed) return;
+        changed = false;
+        const std::uint32_t floor = g_floor_ours != 0u ? g_floor_original - 8u : village_block(m, kFloorPointer, g_original);
+        const std::uint32_t walls = g_wall_ours != 0u ? g_wall_original - 8u : village_block(m, kWallPointer, g_original);
+        if (floor != 0u && walls != 0u) apply(rt, layout, g_original, floor, walls);
         return;
     }
     if (g_ours != 0u) {  // the stage changed under us: the record is someone else's now
         vcs::mod::mod_free(g_ours);
         g_ours = 0;
-        g_placements.clear();
+        g_zone = 0;
     }
-    if (p == g_failed_for || !village_pmo(m, p)) return;
-    // Wait for the village's own floor (same pack) so copies can follow the ground.
-    const std::uint32_t floor = m.load32(kFloorPointer) - 8u;
-    if (floor < p || floor >= p + 0x100000u || m.load32(floor) != kHitsMagic) return;
-    std::vector<std::uint8_t> src(kVillagePmoSize);
-    m.copy_out(p, src);
-    Built built = build(src, copies, [&m, floor](float x, float z, float &y) { return floor_height(m, floor, x, z, y); });
-    if (built.copies == 0) { g_failed_for = p; return; }
-    const std::uint32_t at = vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.bytes.size()));
-    if (at == 0u) {
-        std::fprintf(stderr, "[stage] no mod memory for the village model (%zu bytes)\n", built.bytes.size());
-        g_failed_for = p;
-        return;
-    }
-    m.copy_in(at, built.bytes);
-    g_original = p;
-    g_original_data = m.load32(kStageModel + 4u);
-    g_ours = at;
-    g_placements = built.placements;
-    g_walls_done = false;
-    m.store32(kStageModel + 4u, at + rd32(built.bytes, 0x34));  // the streams, now read from RAM
-    m.store32(kStageModel, at);
-    std::fprintf(stderr, "[stage] village model at 0x%08X: %d copies, %u vertices moved, %zu bytes (was 0x%08X, mesh data 0x%08X)\n",
-                 at, built.copies, built.vertices, built.bytes.size(), p, g_original_data);
-    place_walls(rt);
+    if (!village_pmo(m, p)) return;
+    if (p == g_failed_for && !changed) return;
+    // Wait for the village's own floor and walls (same pack), so copies can
+    // follow the ground and the edit has its blocks.
+    const std::uint32_t floor = g_floor_ours != 0u ? g_floor_original - 8u : village_block(m, kFloorPointer, p);
+    const std::uint32_t walls = g_wall_ours != 0u ? g_wall_original - 8u : village_block(m, kWallPointer, p);
+    if (floor == 0u || walls == 0u) return;
+    changed = false;
+    apply(rt, layout, p, floor, walls);
 }
 
 } // namespace mhfu
