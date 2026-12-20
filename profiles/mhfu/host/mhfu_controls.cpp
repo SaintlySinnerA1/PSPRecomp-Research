@@ -522,6 +522,7 @@ void modern_controls_set_menu_open(bool open) { g_menu_open.store(open, std::mem
 bool modern_controls_menu_open() { return g_enabled && g_menu_open.load(std::memory_order_relaxed); }
 
 void modern_controls_set_view_turn(float radians) { g_view_turn.store(radians, std::memory_order_relaxed); }
+float modern_controls_view_turn() { return g_view_turn.load(std::memory_order_relaxed); }
 
 void modern_controls_set_bowgun_drawn(bool drawn) { g_bowgun_drawn.store(drawn, std::memory_order_relaxed); }
 

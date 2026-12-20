@@ -37,4 +37,5 @@ bool modern_controls_menu_open();
 // The free camera's turn (radians) away from the game's own view: the keys
 // turn the stick by it so W still walks away from the camera.
 void modern_controls_set_view_turn(float radians);
+float modern_controls_view_turn();
 } // namespace mhfu

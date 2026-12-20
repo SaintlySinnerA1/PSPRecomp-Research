@@ -45,7 +45,34 @@ hide MESH
 - **`hide`**: village mesh `MESH` is not drawn. Copies of it still are,
   and its walls and floor stay, so a hidden piece is still solid.
 
+## In-game editor
+
+With a layout file set (it may not exist yet), press **F6** in the village.
+The keys stop moving the hunter and edit the layout instead; F6 again gives
+them back. A panel at the top left shows the selected piece and the keys.
+
+| Key | |
+|---|---|
+| W A S D, or hold the left mouse button and move the mouse | move the piece (W is away from the camera) |
+| Q E, or hold the right mouse button and move the mouse | turn it |
+| R F | raise, lower (it then keeps that height) |
+| G | back on the ground |
+| Shift | faster |
+| Tab (Shift+Tab) | next (previous) piece |
+| X | the piece nearest the hunter |
+| N | a new piece in front of the hunter (a copy of the selected piece's mesh, or of the hunter's house) |
+| [ ] | change the piece's mesh, in the same place |
+| Delete | remove the piece |
+| H | hide the village's own mesh nearest the hunter, or show it again |
+| Enter | save to the layout file |
+| U | back to the layout file as saved |
+
+The village is rebuilt about ten times a second while a piece moves (about
+15 ms each). Saving keeps the comment lines at the top of the file and
+writes the rest from the layout: other comments are not kept. Editing the
+file by hand while the editor is open replaces unsaved changes.
+
 How it works, and what is still missing, is in `../LEARNINGS.md` ("A bigger
-Pokke" and "New ground round Pokke").
+Pokke", "New ground round Pokke" and "The in-game village editor").
 
 `pokke_bigger.txt` is an example.

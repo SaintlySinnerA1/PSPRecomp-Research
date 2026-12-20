@@ -3430,3 +3430,60 @@ check the inputs harder before suspecting the renderer: the frames were
 not identical (one transform turns every frame), the printed summaries
 just did not show it. Hash everything, diff, then bisect by leaving draws
 out.
+
+## 2026-12-19: The in-game village editor
+
+**What it is.** With a layout file set (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`;
+the file may not exist yet), F6 in the village opens an editor on the
+layout (keys in `layouts/README.md`). It edits the same `Layout` the file
+poller fills, marks it changed, and the normal `apply` rebuilds the
+village; Enter writes the layout back to the file (comment lines at the
+top kept, through a temporary file and a rename), and the poller is told
+the new file time so the save is not read back in.
+
+**Input.** `modern_controls_capture_keys(true)` while it is open: the game
+gets no buttons, but the key snapshot (`modern_controls_vk_down`) is still
+filled (it is stored before the capture check), as for the Living World
+travel menu. Edges are taken for all keys once a vblank, and the edge state
+is refreshed when the editor opens, so a key held before does not fire.
+The mouse: `mouse_camera_vblank` hands its look motion to
+`stage_edit_take_mouse` first; while the editor is open and a mouse button
+is held, that motion drags the piece (left: move, right: turn) and the
+camera stays still. Scripted tests use `PSPRECOMP_MHFU_KEY_SCRIPT` (needs
+`PSPRECOMP_WINDOW=1`) and `PSPRECOMP_LOOK_FILE` for the motion.
+
+**Directions.** Moves follow the view as the hunter's keys do. The game's
+camera (eye and target from the active camera, +0x20 and +0x30) gives the
+forward direction on the ground. Screen right is (-fz, fx): checked against
+the village draw's model-to-view matrix in a frame trace, where world +x maps
+to view (0.817, -0.224, 0.531) and the view looks along (-0.577, -0.817).
+The free camera's turn (`modern_controls_view_turn`) rotates both, as
+`mhfu_controls.cpp` rotates the stick. Run edit1: D moved the piece right
+on screen. Run edit3: a scripted left-drag (yaw -0.01 a vblank for 60
+vblanks, 4000 units a radian) moved the copy by (1947, -1403), 2400 along
+the view's right.
+
+**Cost.** A full apply took 50 to 85 ms, which is a visible hitch ten times
+a second. Most of it was the new ground and the floor block. Now the ground
+is kept while its area, the model and the blocks stay the same, and the
+floor is not rebuilt then (copies add no floor). A rebuild while a piece
+moves takes 12 to 21 ms (runs edit1, edit3), at most one every 6 vblanks.
+Stage log lines are quiet while the editor is open; one "[stage] applied"
+line is printed per rebuild.
+
+**The panel.** It is drawn with the mod HUD (`hud_rect`, `hud_text`).
+The HUD goes over the presented picture, after the frame the test shots
+copy, so shots never show it. To see it, capture the game window with
+PrintWindow (flag 3, PW_RENDERFULLCONTENT) while the run is up: this worked
+on the DX12 window (run edit4).
+
+**Tests.** Runs edit1 (F6, N, D, E, Enter, F6) and the regression
+`village_edit` saved the same file, `copy 7 1489 -420 g 45`. Run edit3
+covered the drag, H (hid mesh 11, the original nearest the plaza), save,
+Delete, and U (the file read back: 1 copy, 1 hidden). `regress.ps1` now
+takes `Files` (written fresh before a run) and `{runs}` in switch values.
+
+**Still to do:** a marker on the selected piece (it is only named in the
+panel); picking with the pointer (a ray through the game's projection); the
+ground's area as an editable thing; undo of single steps; copies' door and
+talk zones.

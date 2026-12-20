@@ -1227,7 +1227,25 @@ public:
                 }
         }
         if (runtime_ != nullptr) mhfu::village_vblank(*runtime_);
-        if (runtime_ != nullptr) mhfu::stage_edit_vblank(*runtime_);
+        if (runtime_ != nullptr) {
+            mhfu::StageEditView view;
+            host::Vec3 at;
+            if (hunter_object(m) != 0u && player_position(at)) {
+                view.hunter = true;
+                view.hunter_pos[0] = at.x;
+                view.hunter_pos[1] = at.y;
+                view.hunter_pos[2] = at.z;
+            }
+            if (const std::uint32_t cam = m.aot_load32(kActiveCamera); in_ram(cam)) {
+                view.camera = true;
+                for (std::uint32_t k = 0; k < 3u; ++k) {
+                    view.eye[k] = std::bit_cast<float>(m.aot_load32(cam + 0x20u + 4u * k));
+                    view.target[k] = std::bit_cast<float>(m.aot_load32(cam + 0x30u + 4u * k));
+                }
+            }
+            view.view_turn = mhfu::modern_controls_view_turn();
+            mhfu::stage_edit_vblank(*runtime_, view);
+        }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {
             static MhfuAdapter *self = nullptr;

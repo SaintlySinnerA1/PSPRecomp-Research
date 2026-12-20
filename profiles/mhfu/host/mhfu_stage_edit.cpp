@@ -32,6 +32,8 @@
 
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_ground.hpp"
+#include "mhfu_controls.hpp"
+#include "mod_render.hpp"
 
 #include "lua/console_lua.hpp"
 #include "mod/mod_hooks.hpp"
@@ -49,7 +51,12 @@
 #include <functional>
 #include <sstream>
 #include <string>
+#include <array>
+#include <chrono>
 #include <vector>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 namespace mhfu {
 namespace {
@@ -62,6 +69,8 @@ constexpr std::uint32_t kPmoVersion = 0x00302E31u;   // "1.0\0" (Freedom Unite)
 constexpr std::uint32_t kVillagePmoSize = 0x45BE0u;
 constexpr std::uint16_t kVillageMeshes = 22u;
 constexpr std::uint32_t kMeshHeaderSize = 0x18u, kGroupSize = 0x10u;
+// Quiet while the in-game editor rebuilds (ten times a second): one line a rebuild.
+bool g_quiet = false;
 
 struct Copy {
     int mesh;
@@ -209,6 +218,7 @@ struct Placement {
     float foot_lo[2], foot_hi[2];  // its footprint: the box of its lowest 250 units
     float base, top;               // its lowest and highest y
     float cx, cz, cs, sn, dx, dy, dz;
+    int index = -1;  // the copy's place in the layout
     void apply(float &x, float &y, float &z) const {
         const float rx = x - cx, rz = z - cz;
         x = cx + dx + rx * cs + rz * sn;
@@ -308,7 +318,7 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
                 if (ground(x, z, h)) now = std::max(now, h);
             }
             if (was > -1e29f && now > -1e29f) dy = now - was;
-            std::fprintf(stderr, "[stage] copy of mesh %d at %.0f,%.0f: ground %.0f -> %.0f, dy %.0f\n", c.mesh, cx + c.dx, cz + c.dz, was, now, dy);
+            if (!g_quiet) std::fprintf(stderr, "[stage] copy of mesh %d at %.0f,%.0f: ground %.0f -> %.0f, dy %.0f\n", c.mesh, cx + c.dx, cz + c.dz, was, now, dy);
         }
         std::uint32_t moved = 0;
         for (Piece &piece : pieces) {
@@ -345,7 +355,7 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
             extra.push_back({c.mesh, std::move(rec)});
         }
         out.placements.push_back({{lo[0], lo[1]}, {hi[0], hi[1]}, {foot_lo[0], foot_lo[1]}, {foot_hi[0], foot_hi[1]}, base, top,
-                                  cx, cz, cs, sn, c.dx, dy, c.dz});
+                                  cx, cz, cs, sn, c.dx, dy, c.dz, static_cast<int>(&c - copies.data())});
         out.vertices += moved;
         ++out.copies;
     }
@@ -748,7 +758,7 @@ void swap_block(psprecomp::Runtime &rt, std::uint32_t pointer, std::uint32_t h, 
     original = h + 8u;
     ours = at + 8u;
     m.store32(pointer, ours);
-    std::fprintf(stderr, "[stage] village %s at 0x%08X: %u triangles added, %u left out (was 0x%08X)\n", what, at, added,
+    if (!g_quiet) std::fprintf(stderr, "[stage] village %s at 0x%08X: %u triangles added, %u left out (was 0x%08X)\n", what, at, added,
                  dropped, h);
 }
 
@@ -795,7 +805,7 @@ bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
             m.store32(area + 4u * k, std::bit_cast<std::uint32_t>(nx[k]));
             m.store32(area + 16u + 4u * k, std::bit_cast<std::uint32_t>(nz[k]));
         }
-        std::fprintf(stderr, "[stage] village camera zone at 0x%08X: x %.0f..%.0f z %.0f..%.0f -> x %.0f..%.0f z %.0f..%.0f\n", area, lx, hx,
+        if (!g_quiet) std::fprintf(stderr, "[stage] village camera zone at 0x%08X: x %.0f..%.0f z %.0f..%.0f -> x %.0f..%.0f z %.0f..%.0f\n", area, lx, hx,
                      lz, hz, nx[0], nx[1], nz[1], nz[0]);
         return true;
     }
@@ -841,10 +851,10 @@ bool widen_cloud_ring(GuestMemory &m, const GroundSpec &g) {
         std::fprintf(stderr, "[stage] village cloud ring not found\n");
         return false;
     }
-    float far = 0.0f;
+    float farthest = 0.0f;
     for (const float x : {g.x0, g.x1})
-        for (const float z : {g.z0, g.z1}) far = std::max(far, std::hypot(x - kCloudCentreX, z - kCloudCentreZ));
-    const float k = (far + kCloudMargin) / kCloudInner;
+        for (const float z : {g.z0, g.z1}) farthest = std::max(farthest, std::hypot(x - kCloudCentreX, z - kCloudCentreZ));
+    const float k = (farthest + kCloudMargin) / kCloudInner;
     if (k <= 1.0f) return true;
     g_cloud = c;
     for (int i = 0; i < 4; ++i) g_cloud_original[i] = m.load32(c + 0xCu + 4u * i);
@@ -856,7 +866,7 @@ bool widen_cloud_ring(GuestMemory &m, const GroundSpec &g) {
     m.store32(c + 0x18u, sz);
     m.store32(kCloudModel + 0x10u, sx);
     m.store32(kCloudModel + 0x18u, sz);
-    std::fprintf(stderr, "[stage] village cloud ring at 0x%08X widened x%.2f (ground reaches %.0f from its centre)\n", c, k, far);
+    if (!g_quiet) std::fprintf(stderr, "[stage] village cloud ring at 0x%08X widened x%.2f (ground reaches %.0f from its centre)\n", c, k, farthest);
     return true;
 }
 
@@ -870,14 +880,32 @@ void release_if_replaced(GuestMemory &m, std::uint32_t pointer, std::uint32_t &o
 
 // Applies the layout to the village (the game's own model at p, floor and
 // walls blocks at floor and walls), replacing what was applied before.
+std::vector<Placement> g_placed;  // the last build's copies, for the editor
+unsigned g_last_build = 0;        // g_vblank of the last apply
+
 void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::uint32_t floor, std::uint32_t walls) {
     GuestMemory &m = rt.memory();
+    const auto started = std::chrono::steady_clock::now();
+    g_last_build = g_vblank;
     std::vector<std::uint8_t> src(kVillagePmoSize);
     m.copy_out(p, src);
-    Ground ground;
+    // The new ground changes only with its area or a new stage: it is kept
+    // between applies, so moving a piece in the editor rebuilds only the
+    // model and the walls (about 60 ms down to 15).
+    static Ground cached;
+    static bool cached_ok = false;
+    static GroundSpec cached_spec;
+    static std::uint32_t cached_for[3] = {0u, 0u, 0u};
+    static const Ground no_ground;
+    const GroundSpec &spec = layout.ground;
+    const bool same_ground = cached_ok && spec.on && cached_spec.x0 == spec.x0 && cached_spec.z0 == spec.z0 && cached_spec.x1 == spec.x1 &&
+                             cached_spec.z1 == spec.z1 && cached_spec.step == spec.step && cached_for[0] == p && cached_for[1] == floor &&
+                             cached_for[2] == walls;
     restore_camera_zone(m);
     restore_cloud_ring(m);
-    if (layout.ground.on) {
+    if (spec.on && !same_ground) {
+        cached_ok = false;
+        cached = Ground{};
         std::vector<std::uint8_t> floor_bytes(m.load32(floor + 4u));
         m.copy_out(floor, floor_bytes);
         // The village's walls from above: each triangle's two corners
@@ -896,12 +924,21 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
                 }
             if (best > 1.0f) segments.push_back({v[a * 3], v[a * 3 + 2], v[b * 3], v[b * 3 + 2]});
         }
-        if (make_ground(layout.ground, src, floor_bytes, floor, segments, ground) && !ground.groups.empty()) {
-            widen_camera_zone(m, p, layout.ground);
-            widen_cloud_ring(m, layout.ground);
-            std::fprintf(stderr, "[stage] new ground: %d quads drawn, %zu floor triangles (%d island quads re-laid), %zu edge walls, %zu groups\n",
-                         ground.drawn, ground.floor.size(), ground.patched, ground.walls.size(), ground.groups.size());
+        if (make_ground(spec, src, floor_bytes, floor, segments, cached) && !cached.groups.empty()) {
+            cached_ok = true;
+            cached_spec = spec;
+            cached_for[0] = p;
+            cached_for[1] = floor;
+            cached_for[2] = walls;
+            if (!g_quiet) std::fprintf(stderr, "[stage] new ground: %d quads drawn, %zu floor triangles (%d island quads re-laid), %zu edge walls, %zu groups\n",
+                         cached.drawn, cached.floor.size(), cached.patched, cached.walls.size(), cached.groups.size());
         }
+    }
+    const bool ground_on = spec.on && cached_ok;
+    const Ground &ground = ground_on ? cached : no_ground;
+    if (ground_on) {
+        widen_camera_zone(m, p, spec);
+        widen_cloud_ring(m, spec);
     }
     // Copies land on the new ground where there is some, else on the village floor.
     Built built = build(src, layout.copies,
@@ -909,6 +946,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
                             return ground.height(x, z, y) || floor_height(m, floor, x, z, y);
                         },
                         ground.groups, layout.hidden);
+    g_placed = built.placements;
     const std::uint32_t at = !built.changed() ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.bytes.size()));
     if (built.changed() && at == 0u)
         std::fprintf(stderr, "[stage] no mod memory for the village model (%zu bytes)\n", built.bytes.size());
@@ -930,7 +968,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         g_failed_for = 0;
         m.store32(kStageModel + 4u, at + rd32(built.bytes, 0x34));  // the streams, now read from RAM
         m.store32(kStageModel, at);
-        std::fprintf(stderr, "[stage] village model at 0x%08X: %d copies (%u vertices moved), %d new groups, %zu bytes (was 0x%08X, mesh data 0x%08X)\n",
+        if (!g_quiet) std::fprintf(stderr, "[stage] village model at 0x%08X: %d copies (%u vertices moved), %d new groups, %zu bytes (was 0x%08X, mesh data 0x%08X)\n",
                      at, built.copies, built.vertices, built.generated, built.bytes.size(), p, g_original_data);
     }
 
@@ -952,25 +990,408 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
             return false;
         };
     swap_block(rt, kWallPointer, walls, wall_edit, g_wall_original, g_wall_ours, "walls");
-    HitsEdit floor_edit;
-    floor_edit.extra = &ground.floor;
-    if (!ground.floor.empty()) floor_edit.drop = [](const float *f, const float *) { return is_skirt(f); };
-    swap_block(rt, kFloorPointer, floor, floor_edit, g_floor_original, g_floor_ours, "floor");
+    // The floor is the new ground's alone (copies stand on it, they add none).
+    if (!(same_ground && g_floor_ours != 0u && m.load32(kFloorPointer) == g_floor_ours)) {
+        HitsEdit floor_edit;
+        floor_edit.extra = &ground.floor;
+        if (!ground.floor.empty()) floor_edit.drop = [](const float *f, const float *) { return is_skirt(f); };
+        swap_block(rt, kFloorPointer, floor, floor_edit, g_floor_original, g_floor_ours, "floor");
+    }
+    std::fprintf(stderr, "[stage] applied: %d copies, %d hidden, %s, %.0f ms\n", built.copies, built.hidden,
+                 ground_on ? (same_ground ? "new ground (kept)" : "new ground") : "no new ground",
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+}
+
+// ---- The in-game editor ----
+// F6 in the village, with a layout file set (PSPRECOMP_MHFU_VILLAGE_LAYOUT;
+// the file may not exist yet): the keys stop moving the hunter and edit the
+// layout instead, and Enter writes it to the file. The village is rebuilt
+// as pieces move, at most every kEditRebuildEvery vblanks. Moves follow the
+// view as the hunter's own keys do: W is away from the camera.
+LayoutFile g_file;
+Layout g_layout;
+StageEditView g_view;
+constexpr unsigned kEditRebuildEvery = 6u;
+
+struct Editor {
+    bool on = false;
+    int selected = -1;        // a copy in g_layout.copies
+    bool dirty = false;       // changes not saved
+    bool pending = false;     // a change not built yet
+    std::array<bool, 256> was{}, edge{};
+    float move_yaw = 0.0f, move_pitch = 0.0f, turn_yaw = 0.0f;  // mouse drags since the last vblank
+    std::string note;
+    unsigned note_until = 0;
+    std::uint32_t boxes_for = 0;
+    std::vector<std::array<float, 4>> boxes;  // each village mesh's x/z box: lo x, lo z, hi x, hi z
+};
+Editor g_edit;
+
+// Each mesh's x/z box from its streams (as build() finds a copy's centre).
+std::vector<std::array<float, 4>> mesh_boxes(const std::vector<std::uint8_t> &src) {
+    const std::uint16_t meshes = rd16(src, 0x1C);
+    const std::uint32_t mesh_hdr = rd32(src, 0x20), group_hdr = rd32(src, 0x24), mesh_data = rd32(src, 0x34);
+    const float scale[3] = {rdf(src, 0x10), rdf(src, 0x14), rdf(src, 0x18)};
+    std::uint32_t groups = 0;
+    for (std::uint16_t m = 0; m < meshes; ++m) {
+        const std::size_t h = mesh_hdr + m * kMeshHeaderSize;
+        groups = std::max<std::uint32_t>(groups, rd16(src, h + 0x16) + static_cast<std::uint32_t>(rd16(src, h + 0x14)));
+    }
+    std::vector<std::uint32_t> starts;
+    for (std::uint32_t g = 0; g < groups; ++g) starts.push_back(rd32(src, group_hdr + g * kGroupSize + 4u));
+    std::vector<std::uint32_t> sorted = starts;
+    std::sort(sorted.begin(), sorted.end());
+    std::vector<std::array<float, 4>> out(meshes, {0.0f, 0.0f, 0.0f, 0.0f});
+    for (std::uint16_t m = 0; m < meshes; ++m) {
+        const std::size_t h = mesh_hdr + m * kMeshHeaderSize;
+        const std::uint32_t first = rd16(src, h + 0x16), count = rd16(src, h + 0x14);
+        std::array<float, 4> box{1e30f, 1e30f, -1e30f, -1e30f};
+        for (std::uint32_t g = first; g < first + count && g < groups; ++g) {
+            const auto it = std::upper_bound(sorted.begin(), sorted.end(), starts[g]);
+            const std::uint32_t end = it == sorted.end() ? static_cast<std::uint32_t>(src.size()) - mesh_data : *it;
+            std::vector<std::uint32_t> verts;
+            VertexFormat format;
+            if (!stream_vertices(src, mesh_data + starts[g], mesh_data + end, verts, format)) continue;
+            for (const std::uint32_t v : verts) {
+                const std::size_t a = mesh_data + starts[g] + v + format.position;
+                const float x = static_cast<std::int16_t>(rd16(src, a)) / 32768.0f * scale[0];
+                const float z = static_cast<std::int16_t>(rd16(src, a + 4u)) / 32768.0f * scale[2];
+                box = {std::min(box[0], x), std::min(box[1], z), std::max(box[2], x), std::max(box[3], z)};
+            }
+        }
+        if (box[0] <= box[2]) out[m] = box;
+    }
+    return out;
+}
+
+bool key_down(int vk) { return modern_controls_vk_down(vk); }
+bool key_pressed(int vk) { return g_edit.edge[static_cast<std::size_t>(vk)]; }
+
+void say(const std::string &text) {
+    g_edit.note = text;
+    g_edit.note_until = g_vblank + 180u;
+    std::fprintf(stderr, "[edit] %s\n", text.c_str());
+}
+
+// The view's forward and right on the ground (unit x/z): the game's camera,
+// turned by the free camera as the hunter's keys are (mhfu_controls.cpp).
+void view_axes(float f[2], float r[2]) {
+    float fx = g_view.target[0] - g_view.eye[0], fz = g_view.target[2] - g_view.eye[2];
+    const float l = std::hypot(fx, fz);
+    if (!g_view.camera || l < 1.0f) {
+        fx = -0.577f;  // the village camera's own heading
+        fz = -0.817f;
+    } else {
+        fx /= l;
+        fz /= l;
+    }
+    const float rx = -fz, rz = fx;  // screen right (from the village draw's view matrix)
+    const float c = std::cos(g_view.view_turn), s = std::sin(g_view.view_turn);
+    f[0] = c * fx - s * rx;
+    f[1] = c * fz - s * rz;
+    r[0] = c * rx + s * fx;
+    r[1] = c * rz + s * fz;
+}
+
+const Placement *placed(int index) {
+    for (const Placement &p : g_placed)
+        if (p.index == index) return &p;
+    return nullptr;
+}
+
+// A copy's centre where it stands now.
+void copy_centre(int i, float &x, float &z) {
+    const Copy &c = g_layout.copies[static_cast<std::size_t>(i)];
+    const auto &b = g_edit.boxes[static_cast<std::size_t>(c.mesh)];
+    x = (b[0] + b[2]) * 0.5f + c.dx;
+    z = (b[1] + b[3]) * 0.5f + c.dz;
+}
+
+std::string format_number(float v) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.0f", std::round(v) == 0.0f ? 0.0f : std::round(v));
+    return text;
+}
+
+std::string layout_text(const std::vector<std::string> &header) {
+    std::string out;
+    for (const std::string &line : header) out += line + "\n";
+    if (header.empty()) out += "# Pokke Village layout (profiles/mhfu/layouts/README.md), saved by the in-game editor (F6).\n";
+    const GroundSpec def;
+    if (g_layout.ground.on) {
+        const GroundSpec &g = g_layout.ground;
+        if (g.x0 == def.x0 && g.z0 == def.z0 && g.x1 == def.x1 && g.z1 == def.z1 && g.step == def.step)
+            out += "ground\n";
+        else
+            out += "ground " + format_number(g.x0) + " " + format_number(g.z0) + " " + format_number(g.x1) + " " + format_number(g.z1) +
+                   " " + format_number(g.step) + "\n";
+    }
+    for (const int k : g_layout.hidden) out += "hide " + std::to_string(k) + "\n";
+    for (const Copy &c : g_layout.copies) {
+        out += "copy " + std::to_string(c.mesh) + " " + format_number(c.dx) + " " + format_number(c.dz);
+        const float turn = std::round(c.turn);
+        if (!c.ground || turn != 0.0f) out += " " + (c.ground ? std::string("g") : format_number(c.dy));
+        if (turn != 0.0f) out += " " + format_number(turn);
+        out += "\n";
+    }
+    return out;
+}
+
+// Writes the layout over the file, keeping the comment lines at its top.
+bool save_layout() {
+    std::vector<std::string> header;
+    {
+        std::ifstream in(g_file.path);
+        for (std::string line; std::getline(in, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const std::size_t first = line.find_first_not_of(" \t");
+            if (first != std::string::npos && line[first] != '#') break;
+            header.push_back(line);
+        }
+        while (!header.empty() && header.back().find_first_not_of(" \t") == std::string::npos) header.pop_back();
+    }
+    const std::string text = layout_text(header);
+    const std::string temp = g_file.path + ".saving";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        out << text;
+        if (!out) return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(temp, g_file.path, ec);
+    if (ec) return false;
+    g_file.seen = std::filesystem::last_write_time(g_file.path, ec);
+    g_file.have = !ec;
+    return true;
+}
+
+void draw_editor() {
+    using vcs::mod::hud_rect;
+    using vcs::mod::hud_text;
+    using vcs::mod::pack_rgba;
+    const Editor &e = g_edit;
+    const float x = 4.0f, y = 4.0f, w = 200.0f, h = 80.0f;
+    hud_rect(x, y, w, h, pack_rgba(0.03f, 0.05f, 0.08f, 0.82f));
+    hud_text(x + 5.0f, y + 3.0f, e.dirty ? "Village editor  (not saved)" : "Village editor", 8.0f, pack_rgba(1.0f, 0.88f, 0.45f, 1.0f));
+    char line[160];
+    const int n = static_cast<int>(g_layout.copies.size());
+    if (e.selected >= 0 && e.selected < n) {
+        const Copy &c = g_layout.copies[static_cast<std::size_t>(e.selected)];
+        float cx = 0.0f, cz = 0.0f;
+        copy_centre(e.selected, cx, cz);
+        std::snprintf(line, sizeof line, "Piece %d of %d: mesh %d at %.0f, %.0f  turn %.0f  %s", e.selected + 1, n, c.mesh, cx, cz, c.turn,
+                      c.ground ? "on the ground" : ("height " + format_number(c.dy)).c_str());
+    } else {
+        std::snprintf(line, sizeof line, "No piece selected (%d in the layout): N adds one", n);
+    }
+    hud_text(x + 5.0f, y + 14.0f, line, 6.5f, pack_rgba(1.0f, 1.0f, 1.0f, 1.0f));
+    const char *help[] = {
+        "WASD or left-drag  move      Q E or right-drag  turn",
+        "R F  up, down      G  back on the ground     Shift  faster",
+        "Tab  next piece    X  nearest piece    N  new piece",
+        "[ ]  change mesh   Del  remove     H  hide/show nearest original",
+        "Enter  save        U  back to the saved file     F6  done",
+    };
+    float ty = y + 25.0f;
+    for (const char *text : help) {
+        hud_text(x + 5.0f, ty, text, 5.8f, pack_rgba(0.8f, 0.86f, 0.95f, 0.95f));
+        ty += 8.5f;
+    }
+    if (!e.note.empty() && static_cast<int>(e.note_until - g_vblank) > 0)
+        hud_text(x + 5.0f, ty + 1.0f, e.note, 6.5f, pack_rgba(0.55f, 1.0f, 0.6f, 1.0f));
+}
+
+void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
+    Editor &e = g_edit;
+    for (int vk = 1; vk < 255; ++vk) {
+        const bool down = key_down(vk);
+        e.edge[static_cast<std::size_t>(vk)] = down && !e.was[static_cast<std::size_t>(vk)];
+        e.was[static_cast<std::size_t>(vk)] = down;
+    }
+    if (key_pressed(VK_F6)) {
+        e.on = !e.on;
+        modern_controls_capture_keys(e.on);
+        if (e.on) {
+            if (e.selected >= static_cast<int>(g_layout.copies.size())) e.selected = -1;
+            if (e.selected < 0 && !g_layout.copies.empty()) e.selected = 0;
+            say("editing the village (F6 when done)");
+        } else {
+            say(e.dirty ? "editor closed; changes not saved (they stay until the file changes)" : "editor closed");
+        }
+        e.move_yaw = e.move_pitch = e.turn_yaw = 0.0f;
+        return;
+    }
+    if (!e.on) return;
+    if (e.boxes_for != pmo) {
+        std::vector<std::uint8_t> src(kVillagePmoSize);
+        m.copy_out(pmo, src);
+        e.boxes = mesh_boxes(src);
+        e.boxes_for = pmo;
+    }
+    auto &copies = g_layout.copies;
+    const int n = static_cast<int>(copies.size());
+    const bool shift = key_down(VK_SHIFT);
+    bool changed = false;
+    float f[2], r[2];
+    view_axes(f, r);
+
+    if (key_pressed(VK_TAB) && n > 0) e.selected = ((e.selected < 0 ? 0 : e.selected) + (shift ? n - 1 : 1)) % n;
+    if (key_pressed('X') && g_view.hunter && n > 0) {
+        float best = 1e30f;
+        for (int i = 0; i < n; ++i) {
+            float cx, cz;
+            copy_centre(i, cx, cz);
+            const float d = std::hypot(cx - g_view.hunter_pos[0], cz - g_view.hunter_pos[2]);
+            if (d < best) { best = d; e.selected = i; }
+        }
+        say("piece " + std::to_string(e.selected + 1) + " (" + format_number(best) + " away)");
+    }
+    if (key_pressed('N')) {
+        const int mesh = e.selected >= 0 && e.selected < n ? copies[static_cast<std::size_t>(e.selected)].mesh : 7;
+        const auto &b = e.boxes[static_cast<std::size_t>(mesh)];
+        const float cx = (b[0] + b[2]) * 0.5f, cz = (b[1] + b[3]) * 0.5f;
+        const float reach = std::max(600.0f, 0.5f * std::max(b[2] - b[0], b[3] - b[1]) + 300.0f);
+        float tx = cx + 600.0f, tz = cz + 600.0f;
+        if (g_view.hunter) {
+            tx = g_view.hunter_pos[0] + f[0] * reach;
+            tz = g_view.hunter_pos[2] + f[1] * reach;
+        }
+        copies.push_back(Copy{mesh, tx - cx, 0.0f, tz - cz, 0.0f, true});
+        e.selected = static_cast<int>(copies.size()) - 1;
+        say("new piece: a copy of mesh " + std::to_string(mesh));
+        changed = true;
+    }
+    if (key_pressed('H') && g_view.hunter) {
+        int best = -1;
+        float best_d = 1e30f, best_area = 1e30f;
+        for (int k = 0; k < static_cast<int>(e.boxes.size()); ++k) {
+            const auto &b = e.boxes[static_cast<std::size_t>(k)];
+            if (b[0] >= b[2]) continue;
+            const float hx = g_view.hunter_pos[0], hz = g_view.hunter_pos[2];
+            const float dx = std::max({b[0] - hx, 0.0f, hx - b[2]}), dz = std::max({b[1] - hz, 0.0f, hz - b[3]});
+            const float d = std::hypot(dx, dz), area = (b[2] - b[0]) * (b[3] - b[1]);
+            if (d < best_d - 50.0f || (std::fabs(d - best_d) <= 50.0f && area < best_area)) { best = k; best_d = d; best_area = area; }
+        }
+        if (best >= 0) {
+            auto &hidden = g_layout.hidden;
+            const auto it = std::find(hidden.begin(), hidden.end(), best);
+            if (it == hidden.end()) {
+                hidden.push_back(best);
+                say("mesh " + std::to_string(best) + " hidden (H again shows it)");
+            } else {
+                hidden.erase(it);
+                say("mesh " + std::to_string(best) + " shown again");
+            }
+            changed = true;
+        }
+    }
+    if (e.selected >= 0 && e.selected < static_cast<int>(copies.size())) {
+        Copy &c = copies[static_cast<std::size_t>(e.selected)];
+        const int step = key_pressed(VK_OEM_6) ? 1 : key_pressed(VK_OEM_4) ? -1 : 0;
+        if (step != 0) {  // another mesh in the same place
+            float cx, cz;
+            copy_centre(e.selected, cx, cz);
+            c.mesh = (c.mesh + step + kVillageMeshes) % kVillageMeshes;
+            const auto &b = e.boxes[static_cast<std::size_t>(c.mesh)];
+            c.dx = cx - (b[0] + b[2]) * 0.5f;
+            c.dz = cz - (b[1] + b[3]) * 0.5f;
+            say("piece " + std::to_string(e.selected + 1) + " is now mesh " + std::to_string(c.mesh));
+            changed = true;
+        }
+        const float speed = shift ? 60.0f : 15.0f;
+        const float mx = (key_down('D') || key_down(VK_RIGHT) ? 1.0f : 0.0f) - (key_down('A') || key_down(VK_LEFT) ? 1.0f : 0.0f);
+        const float mz = (key_down('W') || key_down(VK_UP) ? 1.0f : 0.0f) - (key_down('S') || key_down(VK_DOWN) ? 1.0f : 0.0f);
+        // Mouse: right is the view's right, up is away (take_look: yaw rises to the left, pitch down).
+        constexpr float kUnitsPerRadian = 4000.0f;
+        const float drag_r = -e.move_yaw * kUnitsPerRadian, drag_f = -e.move_pitch * kUnitsPerRadian;
+        const float along_r = mx * speed + drag_r, along_f = mz * speed + drag_f;
+        if (along_r != 0.0f || along_f != 0.0f) {
+            c.dx += r[0] * along_r + f[0] * along_f;
+            c.dz += r[1] * along_r + f[1] * along_f;
+            changed = true;
+        }
+        const float turn = ((key_down('E') ? 1.0f : 0.0f) - (key_down('Q') ? 1.0f : 0.0f)) * (shift ? 6.0f : 1.5f) -
+                           e.turn_yaw * 57.2958f * 1.5f;
+        if (turn != 0.0f) {
+            c.turn = std::remainder(c.turn + turn, 360.0f);
+            changed = true;
+        }
+        const float lift = ((key_down('R') ? 1.0f : 0.0f) - (key_down('F') ? 1.0f : 0.0f)) * (shift ? 40.0f : 10.0f);
+        if (lift != 0.0f) {
+            if (c.ground) {
+                const Placement *p = placed(e.selected);
+                c.dy = p != nullptr ? p->dy : 0.0f;
+                c.ground = false;
+            }
+            c.dy += lift;
+            changed = true;
+        }
+        if (key_pressed('G') && !c.ground) {
+            c.ground = true;
+            say("piece " + std::to_string(e.selected + 1) + " back on the ground");
+            changed = true;
+        }
+        if (key_pressed(VK_DELETE) || key_pressed(VK_BACK)) {
+            say("piece " + std::to_string(e.selected + 1) + " (mesh " + std::to_string(c.mesh) + ") removed");
+            copies.erase(copies.begin() + e.selected);
+            if (e.selected >= static_cast<int>(copies.size())) e.selected = static_cast<int>(copies.size()) - 1;
+            changed = true;
+        }
+    }
+    e.move_yaw = e.move_pitch = e.turn_yaw = 0.0f;
+    if (key_pressed(VK_RETURN)) {
+        if (save_layout()) {
+            e.dirty = false;
+            say("saved to " + g_file.path + ": " + std::to_string(g_layout.copies.size()) + " copies, " +
+                std::to_string(g_layout.hidden.size()) + " hidden");
+        } else {
+            say("could not save to " + g_file.path);
+        }
+    }
+    if (key_pressed('U')) {
+        g_file.have = false;  // read the file again on the next poll
+        g_file.tick = 0;
+        e.dirty = false;
+        e.pending = false;
+        say("back to the saved layout");
+    }
+    if (changed) {
+        e.dirty = true;
+        e.pending = true;
+    }
+    draw_editor();
 }
 
 } // namespace
 
-void stage_edit_vblank(psprecomp::Runtime &rt) {
-    static LayoutFile file = [] {
-        LayoutFile f;
-        if (const char *path = std::getenv("PSPRECOMP_MHFU_VILLAGE_LAYOUT"); path != nullptr) f.path = path;
-        return f;
+bool stage_edit_take_mouse(float yaw, float pitch) {
+    if (!g_edit.on) return false;
+    const bool left = modern_controls_vk_down(VK_LBUTTON), right = modern_controls_vk_down(VK_RBUTTON);
+    if (left) {
+        g_edit.move_yaw += yaw;
+        g_edit.move_pitch += pitch;
+    } else if (right) {
+        g_edit.turn_yaw += yaw;
+    }
+    return left || right;
+}
+
+void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
+    static const bool init = [] {
+        if (const char *path = std::getenv("PSPRECOMP_MHFU_VILLAGE_LAYOUT"); path != nullptr) g_file.path = path;
+        g_layout = layout_from_switches();
+        return true;
     }();
-    static Layout layout = layout_from_switches();
+    (void)init;
     static bool changed = false;
-    if (file.path.empty() && layout.empty()) return;
+    if (g_file.path.empty() && g_layout.empty()) return;
     ++g_vblank;
-    if (file.poll(layout)) changed = true;
+    g_view = view;
+    if (g_file.poll(g_layout)) {
+        changed = true;
+        g_edit.dirty = g_edit.pending = false;
+        if (g_edit.selected >= static_cast<int>(g_layout.copies.size())) g_edit.selected = static_cast<int>(g_layout.copies.size()) - 1;
+    }
     GuestMemory &m = rt.memory();
     if (g_rt == nullptr) {
         g_rt = &rt;
@@ -1002,14 +1423,27 @@ void stage_edit_vblank(psprecomp::Runtime &rt) {
     release_if_replaced(m, kWallPointer, g_wall_ours);
     release_if_replaced(m, kFloorPointer, g_floor_ours);
     const std::uint32_t p = m.load32(kStageModel);
-    if (g_ours != 0u && p == g_ours) {
+    // The editor, in the village only (with a file to save to).
+    const bool ours_up = g_ours != 0u && p == g_ours;
+    if (!g_file.path.empty() && (ours_up || village_pmo(m, p))) {
+        editor_vblank(m, ours_up ? g_original : p);
+    } else if (g_edit.on) {
+        g_edit.on = false;
+        modern_controls_capture_keys(false);
+    }
+    if (g_edit.pending && g_vblank - g_last_build >= kEditRebuildEvery) {
+        g_edit.pending = false;
+        changed = true;
+    }
+    g_quiet = g_edit.on;
+    if (ours_up) {
         // In the village with our model: apply a changed layout over the
         // game's own model and blocks.
         if (!changed) return;
         changed = false;
         const std::uint32_t floor = g_floor_ours != 0u ? g_floor_original - 8u : village_block(m, kFloorPointer, g_original);
         const std::uint32_t walls = g_wall_ours != 0u ? g_wall_original - 8u : village_block(m, kWallPointer, g_original);
-        if (floor != 0u && walls != 0u) apply(rt, layout, g_original, floor, walls);
+        if (floor != 0u && walls != 0u) apply(rt, g_layout, g_original, floor, walls);
         return;
     }
     if (g_ours != 0u) {  // the stage changed under us: the record is someone else's now
@@ -1026,7 +1460,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt) {
     const std::uint32_t walls = g_wall_ours != 0u ? g_wall_original - 8u : village_block(m, kWallPointer, p);
     if (floor == 0u || walls == 0u) return;
     changed = false;
-    apply(rt, layout, p, floor, walls);
+    apply(rt, g_layout, p, floor, walls);
 }
 
 } // namespace mhfu

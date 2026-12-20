@@ -26,6 +26,7 @@ $results = @()
 # before and after, so a test that touched it fails loudly.
 $localFile = if ($env:RECOMP_LOCAL) { $env:RECOMP_LOCAL } else { "C:\dev\recomp\local.games.psd1" }
 $realSave = (Import-PowerShellDataFile $localFile)[$Game].RealSave
+$runsDir = (Import-PowerShellDataFile $localFile)[$Game].Runs
 $fingerprint = { param($dir) if ($dir -and (Test-Path $dir)) { (Get-ChildItem $dir -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName)=$((Get-FileHash $_.FullName -Algorithm SHA1).Hash)" }) -join "`n" } else { "" } }
 $saveBefore = & $fingerprint $realSave
 foreach ($s in $defs.Scenarios) {
@@ -39,8 +40,12 @@ foreach ($s in $defs.Scenarios) {
         }) -join ';'
     }
     $envs = @{}
-    # {repo} in a value is the repository folder (e.g. a test Lua folder).
-    if ($s.Env) { foreach ($k in $s.Env.Keys) { $envs[$k] = ($s.Env[$k] -replace "{repo}", $repo.Path) } }
+    # {repo} in a value is the repository folder (e.g. a test Lua folder),
+    # {runs} the game's runs folder (test output).
+    if ($s.Env) { foreach ($k in $s.Env.Keys) { $envs[$k] = ($s.Env[$k] -replace "{repo}", $repo.Path -replace "{runs}", $runsDir) } }
+    # Files: written fresh before the run (path -> text; {runs} as above), for
+    # a scenario that changes a file, such as a layout the editor saves.
+    if ($s.Files) { foreach ($f in $s.Files.Keys) { Set-Content -Encoding ascii -Path ($f -replace "{runs}", $runsDir) -Value $s.Files[$f] } }
     if ($s.Walk) { $envs['PSPRECOMP_WALK'] = & $expand $s.Walk }
     $name = if ($Tag) { "$($s.Name)_$Tag" } else { $s.Name }
     $r = & "$PSScriptRoot\run_game.ps1" -Game $Game -Name $name -Stop $s.Stop -Script (& $expand $s.Script) `

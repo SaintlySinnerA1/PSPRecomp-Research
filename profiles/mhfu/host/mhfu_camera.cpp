@@ -28,6 +28,7 @@
 // show gaps where it dropped objects behind its camera.
 
 #include "mhfu_camera.hpp"
+#include "mhfu_stage_edit.hpp"
 
 #include "mhfu_controls.hpp"
 #include "mhfu_overlays.hpp"
@@ -232,6 +233,8 @@ void mouse_camera_vblank() {
             pitch += file_pitch;
         }
     }
+    // The village editor drags pieces with the mouse while a button is held.
+    if (stage_edit_take_mouse(yaw, pitch)) yaw = pitch = 0.0f;
     // On a hunt the game's own camera turns; elsewhere (village, halls) the
     // free camera above.
     const bool hunt = std::strstr(resident_overlay(0), "game_task") != nullptr;

@@ -66,7 +66,8 @@ seconds, and the frame-time line the host prints at exit.
     Stop   = 3000                   # vblank to stop at (60 per second)
     Script = '@boot_buttons.txt'    # or literal "200:0x4000;..." ; pieces joined with '|'
     Walk   = '@route.txt'           # optional autopilot route
-    Env    = @{ NAME = 'value' }    # extra switches
+    Env    = @{ NAME = 'value' }    # extra switches ({repo}: the repository, {runs}: <Runs>)
+    Files  = @{ '{runs}\x.txt' = 'text' }  # optional: files written fresh before the run
     FromSave = 'save_village'       # optional starting save, from <Runs>
     ShotAt = @(1000, 2990)
     Expect = @('regex in the log')
@@ -86,6 +87,10 @@ walking.
 ## What the harness cannot check yet
 
 - Audio (only that it runs).
+- Host-drawn overlays (mod HUD text and panels): they are drawn over the
+  presented picture, after the frame the test shots copy. To see one, run
+  with `PSPRECOMP_WINDOW=1` and capture the game window (PrintWindow with
+  PW_RENDERFULLCONTENT works on the DX12 window) while it is up.
 - Feel: input latency, frame pacing under real play (people test those).
 - Long play sessions; tests are minutes of game time.
 - Real keyboard / mouse paths (`PSPRECOMP_HOST_INPUT=0` turns them off on purpose).

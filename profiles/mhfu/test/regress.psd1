@@ -401,6 +401,24 @@
             TimeoutMin = 15
         },
         @{
+            # The in-game village editor (host/mhfu_stage_edit.cpp, LEARNINGS
+            # 2026-12-19 "The in-game village editor"): F6 opens it on a
+            # layout of new ground only, N adds a house in front of the hunter,
+            # D moves it along the view's right, E turns it, Enter saves the
+            # layout file, F6 closes. The saved line is checked through the log
+            # (the editor's own rebuild and save messages). Run edit1.
+            Name     = 'village_edit'
+            Stop     = 4500
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Files    = @{ '{runs}\village_edit_layout.txt' = "# regression: village_edit`nground" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE_LAYOUT = '{runs}\village_edit_layout.txt'; PSPRECOMP_MHFU_KEY_SCRIPT = '4100:f6:3;4140:n:3;4220:d:60;4320:e:30;4400:enter:3;4440:f6:3' }
+            ShotAt   = @(4090, 4300, 4480)
+            Expect   = @('\[edit\] editing the village', '\[edit\] new piece: a copy of mesh 7', 'applied: 1 copies, 0 hidden, new ground \(kept\)', '\[edit\] saved to .*village_edit_layout\.txt: 1 copies, 0 hidden', '\[edit\] editor closed')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'could not save')
+            TimeoutMin = 10
+        },
+        @{
             # The Guild Hall with PSPRECOMP_MHFU_VILLAGE=1: the hall route of
             # 'hall', the welcome pressed through (circle until the hall's
             # roaming byte), the hunter by the door. Seed 1: two hunters sit
