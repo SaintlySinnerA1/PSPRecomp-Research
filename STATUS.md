@@ -57,7 +57,9 @@ resolution, widescreen and a mouse camera. Since then the work is
   armour sets act out scenes in the village and the Guild Hall
   (`PSPRECOMP_MHFU_VILLAGE=1`); since 2026-12-20 they keep apart, take
   different routes and blend their motions, the plain hunter no longer
-  shows inside the armour, and hunters face the way they walk.
+  shows inside the armour, and hunters face the way they walk; since the
+  second play test they take their time, finish their gestures, face who
+  they talk to, and shop at the store's counter.
 - **A bigger Pokke and a village editor** (2026-12-19/20): copies of the
   village's buildings, new walkable ground round the village, live layout
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
@@ -70,8 +72,14 @@ hunters that move like people", "A camera with weight", "Looking at the
 hunters"). Every recent piece passed its regressions with a control run.
 The owner's play test of the hunters and the camera found three faults the
 logs had not shown (the plain hunter inside the armour, bodies facing one
-way, the camera's aim); they are fixed and checked in pictures, not yet
-played again. Pushed
+way, the camera's aim); fixed in 38320d1, which the owner played: it works,
+but the people did not look real (fast repeated motions, talking sideways,
+talking to the fence by the store). LEARNINGS "Villagers who take their
+time" has that work; not yet played. Known, not from this work: the abandon test froze once in
+  three runs today (stopped at vblank ~11500 of 16500, right after the
+  quest's stage loaded, all threads waiting on semaphore 769). Every run
+  ends with a "scheduler deadlock" line, so only an early stop marks the
+  freeze; to look into after this commit. Pushed
 to the public repository on 2026-12-20 up to the edge-hills camera
 (119e412, public main df9b1e2); the village camera orbit, the hunters'
 movement and the camera's weight are local only, waiting on a play test

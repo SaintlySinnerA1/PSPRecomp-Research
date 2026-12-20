@@ -597,14 +597,18 @@
             # parties come in by the door, read the quest board, check in at
             # the counter and sit down or go out on a quest. The table is empty
             # without the switch (vhallPlanC).
+            # Visits last as long as a person's (30 s to 2 minutes at the board),
+            # so a hunter goes out on a quest only well after 10000 vblanks;
+            # the plan's numbers change with any change to the director's
+            # rolls, so only its shape is checked (2026-12-20).
             Name     = 'hall_lively'
-            Stop     = 10000
+            Stop     = 24000
             FromSave = 'save_cleared1'
             Script   = '@hall_lively_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4700,5700;5300,5720'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(7000, 9600)
-            Expect   = @('stage: stage066 -> stage085', 'hall plan: 2 at the table, 0 at the quest board, 4 coming in', 'scene 4: a party comes in', 'scene 4 record \d+ back in the Guild Hall', 'scene 4 record \d+ out on a quest', 'armour: body [0-9A-F]+, female, models 127,142,148,146,138')
+            Expect   = @('stage: stage066 -> stage085', 'hall plan: [23] at the table, [01] at the quest board, [1-4] coming in', 'scene 4: a party comes in', 'scene 4 record \d+ back in the Guild Hall', 'scene 4 record \d+ out on a quest', 'armour: body [0-9A-F]+, female, models 127,142,148,146,138')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         },
