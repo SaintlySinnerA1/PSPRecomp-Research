@@ -30,6 +30,15 @@ for two confirmed decoder gaps and proposed overlay and texture tests.
 No change to the gameplay queue. Codex needs owner approval for project
 changes and uses a separate worktree when working alongside Opus.
 
+**Auditor for Opus (2026-12-20).** The compatibility auditor is on the
+local `codex/framework-research` branch. See
+`git show codex/framework-research:docs/COMPATIBILITY_AUDIT.md` for usage.
+MHFU has 211 regular registrations and 61 explicit offline fallbacks.
+Coded Arms has 201 regular registrations. Both scans found zero missing
+imports. The decoder flagged 56 MHFU words and 153 Coded Arms words.
+Check execution traces before treating those as bugs. No gameplay change
+or action needed from Opus.
+
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
 resolution, widescreen and a mouse camera. Since then the work is
