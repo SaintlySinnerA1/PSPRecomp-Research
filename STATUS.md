@@ -137,6 +137,12 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-20** [Compatibility auditor](docs/COMPATIBILITY_AUDIT.md) added
+  to the research branch. It matches imports by library and NID, reports
+  fallback tables separately and scans executable ranges with our decoder.
+  Removing only the offline registration loop in memory exposed all 61
+  missing bindings even with their names present.
+
 - **2026-12-20**
   - After a play test: village hunters keep apart (lanes, steering, free
     places to stand, a clear gate), take different routes (some by the

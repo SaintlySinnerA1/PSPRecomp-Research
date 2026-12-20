@@ -50,7 +50,11 @@ Useful early tools: `psp_analyze` (function report), the RE database scripts in 
 
 Check before the first boot:
 
-- `node tools/missing_imports.js <generated dir> <host dir>` lists every import with no HLE yet.
+- [Audit compatibility](COMPATIBILITY_AUDIT.md) before boot to find decoder
+  gaps and explicit fallback handlers. For just the unresolved imports, run
+  `node tools/missing_imports.js <generated dir> host profiles/<game>/host`.
+  A NID in a name table used to hide missing bindings. Check the library
+  and NID together at the registration site.
 - The link check exe (`mhfu_link_check`) registers every function and overlay without running anything.
 
 ## 3. First boot: threads, interrupts, timing

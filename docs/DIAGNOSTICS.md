@@ -123,7 +123,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 
 ## Tools beside the switches
 
-- `tools/missing_imports.js <generated> <host dir>`: imports without HLE.
+- [Compatibility auditor](COMPATIBILITY_AUDIT.md) checks ELF/PRX files, overlay jobs and generated registries.
+- `node tools/missing_imports.js <generated> host profiles/<game>/host` lists unresolved imports.
 - `tools/list_env_switches.js`: regenerate `env_switches.tsv`.
 - `configs/nids.csv`: every import name we know (library, NID, name).
 - `profiles/codedarms/re/`: RE database (`build_db.js`, `lookup.js`, `symbols.txt`); see its README.

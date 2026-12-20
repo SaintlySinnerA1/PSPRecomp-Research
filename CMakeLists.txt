@@ -93,6 +93,9 @@ else()
     target_compile_options(psprecomp_core PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
 endif()
 
+add_executable(psp_audit_image tools/audit_image.cpp)
+target_link_libraries(psp_audit_image PRIVATE psprecomp_core)
+
 add_executable(psp_analyze tools/analyzer_main.cpp)
 target_link_libraries(psp_analyze PRIVATE psprecomp_core)
 
@@ -120,6 +123,11 @@ if(PSPRECOMP_BUILD_TESTS)
     target_compile_definitions(psprecomp_tests PRIVATE
         PSPRECOMP_CODEGEN_PATH="$<TARGET_FILE:psp_recomp>")
     add_test(NAME psprecomp_tests COMMAND psprecomp_tests)
+    find_program(PSPRECOMP_NODE node)
+    if(PSPRECOMP_NODE)
+        add_test(NAME compatibility_audit COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/compatibility_audit.js" "$<TARGET_FILE:psp_audit_image>")
+    endif()
 endif()
 
 if(NOT PSPRECOMP_PROFILE STREQUAL "")

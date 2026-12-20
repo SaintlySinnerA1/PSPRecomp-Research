@@ -1,0 +1,140 @@
+// Integration tests with synthetic PSP metadata only. Run through CTest.
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+const scanner = process.argv[2];
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "PSP audit "));
+const cli = "compatibility_audit.js";
+const host = ["--host", "host"];
+const generated = [...host, "--generated", "gen"];
+const elf = [...host, "--scanner", scanner, "--elf", "test.elf"];
+function write(name, content) { fs.writeFileSync(path.join(tmp, name), content); }
+function run(args, status = 0, tool = cli) {
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, "../tools", tool), ...args],
+    { encoding: "utf8", cwd: tmp, windowsHide: true });
+  if (result.error) throw result.error;
+  assert.equal(result.status, status, args.join(" ") + "\n" + result.stderr + result.stdout);
+  return result.stdout.trim();
+}
+function json(args, status) { return JSON.parse(run([...args, "--json"], status)); }
+
+// A single PT_LOAD with code, PSP module info, one import and some non-code
+// words. The loader must follow the actual section/segment addresses.
+function fixture() {
+  const b = Buffer.alloc(0x300), base = 0x08804000;
+  function half(offset, value) { b.writeUInt16LE(value, offset); }
+  function words(offset, ...values) {
+    values.forEach((v, i) => b.writeUInt32LE(v, offset + 4 * i));
+  }
+  b.set([0x7f, 69, 76, 70, 1, 1, 1]);
+  half(16, 2); half(18, 8);
+  words(20, 1, base, 52, 0x200);
+  [52, 32, 1, 40, 4, 3].forEach((v, i) => half(40 + 2 * i, v));
+  words(52, 1, 0x100, base, base, 0x100, 0x120, 7, 4);
+  // Partial cross product (non-zero register fields), determinant, two
+  // supported controls, syscall, unknown major opcode and a gap outside .text.
+  words(0x100, 0x66838102, 0x67000080, 0xF2808000, 0x64800080, 12, 0xCC000000, 0x66808000);
+  words(0x130 + 44, base + 0x70, base + 0x84);
+  words(0x170, base + 0x88, 0, 0x10005, base + 0x90, base + 0xa0);
+  b.write("Demo\0", 0x188);
+  words(0x190, 0x11223344);
+  const names = "\0.text\0.sceModuleInfo\0.shstrtab\0";
+  b.write(names, 0x2b0);
+  words(0x200 + 40, 1, 1, 6, base, 0x100, 24);
+  words(0x200 + 80, names.indexOf(".sceModuleInfo"), 1, 2, base + 0x30, 0x130, 52);
+  words(0x200 + 120, names.indexOf(".shstrtab"), 3, 0, 0, 0x2b0, names.length);
+  return b;
+}
+
+try {
+  for (const dir of ["host", "gen", "gen/nested", "empty"]) fs.mkdirSync(path.join(tmp, dir));
+  const ids = ["Demo::0x11223344", "Other::0x11223344", "Demo::0xabababab", "Demo::0x00ABCDEF",
+    "Demo::0x00000002", "Demo::0x00000003", "Demo::0x00000004", "Demo::0x00000005"];
+  function registry(entries) {
+    return entries.map(id => 'runtime.register_function(0u, &f, "' + id + '");').join("\n");
+  }
+  write("gen/generated_registry.cpp", registry(ids));
+  write("gen/nested/generated_registry.cpp", registry(ids.slice(0, 1)));
+  write("host/names.inc", [
+    'PROFILE_NID("Other", 0x11223344u, "OtherHandler")',
+    'PROFILE_NID("Demo", 0x00ABCDEFu, "Offline")',
+    'PROFILE_NID("Demo", 0xABABABABu, "NameOnly")'
+  ].join("\n"));
+  const source = [
+    'runtime.register_hle("Demo", 0x11223344U, fn);',
+    '// runtime.register_hle("Other", 0x11223344u, fn);',
+    '/* runtime.register_hle("Demo", 0xABABABABu, fn); */',
+    'const char *example = R"doc(runtime.register_hle("Demo", 0x5u, fn))doc";',
+    'for (const std::uint32_t nid : {0x2u, 0x3U}) // two bindings',
+    '  runtime.register_hle("Demo", nid, fn);',
+    'Entry kUnavailableServices[] = { {"Demo", 0xABCDEFu}, };',
+    'Entry kUnused[] = { {"Demo", 0x4u}, };'
+  ].join("\n");
+  const registration = '\nfor (const auto &row : kUnavailableServices)\n' +
+    '  runtime.register_hle(row.library, row.nid, unavailable);';
+  write("host/test.cpp", source + registration);
+  const first = json([...generated, "--strict"], 1);
+  assert.deepEqual(first.counts, { registered: 3, stub: 1, missing: 2, unknown: 2 });
+  assert.equal(first.instructions, null);
+  assert.equal(first.imports.find(i => i.library === "Other").name, "OtherHandler");
+  assert.deepEqual(json(generated), first);
+  assert.equal(run(["gen", "host"], 0, "missing_imports.js").split(/\r?\n/).length, 4);
+  write("host/test.cpp", source);
+  assert.deepEqual(json(generated).counts, { registered: 3, stub: 0, missing: 3, unknown: 2 });
+  write("gen/generated_registry.cpp", registry(ids.slice(0, 1)));
+  assert.equal(json([...generated, "--strict"]).counts.registered, 1);
+  run([...host, "--generated", "empty"], 2);
+  run([...generated, "--elf", "test.elf"], 2);
+
+  assert.match(run(["--help"]), /--generated/);
+  assert.match(run(generated), /1 registered/);
+  run(["--generated", "gen", "--host", "empty"], 2);
+  run([...generated, "--range", "1:2"], 2);
+  write("test.elf", fixture());
+  const image = json([...elf, "--strict"], 1);
+  assert.equal(image.counts.registered, 1);
+  assert.deepEqual(image.instructions, { words: 6, gaps: 3, syscalls: 1 });
+  assert.equal(image.images[0].ranges, "sections");
+  assert.deepEqual(image.images[0].gaps.map(g => g.mnemonic).sort(), ["unknown/op51", "vcrs.t", "vdet.p"]);
+  const range = ["--range", "08804008:08804010"];
+  assert.equal(json([...elf, ...range, "--strict"]).instructions.gaps, 0);
+  for (const bad of ["08804000:08804005", "1:5", "08804100:08804104", "0:0", "z:1", "1"])
+    run([...elf, "--range", bad], 2);
+  run([...elf, ...range, ...range], 2);
+  const header = "name\telf\tcode_lo\tcode_hi\textra_ranges\n";
+  const job = "main\ttest.elf\t0x08804000\t0x08804008\t0x08804018:0x0880401C\n";
+  const jobs = [...host, "--scanner", scanner, "--jobs", "jobs.tsv"];
+  write("jobs.tsv", header + job + job.replace("main", "overlay"));
+  const batch = json(jobs);
+  assert.equal(batch.images.length, 2);
+  assert.equal(batch.imports.length, 1);
+  assert.equal(batch.instructions.gaps, 6);
+  assert.equal(batch.images[0].gaps.find(g => g.mnemonic === "vcrs.t").first, "0x08804000");
+  write("jobs.tsv", header + job + job);
+  run(jobs, 2);
+  // A PRX uses relative section and segment addresses. The fixture's
+  // in-memory import pointers are already at the default PSP load base.
+  const prx = fixture();
+  prx.writeUInt16LE(0xffa0, 16);
+  for (const off of [24, 60, 64, 0x200 + 40 + 12]) prx.writeUInt32LE(0, off);
+  prx.writeUInt32LE(0x30, 0x200 + 80 + 12);
+  write("test.elf", prx);
+  assert.deepEqual(json(elf), image);
+  const stripped = fixture();
+  stripped.writeUInt16LE(0, 48);
+  write("test.elf", stripped);
+  const fallback = json([...elf, "--strict"], 1);
+  assert.equal(fallback.images[0].ranges, "segments");
+  assert.equal(fallback.warnings.length, 2);
+  write("test.elf", Buffer.from("~PSP"));
+  run(elf, 2);
+  write("test.elf", Buffer.alloc(10));
+  run(elf, 2);
+  console.log("Compatibility auditor checks passed.");
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

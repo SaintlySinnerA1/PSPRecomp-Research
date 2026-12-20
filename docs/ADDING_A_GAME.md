@@ -42,7 +42,8 @@ Copy `profiles/mhfu/CMakeLists.txt` (overlays) or
 1. Extract the disc (`tools/extract_iso.js` style) and find the code:
    `PSP_GAME/SYSDIR/BOOT.BIN` (often an unencrypted PRX/EXEC), plus any
    modules or overlays in data archives.
-2. `psp_analyze`, then `psp_recomp` into `C:\dev\<game>\generated`. Overlays:
+2. [Audit imports and instructions](COMPATIBILITY_AUDIT.md) on the executable.
+   Run `psp_analyze`, then `psp_recomp` into `C:\dev\<game>\generated`. Overlays:
    see MHFU's `tools/prepare_recomp.js` and `run_codegen.sh`.
 3. Build the link check (`<game>_link_check`) first: it registers every
    generated unit and finds codegen problems without the host.
