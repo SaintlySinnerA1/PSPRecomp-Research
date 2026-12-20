@@ -24,6 +24,7 @@ One change a line; `#` starts a comment.
 ```
 ground [x0 z0 x1 z1 [step]]
 copy MESH DX DZ [DY|g [TURN]]
+hide MESH
 ```
 
 - **`ground`**: new ground over the area x0..x1, z0..z1 (game units; the
@@ -35,11 +36,14 @@ copy MESH DX DZ [DY|g [TURN]]
   south edges and drops away at the north edge, so the mountain view stays
   open. It is drawn with the village's own grass and snow and is walkable;
   the village's edge walls with new ground behind them open, and the
-  camera follows the hunter over it.
+  camera follows the hunter over it. The cloud bank that rings the
+  village is pushed out to stay beyond the new ground.
 - **`copy`**: a copy of village mesh `MESH` (0..21; 7 is the hunter's
   house), moved by `DX`, `DZ`. `DY` moves it up; `g` or nothing sets it on
   the ground where it lands. `TURN` turns it, in degrees, about its middle.
   The copy is solid (a box of walls round its footprint).
+- **`hide`**: village mesh `MESH` is not drawn. Copies of it still are,
+  and its walls and floor stay, so a hidden piece is still solid.
 
 How it works, and what is still missing, is in `../LEARNINGS.md` ("A bigger
 Pokke" and "New ground round Pokke").

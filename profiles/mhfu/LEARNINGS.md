@@ -3340,13 +3340,13 @@ Regression `village` passes; `village_ground` is new.
 **Still to do:**
 - An in-game edit mode on the layout file: point at a piece, move or turn
   it with the mouse, save.
-- Hide or move originals (a group count of 0), and the door and talk zones
-  for copied houses.
+- Move originals (hiding them is done: `hide MESH`, next section), and the
+  door and talk zones for copied houses.
 - Joins: a few square edges show where the new ground meets the island's
   cliff faces, and a quad's single texture gives hard grass/snow edges.
 - Villagers (Lively Pokke) do not use the new ground yet; their route
   graph is fixed nodes.
-- **Open bug: the hunter vanishes for a while after stopping far south.**
+- **Fixed (next section): the hunter vanishes for a while after stopping far south.**
   Stopping on the new ground past z about 14300 (the old camera zone's
   south edge, 14310) hides the hunter (the name still shows) and hazes the
   frame for 100 to 260 vblanks, then all is normal again for as long as one
@@ -3366,3 +3366,67 @@ Regression `village` passes; `village_ground` is new.
 **Switches.** `PSPRECOMP_MHFU_GROUND_DUMP=<file>` writes the quad classes
 (one byte a quad after a header of nx, nz, x0, z0, step) for a top-down
 picture. `PSPRECOMP_MHFU_LOG_POS` now also logs the camera's eye and target.
+
+## 2026-12-19: The hunter lost in the cloud bank (fixed), and `hide MESH`
+
+**The bug.** On the new ground south of the village the hunter vanished
+(his name still showed), the frame hazed over and the village signs went,
+for 100 to 260 vblanks at a time, then all came back. Walking runs (dirS,
+dirN) showed it is not about stopping: it came and went while walking on,
+and again on the way back, so not a position threshold either.
+
+**What it was not.** RAM dumps at a hidden (7520) and a visible (7640)
+frame: identical display lists (same CALL and VADDR targets in every list
+region, same state commands apart from UV scroll), the same hunter object
+(only frame counters differ), the same 2D draws. Frame traces of the two
+frames: the same 121 batches, textures, viewports, fog and vertex alpha;
+the texture cache identical (89 textures, none evicted or rejected). The
+bug stayed with feedback draws skipped (`PSPRECOMP_DX12_SKIP_FEEDBACK=3`),
+batch merging off, hardware transform off, and widescreen and MSAA off.
+Hiding village meshes (`hide`, below: {0,3,8}, {15,16,17}, all but 9)
+did not bring him back.
+
+**How it was found.** The frame trace now prints a hash of every batch's
+draw state, transform, vertices and indices, and the transform's raw
+words. Diffing the two traces: the hunter's batches differ only by
+animation, and a few village batches have a changing transform. A new
+debug switch, `PSPRECOMP_DX12_SKIP_BATCHES=first-last` (1-based, as in the
+trace), leaves batches out of the frame. Bisecting with it at 7520: 2-66
+brings the hunter back, then 56-66, then draw 61 alone (60 does not; skip
+61 at 7520: hunter shown, control without it: hidden).
+
+**The cloud bank.** Draw 61 is the stage's second model (record 0x180 after
+the village's, 0x09D63B60; DATA.BIN 0x16F2 part 2, a 20-mesh PMO of 0x7330
+bytes), mesh 1: a ring of cloud that turns slowly about its origin, whose
+transform changes every frame (its x and z axes turn; y stays). From the
+village draw's model-to-view (the village model is only a scale) the ring's
+origin is world (6017, 0, -15508). Its wall stands from 31047 to about 34000
+out and reaches 5507 high (the mesh's outer side falls to -12704 at 56000).
+The game's own village ends just inside it: its far corner is about 30800
+out. The new ground reaches 37515 out, so far south the hunter stood inside
+the cloud wall, and as the bumpy ring turned, its depth hid him and its
+texture was the haze.
+
+**The fix.** With the ground on, the ring is widened in x and z about its
+own centre until its inner wall is 4000 past the ground's farthest corner:
+x1.34 for the default ground. That means the PMO header's bounding radius
+(+0xC) and scale x and z (+0x10, +0x18), which the draw reads every frame
+(the village record showed our own model's scale the same way), and the
+record's copy of the scale (+0x10, +0x18). They are put back when the
+layout changes, and forgotten on a stage change or reset (the stage is
+reloaded). Runs fixA (stop at 15600, 14300: hunter shown at 7480, 7520,
+7560, 7640) and fixB (on to 15600, 15800 and back: shown at 7520, 7600,
+8240, 8280, 8320), against the same script before the fix (hidden at 7520,
+dirS hidden at 8240..8320). The plaza with and without the ground
+(plazaG, plazaV) has the same sky and clouds.
+
+**`hide MESH`.** A new layout line: the village mesh is not drawn. Its own
+groups leave the group table (the mesh keeps any copies and generated
+ground groups it owns); its walls and floor stay. Runs hideA/B/C: "3
+hidden", "15 hidden", the pieces gone from the picture.
+
+**Lesson.** When two frames have identical inputs but different pictures,
+check the inputs harder before suspecting the renderer: the frames were
+not identical (one transform turns every frame), the printed summaries
+just did not show it. Hash everything, diff, then bisect by leaving draws
+out.

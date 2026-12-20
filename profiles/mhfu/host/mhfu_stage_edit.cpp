@@ -220,15 +220,16 @@ struct Placement {
 struct Built {
     std::vector<Placement> placements;
     std::vector<std::uint8_t> bytes;
-    int copies = 0, generated = 0;
+    int copies = 0, generated = 0, hidden = 0;
     std::uint32_t vertices = 0;
+    bool changed() const { return copies != 0 || generated != 0 || hidden != 0; }
 };
 
 // The floor's height at x, z (the highest floor there), for ground-following copies.
 using GroundFn = std::function<bool(float x, float z, float &y)>;
 
 Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copies, const GroundFn &ground,
-            const std::vector<ExtraGroup> &generated) {
+            const std::vector<ExtraGroup> &generated, const std::vector<int> &hidden) {
     Built out;
     const std::uint16_t meshes = rd16(src, 0x1C);
     const std::uint32_t mesh_hdr = rd32(src, 0x20), group_hdr = rd32(src, 0x24), mesh_data = rd32(src, 0x34);
@@ -361,7 +362,9 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
         extra.push_back({g.mesh, std::move(rec)});
         ++out.generated;
     }
-    if (out.copies == 0 && out.generated == 0) return out;
+    auto is_hidden = [&hidden](int m) { return std::find(hidden.begin(), hidden.end(), m) != hidden.end(); };
+    for (std::uint16_t m = 0; m < meshes; ++m) out.hidden += is_hidden(m) ? 1 : 0;
+    if (!out.changed()) return out;
 
     // The group table, mesh by mesh, each mesh's copies after its own groups.
     pad16(b);
@@ -372,8 +375,11 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
         const std::size_t h = mesh_hdr + m * kMeshHeaderSize;
         const std::uint32_t first = rd16(src, h + 0x16), count = rd16(src, h + 0x14);
         sub_first[m] = static_cast<std::uint16_t>(written);
-        b.insert(b.end(), src.begin() + group_hdr + first * kGroupSize, src.begin() + group_hdr + (first + count) * kGroupSize);
-        written += count;
+        // A hidden mesh keeps only its copies (and generated groups).
+        if (!is_hidden(m)) {
+            b.insert(b.end(), src.begin() + group_hdr + first * kGroupSize, src.begin() + group_hdr + (first + count) * kGroupSize);
+            written += count;
+        }
         for (const NewGroup &g : extra) {
             if (g.mesh != m) continue;
             b.insert(b.end(), g.record.begin(), g.record.end());
@@ -583,14 +589,17 @@ GroundSpec parse_ground() {
 // whenever it is saved, while the game runs.
 struct Layout {
     std::vector<Copy> copies;
+    std::vector<int> hidden;       // village meshes not drawn (their copies still are)
     GroundSpec ground;
-    bool empty() const { return copies.empty() && !ground.on; }
+    bool empty() const { return copies.empty() && hidden.empty() && !ground.on; }
 };
 
 // A layout file, one change a line ('#' starts a comment):
 //   ground [x0 z0 x1 z1 [step]]      new ground over that area (default area if left out)
 //   copy MESH DX DZ [DY|g [TURN]]    a copy of village mesh MESH moved by DX, DZ
 //                                    (DY up, or g: set on the ground), turned TURN degrees
+//   hide MESH                        village mesh MESH not drawn (copies of it still are;
+//                                    its walls and floor stay)
 // See profiles/mhfu/layouts/README.md.
 bool parse_layout(std::istream &in, Layout &out, std::string &error) {
     out = Layout{};
@@ -639,8 +648,14 @@ bool parse_layout(std::istream &in, Layout &out, std::string &error) {
             }
             if (w.size() > 5 && !number_from(w[5], c.turn)) return fail("copy: TURN is a number");
             out.copies.push_back(c);
+        } else if (w[0] == "hide") {
+            float mesh = 0;
+            if (w.size() != 2 || !number_from(w[1], mesh)) return fail("hide MESH");
+            const int k = static_cast<int>(mesh);
+            if (k < 0 || k >= kVillageMeshes || static_cast<float>(k) != mesh) return fail("hide: the village has meshes 0..21");
+            out.hidden.push_back(k);
         } else {
-            return fail("unknown word (ground, copy)");
+            return fail("unknown word (ground, copy, hide)");
         }
     }
     return true;
@@ -675,7 +690,7 @@ struct LayoutFile {
             std::fprintf(stderr, "[stage] layout %s not used: %s\n", path.c_str(), error.c_str());
             return false;
         }
-        std::fprintf(stderr, "[stage] layout %s: %zu copies, %s\n", path.c_str(), next.copies.size(),
+        std::fprintf(stderr, "[stage] layout %s: %zu copies, %zu hidden, %s\n", path.c_str(), next.copies.size(), next.hidden.size(),
                      next.ground.on ? "new ground" : "no new ground");
         out = std::move(next);
         return true;
@@ -789,6 +804,62 @@ bool widen_camera_zone(GuestMemory &m, std::uint32_t pmo, const GroundSpec &g) {
 }
 
 
+// The village's cloud bank: the stage's second model (record 0x180 after the
+// village's; DATA.BIN 0x16F2 part 2, 20 meshes). Its mesh 1 is a ring that
+// turns slowly about world (6017, 0, -15508): a wall of cloud from 31047 to
+// about 34000 units out, up to 5507 high. The game's own village ends just
+// inside it (its far corner is about 30800 out); the new ground goes past it,
+// and a hunter out there stood inside the cloud and was lost behind its depth
+// (frame trace 2026-12-19: identical lists, one draw hiding him). The ring is
+// widened in x and z, about its own centre, until its inner wall clears the
+// ground: the PMO header's scale (and bounding radius, +0xC), which the draw
+// reads every frame, and the record's copy of the scale (+0x10).
+constexpr std::uint32_t kCloudModel = kStageModel + 0x180u;
+constexpr std::uint32_t kCloudPmoSize = 0x7330u;
+constexpr std::uint16_t kCloudMeshes = 20u;
+constexpr float kCloudCentreX = 6017.0f, kCloudCentreZ = -15508.0f, kCloudInner = 31047.0f, kCloudMargin = 4000.0f;
+std::uint32_t g_cloud = 0;           // the cloud PMO we widened
+std::uint32_t g_cloud_original[4];   // its bounding radius and scale x, y, z (+0xC..+0x18)
+
+bool cloud_pmo(GuestMemory &m, std::uint32_t c) {
+    return c != 0u && m.load32(c) == kPmoMagic && m.load32(c + 4u) == kPmoVersion && m.load32(c + 8u) == kCloudPmoSize &&
+           m.load16(c + 0x1Cu) == kCloudMeshes;
+}
+
+void restore_cloud_ring(GuestMemory &m) {
+    if (g_cloud == 0u) return;
+    if (m.load32(kCloudModel) == g_cloud && cloud_pmo(m, g_cloud)) {
+        for (int k = 0; k < 4; ++k) m.store32(g_cloud + 0xCu + 4u * k, g_cloud_original[k]);
+        for (int k = 0; k < 3; ++k) m.store32(kCloudModel + 0x10u + 4u * k, g_cloud_original[1 + k]);
+    }
+    g_cloud = 0;
+}
+
+bool widen_cloud_ring(GuestMemory &m, const GroundSpec &g) {
+    const std::uint32_t c = m.load32(kCloudModel);
+    if (!cloud_pmo(m, c)) {
+        std::fprintf(stderr, "[stage] village cloud ring not found\n");
+        return false;
+    }
+    float far = 0.0f;
+    for (const float x : {g.x0, g.x1})
+        for (const float z : {g.z0, g.z1}) far = std::max(far, std::hypot(x - kCloudCentreX, z - kCloudCentreZ));
+    const float k = (far + kCloudMargin) / kCloudInner;
+    if (k <= 1.0f) return true;
+    g_cloud = c;
+    for (int i = 0; i < 4; ++i) g_cloud_original[i] = m.load32(c + 0xCu + 4u * i);
+    auto f = [](std::uint32_t w) { return std::bit_cast<float>(w); };
+    auto w = [](float v) { return std::bit_cast<std::uint32_t>(v); };
+    const std::uint32_t sx = w(f(g_cloud_original[1]) * k), sz = w(f(g_cloud_original[3]) * k);
+    m.store32(c + 0xCu, w(f(g_cloud_original[0]) * k));
+    m.store32(c + 0x10u, sx);
+    m.store32(c + 0x18u, sz);
+    m.store32(kCloudModel + 0x10u, sx);
+    m.store32(kCloudModel + 0x18u, sz);
+    std::fprintf(stderr, "[stage] village cloud ring at 0x%08X widened x%.2f (ground reaches %.0f from its centre)\n", c, k, far);
+    return true;
+}
+
 // A block of ours the game has replaced (a new stage) is freed.
 void release_if_replaced(GuestMemory &m, std::uint32_t pointer, std::uint32_t &ours) {
     if (ours != 0u && m.load32(pointer) != ours) {
@@ -805,6 +876,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
     m.copy_out(p, src);
     Ground ground;
     restore_camera_zone(m);
+    restore_cloud_ring(m);
     if (layout.ground.on) {
         std::vector<std::uint8_t> floor_bytes(m.load32(floor + 4u));
         m.copy_out(floor, floor_bytes);
@@ -826,6 +898,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         }
         if (make_ground(layout.ground, src, floor_bytes, floor, segments, ground) && !ground.groups.empty()) {
             widen_camera_zone(m, p, layout.ground);
+            widen_cloud_ring(m, layout.ground);
             std::fprintf(stderr, "[stage] new ground: %d quads drawn, %zu floor triangles (%d island quads re-laid), %zu edge walls, %zu groups\n",
                          ground.drawn, ground.floor.size(), ground.patched, ground.walls.size(), ground.groups.size());
         }
@@ -835,10 +908,9 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
                         [&m, floor, &ground](float x, float z, float &y) {
                             return ground.height(x, z, y) || floor_height(m, floor, x, z, y);
                         },
-                        ground.groups);
-    const std::uint32_t at =
-        built.copies == 0 && built.generated == 0 ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.bytes.size()));
-    if ((built.copies != 0 || built.generated != 0) && at == 0u)
+                        ground.groups, layout.hidden);
+    const std::uint32_t at = !built.changed() ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.bytes.size()));
+    if (built.changed() && at == 0u)
         std::fprintf(stderr, "[stage] no mod memory for the village model (%zu bytes)\n", built.bytes.size());
     if (g_ours != 0u) free_later(g_ours);
     if (at == 0u) {  // nothing (more) to change: the game's own model
@@ -915,6 +987,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt) {
             g_ours = g_wall_ours = g_floor_ours = 0;
             g_free_later.clear();  // all mod memory goes with the reset
             g_zone = 0;
+            g_cloud = 0;
         });
     }
     for (std::size_t i = 0; i < g_free_later.size();) {
@@ -943,6 +1016,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt) {
         vcs::mod::mod_free(g_ours);
         g_ours = 0;
         g_zone = 0;
+        g_cloud = 0;
     }
     if (!village_pmo(m, p)) return;
     if (p == g_failed_for && !changed) return;

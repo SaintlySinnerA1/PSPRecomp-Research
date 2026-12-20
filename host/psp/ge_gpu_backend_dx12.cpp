@@ -4046,7 +4046,12 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     if (trace_now || (trace_vblank != 0u && !trace_done && vblank >= trace_vblank)) {
         trace_done = true;
         std::cerr << "[frame-trace] vblank=" << vblank << " display=0x" << std::hex
-                  << s.display_framebuffer << std::dec << " batches=" << s.batches.size() << "\n";
+                  << s.display_framebuffer << std::dec << " batches=" << s.batches.size() << " srv=" << s.next_srv
+                  << " samplers=" << s.next_sampler << " textures=" << s.textures.size() << " cache_bytes=" << s.texture_cache_bytes
+                  << " pending=" << s.pending_texture_keys.size() << " free_srv=" << s.free_texture_srvs.size()
+                  << " evicted=" << s.report.evicted_textures << " rejected=" << s.report.rejected_texture_decodes
+                  << " hits=" << s.report.texture_cache_hits << " uploads=" << s.report.decoded_texture_uploads
+                  << " packed_bytes=" << s.packed_0115_vertices.size() << "\n";
         for (const Dx12Batch &batch : s.batches) {
             const Dx12FramebufferTarget *t = find_framebuffer_target(s, batch.draw.framebuffer_address);
             std::cerr << "  fb=0x" << std::hex << (batch.draw.framebuffer_address & 0x001FFFF0u)
@@ -4076,14 +4081,17 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                       << '/' << batch.draw.depth_write_enabled
                       << " thr=" << batch.draw.through << " view=" << batch.transform.view[0] << "," << batch.transform.view[2]
                       << "," << batch.transform.view[9] << "," << batch.transform.view[11];
-            if (!batch.hardware_transform && batch.first_vertex + batch.vertex_count <= s.vertices.size()) {
-                float zmin = 1e30f, zmax = -1e30f, wmin = 1e30f, wmax = -1e30f;
+            if (batch.first_vertex + batch.vertex_count <= s.vertices.size() && !batch.packed_0115) {
+                float zmin = 1e30f, zmax = -1e30f, wmin = 1e30f, wmax = -1e30f, xmin = 1e30f, xmax = -1e30f, ymin = 1e30f, ymax = -1e30f;
+                std::uint32_t amin = 255u, amax = 0u, cor = 0u, cand = 0xFFFFFFFFu;
                 for (std::uint32_t i = 0u; i < batch.vertex_count; ++i) {
                     const Dx12UploadVertex &v = s.vertices[batch.first_vertex + i];
                     zmin = std::min(zmin, v.z); zmax = std::max(zmax, v.z);
                     wmin = std::min(wmin, v.w); wmax = std::max(wmax, v.w);
+                    xmin = std::min(xmin, v.x); xmax = std::max(xmax, v.x); ymin = std::min(ymin, v.y); ymax = std::max(ymax, v.y);
+                    amin = std::min<std::uint32_t>(amin, v.rgba >> 24u); amax = std::max<std::uint32_t>(amax, v.rgba >> 24u); cor |= v.rgba; cand &= v.rgba;
                 }
-                std::cerr << " z=" << zmin << ".." << zmax << " w=" << wmin << ".." << wmax;
+                std::cerr << " z=" << zmin << ".." << zmax << " w=" << wmin << ".." << wmax << " x=" << xmin << ".." << xmax << " y=" << ymin << ".." << ymax << " a=" << amin << ".." << amax << std::hex << " rgba_or=" << cor << " rgba_and=" << cand << std::dec;
             }
             if (!batch.hardware_transform && batch.vertex_count != 0u &&
                 batch.first_vertex + batch.vertex_count <= s.vertices.size()) {
@@ -4091,6 +4099,38 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                 const Dx12UploadVertex &b = s.vertices[batch.first_vertex + batch.vertex_count - 1u];
                 std::cerr << " v0=(" << a.x << ',' << a.y << " uv " << a.u << ',' << a.v << ")"
                           << " vN=(" << b.x << ',' << b.y << " uv " << b.u << ',' << b.v << ")";
+            }
+            // Hashes of each batch's draw state, transform, vertices and indices (padding
+            // included), and the transform's raw words: diff two traces to find the batch
+            // that differs (LEARNINGS 2026-12-19, the cloud ring that hid the hunter).
+            {
+                auto fnv = [](const void *p, std::size_t n, std::uint64_t h = 1469598103934665603ull) {
+                    const auto *b = static_cast<const unsigned char *>(p);
+                    for (std::size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; }
+                    return h;
+                };
+                std::uint64_t hv = 0, hi = 0;
+                if (!batch.packed_0115 && batch.first_vertex + batch.vertex_count <= s.vertices.size())
+                    hv = fnv(s.vertices.data() + batch.first_vertex, sizeof(Dx12UploadVertex) * batch.vertex_count);
+                if (batch.indexed && batch.first_index + batch.index_count <= s.indices.size())
+                    hi = fnv(s.indices.data() + batch.first_index, sizeof(s.indices[0]) * batch.index_count);
+                std::cerr << std::hex << " H_draw=" << fnv(&batch.draw, sizeof batch.draw) << " H_xf=" << fnv(&batch.transform, sizeof batch.transform)
+                          << " H_v=" << hv << " H_i=" << hi << std::dec;
+                if (batch.hardware_transform) {
+                    std::uint32_t words[sizeof(GeGpuHardwareTransform) / 4];
+                    std::memcpy(words, &batch.transform, sizeof words);
+                    std::cerr << std::hex << " XW=";
+                    for (std::size_t k = 0; k < sizeof words / 4; ++k) std::cerr << words[k] << ",";
+                    std::cerr << std::dec;
+                }
+            }
+            if (batch.hardware_transform) {
+                const GeGpuHardwareTransform &t = batch.transform;
+                std::cerr << " vp=" << t.viewport_scale_x << ',' << t.viewport_scale_y << ',' << t.viewport_scale_z
+                          << '/' << t.viewport_center_x << ',' << t.viewport_center_y << ',' << t.viewport_center_z
+                          << " fog=" << t.fog_end << ',' << t.fog_slope << " dclip=" << t.depth_clip_enabled
+                          << " cull=" << t.cull_enabled << " m2c=";
+                for (int k = 0; k < 16; ++k) std::cerr << t.model_to_clip[k] << (k == 15 ? "" : ",");
             }
             std::cerr << "\n";
         }
@@ -4272,6 +4312,17 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             }
         }
         ++cloud_batch_index;
+        // Debugging: PSPRECOMP_DX12_SKIP_BATCHES=first-last (1-based, as in the frame trace) draws none of them.
+        static const std::pair<std::size_t, std::size_t> skip_batches = [] {
+            std::pair<std::size_t, std::size_t> r{0u, 0u};
+            if (const char *t = std::getenv("PSPRECOMP_DX12_SKIP_BATCHES")) {
+                char *end = nullptr;
+                r.first = std::strtoull(t, &end, 10);
+                r.second = (end != nullptr && *end == '-') ? std::strtoull(end + 1, nullptr, 10) : r.first;
+            }
+            return r;
+        }();
+        if (cloud_batch_index >= skip_batches.first && cloud_batch_index <= skip_batches.second && skip_batches.first != 0u) continue;
         if (!mod_injected && mod_world_boundary(mod_camera, batch, mod_scene_seen)) inject_mod_world();
         if (mod_is_scene_batch(mod_camera, batch)) mod_scene_seen = true;
         Dx12FramebufferTarget *target = address == current_address
