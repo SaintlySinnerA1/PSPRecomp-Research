@@ -419,6 +419,23 @@
             TimeoutMin = 10
         },
         @{
+            # The village editor's pointer (Ctrl): a press on the second piece
+            # picks it, a press on the ground at (0.30, 0.50) brings it there,
+            # Enter saves. Depends on the camera and the projection read from
+            # the village draw (ge_gpu_backend_watch_model); without Ctrl the
+            # presses do nothing.
+            Name     = 'village_pointer'
+            Stop     = 4800
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Files    = @{ '{runs}\village_pointer_layout.txt' = "# regression: village_pointer`nground`ncopy 7 4500 2000`ncopy 7 1489 -420 g 45" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE_LAYOUT = '{runs}\village_pointer_layout.txt'; PSPRECOMP_MHFU_KEY_SCRIPT = '4100:f6:3;4130:lctrl:3;4200:Down@0.88,0.30:0;4204:Up@0.88,0.30:0;4300:Down@0.30,0.50:0;4303:Up@0.30,0.50:0;4700:enter:3;4740:f6:3' }
+            ShotAt   = @(4190, 4500)
+            Expect   = @('\[edit\] pointer: click a piece', '\[edit\] piece 2 \(mesh 7\)', '\[edit\] piece 2 to 10700, 12091', '\[edit\] saved to .*village_pointer_layout\.txt: 2 copies, 0 hidden', '\[edit\] editor closed')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'could not save', 'nothing under the pointer')
+            TimeoutMin = 10
+        },
+        @{
             # The Guild Hall with PSPRECOMP_MHFU_VILLAGE=1: the hall route of
             # 'hall', the welcome pressed through (circle until the hall's
             # roaming byte), the hunter by the door. Seed 1: two hunters sit

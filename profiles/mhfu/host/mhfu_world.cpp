@@ -743,7 +743,6 @@ void world_vblank(const WorldFrame &f) {
     ++vblank;
     static bool in_world = false;
     const bool here = f.hunt && snowy_area(f.area) && f.hunter != 0u;
-    vcs::mod::render_begin_frame();  // this module owns the HUD list in MHFU
     if (!here) {
         if (in_world) {
             note(m, "expedition over");

@@ -390,6 +390,18 @@ struct SnapshotState {
     std::uint32_t width{};
     std::uint32_t height{};
 };
+// ge_gpu_backend_watch_model: what to look for, and what was found.
+struct ModelWatch {
+    std::mutex mutex;
+    float lengths[3]{};
+    bool found{false};
+    GeGpuModelOnScreen seen{};
+};
+ModelWatch &model_watch() {
+    static ModelWatch watch;
+    return watch;
+}
+
 SnapshotState &snapshot_state() {
     static SnapshotState s;
     return s;
@@ -4043,6 +4055,33 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::error_code ignored;
         if (std::filesystem::remove(trace_file, ignored)) trace_now = true;
     }
+    // A watched model's place on screen (ge_gpu_backend_watch_model).
+    {
+        ModelWatch &w = model_watch();
+        const std::lock_guard<std::mutex> guard(w.mutex);
+        if (w.lengths[0] > 0.0f)
+            for (const Dx12Batch &batch : s.batches) {
+                if (!batch.hardware_transform || batch.draw.through) continue;
+                const auto &mv = batch.transform.model_to_view;
+                bool match = true;
+                for (int k = 0; k < 3 && match; ++k) {
+                    const float l = std::sqrt(mv[4 * k] * mv[4 * k] + mv[4 * k + 1] * mv[4 * k + 1] + mv[4 * k + 2] * mv[4 * k + 2]);
+                    match = std::fabs(l - w.lengths[k]) <= 1e-3f * w.lengths[k];
+                }
+                if (!match) continue;
+                const GeGpuHardwareTransform &t = batch.transform;
+                w.seen.model_to_clip = t.model_to_clip;
+                w.seen.viewport_scale_x = t.viewport_scale_x;
+                w.seen.viewport_scale_y = t.viewport_scale_y;
+                w.seen.viewport_center_x = t.viewport_center_x;
+                w.seen.viewport_center_y = t.viewport_center_y;
+                w.seen.viewport_offset_x = t.viewport_offset_x;
+                w.seen.viewport_offset_y = t.viewport_offset_y;
+                w.seen.vblank = vblank;
+                w.found = true;
+                break;
+            }
+    }
     if (trace_now || (trace_vblank != 0u && !trace_done && vblank >= trace_vblank)) {
         trace_done = true;
         std::cerr << "[frame-trace] vblank=" << vblank << " display=0x" << std::hex
@@ -5225,6 +5264,23 @@ bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte> destination) noexc
     return true;
 }
 
+void ge_gpu_backend_watch_model(float length_x, float length_y, float length_z) noexcept {
+    ModelWatch &w = model_watch();
+    const std::lock_guard<std::mutex> guard(w.mutex);
+    if (w.lengths[0] != length_x || w.lengths[1] != length_y || w.lengths[2] != length_z) w.found = false;
+    w.lengths[0] = length_x;
+    w.lengths[1] = length_y;
+    w.lengths[2] = length_z;
+}
+
+bool ge_gpu_backend_watched_model(GeGpuModelOnScreen &out) noexcept {
+    ModelWatch &w = model_watch();
+    const std::lock_guard<std::mutex> guard(w.mutex);
+    if (!w.found) return false;
+    out = w.seen;
+    return true;
+}
+
 void ge_gpu_backend_request_snapshot() noexcept {
     SnapshotState &snap = snapshot_state();
     snap.ready.store(false, std::memory_order_relaxed);
@@ -5453,6 +5509,8 @@ bool ge_gpu_backend_copy_game_frame_rgba(std::span<std::byte>) noexcept { return
 void ge_gpu_backend_request_snapshot() noexcept {}
 void ge_gpu_backend_request_snapshot_of(std::uint32_t) noexcept {}
 bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &, std::uint32_t &, std::uint32_t &) noexcept { return false; }
+void ge_gpu_backend_watch_model(float, float, float) noexcept {}
+bool ge_gpu_backend_watched_model(GeGpuModelOnScreen &) noexcept { return false; }
 bool ge_gpu_backend_presents_directly() noexcept { return false; }
 bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte>, std::uint32_t, std::uint32_t) noexcept { return false; }
 std::uint32_t ge_gpu_backend_owned_framebuffer() noexcept { return 0u; }

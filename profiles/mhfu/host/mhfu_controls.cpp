@@ -449,11 +449,12 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
 // window's real key path (display_window_set_test_keys). For testing the
 // layout without touching the real keyboard; needs PSPRECOMP_WINDOW=1.
 // "vblank:Click@u,v:0" and "vblank:Hover@u,v:0" are a mouse click or pointer
-// move at that vblank, u and v 0..1 across the game picture.
+// move at that vblank, u and v 0..1 across the game picture; "Down@u,v",
+// "Up@u,v" and "Move@u,v" drive the edit pointer (the village editor's).
 struct ScriptedKeys {
     std::uint64_t start, end;
     std::vector<int> keys;
-    int pointer{0};  // 1 click, 2 hover
+    int pointer{0};  // 1 click, 2 hover, 3 edit down, 4 edit up, 5 edit move
     float u{}, v{};
 };
 const std::vector<ScriptedKeys> &key_script() {
@@ -480,6 +481,12 @@ const std::vector<ScriptedKeys> &key_script() {
                 out.push_back(entry);
                 continue;
             }
+            if (names.rfind("Down@", 0) == 0 || names.rfind("Up@", 0) == 0 || names.rfind("Move@", 0) == 0) {
+                entry.pointer = names[0] == 'D' ? 3 : names[0] == 'U' ? 4 : 5;
+                if (std::sscanf(names.c_str() + names.find('@') + 1, "%f,%f", &entry.u, &entry.v) != 2) continue;
+                out.push_back(entry);
+                continue;
+            }
             for (char &ch : names) if (ch == '+') ch = ',';
             entry.keys = parse_keys(names, "PSPRECOMP_MHFU_KEY_SCRIPT");
             out.push_back(entry);
@@ -496,10 +503,13 @@ void run_key_script(std::uint64_t vblank) {
     for (const ScriptedKeys &entry : script) {
         if (entry.pointer != 0) {
             if (vblank == entry.start) {
-                std::fprintf(stderr, "[mhfu] key script: %s at %.3f,%.3f, vblank %llu\n",
-                             entry.pointer == 1 ? "click" : "hover", entry.u, entry.v,
+                static const char *const kinds[] = {"", "click", "hover", "edit down", "edit up", "edit move"};
+                std::fprintf(stderr, "[mhfu] key script: %s at %.3f,%.3f, vblank %llu\n", kinds[entry.pointer], entry.u, entry.v,
                              static_cast<unsigned long long>(vblank));
-                vcs::display_window_test_pointer(entry.u, entry.v, entry.pointer == 1);
+                if (entry.pointer <= 2)
+                    vcs::display_window_test_pointer(entry.u, entry.v, entry.pointer == 1);
+                else
+                    vcs::display_window_test_edit_pointer(entry.u, entry.v, entry.pointer == 3 ? 1 : entry.pointer == 4 ? -1 : 0);
             }
             continue;
         }

@@ -11,6 +11,7 @@
 #include "mhfu_village.hpp"
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_world.hpp"
+#include "mod_render.hpp"
 #include "psp_host_shared.hpp"
 
 #include "psprecomp/runtime.hpp"
@@ -1226,6 +1227,11 @@ public:
                                  static_cast<int>(here));
                 }
         }
+        // The mod HUD list is drawn every present and refilled every vblank:
+        // start it empty here, before the editor and the Living World add to
+        // it (once only the Living World did this, so without it the list was
+        // never cleared and old panel text stayed on screen).
+        vcs::mod::render_begin_frame();
         if (runtime_ != nullptr) mhfu::village_vblank(*runtime_);
         if (runtime_ != nullptr) {
             mhfu::StageEditView view;

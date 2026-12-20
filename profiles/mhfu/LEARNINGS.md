@@ -3483,7 +3483,73 @@ covered the drag, H (hid mesh 11, the original nearest the plaza), save,
 Delete, and U (the file read back: 1 copy, 1 hidden). `regress.ps1` now
 takes `Files` (written fresh before a run) and `{runs}` in switch values.
 
-**Still to do:** a marker on the selected piece (it is only named in the
-panel); picking with the pointer (a ray through the game's projection); the
-ground's area as an editable thing; undo of single steps; copies' door and
-talk zones.
+**Still to do:** the ground's area as an editable thing; undo of single
+steps; copies' door and talk zones.
+
+### The marker and the pointer (2026-12-20)
+
+**World to screen.** Mods have no camera matrix of their own in MHFU: the
+GE view matrix is identity, the camera is in each draw's world matrix, and
+the free camera's turn is baked into it too (`adjust_world`). So the editor
+asks the DX12 backend for the village model's own draw:
+`ge_gpu_backend_watch_model(sx, sy, sz)` with the model's PMO scale (header
++0x10..0x18). Each frame the backend looks for a hardware-transformed draw
+whose model_to_view columns have those lengths (within 0.1%) and keeps its
+model_to_clip and viewport (`ge_gpu_backend_watched_model`). The village
+model is only that scale, so world to clip is model_to_clip times
+diag(1/scale). Picture position (480 x 272) = ndc x viewport scale +
+viewport centre - offset (240, -136, 2048, 2048, about 1808 and 1912 here).
+The watch costs nothing while off (lengths zero) and is turned off when
+the editor closes.
+
+**Checked.** `PSPRECOMP_MHFU_EDIT_LOG=N` logs, every N vblanks, the hunter's
+and the selected piece's place on the picture, and each press's ray. Run
+edit9: the ray through a press, projected back, lands on the press to 0.1
+px (eye (11355, 376, 12499), about 600 units behind the hunter); the hunter
+projects to (240, 209) and stands at about (241, 218) in the shot (the
+position is above the feet). The house sent to a ground press at (96, 122)
+stands there in the next shot.
+
+**The pointer.** `display_window_set_edit_pointer(true)` lets the mouse go
+and keeps it free: a left press in gameplay is then recorded for the tool
+(place on the picture, button down, press count) instead of taking the
+mouse, and WM_LBUTTONUP (new) lets it go. `display_window_edit_pointer`
+reads it. Tests drive it with `Down@u,v`, `Up@u,v` and `Move@u,v` in
+`PSPRECOMP_MHFU_KEY_SCRIPT` (`display_window_test_edit_pointer`).
+
+**Picking.** The ray from the eye is tested against each copy as an
+upright cylinder: its turned footprint's half diagonal, between its foot and
+its top (both moved by its height). The nearest wins. Otherwise the ray is
+marched to the ground (the new ground's height, or the village floor
+block's, 30 units a step, then halved 12 times) and the selected piece's
+footprint middle goes there.
+
+**Dragging.** The first try dragged over the ground under the piece: a
+press near a house's top met that plane far behind the house, and a small
+pointer move sent the house behind the camera (run edit7). Now the drag
+plane is level through the point the ray met on the piece, so that point
+stays under the pointer (run edit8: an 86 px move moved the house by
+about 40 px, no jump).
+
+**The marker** is mod HUD: dots every 60 units round the footprint, 15
+units above its foot, pulsing; an arrow 120 units above the top, bobbing;
+the other copies' numbers. Window grabs need the grabbing thread to be
+DPI aware (`SetThreadDpiAwarenessContext(-4)`): otherwise PrintWindow gives
+only the top left 1152 x 652 of a 1440 x 816 window at 125%, which looked
+like a misplaced marker.
+
+**Tests.** Regression `village_pointer`: Ctrl, a press on the second piece
+picks it, a press on the ground at (0.30, 0.50) brings it to (10700, 12091),
+Enter saves. The same press positions came out the same in three runs
+(edit8, edit9 at (0.20, 0.45): 10626, 12188; edit11 and the regression at
+(0.30, 0.50): 10700, 12091). Control run editctl, the same script without
+Ctrl: no piece picked, the file saved unchanged.
+
+**A HUD list that was never cleared (fixed).** `render_begin_frame` (which
+empties the mod HUD list) was called only from the Living World's vblank, and
+only with `PSPRECOMP_MHFU_LIVING_WORLD=1`. Without it the editor's quads piled
+up every vblank: old note text stayed on screen past the panel's edge, the
+panel looked solid (its 0.85 alpha drawn hundreds of times), and the list
+grew without end. The adapter now empties the list once a vblank before the
+editor and the Living World draw. Same script before and after (runs edit13,
+edit14): the leftover text is gone and the panel is see-through again.

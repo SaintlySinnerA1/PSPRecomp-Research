@@ -64,8 +64,17 @@ them back. A panel at the top left shows the selected piece and the keys.
 | [ ] | change the piece's mesh, in the same place |
 | Delete | remove the piece |
 | H | hide the village's own mesh nearest the hunter, or show it again |
+| Ctrl | the pointer (see below), on or off |
 | Enter | save to the layout file |
 | U | back to the layout file as saved |
+
+**The pointer.** Ctrl lets the mouse go: press on a piece to select it and
+drag it over the ground (the point taken stays under the pointer), or press
+on the ground to bring the selected piece there (the middle of its footprint
+under the pointer). While the pointer is free, Q and E turn the piece (the
+mouse drags do not). Ctrl again gives the mouse back to the camera. The
+selected piece has a dotted yellow footprint and an arrow over it; the other
+pieces show their numbers.
 
 The village is rebuilt about ten times a second while a piece moves (about
 15 ms each). Saving keeps the comment lines at the top of the file and

@@ -124,6 +124,23 @@ void display_window_toggle_pointer() noexcept;
 // 0..1 on the game picture, as if the real mouse did it. Needs the window.
 void display_window_test_pointer(float u, float v, bool click) noexcept;
 
+// A tool's own pointer in gameplay (the MHFU village editor): while on, the
+// mouse is let go and a click does not take it back; the pointer's place and
+// its left button are read with display_window_edit_pointer instead of
+// reaching menus. Off takes the mouse again.
+void display_window_set_edit_pointer(bool on) noexcept;
+struct EditPointer {
+    float u{0.5f}, v{0.5f};  // 0..1 on the game picture
+    bool inside{false};      // over the picture (not the black bars)
+    bool down{false};        // left button held
+    int presses{0};          // left presses since the last read
+};
+// False while the edit pointer is off.
+bool display_window_edit_pointer(EditPointer &out) noexcept;
+// For scripted tests: move the edit pointer to (u, v); press 1 presses the
+// left button there, press -1 lets it go, 0 only moves.
+void display_window_test_edit_pointer(float u, float v, int press) noexcept;
+
 // Whether the in-game map is up. Only SELECT closes it, so Esc does that
 // there instead of its usual back (circle), which the map ignores.
 void display_window_set_map(bool map) noexcept;

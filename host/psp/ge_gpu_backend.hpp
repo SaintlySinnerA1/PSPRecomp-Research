@@ -642,6 +642,20 @@ void ge_gpu_backend_request_snapshot() noexcept;
 // Falls back to the displayed frame if there is no such target.
 void ge_gpu_backend_request_snapshot_of(std::uint32_t address) noexcept;
 // Hands over the requested snapshot once it exists.
+// A model's place on screen, for host tools (the MHFU village editor): the
+// last game frame's model_to_clip and viewport of a hardware-transformed draw
+// whose model_to_view columns have the watched lengths -- a model drawn with
+// only its own scale, such as a stage model, so that world to clip is
+// model_to_clip times 1/scale. Watch with the lengths, stop with zeros.
+struct GeGpuModelOnScreen {
+    std::array<float, 16> model_to_clip{};
+    float viewport_scale_x{}, viewport_scale_y{}, viewport_center_x{}, viewport_center_y{};
+    float viewport_offset_x{}, viewport_offset_y{};
+    std::uint64_t vblank{};
+};
+void ge_gpu_backend_watch_model(float length_x, float length_y, float length_z) noexcept;
+[[nodiscard]] bool ge_gpu_backend_watched_model(GeGpuModelOnScreen &out) noexcept;
+
 [[nodiscard]] bool ge_gpu_backend_take_snapshot(std::vector<std::byte> &rgba, std::uint32_t &width,
                                                 std::uint32_t &height) noexcept;
 

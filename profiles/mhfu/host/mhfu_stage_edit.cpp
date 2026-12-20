@@ -34,6 +34,8 @@
 #include "mhfu_ground.hpp"
 #include "mhfu_controls.hpp"
 #include "mod_render.hpp"
+#include "display_window.hpp"
+#include "ge_gpu_backend.hpp"
 
 #include "lua/console_lua.hpp"
 #include "mod/mod_hooks.hpp"
@@ -219,6 +221,7 @@ struct Placement {
     float base, top;               // its lowest and highest y
     float cx, cz, cs, sn, dx, dy, dz;
     int index = -1;  // the copy's place in the layout
+    int mesh = -1;
     void apply(float &x, float &y, float &z) const {
         const float rx = x - cx, rz = z - cz;
         x = cx + dx + rx * cs + rz * sn;
@@ -355,7 +358,7 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
             extra.push_back({c.mesh, std::move(rec)});
         }
         out.placements.push_back({{lo[0], lo[1]}, {hi[0], hi[1]}, {foot_lo[0], foot_lo[1]}, {foot_hi[0], foot_hi[1]}, base, top,
-                                  cx, cz, cs, sn, c.dx, dy, c.dz, static_cast<int>(&c - copies.data())});
+                                  cx, cz, cs, sn, c.dx, dy, c.dz, static_cast<int>(&c - copies.data()), c.mesh});
         out.vertices += moved;
         ++out.copies;
     }
@@ -881,6 +884,8 @@ void release_if_replaced(GuestMemory &m, std::uint32_t pointer, std::uint32_t &o
 // Applies the layout to the village (the game's own model at p, floor and
 // walls blocks at floor and walls), replacing what was applied before.
 std::vector<Placement> g_placed;  // the last build's copies, for the editor
+std::uint32_t g_floor_block = 0;   // the village's own floor block (last apply)
+const Ground *g_ground_now = nullptr;  // the new ground the last apply used, if any
 unsigned g_last_build = 0;        // g_vblank of the last apply
 
 void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::uint32_t floor, std::uint32_t walls) {
@@ -947,6 +952,8 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
                         },
                         ground.groups, layout.hidden);
     g_placed = built.placements;
+    g_floor_block = floor;
+    g_ground_now = ground_on ? &cached : nullptr;
     const std::uint32_t at = !built.changed() ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.bytes.size()));
     if (built.changed() && at == 0u)
         std::fprintf(stderr, "[stage] no mod memory for the village model (%zu bytes)\n", built.bytes.size());
@@ -1024,6 +1031,10 @@ struct Editor {
     unsigned note_until = 0;
     std::uint32_t boxes_for = 0;
     std::vector<std::array<float, 4>> boxes;  // each village mesh's x/z box: lo x, lo z, hi x, hi z
+    bool pointer = false;    // the pointer is free (Ctrl): click and drag pieces
+    bool dragging = false;   // a piece follows the pointer while the button is held
+    float grab[2]{};         // the piece's centre from the point it was taken at
+    float grab_y = 0.0f;     // the height of the flat plane it is dragged over (where it was taken)
 };
 Editor g_edit;
 
@@ -1099,6 +1110,247 @@ const Placement *placed(int index) {
     return nullptr;
 }
 
+// ---- Where things are on screen (the marker, the pointer) ----
+// World to clip from the village model's own draw in the last game frame
+// (ge_gpu_backend_watch_model: its model_to_view columns are the model's
+// scale, and the model is only that scale), so the free camera's turn and
+// the widened projection are in it as drawn. Picture units: 480 x 272.
+struct Screen {
+    bool ok = false;
+    float m[16]{};  // world to clip, column-major
+    float vsx = 240.0f, vsy = -136.0f, vcx = 2048.0f, vcy = 2048.0f, ox = 1808.0f, oy = 1912.0f;
+};
+Screen g_screen;
+
+bool invert4(const float *a, float *out) {
+    float inv[16];
+    inv[0] = a[5] * a[10] * a[15] - a[5] * a[11] * a[14] - a[9] * a[6] * a[15] + a[9] * a[7] * a[14] + a[13] * a[6] * a[11] - a[13] * a[7] * a[10];
+    inv[4] = -a[4] * a[10] * a[15] + a[4] * a[11] * a[14] + a[8] * a[6] * a[15] - a[8] * a[7] * a[14] - a[12] * a[6] * a[11] + a[12] * a[7] * a[10];
+    inv[8] = a[4] * a[9] * a[15] - a[4] * a[11] * a[13] - a[8] * a[5] * a[15] + a[8] * a[7] * a[13] + a[12] * a[5] * a[11] - a[12] * a[7] * a[9];
+    inv[12] = -a[4] * a[9] * a[14] + a[4] * a[10] * a[13] + a[8] * a[5] * a[14] - a[8] * a[6] * a[13] - a[12] * a[5] * a[10] + a[12] * a[6] * a[9];
+    inv[1] = -a[1] * a[10] * a[15] + a[1] * a[11] * a[14] + a[9] * a[2] * a[15] - a[9] * a[3] * a[14] - a[13] * a[2] * a[11] + a[13] * a[3] * a[10];
+    inv[5] = a[0] * a[10] * a[15] - a[0] * a[11] * a[14] - a[8] * a[2] * a[15] + a[8] * a[3] * a[14] + a[12] * a[2] * a[11] - a[12] * a[3] * a[10];
+    inv[9] = -a[0] * a[9] * a[15] + a[0] * a[11] * a[13] + a[8] * a[1] * a[15] - a[8] * a[3] * a[13] - a[12] * a[1] * a[11] + a[12] * a[3] * a[9];
+    inv[13] = a[0] * a[9] * a[14] - a[0] * a[10] * a[13] - a[8] * a[1] * a[14] + a[8] * a[2] * a[13] + a[12] * a[1] * a[10] - a[12] * a[2] * a[9];
+    inv[2] = a[1] * a[6] * a[15] - a[1] * a[7] * a[14] - a[5] * a[2] * a[15] + a[5] * a[3] * a[14] + a[13] * a[2] * a[7] - a[13] * a[3] * a[6];
+    inv[6] = -a[0] * a[6] * a[15] + a[0] * a[7] * a[14] + a[4] * a[2] * a[15] - a[4] * a[3] * a[14] - a[12] * a[2] * a[7] + a[12] * a[3] * a[6];
+    inv[10] = a[0] * a[5] * a[15] - a[0] * a[7] * a[13] - a[4] * a[1] * a[15] + a[4] * a[3] * a[13] + a[12] * a[1] * a[7] - a[12] * a[3] * a[5];
+    inv[14] = -a[0] * a[5] * a[14] + a[0] * a[6] * a[13] + a[4] * a[1] * a[14] - a[4] * a[2] * a[13] - a[12] * a[1] * a[6] + a[12] * a[2] * a[5];
+    inv[3] = -a[1] * a[6] * a[11] + a[1] * a[7] * a[10] + a[5] * a[2] * a[11] - a[5] * a[3] * a[10] - a[9] * a[2] * a[7] + a[9] * a[3] * a[6];
+    inv[7] = a[0] * a[6] * a[11] - a[0] * a[7] * a[10] - a[4] * a[2] * a[11] + a[4] * a[3] * a[10] + a[8] * a[2] * a[7] - a[8] * a[3] * a[6];
+    inv[11] = -a[0] * a[5] * a[11] + a[0] * a[7] * a[9] + a[4] * a[1] * a[11] - a[4] * a[3] * a[9] - a[8] * a[1] * a[7] + a[8] * a[3] * a[5];
+    inv[15] = a[0] * a[5] * a[10] - a[0] * a[6] * a[9] - a[4] * a[1] * a[10] + a[4] * a[2] * a[9] + a[8] * a[1] * a[6] - a[8] * a[2] * a[5];
+    const double det = static_cast<double>(a[0]) * inv[0] + static_cast<double>(a[1]) * inv[4] + static_cast<double>(a[2]) * inv[8] +
+                       static_cast<double>(a[3]) * inv[12];
+    if (std::fabs(det) < 1e-30) return false;
+    for (int i = 0; i < 16; ++i) out[i] = static_cast<float>(inv[i] / det);
+    return true;
+}
+
+// Reads the village draw's place for this frame; the model drawn now is the
+// one watched.
+void refresh_screen(GuestMemory &m) {
+    const std::uint32_t p = m.load32(kStageModel);
+    const float s[3] = {std::bit_cast<float>(m.load32(p + 0x10u)), std::bit_cast<float>(m.load32(p + 0x14u)),
+                        std::bit_cast<float>(m.load32(p + 0x18u))};
+    vcs::ge_gpu_backend_watch_model(s[0], s[1], s[2]);
+    vcs::GeGpuModelOnScreen seen;
+    g_screen.ok = false;
+    if (!vcs::ge_gpu_backend_watched_model(seen) || !(s[0] > 0.0f && s[1] > 0.0f && s[2] > 0.0f)) return;
+    for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r) g_screen.m[c * 4 + r] = seen.model_to_clip[static_cast<std::size_t>(c * 4 + r)] / (c < 3 ? s[c] : 1.0f);
+    g_screen.vsx = seen.viewport_scale_x;
+    g_screen.vsy = seen.viewport_scale_y;
+    g_screen.vcx = seen.viewport_center_x;
+    g_screen.vcy = seen.viewport_center_y;
+    g_screen.ox = seen.viewport_offset_x;
+    g_screen.oy = seen.viewport_offset_y;
+    g_screen.ok = g_screen.vsx != 0.0f && g_screen.vsy != 0.0f;
+}
+
+// A world point on the picture (480 x 272); false behind the camera.
+bool to_picture(float x, float y, float z, float &px, float &py) {
+    if (!g_screen.ok) return false;
+    const float *a = g_screen.m;
+    float c[4];
+    for (int i = 0; i < 4; ++i) c[i] = a[i] * x + a[4 + i] * y + a[8 + i] * z + a[12 + i];
+    if (c[3] <= 1.0f) return false;
+    px = c[0] / c[3] * g_screen.vsx + g_screen.vcx - g_screen.ox;
+    py = c[1] / c[3] * g_screen.vsy + g_screen.vcy - g_screen.oy;
+    return true;
+}
+
+// The ray under a place on the picture (u, v 0..1): from the eye, unit direction.
+bool picture_ray(float u, float v, float eye[3], float dir[3]) {
+    float inv[16];
+    if (!g_screen.ok || !invert4(g_screen.m, inv)) return false;
+    const float nx = (u * 480.0f + g_screen.ox - g_screen.vcx) / g_screen.vsx;
+    const float ny = (v * 272.0f + g_screen.oy - g_screen.vcy) / g_screen.vsy;
+    auto apply = [&inv](float x, float y, float z, float w, float out[4]) {
+        for (int i = 0; i < 4; ++i) out[i] = inv[i] * x + inv[4 + i] * y + inv[8 + i] * z + inv[12 + i] * w;
+    };
+    float e[4], p[4];
+    apply(0.0f, 0.0f, 1.0f, 0.0f, e);  // the eye: clip x = y = w = 0
+    apply(nx, ny, 0.5f, 1.0f, p);
+    if (std::fabs(e[3]) < 1e-12f || std::fabs(p[3]) < 1e-12f) return false;
+    float d[3];
+    for (int k = 0; k < 3; ++k) {
+        eye[k] = e[k] / e[3];
+        d[k] = p[k] / p[3] - eye[k];
+    }
+    const float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1e-6f) return false;
+    for (int k = 0; k < 3; ++k) dir[k] = d[k] / l;
+    float px, py;  // in front of the camera, not behind
+    if (!to_picture(eye[0] + dir[0] * 1000.0f, eye[1] + dir[1] * 1000.0f, eye[2] + dir[2] * 1000.0f, px, py))
+        for (int k = 0; k < 3; ++k) dir[k] = -dir[k];
+    return true;
+}
+
+bool ground_height(GuestMemory &m, float x, float z, float &y) {
+    return (g_ground_now != nullptr && g_ground_now->height(x, z, y)) || (g_floor_block != 0u && floor_height(m, g_floor_block, x, z, y));
+}
+
+// Where the ray meets the floor (the village's or the new ground), within 40000.
+bool ray_ground(GuestMemory &m, const float eye[3], const float dir[3], float hit[3]) {
+    float prev_t = 0.0f;
+    for (float t = 30.0f; t <= 40000.0f; t += 30.0f) {
+        float h;
+        const float x = eye[0] + dir[0] * t, y = eye[1] + dir[1] * t, z = eye[2] + dir[2] * t;
+        if (!ground_height(m, x, z, h) || y > h) {
+            prev_t = t;
+            continue;
+        }
+        float lo = prev_t, hi = t;  // above at lo, at or below at hi
+        for (int i = 0; i < 12; ++i) {
+            const float mid = (lo + hi) * 0.5f;
+            float hm;
+            if (ground_height(m, eye[0] + dir[0] * mid, eye[2] + dir[2] * mid, hm) && eye[1] + dir[1] * mid <= hm) hi = mid;
+            else lo = mid;
+        }
+        for (int k = 0; k < 3; ++k) hit[k] = eye[k] + dir[k] * hi;
+        return true;
+    }
+    return false;
+}
+
+// A piece as it stands now: footprint corners (x, z), its foot's height and top.
+struct PieceShape {
+    float corner[4][2];
+    float cx, cz, radius, y0, y1;
+};
+
+bool piece_shape(int i, PieceShape &out) {
+    const auto &copies = g_layout.copies;
+    if (i < 0 || i >= static_cast<int>(copies.size())) return false;
+    const Copy &c = copies[static_cast<std::size_t>(i)];
+    const auto &box = g_edit.boxes[static_cast<std::size_t>(c.mesh)];
+    const float bx = (box[0] + box[2]) * 0.5f, bz = (box[1] + box[3]) * 0.5f;
+    const Placement *p = placed(i);
+    if (p != nullptr && p->mesh != c.mesh) p = nullptr;
+    float lo[2] = {box[0], box[1]}, hi[2] = {box[2], box[3]};
+    float base = g_view.hunter_pos[1], top = base + 600.0f, dy = 0.0f;
+    if (p != nullptr) {
+        lo[0] = p->foot_lo[0]; lo[1] = p->foot_lo[1]; hi[0] = p->foot_hi[0]; hi[1] = p->foot_hi[1];
+        base = p->base;
+        top = p->top;
+        dy = c.ground ? p->dy : c.dy;
+    }
+    const float turn = c.turn * 3.14159265f / 180.0f, cs = std::cos(turn), sn = std::sin(turn);
+    auto place = [&](float x, float z, float &ox, float &oz) {
+        const float rx = x - bx, rz = z - bz;
+        ox = bx + c.dx + rx * cs + rz * sn;
+        oz = bz + c.dz - rx * sn + rz * cs;
+    };
+    place(lo[0], lo[1], out.corner[0][0], out.corner[0][1]);
+    place(hi[0], lo[1], out.corner[1][0], out.corner[1][1]);
+    place(hi[0], hi[1], out.corner[2][0], out.corner[2][1]);
+    place(lo[0], hi[1], out.corner[3][0], out.corner[3][1]);
+    place((lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, out.cx, out.cz);
+    out.radius = 0.5f * std::hypot(hi[0] - lo[0], hi[1] - lo[1]);
+    out.y0 = base + dy;
+    out.y1 = top + dy;
+    return true;
+}
+
+// The nearest piece the ray passes through (its footprint's circle, between
+// its foot and its top), or -1; at is how far along the ray it is met.
+int ray_piece(const float eye[3], const float dir[3], float &at) {
+    int best = -1;
+    float best_t = 1e30f;
+    for (int i = 0; i < static_cast<int>(g_layout.copies.size()); ++i) {
+        PieceShape s;
+        if (!piece_shape(i, s)) continue;
+        const float ox = eye[0] - s.cx, oz = eye[2] - s.cz;
+        const float a = dir[0] * dir[0] + dir[2] * dir[2], b = 2.0f * (ox * dir[0] + oz * dir[2]),
+                    c = ox * ox + oz * oz - s.radius * s.radius;
+        float t0 = 0.0f, t1 = 1e30f;
+        if (a > 1e-9f) {
+            const float disc = b * b - 4.0f * a * c;
+            if (disc < 0.0f) continue;
+            t0 = (-b - std::sqrt(disc)) / (2.0f * a);
+            t1 = (-b + std::sqrt(disc)) / (2.0f * a);
+        } else if (c > 0.0f) {
+            continue;
+        }
+        if (std::fabs(dir[1]) > 1e-9f) {  // and between foot and top
+            float ya = (s.y0 - eye[1]) / dir[1], yb = (s.y1 - eye[1]) / dir[1];
+            if (ya > yb) std::swap(ya, yb);
+            t0 = std::max(t0, ya);
+            t1 = std::min(t1, yb);
+        } else if (eye[1] < s.y0 || eye[1] > s.y1) {
+            continue;
+        }
+        t0 = std::max(t0, 0.0f);
+        if (t0 <= t1 && t0 < best_t) {
+            best_t = t0;
+            best = i;
+        }
+    }
+    at = best_t;
+    return best;
+}
+
+// The marker: the selected piece's footprint, dotted, and an arrow over it;
+// the other pieces' numbers.
+void draw_marker() {
+    using vcs::mod::hud_rect;
+    using vcs::mod::hud_text;
+    using vcs::mod::pack_rgba;
+    if (!g_screen.ok) return;
+    const int n = static_cast<int>(g_layout.copies.size());
+    const float pulse = 0.65f + 0.35f * std::sin(static_cast<float>(g_vblank) * 0.15f);
+    for (int i = 0; i < n; ++i) {
+        PieceShape s;
+        if (!piece_shape(i, s)) continue;
+        const bool selected = i == g_edit.selected;
+        float px, py;
+        if (selected) {
+            const std::uint32_t colour = pack_rgba(1.0f, 0.85f, 0.2f, pulse);
+            for (int k = 0; k < 4; ++k) {  // dotted footprint
+                const float *a = s.corner[k], *b = s.corner[(k + 1) % 4];
+                const float len = std::hypot(b[0] - a[0], b[1] - a[1]);
+                const int dots = std::clamp(static_cast<int>(len / 60.0f), 4, 80);
+                for (int d = 0; d < dots; ++d) {
+                    const float t = static_cast<float>(d) / static_cast<float>(dots);
+                    if (to_picture(a[0] + (b[0] - a[0]) * t, s.y0 + 15.0f, a[1] + (b[1] - a[1]) * t, px, py))
+                        hud_rect(px - 1.0f, py - 1.0f, 2.0f, 2.0f, colour);
+                }
+            }
+            if (to_picture(s.cx, s.y1 + 120.0f, s.cz, px, py)) {  // the arrow, pointing down
+                const float bob = 3.0f * std::sin(static_cast<float>(g_vblank) * 0.12f);
+                for (int row = 0; row < 7; ++row) {
+                    const float w = static_cast<float>(13 - 2 * row);
+                    hud_rect(px - w * 0.5f, py - 14.0f + bob + static_cast<float>(row), w, 1.0f, pack_rgba(1.0f, 0.85f, 0.2f, 1.0f));
+                }
+                hud_rect(px - 1.5f, py - 24.0f + bob, 3.0f, 10.0f, pack_rgba(1.0f, 0.85f, 0.2f, 1.0f));
+            }
+        } else if (to_picture(s.cx, s.y1 + 60.0f, s.cz, px, py)) {
+            hud_text(px, py - 8.0f, std::to_string(i + 1), 7.0f, pack_rgba(1.0f, 1.0f, 1.0f, 0.7f), 1);
+        }
+    }
+}
+
 // A copy's centre where it stands now.
 void copy_centre(int i, float &x, float &z) {
     const Copy &c = g_layout.copies[static_cast<std::size_t>(i)];
@@ -1170,9 +1422,10 @@ void draw_editor() {
     using vcs::mod::hud_text;
     using vcs::mod::pack_rgba;
     const Editor &e = g_edit;
-    const float x = 4.0f, y = 4.0f, w = 200.0f, h = 80.0f;
+    const float x = 4.0f, y = 4.0f, w = 200.0f, h = 88.0f;
     hud_rect(x, y, w, h, pack_rgba(0.03f, 0.05f, 0.08f, 0.82f));
     hud_text(x + 5.0f, y + 3.0f, e.dirty ? "Village editor  (not saved)" : "Village editor", 8.0f, pack_rgba(1.0f, 0.88f, 0.45f, 1.0f));
+    if (e.pointer) hud_text(x + w - 5.0f, y + 4.0f, "pointer", 6.5f, pack_rgba(0.55f, 1.0f, 0.6f, 1.0f), 2);
     char line[160];
     const int n = static_cast<int>(g_layout.copies.size());
     if (e.selected >= 0 && e.selected < n) {
@@ -1190,6 +1443,7 @@ void draw_editor() {
         "R F  up, down      G  back on the ground     Shift  faster",
         "Tab  next piece    X  nearest piece    N  new piece",
         "[ ]  change mesh   Del  remove     H  hide/show nearest original",
+        "Ctrl  pointer: click a piece, drag it, click the ground",
         "Enter  save        U  back to the saved file     F6  done",
     };
     float ty = y + 25.0f;
@@ -1211,6 +1465,11 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
     if (key_pressed(VK_F6)) {
         e.on = !e.on;
         modern_controls_capture_keys(e.on);
+        if (!e.on) {
+            if (e.pointer) vcs::display_window_set_edit_pointer(false);
+            e.pointer = e.dragging = false;
+            vcs::ge_gpu_backend_watch_model(0.0f, 0.0f, 0.0f);
+        }
         if (e.on) {
             if (e.selected >= static_cast<int>(g_layout.copies.size())) e.selected = -1;
             if (e.selected < 0 && !g_layout.copies.empty()) e.selected = 0;
@@ -1227,6 +1486,25 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         m.copy_out(pmo, src);
         e.boxes = mesh_boxes(src);
         e.boxes_for = pmo;
+    }
+    refresh_screen(m);
+    // PSPRECOMP_MHFU_EDIT_LOG=N: every N vblanks, where the hunter and the
+    // selected piece are on the picture (480 x 272), and each pointer press's
+    // ray, to check the projection against a shot.
+    static const unsigned edit_log = [] { const char *v = std::getenv("PSPRECOMP_MHFU_EDIT_LOG"); return v ? static_cast<unsigned>(std::atoi(v)) : 0u; }();
+    if (edit_log != 0u && g_vblank % edit_log == 0u && g_view.hunter) {
+        float px = -1.0f, py = -1.0f;
+        const bool seen = to_picture(g_view.hunter_pos[0], g_view.hunter_pos[1], g_view.hunter_pos[2], px, py);
+        std::fprintf(stderr, "[edit] screen %d: hunter (%.0f, %.0f, %.0f) at picture %.1f, %.1f%s\n", g_screen.ok ? 1 : 0,
+                     g_view.hunter_pos[0], g_view.hunter_pos[1], g_view.hunter_pos[2], px, py, seen ? "" : " (not seen)");
+        PieceShape shape;
+        if (piece_shape(g_edit.selected, shape)) {
+            float gy = shape.y0;
+            ground_height(m, shape.cx, shape.cz, gy);
+            const bool piece_seen = to_picture(shape.cx, gy, shape.cz, px, py);
+            std::fprintf(stderr, "[edit] piece %d centre (%.0f, %.0f, %.0f), foot %.0f, top %.0f, at picture %.1f, %.1f%s\n", g_edit.selected + 1,
+                         shape.cx, gy, shape.cz, shape.y0, shape.y1, px, py, piece_seen ? "" : " (not seen)");
+        }
     }
     auto &copies = g_layout.copies;
     const int n = static_cast<int>(copies.size());
@@ -1284,6 +1562,74 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
             }
             changed = true;
         }
+    }
+    if (key_pressed(VK_LCONTROL) || key_pressed(VK_CONTROL)) {
+        e.pointer = !e.pointer;
+        e.dragging = false;
+        vcs::display_window_set_edit_pointer(e.pointer);
+        say(e.pointer ? "pointer: click a piece to pick it, drag it, or click the ground to bring the piece there"
+                      : "pointer off: the mouse turns the camera again");
+    }
+    vcs::EditPointer ep;
+    if (e.pointer && vcs::display_window_edit_pointer(ep)) {
+        float eye[3], dir[3], hit[3];
+        const bool ray = ep.inside && picture_ray(ep.u, ep.v, eye, dir);
+        const bool ground = ray && ray_ground(m, eye, dir, hit);
+        // Where the ray crosses the flat plane at height y (in front of the eye).
+        auto on_plane = [&](float y, float out[2]) {
+            if (!ray || std::fabs(dir[1]) < 1e-4f) return false;
+            const float t = (y - eye[1]) / dir[1];
+            if (t <= 0.0f || t > 60000.0f) return false;
+            out[0] = eye[0] + dir[0] * t;
+            out[1] = eye[2] + dir[2] * t;
+            return true;
+        };
+        if (ep.presses > 0 && ray && std::getenv("PSPRECOMP_MHFU_EDIT_LOG") != nullptr) {
+            float px = -1.0f, py = -1.0f, qx = -1.0f, qy = -1.0f;
+            to_picture(eye[0] + dir[0] * 2000.0f, eye[1] + dir[1] * 2000.0f, eye[2] + dir[2] * 2000.0f, px, py);
+            if (ground) to_picture(hit[0], hit[1], hit[2], qx, qy);
+            std::fprintf(stderr, "[edit] press at picture %.1f, %.1f: eye (%.0f, %.0f, %.0f) dir (%.3f, %.3f, %.3f), ray at %.1f, %.1f; ground %d (%.0f, %.0f, %.0f) at %.1f, %.1f\n",
+                         ep.u * 480.0f, ep.v * 272.0f, eye[0], eye[1], eye[2], dir[0], dir[1], dir[2], px, py, ground ? 1 : 0, hit[0], hit[1], hit[2], qx, qy);
+        }
+        if (ep.presses > 0 && ray) {
+            float t = 0.0f;
+            const int piece = ray_piece(eye, dir, t);
+            PieceShape shape;
+            float at[2];
+            if (piece >= 0 && piece_shape(piece, shape)) {
+                // The point taken follows the pointer over the flat plane through it.
+                e.selected = piece;
+                e.grab_y = eye[1] + dir[1] * t;
+                e.dragging = on_plane(e.grab_y, at);
+                e.grab[0] = e.dragging ? shape.cx - at[0] : 0.0f;
+                e.grab[1] = e.dragging ? shape.cz - at[1] : 0.0f;
+                say("piece " + std::to_string(piece + 1) + " (mesh " + std::to_string(copies[static_cast<std::size_t>(piece)].mesh) + ")");
+            } else if (ground && piece_shape(e.selected, shape)) {
+                Copy &c = copies[static_cast<std::size_t>(e.selected)];
+                c.dx += hit[0] - shape.cx;  // its footprint's middle under the pointer
+                c.dz += hit[2] - shape.cz;
+                changed = true;
+                e.grab_y = hit[1];
+                e.grab[0] = e.grab[1] = 0.0f;
+                e.dragging = true;
+                say("piece " + std::to_string(e.selected + 1) + " to " + format_number(hit[0]) + ", " + format_number(hit[2]));
+            } else {
+                say(ground ? "no piece there (N adds one)" : "nothing under the pointer");
+            }
+        }
+        float at[2];
+        PieceShape now;
+        if (e.dragging && ep.down && on_plane(e.grab_y, at) && piece_shape(e.selected, now)) {
+            const float cx = now.cx, cz = now.cz;
+            const float tx = at[0] + e.grab[0], tz = at[1] + e.grab[1];
+            if (std::fabs(tx - cx) > 0.5f || std::fabs(tz - cz) > 0.5f) {
+                Copy &c = copies[static_cast<std::size_t>(e.selected)];
+                c.dx += tx - cx;
+                c.dz += tz - cz;
+                changed = true;
+            }
+        }
+        if (!ep.down && ep.presses == 0) e.dragging = false;
     }
     if (e.selected >= 0 && e.selected < static_cast<int>(copies.size())) {
         Copy &c = copies[static_cast<std::size_t>(e.selected)];
@@ -1359,6 +1705,7 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
         e.dirty = true;
         e.pending = true;
     }
+    draw_marker();
     draw_editor();
 }
 
@@ -1430,6 +1777,9 @@ void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
     } else if (g_edit.on) {
         g_edit.on = false;
         modern_controls_capture_keys(false);
+        if (g_edit.pointer) vcs::display_window_set_edit_pointer(false);
+        g_edit.pointer = g_edit.dragging = false;
+        vcs::ge_gpu_backend_watch_model(0.0f, 0.0f, 0.0f);
     }
     if (g_edit.pending && g_vblank - g_last_build >= kEditRebuildEvery) {
         g_edit.pending = false;

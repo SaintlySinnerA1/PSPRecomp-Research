@@ -194,6 +194,13 @@ struct WindowState {
     std::atomic<float> hover_u{0.0f};
     std::atomic<float> hover_v{0.0f};
     std::atomic<LPARAM> last_mouse_position{-1};
+    // The edit pointer (display_window_set_edit_pointer).
+    std::atomic<bool> edit_pointer{false};
+    std::atomic<bool> edit_inside{false};
+    std::atomic<bool> edit_down{false};
+    std::atomic<int> edit_presses{0};
+    std::atomic<float> edit_u{0.5f};
+    std::atomic<float> edit_v{0.5f};
     // Set while a movie is on screen; see display_window_set_aspect_lock.
     // Atomic because the guest thread raises it and the window thread paints.
     std::atomic<bool> aspect_lock{false};
@@ -519,6 +526,21 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         }
         return 0;
     case WM_LBUTTONDOWN:
+        // The edit pointer: a press for the tool, the mouse stays free.
+        if (state.edit_pointer.load(std::memory_order_relaxed) && state.gameplay.load(std::memory_order_relaxed) &&
+            !state.mouse_captured.load(std::memory_order_relaxed)) {
+            float u = 0.0f, v = 0.0f;
+            const bool inside = client_to_picture(window, lparam, u, v);
+            state.edit_u.store(u, std::memory_order_relaxed);
+            state.edit_v.store(v, std::memory_order_relaxed);
+            state.edit_inside.store(inside, std::memory_order_relaxed);
+            if (inside) {
+                state.edit_down.store(true, std::memory_order_relaxed);
+                state.edit_presses.fetch_add(1, std::memory_order_relaxed);
+                SetCapture(window);  // the release, even outside the window
+            }
+            return 0;
+        }
         // In gameplay a click takes the mouse (that click does not fire); on
         // a menu it confirms.
         if (!state.mouse_captured.load(std::memory_order_relaxed)) {
@@ -538,7 +560,19 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
             }
         }
         return 0;
+    case WM_LBUTTONUP:
+        if (state.edit_down.exchange(false, std::memory_order_relaxed)) {
+            ReleaseCapture();
+            return 0;
+        }
+        break;
     case WM_MOUSEMOVE: {
+        if (state.edit_pointer.load(std::memory_order_relaxed) && !state.mouse_captured.load(std::memory_order_relaxed)) {
+            float u = 0.0f, v = 0.0f;
+            state.edit_inside.store(client_to_picture(window, lparam, u, v), std::memory_order_relaxed);
+            state.edit_u.store(u, std::memory_order_relaxed);
+            state.edit_v.store(v, std::memory_order_relaxed);
+        }
         // Menu hover. Windows also sends WM_MOUSEMOVE when nothing moved (the
         // pointer reappearing, a window activating), so only a new position
         // counts; positions seen while the mouse aims are remembered too, so
@@ -1376,6 +1410,45 @@ void display_window_test_pointer(float u, float v, bool click) noexcept {
     }
 }
 
+void display_window_set_edit_pointer(bool on) noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    if (state.edit_pointer.exchange(on, std::memory_order_relaxed) == on) return;
+    if (!on) state.edit_down.store(false, std::memory_order_relaxed);
+    const HWND window = state.window.load(std::memory_order_acquire);
+    if (window == nullptr) return;
+    if (on)
+        PostMessageW(window, kMessageRelease, 0, 0);
+    else if (state.gameplay.load(std::memory_order_relaxed))
+        PostMessageW(window, kMessageCapture, 0, 0);
+}
+
+bool display_window_edit_pointer(EditPointer &out) noexcept {
+    if (!display_window_enabled()) return false;
+    WindowState &state = window_state();
+    if (!state.edit_pointer.load(std::memory_order_relaxed)) return false;
+    out.u = state.edit_u.load(std::memory_order_relaxed);
+    out.v = state.edit_v.load(std::memory_order_relaxed);
+    out.inside = state.edit_inside.load(std::memory_order_relaxed);
+    out.down = state.edit_down.load(std::memory_order_relaxed);
+    out.presses = state.edit_presses.exchange(0, std::memory_order_relaxed);
+    return true;
+}
+
+void display_window_test_edit_pointer(float u, float v, int press) noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    state.edit_u.store(u, std::memory_order_relaxed);
+    state.edit_v.store(v, std::memory_order_relaxed);
+    state.edit_inside.store(u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f, std::memory_order_relaxed);
+    if (press > 0) {
+        state.edit_down.store(true, std::memory_order_relaxed);
+        state.edit_presses.fetch_add(1, std::memory_order_relaxed);
+    } else if (press < 0) {
+        state.edit_down.store(false, std::memory_order_relaxed);
+    }
+}
+
 bool display_window_take_menu_click(float &u, float &v) noexcept {
     // PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click
     // there and deleted -- for testing without a real mouse.
@@ -1530,6 +1603,9 @@ void display_window_set_game_invert_y(bool) noexcept {}
 void display_window_toggle_pointer() noexcept {}
 void display_window_test_pointer(float, float, bool) noexcept {}
 bool display_window_take_menu_click(float &, float &) noexcept { return false; }
+void display_window_set_edit_pointer(bool) noexcept {}
+bool display_window_edit_pointer(EditPointer &) noexcept { return false; }
+void display_window_test_edit_pointer(float, float, int) noexcept {}
 bool display_window_take_menu_hover(float &, float &) noexcept { return false; }
 std::uint32_t display_window_take_function_keys() noexcept { return 0u; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }

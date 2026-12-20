@@ -90,7 +90,9 @@ walking.
 - Host-drawn overlays (mod HUD text and panels): they are drawn over the
   presented picture, after the frame the test shots copy. To see one, run
   with `PSPRECOMP_WINDOW=1` and capture the game window (PrintWindow with
-  PW_RENDERFULLCONTENT works on the DX12 window) while it is up.
+  PW_RENDERFULLCONTENT works on the DX12 window) while it is up. Make the
+  capturing thread DPI aware first (SetThreadDpiAwarenessContext, per-monitor
+  v2): with display scaling the capture is otherwise only the top-left part.
 - Feel: input latency, frame pacing under real play (people test those).
 - Long play sessions; tests are minutes of game time.
 - Real keyboard / mouse paths (`PSPRECOMP_HOST_INPUT=0` turns them off on purpose).
