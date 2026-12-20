@@ -3089,7 +3089,9 @@ What is known so far (runs arm1, prev1, dyeA/dyeC/dyeO, boxeq, armprev):
 - **In the director (vArm1 against vArm0, hArm1 against hArm0):** each NPC
   hunter stays a villager (the director's steering, the talk, the game's
   walk and gesture motions) and wears a body of our own: the villager's
-  model count (u16 +0x1A0) at 0 hides its model, and each vblank the body
+  model count (u16 +0x1A0) at 0 was taken to hide its model (it does not,
+  and the body does not face by the matrix: see "Looking at the hunters",
+  2026-12-20), and each vblank the body
   copies the villager's matrix (+0x10..+0x4F: position, facing and size),
   its position copies, and its two motion ids (+0x324, +0x326) when they
   change; the hunter pack has the villagers' gestures, the hall's seated
@@ -3945,3 +3947,97 @@ the same 1 radian look-file turn): the eased view trails the mouse by about
 **Not tested yet.** No run has put a thin post between the hunter and the
 eye, so the three-ray test is shown only by the door pull-in still working
 (`village_orbit_door`). How it feels with a real mouse is for a play test.
+
+## 2026-12-20: Looking at the hunters (the plain hunter inside, facing, the camera's aim)
+
+**Why.** The play test of the two changes above said "nothing changed":
+hunters looked one way whichever way they walked, the default hunter
+T-posed inside every armoured one, and the camera still felt buggy. The
+earlier checks read logs (where each villager was, its facing value, its
+motion ids) and never looked at a hunter close up in a picture. All three
+faults were plain in pictures, and two had been there since the armour
+went in. A villager's own values were right each time; what is drawn
+comes from other places.
+
+**The plain hunter inside the armour.** The villager's model count
+(u16 +0x1A0) at 0 only stops the game posing its bones. The model is still
+drawn, every bone collapsed at its feet: a hood and two arms lying flat
+on the ground inside the armour (runs hp1, and hp1b on the build before,
+1c8e710). Run hpN (count 0, no body) shows it alone; hpK (count kept) shows
+the plain hunter animated inside the armour; hpA (`PSPRECOMP_MHFU_VILLAGE_ARMOUR=0`)
+none. What did not hide it: posing its bones at zero size (hz1); +0x1A2
+at 0 as well (hb1). Its fade alpha (u32 +0x230) at 0 or 1 hides it (ha1,
+ha2), but the game then treats the villager as faded out: no talk bubble,
+and regression `village` failed ("stops to talk" missing). What works:
+skipping its draw. The villager class's method table (0x089BB154) holds
+the draw at +0x0C, 0x09AB84B0 in lobby_task (reads +0x4 and the alpha,
+writes the draw state, draws the model at +0x50). The mod hooks it after
+every lobby_task load and returns at once for a villager wearing a body
+this vblank. Run hk1: the figure is gone, and `village` passes, talk
+included. `PSPRECOMP_MHFU_VILLAGE_HIDE=old` leaves it drawn (the control).
+
+**Facing.** Two separate faults.
+- *The body.* The armoured body runs the hunter's own update and draws
+  facing its own u16 +0x1F4 (a hunter's body facing; +500 in the aim bot's
+  notes, the same place as the villager's). The mod copied the villager's
+  matrix and position into the body each vblank, but never its facing, so
+  every body kept the facing it was built with. Run hf5 against hf5a: a
+  far hunter walking right was drawn facing left (towards the camera)
+  without the copy and the way it walked with it. The matrix copy alone
+  changed nothing drawn (hf4 against hf4a, same pixels).
+- *The villager's matrix far away.* Near the player the game builds a
+  villager's matrix from its facing each frame; further off (about the
+  distance where it stops animating them) it does not, so a villager the
+  mod walked kept the matrix it last had there (hf1: record 18 drawn at 60
+  degrees for 24 logged steps while it walked at 108 to 135). The mod now
+  writes the facing into the matrix (rows +0x10 and +0x30, size kept).
+  This is drawn for a villager without a body: hf7 against hf7a (armour
+  off) shows the plain villager turned the way it walks.
+`PSPRECOMP_MHFU_VILLAGE_FACE=0` leaves both as before (the control).
+
+**The camera's aim.** With the view turned, the hunter stood about 80
+pixels to one side of the middle for as long as the turn lasted, and
+swung right across the picture when the turn changed side. The game's
+follow camera has a dead zone: it keeps its look heading until the true
+direction to the hunter is more than 6.37 degrees off it, then drags it
+along. The game never turns that camera's eye, so it never shows there;
+turned by the orbit, the heading stopped at the zone's edge on the side
+the turn came from (runs ct7c, ct7d: turned either way, the heading 6.37
+degrees short, 51 units at the village's 462). The heading is a local of
+0x08888B98 (a write watch, `PSPRECOMP_WATCH_WRITE`, found its stores at
+sp+282); the state it comes from was not found. What did not work:
+- writing the look-at back to the camera block after the update (ct6: the
+  same as its control frame for frame);
+- correcting the record's look-at offset by what the game made: a whole
+  step a update shook the hunter 30 units every frame (ct8), half a step
+  was steady but lagged the zone when the turn changed side (ct8b: 44
+  units off, then back).
+What works: lead the look point by the zone. Each update the look point is
+turned 6.37 degrees about the eye, ahead on the side the eye is turning,
+so the zone drags the game's heading exactly onto the hunter and never has
+to cross itself when the turn changes side; a quarter-step correction from
+what the game made picks up what is left. Run ct9 (four turns, changing
+side each time): the hunter within 12 units of the middle (the trail's,
+while it walks), 0 once still, and no step bigger than 3 units a frame;
+ct9a (`PSPRECOMP_MHFU_CAMERA_AIM=0`, the control) 63 units, steps of 15,
+and 51 off once still. The look file (`PSPRECOMP_LOOK_FILE`) now takes one
+"yaw pitch until from" segment a line, for turns that change side.
+
+**Two tests the aim moved.** In the full run (34 scenarios) `village_far`
+and `aimbow` failed; with `PSPRECOMP_MHFU_CAMERA_AIM=0` both passed, the
+same as the last commit. W follows the view, so the aim changes the walk:
+village_far's hunter stopped at the same wall 8 units below its line
+(z 12492, 12504 without the aim), outside the test's 12500-12599. In
+aimbow only the village walk before the quest differs, yet the hunt,
+the same to vblank 17400, then parts (the Popo walks elsewhere) and it
+dies at 22107 instead of 21915, past the 22000 stop. With the clock
+fixed every run repeats exactly (aimbow three times without the aim, two
+builds), so the walk leaves some state the hunt does not log different
+(not found which). The tests now take any z on the line and stop at 24000.
+A first "control" set the switch in the shell and changed nothing:
+run_game.ps1 clears inherited `PSPRECOMP_` variables. `regress.ps1 -Env`
+passes one (docs/TESTING.md).
+
+**Lesson.** For anything a player sees, a picture of it, close up, before
+and after, with its control. Logs said where things were and which way
+they meant to face; only pictures showed what was drawn.

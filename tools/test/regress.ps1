@@ -4,6 +4,12 @@
 #   .\tools\test\regress.ps1 -Game mhfu                  # all scenarios
 #   .\tools\test\regress.ps1 -Game codedarms -Only boot  # one
 #   .\tools\test\regress.ps1 -Game mhfu -Exe C:\old\MHFUNative.exe -Tag base   # a baseline build
+#   .\tools\test\regress.ps1 -Game mhfu -Only village -Env @{ PSPRECOMP_MHFU_CAMERA_AIM = '0' } -Tag ctl
+#                                                        # a control run: one feature off
+#
+# Settings in the calling shell do not reach the game (run_game.ps1 clears
+# every PSPRECOMP_ variable it inherits): pass them with -Env, which goes over
+# the scenario's own Env.
 #
 # A scenario passes when the run stopped at its vblank (no hang, no guest
 # error), every Expect pattern appears in stderr+stdout, and no Forbid pattern
@@ -15,6 +21,7 @@ param(
     [string]$Only = "",
     [string]$Exe = "",
     [string]$Tag = "",
+    [hashtable]$Env = @{},
     [switch]$MakeGolden
 )
 $ErrorActionPreference = "Stop"
@@ -47,6 +54,7 @@ foreach ($s in $defs.Scenarios) {
     # a scenario that changes a file, such as a layout the editor saves.
     if ($s.Files) { foreach ($f in $s.Files.Keys) { Set-Content -Encoding ascii -Path ($f -replace "{runs}", $runsDir) -Value $s.Files[$f] } }
     if ($s.Walk) { $envs['PSPRECOMP_WALK'] = & $expand $s.Walk }
+    foreach ($k in $Env.Keys) { $envs[$k] = $Env[$k] }
     $name = if ($Tag) { "$($s.Name)_$Tag" } else { $s.Name }
     $r = & "$PSScriptRoot\run_game.ps1" -Game $Game -Name $name -Stop $s.Stop -Script (& $expand $s.Script) `
         -ShotAt ($s.ShotAt -join ',') -FromSave ($s.FromSave) -Env $envs -Exe $Exe -TimeoutMin $(if ($s.TimeoutMin) { $s.TimeoutMin } else { 25 })

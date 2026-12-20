@@ -77,8 +77,13 @@
             # stands still, the adapter points body, heading and pitch at the
             # Popo every vblank, R is held and triangle fires; the Popo (102
             # HP) dies to arrows alone (2026-12-16, vblank ~19600).
+            # It died later as the village before the quest changed: 21915 on
+            # 2026-12-20, 22107 with the village camera's aim (runs aimbow_on /
+            # aimbow_off: the hunt the same to vblank 17400, then the Popo walks
+            # elsewhere: the walk to the quest leaves state the hunt does not log
+            # different). Stop 24000 leaves room.
             Name     = 'aimbow'
-            Stop     = 22000
+            Stop     = 24000
             FromSave = 'save_trained'
             Script   = '@elderquest_buttons.txt'
             Walk     = '@elderquest_walk.txt'
@@ -377,7 +382,7 @@
             Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10430,9420'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000' }
             ShotAt   = @(6000, 10250)
-            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 73,2,96,95,81')
+            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'villager draw hooked \(0x09AB84B0\)', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 73,2,96,95,81')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         },
@@ -411,6 +416,10 @@
             # 31477; big2 (before the foot walls and the camera zone's height)
             # climbed to the edge wall (29952, y 3079) and the view cut to the
             # fixed plaza shot (eye 11088, 138, 12611) at y 1569.
+            # The stop's z is any on the line (12400-12599): the camera's aim
+            # (2026-12-20) moves the view, and W follows it, so the walk ends
+            # 8 units below the line (z 12492; 12504 with
+            # PSPRECOMP_MHFU_CAMERA_AIM=0, run village_far_ctl), at the same wall.
             Name     = 'village_far'
             Stop     = 12000
             FromSave = 'save_trained'
@@ -418,7 +427,7 @@
             Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;16500,12500;31500,12500'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1500,6000,30000,30000'; PSPRECOMP_MHFU_LOG_POS = '240' }
             ShotAt   = @(9000, 11900)
-            Expect   = @('new ground: \d+ quads drawn \(\d+ of them big\)', 'village walls at 0x[0-9A-F]+: .* 61 x 61 cells', 'village floor at 0x[0-9A-F]+: \d+ triangles added, \d+ left out, 61 x 61 cells', 'pos frame \d+ area 139 \(27[5-6]\d\d, -?\d+, 125\d\d\) camera eye \(27[89]\d\d')
+            Expect   = @('new ground: \d+ quads drawn \(\d+ of them big\)', 'village walls at 0x[0-9A-F]+: .* 61 x 61 cells', 'village floor at 0x[0-9A-F]+: \d+ triangles added, \d+ left out, 61 x 61 cells', 'pos frame \d+ area 139 \(27[5-6]\d\d, -?\d+, 12[45]\d\d\) camera eye \(27[89]\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'reached 6 \(31500', 'camera eye \(11088, 138, 12611\)')
             TimeoutMin = 20
         },

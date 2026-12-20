@@ -54,6 +54,11 @@ are pictures of the game, so they stay on the machine.
   that looked fixed were not: a camera "turn" whose pictures matched the
   run without it, an address called "the camera" that the drawing never
   read.
+  - Run a scenario's control with
+    `regress.ps1 -Game <game> -Only <name> -Env @{ <switch> = '0' } -Tag ctl`.
+    A switch set in the calling shell never reaches the game: run_game.ps1
+    clears every `PSPRECOMP_` variable it inherits, so such a "control" is
+    the same run again (an MHFU camera control was, 2026-12-20).
 - **Naming an address.** Call memory "the camera", "the X" only after a
   change to it was shown to change what is drawn or done.
 - **New content only.** For quest-by-quest testing, only a new monster, map

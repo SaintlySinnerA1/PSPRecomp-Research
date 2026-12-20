@@ -68,6 +68,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <unordered_map>
 #include <vector>
 
@@ -496,6 +497,23 @@ float follow_elevation(const FollowCamera &c) {
     return std::atan2(c.original[1] - c.look_height, std::hypot(c.original[0], c.original[2]));
 }
 
+// The aim (see camera_update_hook): the correction added to the look-at
+// offset of the camera in use, the trail last written, and the eye's last
+// heading and the side it last turned to (+1, -1; 0 not yet).
+float g_look_fix[3] = {};
+float g_trail_used[3] = {};
+float g_aim_heading = 0.0f;
+bool g_aim_have = false;
+int g_aim_side = 0;
+// The game's dead zone, measured: its look heading stayed 6.37 degrees short
+// of the hunter's after a turn either way (runs ct7c, ct7d).
+constexpr float kDeadZone = 0.1112f;
+// PSPRECOMP_MHFU_CAMERA_AIM=0 leaves the game's aim (the control).
+bool aim_allowed() {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_CAMERA_AIM"); return v == nullptr || std::string(v) != "0"; }();
+    return on;
+}
+
 // Each follow camera's eye, turned round the hunter from its own heading by
 // the turn; each keeps its own distance, and its own height plus the tilt.
 // Where something drawn is between the hunter and the eye of the camera in
@@ -543,7 +561,29 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt, flo
         const float out[3] = {full[0] * c.reach + trail[0], full[1] * c.reach + c.look_height + trail[1], full[2] * c.reach + trail[2]};
         for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowOffset + 4u * k, std::bit_cast<std::uint32_t>(out[k]));
         std::memcpy(c.written, out, sizeof out);
-        const float look[3] = {c.look_original[0] + trail[0], c.look_original[1] + trail[1], c.look_original[2] + trail[2]};
+        // The camera in use: its look point put kDeadZone ahead of the
+        // hunter, on the side the eye is turning, so the game's dead zone
+        // drags its look heading onto the hunter at each update and never
+        // has to cross the zone when the turn changes side.
+        const bool fix = c.record == in_use && aim_allowed();
+        float lead[2] = {0.0f, 0.0f};
+        if (fix) {
+            if (g_aim_have) {
+                const float d = std::remainder(heading - g_aim_heading, 2.0f * kPi);
+                if (std::fabs(d) > 1e-5f) g_aim_side = d > 0.0f ? 1 : -1;
+            }
+            g_aim_heading = heading;
+            g_aim_have = true;
+            if (g_aim_side != 0) {
+                // from the eye to the look point, turned by the zone
+                const float vx = c.look_original[0] - full[0] * c.reach, vz = c.look_original[2] - full[2] * c.reach;
+                const float a = kDeadZone * static_cast<float>(g_aim_side), ca = std::cos(a), sa = std::sin(a);
+                lead[0] = vx * ca + vz * sa - vx;
+                lead[1] = vz * ca - vx * sa - vz;
+            }
+        }
+        const float look[3] = {c.look_original[0] + trail[0] + (fix ? lead[0] + g_look_fix[0] : 0.0f), c.look_original[1] + trail[1],
+                               c.look_original[2] + trail[2] + (fix ? lead[1] + g_look_fix[2] : 0.0f)};
         for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowLook + 4u * k, std::bit_cast<std::uint32_t>(look[k]));
         std::memcpy(c.look_written, look, sizeof look);
     }
@@ -651,6 +691,9 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
             if (g_zone_record != 0u) g_free_yaw = g_free_pitch = g_shown_yaw = g_shown_pitch = 0.0f;
             g_zone_record = zone;
             g_trail_on = false;
+            g_look_fix[0] = g_look_fix[2] = 0.0f;
+            g_aim_have = false;
+            g_aim_side = 0;
         }
         if (g_orbit_wanted && orbit_allowed() && find_follow_cameras(m)) {
             g_orbit_on = true;
@@ -666,6 +709,7 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
             } else {
                 g_trail_on = false;
             }
+            std::memcpy(g_trail_used, trail, sizeof trail);
             orbit_follow_cameras(m, smooth_allowed() ? g_shown_yaw : g_free_yaw, smooth_allowed() ? g_shown_pitch : g_free_pitch,
                                  g_zoom, trail);
         } else {
@@ -674,6 +718,43 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         }
     }
     g_original(runtime, ctx);
+    // The aim. The game's follow camera keeps its look heading until the
+    // hunter is more than 6.4 degrees off it, and then drags it along (a dead
+    // zone): the game never turns the eye, so it never shows there, but
+    // turned by the orbit the look-at stopped at the zone's edge on the side
+    // the turn came from: the hunter 51 units (about 80 pixels) to one side
+    // for as long as the turn lasted, and swung 100 units across the picture
+    // when the turn changed side (runs ct5a, ct7c, ct7d: a turn either way,
+    // the look heading 6.4 degrees short of the hunter's). The heading is a
+    // local of 0x08888B98, worked out each update from state not found; the
+    // look-at written back to the camera block after the update changed
+    // nothing (run ct6 the same as ct6a, frame for frame), and correcting the
+    // look-at offset by what the game made lagged the zone when a turn
+    // changed side (run ct8b: the hunter 44 units off, then back). So the
+    // orbit leads the look point by the zone (orbit_follow_cameras), which
+    // puts the game's heading on the hunter at each update (run ct9: four
+    // turns, either way, the hunter within 12 units of the middle, the
+    // trail's; 63 in ct9a), and what the game made is read back after each
+    // update for what the lead leaves.
+    // PSPRECOMP_MHFU_CAMERA_AIM=0 leaves the game's aim (the control).
+    // What the lead leaves (another zone or camera): a quarter a step (a whole
+    // one overshot each update, run ct8: the hunter shook 30 units).
+    constexpr float gain = 0.25f;
+    if (aim_allowed() && g_orbit_on) {
+        psprecomp::GuestMemory &m = runtime.memory();
+        const std::uint32_t block = m.aot_load32(kActiveCamera);
+        const FollowCamera *c = active_follow(m);
+        float at[3];
+        if (c != nullptr && c->record == m.aot_load32(kCameraZones) && in_ram(block) && hunter_position(m, at)) {
+            for (int k = 0; k < 3; k += 2) {   // across the ground: the height is right
+                const float want = at[k] + c->look_original[k] + g_trail_used[k];   // the hunter, as the game should aim
+                const float got = load_float(m, block + kTarget + 4u * k);
+                if (std::isfinite(got)) g_look_fix[k] = std::clamp(g_look_fix[k] + (want - got) * gain, -200.0f, 200.0f);
+            }
+        }
+    } else {
+        g_look_fix[0] = g_look_fix[2] = 0.0f;
+    }
     // The hunter (the look-at target) and the game's own view height, for
     // the free camera.
     psprecomp::GuestMemory &m = runtime.memory();
@@ -743,18 +824,26 @@ void mouse_camera_vblank() {
     // Re-read every 6 vblanks.
     static const char *look_file = std::getenv("PSPRECOMP_LOOK_FILE");
     if (look_file != nullptr) {
-        static float file_yaw = 0.0f, file_pitch = 0.0f;
-        static std::uint64_t file_until = 0u, file_from = 0u;
+        // One such line per segment.
+        struct LookLine { float yaw = 0.0f, pitch = 0.0f; std::uint64_t until = 0u, from = 0u; };
+        static std::vector<LookLine> lines;
         if (g_vblank % 6u == 0u) {
             std::ifstream file(look_file);
-            file_yaw = file_pitch = 0.0f;
-            file_until = file_from = 0u;
-            file >> file_yaw >> file_pitch >> file_until >> file_from;
+            lines.clear();
+            for (std::string text; std::getline(file, text);) {
+                LookLine l;
+                std::istringstream in(text);
+                if (in >> l.yaw >> l.pitch) {
+                    in >> l.until >> l.from;
+                    lines.push_back(l);
+                }
+            }
         }
-        if ((file_until == 0u || g_vblank <= file_until) && g_vblank >= file_from) {
-            yaw += file_yaw;
-            pitch += file_pitch;
-        }
+        for (const LookLine &l : lines)
+            if ((l.until == 0u || g_vblank <= l.until) && g_vblank >= l.from) {
+                yaw += l.yaw;
+                pitch += l.pitch;
+            }
     }
     // The village editor drags pieces with the mouse while a button is held.
     if (stage_edit_take_mouse(yaw, pitch)) yaw = pitch = 0.0f;

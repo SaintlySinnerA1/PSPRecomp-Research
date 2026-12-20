@@ -34,6 +34,7 @@
 #include <initializer_list>
 #include <random>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -544,6 +545,30 @@ void put_villager(GuestMemory &m, std::uint32_t npc, float x, float y, float z) 
         m.store32(npc + at + 4u, std::bit_cast<std::uint32_t>(y));
         m.store32(npc + at + 8u, std::bit_cast<std::uint32_t>(z));
     }
+}
+
+// The facing into the villager's matrix (rows +0x10 and +0x30, x and z; the
+// size, row +0x20's y, kept). Near the hunter the game builds the matrix from
+// the facing itself; further off (about 1800 on, the same distance where it
+// stops animating them) it does not, so a villager the mod walked kept the
+// facing it last had there: run hf1, record 18 drawn at 60 degrees for 24
+// logged steps while it walked at 108 to 135 ("they only look one way even
+// when walking another", play test 2026-12-20). Near, the game's own matrix
+// replaces this before the draw.
+// PSPRECOMP_MHFU_VILLAGE_FACE=0 leaves both facings as before (the control).
+bool face_allowed() {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_FACE"); return v == nullptr || std::string(v) != "0"; }();
+    return on;
+}
+void face_matrix(GuestMemory &m, std::uint32_t npc) {
+    const float size = loadf(m, npc + 0x24u);
+    const float s = std::isfinite(size) && size > 0.3f && size < 3.0f ? size : 1.0f;
+    const float f = static_cast<float>(m.load16(npc + kNpcFacing)) * (3.14159265f / 32768.0f);
+    const float c = std::cos(f) * s, n = std::sin(f) * s;
+    m.store32(npc + 0x10u, std::bit_cast<std::uint32_t>(c));
+    m.store32(npc + 0x18u, std::bit_cast<std::uint32_t>(-n));
+    m.store32(npc + 0x30u, std::bit_cast<std::uint32_t>(n));
+    m.store32(npc + 0x38u, std::bit_cast<std::uint32_t>(c));
 }
 
 // Away (out on a quest): far below and outside the village, where no hunter
@@ -1452,7 +1477,7 @@ constexpr std::uint32_t kPlayChannel = 0x0886574Cu;    // (object, id, motion, c
 constexpr std::uint32_t kBlendChannel = 0x08865810u;   // the same, cross-faded over f12 frames
 constexpr std::uint32_t kHunterCore = 0x089BAF48u;     // method table: steps with no pad input
 constexpr std::uint32_t kHunterPreview = 0x089BB0D8u;  // method table: its set-up (+0x10) works, the core's crashes
-constexpr std::uint32_t kNpcModels = 0x1A0u;           // u16: the villager's model count (0: not drawn)
+constexpr std::uint32_t kNpcModels = 0x1A0u;           // u16: the villager's model count (0: its bones are not posed; still drawn)
 constexpr std::uint32_t kObjectSize = 0x6000u;
 constexpr std::size_t kMaxBodies = 32u;                // a visit; about 190 KB each in mod memory (of 15 MB)
 
@@ -1665,6 +1690,44 @@ std::uint32_t build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool fema
     return obj;
 }
 
+// The plain hunter inside the armour. The villager's model count (+0x1A0) at
+// 0 was taken to hide its model; it only stops the game posing its bones. The
+// model was still drawn, every bone collapsed on its feet: a hood and two arms
+// flat on the ground inside every armoured hunter (play test 2026-12-20; run
+// hpN: count 0 and no body shows it alone, hpK: count kept shows the plain
+// hunter animated inside the armour). Posing its bones at zero size did not
+// hide it (hz1). Its fade alpha (+0x230) at 0 or 1 did (ha1, ha2), but the
+// game then treats it as faded out: no talk bubble, and the hunter can no
+// longer be talked to (regression village: "stops to talk" missing). So its
+// draw is skipped instead: the villager class's method +0x0C (0x09AB84B0, in
+// lobby_task) reads the alpha, writes the draw state and draws the model.
+// PSPRECOMP_MHFU_VILLAGE_HIDE=old leaves it drawn (the control).
+constexpr std::uint32_t kVillagerDraw = 0x09AB84B0u;
+std::unordered_set<std::uint32_t> g_dressed;   // villagers wearing a body this vblank
+psprecomp::Runtime::RecompiledFunction g_villager_draw = nullptr;
+void villager_draw_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    if (g_dressed.count(ctx.gpr[4]) != 0u) {
+        ctx.gpr[2] = 0u;
+        ctx.pc = ctx.gpr[31];
+        return;
+    }
+    g_villager_draw(rt, ctx);
+}
+// After every lobby_task load (its functions are registered again then).
+void hook_villager_draw(psprecomp::Runtime &rt) {
+    static const bool old_hide = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_HIDE");
+        return v != nullptr && std::string(v) == "old";
+    }();
+    if (old_hide || !armour_enabled()) return;
+    const psprecomp::Runtime::RecompiledFunction now = rt.function_at(kVillagerDraw);
+    if (now == nullptr || now == &villager_draw_hook) return;
+    g_villager_draw = now;
+    rt.register_function(kVillagerDraw, &villager_draw_hook, "mhfu_villager_draw_hook");
+    rt.set_guest_hook(kVillagerDraw, true);
+    std::fprintf(stderr, "[village] villager draw hooked (0x%08X)\n", kVillagerDraw);
+}
+
 // A body for a hunter actor, in a random set of its sex and rank; -2 when
 // none can be had (the villager's own body stays).
 // The set a hunter wears is fixed by the seed and the hunter (its key), not
@@ -1709,6 +1772,7 @@ void free_bodies(GuestMemory &m, bool free_memory) {
 // villager is, in its motions; the body of a hunter away or in the other
 // scene is out of the group (not updated, not drawn).
 void dress_hunters(psprecomp::Runtime &rt) {
+    g_dressed.clear();
     if (!armour_enabled() || g_groups_freed) return;
     GuestMemory &m = rt.memory();
     for (auto &[k, a] : g_actors) {
@@ -1724,11 +1788,21 @@ void dress_hunters(psprecomp::Runtime &rt) {
         if (a.body == -1) a.body = take_body(rt, a.female, a.tier, a.key);
         if (a.body < 0) continue;   // none: the villager's own body stays
         Body &b = g_bodies[static_cast<std::size_t>(a.body)];
+        // The villager's own model (the plain hunter) must not show: its
+        // draw is skipped (villager_draw_hook). The model count at 0 stops the
+        // game posing its bones, which no one sees now.
         m.store16(a.npc + kNpcModels, 0u);
+        g_dressed.insert(a.npc);
         link_body(m, b.obj);
         for (std::uint32_t i = 0; i < 0x40u; i += 4u) m.store32(b.obj + 0x10u + i, m.load32(a.npc + 0x10u + i));
         for (const std::uint32_t at : {0x200u, 0x210u, 0x260u, 0x490u})
             for (std::uint32_t i = 0; i < 12u; i += 4u) m.store32(b.obj + at + i, m.load32(a.npc + kNpcPosition + i));
+        // The body draws facing its own +0x1F4 (a hunter's body facing, the
+        // same place as the villager's), not the matrix copied above: never
+        // set, every body kept the facing it was built with, whichever way it
+        // walked (run hf5 against hf5a: record 18 walking right, drawn facing
+        // left without it).
+        if (face_allowed()) m.store16(b.obj + kNpcFacing, m.load16(a.npc + kNpcFacing));
         for (std::uint32_t ch = 0; ch < 2u; ++ch) {
             const std::uint32_t id = m.load16(a.npc + kNpcMotion + ch * 2u);
             if (id == b.motion[ch]) continue;
@@ -1778,6 +1852,8 @@ void run_actors(psprecomp::Runtime &rt) {
     gather_others(m);
     for (int scene = 0; scene < kScenes; ++scene) if (here[static_cast<std::size_t>(scene)]) direct(m, scene);
     for (auto &[k, a] : g_actors) if (a.npc != 0u) run_actor(rt, a);
+    if (face_allowed())
+        for (auto &[k, a] : g_actors) if (a.npc != 0u && !a.hidden) face_matrix(m, a.npc);
     dress_hunters(rt);
     // Groups nobody has a task for any more.
     if (g_vblank % 600u == 0u)
@@ -2104,6 +2180,8 @@ void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
                  scene_count(memory, kVillageScene), scene_records(memory, kVillageScene));
     free_bodies(memory, true);
     g_groups_freed = false;
+    g_dressed.clear();
+    if (g_runtime != nullptr) hook_villager_draw(*g_runtime);
     if (armour_enabled() && g_sets[0][0].empty()) scan_armour(memory);
     g_actors.clear();
     g_groups.clear();
@@ -2188,8 +2266,10 @@ void village_vblank(psprecomp::Runtime &runtime) {
         if (a.npc == 0u || a.hidden) continue;
         static const char *const kDo[] = {"walk", "stand", "talk", "sync", "leave", "enter"};
         const char *what = a.tasks.empty() ? "idle" : kDo[static_cast<int>(a.tasks.front().what)];
-        std::snprintf(buf, sizeof buf, " %d.%d:%.0f,%.0f/%X/%s", scene_of(k), record_of(k), loadf(memory, a.npc + kNpcPosition),
-                      loadf(memory, a.npc + kNpcPosition + 8u), memory.load16(a.npc + kNpcFacing), what);
+        // the facing drawn: the matrix's z row (+0x30, +0x38), as a facing value
+        const int drawn = static_cast<int>(std::lround(std::atan2(loadf(memory, a.npc + 0x30u), loadf(memory, a.npc + 0x38u)) * (32768.0f / 3.14159265f))) & 0xFFFF;
+        std::snprintf(buf, sizeof buf, " %d.%d:%.0f,%.0f/%X~%X/%s", scene_of(k), record_of(k), loadf(memory, a.npc + kNpcPosition),
+                      loadf(memory, a.npc + kNpcPosition + 8u), memory.load16(a.npc + kNpcFacing), drawn, what);
         line += buf;
         if (!a.tasks.empty() && a.tasks.front().what == Do::Walk) {
             std::snprintf(buf, sizeof buf, ">%.0f,%.0f%s", a.tasks.front().x, a.tasks.front().z, a.tasks.size() > 1 && a.tasks[1].what == Do::Walk ? "" : "!");

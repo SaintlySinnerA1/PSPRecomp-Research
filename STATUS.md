@@ -31,7 +31,8 @@ resolution, widescreen and a mouse camera. Since then the work is
   menus, mouse aim (`host/mhfu_controls.cpp`); since 2026-12-20 the
   camera in the village, the house and the hall turns like a hunt's, and
   the camera has weight: eased turns, a trail, a swing in behind a running
-  hunter, wheel zoom in town (`host/mhfu_camera.cpp`).
+  hunter, wheel zoom in town, and the view stays on the hunter after a
+  turn (`host/mhfu_camera.cpp`).
 - **Living World** (milestones 01 and 02, 2026-12-19): four regions on the
   Snowy Mountains with camp travel, persistent large monsters, small-monster
   populations, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
@@ -39,7 +40,8 @@ resolution, widescreen and a mouse camera. Since then the work is
 - **Lively Pokke** (2026-12-19): villagers and NPC hunters in the game's real
   armour sets act out scenes in the village and the Guild Hall
   (`PSPRECOMP_MHFU_VILLAGE=1`); since 2026-12-20 they keep apart, take
-  different routes and blend their motions.
+  different routes and blend their motions, the plain hunter no longer
+  shows inside the armour, and hunters face the way they walk.
 - **A bigger Pokke and a village editor** (2026-12-19/20): copies of the
   village's buildings, new walkable ground round the village, live layout
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
@@ -48,8 +50,12 @@ resolution, widescreen and a mouse camera. Since then the work is
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
-hunters that move like people", "A camera with weight"). Every recent piece
-passed its regressions with a control run; none was tried by hand. Pushed
+hunters that move like people", "A camera with weight", "Looking at the
+hunters"). Every recent piece passed its regressions with a control run.
+The owner's play test of the hunters and the camera found three faults the
+logs had not shown (the plain hunter inside the armour, bodies facing one
+way, the camera's aim); they are fixed and checked in pictures, not yet
+played again. Pushed
 to the public repository on 2026-12-20 up to the edge-hills camera
 (119e412, public main df9b1e2); the village camera orbit, the hunters'
 movement and the camera's weight are local only, waiting on a play test
