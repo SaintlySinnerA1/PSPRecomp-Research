@@ -12,9 +12,19 @@
 // before the game's update runs, so the game's own collision, recentre (L)
 // and follow logic keep working.
 //
-// The village and the halls have no turnable camera: each spot has a fixed
-// view, and the D-pad does nothing there. There the free camera turns the
-// picture instead. MHFU sends the GE an identity view and bakes its camera
+// The village has no turnable camera of its own (the D-pad does nothing
+// there), but its cameras are data the game reads every frame: the stage's
+// follow cameras put the eye at an offset from the hunter. The village
+// camera turns that offset round the hunter (heading from the mouse, height
+// from mouse Y), so the game itself draws, culls and steers the stick from
+// the turned view, as on a hunt (runs zt1 / zt1c, orbit runs 2026-12-20).
+// Where something drawn is between the hunter and the eye (a house, the
+// ground behind), the eye comes in in front of it, and eases back out when
+// the way is clear (PSPRECOMP_MHFU_ORBIT_CLEAR=0 turns that off).
+//
+// Where a stage has no follow cameras the free camera turns the picture
+// instead (PSPRECOMP_MHFU_VILLAGE_ORBIT=0 forces that, for control runs).
+// MHFU sends the GE an identity view and bakes its camera
 // into every world matrix, so as each world matrix arrives
 // (ge_set_world_adjust) it is turned, in camera space, about the hunter: by
 // the mouse's turn around the world's up axis, then by its tilt around the
@@ -48,6 +58,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <unordered_map>
+#include <vector>
 
 namespace mhfu {
 namespace {
@@ -91,6 +103,393 @@ std::atomic<float> g_up_x{0.0f}, g_up_y{1.0f}, g_up_z{0.0f};
 // Which way the picture turns for a rising yaw or pitch (checked by screenshots).
 constexpr float kFreeYawSign = 1.0f;
 constexpr float kFreePitchSign = 1.0f;
+
+// The stage's follow cameras. The game's camera-zone state at 0x09999900
+// (the same address in the village, the hunter's house and the Guild Hall:
+// runs orb7 / hallcam / hallcam2) holds the camera record in use (+0) and
+// the loaded stage's camera part (+0x1C): part 4 of the stage's pack, whose
+// +0x1C points to the list, a count and then a pointer to the records'
+// addresses. A record of type 0x102 (+0x04) follows the hunter: eye =
+// hunter + (+0x20, +0x24, +0x28), look-at = hunter + (0, +0x48, 0); +0x18
+// points to its zone (mhfu_stage_edit.cpp). Pokke's pack has two: the
+// village (266.6, 380, 377.75; look-at 185) and the hunter's house inside
+// (223.2, 170, 227.8; 120); the hall's one (98.8, 295, 460.7; 165). Turning
+// the offset turns the game's view (run zt1).
+bool in_ram(std::uint32_t address);
+float load_float(psprecomp::GuestMemory &m, std::uint32_t address);
+constexpr std::uint32_t kCameraZones = 0x09999900u;
+constexpr std::uint32_t kCameraZonesPart = 0x1Cu;
+constexpr std::uint32_t kCameraPartSpan = 0x10000u;  // the list and the records lie this close after the part
+constexpr std::uint32_t kStageModel = 0x09D639E0u;    // the village's model slot (the editor's)
+constexpr std::uint32_t kFollowType = 0x102u;
+constexpr std::uint32_t kFollowOffset = 0x20u;
+constexpr std::uint32_t kFollowLookHeight = 0x48u;
+constexpr std::uint32_t kPmoMagic = 0x006F6D70u, kPmoVersion = 0x00302E31u;  // "pmo", "1.0"
+struct FollowCamera {
+    std::uint32_t record = 0;
+    float original[3] = {};  // the game's offset
+    float written[3] = {};   // ours, last written (a different value means the game wrote it again)
+    float look_height = 0.0f;
+    float reach = 1.0f;  // how much of its distance the eye is out (less where something is in the way)
+};
+std::vector<FollowCamera> g_follow;
+// Which way the orbit turns the eye for a rising free yaw: a falling free
+// yaw (the mouse moving left) must turn the view left, as the picture turn
+// does. With +1 the eye's heading (atan2(x, z) of the offset) fell with the
+// yaw and the view turned right (runs orb1 / orb1c at vblank 4320: the
+// picture turn slid the scene right, the orbit slid it left).
+constexpr float kOrbitYawSign = -1.0f;
+
+bool orbit_allowed() {
+    static const bool on = [] {
+        const char *e = std::getenv("PSPRECOMP_MHFU_VILLAGE_ORBIT");
+        return !(e != nullptr && e[0] == '0');
+    }();
+    return on;
+}
+
+// PSPRECOMP_MHFU_ORBIT_CLEAR=0: the orbit eye stays out at its distance even
+// inside a house (the control for the pull-in).
+bool orbit_clear_allowed() {
+    static const bool on = [] {
+        const char *e = std::getenv("PSPRECOMP_MHFU_ORBIT_CLEAR");
+        return !(e != nullptr && e[0] == '0');
+    }();
+    return on;
+}
+
+// Puts the game's offset back in a record where ours still stands (if the
+// game or a new stage has written there since, it is left alone).
+void restore_follow_camera(psprecomp::GuestMemory &m, FollowCamera &c) {
+    if (!m.contains(c.record + kFollowOffset, 12u)) return;
+    float now[3];
+    for (int k = 0; k < 3; ++k) now[k] = load_float(m, c.record + kFollowOffset + 4u * k);
+    if (std::memcmp(now, c.written, sizeof now) != 0) return;
+    for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowOffset + 4u * k, std::bit_cast<std::uint32_t>(c.original[k]));
+    std::memcpy(c.written, c.original, sizeof c.original);
+}
+
+// The follow cameras of the stage loaded now, each with the game's own
+// offset (read again whenever the game has written it since, as on a load).
+// A camera that is no longer in the list gets the game's offset back first:
+// the hunter's house uses the village pack's second camera, and with
+// nothing put back it kept the village's turn (run hallcam: 9 degrees off).
+bool find_follow_cameras(psprecomp::GuestMemory &m) {
+    std::vector<std::uint32_t> found;
+    const std::uint32_t part = m.aot_load32(kCameraZones + kCameraZonesPart);
+    auto inside = [part](std::uint32_t a, std::uint32_t n) { return a >= part && a + n <= part + kCameraPartSpan; };
+    if (in_ram(part) && in_ram(part + kCameraPartSpan)) {
+        const std::uint32_t list = m.aot_load32(part + 0x1Cu);
+        if (inside(list, 8u)) {
+            const std::uint32_t count = m.aot_load32(list), array = m.aot_load32(list + 4u);
+            if (count > 0u && count <= 32u && inside(array, 4u * count))
+                for (std::uint32_t k = 0; k < count; ++k) {
+                    const std::uint32_t r = m.aot_load32(array + 4u * k);
+                    if (inside(r, kFollowLookHeight + 4u) && (r & 3u) == 0u && m.aot_load32(r + 4u) == kFollowType) found.push_back(r);
+                }
+        }
+    }
+    for (FollowCamera &c : g_follow)
+        if (std::find(found.begin(), found.end(), c.record) == found.end()) restore_follow_camera(m, c);
+    std::vector<FollowCamera> next;
+    for (const std::uint32_t r : found) {
+        float now[3];
+        for (int k = 0; k < 3; ++k) now[k] = load_float(m, r + kFollowOffset + 4u * k);
+        FollowCamera c;
+        const auto it = std::find_if(g_follow.begin(), g_follow.end(), [r](const FollowCamera &f) { return f.record == r; });
+        if (it != g_follow.end() && std::memcmp(now, it->written, sizeof now) == 0) {
+            c = *it;
+        } else {
+            c.record = r;
+            std::memcpy(c.original, now, sizeof now);
+            std::memcpy(c.written, now, sizeof now);
+            c.look_height = load_float(m, r + kFollowLookHeight);
+        }
+        next.push_back(c);
+    }
+    g_follow = std::move(next);
+    return !g_follow.empty();
+}
+
+// The follow camera in use (the zone state's record), or the first.
+const FollowCamera *active_follow(psprecomp::GuestMemory &m) {
+    if (g_follow.empty()) return nullptr;
+    const std::uint32_t r = m.aot_load32(kCameraZones);
+    for (const FollowCamera &c : g_follow)
+        if (c.record == r) return &c;
+    return &g_follow[0];
+}
+
+// The drawn model of the stage whose camera part is loaded: the PMO in the
+// same pack (the pack is a u32 part count, then offset/size pairs; part 0,
+// at +0x40, is the PMO; part 4 is the camera part), found by stepping back
+// from the camera part to the pack whose part 4 it is. The stage's model
+// slot moves with the stage (0x09D639E0 in the village, 0x09D63960 in the
+// house, 0x09D63AE0 in the hall), the pack does not need it. Where the
+// editor has put its own village model in, that one (copies, new ground).
+constexpr std::uint32_t kPackSearch = 0x00800000u;
+std::uint32_t stage_model(psprecomp::GuestMemory &m) {
+    if (const std::uint32_t ours = stage_edit_model(); ours != 0u) return ours;
+    static std::uint32_t for_part = 0, model = 0;
+    const std::uint32_t part = m.aot_load32(kCameraZones + kCameraZonesPart);
+    if (part == for_part) return model;
+    for_part = part;
+    model = 0;
+    if (!in_ram(part) || (part & 3u) != 0u) return 0;
+    const std::uint32_t lowest = part - std::min(part - 0x08800000u, kPackSearch);
+    for (std::uint32_t pack = part - 0x40u; pack >= lowest && pack < part; pack -= 4u) {
+        if (m.aot_load32(pack + 0x40u) != kPmoMagic || m.aot_load32(pack + 4u) != 0x40u) continue;
+        const std::uint32_t parts = m.aot_load32(pack);
+        if (parts >= 5u && parts <= 64u && pack + m.aot_load32(pack + 4u + 8u * 4u) == part) {
+            model = pack + 0x40u;
+            break;
+        }
+    }
+    std::fprintf(stderr, "[camera] camera part 0x%08X: stage model 0x%08X\n", part, model);
+    return model;
+}
+
+// What the orbit eye must not go into: the drawn stage. Its PMO (the
+// record's +0: the game's own file, or the editor's rebuild with its copies
+// and new ground) as triangles, filed in kBlockCell x/z cells. Only what can
+// be seen stops the eye: the collision walls also hold the invisible ones at
+// the village's edges, and the houses stick out past theirs (run orb5: at
+// the hunter's door, swung round, the eye was in front of every wall and
+// still inside the house's eaves, its mesh 7).
+// PMO 1.0: +0x10 scale x, y, z; +0x1C the mesh count (16 bits); +0x20 the
+// mesh headers (0x18 bytes: +0x14 its group count, +0x16 its first group);
+// +0x24 the group headers (0x10 bytes: +4 the group's stream, from the mesh
+// data at +0x34). A stream is GE commands from ORIGIN to RET; VADDR and
+// IADDR count from the stream; positions are s16 times the scale over 32768
+// (as mhfu_stage_edit.cpp reads them).
+constexpr float kBlockCell = 1000.0f;
+constexpr std::uint32_t kMaxBlockTriangles = 400000u;
+struct StageBlocks {
+    std::uint32_t pmo = 0;
+    std::uint32_t part = 0;   // the camera part it was read for: the hall's model loads where the village's was (0x096B26F0)
+    unsigned generation = ~0u;
+    unsigned retry = 0;       // camera updates until a failed read is tried again
+    std::vector<float> tris;  // 9 floats a triangle
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells;
+    std::vector<std::uint32_t> wide;  // across more than 16 cells (backdrops): tested every time
+};
+StageBlocks g_blocks;
+
+std::uint64_t block_cell(int cx, int cz) {
+    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(cx)) << 32) | static_cast<std::uint32_t>(cz);
+}
+
+// A VTYPE's vertex size and where the position is in it (false: not s16
+// positions, or morphs, or through mode).
+bool vertex_layout(std::uint32_t vtype, std::uint32_t &stride, std::uint32_t &position, std::uint32_t &index_size) {
+    static const std::uint32_t size[4] = {0, 1, 2, 4};
+    const std::uint32_t uv = vtype & 3u, colour = (vtype >> 2) & 7u, normal = (vtype >> 5) & 3u, pos = (vtype >> 7) & 3u,
+                        weight = (vtype >> 9) & 3u, index = (vtype >> 11) & 3u, weights = ((vtype >> 14) & 7u) + 1u,
+                        morph = (vtype >> 18) & 7u;
+    if (pos != 2u || morph != 0u || (vtype >> 23) & 1u) return false;
+    std::uint32_t o = 0, align = 1;
+    auto place = [&](std::uint32_t n) {
+        o = (o + n - 1u) & ~(n - 1u);
+        align = std::max(align, n);
+    };
+    if (weight != 0u) { place(size[weight]); o += size[weight] * weights; }
+    if (uv != 0u) { place(size[uv]); o += size[uv] * 2u; }
+    if (colour != 0u) {
+        const std::uint32_t c = colour == 7u ? 4u : 2u;
+        place(c);
+        o += c;
+    }
+    if (normal != 0u) { place(size[normal]); o += size[normal] * 3u; }
+    place(2u);
+    position = o;
+    o += 6u;
+    stride = (o + align - 1u) & ~(align - 1u);
+    index_size = size[index];
+    return true;
+}
+
+// Every triangle the PMO at pmo draws (triangles, strips and fans).
+bool read_stage_triangles(psprecomp::GuestMemory &m, std::uint32_t pmo, std::vector<float> &out) {
+    auto ok = [&](std::uint32_t a, std::uint32_t n) { return m.contains(a, n); };
+    if (!ok(pmo, 0x40u) || m.aot_load32(pmo) != kPmoMagic || m.aot_load32(pmo + 4u) != kPmoVersion) return false;
+    const float scale[3] = {load_float(m, pmo + 0x10u) / 32768.0f, load_float(m, pmo + 0x14u) / 32768.0f, load_float(m, pmo + 0x18u) / 32768.0f};
+    const std::uint32_t meshes = m.aot_load16(pmo + 0x1Cu), mesh_hdr = pmo + m.aot_load32(pmo + 0x20u),
+                        group_hdr = pmo + m.aot_load32(pmo + 0x24u), mesh_data = pmo + m.aot_load32(pmo + 0x34u);
+    if (meshes == 0u || meshes > 1024u || !ok(mesh_hdr, meshes * 0x18u)) return false;
+    std::vector<float> v;
+    for (std::uint32_t k = 0; k < meshes; ++k) {
+        const std::uint32_t h = mesh_hdr + k * 0x18u, count = m.aot_load16(h + 0x14u), first = m.aot_load16(h + 0x16u);
+        for (std::uint32_t g = first; g < first + count; ++g) {
+            if (!ok(group_hdr + g * 0x10u, 0x10u)) return false;
+            const std::uint32_t block = mesh_data + m.aot_load32(group_hdr + g * 0x10u + 4u);
+            if (!ok(block, 4u) || m.aot_load32(block) != 0x14000000u) continue;  // ORIGIN first
+            std::uint32_t vaddr = 0, iaddr = 0, stride = 0, position = 0, index_size = 0;
+            bool format = false;
+            for (std::uint32_t p = block + 4u, guard = 0; guard < 65536u && ok(p, 4u); p += 4u, ++guard) {
+                const std::uint32_t w = m.aot_load32(p), cmd = w >> 24, arg = w & 0xFFFFFFu;
+                if (cmd == 0x0Bu || cmd == 0x08u || cmd == 0x09u || cmd == 0x0Au) break;  // RET (jumps and calls: not in scenery)
+                if (cmd == 0x01u) vaddr = arg;
+                else if (cmd == 0x02u) iaddr = arg;
+                else if (cmd == 0x12u) format = vertex_layout(arg, stride, position, index_size);
+                else if (cmd == 0x04u) {
+                    const std::uint32_t n = arg & 0xFFFFu, type = (arg >> 16) & 7u;
+                    if (!format) break;
+                    v.clear();
+                    for (std::uint32_t i = 0; i < n; ++i) {
+                        std::uint32_t index = i;
+                        if (index_size == 1u) index = m.aot_load8(block + iaddr + i);
+                        else if (index_size == 2u) index = m.aot_load16(block + iaddr + i * 2u);
+                        else if (index_size == 4u) index = m.aot_load32(block + iaddr + i * 4u);
+                        const std::uint32_t at = block + vaddr + index * stride + position;
+                        if (!ok(at, 6u)) return false;
+                        v.push_back(static_cast<std::int16_t>(m.aot_load16(at)) * scale[0]);
+                        v.push_back(static_cast<std::int16_t>(m.aot_load16(at + 2u)) * scale[1]);
+                        v.push_back(static_cast<std::int16_t>(m.aot_load16(at + 4u)) * scale[2]);
+                    }
+                    if (index_size != 0u) iaddr += n * index_size;
+                    else vaddr += n * stride;
+                    auto tri = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+                        for (const std::uint32_t i : {a, b, c}) out.insert(out.end(), v.begin() + i * 3u, v.begin() + i * 3u + 3u);
+                    };
+                    if (type == 3u)
+                        for (std::uint32_t i = 0; i + 2u < n; i += 3u) tri(i, i + 1u, i + 2u);
+                    else if (type == 4u)
+                        for (std::uint32_t i = 0; i + 2u < n; ++i) tri(i, i + 1u, i + 2u);
+                    else if (type == 5u)
+                        for (std::uint32_t i = 1; i + 1u < n; ++i) tri(0u, i, i + 1u);
+                    if (out.size() / 9u > kMaxBlockTriangles) return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// The drawn stage, read again when the model changes (a new stage, or the
+// editor's rebuild).
+const StageBlocks &stage_blocks(psprecomp::GuestMemory &m) {
+    StageBlocks &s = g_blocks;
+    const std::uint32_t pmo = stage_model(m), part = m.aot_load32(kCameraZones + kCameraZonesPart);
+    const unsigned generation = stage_edit_model_generation();
+    if (pmo == s.pmo && part == s.part && generation == s.generation && (s.retry == 0u || --s.retry != 0u)) return s;
+    s.pmo = pmo;
+    s.part = part;
+    s.generation = generation;
+    s.tris.clear();
+    s.cells.clear();
+    s.wide.clear();
+    if (!read_stage_triangles(m, pmo, s.tris)) {
+        s.tris.clear();
+        s.retry = 30u;
+        return s;
+    }
+    s.retry = 0u;
+    for (std::uint32_t i = 0; i < s.tris.size() / 9u; ++i) {
+        const float *t = &s.tris[i * 9u];
+        const int x0 = static_cast<int>(std::floor(std::min({t[0], t[3], t[6]}) / kBlockCell)),
+                  x1 = static_cast<int>(std::floor(std::max({t[0], t[3], t[6]}) / kBlockCell));
+        const int z0 = static_cast<int>(std::floor(std::min({t[2], t[5], t[8]}) / kBlockCell)),
+                  z1 = static_cast<int>(std::floor(std::max({t[2], t[5], t[8]}) / kBlockCell));
+        if (x1 - x0 > 16 || z1 - z0 > 16) {
+            s.wide.push_back(i);
+            continue;
+        }
+        for (int cx = x0; cx <= x1; ++cx)
+            for (int cz = z0; cz <= z1; ++cz) s.cells[block_cell(cx, cz)].push_back(i);
+    }
+    static std::size_t said = ~std::size_t{0};
+    static std::uint32_t said_part = 0;  // once per stage and size: the editor rebuilds ten times a second
+    if (s.tris.size() != said || part != said_part)
+        std::fprintf(stderr, "[camera] stage model 0x%08X: %zu triangles in %zu cells, %zu wide\n", pmo, s.tris.size() / 9u,
+                     s.cells.size(), s.wide.size());
+    said = s.tris.size();
+    said_part = part;
+    return s;
+}
+
+// The first drawn triangle the segment from a to b passes through, as a
+// fraction of it (1: nothing in the way). Moller-Trumbore, both faces.
+float clear_fraction(psprecomp::GuestMemory &m, const float a[3], const float b[3]) {
+    const StageBlocks &s = stage_blocks(m);
+    float best = 1.0f;
+    const float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    auto test = [&](std::uint32_t i) {
+        const float *v = &s.tris[i * 9u];
+        const float e1[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, e2[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
+        const float q[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+        const float det = e1[0] * q[0] + e1[1] * q[1] + e1[2] * q[2];
+        if (std::fabs(det) < 1e-6f) return;
+        const float inv = 1.0f / det;
+        const float sv[3] = {a[0] - v[0], a[1] - v[1], a[2] - v[2]};
+        const float u = (sv[0] * q[0] + sv[1] * q[1] + sv[2] * q[2]) * inv;
+        if (u < 0.0f || u > 1.0f) return;
+        const float r[3] = {sv[1] * e1[2] - sv[2] * e1[1], sv[2] * e1[0] - sv[0] * e1[2], sv[0] * e1[1] - sv[1] * e1[0]};
+        const float w = (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * inv;
+        if (w < 0.0f || u + w > 1.0f) return;
+        const float t = (e2[0] * r[0] + e2[1] * r[1] + e2[2] * r[2]) * inv;
+        if (t > 0.0f && t < best) best = t;
+    };
+    const int x0 = static_cast<int>(std::floor(std::min(a[0], b[0]) / kBlockCell)), x1 = static_cast<int>(std::floor(std::max(a[0], b[0]) / kBlockCell));
+    const int z0 = static_cast<int>(std::floor(std::min(a[2], b[2]) / kBlockCell)), z1 = static_cast<int>(std::floor(std::max(a[2], b[2]) / kBlockCell));
+    for (int cx = x0; cx <= x1; ++cx)
+        for (int cz = z0; cz <= z1; ++cz)
+            if (const auto it = s.cells.find(block_cell(cx, cz)); it != s.cells.end())
+                for (const std::uint32_t i : it->second) test(i);
+    for (const std::uint32_t i : s.wide) test(i);
+    return best;
+}
+
+// Elevation of a follow camera's eye above its look-at point, as the game made it.
+float follow_elevation(const FollowCamera &c) {
+    return std::atan2(c.original[1] - c.look_height, std::hypot(c.original[0], c.original[2]));
+}
+
+// Each follow camera's eye, turned round the hunter from its own heading by
+// the turn; each keeps its own distance, and its own height plus the tilt.
+// Where something drawn is between the hunter and the eye of the camera in
+// use, that eye comes in in front of it at once, and eases back out once the
+// way is clear (run orb4: swung behind the hunter's house, the eye was
+// inside it).
+void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt) {
+    if (g_follow.empty()) return;
+    const std::uint32_t in_use = m.aot_load32(kCameraZones);
+    // The game's look-at point (last frame's), for the camera in use.
+    const std::uint32_t block = m.aot_load32(kActiveCamera);
+    const bool have_target = in_ram(block);
+    const float target[3] = {have_target ? load_float(m, block + kTarget) : 0.0f, have_target ? load_float(m, block + kTarget + 4u) : 0.0f,
+                             have_target ? load_float(m, block + kTarget + 8u) : 0.0f};
+    constexpr float kClearance = 40.0f, kNearest = 0.15f, kEaseOut = 0.12f;
+    for (FollowCamera &c : g_follow) {
+        const float vx = c.original[0], vy = c.original[1] - c.look_height, vz = c.original[2];
+        const float distance = std::sqrt(vx * vx + vy * vy + vz * vz);
+        if (distance < 1.0f) continue;
+        const float heading = std::atan2(c.original[0], c.original[2]) + kOrbitYawSign * turn;
+        const float elevation = std::clamp(follow_elevation(c) + tilt, kMinElevation, kMaxElevation);
+        const float full[3] = {distance * std::cos(elevation) * std::sin(heading), distance * std::sin(elevation),
+                               distance * std::cos(elevation) * std::cos(heading)};
+        float reach = 1.0f;
+        if (have_target && c.record == in_use && orbit_clear_allowed()) {
+            const float to[3] = {target[0] + full[0], target[1] + full[1], target[2] + full[2]};
+            const float hit = clear_fraction(m, target, to);
+            if (hit < 1.0f) reach = std::max(kNearest, hit - kClearance / distance);
+        }
+        c.reach = reach < c.reach ? reach : c.reach + (reach - c.reach) * kEaseOut;
+        const float out[3] = {full[0] * c.reach, full[1] * c.reach + c.look_height, full[2] * c.reach};
+        for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowOffset + 4u * k, std::bit_cast<std::uint32_t>(out[k]));
+        std::memcpy(c.written, out, sizeof out);
+    }
+}
+
+// The game's offsets back (the orbit switched off while the stage is loaded).
+void restore_follow_cameras(psprecomp::GuestMemory &m) {
+    for (FollowCamera &c : g_follow) restore_follow_camera(m, c);
+}
+
+// Set by the vblank, used by the camera update (the guest thread both).
+bool g_orbit_wanted = false;
+bool g_orbit_on = false;
+float g_orbit_elevation = 0.0f;   // the camera in use's own elevation (for the tilt's limits)
+std::uint32_t g_zone_record = 0;  // the camera record in use last update
 
 // MHFU marks the selected menu item with a green bar: about (20, 135, 65)
 // on the START menu and lists, (15, 100, 15) on Yes/No buttons (screenshots
@@ -150,6 +549,24 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         m.aot_store16(camera + kYawTarget, static_cast<std::uint16_t>(m.aot_load16(camera + kYawTarget) + step));
         m.aot_store16(camera + kYawCurrent, static_cast<std::uint16_t>(m.aot_load16(camera + kYawCurrent) + step));
         g_pending -= whole;
+    }
+    {
+        psprecomp::GuestMemory &m = runtime.memory();
+        // A new camera (another stage, the house, the hall): the free
+        // camera starts again from the game's view, as a hunt's does in a
+        // new area.
+        if (const std::uint32_t zone = m.aot_load32(kCameraZones); zone != g_zone_record) {
+            if (g_zone_record != 0u) g_free_yaw = g_free_pitch = 0.0f;
+            g_zone_record = zone;
+        }
+        if (g_orbit_wanted && orbit_allowed() && find_follow_cameras(m)) {
+            g_orbit_on = true;
+            g_orbit_elevation = follow_elevation(*active_follow(m));
+            orbit_follow_cameras(m, g_free_yaw, g_free_pitch);
+        } else {
+            if (g_orbit_on) restore_follow_cameras(m);
+            g_orbit_on = false;
+        }
     }
     g_original(runtime, ctx);
     // The hunter (the look-at target) and the game's own view height, for
@@ -244,21 +661,25 @@ void mouse_camera_vblank() {
     // turned and the stick re-aimed (W follows the view: runs dir_0 / dir_p /
     // dir_n / dir_run, by the hunter's world position).
     const bool free_camera = active && !hunt && modern_controls_enabled();
+    // Off a hunt the stage's follow cameras are turned instead where it has
+    // them (the camera update hook does it, and says whether it could).
+    g_orbit_wanted = free_camera;
+    const bool orbit = free_camera && g_orbit_on;
     // On hunts the game turns the camera, and the picture is only tilted
     // (smooth up/down instead of the game's fixed heights).
     const bool hunt_tilt = active && hunt && modern_controls_enabled();
-    g_view_on.store(free_camera || hunt_tilt, std::memory_order_relaxed);
+    g_view_on.store((free_camera && !orbit) || hunt_tilt, std::memory_order_relaxed);
     // A menu or dialogue over the field frees the pointer; the view stays.
     const bool menu = modern_controls_menu_open();
     // One line per change, so a play log shows which camera was in charge.
     {
         static int last = -1;
-        const int now = (active ? 1 : 0) | (hunt ? 2 : 0) | (free_camera ? 4 : 0) | (menu ? 8 : 0);
+        const int now = (active ? 1 : 0) | (hunt ? 2 : 0) | (free_camera ? 4 : 0) | (menu ? 8 : 0) | (orbit ? 16 : 0);
         if (now != last) {
             last = now;
             std::fprintf(stderr, "[camera] vblank %llu: %s%s%s%s\n", static_cast<unsigned long long>(g_vblank),
-                         active ? "field" : "no field", hunt ? ", hunt" : "", free_camera ? ", free camera" : "",
-                         menu ? ", menu open" : "");
+                         active ? "field" : "no field", hunt ? ", hunt" : "",
+                         orbit ? ", village orbit" : free_camera ? ", free camera" : "", menu ? ", menu open" : "");
         }
     }
     // With the modern layout no mouse Y goes to the game's tilt steps.
@@ -266,7 +687,8 @@ void mouse_camera_vblank() {
     // The mouse on menus (modern layout only: the PSP layout never frees the
     // pointer for menus, so a click in the field would read as one).
     vcs::host_run_click_navigator(!modern_controls_enabled() || (active && !menu));
-    modern_controls_set_view_turn(free_camera ? g_free_yaw : 0.0f);
+    // With the orbit the game steers the stick by its own (turned) view.
+    modern_controls_set_view_turn(free_camera && !orbit ? g_free_yaw : 0.0f);
     if (!active || menu) {
         g_pending = 0.0f;
         return;
@@ -277,6 +699,12 @@ void mouse_camera_vblank() {
         // take_look's yaw rises as the mouse moves left; a falling free yaw
         // turns the view left (run free_cam14).
         g_free_yaw = std::remainder(g_free_yaw - yaw, 2.0f * kPi);
+        if (orbit) {
+            // The tilt as a change of the main follow camera's own height.
+            const float game = g_orbit_elevation;
+            g_free_pitch = std::clamp(g_free_pitch + pitch, kMinElevation - game, kMaxElevation - game);
+            return;
+        }
         const float game = g_game_elevation.load(std::memory_order_relaxed);
         g_free_pitch = std::clamp(g_free_pitch + pitch, kMinElevation - game, kMaxElevation - game);
         g_view_yaw.store(kFreeYawSign * g_free_yaw, std::memory_order_relaxed);

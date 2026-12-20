@@ -4,6 +4,8 @@
 // PSPRECOMP_MHFU_VILLAGE_LAYOUT, _BUILD or _GROUND is set (LEARNINGS
 // 2026-12-19, "A bigger Pokke" and after).
 
+#include <cstdint>
+
 namespace psprecomp { class Runtime; }
 
 namespace mhfu {
@@ -25,5 +27,13 @@ void stage_edit_vblank(psprecomp::Runtime &runtime, const StageEditView &view);
 // editor is open and a mouse button is held it drags the piece instead, and
 // true says the camera must not turn.
 bool stage_edit_take_mouse(float yaw, float pitch);
+
+// Goes up each time the editor puts a model in the stage record or takes
+// its own away (the camera reads the drawn village again).
+unsigned stage_edit_model_generation();
+
+// The editor's own village model while it is in the stage record (0: the
+// game's own).
+std::uint32_t stage_edit_model();
 
 } // namespace mhfu

@@ -28,7 +28,9 @@ LEARNINGS (how each thing was found), git log (every change).
 resolution, widescreen and a mouse camera. Since then the work is
 **modding MHFU**. Every mod is off unless its switch or file is set:
 - **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
-  menus, mouse aim (`host/mhfu_controls.cpp`).
+  menus, mouse aim (`host/mhfu_controls.cpp`); since 2026-12-20 the
+  camera in the village, the house and the hall turns like a hunt's
+  (`host/mhfu_camera.cpp`).
 - **Living World** (milestones 01 and 02, 2026-12-19): four regions on the
   Snowy Mountains with camp travel, persistent large monsters, small-monster
   populations, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
@@ -43,10 +45,12 @@ resolution, widescreen and a mouse camera. Since then the work is
   the ground's edges, doors for copied houses, and ground out to 50000.
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
-LEARNINGS sections ("Undo and the ground's edges", the doors entry,
-"Ground past the old grid"). Every recent piece passed its regressions with a control run; none was
-tried by hand. Nothing since 2026-12-18 is pushed (see Standing
-decisions).
+LEARNINGS sections ("Ground past the old grid", "The camera at the edge
+hills", "The village camera turns like a hunt's"). Every recent piece
+passed its regressions with a control run; none was tried by hand. Pushed
+to the public repository on 2026-12-20 up to the edge-hills camera
+(119e412, public main df9b1e2); the village camera orbit is local only
+(see Standing decisions).
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
@@ -115,6 +119,13 @@ each session; they are suggestions, not commitments.
     collision grid grows (up to 101 x 101 cells) and far ground is built
     in big quads. The camera follows on the new ground's edge hills (the
     zone's height band), and the hunter stops at the hills' foot.
+  - The camera in the village, the hunter's house and the Guild Hall turns
+    like a hunt's: the mouse moves the game's own follow camera round the
+    hunter, and the eye comes in where something drawn is between it and
+    the hunter. Found on the way: the house uses the village pack's second
+    follow camera, and the first version left it 9 degrees off.
+  - Pushed to the public repository up to the edge-hills camera (public
+    main df9b1e2, CI passed).
   - Ways of working: DS-930 (Japan's AI-driven development guidebook)
     reviewed against our practice. Done: this file brought up to date,
     rules that lived only in the agent's private notes moved into

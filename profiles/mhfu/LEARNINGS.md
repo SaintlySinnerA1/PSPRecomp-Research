@@ -3719,7 +3719,7 @@ is -1728.73 in the main zone), an up vector (+0x30: 0, 1, 0) and a depth
 follows only while the hunter is inside it in height too. Run rimdump
 (default ground, a walk south up the rim, position every 20 vblanks, RAM
 dumps every 40) predicted and showed it: followed at hunter y 1346, the
-fixed plaza shot at 1441. The second zone (round the farm end) has -1209
+fixed plaza shot at 1441. The second zone (the hunter's house inside, found later; not the farm end) has -1209
 and 1755. Widening the zone now also stretches the band over the new
 ground: from its lowest point less 500 to its highest plus 1000 (-4654 to
 4785 for the default ground). Run rimfix: the camera follows to the crest
@@ -3747,3 +3747,80 @@ the hunter (was 1500), so he is never left between the two rings.
   fixed plaza shot.
 - Not walked: the east hills and the north cliff (the same code, other
   sides).
+
+## 2026-12-20: The village camera turns like a hunt's
+
+**What changed.** In the village, the hunter's house and the Guild Hall the
+mouse used to turn the picture (the world matrices turned about the hunter
+as they reach the GE) while the game's own camera stayed fixed. Now the
+game's own follow camera is turned: the mouse moves its eye round the
+hunter and up and down, the game draws, culls and steers the stick from
+that view, and W runs the hunter into it, as on a hunt
+(`host/mhfu_camera.cpp`). Where a stage has no follow camera the picture
+turn is still there; `PSPRECOMP_MHFU_VILLAGE_ORBIT=0` forces it (the
+control).
+
+**How the camera is found.** A follow camera record (type 0x102 at +4)
+puts the eye at hunter + (+0x20, +0x24, +0x28) and looks at hunter + (0,
++0x48, 0), and the game reads the offset again every frame. Poking it
+(run zt1, the offset turned 90 degrees) turned the game's view, and W
+went the new way; control zt1c did not. The game's camera-zone state at
+0x09999900 holds the record in use (+0) and the stage's camera part (+0x1C,
+part 4 of the stage's pack), the same address in all three places (runs
+orb7, hallcam, hallcam2). The model slot does move: 0x09D639E0 in the
+village, 0x09D63960 in the house, 0x09D63AE0 in the hall. So the records
+are found from 0x09999900, and the drawn model by stepping back from the
+camera part to the pack whose part 4 it is (part 0 is the PMO).
+
+**The second record is the house.** The village pack's second follow camera
+(offset 223.2, 170, 227.8; look-at 120) is not the farm end, as the edge-hills
+section guessed: it is the hunter's house inside (stage066, the house's
+meshes 18 to 21 are in the village model). The first version turned all
+records to the first one's heading and could not put the second back once
+the stage changed, so the house kept the village's heading, 9 degrees off
+the game's (run hallcam: eye 2484, 170, 1461; the game's is 2523, 170,
+1428). Now each record turns from its own heading, and a record that drops
+out of the list gets the game's offset back wherever ours still stands. The
+turn starts again from the game's view when the record in use changes (a
+new place), as a hunt camera does in a new area.
+
+**Which way.** With the turn added to the heading, a mouse move left turned
+the view right, the opposite of the picture turn (runs orb1 / orb1c at
+4320: the picture turn slid the scene right, the orbit slid it left; the
+eye's heading fell from 215 to 157 degrees, a right turn by the editor's
+screen axes). The sign is flipped: run orb11 and control orb11c now show
+the same picture at 4320, and W runs the hunter along the turned view
+((-0.95, -0.30) against a view direction of (-1, 0.05)).
+
+**Keeping the eye out of houses.** Turned freely, the eye goes where the
+fixed camera never did. At the hunter's door, swung round, it was inside
+his house (runs orb4, orb13x: the picture all beams and roof). A first try
+tested the line from the look-at point to the eye against the collision
+walls (HITS): the eye came in at invisible walls in the open (orb5 at 4640
+and 5080 to 5200) and still ended up inside the house, whose eaves stand
+past its walls (orb5 at 4910; the house is mesh 7, x 9365 to 10327, z
+10780 to 11877, and the eye sat at 10192, 89, 11412). The test now uses the
+drawn model instead: every triangle of the stage's PMO (11251 in the
+village, 11852 in the hall; the editor's rebuild when it is up), filed in
+1000-unit cells, read again when the model or the stage changes. The eye
+comes in to 40 units short of the first hit at once and eases back out
+(12% of the gap a frame). Runs orb8 and orb12 (a full turn at the door):
+every picture clean. orb9 (a full turn on the plaza) is the same as before
+the test, so nothing in the open pulls the eye in.
+`PSPRECOMP_MHFU_ORBIT_CLEAR=0` turns the pull-in off (control orb13x: eye
+9907, 194, 11484 inside the house at vblank 5000, where orb12 has 10217, 63,
+11517).
+
+**Limits seen.**
+- The cloud bank round the village is dark grey on the sides the fixed
+  camera never faced (orb9, looking north and east over the cliff).
+- The house and the hall have no wall on the side where the game's camera
+  sat: turned round, that side is black (hallA, hallC). The old picture turn
+  showed the same.
+- Only what is drawn stops the eye, so a thin fence post or a tree trunk
+  between can bring it in for a moment.
+
+**Regressions.** `village_orbit` (a 1 radian turn on the plaza, then W),
+`village_orbit_door` (the pull-in at the door, forbids the control's eye),
+`hall_orbit` (the house's eye at rest is the game's own, and a turn in the
+hall from its own model).

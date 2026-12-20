@@ -423,6 +423,73 @@
             TimeoutMin = 20
         },
         @{
+            # The village camera orbits like a hunt's (host/mhfu_camera.cpp,
+            # LEARNINGS 2026-12-20 "The village camera turns like a hunt's"):
+            # a mouse turn of 1 radian to the left (look file, vblank
+            # 4200..4300) turns the game's own follow camera round the hunter
+            # (its eye from hunter + (267, 380, 378) to (462, 380, -25)): the
+            # view turns left as the old picture turn's does, and W runs him
+            # into the turned view (toward -x). Control orb11c
+            # (PSPRECOMP_MHFU_VILLAGE_ORBIT=0, the old picture turn): the same
+            # picture at 4320, but the game's eye never moves (11355, 376,
+            # 12499).
+            Name     = 'village_orbit'
+            Stop     = 4640
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Files    = @{ '{runs}\village_orbit.look' = '0.01 0 4300 4200' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '4400:w:200'; PSPRECOMP_LOOK_FILE = '{runs}\village_orbit.look' }
+            ShotAt   = @(4320, 4630)
+            Expect   = @('\[camera\] vblank \d+: field, village orbit', 'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 4320 [^\n]* camera eye \(11355, 376, 12499\)')
+            TimeoutMin = 10
+        },
+        @{
+            # The orbit eye stays out of the houses: at the hunter's door,
+            # turned 4 radians (look file from vblank 4600), the eye would be
+            # inside the house at its full distance (control orb13x,
+            # PSPRECOMP_MHFU_ORBIT_CLEAR=0: eye (9907, 194, 11484) at 5000,
+            # the picture all beams and roof); the drawn house between brings
+            # it in to about (10217, 63, 11517) (run orb12).
+            Name     = 'village_orbit_door'
+            Stop     = 5020
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10350,11520'
+            Files    = @{ '{runs}\village_orbit_door.look' = '0.01 0 5230 4600' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\village_orbit_door.look' }
+            ShotAt   = @(4990)
+            Expect   = @('\[camera\] stage model 0x[0-9A-F]+: \d+ triangles', 'pos frame 5000 area 139 \(10367, -186, 11533\) camera eye \(10[12]\d\d, \d\d, 11[45]\d\d\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 5000 [^\n]* camera eye \(99\d\d, 194')
+            TimeoutMin = 10
+        },
+        @{
+            # The orbit in the hunter's house and the Guild Hall (the hall
+            # route, a 1.9 radian turn in the hall from vblank 6095, before
+            # the Guild Manager's talk opens). The house uses the village
+            # pack's second follow camera: its eye at rest must be the game's
+            # own, hunter + (223, 170, 228) = (2523, 170, 1428), not the
+            # village's heading left in it (run hallcam2, before the fix:
+            # (2484, 170, 1461)). In the hall the eye goes round the hunter
+            # from (4421, 300, 6159) (control hallCc,
+            # PSPRECOMP_MHFU_VILLAGE_ORBIT=0: it stays there), and the hall's
+            # own model is read for the pull-in (the village's loaded at the
+            # same address).
+            Name     = 'hall_orbit'
+            Stop     = 6198
+            FromSave = 'save_cleared1'
+            Script   = '@hall_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u9000'
+            Files    = @{ '{runs}\hall_orbit.look' = '0.02 0 6190 6095' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '10'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\hall_orbit.look' }
+            ShotAt   = @(5000, 6195)
+            Expect   = @('stage: stage066 -> stage085', 'pos frame 5000 area 66 \(2300, -0, 1200\) camera eye \(2523, 170, 1428\)',
+                         '\[camera\] stage model 0x[0-9A-F]+: 118\d\d triangles',
+                         'pos frame 6190 area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'camera eye \(2484, 170, 1461\)')
+            TimeoutMin = 15
+        },
+        @{
             # The camera at the edge hills (host/mhfu_stage_edit.cpp,
             # host/mhfu_ground.cpp, LEARNINGS 2026-12-20 "The camera at the
             # edge hills"): the default ground, a walk south into the rim

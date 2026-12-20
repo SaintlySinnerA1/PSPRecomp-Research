@@ -747,6 +747,7 @@ std::uint32_t g_wall_original = 0, g_wall_ours = 0, g_floor_original = 0, g_floo
 // after the game was pointed elsewhere (its display lists CALL into them).
 std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;
 unsigned g_vblank = 0;
+unsigned g_model_generation = 0;  // counts the changes to the stage record's model (stage_edit_model_generation)
 constexpr unsigned kFreeAfter = 8u;
 
 void free_later(std::uint32_t block) {
@@ -1163,6 +1164,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         }
         g_ours = 0;
         g_failed_for = p;
+        ++g_model_generation;
     } else {
         m.copy_in(at, built.bytes);
         if (g_ours == 0u) {
@@ -1173,6 +1175,7 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         g_failed_for = 0;
         m.store32(kStageModel + 4u, at + rd32(built.bytes, 0x34));  // the streams, now read from RAM
         m.store32(kStageModel, at);
+        ++g_model_generation;
         if (!g_quiet) std::fprintf(stderr, "[stage] village model at 0x%08X: %d copies (%u vertices moved), %d new groups, %zu bytes (was 0x%08X, mesh data 0x%08X)\n",
                      at, built.copies, built.vertices, built.generated, built.bytes.size(), p, g_original_data);
     }
@@ -2137,6 +2140,10 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
 }
 
 } // namespace
+
+unsigned stage_edit_model_generation() { return g_model_generation; }
+
+std::uint32_t stage_edit_model() { return g_ours; }
 
 bool stage_edit_take_mouse(float yaw, float pitch) {
     if (!g_edit.on) return false;
