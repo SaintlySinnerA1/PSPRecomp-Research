@@ -3824,3 +3824,124 @@ the test, so nothing in the open pulls the eye in.
 `village_orbit_door` (the pull-in at the door, forbids the control's eye),
 `hall_orbit` (the house's eye at rest is the game's own, and a turn in the
 hall from its own model).
+
+## 2026-12-20: Village hunters that move like people
+
+**What was wrong.** A play test of Lively Pokke found hunters standing
+inside each other, every hunter walking the same lines in and out by the
+same gate, and every change of motion a hard cut. Run vh1 (the play test's
+seed, 3011315004, `PSPRECOMP_MHFU_VILLAGE_LOG=10`) measured it: in 137 of
+336 logged vblanks two villagers stood within 45 units, and in 90 within
+30 (one pair at 1). Three hunters came in at the same spot (9640, -959,
+8300) and two in the hall at (4500, 4, 5700).
+
+**What changed** (`host/mhfu_village.cpp`, "Moving like people"):
+- *Lanes.* Each walk gets its own lane (14, 22, 30 or 38 units to the right
+  of the route's line), so two hunters on one route walk side by side. The
+  last point of a walk is not moved.
+- *Steering.* A walker turns away from anyone (villager, hunter or the
+  player) within 95 units ahead of it, more the nearer and the more ahead
+  they are. The steer fades as the walker nears its last point, so it still
+  arrives.
+- *Places to stand.* A walk's end is moved to a free spot (65 then 125 units
+  out, first toward the walker, on ground no more than 80 units higher or
+  lower) when someone stands there or has claimed it. Seats stay exact.
+- *The gate.* A hunter waits out of sight while anyone is within 80 units
+  of where it comes in (at most 600 vblanks).
+- *Routes.* Routes are found by link length, each link made 0 to 60% longer
+  by the seed, so hunters take different ways round. 35% of hunters come
+  in by the Training School path (new graph nodes 22 to 28, from the
+  plaza's west side to the school sign at 8400, 9700), 30% of departing
+  hunters run, and one hunter in ten on its own heads off to the Training
+  School. These use their own random stream (`g_style`), so a seed's scenes
+  (`g_rng`) stay the same.
+- *Turning.* A running hunter (about 3 units a vblank, turning 3.9 degrees)
+  turns in a circle 44 units across, wider than the 30-unit arrival
+  distance, and circled its point (run vh2: "record 19 stuck"). Near its
+  point a walker now turns up to four times faster, and 1.5 times when
+  running (vh3: no circling, nothing stuck). A first point that lies
+  behind a standing walker is skipped (vs3: a villager turned round twice).
+- *Motion blend.* The game's own motion player cross-fades:
+  0x08863E70 (the villager's player, data, speed, **blend frames**,
+  channel) and, for an armoured body, 0x08865810 (object, id, data,
+  channel, f12 = blend frames) next to the hard set 0x0886574C. The mod
+  passed 0 everywhere, so every change was a cut. Now 8 frames
+  (`PSPRECOMP_MHFU_VILLAGE_BLEND=n`, 0 = the old cuts); the first motion
+  after a hunter appears is still set hard. **Not yet seen in pictures:**
+  runs vb1 and vb1c (blend 8 and 0) differ in the stop's timing (vblank
+  4876 against 4866), but the shots at test size do not show the blend.
+- *Armour per hunter.* The armour set was drawn when a hunter first showed,
+  so any change in who shows first re-dealt everyone's armour (regression
+  `village_return` failed on the walk changes alone), and a hunter got new
+  armour after every quest (the bodies are freed on the way out). The set
+  is now fixed by the seed and the hunter's key (`look_pick`). Seed 1 in
+  `village` and `village_return` (hunters showing in another order) built
+  the same five sets, and in `village_return` the hunter in set
+  216,234,247,240,219 wore it again after the quest. The three regressions
+  that named a set now name one of the new picks.
+
+**Measured.** vh3 (same seed as vh1): 4 of 336 vblanks with a pair within
+45. vs4 (seed 2, 16000 vblanks, 1231 logged): 63 within 45 and 28 within
+30, mostly hunters passing each other on the plaza (closest 17); no
+circling, nothing stuck, and two hunters walked to the Training School and
+left. Scratch tools for the logs: overlap (pairs nearer than d), circles
+(more than 270 degrees of turn in 120 vblanks while walking), track (one
+actor over time).
+
+**Seen but not changed.** The G-rank set some hunters wear has an orange
+bar at the waist in every run (the armour's own design), and the walking
+pose looks crouched in runs from before and after this change alike.
+
+## 2026-12-20: A camera with weight (village, house, hall and hunts)
+
+**Why.** After the village orbit the play test called the camera "weird"
+and asked for one that feels like Black Desert, Final Fantasy XIV or The
+Witcher 3. Those cameras share a few things: the view eases after the mouse
+instead of snapping, the camera trails the character a little, it comes
+round behind a running character when the mouse is left alone, the wheel
+zooms, and a post between the camera and the character does not make it
+jump in. All five are in `host/mhfu_camera.cpp` now.
+
+**The pieces.**
+- *Ease.* The shown turn and tilt close 20% of the gap to the mouse's
+  each vblank (about 0.1 s). On hunts the game's yaw takes 35% of the turn
+  still owed at each camera update while more than 24 units (of 65536 a
+  turn) are left, instead of all of it at once. Aiming a bow or bowgun is
+  untouched (the mouse steers the aim there, not the camera).
+- *Trail.* The camera's place closes 12% of the gap to the hunter's each
+  vblank, and both the eye and the look-at move with it. Further than 400
+  units (a door, a new place) it is there at once. The look-at offset is
+  +0x44 / +0x48 / +0x4C of the follow record (x and z are 0 in the game's
+  records). Run cs1f against control cs1c: the look-at stood 27 units
+  behind a walking hunter instead of 0, so the game does read +0x44 and
+  +0x4C.
+- *Swing.* After 75 vblanks without the mouse, the turn eases (ramping in
+  over 60 vblanks, at most 0.011 radians a vblank that the hunter moves:
+  it moves every other vblank, so about 19 degrees a second, measured in
+  cs1) toward the one that puts the eye behind the way the hunter is
+  running. It is scaled by how far the run is along the view (cosine), and
+  is off past 80 degrees, so a sidestep does not swing it. Without that a
+  held sidestep turns into a circle: the swing turns the view, which turns
+  the sidestep. Run cs1 (swing on): the eye's heading went from 86.8 to
+  48.1 degrees while the hunter ran; cs1f (`PSPRECOMP_MHFU_CAMERA_FOLLOW=0`)
+  held 86.8. Run cs2: 300 vblanks of D held 86.7 throughout.
+- *Zoom.* In the village, the house and the hall the wheel zooms (0.9 a
+  notch, 0.45 to 1.6 of the game's distance, easing 15% a vblank); on hunts
+  it stays the item bar's (`modern_controls_set_wheel_zoom`). Run cs1:
+  three notches took the eye from 502 to 366 units (502 x 0.9^3) in about
+  0.4 s. `PSPRECOMP_MHFU_CAMERA_ZOOM=f` starts at f, and the key script
+  takes `vblank:Wheel@n:0`.
+- *Thin things.* The pull-in casts three rays, to the eye and to points 28
+  units either side of it, and uses the middle answer, so a post or a trunk
+  across one ray is let through while a wall or a house still brings the
+  eye in. The ease back out is slower (8% a vblank, was 12%).
+
+**Controls.** `PSPRECOMP_MHFU_CAMERA_SMOOTH=0` is the camera as it was (no
+ease, no trail, one ray, no swing); `PSPRECOMP_MHFU_CAMERA_FOLLOW=0` leaves
+the rest on and turns off only the swing. Run cs1 against cs1c (`SMOOTH=0`,
+the same 1 radian look-file turn): the eased view trails the mouse by about
+2 degrees during the turn and stops at the same heading (86.8).
+
+**Not tested yet.** No run has put a thin post between the hunter and the
+eye, so the three-ray test is shown only by the door pull-in still working
+(`village_orbit_door`). How it feels with a real mouse is for a play test.

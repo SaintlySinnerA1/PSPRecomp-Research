@@ -256,6 +256,19 @@ constexpr std::uint32_t kSetMotion = 0x09ABD208u;    // (npc, id, blend, speed, 
 constexpr std::uint32_t kSetPersonMotion = 0x09ABD1A0u;  // (npc, id, 0, 0): both channels (id, id + 100)
 constexpr std::uint32_t kPlayMotion = 0x08863E70u;   // (npc + 0x80, motion data, speed, blend, 0)
 constexpr std::uint32_t kMotionPackOwner = 0x09A4F204u;  // *(*this + 0x40): lobby motion pack
+// A motion change cross-fades from the pose it leaves over this many frames:
+// the animation player's own blend (0x08863E70's a3; 0x08863DF4 gives it
+// only when the channel already has a motion at +0x38 of its 0x40-byte
+// block, and 0x08865810 is the hunters' way in, f12 the frames). Before
+// 2026-12-20 the mod passed 0, a hard cut at every stop and gesture.
+// PSPRECOMP_MHFU_VILLAGE_BLEND=N sets the frames (0: the old cut, for control runs).
+int blend_frames() {
+    static const int frames = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_BLEND");
+        return v != nullptr && *v != 0 ? std::clamp(std::atoi(v), 0, 60) : 8;
+    }();
+    return frames;
+}
 
 bool call_guest(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args, std::uint32_t *v0 = nullptr) {
     psprecomp::AllegrexContext ctx{};
@@ -297,7 +310,8 @@ std::uint32_t call_game_f(psprecomp::Runtime &rt, std::uint32_t pc, std::initial
 // villager's method (+0x20 in its table), hand it to the animation player at
 // npc + 0x80. People (+0x1E8 0 or 1) play two channels at once, a pair from
 // neighbouring pack groups (657 and 757); Felynes one.
-bool play_motion(psprecomp::Runtime &rt, std::uint32_t npc, std::uint32_t id) {
+bool play_motion(psprecomp::Runtime &rt, std::uint32_t npc, std::uint32_t id, int blend = -1) {
+    if (blend < 0) blend = blend_frames();
     GuestMemory &m = rt.memory();
     const bool person = m.load8(npc + 0x1E8u) <= 1u && id < 1000u;
     if (!call_guest(rt, person ? kSetPersonMotion : kSetMotion, {npc, id, 0u, 0u, 0u})) return false;
@@ -306,10 +320,10 @@ bool play_motion(psprecomp::Runtime &rt, std::uint32_t npc, std::uint32_t id) {
         std::uint32_t data = 0u;
         const std::uint32_t channel_id = m.load16(npc + 0x324u + channel * 2u);
         if (!call_guest(rt, lookup, {npc, channel_id}, &data) || data == 0u) return false;
-        if (!call_guest(rt, kPlayMotion, {npc + 0x80u, data, m.load16(npc + 0x32Cu + channel * 2u),
-                                          static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(m.load16(npc + 0x334u + channel * 2u)))),
-                                          channel}))
-            return false;
+        // Blend only from a motion the channel already plays. Through the
+        // dispatcher: the blend's set-up calls into other units (0x0885F9A0).
+        const bool playing = m.load32(npc + 0x80u + channel * 0x40u + 0x38u) != 0u;
+        call_game(rt, kPlayMotion, {npc + 0x80u, data, m.load16(npc + 0x32Cu + channel * 2u), static_cast<std::uint32_t>(playing ? blend : 0), channel});
     }
     return true;
 }
@@ -424,14 +438,18 @@ struct Graph {
 // differs and a logged seed can be replayed.
 std::mt19937 g_rng;
 std::mt19937 g_looks;   // who wears what: its own stream, so a seed's scenes stay the same
+std::mt19937 g_style;   // how they move (lanes, detours, hurrying, which way in or out): its own stream too
 int rand_look(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_looks); }
 int rand_in(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_rng); }
+int rand_style(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_style); }
 
 // Plans are kept by scene and record: plan_key(scene, record).
 constexpr int plan_key(int scene, int record) { return scene * 64 + record; }
 
 // The route (node positions) from node a to node b, a left out; b stands at
-// its spot time.
+// its spot time. The shortest way with every link's length stretched by a
+// random 0-60 % (g_style), so walkers between the same places take
+// different ways when two are about as long (all links were seen to work).
 std::vector<Point> graph_route(const Graph &g, int a, int b) {
     std::vector<Point> out;
     if (a < 0 || b < 0) return out;
@@ -439,13 +457,23 @@ std::vector<Point> graph_route(const Graph &g, int a, int b) {
         out.push_back(Point{g.nodes[b].x, g.nodes[b].z, rand_in(g.nodes[b].stand_min, g.nodes[b].stand_max), -1, g.nodes[b].face});
         return out;
     }
-    std::vector<int> from(g.nodes.size(), -1);
-    std::deque<int> todo{a};
+    const std::size_t count = g.nodes.size();
+    std::vector<int> from(count, -1);
+    std::vector<float> cost(count, 1e30f);
+    std::vector<bool> done(count, false);
     from[a] = a;
-    while (!todo.empty() && from[b] < 0) {
-        const int n = todo.front();
-        todo.pop_front();
-        for (int k : g.links[n]) if (from[k] < 0) { from[k] = n; todo.push_back(k); }
+    cost[a] = 0.0f;
+    for (std::size_t round = 0; round < count; ++round) {
+        int n = -1;
+        for (std::size_t i = 0; i < count; ++i)
+            if (!done[i] && cost[i] < 1e29f && (n < 0 || cost[i] < cost[static_cast<std::size_t>(n)])) n = static_cast<int>(i);
+        if (n < 0 || n == b) break;
+        done[static_cast<std::size_t>(n)] = true;
+        for (int k : g.links[static_cast<std::size_t>(n)]) {
+            const float dx = g.nodes[k].x - g.nodes[n].x, dz = g.nodes[k].z - g.nodes[n].z;
+            const float c = cost[static_cast<std::size_t>(n)] + std::sqrt(dx * dx + dz * dz) * (1.0f + rand_style(0, 60) / 100.0f);
+            if (c < cost[static_cast<std::size_t>(k)]) { cost[static_cast<std::size_t>(k)] = c; from[static_cast<std::size_t>(k)] = n; }
+        }
     }
     if (from[b] < 0) return out;
     for (int n = b; n != a; n = from[n]) out.push_back(Point{g.nodes[n].x, g.nodes[n].z});
@@ -552,6 +580,7 @@ struct Task {
     int group = -1;            // Talk, Sync
     Mood mood = Mood::Chat;    // Talk
     int seat = -1;             // Talk: sitting at this table seat (the hall)
+    bool exact = false;        // Walk: to this very point (a bench), not a free place beside it
 };
 
 struct Group {
@@ -587,6 +616,10 @@ struct Actor {
     float last_x = 0.0f, last_z = 0.0f;
     bool moved = false;
     bool talking = false;          // to the hunter
+    float lane = -1.0f;            // walks this far to one side of the way (-1: not drawn yet)
+    bool claimed = false;          // standing at, or walking to, claim_x, claim_z
+    float claim_x = 0.0f, claim_z = 0.0f;
+    int enter_wait = 0;            // vblanks waited at the gate for it to clear
     // a hunter's armoured body (Armoured hunters)
     int body = -1;                 // in g_bodies; -1 none yet, -2 none to be had
     int tier = 0;                  // 0 low, 1 high, 2 G rank
@@ -638,6 +671,7 @@ struct Stage {
     const Graph *graph = nullptr;
     std::vector<int> spots;       // nodes to stand about at
     int gate = 0;                 // in and out
+    std::vector<int> gates;       // every way in and out (gate first)
     std::vector<int> gather;      // nodes a chat may meet at
     int shop = -1, quest = -1;    // the village store front and the Elder; the hall's counter and quest board
     float shop_x = 0, shop_z = 0, quest_x = 0, quest_z = 0;  // what is faced there
@@ -648,6 +682,12 @@ struct Stage {
 };
 Stage g_stage[kScenes];
 
+// A way in or out: the gate most of the time, now and then another (g_style).
+int pick_gate(const Stage &s) {
+    if (s.gates.size() < 2 || rand_style(0, 99) < 65) return s.gate;
+    return s.gates[static_cast<std::size_t>(rand_style(1, static_cast<int>(s.gates.size()) - 1))];
+}
+
 // ---- Building scenes: tasks queued for each member --------------------------
 // A task may carry a note, logged when it starts (what the scene is).
 std::map<int, std::deque<std::string>> g_notes;  // per actor key, in task order ("": none)
@@ -656,15 +696,33 @@ void queue(Actor &a, Task t, const char *note = nullptr) {
     a.tasks.push_back(t);
     g_notes[a.key].push_back(note != nullptr ? note : "");
 }
-void walk_to(Actor &a, float x, float z, bool run = false) {
-    Task t; t.what = Do::Walk; t.x = x; t.z = z; t.run = run; queue(a, t);
+void walk_to(Actor &a, float x, float z, bool run = false, bool exact = false) {
+    Task t; t.what = Do::Walk; t.x = x; t.z = z; t.run = run; t.exact = exact; queue(a, t);
 }
 // Along the stage's graph to node to (the last point left out when it ends
-// at x, z instead, so a group does not crowd the node's middle).
+// at x, z instead, so a group does not crowd the node's middle). The points
+// on the way are moved to one side of the way by the walker's own lane
+// (14-38, a different one for each of four walkers in turn), so walkers keep
+// apart and two going opposite ways pass side by side, not through each other.
+int g_lanes = 0;
 void walk_path(Actor &a, const Graph &g, int to, bool run = false, bool to_point = false, float x = 0.0f, float z = 0.0f) {
-    std::vector<Point> route = graph_route(g, a.node >= 0 ? a.node : to, to);
+    if (a.lane < 0.0f) a.lane = 14.0f + 8.0f * static_cast<float>(g_lanes++ % 4);
+    const int from = a.node >= 0 ? a.node : to;
+    std::vector<Point> route = graph_route(g, from, to);
     if (to_point && !route.empty()) route.pop_back();
-    for (const Point &p : route) walk_to(a, p.x, p.z, run);
+    float px = g.nodes[static_cast<std::size_t>(from)].x, pz = g.nodes[static_cast<std::size_t>(from)].z;
+    for (std::size_t i = 0; i < route.size(); ++i) {
+        const Point &p = route[i];
+        const bool last = i + 1 == route.size() && !to_point;
+        float ox = 0.0f, oz = 0.0f;
+        if (const float dx = p.x - px, dz = p.z - pz, d = std::sqrt(dx * dx + dz * dz); !last && d > 1.0f) {
+            ox = dz / d * a.lane;
+            oz = -dx / d * a.lane;
+        }
+        walk_to(a, p.x + ox, p.z + oz, run);
+        px = p.x;
+        pz = p.z;
+    }
     if (to_point) walk_to(a, x, z, run);
     a.node = to;
 }
@@ -681,9 +739,10 @@ void talk(Actor &a, int group, Mood mood, int time, float cx, float cz, int face
     queue(a, t, note);
 }
 void leave(Actor &a) { Task t; t.what = Do::Leave; queue(a, t); }
-void enter(Actor &a, const Stage &s, int delay, const char *note = nullptr) {
-    Task t; t.what = Do::Enter; t.time = delay; t.x = s.graph->nodes[s.gate].x; t.z = s.graph->nodes[s.gate].z; queue(a, t, note);
-    a.node = s.gate;
+void enter(Actor &a, const Stage &s, int delay, const char *note = nullptr, int gate = -1) {
+    if (gate < 0) gate = s.gate;
+    Task t; t.what = Do::Enter; t.time = delay; t.x = s.graph->nodes[gate].x; t.z = s.graph->nodes[gate].z; queue(a, t, note);
+    a.node = gate;
 }
 int new_group(const std::vector<int> &keys) {
     const int id = g_next_group++;
@@ -752,9 +811,10 @@ void depart(Stage &s, int scene, const std::vector<int> &keys, int group) {
                                static_cast<int>(keys.size()))
                         : nullptr);
     }
+    const bool hurry = rand_style(0, 99) < 30;   // some parties run for it
     for (std::size_t i = 0; i < as.size(); ++i) {
         stand(*as[i], 1 + static_cast<int>(i) * rand_in(20, 40));
-        walk_path(*as[i], *s.graph, s.gate);
+        walk_path(*as[i], *s.graph, s.gate, hurry);
         leave(*as[i]);
     }
 }
@@ -772,7 +832,7 @@ bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int 
         s.seat_by[static_cast<std::size_t>(free[i])] = keys[i];
         walk_path(*as[i], *s.graph, seat.ax < seat.x ? 1 : 7);
         walk_to(*as[i], seat.ax, seat.az);
-        walk_to(*as[i], seat.x, seat.z);
+        walk_to(*as[i], seat.x, seat.z, false, true);
         sync(*as[i], group, barrier);
         talk(*as[i], group, Mood::Seated, time, seat.x, seat.z, seat.face, free[i],
              i == 0 ? note("[village] scene %d: record %d sits down at the table (%d)", scene, record_of(keys[0]), static_cast<int>(keys.size()))
@@ -788,11 +848,13 @@ void arrival(Stage &s, int scene, std::vector<int> keys) {
     const int group = new_group(keys);
     auto as = actors_of(keys);
     const int n = static_cast<int>(as.size());
+    const int gate = pick_gate(s);
     for (int i = 0; i < n; ++i)
         enter(*as[static_cast<std::size_t>(i)], s, i * rand_in(30, 60),
               i == 0 ? note(n > 1 ? "[village] scene %d: a party comes in, record %d and %d more" : "[village] scene %d: record %d comes in alone",
                             scene, record_of(keys[0]), n - 1)
-                     : nullptr);
+                     : nullptr,
+              gate);
     const int roll = rand_in(0, 99);
     if (scene == kVillageScene) {
         if (n > 1) {
@@ -942,6 +1004,14 @@ void solo(Stage &s, int scene, Actor &a, int hunters_here, GuestMemory &m) {
         return;
     }
     if (a.hunter && roll >= 40 && roll < 52 && hunters_here > 2) { depart(s, scene, {a.key}, new_group({a.key})); return; }
+    // Now and then a hunter goes off another way (the Training School) and
+    // comes back later, by any way in (g_style, so a seed's scenes stay).
+    if (a.hunter && s.gates.size() > 1 && rand_style(0, 99) < 10) {
+        stand(a, 1, -1, -1, note("[village] scene %d: record %d heads for the Training School", scene, record_of(a.key)));
+        walk_path(a, *s.graph, s.gates[static_cast<std::size_t>(rand_style(1, static_cast<int>(s.gates.size()) - 1))]);
+        leave(a);
+        return;
+    }
     const int to = random_spot(s.spots, a.node);
     walk_path(a, *s.graph, to);
     const Node &n = s.graph->nodes[static_cast<std::size_t>(to)];
@@ -1042,6 +1112,83 @@ void turn_speakers() {
     }
 }
 
+// ---- Moving like people (2026-12-20) --------------------------------------------
+// A play test found hunters standing inside each other (three came in at one
+// point; loners and groups stopped on the same node: 41 % of logged vblanks
+// had two villagers nearer than 45, run vh1), every walk on the same straight
+// lines with the facing snapped round at each corner, and every motion change
+// a cut. Now walkers turn at a limited rate and round the corners on the way,
+// keep to a lane of their own (walk_path), steer round anyone close ahead (the
+// player too), and a spot someone stands at or is walking to sends a newcomer
+// to a free place beside it; a newcomer waits until the gate is clear.
+constexpr int kWalkTurn = 0x2C0;       // a walker turns at most this a vblank (about 3.9 degrees)
+constexpr float kCorner = 60.0f;       // a point on the way counts as passed this near
+constexpr float kArrive = 30.0f;       // the end of a walk
+constexpr float kPersonal = 60.0f;     // standing villagers keep this far apart
+constexpr float kAvoid = 95.0f;        // a walker steers round anyone nearer than this ahead of it
+constexpr float kGateClear = 80.0f;    // a newcomer waits until nobody is this near its way in
+constexpr int kGateWaitMax = 600;
+constexpr std::uint32_t kPlayerPointer = 0x08A62D7Cu;  // -> the player's hunter: position +0x80, max HP +0x45E
+constexpr std::uint32_t kPlayerMaxHp = 0x45Eu;
+
+// Everyone in the scene to keep clear of: the live villagers (actors or not)
+// and the player; built once a vblank by run_actors.
+struct Other { std::uint32_t npc; float x, z; bool walking; };
+std::vector<Other> g_others;
+
+void gather_others(const GuestMemory &m) {
+    g_others.clear();
+    const std::uint32_t n = m.load32(kNpcCount);
+    for (std::uint32_t i = 0; i < n && i < 64u; ++i) {
+        const std::uint32_t npc = m.load32(kNpcList + i * 4u);
+        if (npc < 0x08800000u || npc >= 0x0A000000u) continue;
+        if (loadf(m, npc + kNpcPosition + 4u) < 1000.0f - kHiddenDepth) continue;   // away
+        bool walking = false;
+        for (const auto &[k, a] : g_actors) if (a.npc == npc) walking = a.walking;
+        g_others.push_back(Other{npc, loadf(m, npc + kNpcPosition), loadf(m, npc + kNpcPosition + 8u), walking});
+    }
+    const std::uint32_t player = m.load32(kPlayerPointer);
+    if (player >= 0x08800000u && player < 0x0A000000u) {
+        const auto hp = static_cast<std::int16_t>(m.load16(player + kPlayerMaxHp));
+        const float px = loadf(m, player + 0x80u), pz = loadf(m, player + 0x88u);
+        if (hp >= 50 && hp <= 200 && std::isfinite(px) && std::isfinite(pz)) g_others.push_back(Other{0u, px, pz, false});
+    }
+}
+
+// Whether (x, z) is free for a to stand at: nobody standing there and no one
+// else walking there.
+bool spot_clear(const Actor &a, float x, float z) {
+    for (const Other &o : g_others) {
+        if (o.npc == a.npc || o.walking) continue;
+        if ((o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) < kPersonal * kPersonal) return false;
+    }
+    for (const auto &[k, o] : g_actors) {
+        if (k == a.key || scene_of(k) != scene_of(a.key) || o.npc == 0u || o.hidden || !o.claimed) continue;
+        if ((o.claim_x - x) * (o.claim_x - x) + (o.claim_z - z) * (o.claim_z - z) < kPersonal * kPersonal) return false;
+    }
+    return true;
+}
+
+// A free place beside (tx, tz), on the walker's side first (it stops short
+// of whoever is there), on floor about as high as the spot.
+bool free_spot(const GuestMemory &m, const Actor &a, float tx, float tz, float x, float y, float z, float &out_x, float &out_z) {
+    float ty = y;
+    floor_height(m, tx, tz, y, ty);
+    const float base = std::atan2(x - tx, z - tz);
+    for (const float r : {65.0f, 125.0f}) {
+        for (int k = 0; k < 8; ++k) {
+            const float off = static_cast<float>((k + 1) / 2) * (k % 2 ? 1.0f : -1.0f) * (3.14159265f / 4.0f);
+            const float cx = tx + r * std::sin(base + off), cz = tz + r * std::cos(base + off);
+            float fy = ty;
+            if (!floor_height(m, cx, cz, ty, fy) || std::fabs(fy - ty) > 80.0f || !spot_clear(a, cx, cz)) continue;
+            out_x = cx;
+            out_z = cz;
+            return true;
+        }
+    }
+    return false;
+}
+
 // ---- Running an actor ---------------------------------------------------------
 void finish(Actor &a) {
     a.tasks.pop_front();
@@ -1060,6 +1207,8 @@ void reset_actor(Actor &a) {
     a.moved = false;
     a.node = -1;
     a.idle_since = 0u;
+    a.claimed = false;
+    a.enter_wait = 0;
     if (a.hunter && !a.hidden) { a.hidden = true; a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900)); }
 }
 
@@ -1074,13 +1223,25 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
     if (a.hidden) {
         if (!a.tasks.empty() && a.tasks.front().what == Do::Enter && a.tasks.front().time <= 0) {
             const Task &t = a.tasks.front();
+            // Nobody comes in on top of someone: it waits until its way in is clear.
+            bool clear = true;
+            for (const Other &o : g_others)
+                if (o.npc != npc && (o.x - t.x) * (o.x - t.x) + (o.z - t.z) * (o.z - t.z) < kGateClear * kGateClear) clear = false;
+            if (!clear && ++a.enter_wait < kGateWaitMax) {
+                put_villager(m, npc, kHiddenX, -kHiddenDepth, kHiddenZ);
+                return;
+            }
+            a.enter_wait = 0;
             if (!notes.empty() && !notes.front().empty()) std::fprintf(stderr, "%s\n", notes.front().c_str());
             float fy = -700.0f;
             floor_height(m, t.x, t.z, scene_of(a.key) == kHallScene ? 4.0f : -900.0f, fy);
             put_villager(m, npc, t.x, fy, t.z);
+            // facing the way it goes
+            if (a.tasks.size() > 1 && a.tasks[1].what == Do::Walk) set_facing(m, npc, face_to(t.x, t.z, a.tasks[1].x, a.tasks[1].z));
             a.hidden = false;
             a.walking = false;
             a.moved = false;
+            a.claimed = false;
             std::fprintf(stderr, "[village] scene %d record %d back in the %s\n", scene_of(a.key), record_of(a.key), scene_name(scene_of(a.key)));
             finish(a);
             return;
@@ -1108,27 +1269,79 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
     if (!a.started && !notes.empty() && !notes.front().empty()) std::fprintf(stderr, "%s\n", notes.front().c_str());
     switch (t.what) {
     case Do::Walk: {
-        if (!a.started) { a.started = true; a.best = 1e9f; a.stalled = 0; }
+        // A point on the way (another walk follows) or where it stops.
+        const bool via = a.tasks.size() > 1 && a.tasks[1].what == Do::Walk;
+        // Setting off from a stand with the first point behind it (it stood
+        // past it, at a place beside the node): straight on to the next.
+        if (!a.started && via && !a.walking) {
+            const Task &n = a.tasks[1];
+            if ((n.x - x) * (n.x - x) + (n.z - z) * (n.z - z) < (n.x - t.x) * (n.x - t.x) + (n.z - t.z) * (n.z - t.z)) { finish(a); return; }
+        }
+        if (!a.started) {
+            a.started = true;
+            a.best = 1e9f;
+            a.stalled = 0;
+            a.claimed = false;
+            if (!via) {
+                // Someone already stands there, or is on the way there: a
+                // free place beside it instead.
+                float fx = t.x, fz = t.z;
+                if (!t.exact && !spot_clear(a, t.x, t.z) && free_spot(m, a, t.x, t.z, x, y, z, fx, fz)) { t.x = fx; t.z = fz; }
+                a.claimed = true;
+                a.claim_x = t.x;
+                a.claim_z = t.z;
+            }
+        }
         const float dx = t.x - x, dz = t.z - z, dist = std::sqrt(dx * dx + dz * dz);
         // Blocked (a wall, a villager, the hunter): after 90 vblanks without
         // getting nearer it counts as there.
         if (dist < a.best - 4.0f) { a.best = dist; a.stalled = 0; }
         else ++a.stalled;
-        if (dist <= 30.0f || a.stalled > 90) { finish(a); return; }
+        if (dist <= (via ? kCorner : kArrive) || a.stalled > 90) {
+            if (a.stalled > 90)
+                std::fprintf(stderr, "[village] scene %d record %d stuck at %.0f,%.0f short of %.0f,%.0f (vblank %llu)\n", scene_of(a.key), record_of(a.key), x, z,
+                             t.x, t.z, static_cast<unsigned long long>(g_vblank));
+            finish(a);
+            return;
+        }
         if (!a.walking || a.running != t.run) { play_motion(rt, npc, t.run ? kMotionRun : kMotionWalk); a.walking = true; a.running = t.run; }
-        // The walk's root motion moves it, but only while the game animates
-        // it: far from the hunter (about 1800 on, vhunt8g) the game stops, so
-        // when it has not moved since the last vblank the mod moves it.
+        // Heading: the point, bent away from anyone close ahead (to the side
+        // they are not on; straight ahead, to its lane's side), less so as it
+        // comes to where it stops. It turns toward that at a limited rate, so corners round.
+        const float ux = dx / dist, uz = dz / dist;
+        float sx = 0.0f, sz = 0.0f;
+        for (const Other &o : g_others) {
+            if (o.npc == npc) continue;
+            const float rx = o.x - x, rz = o.z - z, d = std::sqrt(rx * rx + rz * rz);
+            if (d < 1.0f || d > kAvoid) continue;
+            const float ahead = (rx * ux + rz * uz) / d;
+            if (ahead < -0.2f) continue;
+            const float w = (kAvoid - d) / kAvoid * (0.4f + 0.6f * std::max(ahead, 0.0f));
+            const float sign = rx * uz - rz * ux > 0.0f ? -1.0f : 1.0f;   // > 0: it is on the lane side (uz, -ux)
+            sx += sign * uz * w;
+            sz -= sign * ux * w;
+        }
+        const float fade = via ? 1.0f : std::min(1.0f, dist / 120.0f);
+        const int want = face_to(0.0f, 0.0f, ux + 1.6f * fade * sx, uz + 1.6f * fade * sz);
+        // Near the point it turns harder (up to 4x), so it cannot circle a
+        // point inside its turning circle (a run's is about 44 across at the
+        // plain rate).
+        const float boost = std::clamp(150.0f / dist, 1.0f, 4.0f) * (t.run ? 1.5f : 1.0f);
+        turn_toward(m, npc, want, static_cast<int>(static_cast<float>(kWalkTurn) * boost));
+        // The walk's root motion moves it the way it faces, but only while
+        // the game animates it: far from the hunter (about 1800 on, vhunt8g)
+        // the game stops, so when it has not moved since the last vblank the
+        // mod moves it.
         float step = 0.0f;
         if (a.moved && std::fabs(x - a.last_x) + std::fabs(z - a.last_z) < 0.3f) step = t.run ? kRunSpeed : kRootSpeed;
-        const float nx = x + dx / dist * step, nz = z + dz / dist * step;
+        const float f = static_cast<float>(m.load16(npc + kNpcFacing)) * (3.14159265f / 32768.0f);
+        const float nx = x + std::sin(f) * step, nz = z + std::cos(f) * step;
         float ny = y;
         floor_height(m, nx, nz, y, ny);
         put_villager(m, npc, nx, ny, nz);
         a.last_x = nx;
         a.last_z = nz;
         a.moved = true;
-        set_facing(m, npc, face_to(x, z, t.x, t.z));
         return;
     }
     case Do::Stand:
@@ -1196,6 +1409,7 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(g_stage[scene_of(a.key)].away_min, g_stage[scene_of(a.key)].away_max));
         a.walking = false;
         a.moved = false;
+        a.claimed = false;
         a.node = g_stage[scene_of(a.key)].gate;
         play_motion(rt, npc, a.pose);
         put_villager(m, npc, kHiddenX, -kHiddenDepth, kHiddenZ);
@@ -1235,6 +1449,7 @@ constexpr std::uint32_t kBuildPart = 0x08867F34u;      // (block, object, hunter
 constexpr std::uint32_t kComposeBones = 0x088640F8u;   // (motion block, matrix; f12-f14 scale)
 constexpr std::uint32_t kMotionData = 0x088D6108u;     // (object, id): the motion
 constexpr std::uint32_t kPlayChannel = 0x0886574Cu;    // (object, id, motion, channel)
+constexpr std::uint32_t kBlendChannel = 0x08865810u;   // the same, cross-faded over f12 frames
 constexpr std::uint32_t kHunterCore = 0x089BAF48u;     // method table: steps with no pad input
 constexpr std::uint32_t kHunterPreview = 0x089BB0D8u;  // method table: its set-up (+0x10) works, the core's crashes
 constexpr std::uint32_t kNpcModels = 0x1A0u;           // u16: the villager's model count (0: not drawn)
@@ -1452,10 +1667,21 @@ std::uint32_t build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool fema
 
 // A body for a hunter actor, in a random set of its sex and rank; -2 when
 // none can be had (the villager's own body stays).
-int take_body(psprecomp::Runtime &rt, bool female, int tier) {
+// The set a hunter wears is fixed by the seed and the hunter (its key), not
+// drawn when it first shows: the order hunters show in moves with every change
+// to how they walk, and a hunter kept its armour only until the next quest
+// (bodies are freed on the way out). Run village_return, 2026-12-20: the walk
+// changes alone gave its second hunter other armour.
+std::uint32_t g_look_seed = 0u;
+std::uint32_t look_pick(int key) {
+    std::uint32_t h = g_look_seed ^ (static_cast<std::uint32_t>(key) * 0x9E3779B9u);
+    h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+    return h;
+}
+int take_body(psprecomp::Runtime &rt, bool female, int tier, int key) {
     const auto &sets = g_sets[female ? 1 : 0][tier];
     if (g_bodies.size() >= kMaxBodies || sets.empty() || g_heap_alloc == nullptr) return -2;
-    const ArmourSet &set = sets[static_cast<std::size_t>(rand_look(0, static_cast<int>(sets.size()) - 1))];
+    const ArmourSet &set = sets[look_pick(key) % sets.size()];
     g_body_memory.clear();
     const std::uint32_t obj = build_body(rt, set, female);
     if (obj == 0u) {
@@ -1495,7 +1721,7 @@ void dress_hunters(psprecomp::Runtime &rt) {
             }
             continue;
         }
-        if (a.body == -1) a.body = take_body(rt, a.female, a.tier);
+        if (a.body == -1) a.body = take_body(rt, a.female, a.tier, a.key);
         if (a.body < 0) continue;   // none: the villager's own body stays
         Body &b = g_bodies[static_cast<std::size_t>(a.body)];
         m.store16(a.npc + kNpcModels, 0u);
@@ -1506,8 +1732,12 @@ void dress_hunters(psprecomp::Runtime &rt) {
         for (std::uint32_t ch = 0; ch < 2u; ++ch) {
             const std::uint32_t id = m.load16(a.npc + kNpcMotion + ch * 2u);
             if (id == b.motion[ch]) continue;
+            const bool first = b.motion[ch] == 0u;   // just put in the scene: nothing to blend from
             b.motion[ch] = id;
-            if (const std::uint32_t data = call_game(rt, kMotionData, {b.obj, id})) call_game(rt, kPlayChannel, {b.obj, id, data, ch});
+            if (const std::uint32_t data = call_game(rt, kMotionData, {b.obj, id})) {
+                if (first || blend_frames() == 0) call_game(rt, kPlayChannel, {b.obj, id, data, ch});
+                else call_game_f(rt, kBlendChannel, {b.obj, id, data, ch}, {static_cast<float>(blend_frames())});
+            }
         }
         // the bones' world matrices from the body's matrix, as the villager
         // update does (0x09ABCAC0); without it the body stands in its bind pose
@@ -1545,6 +1775,7 @@ void run_actors(psprecomp::Runtime &rt) {
         here[static_cast<std::size_t>(scene_of(k))] = true;
     }
     turn_speakers();
+    gather_others(m);
     for (int scene = 0; scene < kScenes; ++scene) if (here[static_cast<std::size_t>(scene)]) direct(m, scene);
     for (auto &[k, a] : g_actors) if (a.npc != 0u) run_actor(rt, a);
     dress_hunters(rt);
@@ -1591,13 +1822,18 @@ const Graph kVillage{
         {11050, 10150, 250, 600},   // 19 by the farm path
         {10700, 10230},             // 20
         {10450, 9650, 200, 500},    // 21
+        // 22-28: from the gate west past the peddler to the Training School
+        // sign (8314, 9748), the hunter's own walk there (test/route_school.txt)
+        {9500, 8450}, {9450, 8750}, {9250, 9000}, {9126, 9130}, {8900, 9350}, {8650, 9550}, {8400, 9700},
     },
     {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {6, 8}, {7, 12}, {7, 21}, {8, 9}, {9, 10}, {11, 12}, {12, 13},
      {13, 14}, {14, 11}, {15, 16}, {16, 17}, {17, 18}, {18, 15}, {19, 20}, {20, 10}, {10, 21}, {21, 19}, {14, 18}, {10, 15},
-     {13, 20}, {13, 16}, {17, 21}, {17, 8}, {9, 17}, {9, 18}, {11, 8}, {12, 21}},
+     {13, 20}, {13, 16}, {17, 21}, {17, 8}, {9, 17}, {9, 18}, {11, 8}, {12, 21},
+     {0, 22}, {22, 23}, {23, 24}, {24, 25}, {25, 26}, {26, 27}, {27, 28}},
 };
 const std::vector<int> kVillageSpots = {7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 21};
 constexpr int kVillageGate = 0;
+constexpr int kVillageSchool = 28;
 
 // A Felyne walk the game itself runs: go + pause pairs at each point.
 void felyne_route(GuestMemory &m, int record, const std::vector<std::array<float, 3>> &points) {
@@ -1662,6 +1898,7 @@ void setup_stages() {
     v.graph = &kVillage;
     v.spots = kVillageSpots;
     v.gate = kVillageGate;
+    v.gates = {kVillageGate, kVillageSchool};
     v.gather = {9, 10, 13, 14, 15, 17, 18, 21};
     v.shop = 7; v.shop_x = 10813.0f; v.shop_z = 9451.0f;     // the store (record 1)
     v.quest = 3; v.quest_x = 10394.0f; v.quest_z = 8487.0f;  // the Elder (record 0)
@@ -1753,6 +1990,9 @@ void apply_plan(GuestMemory &m) {
     else seed = std::random_device{}();
     g_rng.seed(seed);
     g_looks.seed(seed ^ 0x5EEDu);
+    g_look_seed = seed ^ 0xA2A0u;
+    g_style.seed(seed ^ 0x57A1Eu);
+    g_lanes = 0;
     std::fprintf(stderr, "[village] seed %u\n", seed);
     setup_stages();
     g_opening = 0;
@@ -1942,6 +2182,21 @@ void village_vblank(psprecomp::Runtime &runtime) {
         line += buf;
     }
     std::fprintf(stderr, "[village] vblank=%llu n=%u%s\n", static_cast<unsigned long long>(g_vblank), n, line.c_str());
+    // The actors: record, where, facing, and the task in hand with its point.
+    line.clear();
+    for (const auto &[k, a] : g_actors) {
+        if (a.npc == 0u || a.hidden) continue;
+        static const char *const kDo[] = {"walk", "stand", "talk", "sync", "leave", "enter"};
+        const char *what = a.tasks.empty() ? "idle" : kDo[static_cast<int>(a.tasks.front().what)];
+        std::snprintf(buf, sizeof buf, " %d.%d:%.0f,%.0f/%X/%s", scene_of(k), record_of(k), loadf(memory, a.npc + kNpcPosition),
+                      loadf(memory, a.npc + kNpcPosition + 8u), memory.load16(a.npc + kNpcFacing), what);
+        line += buf;
+        if (!a.tasks.empty() && a.tasks.front().what == Do::Walk) {
+            std::snprintf(buf, sizeof buf, ">%.0f,%.0f%s", a.tasks.front().x, a.tasks.front().z, a.tasks.size() > 1 && a.tasks[1].what == Do::Walk ? "" : "!");
+            line += buf;
+        }
+    }
+    std::fprintf(stderr, "[village] actors vblank=%llu%s\n", static_cast<unsigned long long>(g_vblank), line.c_str());
 }
 
 void install_village_hooks(psprecomp::Runtime &rt) {

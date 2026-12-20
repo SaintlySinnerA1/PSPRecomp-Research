@@ -38,4 +38,10 @@ bool modern_controls_menu_open();
 // turn the stick by it so W still walks away from the camera.
 void modern_controls_set_view_turn(float radians);
 float modern_controls_view_turn();
+// While on, the mouse wheel goes to the camera (zoom) instead of the item
+// bar: the village, the house and the hall, where no item is used.
+void modern_controls_set_wheel_zoom(bool on);
+// Wheel notches since the last call while the zoom has the wheel (+ away
+// from the player).
+int modern_controls_take_wheel();
 } // namespace mhfu

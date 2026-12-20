@@ -302,6 +302,9 @@ std::array<std::atomic<bool>, 256> g_vk_down{};
 // stick (vcs::mod_input_capture would stop this mapper too, and with it the
 // key states such a menu reads).
 std::atomic<bool> g_keys_captured{false};
+// The camera has the wheel (zoom): notches gathered for it, none to the item bar.
+std::atomic<bool> g_wheel_zoom{false};
+std::atomic<int> g_wheel_notches{0};
 
 void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     for (int vk = 1; vk < 255; ++vk) g_vk_down[static_cast<std::size_t>(vk)].store(keys.pressed(vk), std::memory_order_relaxed);
@@ -332,8 +335,10 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     const auto queue_tap = [&](std::uint32_t buttons) {
         if (queue.size() < kMaxQueuedTaps) queue.push_back({buttons});
     };
-    // A wheel notch away from the player counts as WheelUp.
-    for (int notch = 0; notch < std::abs(keys.wheel); ++notch) {
+    // A wheel notch away from the player counts as WheelUp. Where the camera
+    // zooms with the wheel, the notches go to it instead.
+    if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(keys.wheel, std::memory_order_relaxed);
+    else for (int notch = 0; notch < std::abs(keys.wheel); ++notch) {
         const int wheel_key = keys.wheel > 0 ? kWheelUp : kWheelDown;
         for (const Action a : {ItemNext, ItemPrev})
             if (std::find(g_keys[a].begin(), g_keys[a].end(), wheel_key) != g_keys[a].end())
@@ -451,10 +456,12 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
 // "vblank:Click@u,v:0" and "vblank:Hover@u,v:0" are a mouse click or pointer
 // move at that vblank, u and v 0..1 across the game picture; "Down@u,v",
 // "Up@u,v" and "Move@u,v" drive the edit pointer (the village editor's).
+// "vblank:Wheel@n:0" turns the wheel n notches (+ away) where the camera has
+// it (the zoom), after the window's wheel reading.
 struct ScriptedKeys {
     std::uint64_t start, end;
     std::vector<int> keys;
-    int pointer{0};  // 1 click, 2 hover, 3 edit down, 4 edit up, 5 edit move
+    int pointer{0};  // 1 click, 2 hover, 3 edit down, 4 edit up, 5 edit move, 6 wheel (u notches)
     float u{}, v{};
 };
 const std::vector<ScriptedKeys> &key_script() {
@@ -481,6 +488,12 @@ const std::vector<ScriptedKeys> &key_script() {
                 out.push_back(entry);
                 continue;
             }
+            if (names.rfind("Wheel@", 0) == 0) {
+                entry.pointer = 6;
+                entry.u = static_cast<float>(std::atoi(names.c_str() + 6));
+                out.push_back(entry);
+                continue;
+            }
             if (names.rfind("Down@", 0) == 0 || names.rfind("Up@", 0) == 0 || names.rfind("Move@", 0) == 0) {
                 entry.pointer = names[0] == 'D' ? 3 : names[0] == 'U' ? 4 : 5;
                 if (std::sscanf(names.c_str() + names.find('@') + 1, "%f,%f", &entry.u, &entry.v) != 2) continue;
@@ -503,10 +516,12 @@ void run_key_script(std::uint64_t vblank) {
     for (const ScriptedKeys &entry : script) {
         if (entry.pointer != 0) {
             if (vblank == entry.start) {
-                static const char *const kinds[] = {"", "click", "hover", "edit down", "edit up", "edit move"};
+                static const char *const kinds[] = {"", "click", "hover", "edit down", "edit up", "edit move", "wheel"};
                 std::fprintf(stderr, "[mhfu] key script: %s at %.3f,%.3f, vblank %llu\n", kinds[entry.pointer], entry.u, entry.v,
                              static_cast<unsigned long long>(vblank));
-                if (entry.pointer <= 2)
+                if (entry.pointer == 6) {
+                    if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(static_cast<int>(entry.u), std::memory_order_relaxed);
+                } else if (entry.pointer <= 2)
                     vcs::display_window_test_pointer(entry.u, entry.v, entry.pointer == 1);
                 else
                     vcs::display_window_test_edit_pointer(entry.u, entry.v, entry.pointer == 3 ? 1 : entry.pointer == 4 ? -1 : 0);
@@ -533,6 +548,11 @@ bool modern_controls_menu_open() { return g_enabled && g_menu_open.load(std::mem
 
 void modern_controls_set_view_turn(float radians) { g_view_turn.store(radians, std::memory_order_relaxed); }
 float modern_controls_view_turn() { return g_view_turn.load(std::memory_order_relaxed); }
+void modern_controls_set_wheel_zoom(bool on) {
+    if (!on) g_wheel_notches.store(0, std::memory_order_relaxed);
+    g_wheel_zoom.store(on, std::memory_order_relaxed);
+}
+int modern_controls_take_wheel() { return g_wheel_notches.exchange(0, std::memory_order_relaxed); }
 
 void modern_controls_set_bowgun_drawn(bool drawn) { g_bowgun_drawn.store(drawn, std::memory_order_relaxed); }
 

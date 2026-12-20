@@ -22,6 +22,16 @@
 // ground behind), the eye comes in in front of it, and eases back out when
 // the way is clear (PSPRECOMP_MHFU_ORBIT_CLEAR=0 turns that off).
 //
+// The feel (2026-12-20, after a play test found the camera "weird" and asked
+// for one like Black Desert, Final Fantasy XIV or The Witcher 3): the view
+// eases after the mouse instead of jumping with it (on hunts too); in the
+// village, the house and the hall the camera trails the hunter a little, swings
+// in behind a running hunter after a moment without the mouse, zooms with the
+// wheel, and lets thin things (a post, a trunk) pass without pulling in
+// (PSPRECOMP_MHFU_CAMERA_SMOOTH=0 and PSPRECOMP_MHFU_CAMERA_FOLLOW=0 turn the
+// ease and lag, and the swing, off; PSPRECOMP_MHFU_CAMERA_ZOOM=f starts the
+// zoom at f).
+//
 // Where a stage has no follow cameras the free camera turns the picture
 // instead (PSPRECOMP_MHFU_VILLAGE_ORBIT=0 forces that, for control runs).
 // MHFU sends the GE an identity view and bakes its camera
@@ -79,6 +89,7 @@ constexpr float kMinElevation = -0.10f;
 constexpr float kMaxElevation = 1.15f;
 
 psprecomp::Runtime::RecompiledFunction g_original = nullptr;
+psprecomp::Runtime *g_runtime = nullptr;
 // Turn still to apply, in yaw units (fractions kept between frames).
 float g_pending = 0.0f;
 // Vblank of the last camera update; the mouse look is on while it is recent.
@@ -124,12 +135,18 @@ constexpr std::uint32_t kStageModel = 0x09D639E0u;    // the village's model slo
 constexpr std::uint32_t kFollowType = 0x102u;
 constexpr std::uint32_t kFollowOffset = 0x20u;
 constexpr std::uint32_t kFollowLookHeight = 0x48u;
+// The look-at offset: +0x44, +0x48 (the height above), +0x4C; x and z are 0
+// in every record seen (village, house, hall). The camera's trail moves the
+// look-at with the eye.
+constexpr std::uint32_t kFollowLook = 0x44u;
 constexpr std::uint32_t kPmoMagic = 0x006F6D70u, kPmoVersion = 0x00302E31u;  // "pmo", "1.0"
 struct FollowCamera {
     std::uint32_t record = 0;
     float original[3] = {};  // the game's offset
     float written[3] = {};   // ours, last written (a different value means the game wrote it again)
     float look_height = 0.0f;
+    float look_original[3] = {};  // the game's look-at offset
+    float look_written[3] = {};
     float reach = 1.0f;  // how much of its distance the eye is out (less where something is in the way)
 };
 std::vector<FollowCamera> g_follow;
@@ -158,6 +175,34 @@ bool orbit_clear_allowed() {
     return on;
 }
 
+// PSPRECOMP_MHFU_CAMERA_SMOOTH=0: the view follows the mouse at once and the
+// camera sits on the hunter (as before 2026-12-20; the control for the feel).
+bool smooth_allowed() {
+    static const bool on = [] {
+        const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_SMOOTH");
+        return !(e != nullptr && e[0] == '0');
+    }();
+    return on;
+}
+
+// PSPRECOMP_MHFU_CAMERA_FOLLOW=0: no swing in behind a running hunter.
+bool follow_allowed() {
+    static const bool on = [] {
+        const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_FOLLOW");
+        return !(e != nullptr && e[0] == '0') && smooth_allowed();
+    }();
+    return on;
+}
+
+// The feel's numbers (per vblank, 60 a second).
+constexpr float kTurnEase = 0.2f;      // the shown turn closes this much of the gap to the mouse's (about 0.1 s)
+constexpr float kTrailEase = 0.12f;    // the camera's place closes this much of the gap to the hunter's
+constexpr float kTrailJump = 400.0f;   // further than this (a door, a new place) it is there at once
+constexpr float kZoomMin = 0.45f, kZoomMax = 1.6f, kZoomStep = 0.9f, kZoomEase = 0.15f;
+constexpr std::uint64_t kFollowAfter = 75u;   // vblanks without the mouse before the swing starts
+constexpr float kFollowRate = 0.011f;  // radians a vblank the hunter moves (every other one: about 19 degrees a second)
+constexpr float kFollowWithin = 1.4f;  // only for a run up to this far off the view (about 80 degrees)
+
 // Puts the game's offset back in a record where ours still stands (if the
 // game or a new stage has written there since, it is left alone).
 void restore_follow_camera(psprecomp::GuestMemory &m, FollowCamera &c) {
@@ -167,6 +212,11 @@ void restore_follow_camera(psprecomp::GuestMemory &m, FollowCamera &c) {
     if (std::memcmp(now, c.written, sizeof now) != 0) return;
     for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowOffset + 4u * k, std::bit_cast<std::uint32_t>(c.original[k]));
     std::memcpy(c.written, c.original, sizeof c.original);
+    float look[3];
+    for (int k = 0; k < 3; ++k) look[k] = load_float(m, c.record + kFollowLook + 4u * k);
+    if (std::memcmp(look, c.look_written, sizeof look) != 0) return;
+    for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowLook + 4u * k, std::bit_cast<std::uint32_t>(c.look_original[k]));
+    std::memcpy(c.look_written, c.look_original, sizeof c.look_original);
 }
 
 // The follow cameras of the stage loaded now, each with the game's own
@@ -204,6 +254,8 @@ bool find_follow_cameras(psprecomp::GuestMemory &m) {
             std::memcpy(c.original, now, sizeof now);
             std::memcpy(c.written, now, sizeof now);
             c.look_height = load_float(m, r + kFollowLookHeight);
+            for (int k = 0; k < 3; ++k) c.look_original[k] = load_float(m, r + kFollowLook + 4u * k);
+            std::memcpy(c.look_written, c.look_original, sizeof c.look_original);
         }
         next.push_back(c);
     }
@@ -450,7 +502,7 @@ float follow_elevation(const FollowCamera &c) {
 // use, that eye comes in in front of it at once, and eases back out once the
 // way is clear (run orb4: swung behind the hunter's house, the eye was
 // inside it).
-void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt) {
+void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt, float zoom, const float trail[3]) {
     if (g_follow.empty()) return;
     const std::uint32_t in_use = m.aot_load32(kCameraZones);
     // The game's look-at point (last frame's), for the camera in use.
@@ -458,10 +510,10 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt) {
     const bool have_target = in_ram(block);
     const float target[3] = {have_target ? load_float(m, block + kTarget) : 0.0f, have_target ? load_float(m, block + kTarget + 4u) : 0.0f,
                              have_target ? load_float(m, block + kTarget + 8u) : 0.0f};
-    constexpr float kClearance = 40.0f, kNearest = 0.15f, kEaseOut = 0.12f;
+    constexpr float kClearance = 40.0f, kNearest = 0.15f, kEaseOut = 0.08f, kRaySide = 28.0f;
     for (FollowCamera &c : g_follow) {
         const float vx = c.original[0], vy = c.original[1] - c.look_height, vz = c.original[2];
-        const float distance = std::sqrt(vx * vx + vy * vy + vz * vz);
+        const float distance = std::sqrt(vx * vx + vy * vy + vz * vz) * zoom;
         if (distance < 1.0f) continue;
         const float heading = std::atan2(c.original[0], c.original[2]) + kOrbitYawSign * turn;
         const float elevation = std::clamp(follow_elevation(c) + tilt, kMinElevation, kMaxElevation);
@@ -469,14 +521,31 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt) {
                                distance * std::cos(elevation) * std::cos(heading)};
         float reach = 1.0f;
         if (have_target && c.record == in_use && orbit_clear_allowed()) {
-            const float to[3] = {target[0] + full[0], target[1] + full[1], target[2] + full[2]};
-            const float hit = clear_fraction(m, target, to);
+            // Three rays, to the eye and to points beside it: the middle
+            // fraction of the three, so a post or a trunk that crosses one of
+            // them does not pull the eye in, while a wall or a house does.
+            const float flat = std::max(1.0f, std::hypot(full[0], full[2]));
+            const float side[2] = {full[2] / flat * kRaySide, -full[0] / flat * kRaySide};
+            float hits[3];
+            for (int r = 0; r < 3; ++r) {
+                const float k = static_cast<float>(r - 1);
+                const float to[3] = {target[0] + full[0] + k * side[0], target[1] + full[1], target[2] + full[2] + k * side[1]};
+                hits[r] = clear_fraction(m, target, to);
+            }
+            const float centre = hits[1];   // the old single ray (the control)
+            std::sort(hits, hits + 3);
+            const float hit = smooth_allowed() ? hits[1] : centre;
             if (hit < 1.0f) reach = std::max(kNearest, hit - kClearance / distance);
         }
-        c.reach = reach < c.reach ? reach : c.reach + (reach - c.reach) * kEaseOut;
-        const float out[3] = {full[0] * c.reach, full[1] * c.reach + c.look_height, full[2] * c.reach};
+        c.reach = reach < c.reach ? reach : c.reach + (reach - c.reach) * (smooth_allowed() ? kEaseOut : 0.12f);
+        // The trail: the camera's own place lags the hunter's, both its eye
+        // and its look-at, so starts and stops ease in and out.
+        const float out[3] = {full[0] * c.reach + trail[0], full[1] * c.reach + c.look_height + trail[1], full[2] * c.reach + trail[2]};
         for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowOffset + 4u * k, std::bit_cast<std::uint32_t>(out[k]));
         std::memcpy(c.written, out, sizeof out);
+        const float look[3] = {c.look_original[0] + trail[0], c.look_original[1] + trail[1], c.look_original[2] + trail[2]};
+        for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowLook + 4u * k, std::bit_cast<std::uint32_t>(look[k]));
+        std::memcpy(c.look_written, look, sizeof look);
     }
 }
 
@@ -490,6 +559,26 @@ bool g_orbit_wanted = false;
 bool g_orbit_on = false;
 float g_orbit_elevation = 0.0f;   // the camera in use's own elevation (for the tilt's limits)
 std::uint32_t g_zone_record = 0;  // the camera record in use last update
+// The shown turn and tilt (easing after g_free_yaw and g_free_pitch, which
+// follow the mouse), the zoom, and the camera's trailing place.
+float g_shown_yaw = 0.0f, g_shown_pitch = 0.0f;
+float g_zoom = 1.0f, g_zoom_target = 1.0f;
+bool g_trail_on = false;
+float g_trail_at[3] = {};
+float g_hunter_at[3] = {};
+bool g_hunter_known = false;
+std::uint64_t g_mouse_still = 0u;   // vblanks since the mouse last moved
+constexpr std::uint32_t kHunterPointer = 0x08A62D7Cu;   // -> the player's hunter: position +0x80, max HP +0x45E
+
+// The player's hunter's position, if there is one.
+bool hunter_position(psprecomp::GuestMemory &m, float out[3]) {
+    const std::uint32_t h = m.aot_load32(kHunterPointer);
+    if (!in_ram(h)) return false;
+    const auto hp = static_cast<std::int16_t>(m.aot_load16(h + 0x45Eu));
+    if (hp < 50 || hp > 200) return false;
+    for (int k = 0; k < 3; ++k) out[k] = load_float(m, h + 0x80u + 4u * k);
+    return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+}
 
 // MHFU marks the selected menu item with a green bar: about (20, 135, 65)
 // on the START menu and lists, (15, 100, 15) on Yes/No buttons (screenshots
@@ -542,7 +631,10 @@ void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &project
 void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     g_last_update = g_vblank;
     const std::uint32_t camera = ctx.gpr[4] + kCameraFromParent;
-    const float whole = std::trunc(g_pending);
+    // The turn still to apply goes in over a few updates (an eased turn), all
+    // at once without the ease or when little is left.
+    const float share = smooth_allowed() && std::fabs(g_pending) > 24.0f ? g_pending * 0.35f : g_pending;
+    const float whole = std::trunc(share);
     if (whole != 0.0f && camera >= 0x08800000u && camera < 0x0A000000u) {
         psprecomp::GuestMemory &m = runtime.memory();
         const auto step = static_cast<std::int32_t>(whole);
@@ -556,13 +648,26 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         // camera starts again from the game's view, as a hunt's does in a
         // new area.
         if (const std::uint32_t zone = m.aot_load32(kCameraZones); zone != g_zone_record) {
-            if (g_zone_record != 0u) g_free_yaw = g_free_pitch = 0.0f;
+            if (g_zone_record != 0u) g_free_yaw = g_free_pitch = g_shown_yaw = g_shown_pitch = 0.0f;
             g_zone_record = zone;
+            g_trail_on = false;
         }
         if (g_orbit_wanted && orbit_allowed() && find_follow_cameras(m)) {
             g_orbit_on = true;
             g_orbit_elevation = follow_elevation(*active_follow(m));
-            orbit_follow_cameras(m, g_free_yaw, g_free_pitch);
+            // The camera's place trails the hunter's (smooth only).
+            float trail[3] = {0.0f, 0.0f, 0.0f};
+            float at[3];
+            if (smooth_allowed() && hunter_position(m, at)) {
+                const float jump = std::hypot(at[0] - g_trail_at[0], at[2] - g_trail_at[2]);
+                if (!g_trail_on || jump > kTrailJump || std::fabs(at[1] - g_trail_at[1]) > kTrailJump) std::memcpy(g_trail_at, at, sizeof at);
+                g_trail_on = true;
+                for (int k = 0; k < 3; ++k) trail[k] = g_trail_at[k] - at[k];
+            } else {
+                g_trail_on = false;
+            }
+            orbit_follow_cameras(m, smooth_allowed() ? g_shown_yaw : g_free_yaw, smooth_allowed() ? g_shown_pitch : g_free_pitch,
+                                 g_zoom, trail);
         } else {
             if (g_orbit_on) restore_follow_cameras(m);
             g_orbit_on = false;
@@ -607,6 +712,7 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
 
 void install_mouse_camera(psprecomp::Runtime &runtime) {
     if (const char *off = std::getenv("PSPRECOMP_MHFU_MOUSE_CAMERA"); off != nullptr && *off == '0') return;
+    g_runtime = &runtime;
     g_original = runtime.function_at(kCameraUpdate);
     if (g_original == nullptr) {
         std::fprintf(stderr, "[mhfu] camera update 0x%08X not found; no mouse camera\n", kCameraUpdate);
@@ -622,7 +728,7 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
 }
 
 void mouse_camera_vblank() {
-    if (g_original == nullptr) return;
+    if (g_original == nullptr || g_runtime == nullptr) return;
     ++g_vblank;
     // On while the game's camera is running (hunts; the village too).
     const bool active = g_vblank - g_last_update < 10u;
@@ -688,28 +794,85 @@ void mouse_camera_vblank() {
     // pointer for menus, so a click in the field would read as one).
     vcs::host_run_click_navigator(!modern_controls_enabled() || (active && !menu));
     // With the orbit the game steers the stick by its own (turned) view.
-    modern_controls_set_view_turn(free_camera && !orbit ? g_free_yaw : 0.0f);
+    modern_controls_set_view_turn(free_camera && !orbit ? (smooth_allowed() ? g_shown_yaw : g_free_yaw) : 0.0f);
+    // The wheel zooms where the orbit is on (no item bar in the village, the
+    // house or the hall); elsewhere it stays the item bar's.
+    modern_controls_set_wheel_zoom(orbit && !menu);
+    {
+        static const float start = [] {
+            const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_ZOOM");
+            return e != nullptr && *e != 0 ? std::clamp(static_cast<float>(std::atof(e)), kZoomMin, kZoomMax) : 1.0f;
+        }();
+        static bool started = false;
+        if (!started) { g_zoom = g_zoom_target = start; started = true; }
+        if (const int notches = orbit ? modern_controls_take_wheel() : 0; notches != 0) {
+            g_zoom_target = std::clamp(g_zoom_target * std::pow(kZoomStep, static_cast<float>(notches)), kZoomMin, kZoomMax);
+            std::fprintf(stderr, "[camera] vblank %llu: zoom %.2f\n", static_cast<unsigned long long>(g_vblank), g_zoom_target);
+        }
+        g_zoom += (g_zoom_target - g_zoom) * (smooth_allowed() ? kZoomEase : 1.0f);
+    }
+    // The camera's place closes on the hunter's (the hook applies it).
+    {
+        float at[3];
+        psprecomp::GuestMemory &mem = g_runtime->memory();
+        const bool known = hunter_position(mem, at);
+        if (known && g_trail_on) for (int k = 0; k < 3; ++k) g_trail_at[k] += (at[k] - g_trail_at[k]) * kTrailEase;
+        // The swing in behind a running hunter: after a moment without the
+        // mouse, the turn closes on the one that puts the eye behind the way
+        // the hunter runs, gently, and only while that is roughly ahead.
+        if (known && g_hunter_known && orbit && follow_allowed() && !menu && g_mouse_still > kFollowAfter) {
+            const float vx = at[0] - g_hunter_at[0], vz = at[2] - g_hunter_at[2], speed = std::hypot(vx, vz);
+            if (const FollowCamera *c = active_follow(mem); c != nullptr && speed > 0.8f && speed < 40.0f) {
+                const float base = std::atan2(c->original[0], c->original[2]);
+                const float behind = std::atan2(vx, vz) + kPi;
+                const float want = kOrbitYawSign * (behind - base);
+                const float gap = std::remainder(want - g_free_yaw, 2.0f * kPi);
+                if (std::fabs(gap) < kFollowWithin) {
+                    const float ramp = std::min(1.0f, static_cast<float>(g_mouse_still - kFollowAfter) / 60.0f);
+                    // Less the more the run is across the view: none for a
+                    // sidestep (it would turn the sidestep, and the hunter
+                    // would run round in a circle; run cs1, D held).
+                    const float across = std::max(0.0f, std::cos(gap));
+                    const float rate = kFollowRate * ramp * across * std::min(1.0f, std::fabs(gap) / 0.5f);
+                    g_free_yaw = std::remainder(g_free_yaw + std::clamp(gap, -rate, rate), 2.0f * kPi);
+                }
+            }
+        }
+        if (known) std::memcpy(g_hunter_at, at, sizeof at);
+        g_hunter_known = known;
+    }
     if (!active || menu) {
         g_pending = 0.0f;
+        g_mouse_still = 0u;
         return;
     }
+    g_mouse_still = std::fabs(yaw) + std::fabs(pitch) > 1e-5f ? 0u : g_mouse_still + 1u;
     if (free_camera) {
         // The same senses as the hunt camera: the view follows the mouse, and
         // moving the mouse down raises the camera.
         // take_look's yaw rises as the mouse moves left; a falling free yaw
         // turns the view left (run free_cam14).
         g_free_yaw = std::remainder(g_free_yaw - yaw, 2.0f * kPi);
+        // The shown turn and tilt ease after the mouse's (a heavier, smoother
+        // camera); without the ease they are the mouse's at once.
+        const auto ease = [&] {
+            const float k = smooth_allowed() ? kTurnEase : 1.0f;
+            g_shown_yaw = std::remainder(g_shown_yaw + std::remainder(g_free_yaw - g_shown_yaw, 2.0f * kPi) * k, 2.0f * kPi);
+            g_shown_pitch += (g_free_pitch - g_shown_pitch) * k;
+        };
         if (orbit) {
             // The tilt as a change of the main follow camera's own height.
             const float game = g_orbit_elevation;
             g_free_pitch = std::clamp(g_free_pitch + pitch, kMinElevation - game, kMaxElevation - game);
+            ease();
             return;
         }
         const float game = g_game_elevation.load(std::memory_order_relaxed);
         g_free_pitch = std::clamp(g_free_pitch + pitch, kMinElevation - game, kMaxElevation - game);
-        g_view_yaw.store(kFreeYawSign * g_free_yaw, std::memory_order_relaxed);
-        g_view_pitch.store(kFreePitchSign * g_free_pitch, std::memory_order_relaxed);
-        modern_controls_set_view_turn(g_free_yaw);
+        ease();
+        g_view_yaw.store(kFreeYawSign * g_shown_yaw, std::memory_order_relaxed);
+        g_view_pitch.store(kFreePitchSign * g_shown_pitch, std::memory_order_relaxed);
+        modern_controls_set_view_turn(g_shown_yaw);
         return;
     }
     // take_look's yaw rises as the mouse moves left, and a rising MHFU yaw

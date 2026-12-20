@@ -29,15 +29,17 @@ resolution, widescreen and a mouse camera. Since then the work is
 **modding MHFU**. Every mod is off unless its switch or file is set:
 - **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
   menus, mouse aim (`host/mhfu_controls.cpp`); since 2026-12-20 the
-  camera in the village, the house and the hall turns like a hunt's
-  (`host/mhfu_camera.cpp`).
+  camera in the village, the house and the hall turns like a hunt's, and
+  the camera has weight: eased turns, a trail, a swing in behind a running
+  hunter, wheel zoom in town (`host/mhfu_camera.cpp`).
 - **Living World** (milestones 01 and 02, 2026-12-19): four regions on the
   Snowy Mountains with camp travel, persistent large monsters, small-monster
   populations, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
   [LIVING_WORLD.md](profiles/mhfu/LIVING_WORLD.md)).
 - **Lively Pokke** (2026-12-19): villagers and NPC hunters in the game's real
   armour sets act out scenes in the village and the Guild Hall
-  (`PSPRECOMP_MHFU_VILLAGE=1`).
+  (`PSPRECOMP_MHFU_VILLAGE=1`); since 2026-12-20 they keep apart, take
+  different routes and blend their motions.
 - **A bigger Pokke and a village editor** (2026-12-19/20): copies of the
   village's buildings, new walkable ground round the village, live layout
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
@@ -45,11 +47,12 @@ resolution, widescreen and a mouse camera. Since then the work is
   the ground's edges, doors for copied houses, and ground out to 50000.
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
-LEARNINGS sections ("Ground past the old grid", "The camera at the edge
-hills", "The village camera turns like a hunt's"). Every recent piece
+LEARNINGS sections ("The village camera turns like a hunt's", "Village
+hunters that move like people", "A camera with weight"). Every recent piece
 passed its regressions with a control run; none was tried by hand. Pushed
 to the public repository on 2026-12-20 up to the edge-hills camera
-(119e412, public main df9b1e2); the village camera orbit is local only
+(119e412, public main df9b1e2); the village camera orbit, the hunters'
+movement and the camera's weight are local only, waiting on a play test
 (see Standing decisions).
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
@@ -73,7 +76,8 @@ change to shared code is checked against it.
 ## Waiting on a person
 
 - Play MHFU with the modern keyboard and mouse controls and say how they
-  feel (mouse speed, key spots). The "Test" character is in the game's
+  feel (mouse speed, key spots), and now the camera's weight (ease, trail,
+  swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
 - Try the village editor (F6 with a layout file) by hand.
 - Decide on a backup remote for the local history (a private GitHub
@@ -112,6 +116,12 @@ each session; they are suggestions, not commitments.
 ## Log (newest first, about two weeks)
 
 - **2026-12-20**
+  - After a play test: village hunters keep apart (lanes, steering, free
+    places to stand, a clear gate), take different routes (some by the
+    Training School), blend motions with the game's own cross-fade, and
+    keep their armour after a quest. The camera got weight: eased turns
+    (hunts too), a trail, a swing in behind a running hunter, wheel zoom
+    in town, and posts let through.
   - Village editor: marker on the selected piece and pointer picking (Ctrl),
     undo/redo (Z/Y), the new ground's edges (B), doors for copied houses
     (the stage's spot table, pointer 0x09D63640). The mod HUD list is now
