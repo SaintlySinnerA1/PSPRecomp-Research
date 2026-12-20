@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 // Publish check: run before every push (and before anything becomes public).
 //   node tools/publish_check.js            # files in the index (what a commit would hold)
+//   node tools/publish_check.js --staged   # only the files the next commit adds or changes
+//                                          # (the pre-commit hook: seconds instead of a minute)
 //   node tools/publish_check.js --history  # every file in every commit of HEAD
-//   node tools/publish_check.js --history <rev>  # ... of <rev> (the pre-push hook)
+//   node tools/publish_check.js --history <rev>  # ... of <rev>
+//   node tools/publish_check.js --history <sha> --not --remotes
+//        # only commits no remote has yet (the pre-push hook); every argument
+//        # after --history goes to git rev-list / git log
 // With --history it also checks every commit's author, committer and message:
 // e-mail addresses must be GitHub no-reply ones, so a personal address can
 // never be pushed in commit metadata.
@@ -17,7 +22,9 @@ const { execFileSync } = require("child_process");
 const fs = require("fs");
 
 const history = process.argv.includes("--history");
-const historyRev = (history && process.argv[process.argv.indexOf("--history") + 1]) || "HEAD";
+const staged = !history && process.argv.includes("--staged");
+const historyArgs = history ? process.argv.slice(process.argv.indexOf("--history") + 1) : [];
+if (history && !historyArgs.length) historyArgs.push("HEAD");
 const git = (...args) => execFileSync("git", args, { maxBuffer: 1 << 30 });
 
 // Paths that are game data, recompiled code, dumps, credentials.
@@ -61,7 +68,7 @@ if (fs.existsSync(privateFile)) {
 let entries = [];
 if (history) {
     const seen = new Set();
-    for (const commit of git("rev-list", historyRev).toString().split("\n").filter(Boolean)) {
+    for (const commit of git("rev-list", ...historyArgs).toString().split("\n").filter(Boolean)) {
         for (const line of git("ls-tree", "-r", commit).toString().split("\n").filter(Boolean)) {
             const [meta, path] = line.split("\t");
             const blob = meta.split(" ")[2];
@@ -70,8 +77,13 @@ if (history) {
         }
     }
 } else {
+    // --staged: only what the next commit adds, copies, changes or renames.
+    const only = staged
+        ? new Set(git("diff", "--cached", "--name-only", "--diff-filter=ACMR").toString().split("\n").filter(Boolean))
+        : null;
     for (const line of git("ls-files", "-s").toString().split("\n").filter(Boolean)) {
         const [meta, path] = line.split("\t");
+        if (only && !only.has(path)) continue;
         entries.push([path, meta.split(" ")[1], "index"]);
     }
 }
@@ -83,7 +95,7 @@ const problems = [];
 const publicEmail = (e) => /@users\.noreply\.github\.com$/i.test(e) || /^noreply@(github|anthropic)\.com$/i.test(e);
 if (history) {
     const sep = "\u0001", end = "\u0002";
-    const log = git("log", "--format=%H" + sep + "%an" + sep + "%ae" + sep + "%cn" + sep + "%ce" + sep + "%B" + end, historyRev).toString();
+    const log = git("log", "--format=%H" + sep + "%an" + sep + "%ae" + sep + "%cn" + sep + "%ce" + sep + "%B" + end, ...historyArgs).toString();
     for (const rec of log.split(end)) {
         const f = rec.replace(/^\s+/, "").split(sep);
         if (f.length < 6) continue;
@@ -130,7 +142,7 @@ for (const [path, blob, where] of entries) {
     if (/^docs\/evidence\/.+\.(png|jpg)$/i.test(path) && where === "index") {
         const size = git("cat-file", "-s", blob).toString().trim() | 0;
         if (size > 300 * 1024) problems.push(`${where} ${path}: evidence image over 300 KB (shrink with tools/test/shrink_png.js)`);
-        const listed = entries.some(([p]) => p === "docs/evidence/README.md") &&
+        const listed = git("ls-files", "docs/evidence/README.md").toString().trim() !== "" &&
             git("show", ":docs/evidence/README.md").toString().includes(path.slice("docs/evidence/".length));
         if (!listed) problems.push(`${where} ${path}: evidence image not listed in docs/evidence/README.md`);
     }

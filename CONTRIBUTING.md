@@ -30,7 +30,8 @@ If you need something sooner, fork: that is what the licence is for.
 - **Decryption of protected executables.**
 
 `node tools/publish_check.js` checks the index for all of these. Run it before
-every push; reviewers run it too.
+every push; reviewers run it too. `sh tools/hooks/install.sh` makes git run it
+for you: on the files of each commit, and on the new commits of each push.
 
 What *is* welcome: names and notes about a game's code (symbol maps, struct
 layouts, format descriptions), tools that read the user's own files, test

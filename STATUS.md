@@ -17,45 +17,36 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-18*
+*Last updated: 2026-12-20*
 
 ---
 
 ## Now
 
-**Monster Hunter Freedom Unite (main work).** The game plays from boot to
-the ending on the native build:
-- **Story:** village Elder quests LV★ to LV★★★★★★, Guild Hall Low, High
-  and G Rank, the urgents, all Fatalis quests, and the ending with the
-  staff roll. Every new monster, map and quest type was played; repeats
-  were cleared with test switches.
-- **Village:** Felyne Kitchen, Pokke Farm, and treasure hunting all open in
-  normal play. Treasure hunting is checked end to end.
-- **PC extras:** up to 8x resolution, widescreen, right-drag mouse camera.
-- **Test bot:** walks, hunts (melee and ranged, with an aim hack) and
-  clears every quest on its leftover list on its own.
+**Monster Hunter Freedom Unite (main work).** The port is finished
+(2026-12-15): the game plays from boot to the ending, with up to 8x
+resolution, widescreen and a mouse camera. Since then the work is
+**modding MHFU**. Every mod is off unless its switch or file is set:
+- **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
+  menus, mouse aim (`host/mhfu_controls.cpp`).
+- **Living World** (milestones 01 and 02, 2026-12-19): four regions on the
+  Snowy Mountains with camp travel, persistent large monsters, small-monster
+  populations, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
+  [LIVING_WORLD.md](profiles/mhfu/LIVING_WORLD.md)).
+- **Lively Pokke** (2026-12-19): villagers and NPC hunters in the game's real
+  armour sets act out scenes in the village and the Guild Hall
+  (`PSPRECOMP_MHFU_VILLAGE=1`).
+- **A bigger Pokke and a village editor** (2026-12-19/20): copies of the
+  village's buildings, new walkable ground round the village, live layout
+  files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
+  and an in-game editor on F6: move, turn, hide, pointer picking, undo,
+  the ground's edges, and doors for copied houses.
 
-The game is finished (2026-12-15). Remaining yellow rows in the
-[feature checklist](profiles/mhfu/COMPLETION.md) need a person (keyboard
-or controller play), not port work. Modern controls come later.
-
-**Modding MHFU has started (2026-12-18).** First mod: modern keyboard and
-mouse controls (`profiles/mhfu/host/mhfu_controls.cpp`). The mouse always
-turns the camera in the village, the halls and on hunts; WASD moves; left
-click attacks, right click guards or aims, E is the second attack, Q and
-the wheel move along the item bar; keys in `mhfu_keys.ini` beside the exe.
-After the person's first play, layout 2: Shift runs, Esc and I open the
-menu and back out, F interacts everywhere, attacks turn to the camera, and
-the village's fixed views turn with the mouse (at the GE). Then a Black
-Desert style pass: mouse menus (hover and click), Left Ctrl frees the
-pointer, smooth tilt on hunts, bow/bowgun aim with the mouse. Checked in
-scripted runs; the person has not played these yet. A desktop launcher
-writes the game's output to the workspace's `runs/play_last.log`.
-
-**Pick up here (new session):** read this file, the last LEARNINGS section
-("Controls, round 2") and `git log -5`. The controls'
-open items are listed there; ask the person how the controls feel before
-more work on them.
+**Pick up here (new session):** read this file, `git log -8`, and the last
+LEARNINGS sections ("Undo and the ground's edges", the doors entry after
+it). Every recent piece passed its regressions with a control run; none was
+tried by hand. Nothing since 2026-12-18 is pushed (see Standing
+decisions).
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
@@ -63,34 +54,34 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. MHFU modding, controls first (2026-12-18): the modern layout is in.
-   Left: 1-4 quick items (needs the item bar's RAM), a check that L+○ /
-   L+□ scroll the item bar, a modern pad layout, the bow's mouse aim
-   (bowgun checked), menus without a green bar, the person's verdict.
-2. Test bot: the hunt autopilot now has a ranged mode with an aim hack
-   (`PSPRECOMP_HUNT_AIM`, adapter `aim_at`; bow verified, regression
-   `aimbow`). Its leftovers are all done; none was a port bug:
-   - Cleared by the bot at real HP: Remobras (Tower), Shakalakas, Hermitaur
-     Buffet (arena) and A Troublesome Pair (no summon switch). Hidden exit
-     records are read, a test-only warp (`PSPRECOMP_HUNT_WARP`) gets past
-     walls, ledges and nests, and the bot goes by the game's own slain
-     count (`slain_count`).
-   - Heavy bowgun: works once the pouch has ammo (reload is ○).
-   - Ioprey Hunting cleared too: the Ioprey is kind 30; kind 25, noted as
-     the Ioprey before, is a lava-area monster with 17 per quest.
+1. **Village editor:** ground beyond the collision grid (the grid is
+   0..20040 on both axes; growing it means a bigger grid). Coming out of a
+   copied house still puts the hunter at the original house.
+2. **Living World milestone 03 (ecosystem):** time-driven change in the
+   regions (LIVING_WORLD.md "Next").
+3. **Lively Pokke:** busier crowds and the visible quest loop (parties
+   forming, returns at the counter); kept for later by the owner.
+4. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
+   modern pad layout, the bow's mouse aim, menus without a green bar.
+5. **Ways of working** (review of DS-930, 2026-12-20): next a backup
+   remote, scratch tools moved into tools/, host unit tests, a "Tested:"
+   line in commits, fresh-context review of shared-host changes.
 
 ## Waiting on a person
 
 - Play MHFU with the modern keyboard and mouse controls and say how they
-  feel (mouse speed, key spots). Scripted runs cannot judge feel. The
-  "Test" character is in the game's save folder for that.
+  feel (mouse speed, key spots). The "Test" character is in the game's
+  save folder for that.
+- Try the village editor (F6 with a layout file) by hand.
+- Decide on a backup remote for the local history (a private GitHub
+  repository or another drive), and when to push the finished pieces.
 
 ## Community check
 
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-18. Nothing submitted yet (0 issues, 0
+- **Last checked:** 2026-12-20. Nothing submitted yet (0 issues, 0
   discussions, 0 pull requests).
 - **Waiting on the owner:** none.
 
@@ -108,73 +99,47 @@ each session; they are suggestions, not commitments.
 - **Parked ideas:** ideas raised in discussion (natural NPC pathfinding, the
   Living World plan, NPC hunters as spawned objects) wait until MHFU is
   finished.
+- **Pushing:** commit locally as each piece passes its tests; push to
+  the public repository only when a piece of work is finished, through
+  `tools/export_for_github.sh`, and with the owner's OK. Upstream
+  (`origin`, the project this grew from) is read-only: never push there.
 - **What gets committed:** no game data, ever. Evidence screenshots stay
   small and are listed in [docs/evidence](docs/evidence/README.md).
 
 ## Log (newest first, about two weeks)
 
-- **2026-12-18**
-  - MHFU "Test" character: a save with every quest and story flag set,
-    9,999,999z, a full Item Box (1,000 stacks of 99) and the strongest
-    weapon of each class. Built by test switches and saved by the game;
-    recipe and the weapon class table in profiles/mhfu/LEARNINGS.md.
-  - MHFU modern controls: a per-game gameplay key mapper in the shared
-    window (`display_window_set_gameplay_mapper`), Coded Arms unchanged.
-    MHFU now tells the window when the hunter is in the field, so the
-    pointer is grabbed and the mouse camera needs no button. Bowguns swap
-    left click and E while drawn (○ fires, △ reloads).
-  - MHFU controls round 2: Shift run, Esc/I menu with Esc as back (menu
-    flags found: GameSys+0x10, and `[0x08A632C8]+0x12F` off a hunt), F as
-    the one interact key (□ + ✕ in the village), attacks face the camera,
-    and a village/hall free camera that turns each world matrix at the GE
-    (shared hook `ge_set_world_adjust`; MHFU bakes its camera into the
-    world matrices and sends an identity view).
-  - Found: weapon drawn = bit 0x8 of hunter +1040; weapon classes 1 light
-    bowgun, 4 sword and shield, 5 heavy bowgun, 10 bow. `player_weapon`
-    goes by class now (a sword was being called ranged).
-  - Test path for PC keys: `PSPRECOMP_MHFU_KEY_SCRIPT` through
-    `display_window_set_test_keys` (the real keyboard is ignored then).
+- **2026-12-20**
+  - Village editor: marker on the selected piece and pointer picking (Ctrl),
+    undo/redo (Z/Y), the new ground's edges (B), doors for copied houses
+    (the stage's spot table, pointer 0x09D63640). The mod HUD list is now
+    cleared once a vblank for every game mode.
+  - Ways of working: DS-930 (Japan's AI-driven development guidebook)
+    reviewed against our practice. Done: this file brought up to date,
+    rules that lived only in the agent's private notes moved into
+    AGENTS.md and TESTING.md, git hooks for the publish check, upstream
+    push blocked, one build per worktree.
 
-- **2026-12-16**
-  - Ranged aim bot: `aim_at` (adapter version 7, capability `aim`) points
-    the hunter's facing, aim heading and pitch at a target each frame
-    (fields from Pokee, MIT). The bow kills at real HP, Remobras are shot
-    down overhead, Shakalaka went from 2 to 4 kills. A no-damage watch
-    closes in, then skips (`PSPRECOMP_HUNT_AIM_GIVEUP`).
-  - Remobra quest ("Check the Ancient Tower") cleared by the bow bot,
-    10/10 at real HP. The adapter now finds exits the Tower's areas don't
-    list in their table (records just before it); test-only warp
-    `PSPRECOMP_HUNT_WARP` (adapter `teleport`) gets past area 130's root.
-  - Test bot leftovers: Shakalaka (warp beside a target on a ledge),
-    Hermitaur Buffet (camp exits after its spots; waits in the arena) and A
-    Troublesome Pair (no summon) cleared at real HP. Adapter version 8:
-    `slain_count(kind)`, the game's own per-kind kill count. Heavy bowgun
-    needed ammo in the pouch. Ioprey Hunting cleared once the bot hunted
-    the right kind (30; the old note said 25).
+- **2026-12-19**
+  - Controls layout 3; the START menu follows the pointer.
+  - Living World milestones 01 (regions, camp travel, world save) and 02
+    (dead stays dead, small-monster populations).
+  - Lively Pokke: walking villagers, hunters in the Guild Hall, random
+    visits, a scene director, NPC hunters in the game's real armour.
+  - A bigger Pokke: copies of village buildings, new ground round the
+    village with its camera zone, the cloud ring kept beyond it, layout
+    files with "hide MESH", and the F6 editor.
 
-- **2026-12-15**
-  - Gathering complete: mining and bug catching (tool with □), fishing
-    (□ to cast, ✕ on the bite). New switch PSPRECOMP_RTC_FIXED makes runs
-    repeat exactly.
-  - Felyne Comrade: a chef changed into a comrade at the Kitchen Board,
-    set as partner, and went on a hunt (save `save_comrade`).
-  - Bowguns fire with ○ (△ only reloads); every weapon type fights.
-    Gestures work.
-  - PC extras: up to 8x resolution, widescreen (WidenProjection),
-    right-drag mouse camera.
-  - Smithy armor crafting and weapon upgrades work (regressions
-    `armorcraft`, `improve`).
-  - Audio confirmed by ear: it sounds like the PSP. Frame pacing confirmed
-    by watching many test runs: no stutter seen.
-  - Added this STATUS page.
-  - Treasure quests checked end to end: Treshi in the Guild Hall, contract,
-    departure, gathering, treasure handed in for points, Quest Cleared,
-    score, save.
-  - Felyne Kitchen and Pokke Farm open naturally via two village NPCs (the
-    Felyne Granny and the farm man).
-  - Ending and staff roll verified.
-  - Training School lists and Battle Training; all Fatalis quests; G Rank
-    counter, with 21 G quests cleared.
+- **2026-12-18:** modern keyboard and mouse controls (first MHFU mod,
+  rounds 1 to 3: per-game key mapper in the shared window, mouse menus, free
+  camera turned at the GE, weapon-drawn and weapon-class fields found); the
+  "Test" character save; community submissions opened on the public repo.
+- **2026-12-16:** ranged aim bot (`aim_at`, adapter version 7) and
+  test-only warp; every test-bot leftover cleared at real HP (Remobra,
+  Shakalaka, Hermitaur Buffet, A Troublesome Pair, Ioprey = kind 30).
+- **2026-12-15:** the port declared finished: gathering, Felyne Comrade,
+  every weapon type, PC extras (8x, widescreen, mouse camera), smithy
+  crafting, audio and pacing confirmed, treasure quests, Kitchen and Farm,
+  ending and staff roll, Training School, Fatalis, G Rank.
 - **2026-12-14:** Guild Hall flags, HR and urgents; MONSTER_HP=0 kill test;
   giant monsters, Teostra and Kirin clear.
 - **2026-12-13:** Quest-clear test switch; village LV3 quests all cleared;

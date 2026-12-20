@@ -30,6 +30,18 @@ if (-not (Test-Path $localFile)) { throw "No local game list at $localFile (copy
 $games = Import-PowerShellDataFile $localFile
 if (-not $games.ContainsKey($Game)) { throw "Game '$Game' is not in $localFile" }
 $g = $games[$Game]
+# A worktree with its own build (build_all.sh run inside it builds into
+# <worktree>\build) runs that build, and its run names get the worktree's
+# folder name in front, so runs from two worktrees never share files.
+if (-not $Exe) {
+    $tree = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $treeExe = Join-Path $tree ("build\$Game\profiles\$Game\" + (Split-Path -Leaf $g.Exe))
+    if (Test-Path $treeExe) {
+        $Exe = $treeExe
+        $Name = "$(Split-Path -Leaf $tree)-$Name"
+        Write-Host "run_game: this worktree's build ($treeExe); run name $Name"
+    }
+}
 $exePath = if ($Exe) { $Exe } else { $g.Exe }
 $runs = $g.Runs
 New-Item -ItemType Directory -Force $runs | Out-Null

@@ -45,6 +45,38 @@ error), every `Expect` pattern is in the log and no `Forbid` pattern is.
 good build in `<Runs>\golden\`; later runs report pictures that changed. They
 are pictures of the game, so they stay on the machine.
 
+## Claiming a result
+
+- **Control run.** A change to game behaviour counts as working only when
+  the same script, run with the change off (or the input left out), gives a
+  visibly different result in the expected way. Compare the logs or shots
+  of both before saying so; otherwise say "not verified". Several things
+  that looked fixed were not: a camera "turn" whose pictures matched the
+  run without it, an address called "the camera" that the drawing never
+  read.
+- **Naming an address.** Call memory "the camera", "the X" only after a
+  change to it was shown to change what is drawn or done.
+- **New content only.** For quest-by-quest testing, only a new monster, map
+  or quest type gets a full natural run. Repeats are cleared with test
+  switches, by marking them cleared in a test save, or with the test warp;
+  a warp onto an exit zone lets the game do its own area change.
+
+## Running several things at once
+
+- Up to three game instances may run at once for **independent** tests
+  (each run gets its own save copy, shots and logs by `-Name`). Tests that
+  chain saves stay serial.
+- Nothing is built or linked while a run uses that executable (the link
+  fails with "Permission denied").
+- Each worktree builds into its own folder: run `build_all.sh` from inside
+  the worktree (`build_all.sh where` prints the source and build folders);
+  it builds into `<worktree>/build`. `run_game.ps1` and `regress.ps1` from
+  that worktree then run that build, and put the worktree's folder name in
+  front of each run name, so two worktrees' runs never share a save copy,
+  shots or logs. The main checkout keeps the build in the local game list.
+  Files a scenario writes into `{runs}` are still shared: do not run the
+  same such scenario from two worktrees at once.
+
 ## When to run what
 
 | Change | Run |

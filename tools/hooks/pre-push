@@ -1,0 +1,42 @@
+#!/bin/sh
+# pre-push (installed by tools/hooks/install.sh for every worktree):
+#   1. refuses to delete or rewrite a branch on the remote (a force push);
+#   2. runs the publish check over the commits being pushed that no remote has
+#      yet: files, commit identities, messages.
+# An owner-approved rewrite sets PSPRECOMP_ALLOW_REWRITE=1 for that one push.
+#
+# Commits made here before 2026-12-19 carry a personal identity, so this
+# clone's own branches are refused; that is on purpose. Public pushes go
+# through tools/export_for_github.sh, which re-attributes them in an export
+# clone with its own check. Pushing upstream is disabled by install.sh.
+remote="$1"
+top=$(git rev-parse --show-toplevel) || exit 1
+common=$(git rev-parse --git-common-dir)
+check="$top/tools/publish_check.js"
+grep -q -- "--not --remotes" "$check" 2>/dev/null || check="$common/hooks/publish_check.js"
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$local_sha" = "$zero" ]; then
+        if [ "$PSPRECOMP_ALLOW_REWRITE" != "1" ]; then
+            echo "pre-push: deleting $remote_ref on $remote is refused (PSPRECOMP_ALLOW_REWRITE=1 after the owner's OK)." >&2
+            exit 1
+        fi
+        continue
+    fi
+    if [ "$remote_sha" != "$zero" ] && [ "$PSPRECOMP_ALLOW_REWRITE" != "1" ] &&
+       ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+        echo "pre-push: $remote_ref on $remote would be rewritten (not a fast-forward, or not fetched yet). Refused." >&2
+        exit 1
+    fi
+    if [ -f "$check" ]; then
+        node "$check" --history "$local_sha" --not --remotes || {
+            echo "pre-push: the publish check failed for $local_ref (above). Nothing was pushed." >&2
+            echo "pre-push: to publish, use tools/export_for_github.sh (see AGENTS.md)." >&2
+            exit 1
+        }
+    else
+        echo "pre-push: no publish check found; refused." >&2
+        exit 1
+    fi
+done
+exit 0

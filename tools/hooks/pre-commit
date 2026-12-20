@@ -1,0 +1,36 @@
+#!/bin/sh
+# pre-commit (installed by tools/hooks/install.sh for every worktree):
+#   1. the publish check on the files this commit adds or changes (game data,
+#      secrets, personal strings, unlisted binaries, the commit identity);
+#   2. a reminder, never a block, when STATUS.md lags the work.
+# A branch whose tools/publish_check.js is older than --staged uses the copy
+# install.sh put beside the hooks.
+top=$(git rev-parse --show-toplevel) || exit 1
+common=$(git rev-parse --git-common-dir)
+check="$top/tools/publish_check.js"
+grep -q -- "--staged" "$check" 2>/dev/null || check="$common/hooks/publish_check.js"
+if [ -f "$check" ]; then
+    node "$check" --staged || {
+        echo "pre-commit: the publish check failed (above). Nothing was committed." >&2
+        exit 1
+    }
+else
+    echo "pre-commit: no publish check found (run sh tools/hooks/install.sh); refused." >&2
+    exit 1
+fi
+
+# STATUS.md is the file every session starts from (AGENTS.md). Remind when a
+# commit changes code, tools or docs while STATUS.md's "Last updated" is more
+# than two days old and STATUS.md is not part of the commit.
+if [ -f "$top/STATUS.md" ] && ! git diff --cached --name-only | grep -qx "STATUS.md"; then
+    if git diff --cached --name-only | grep -qE '^(src|include|host|profiles|tools|docs)/'; then
+        node -e '
+const t = require("fs").readFileSync(process.argv[1], "utf8");
+const m = t.match(/\*Last updated: (\d{4}-\d{2}-\d{2})\*/);
+if (m) {
+    const days = Math.floor((Date.now() - Date.parse(m[1] + "T00:00:00Z")) / 86400000);
+    if (days > 2) console.error("pre-commit: reminder: STATUS.md was last updated " + m[1] + " (" + days + " days ago). Update it in this commit if the state changed.");
+}' "$top/STATUS.md"
+    fi
+fi
+exit 0

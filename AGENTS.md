@@ -56,13 +56,16 @@ Machine-readable data:
 
 ## Hard rules
 
-- **Never commit game data:** discs, BOOT.BIN, generated C++ (it is a translation of the game's code), extracted files, overlays, movies, saves, screenshots of the game (except small evidence shots in `docs/evidence/`, listed in its README), RAM dumps. Workspaces live outside the repo (we use `C:/dev/<game>/`).
+- **Never commit game data:** discs, BOOT.BIN, generated C++ (it is a translation of the game's code), extracted files, overlays, movies, saves, screenshots of the game (except small evidence shots in `docs/evidence/`, listed in its README), RAM dumps. Other games' files that mods import (Dragon Age models, for example) are game data too. Workspaces live outside the repo (we use `C:/dev/<game>/`).
 - **Third-party code:**
   - GPL projects (PPSSPP, MHForever, FreedomUniteRecomp) are **references only**: read them to learn behaviour, never copy code. NID names and hardware facts are fine.
   - MIT code may be borrowed with credit in the profile's third-party notes.
 - **Tests never touch a real save:** set `PSPRECOMP_SAVEDATA_DIR` to a scratch folder, and `PSPRECOMP_HOST_INPUT=0` when someone may be using the PC.
-- Commit only when asked. Commit messages say *why*.
-- **Before any push:** `node tools/publish_check.js` must pass (game data, secrets, personal strings, unlisted binaries). Nothing becomes public without the owner's review.
+- Commit only when asked (the owner's standing instruction: commit locally as each piece passes its tests). Commit messages say *why*.
+- **No personal details anywhere public:** commits use the project's GitHub no-reply identity (set in the repository's git config); no real names or personal e-mail addresses in commits, messages or files.
+- **Before any push:** `node tools/publish_check.js` must pass (game data, secrets, personal strings, unlisted binaries). Nothing becomes public without the owner's review. Public pushes go through `tools/export_for_github.sh`.
+- **Upstream is read-only.** `origin` here is the project this grew from; never push to it. Its push URL is disabled locally (`sh tools/hooks/install.sh` sets this up).
+- **Hooks:** run `sh tools/hooks/install.sh` once per clone. Every worktree then shares a pre-commit hook (publish check on the staged changes, a reminder when STATUS.md lags) and a pre-push hook (the publish check on the commits no remote has yet, identities included; force pushes and remote deletions refused). This clone's commits from before 2026-12-19 carry a personal identity, so its branches are refused by design: publish through the export script.
 - **After a change to shared code** (`src/`, `include/`, `host/`): run every game's regression (`tools/test/regress.ps1 -Game <game>`), not just the one you were working on. Licences of anything third-party: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Community submissions (start of each owner work session)
@@ -120,6 +123,9 @@ Practical limits:
 
 ## Working conventions
 
+- **Claims need evidence.** Nothing about game behaviour is "working" without a control run: the same script with the change off, and a visible difference (docs/TESTING.md "Claiming a result"). Without one, say "not verified".
+- **Stop rule.** If the same approach fails twice, do not try it a third time: re-check the assumptions, go back to investigating, or ask the owner.
+- **Parallel sessions:** one writing session per worktree (`git worktree add`). Build from inside the worktree (`cd` into it first: `build_all.sh` then builds that tree into `<worktree>/build`), and `run_game.ps1` / `regress.ps1` from that worktree run its build under run names prefixed with the worktree's folder (docs/TESTING.md "Running several things at once").
 - **Fix in the right layer.** Game addresses go in the profile, never in `src/` or `tools/` (framework).
 - **Comments explain PSP behaviour,** not the code. Example: "PSP callbacks run only on their owner thread in a *CB wait", not "loop over callbacks".
 - **Name the source** when a constant comes from somewhere: a disassembled function (`sub_0884EC3C`), PPSSPP behaviour, or another port's notes.
