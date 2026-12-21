@@ -207,7 +207,7 @@ the preceding 20 instructions and the delay slot identified 121 likely
 constant format strings. None requested floating-point conversion.
 The other 138 arguments and indirect callers remain unresolved.
 
-### Verification and recommendation
+### Verification and implementation
 
 - The initial 27 runs stopped 17 times on the original build. The
   prototype passed all 27 at both `-O0` and `-O1`. Repeating each run in
@@ -221,14 +221,14 @@ The other 138 arguments and indirect callers remain unresolved.
   five routines was logged. Nine scenarios used a private hidden window
   for scripted input. Desktop input and audio were off. Saves were isolated.
 - The private auditor left precisely the same 44 `BREAK` sites. The
-  production scan still reports 55 candidates. Only generated main unit
+  original scan reported 55 candidates. Only generated main unit
   0000 changed when regenerating with the prototype.
 
-For a framework patch, decode SPECIAL function `0x1C` with bits 15–6 zero.
-In `emit_regular`, widen the signed 32-bit operands before multiplication,
-add the product to HI:LO using unsigned 64-bit arithmetic and write back
-both halves. Check the noncanonical encodings separately. The prototype
-left nonzero rd or shift fields and function `0x1D` unsupported.
+The framework now decodes SPECIAL function `0x1C` with bits 15–6 zero.
+`emit_regular` widens the signed 32-bit operands before multiplication,
+adds the product to HI:LO using unsigned 64-bit arithmetic and writes back
+both halves. Nonzero rd or shift fields and function `0x1D` remain
+unsupported.
 See the PPSSPP [opcode table](https://github.com/hrydgard/ppsspp/blob/master/Core/MIPS/MIPSTables.cpp)
 and [interpreter](https://github.com/hrydgard/ppsspp/blob/master/Core/MIPS/Interpreter.cpp)
 for reference only. No implementation was copied.
@@ -243,8 +243,18 @@ checks, operand preservation and return PC.
 - Right operand in {INT32_MIN, −3, −1, 0, 1, INT32_MAX}
 - HI:LO in {0, 1, 2^32−1, 2^63−1, 2^63, 2^64−1, 0xDEADBEEF12345678}
 
-Keep the arithmetic checks when implementing the instruction. Regenerate
-MHFU main and repeat the offline suite. No overlay or game edits are needed.
+The permanent `madd` CTest compiles two synthetic guest functions. It
+checks those 294 cases once with `MFHI` and `MFLO` readback and again
+with `MTHI`, `MTLO` and two accumulations, the second in a return delay
+slot. The original generator trapped on the first input. Both default
+and production fast-path builds passed all 588 executions. With Node
+available in a native test build, build the `madd` target and run
+`ctest --test-dir build -R "^madd$" --output-on-failure`.
+
+After regenerating main, the framework matched the prototype on all
+31 controlled runs. Only main unit 0000 differed from the baseline.
+The standard auditor removed exactly the 11 MADD sites. All 44 MHFU
+BREAK guards and all 153 Coded Arms candidates retained their addresses.
 
 ## Source use
 

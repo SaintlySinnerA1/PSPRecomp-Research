@@ -47,17 +47,18 @@ local `codex/framework-research` branch. See
 `git show codex/framework-research:docs/COMPATIBILITY_AUDIT.md` for usage.
 MHFU has 211 regular registrations and 61 explicit offline fallbacks.
 Coded Arms has 201 regular registrations. Both scans found zero missing
-imports. MHFU now has 55 flagged words and Coded Arms has 153.
-[All 11 MHFU MADD sites](docs/FRAMEWORK_RESEARCH.md#mhfu-madd-reachability)
-executed under controlled inputs. None ran in 34 offline scenarios.
-The private prototype leaves 44 BREAK guards. Production is unchanged.
+imports. MHFU now has 44 BREAK guards and Coded Arms has 153 flagged words.
+[Signed MADD](docs/FRAMEWORK_RESEARCH.md#mhfu-madd-reachability) covers
+all 11 MHFU sites on the research branch. Both test configurations and
+all 36 game scenarios passed. Rebuild the tools and regenerate MHFU main
+after integration. No overlay or game edits are needed.
 [Queue item 5](docs/RESEARCH_QUEUE.md) separates likely text from
 other candidates. Neither normal scan flagged likely text. Scanning
 the full Coded Arms executable segment with `--segments` found 4,778
 likely text sites among 14,283 candidates. Strict mode retains all sites.
 [Research queue items 1, 2 and 8](docs/RESEARCH_QUEUE.md) cover the original
-209 candidates and the Boomerang pitch helper. Regenerate MHFU main after
-reviewing vsocp. The new vcrs.t and vdet.p support (70d439b) passed the
+209 candidates and the Boomerang pitch helper. Include vsocp in the same
+regeneration. The new vcrs.t and vdet.p support (70d439b) passed the
 compiled synthetic tests and all 36 game regressions. Neither instruction
 appears in the two games' audited ranges.
 

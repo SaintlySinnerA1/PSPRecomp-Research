@@ -78,6 +78,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
         case 0x19: d.kind = OpcodeKind::Multu; d.mnemonic = "multu"; break;
         case 0x1A: d.kind = OpcodeKind::Div; d.mnemonic = "div"; break;
         case 0x1B: d.kind = OpcodeKind::Divu; d.mnemonic = "divu"; break;
+        case 0x1C:
+            if (d.rd == 0u && d.sa == 0u) { d.kind = OpcodeKind::Madd; d.mnemonic = "madd"; }
+            else { d.kind = OpcodeKind::Unsupported; d.mnemonic = "special?"; }
+            break;
         case 0x20: d.kind = OpcodeKind::Add; d.mnemonic = "add"; break;
         case 0x21: d.kind = OpcodeKind::Addu; d.mnemonic = "addu"; break;
         case 0x22: d.kind = OpcodeKind::Sub; d.mnemonic = "sub"; break;
