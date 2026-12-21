@@ -31,31 +31,59 @@ What the owner meets while playing (a lag, a fault on screen, a sound) is
 game work for Opus even when the fix is in shared code; such items are
 marked taken by Opus below. The research agent works outside the game.
 
-### 1. `vsocp`: the one real VFPU instruction MHFU's code reaches unsupported (open)
+### 1. `vsocp` and the MHFU Boomerang (done 2026-12-21, c4cfef7)
 
-MHFU's generated code has exactly one VFPU instruction that falls back to
-`rt.unsupported`: `0xD0456041` at `0x08897CF8`, in a maths helper
-(`generated_unit_0004.cpp`, after `vrsq`, `vmul`, `vasin` and `vcmp`; it
-looks like part of an arcsine or arccosine routine). By its fields (op
-0x34, group 2, operation 5) it is `vsocp`. Our decoder knows `vocp`
-(operation 4), `vsgn` (10) and `vfad`/`vavg` (6, 7) in that group, but
-not `vsocp`. No play test or regression has reached it yet (the game
-would stop with an unsupported-instruction error), but any quest that
-calls the routine would.
+**For Opus.** Review c4cfef7, rebuild `psp_recomp`, regenerate MHFU
+`main` with the same seeds and ranges, then rebuild the native game.
+The previous generated main still has the unsupported call. No gameplay
+patch is needed. The overlay uses the helper through its existing entry.
 
-- Decode it, lower it in the code generator and the interpreter, and test
-  its result with known inputs against the VFPU reference
-  (`C:/dev/refs/sources/vfpu-docs`, GPL: learn the behaviour, never copy
-  code; see [REFERENCES.md](REFERENCES.md)). Note the prefix rules
-  (`prefix_compat.txt`: `vsocp.p` uses the swizzle to replicate its
-  input).
-- Control: the same test word before the change goes to the unsupported
-  path.
-- Find which MHFU function holds `0x08897CF8` and what calls it, so Opus
-  knows what in the game uses it.
-- `C:/dev/refs/pokee` has a decoder with `Vsocp`. Its origin is not in
-  `C:/dev/refs/PROVENANCE.tsv`: find out where it comes from and under
-  what licence before reading it for more than the encoding.
+**Who calls it.** In `game_task`, the item handler checks for item 57
+(Boomerang) at `0x09A9CDE0` and calls the projectile factory at
+`0x09A9CF80`. Type 28's draw callback at `0x09B905F8` is reached through
+the main image's function pointer at `0x089BD928`. It calls
+`sub_08897CA8` from `0x09B906D0` and negates the result for the model's
+pitch. For the motion vector at object offsets +0xA0/0xA4/0xA8 it uses
+`-atan(y / sqrt(x*x + z*z))`. Only the |ratio| >= 1 branch needs
+`vsocp.s` at `0x08897CF8`. It supplies the saturated complement of the
+squared ratio divided by one plus the squared ratio, before a square root.
+
+**Evidence.** Private generated copies logged the item ID, draw callback,
+return address, pitch inputs and first instruction hit. Repeat the
+`item` route with test pouch `57:3` instead of potions. Control `58:3`
+(Throwing Knife) on the same route produced no helper calls. The neutral
+Boomerang produced 256 sampled angles within 0.000001 radian of atan.
+For directional throws end item_walk after (9562,8376) and append
+`11200:0:1400:128:0` or `11200:0:1400:128:255` to elderquest_buttons.
+Both gave variant 2. No tested throw reached the steep branch naturally.
+The instruction was exercised directly in the following control.
+
+A separate local harness generated the actual helper (start
+`0x08897CA8`, size `0x80`), passed ratios in f12 and checked f0 and the
+return PC. The old generator stopped at the unsupported instruction for
+1 and passed 0.5. The new one returned for all 14 inputs including
+both signs of 1 and infinity. At 10000 the preceding float calculation
+rounds to 1, so the correct complement is 0 and the angle differs from
+host atan by about 0.0001 radian. Hardware bit accuracy remains
+unverified.
+
+**Framework.** Both generators now call the shared AllegrexContext
+implementation. This checkout has no independent CPU interpreter dispatch.
+Each scalar expands to the saturated complement followed by the saturated
+input. Pair mode repeats this for the second lane. Triple and quad remain
+unsupported. See the [VFPU manual](https://pspdev.github.io/vfpu-docs/)
+and PSP-3000 prefix results (vfpu-docs f283bbb), with PPSSPP 28d1d93
+as a behaviour cross-check. Pokee is LocalBBQ/Pokee-MHFU_Recomp,
+MIT at 7dfffcd, used for item IDs. No external code was copied.
+
+- Both CTest suites passed. A separate sweep checked 524,288 combinations
+  of source and destination registers, width and mask. Rechecking 300
+  images removed exactly this PC (MHFU 56 to 55, Coded Arms still 153).
+- All 34 MHFU and 2 Coded Arms scenarios passed at their requested stop
+  frames on e42aaf8 with this change. Nine used a private hidden display
+  build with scripted input only, including the three camp-travel checks
+  from item 8. No real input or player saves. The later bbc1174 renderer
+  changes were outside this run.
 
 ### 2. `vcrs.t` and `vdet.p` (open)
 

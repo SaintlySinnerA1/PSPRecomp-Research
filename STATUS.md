@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 ---
 
@@ -30,16 +30,16 @@ for two confirmed decoder gaps and proposed overlay and texture tests.
 No change to the gameplay queue. Codex needs owner approval for project
 changes and uses a separate worktree when working alongside Opus.
 
-**Auditor for Opus (2026-12-20).** The compatibility auditor is on the
+**Auditor for Opus (2026-12-21).** The compatibility auditor is on the
 local `codex/framework-research` branch. See
 `git show codex/framework-research:docs/COMPATIBILITY_AUDIT.md` for usage.
 MHFU has 211 regular registrations and 61 explicit offline fallbacks.
 Coded Arms has 201 regular registrations. Both scans found zero missing
-imports. The decoder flagged 56 MHFU words and 153 Coded Arms words.
-[Research queue item 8](docs/RESEARCH_QUEUE.md) records zero trap hits at
-200 instrumented sites in 30 headless runs. Nine sites lack a direct
-probe. Three camp-travel checks failed with and without probes. Item 8
-also identifies the game_task caller for the vsocp helper in item 1.
+imports. MHFU now has 55 flagged words and Coded Arms has 153.
+[Research queue items 1 and 8](docs/RESEARCH_QUEUE.md) cover the original
+209 candidates and the Boomerang pitch helper. The new vsocp support
+needs regenerated MHFU main code after review. All 36 game regressions
+passed, including camp travel with the hidden display test build.
 
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
