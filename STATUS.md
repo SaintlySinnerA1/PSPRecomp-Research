@@ -23,6 +23,11 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Shared handoff (2026-12-21).** Opus and Codex check the local
+`C:/dev/recomp/PSPRecomp-HANDOFF.md` at startup and on resume.
+Record new assignments, acknowledgements and integration decisions
+there so both worktrees see them immediately.
+
 **Handoff for Opus (2026-12-21).** Opus remains the primary developer
 and leads MHFU gameplay. Codex handles independent framework research,
 verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
