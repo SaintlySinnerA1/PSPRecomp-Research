@@ -361,6 +361,7 @@ int main(int argc, char **argv) {
         }
         if (gpu_final.active == vcs::GeGpuBackendKind::DirectX12) {
             std::cout << "GE GPU backend: draws=" << gpu_final.draw_calls
+                      << " gpu_batches=" << gpu_final.gpu_batches
                       << " vertices=" << gpu_final.vertices
                       << " textured=" << gpu_final.textured_draw_calls
                       << " pipelines=" << gpu_final.unique_pipeline_keys
