@@ -2,6 +2,7 @@
 #include "game_adapter.hpp"
 
 #include "guest_symbols.hpp"
+#include "psp_host_shared.hpp"
 #include "psprecomp/runtime.hpp"
 
 #include <algorithm>
@@ -92,6 +93,13 @@ std::uint32_t first_exe_return(const std::uint64_t *slots, std::size_t count, st
 }
 #endif
 double g_report_seconds = 10.0;
+// PSPRECOMP_GUEST_PROFILE_VBLANKS=period:first[:count[:from]]: sample only
+// while the displayed vblank index modulo period is first..first+count-1
+// (and the index is at least from), to look at work that runs only on some
+// vblanks (a spike every 20 vblanks hides in a whole-run profile; the host
+// tables add up from boot). 1:0:1:7000 samples everything from vblank 7000.
+// Read while the game thread is suspended.
+std::uint64_t g_vblank_period = 0u, g_vblank_first = 0u, g_vblank_count = 1u, g_vblank_from = 0u;
 std::string g_report_file;
 
 void pre_dispatch(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t) {
@@ -192,10 +200,17 @@ void sampler_main() {
         ++samples;
 #ifdef _WIN32
         if (g_guest_thread != nullptr && SuspendThread(g_guest_thread) != static_cast<DWORD>(-1)) {
+            if (g_vblank_period != 0u &&
+                (vcs::host_display_vblank_index() < g_vblank_from ||
+                 (vcs::host_display_vblank_index() + g_vblank_period - g_vblank_first) % g_vblank_period >= g_vblank_count)) {
+                ResumeThread(g_guest_thread);
+                --samples;
+                continue;
+            }
             CONTEXT context{};
             context.ContextFlags = CONTEXT_CONTROL;
             std::uintptr_t outside_rip = 0u;
-            std::array<std::uint64_t, 512> stack_copy{};
+            static std::array<std::uint64_t, 8192> stack_copy{};  // 64 KB: driver and DXGI waits sit deep below the exe frame
             std::size_t stack_slots = 0u;
             std::uint32_t sample_rva = 0xFFFFFFFFu;
             if (GetThreadContext(g_guest_thread, &context)) {
@@ -321,6 +336,17 @@ void guest_profiler_install(psprecomp::Runtime &runtime) {
     if (env == nullptr || *env == '\0') return;
     g_report_seconds = std::max(1.0, std::atof(env));
     if (const char *file = std::getenv("PSPRECOMP_GUEST_PROFILE_FILE"); file != nullptr) g_report_file = file;
+    if (const char *v = std::getenv("PSPRECOMP_GUEST_PROFILE_VBLANKS"); v != nullptr && *v != '\0') {
+        unsigned long long period = 0, first = 0, count = 1, from = 0;
+        if (std::sscanf(v, "%llu:%llu:%llu:%llu", &period, &first, &count, &from) >= 2 && period != 0u && count != 0u) {
+            g_vblank_period = period;
+            g_vblank_first = first % period;
+            g_vblank_count = count;
+            g_vblank_from = from;
+            std::cerr << "[guest-profile] only vblanks " << g_vblank_first << ".." << (g_vblank_first + count - 1u)
+                      << " of every " << period << ", from " << from << "\n";
+        }
+    }
     g_runtime = &runtime;
 #ifdef _WIN32
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_guest_thread,

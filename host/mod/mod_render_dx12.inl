@@ -675,7 +675,7 @@ bool mod_ensure_terrain_shader(Dx12GeState &s) noexcept {
     if (m.terrain_failed) return false;
     m.terrain_failed = true;
     ComPtr<ID3DBlob> errors;
-    if (FAILED(D3DCompile(kModTerrainShader, std::strlen(kModTerrainShader), "ModTerrain", nullptr, nullptr, "TerrainPS",
+    if (FAILED(vcs::cached_d3d_compile(kModTerrainShader, std::strlen(kModTerrainShader), "ModTerrain", nullptr, nullptr, "TerrainPS",
                           "ps_5_1", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0u, &m.terrain_pixel, &errors))) {
         if (errors) OutputDebugStringA(static_cast<const char *>(errors->GetBufferPointer()));
         return false;
@@ -802,7 +802,7 @@ bool mod_ensure_skin_pipeline(Dx12GeState &s) noexcept {
     }
     if (const char *env = std::getenv("PSPRECOMP_GPU_SKIN"); env != nullptr && std::strcmp(env, "0") == 0) return false;
     ComPtr<ID3DBlob> code, errors;
-    if (FAILED(D3DCompile(kModSkinShader, std::strlen(kModSkinShader), "ModSkin", nullptr, nullptr, "SkinCS", "cs_5_0",
+    if (FAILED(vcs::cached_d3d_compile(kModSkinShader, std::strlen(kModSkinShader), "ModSkin", nullptr, nullptr, "SkinCS", "cs_5_0",
                           D3DCOMPILE_OPTIMIZATION_LEVEL3, 0u, &code, &errors))) {
         std::fprintf(stderr, "[mod] skinning shader failed: %s\n",
                      errors ? static_cast<const char *>(errors->GetBufferPointer()) : "?");

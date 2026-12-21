@@ -122,6 +122,10 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_GE_DECODE_CENSUS=1` | At exit: vertex-decode time per GE vertex format, split into a cost per draw and per vertex |
 | `PSPRECOMP_GE_FAST_SKIN=0`, `PSPRECOMP_GE_FAST_SKIN_CHECK=1` | Turn off the fast decode for skinned and plain models (the control), or decode every vertex both ways and count differences |
 | `PSPRECOMP_GPU_DRAIN_DIAG=1`, `PSPRECOMP_GPU_TIMING_DIAG=1` | GPU-side timing |
+| `PSPRECOMP_GPU_WAIT_DIAG=<ms>` | Log every CPU wait for the GPU (frame fence, GPU idle) of at least that long, with the calling line and vblank |
+| `PSPRECOMP_GUEST_PROFILE_VBLANKS=period:first[:count[:from]]` | With `PSPRECOMP_GUEST_PROFILE`: sample only vblanks first..first+count-1 of every period, from vblank `from` (a spike every 20 vblanks hides in a whole-run profile; the host tables add up from boot, so `from` keeps loading out) |
+| `PSPRECOMP_MHFU_SLOW_HOOK_DIAG=<ms>` | Log any piece of MHFU's per-vblank host work (the whole `on_vblank`, camera, village, stage edit, Living World) of at least that long; `mhfu_slow.hpp` times any other block |
+| `PSPRECOMP_SHADER_CACHE=0` | Compile the host's shaders at every start instead of reading `shader_cache\` next to the exe |
 | `PSPRECOMP_CHAIN_DIRECT=1` *(CA)* | Inline direct chains instead of the unit table (slower here; kept for comparison) |
 
 ## Tools beside the switches

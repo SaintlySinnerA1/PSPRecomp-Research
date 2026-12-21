@@ -66,6 +66,22 @@ are pictures of the game, so they stay on the machine.
   switches, by marking them cleared in a test save, or with the test warp;
   a warp onto an exit zone lets the game do its own area change.
 
+## Timing runs
+
+- **Log lines cost nothing only through cmd.** run_game.ps1 starts the game
+  through `cmd`'s redirection, as play_mhfu.cmd does. It used
+  Start-Process -RedirectStandardError, which wrote each piece of every log
+  line straight to the disk: one line cost about 20 ms (against 0.3 ms),
+  so each logged line was a hitch. Every timing run before 2026-12-21
+  carries one every 20th vblank from the position log
+  (`PSPRECOMP_MHFU_LOG_POS=20`, which vrun-style village runs set) and one
+  wherever else the game logged.
+- **The frame limiter is off in tests** (`PSPRECOMP_FRAME_LIMIT=0`): pictures
+  come as fast as the host makes them, so "over 33.3 ms" counts real misses
+  and an average under 33.3 ms means the game can hold full speed.
+- **Other games running change the times.** Compare runs made side by side
+  in one session, never runs from different hours.
+
 ## Running several things at once
 
 - Up to three game instances may run at once for **independent** tests

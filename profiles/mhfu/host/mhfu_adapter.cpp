@@ -3,6 +3,7 @@
 // LEARNINGS.md.
 
 #include "game_adapter.hpp"
+#include "mhfu_slow.hpp"
 
 #include "mhfu_camera.hpp"
 #include "mhfu_controls.hpp"
@@ -1063,6 +1064,7 @@ public:
 
     void on_vblank(GuestMemory &m) override {
         g_vblank_memory = &m;
+        mhfu::SlowHookTimer whole_timer("whole on_vblank");
         static const bool pointer_set = [] { vcs::host_set_menu_pointer(&start_menu_pointer); return true; }();
         (void)pointer_set;
         {
@@ -1074,7 +1076,7 @@ public:
             }
             mhfu::modern_controls_set_menu_open(menu);
         }
-        mhfu::mouse_camera_vblank();
+        { mhfu::SlowHookTimer timer("camera"); mhfu::mouse_camera_vblank(); }
         {
             const std::uint32_t hunter = followed_hunter(m);
             const std::int32_t weapon = hunter != 0u ? m.aot_load8(hunter + kWeaponClass) : -1;
@@ -1232,7 +1234,7 @@ public:
         // it (once only the Living World did this, so without it the list was
         // never cleared and old panel text stayed on screen).
         vcs::mod::render_begin_frame();
-        if (runtime_ != nullptr) mhfu::village_vblank(*runtime_);
+        if (runtime_ != nullptr) { mhfu::SlowHookTimer timer("village"); mhfu::village_vblank(*runtime_); }
         if (runtime_ != nullptr) {
             mhfu::StageEditView view;
             host::Vec3 at;
@@ -1250,6 +1252,7 @@ public:
                 }
             }
             view.view_turn = mhfu::modern_controls_view_turn();
+            mhfu::SlowHookTimer timer("stage edit");
             mhfu::stage_edit_vblank(*runtime_, view);
         }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
@@ -1265,6 +1268,7 @@ public:
             frame.hunter = hunter_object(m);
             frame.monsters = monster_objects(m);
             frame.teleport = [](float x, float y, float z) { return self != nullptr && self->teleport(host::Vec3{x, y, z}); };
+            mhfu::SlowHookTimer timer("living world");
             mhfu::world_vblank(frame);
         }
     }

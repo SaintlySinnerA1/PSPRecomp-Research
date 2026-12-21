@@ -4,6 +4,8 @@
 #include "vcs_config.hpp"
 #include "vcs_runtime_log.hpp"
 #include "mod_render.hpp"
+#include "psp_host_shared.hpp"
+#include "shader_cache.hpp"
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -18,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <limits>
@@ -650,14 +653,31 @@ void resolve_target_for_sampling(Dx12GeState &s, Dx12FramebufferTarget &target,
     }
 }
 
-bool wait_for_fence(Dx12GeState &s, UINT64 value, std::string &error) noexcept {
+// PSPRECOMP_GPU_WAIT_DIAG=<ms>: log every wait for the GPU that takes at
+// least that long, with the vblank and the calling line. The CPU waiting for
+// the graphics card looks like idle time in a profile.
+void note_gpu_wait(const char *what, int line, std::chrono::steady_clock::time_point since) noexcept {
+    static const double threshold_ms = [] {
+        const char *v = std::getenv("PSPRECOMP_GPU_WAIT_DIAG");
+        return v != nullptr ? std::atof(v) : -1.0;
+    }();
+    if (threshold_ms < 0.0) return;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
+    if (ms >= threshold_ms)
+        std::fprintf(stderr, "[gpu-wait] %s from line %d: %.2f ms at vblank %llu\n", what, line, ms,
+                     static_cast<unsigned long long>(host_display_vblank_index()));
+}
+
+bool wait_for_fence(Dx12GeState &s, UINT64 value, std::string &error, int line = __builtin_LINE()) noexcept {
     if (value == 0u || !s.fence || s.fence->GetCompletedValue() >= value) return true;
+    const auto wait_start = std::chrono::steady_clock::now();
     HRESULT hr = s.fence->SetEventOnCompletion(value, s.fence_event);
     if (FAILED(hr)) {
         error = hr_text(hr, "ID3D12Fence::SetEventOnCompletion(GE frame)");
         return false;
     }
     const DWORD result = WaitForSingleObject(s.fence_event, 5000u);
+    note_gpu_wait("frame fence", line, wait_start);
     if (result != WAIT_OBJECT_0) {
         std::ostringstream out;
         out << "DirectX 12 frame fence wait failed/timed out (wait=" << result << ')';
@@ -672,8 +692,9 @@ bool wait_for_fence(Dx12GeState &s, UINT64 value, std::string &error) noexcept {
     return true;
 }
 
-bool wait_for_gpu(Dx12GeState &s, std::string &error) noexcept {
+bool wait_for_gpu(Dx12GeState &s, std::string &error, int line = __builtin_LINE()) noexcept {
     if (!s.queue || !s.fence) return true;
+    const auto wait_start = std::chrono::steady_clock::now();
     const UINT64 value = s.next_fence++;
     HRESULT hr = s.queue->Signal(s.fence.Get(), value);
     if (FAILED(hr)) {
@@ -687,6 +708,7 @@ bool wait_for_gpu(Dx12GeState &s, std::string &error) noexcept {
         return false;
     }
     const DWORD result = WaitForSingleObject(s.fence_event, 5000u);
+    note_gpu_wait("GPU idle", line, wait_start);
     if (result != WAIT_OBJECT_0) {
         std::ostringstream out;
         out << "DirectX 12 GE fence wait failed/timed out (wait=" << result << ')';
@@ -1192,7 +1214,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
 )HLSL";
     UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_WARNINGS_ARE_ERRORS;
     ComPtr<ID3DBlob> errors;
-    HRESULT hr = D3DCompile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
+    HRESULT hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
                             "VSMain", "vs_5_1", flags, 0u, &s.vertex_shader, &errors);
     if (FAILED(hr)) {
         error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
@@ -1200,7 +1222,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
         return false;
     }
     errors.Reset();
-    hr = D3DCompile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
+    hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
                     "VSMainPacked0115", "vs_5_1", flags, 0u,
                     &s.packed_0115_vertex_shader, &errors);
     if (FAILED(hr)) {
@@ -1209,7 +1231,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
         return false;
     }
     errors.Reset();
-    hr = D3DCompile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
+    hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
                     "PSMain", "ps_5_1", flags, 0u, &s.pixel_shader, &errors);
     if (FAILED(hr)) {
         error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
@@ -1219,7 +1241,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
 
     const char *present = kCloudWorksPresentShaderHlsl;
     errors.Reset();
-    hr = D3DCompile(present, std::strlen(present), "VCSNativeDX12GEPresent", nullptr, nullptr,
+    hr = vcs::cached_d3d_compile(present, std::strlen(present), "VCSNativeDX12GEPresent", nullptr, nullptr,
                     "PresentVS", "vs_5_1", flags, 0u, &s.present_vertex_shader, &errors);
     if (FAILED(hr)) {
         error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
@@ -1227,7 +1249,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
         return false;
     }
     errors.Reset();
-    hr = D3DCompile(present, std::strlen(present), "VCSNativeDX12GEPresent", nullptr, nullptr,
+    hr = vcs::cached_d3d_compile(present, std::strlen(present), "VCSNativeDX12GEPresent", nullptr, nullptr,
                     "PresentPS", "ps_5_1", flags, 0u, &s.present_pixel_shader, &errors);
     if (FAILED(hr)) {
         error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
@@ -1241,7 +1263,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
     // but compile this faithful large port with the same optimisation and let
     // genuine HLSL errors remain fatal.
     const UINT cloud_flags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
-    hr = D3DCompile(present, std::strlen(present), "VCSNativeDX12GECloudMarch",
+    hr = vcs::cached_d3d_compile(present, std::strlen(present), "VCSNativeDX12GECloudMarch",
                     nullptr, nullptr, "CloudMarchPS", "ps_5_1", cloud_flags, 0u,
                     &s.cloud_target_pixel_shader, &errors);
     if (FAILED(hr)) {
@@ -1251,7 +1273,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
         return false;
     }
     errors.Reset();
-    hr = D3DCompile(present, std::strlen(present), "VCSNativeDX12GECloudTemporalResolve",
+    hr = vcs::cached_d3d_compile(present, std::strlen(present), "VCSNativeDX12GECloudTemporalResolve",
                     nullptr, nullptr, "CloudTemporalResolvePS", "ps_5_1", cloud_flags, 0u,
                     &s.cloud_resolve_pixel_shader, &errors);
     if (FAILED(hr)) {
@@ -1261,7 +1283,7 @@ float4 PSMain(VSOut input) : SV_TARGET {
         return false;
     }
     errors.Reset();
-    hr = D3DCompile(present, std::strlen(present), "VCSNativeDX12GECloudComposite",
+    hr = vcs::cached_d3d_compile(present, std::strlen(present), "VCSNativeDX12GECloudComposite",
                     nullptr, nullptr, "CloudCompositePS", "ps_5_1", flags, 0u,
                     &s.cloud_composite_pixel_shader, &errors);
     if (FAILED(hr)) {
@@ -3166,7 +3188,13 @@ bool create_backend(Dx12GeState &s, std::string &error) noexcept {
     if (FAILED(hr)) { error = hr_text(hr, "CreateFence(DX12 GE)"); return false; }
     s.fence_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (s.fence_event == nullptr) { error = "CreateEventW failed for DX12 GE fence"; return false; }
-    if (!compile_shaders(s, error)) return false;
+    {
+        const auto compile_start = std::chrono::steady_clock::now();
+        if (!compile_shaders(s, error)) return false;
+        std::fprintf(stderr, "[dx12 ge] shaders ready in %.0f ms (%u from shader_cache, %u compiled)\n",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count(),
+                     g_shader_cache_hits.load(), g_shader_cache_misses.load());
+    }
     if (!create_root_signature(s, error)) return false;
     if (!create_cloud_root_signature(s, error)) return false;
     if (!create_targets(s, error)) return false;
