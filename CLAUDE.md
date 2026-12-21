@@ -5,6 +5,13 @@ and verification. Read the handoff under **Now** in [STATUS.md](STATUS.md)
 and the [research findings](docs/FRAMEWORK_RESEARCH.md) before taking up
 framework work.
 
+The owner's split (2026-12-20): Opus works on the game; research,
+verification and tooling go to Codex through
+[docs/RESEARCH_QUEUE.md](docs/RESEARCH_QUEUE.md), which says how items
+are taken, where they are worked on (Codex's own branch, never
+`framework`) and how results come back. Opus adds items there instead of
+leaving the game for them, and reviews each result before merging it.
+
 ## Technical reference library
 
 Whenever a task touches PSP behaviour (a system call, kernel object, GE

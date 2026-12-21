@@ -4041,3 +4041,160 @@ passes one (docs/TESTING.md).
 **Lesson.** For anything a player sees, a picture of it, close up, before
 and after, with its control. Logs said where things were and which way
 they meant to face; only pictures showed what was drawn.
+
+## 2026-12-20: Villagers who take their time (pace, gestures, facing, the store)
+
+**What was wrong.** The owner's second play test (of 38320d1): everything
+works, but the people do not look real. They repeat motions fast, walk,
+stop and do random things, some talk sideways, and near the shop they talk
+to the wall. Run auth0 (the play session's seed 1743865022, the plaza walk,
+`PSPRECOMP_MHFU_VILLAGE_LOG=10`, vblanks 4000-16000) measured it with a
+scratch tool (facing between talkers, facing at the store, how long each
+task lasts):
+- A villager changed task 9.3 times a minute; idle spells lasted a median
+  1.0 s, stands 1.3 s, talks 10.5 s.
+- Talkers faced the nearest other talker within 30 degrees in 78 % of
+  samples, and were more than 60 degrees off in 10 %.
+- At the store front 63 of 200 samples faced more than 60 degrees away from
+  the store.
+
+**Why** (pictures auth0 5400 and 8700, and the code):
+- The store-front node (7, at 10450, 9300) is by the fence, 380 units from
+  the shopkeeper (10813, 9451, facing +z). A lone stander there kept the
+  facing it walked in with (115 degrees off) and did a thinking gesture at
+  the fence. No lone spot had a facing.
+- Two conversations sent to the same meeting place became one clump (an
+  argument and a chat, four people, each turned to whoever was nearest).
+- A speaker faced the middle of the ring it was given, not its listeners;
+  when its place was taken and it stood beside it, the middle was off.
+- Gestures: the director swapped the gesture every 100-220 vblanks (50-110
+  in an argument). Measured on a villager the director left alone (run
+  chd4: `PSPRECOMP_MHFU_VILLAGE_PEOPLE=8:10200,9700,30000`, the sweep on
+  record 8, the channel's frame counter dumped each vblank): of the 42
+  motions in lobby group 6, 19 loop, 16 play once and hold their last
+  frame (651 70 frames, 653 56, 640 62, 624 16, 604 30, 608 86, 610 66,
+  611 162, 612 130, 614 66, 617 178, 619 56, 621 118, 631 206, 642 118,
+  643 30), and 603, 613, 616, 630, 649, 654 and 660 run past 300 frames.
+  So a one-off froze for seconds, and a loop repeated on the spot (the
+  stomp 625 and the fist 620 loop).
+- The motion channel (npc + 0x80 + channel * 0x40): +0x10 the frame (one a
+  vblank), +0x38 the motion, +0x3C flags; +0x20, +0x28 and +0x2C hold the
+  motion it blends from. The counter only runs while the game animates the
+  villager (one far from the hunter stays at 0: the first sweep, chd1).
+
+**What changed** (`host/mhfu_village.cpp`):
+- *Pace.* A villager waits 4-15 s before its next thing (it was 0.3-4).
+  The first version had a chat last 20-40 s (8-18); the owner, after the
+  second play test, asked for "authentic", and at that length a chat ended
+  before it looked like one. Now (`chat_length`, `meal_length`,
+  `visit_length`): most chats 1-3 minutes, one in four 5-20; a meal at the
+  hall's table 2-10 minutes, three in ten 10-20; a visit to the store or
+  the board 30 s to 2 minutes; an argument 30-60 s of talk and 30-60 s of
+  row; an arriving party's chat 30 s to 2 minutes; the Elder 8-15 s; a lone
+  stand 30 s to 3 minutes. Speaking turns last 5-11 s (2.5-5), 2-4 s in an
+  argument. The director starts a chat in 1 % of vblanks, then waits
+  7-20 s (3 %, 2.5-8 s).
+- *Gestures.* A talker keeps one base loop for its turn (talking 652 or
+  656-658; listening its own pose, arms folded 659 or 661, or 650). Now and
+  then it plays a one-off accent for its own length and goes back to the
+  base: 651, 653, 640 or 623 for a speaker every 3-7 s, 640 for a listener
+  every 7-15 s, 620, 625, 651 or 630 in an argument every 1-2.7 s. A stand
+  with a gesture goes back to the own pose at its end.
+- *Facing.* A speaker faces where its listeners stand (their middle);
+  listeners face the speaker. A lone stander faces the plaza (on the plaza,
+  the store) or the hall's table. Standing turns are gentler: 0x1C0 a
+  vblank, about 150 degrees a second (it was 0x300-0x400).
+- *The store.* Customers stand in front of the shopkeeper (10813, 9560,
+  reached from node 12), facing her, and lone villagers go shopping too.
+  `PSPRECOMP_MHFU_VILLAGE_OPENING=shop/N` sends the plaza pair there at
+  vblank N (a test).
+- *Meeting places.* A chat meets at the nearest place no group is talking
+  at (within 200 units) and the player is not standing at (within 120),
+  and an arriving party at a free one. With the player on the plaza's
+  middle, a pair met there 180 units apart with the player between them
+  (auth2, vblank 15000).
+- *Parties.* Hunters came back alone almost always: a party formed only
+  when two were ready on the same vblank (run hall_long, the hall over
+  24000 vblanks: 16 of 16 alone; none in the village's auth0 either).
+  Now, half the time, hunters due back within 15 s come with the first
+  (hall_long2: 5 of 16 arrivals were parties of 2 or 3). The hunters
+  already on their way into the hall when you enter come as parties: the
+  first two share one arrival time, each later one joins the one before
+  half the time, and hunters with one arrival time always come in
+  together (the owner's lower-lane plan: visiting parties move to the Hall
+  together).
+- *The log says how long.* A chat's and a meal's start line ends "for N s"
+  (the planned length), so the lengths can be checked from a run without
+  waiting for them: hall_lively, meals of 521 and 301 s; village, chats of
+  932 and 139 s.
+- *The hall test.* With visits at a person's pace a hunter goes out on a
+  quest only well after 10000 vblanks, so hall_lively runs to 24000, and
+  it checks the hall plan's shape, not one roll's numbers.
+
+**Measured** (auth1: the same seed, walk and vblanks as auth0, the
+control): 4.4 task changes a minute (9.3); talks a median 22 s, idle
+5.8 s; talkers facing within 30 degrees 98 % (78), more than 60 off 1.7 %
+(10). What is left is people turning at the start of a chat, and two lone
+hunters one behind the other at the Elder. shop1 (`OPENING=shop/4700`,
+seed 1): the pair at (10819, 9565) and (10751, 9561), both facing 0x8000
+(set and drawn), in front of the shopkeeper in the shots. With parties and
+the player's place (auth3, same seed): 97 % within 30 degrees, 2.3 % more
+than 60 off (people at the store counter left out: they face the
+shopkeeper), 5.3 changes a minute, talks a median 22 s.
+
+**Not yet checked:** how the motions look over time (the shots are
+stills), and the Elder's spot, 270 units from him (not looked at).
+
+## 2026-12-20: The third play test (clipping, backs, the drop to the ground, the sound lag)
+
+The owner played 9dac710: "npcs clip near each other when talking. And
+some have their backs to another person. Also sound lag", then "what is up
+with npcs kneeling down a lot?", and later: "Talking and then doing the go
+to the ground and slam fist emote. Same when standing".
+
+- **The drop to the ground is motion 623.** Pictures through the motion on
+  an armoured hunter (run slam2, a sweep of group 6 with shots every
+  15-25 frames): it stands for about a second, goes down from about its
+  70th frame and is still down at 140. The stills of the first sweep
+  (chd5) were taken 30 frames in and missed it, so it had been listed as
+  "pointing" and used as an accent for speakers, quest-board readers and
+  shoppers. Taken out of all three lists. Run auth4 against kneel1 (same
+  seed and walk): 0 log samples of 623 against 123. Pictures of 620, 622,
+  625 and 640 through their motions (slam1): fist pump, arms flung, arms
+  out, a hand to the head; none goes down. 609, 615 and 618 are seated
+  poses (a squat without a bench), played only at the hall's table seats.
+- **Clipping.** Talkers were placed 96 apart, but a walk ended up to 30
+  short, so pairs stood 60-80 apart (auth3: 266 samples under 60). Now a
+  walk to a place in a conversation stops within 10 (`kArriveClose`), and
+  the places are 116 apart for two, 118 for three (auth4: none under 100).
+- **Backs to others.** Mostly people passing right behind a talker, or
+  standing alone behind one: record 20 stood 93 behind a talker for half a
+  minute (kneel1, vblank 7140). Walkers now keep 125 from people standing
+  still who are not their company (`kAvoidStill`), and someone standing
+  alone picks a spot where no group talks and the player does not stand
+  (`quiet_spot`). auth4: 4 samples of anyone within 130 behind a talker,
+  one passer-by for a moment, against 373 in kneel1.
+- **The armour mix.** At the owner's request most NPC hunters wear low rank
+  armour: 70 % low, 25 % high, 5 % G rank (it was 35/40/25). Three tests
+  that check one hunter's models were updated to the new sets; village_return
+  still checks that a hunter keeps its armour after a quest.
+- **The sound lag.** Same exe, sound and the frame limiter on, the village
+  for 9000 vblanks: 523 audio resyncs with Lively Pokke, 16 without (runs
+  snd_on, snd_off). Frame-time lines over vblanks 7000-10000 (ft_off,
+  ft_on): 13.4 ms a vblank without, 20.9 with (budget 16.7); GE 9.3 against
+  16.0 ms, game code 3.5 against 4.2. The game sends about 2,600 draws a
+  vblank without the extra people and 3,800 with them, about 5 vertices
+  each: a character is drawn as many small pieces, each with its own bone
+  matrix, so the DX12 backend cannot merge them. That is shared drawing
+  code: research queue items 7 (merge skinned draws) and 6 (the async GE
+  worker). Not drawing the hunters away on a quest changed nothing
+  (ft_on2: GE 16.1 ms), so it was taken out again.
+- **What the mod itself costs.** "[village] cost" lines every 600 vblanks:
+  the villager code 0.2-0.6 ms a vblank; each armour load 20-28 ms (up to
+  106 ms in one vblank for four). The loads are a hitch on a hunter's
+  first showing; not yet spread out.
+- **New log fields.** The actors line ends each actor with `#ch0.ch1`, the
+  motions on its two channels (a hunter's body copies them); each villager
+  logs its own pose once ("own pose": 656/657 for the people, 659 for the
+  hunters).
+- **Not yet checked:** a play test of these fixes.
