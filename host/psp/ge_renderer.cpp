@@ -76,8 +76,11 @@ namespace {
 // std::lround rounds to nearest with ties away from zero.  Inside (-0.5, 255.5)
 // that is computed here from the exact fractional part -- `value - trunc(value)`
 // is exact for |value| < 2^24 -- and outside it the clamp alone already decides
-// the answer, so the rare path defers to std::lround and stays identical
-// (NaN included, since both comparisons are false for it).
+// the answer: from 255.5 up to just under 2^31 lround gives at least 256, so
+// 255; from -0.5 down to just above -2^31 at most -1, so 0. Lit colours
+// saturate there on most vertices (1.7 % of the village profile went to the
+// library call, 2026-12-21). NaN and values outside long's range (32 bits on
+// Windows) still defer to std::lround and stay identical.
 [[nodiscard]] inline std::uint8_t round_clamp_to_byte(float value) noexcept {
     if (value > -0.5f && value < 255.5f) {
         const long truncated = static_cast<long>(value);
@@ -86,6 +89,8 @@ namespace {
                                          static_cast<long>(fraction <= -0.5f);
         return static_cast<std::uint8_t>(rounded < 0L ? 0L : (rounded > 255L ? 255L : rounded));
     }
+    if (value >= 255.5f && value < 2147483648.0f) return 255u;
+    if (value <= -0.5f && value > -2147483648.0f) return 0u;
     return static_cast<std::uint8_t>(std::clamp(std::lround(value), 0L, 255L));
 }
 
@@ -1237,9 +1242,7 @@ FloatColor to_float_color(Color color) noexcept {
 }
 
 Color from_float_color(FloatColor color) noexcept {
-    auto channel = [](float value) {
-        return static_cast<std::uint8_t>(std::clamp(std::lround(value * 255.0f), 0l, 255l));
-    };
+    auto channel = [](float value) { return round_clamp_to_byte(value * 255.0f); };
     return {channel(color.r), channel(color.g), channel(color.b), channel(color.a)};
 }
 
@@ -2074,13 +2077,8 @@ void decode_fast_skin(const std::uint8_t *raw, const VertexLayout &layout,
                                            fast.light_diffuse[k].b * scale, fast.light_diffuse[k].a * scale});
             }
         }
-        // from_float_color(): clamp(lround(c * 255), 0, 255); for 0 <= c * 255
-        // < 255 that is floor(c * 255 + 0.5), exact in double.
-        const auto channel = [](float value) noexcept {
-            const float x = value * 255.0f;
-            if (x >= 0.0f && x < 255.0f) return static_cast<std::uint8_t>(static_cast<int>(static_cast<double>(x) + 0.5));
-            return static_cast<std::uint8_t>(std::clamp(std::lround(x), 0l, 255l));
-        };
+        // As from_float_color().
+        const auto channel = [](float value) noexcept { return round_clamp_to_byte(value * 255.0f); };
         final_color = {channel(result.r), channel(result.g), channel(result.b), channel(result.a)};
         model_position = world_position;
     }
@@ -4469,6 +4467,50 @@ bool tessellate_ge_bezier(psprecomp::GuestMemory &memory,
     return true;
 }
 
+// FNV-1a over a palette window (little-endian words, then a 1-2 byte tail).
+// The value depends only on the bytes, so the last few windows are kept with
+// a copy of their bytes: an exact match (compared in full) reuses the value
+// instead of hashing again. Every textured draw of the people looks up its
+// palette; this was the hottest line in the village profile (2026-12-21).
+std::uint32_t clut_window_checksum(const std::uint8_t *clut, std::uint32_t clut_bytes) noexcept {
+    struct Entry {
+        std::uint32_t bytes = 0u;
+        std::uint32_t checksum = 0u;
+        std::array<std::uint8_t, 1024> copy{};
+    };
+    thread_local std::array<Entry, 8> entries{};
+    thread_local std::uint32_t next = 0u;
+    const bool memo = clut_bytes <= 1024u;
+    if (memo) {
+        for (const Entry &entry : entries)
+            if (entry.bytes == clut_bytes && std::memcmp(entry.copy.data(), clut, clut_bytes) == 0)
+                return entry.checksum;
+    }
+    std::uint32_t checksum = 2166136261u;
+    std::uint32_t offset = 0u;
+    for (; offset + 4u <= clut_bytes; offset += 4u) {
+        const std::uint32_t word = static_cast<std::uint32_t>(clut[offset]) |
+            (static_cast<std::uint32_t>(clut[offset + 1u]) << 8u) |
+            (static_cast<std::uint32_t>(clut[offset + 2u]) << 16u) |
+            (static_cast<std::uint32_t>(clut[offset + 3u]) << 24u);
+        checksum ^= word;
+        checksum *= 16777619u;
+    }
+    if (offset < clut_bytes) {
+        std::uint32_t tail = clut[offset];
+        if (offset + 1u < clut_bytes) tail |= static_cast<std::uint32_t>(clut[offset + 1u]) << 8u;
+        checksum ^= tail;
+        checksum *= 16777619u;
+    }
+    if (memo) {
+        Entry &entry = entries[next++ & 7u];
+        entry.bytes = clut_bytes;
+        entry.checksum = checksum;
+        std::memcpy(entry.copy.data(), clut, clut_bytes);
+    }
+    return checksum;
+}
+
 bool render_ge_primitive(psprecomp::GuestMemory &memory,
                          const std::array<std::uint32_t, 256> &commands,
                          const GeTransformState &transform,
@@ -4626,23 +4668,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
             const std::uint32_t clut_bytes = (last - first + 1u) * entry_bytes;
             if (const std::uint8_t *clut = memory.raw_pointer(
                     gpu_draw.clut_address + offset_bytes, clut_bytes)) {
-                std::uint32_t checksum = 2166136261u;
-                std::uint32_t offset = 0u;
-                for (; offset + 4u <= clut_bytes; offset += 4u) {
-                    const std::uint32_t word = static_cast<std::uint32_t>(clut[offset]) |
-                        (static_cast<std::uint32_t>(clut[offset + 1u]) << 8u) |
-                        (static_cast<std::uint32_t>(clut[offset + 2u]) << 16u) |
-                        (static_cast<std::uint32_t>(clut[offset + 3u]) << 24u);
-                    checksum ^= word;
-                    checksum *= 16777619u;
-                }
-                if (offset < clut_bytes) {
-                    std::uint32_t tail = clut[offset];
-                    if (offset + 1u < clut_bytes) tail |= static_cast<std::uint32_t>(clut[offset + 1u]) << 8u;
-                    checksum ^= tail;
-                    checksum *= 16777619u;
-                }
-                gpu_draw.clut_checksum = checksum;
+                gpu_draw.clut_checksum = clut_window_checksum(clut, clut_bytes);
             }
         }
         // All texture identity fields, including the mutable CLUT checksum, are

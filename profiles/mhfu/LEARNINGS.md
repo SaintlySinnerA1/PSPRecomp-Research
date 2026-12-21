@@ -4337,3 +4337,29 @@ on the vblanks that draw), and the GE took about 36 ms of it against a
 - **What is left.** Per picture the GE still spends about 2 microseconds
   a draw outside the decode (setup, handing to the backend, the display
   list): about 23 ms of 11,800 draws.
+
+## 2026-12-21: A line profile of the GE, and the palette hash
+
+- **How.** `PSPRECOMP_GUEST_PROFILE=60` with `_FILE` already sampled the
+  guest thread's host instruction pointer (`<file>.host.txt`). A host built
+  with `-DPSPRECOMP_HOST_LINE_TABLES=ON` (line tables only; in the existing
+  MHFU build only the 40-odd host files recompile, 84 s) lets
+  `tools/host_lines.js` give each sample its source line and inlined
+  function. A separate build folder is no shortcut: it recompiles the
+  generated game, hours.
+- **Found.** The single hottest line was the palette (CLUT) checksum: every
+  textured draw hashed its palette window byte by byte (5 % of all samples
+  in the village). `clut_window_checksum` keeps the last 8 windows with a
+  copy of their bytes and reuses the value on an exact match (memcmp of the
+  whole window), so the key is unchanged. Setup 4.2 to 3.0 ms a vblank, GE
+  22.5 to 21.1 (three runs side by side, pe_base / pe_new / pe_new2).
+- **Tried and dropped.** Writing the upload vertices in bulk (resize, then
+  fill) was slower than push_back: resize first fills each vertex's
+  defaults. Only the index copy became one insert.
+- **Comparing pictures between sessions.** At vblanks 8000 and 9500 of the
+  village run, one strip of grass at the snow's edge (y 252-313 of 1440x816,
+  with a pig there sometimes) differs between runs started at different
+  times or run at different speeds, even with the same exe (it follows real
+  time, not vblanks); runs of the same speed started together match exactly.
+  Compare with that strip masked (rows 240-330), or run the control in the
+  same batch. The rest of the picture is identical.
