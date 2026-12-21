@@ -133,3 +133,48 @@ pieces each come with their own bone matrix, so they never merge.
   `PSPRECOMP_MHFU_VILLAGE_SEED=1743865022`), and pictures before and after
   that must match. Run all MHFU and Coded Arms regressions.
 - Control: `PSPRECOMP_DX12_BATCH_MERGE=0` shows what merging already saves.
+
+### 8. Which of the 209 decoder candidates execute? (done 2026-12-20, 07d2bee)
+
+**No observed trap hits.** [Probe instructions](COMPATIBILITY_AUDIT.md#checking-which-decoder-gaps-run).
+The scanner counted candidates by image and PC. The
+probe watches calls to the generated unsupported-instruction handler.
+It covered 200 distinct sites directly.
+
+| Image | Candidates | Emitted traps | No direct probe |
+| --- | ---: | ---: | --- |
+| Coded Arms BOOT.BIN | 153 | 149 BREAK 7 | 4 vsrt4.q |
+| MHFU main | 56 | 44 BREAK 7, 6 MADD, 1 vsocp.s | 5 MADD |
+| MHFU overlays (298) | 0 | 0 | 0 |
+
+- 160 BREAKs follow a nonzero branch with DIV or DIVU in its delay
+  slot. The other 33 are in the delay slot of a branch likely on zero.
+  Preserve these guards. No printable ASCII examples from item 5
+  contributed to the 209.
+- The five later MADD instructions sit beyond an earlier unsupported MADD in their
+  generated blocks. Check them again after implementing MADD. The four
+  Coded Arms candidates fall in a gap after a return and before the next
+  generated label. Whether they are live instructions remains unknown.
+- Item 1 lead for Opus. The MHFU scalar `vsocp` at `0x08897CF8` is in
+  `sub_08897CA8`. The main image alone missed its caller. Scanning the
+  primary code ranges of all 299 images found a direct call in
+  `game_task` at `0x09B906D0` (return `0x09B906D8`), confirmed in
+  generated unit 0009. Trace this call on a hunt to narrow down its
+  purpose. A call target alone cannot establish execution of the trap.
+
+**Verification.** Both CTest suites passed. A compiled synthetic branch
+logged its unit and label on both runs and a hit only when taken. The
+instrumented builds used game code at d3a93b6 and isolated test saves.
+Every run showed live unit markers and reached its requested software
+present count. Coded Arms logged 15 distinct units and 205 nearby
+labels over 7,800 frames. MHFU logged 3 and 12 over 450,700 frames.
+Nearby labels are controls only.
+
+Both Coded Arms and 25 of 28 MHFU scenarios passed. Six additional
+windowed scenarios were excluded. With the window off, `livingworld`,
+`livingworld_save` and `livingworld_dead` missed camp travel. The key
+script logged presses but the display input path returns before the key
+mapper in headless mode. All three failed the same checks at the same stop
+frames after relinking with the ordinary uninstrumented main library.
+Treat the travel paths, other untested gameplay and interpreter-only
+execution as unverified. No change to the games or decoder.

@@ -36,8 +36,10 @@ local `codex/framework-research` branch. See
 MHFU has 211 regular registrations and 61 explicit offline fallbacks.
 Coded Arms has 201 regular registrations. Both scans found zero missing
 imports. The decoder flagged 56 MHFU words and 153 Coded Arms words.
-Check execution traces before treating those as bugs. No gameplay change
-or action needed from Opus.
+[Research queue item 8](docs/RESEARCH_QUEUE.md) records zero trap hits at
+200 instrumented sites in 30 headless runs. Nine sites lack a direct
+probe. Three camp-travel checks failed with and without probes. Item 8
+also identifies the game_task caller for the vsocp helper in item 1.
 
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
