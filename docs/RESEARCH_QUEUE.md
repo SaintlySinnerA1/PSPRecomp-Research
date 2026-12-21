@@ -27,6 +27,11 @@ research, verification and tooling go here.
 
 ## Items
 
+**Priority (2026-12-20, 21:30):** take item 7 next, then item 6, before the
+others. The owner's play tests keep hitting the village's sound lag
+("lag still exists badly with other hunters"); everything else waits on
+nothing. Finish what you have in hand first if it is nearly done.
+
 ### 1. `vsocp`: the one real VFPU instruction MHFU's code reaches unsupported (open)
 
 MHFU's generated code has exactly one VFPU instruction that falls back to
