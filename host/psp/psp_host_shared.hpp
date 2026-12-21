@@ -5,6 +5,11 @@
 
 #include <cstdint>
 
+namespace psprecomp {
+class Runtime;
+struct AllegrexContext;
+}
+
 namespace vcs {
 
 // Displayed vblanks since boot (60 per second of game time).
@@ -26,5 +31,13 @@ void host_set_menu_highlight(MenuHighlightColor color);
 constexpr std::uint32_t kMenuPointerUnknown = 0xFFFFFFFFu;
 using MenuPointer = std::uint32_t (*)(float u, float v, bool click);
 void host_set_menu_pointer(MenuPointer pointer);
+// For a game that waits for a GE callback's flag in a loop with no system
+// call (on the PSP an interrupt sets it): with the GE on its own thread
+// (PSPRECOMP_GE_ASYNC=1), finish the GE work now and start the callbacks it
+// left. Call from a hook at the waiting function's entry, with ctx.pc there.
+// True when the hook must not run the function yet: a callback was started
+// (ctx now runs it and comes back to ctx.pc), or the GE failed and the run
+// stops. False otherwise (no GE thread, nothing pending): run it.
+bool host_ge_settle_for_poll(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx);
 
 } // namespace vcs

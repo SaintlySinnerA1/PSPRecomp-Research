@@ -20,6 +20,7 @@
 #include <functional>
 #include <type_traits>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -75,8 +76,11 @@ namespace {
 // std::lround rounds to nearest with ties away from zero.  Inside (-0.5, 255.5)
 // that is computed here from the exact fractional part -- `value - trunc(value)`
 // is exact for |value| < 2^24 -- and outside it the clamp alone already decides
-// the answer, so the rare path defers to std::lround and stays identical
-// (NaN included, since both comparisons are false for it).
+// the answer: from 255.5 up to just under 2^31 lround gives at least 256, so
+// 255; from -0.5 down to just above -2^31 at most -1, so 0. Lit colours
+// saturate there on most vertices (1.7 % of the village profile went to the
+// library call, 2026-12-21). NaN and values outside long's range (32 bits on
+// Windows) still defer to std::lround and stay identical.
 [[nodiscard]] inline std::uint8_t round_clamp_to_byte(float value) noexcept {
     if (value > -0.5f && value < 255.5f) {
         const long truncated = static_cast<long>(value);
@@ -85,6 +89,8 @@ namespace {
                                          static_cast<long>(fraction <= -0.5f);
         return static_cast<std::uint8_t>(rounded < 0L ? 0L : (rounded > 255L ? 255L : rounded));
     }
+    if (value >= 255.5f && value < 2147483648.0f) return 255u;
+    if (value <= -0.5f && value > -2147483648.0f) return 0u;
     return static_cast<std::uint8_t>(std::clamp(std::lround(value), 0L, 255L));
 }
 
@@ -161,6 +167,38 @@ std::uint64_t g_ge_vertex_count{};
 
 // Accumulates into `sink` only when the phase diagnostic is enabled, so the
 // production path pays one predictable branch and no clock read.
+// PSPRECOMP_GE_DECODE_CENSUS=1: per vertex format (GE vertex type, CPU
+// lighting, packed 0x0115 path), the draws, vertices and time spent in the
+// hardware-transform vertex decode, printed at exit by
+// ge_report_decode_census() (a profiling aid).
+struct DecodeCensus {
+    struct Row { std::uint64_t draws{}, vertices{}, ns{}, lights{}, specular{}, local{}; double nn{}, nt{}; };
+    std::map<std::uint32_t, Row> rows;
+    static bool enabled() noexcept {
+        static const bool on = [] { const char *v = std::getenv("PSPRECOMP_GE_DECODE_CENSUS"); return v && *v && *v != '0'; }();
+        return on;
+    }
+    void report() {
+        if (rows.empty()) return;
+        std::vector<std::pair<std::uint32_t, Row>> sorted(rows.begin(), rows.end());
+        std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second.ns > b.second.ns; });
+        for (const auto &[key, row] : sorted)
+            std::fprintf(stderr, "[decode-census] type=%06X lit=%u packed=%u draws=%llu vertices=%llu ms=%.1f ns_per_vertex=%.0f\n",
+                         key & 0xFFFFFFu, (key >> 24u) & 1u, (key >> 25u) & 1u,
+                         static_cast<unsigned long long>(row.draws), static_cast<unsigned long long>(row.vertices),
+                         row.ns / 1e6, row.vertices ? static_cast<double>(row.ns) / static_cast<double>(row.vertices) : 0.0);
+        for (const auto &[key, row] : sorted) {
+            // time = fixed + per_vertex * n, least squares over the draws
+            const double d = static_cast<double>(row.draws), sn = static_cast<double>(row.vertices), st = static_cast<double>(row.ns);
+            const double den = d * row.nn - sn * sn;
+            const double per_vertex = den != 0.0 ? (d * row.nt - sn * st) / den : 0.0;
+            std::fprintf(stderr, "[decode-census] type=%06X fit: %.0f ns a draw + %.0f ns a vertex; lights a draw %.2f, specular %.2f, point/spot %.2f\n", key & 0xFFFFFFu, (st - per_vertex * sn) / d, per_vertex,
+                         row.lights / d, row.specular / d, row.local / d);
+        }
+    }
+};
+DecodeCensus g_decode_census;
+
 struct PhaseTimer {
     std::uint64_t *sink;
     std::chrono::steady_clock::time_point entry;
@@ -1204,9 +1242,7 @@ FloatColor to_float_color(Color color) noexcept {
 }
 
 Color from_float_color(FloatColor color) noexcept {
-    auto channel = [](float value) {
-        return static_cast<std::uint8_t>(std::clamp(std::lround(value * 255.0f), 0l, 255l));
-    };
+    auto channel = [](float value) { return round_clamp_to_byte(value * 255.0f); };
     return {channel(color.r), channel(color.g), channel(color.b), channel(color.a)};
 }
 
@@ -1885,6 +1921,181 @@ bool decode_model_vertex_for_gpu(const psprecomp::GuestMemory &memory,
         (static_cast<std::uint32_t>(final_color.b) << 16u) |
         (static_cast<std::uint32_t>(final_color.a) << 24u);
     return true;
+}
+
+// Skinned characters (MHFU's people and monsters: u8 weights, s8 normal,
+// s16 position, u8/u16 UV, no vertex colour, one morph), lit by directional
+// diffuse lights or not lit, and plain unlit models (no weights, a vertex
+// colour) the same way. A census of the village with Lively Pokke
+// (PSPRECOMP_GE_DECODE_CENSUS, run census3) found them about 80 % of the
+// vertex decode time, 165-200 ns a vertex through the generic decoder. This
+// does the same arithmetic in the same order -- every per-vertex result is
+// bit for bit the generic one (PSPRECOMP_GE_FAST_SKIN_CHECK=1 decodes each
+// vertex both ways and counts differences) -- but reads the vertex straight
+// from a span validated once per draw, and takes the lighting terms that do
+// not depend on the vertex (the base, each light's ambient and the diffuse
+// colour products: with no vertex colour the material is the same for the
+// whole draw) from the draw instead of rebuilding them per vertex.
+// PSPRECOMP_GE_FAST_SKIN=0 turns it off.
+struct FastSkin {
+    bool lit{};
+    bool skinned{};
+    bool flip{};
+    Color color{};
+    FloatColor base{};
+    std::uint32_t light_count{};
+    std::array<Vec3, 4> light_vector{};
+    std::array<FloatColor, 4> light_ambient{};
+    std::array<FloatColor, 4> light_diffuse{};
+};
+
+bool fast_skin_enabled() noexcept {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_GE_FAST_SKIN"); return v == nullptr || *v != '0'; }();
+    return on;
+}
+bool fast_skin_check() noexcept {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_GE_FAST_SKIN_CHECK"); return v != nullptr && *v != '\0' && *v != '0'; }();
+    return on;
+}
+std::uint64_t g_fast_skin_vertices = 0u, g_fast_skin_mismatches = 0u;
+
+bool prepare_fast_skin(const VertexLayout &layout, std::uint32_t uv_generation, bool lighting_enabled,
+                       const PreparedLighting &lighting, const std::array<std::uint32_t, 256> &commands,
+                       FastSkin &fast) {
+    if (layout.through || layout.morph_count != 1u || layout.weight_type > 1u ||
+        (layout.weight_type == 1u && (layout.weight_count < 1u || layout.weight_count > 8u)) ||
+        layout.normal_type > 1u || layout.position_type < 1u ||
+        (layout.tc_type != 1u && layout.tc_type != 2u && layout.tc_type != 3u) ||
+        (layout.color_type != 0u && layout.color_type < 4u) || uv_generation != 0u)
+        return false;
+    fast = {};
+    fast.color = material_ambient_color(commands);
+    fast.lit = lighting_enabled;
+    fast.skinned = layout.weight_type == 1u;
+    if (!lighting_enabled) return true;
+    if (!lighting.enabled) return false;
+    // As apply_prepared_lighting() with no vertex colour (material_update 0).
+    if (lighting.material_update != 0u) return false;
+    fast.flip = (data24(commands[0x51u]) & 1u) != 0u;
+    FloatColor result = lighting.emissive;
+    const FloatColor base_ambient = multiply(lighting.material_ambient, lighting.global_ambient);
+    add_rgb(result, base_ambient);
+    result.a = base_ambient.a;
+    fast.base = result;
+    for (const PreparedLight &light : lighting.lights) {
+        if (!light.enabled) continue;
+        if (light.type != 0u || light.computation != 0u) return false;
+        const std::uint32_t k = fast.light_count++;
+        fast.light_vector[k] = light.vector;
+        // multiply(a, b, s) is (a * b) * s: with s = 1 (ambient) the product
+        // is the same, and the diffuse's per-vertex scale applies after.
+        fast.light_ambient[k] = multiply(light.ambient, lighting.material_ambient, 1.0f);
+        fast.light_diffuse[k] = {light.diffuse.r * lighting.material_diffuse.r,
+                                 light.diffuse.g * lighting.material_diffuse.g,
+                                 light.diffuse.b * lighting.material_diffuse.b,
+                                 light.diffuse.a * lighting.material_diffuse.a};
+    }
+    return true;
+}
+
+void decode_fast_skin(const std::uint8_t *raw, const VertexLayout &layout,
+                      const GeTransformState &transform, const FastSkin &fast,
+                      GeGpuVertex &vertex) noexcept {
+    const auto le16 = [raw](std::uint32_t offset) noexcept {
+        return static_cast<std::uint16_t>(static_cast<std::uint16_t>(raw[offset]) |
+                                          (static_cast<std::uint16_t>(raw[offset + 1u]) << 8u));
+    };
+    const auto le32 = [raw](std::uint32_t offset) noexcept {
+        return static_cast<std::uint32_t>(raw[offset]) | (static_cast<std::uint32_t>(raw[offset + 1u]) << 8u) |
+               (static_cast<std::uint32_t>(raw[offset + 2u]) << 16u) | (static_cast<std::uint32_t>(raw[offset + 3u]) << 24u);
+    };
+    // read_texcoord()
+    float u = 0.0f, v = 0.0f;
+    if (layout.tc_type == 1u) {
+        u = static_cast<float>(raw[layout.tc_offset]);
+        v = static_cast<float>(raw[layout.tc_offset + 1u]);
+        u *= 1.0f / 128.0f; v *= 1.0f / 128.0f;
+    } else if (layout.tc_type == 2u) {
+        u = static_cast<float>(le16(layout.tc_offset));
+        v = static_cast<float>(le16(layout.tc_offset + 2u));
+        u *= 1.0f / 32768.0f; v *= 1.0f / 32768.0f;
+    } else {
+        u = std::bit_cast<float>(le32(layout.tc_offset));
+        v = std::bit_cast<float>(le32(layout.tc_offset + 4u));
+    }
+    // morph_color() / read_vertex_color()
+    Color color = fast.color;
+    switch (layout.color_type) {
+    case 4u: color = unpack16(le16(layout.color_offset), 0u); break;
+    case 5u: color = unpack16(le16(layout.color_offset), 1u); break;
+    case 6u: color = unpack16(le16(layout.color_offset), 2u); break;
+    case 7u: color = unpack32(le32(layout.color_offset)); break;
+    default: break;
+    }
+    // read_vector3()
+    Vec3 model_position{};
+    const std::uint32_t po = layout.position_offset;
+    if (layout.position_type == 1u)
+        model_position = {signed_normalized8(raw[po]), signed_normalized8(raw[po + 1u]), signed_normalized8(raw[po + 2u])};
+    else if (layout.position_type == 2u)
+        model_position = {signed_normalized16(le16(po)), signed_normalized16(le16(po + 2u)), signed_normalized16(le16(po + 4u))};
+    else
+        model_position = {std::bit_cast<float>(le32(po)), std::bit_cast<float>(le32(po + 4u)), std::bit_cast<float>(le32(po + 8u))};
+    Vec3 model_normal{0.0f, 0.0f, 1.0f};
+    if (fast.lit && layout.normal_type == 1u)
+        model_normal = {signed_normalized8(raw[layout.normal_offset]),
+                        signed_normalized8(raw[layout.normal_offset + 1u]),
+                        signed_normalized8(raw[layout.normal_offset + 2u])};
+    // compute_skin_matrix()
+    if (fast.skinned) {
+        std::array<float, 12> skin{};
+        for (std::uint32_t bone = 0u; bone < layout.weight_count; ++bone) {
+            const float weight = raw[layout.weight_offset + bone] * (1.0f / 128.0f);
+            if (weight == 0.0f) continue;
+            const float *matrix = transform.bones.data() + static_cast<std::size_t>(bone) * 12u;
+            for (std::size_t element = 0u; element < 12u; ++element) skin[element] += matrix[element] * weight;
+        }
+        model_position = transform_4x3(skin, model_position);
+        if (fast.lit) model_normal = transform_normal_4x3(skin, model_normal);
+    }
+
+    Color final_color = color;
+    if (fast.lit) {
+        const Vec3 world_position = transform_4x3(transform.world, model_position);
+        Vec3 world_normal = transform_normal_4x3(transform.world, model_normal);
+        if (fast.flip) world_normal = world_normal * -1.0f;
+        world_normal = normalized_or_001(world_normal);
+        // apply_prepared_lighting(), directional diffuse lights only
+        world_normal = normalized_or_001(world_normal);
+        FloatColor result = fast.base;
+        for (std::uint32_t k = 0u; k < fast.light_count; ++k) {
+            add_rgb(result, fast.light_ambient[k]);
+            const float diffuse_factor = dot(fast.light_vector[k], world_normal);
+            if (diffuse_factor > 0.0f) {
+                const float scale = 1.0f * diffuse_factor;
+                add_rgb(result, FloatColor{fast.light_diffuse[k].r * scale, fast.light_diffuse[k].g * scale,
+                                           fast.light_diffuse[k].b * scale, fast.light_diffuse[k].a * scale});
+            }
+        }
+        // As from_float_color().
+        const auto channel = [](float value) noexcept { return round_clamp_to_byte(value * 255.0f); };
+        final_color = {channel(result.r), channel(result.g), channel(result.b), channel(result.a)};
+        model_position = world_position;
+    }
+
+    vertex = {};
+    vertex.x = model_position.x;
+    vertex.y = model_position.y;
+    vertex.z = model_position.z;
+    vertex.w = 1.0f;
+    vertex.u = u;
+    vertex.v = v;
+    vertex.q = 1.0f;
+    vertex.fog_factor = 1.0f;
+    vertex.rgba = static_cast<std::uint32_t>(final_color.r) |
+        (static_cast<std::uint32_t>(final_color.g) << 8u) |
+        (static_cast<std::uint32_t>(final_color.b) << 16u) |
+        (static_cast<std::uint32_t>(final_color.a) << 24u);
 }
 
 std::uint32_t framebuffer_address(const std::array<std::uint32_t, 256> &commands) noexcept {
@@ -4256,6 +4467,50 @@ bool tessellate_ge_bezier(psprecomp::GuestMemory &memory,
     return true;
 }
 
+// FNV-1a over a palette window (little-endian words, then a 1-2 byte tail).
+// The value depends only on the bytes, so the last few windows are kept with
+// a copy of their bytes: an exact match (compared in full) reuses the value
+// instead of hashing again. Every textured draw of the people looks up its
+// palette; this was the hottest line in the village profile (2026-12-21).
+std::uint32_t clut_window_checksum(const std::uint8_t *clut, std::uint32_t clut_bytes) noexcept {
+    struct Entry {
+        std::uint32_t bytes = 0u;
+        std::uint32_t checksum = 0u;
+        std::array<std::uint8_t, 1024> copy{};
+    };
+    thread_local std::array<Entry, 8> entries{};
+    thread_local std::uint32_t next = 0u;
+    const bool memo = clut_bytes <= 1024u;
+    if (memo) {
+        for (const Entry &entry : entries)
+            if (entry.bytes == clut_bytes && std::memcmp(entry.copy.data(), clut, clut_bytes) == 0)
+                return entry.checksum;
+    }
+    std::uint32_t checksum = 2166136261u;
+    std::uint32_t offset = 0u;
+    for (; offset + 4u <= clut_bytes; offset += 4u) {
+        const std::uint32_t word = static_cast<std::uint32_t>(clut[offset]) |
+            (static_cast<std::uint32_t>(clut[offset + 1u]) << 8u) |
+            (static_cast<std::uint32_t>(clut[offset + 2u]) << 16u) |
+            (static_cast<std::uint32_t>(clut[offset + 3u]) << 24u);
+        checksum ^= word;
+        checksum *= 16777619u;
+    }
+    if (offset < clut_bytes) {
+        std::uint32_t tail = clut[offset];
+        if (offset + 1u < clut_bytes) tail |= static_cast<std::uint32_t>(clut[offset + 1u]) << 8u;
+        checksum ^= tail;
+        checksum *= 16777619u;
+    }
+    if (memo) {
+        Entry &entry = entries[next++ & 7u];
+        entry.bytes = clut_bytes;
+        entry.checksum = checksum;
+        std::memcpy(entry.copy.data(), clut, clut_bytes);
+    }
+    return checksum;
+}
+
 bool render_ge_primitive(psprecomp::GuestMemory &memory,
                          const std::array<std::uint32_t, 256> &commands,
                          const GeTransformState &transform,
@@ -4413,23 +4668,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
             const std::uint32_t clut_bytes = (last - first + 1u) * entry_bytes;
             if (const std::uint8_t *clut = memory.raw_pointer(
                     gpu_draw.clut_address + offset_bytes, clut_bytes)) {
-                std::uint32_t checksum = 2166136261u;
-                std::uint32_t offset = 0u;
-                for (; offset + 4u <= clut_bytes; offset += 4u) {
-                    const std::uint32_t word = static_cast<std::uint32_t>(clut[offset]) |
-                        (static_cast<std::uint32_t>(clut[offset + 1u]) << 8u) |
-                        (static_cast<std::uint32_t>(clut[offset + 2u]) << 16u) |
-                        (static_cast<std::uint32_t>(clut[offset + 3u]) << 24u);
-                    checksum ^= word;
-                    checksum *= 16777619u;
-                }
-                if (offset < clut_bytes) {
-                    std::uint32_t tail = clut[offset];
-                    if (offset + 1u < clut_bytes) tail |= static_cast<std::uint32_t>(clut[offset + 1u]) << 8u;
-                    checksum ^= tail;
-                    checksum *= 16777619u;
-                }
-                gpu_draw.clut_checksum = checksum;
+                gpu_draw.clut_checksum = clut_window_checksum(clut, clut_bytes);
             }
         }
         // All texture identity fields, including the mutable CLUT checksum, are
@@ -4863,11 +5102,38 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
         // Fallback for lit/skinned/morphed/sparse/debug draws and for any backend
         // that does not implement the packed 0x0115 stream.
         decoded_vertices.resize(decode_count);
+        const auto census_entry = DecodeCensus::enabled() ? std::chrono::steady_clock::now()
+                                                          : std::chrono::steady_clock::time_point{};
         {
         PhaseTimer vertex_timer(g_ge_vertex_decode_ns);
+        FastSkin fast_skin{};
+        const bool use_fast_skin = contiguous_raw != nullptr && fast_0115_raw == nullptr &&
+            fast_skin_enabled() &&
+            prepare_fast_skin(layout, uv_generation, cpu_lighting_effective, prepared_lighting, commands, fast_skin);
         const auto decode_one = [&](std::size_t i, std::string &decode_error) -> bool {
             const std::uint32_t index = contiguous_decode
                 ? contiguous_first + static_cast<std::uint32_t>(i) : unique_indices[i];
+            if (use_fast_skin) {
+                decode_fast_skin(contiguous_raw + i * static_cast<std::size_t>(layout.stride), layout, transform,
+                                 fast_skin, decoded_vertices[i]);
+                if (fast_skin_check()) {
+                    GeGpuVertex generic{};
+                    if (!decode_model_vertex_for_gpu(memory, vertex_address + index * layout.stride, layout, transform,
+                                                     commands, cpu_lighting_effective,
+                                                     cpu_lighting_effective ? &prepared_lighting : nullptr,
+                                                     uv_generation, generic, decode_error))
+                        return false;
+                    ++g_fast_skin_vertices;
+                    if (std::memcmp(&generic, &decoded_vertices[i], sizeof generic) != 0) {
+                        if (g_fast_skin_mismatches < 5u)
+                            std::fprintf(stderr, "[fast-skin] differs: type %06X fast %08X (%g %g %g) generic %08X (%g %g %g)\n",
+                                         layout.type, decoded_vertices[i].rgba, decoded_vertices[i].x, decoded_vertices[i].y,
+                                         decoded_vertices[i].z, generic.rgba, generic.x, generic.y, generic.z);
+                        ++g_fast_skin_mismatches;
+                    }
+                }
+                return true;
+            }
             if (fast_0115_raw != nullptr) {
                 return decode_model_vertex_0115_for_gpu_fast(
                     memory, vertex_address + index * layout.stride, layout, transform, commands,
@@ -4921,6 +5187,25 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
             }
         }
         if (collect_diagnostic_stats) stats.decoded_vertices += decoded_vertices.size();
+        }
+        if (DecodeCensus::enabled()) {
+            const std::uint32_t key = (layout.type & 0xFFFFFFu) | (cpu_lighting_effective ? 1u << 24u : 0u) |
+                (fast_0115_raw != nullptr ? 1u << 25u : 0u);
+            DecodeCensus::Row &row = g_decode_census.rows[key];
+            ++row.draws;
+            row.vertices += decode_count;
+            const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - census_entry).count());
+            row.ns += ns;
+            row.nn += static_cast<double>(decode_count) * static_cast<double>(decode_count);
+            row.nt += static_cast<double>(decode_count) * static_cast<double>(ns);
+            if (cpu_lighting_effective)
+                for (const PreparedLight &light : prepared_lighting.lights) {
+                    if (!light.enabled) continue;
+                    ++row.lights;
+                    if (light.computation == 1u) ++row.specular;
+                    if (light.type != 0u) ++row.local;
+                }
         }
 
         const std::uint32_t alpha_control = pack_gpu_alpha_control(effective_draw);
@@ -5301,6 +5586,14 @@ void reset_ge_phase_totals() noexcept {
     g_ge_gpu_accumulate_ns = 0u;
     g_ge_primitive_count = 0u;
     g_ge_vertex_count = 0u;
+}
+
+void ge_report_decode_census() {
+    g_decode_census.report();
+    if (fast_skin_check())
+        std::fprintf(stderr, "[fast-skin] check: %llu vertices decoded both ways, %llu differ\n",
+                     static_cast<unsigned long long>(g_fast_skin_vertices),
+                     static_cast<unsigned long long>(g_fast_skin_mismatches));
 }
 
 } // namespace vcs

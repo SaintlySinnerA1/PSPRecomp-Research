@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <mutex>
@@ -49,7 +50,46 @@ std::thread g_thread;
 // instruction pointer is sampled too (host time: GE translation, HLE...).
 HANDLE g_guest_thread = nullptr;
 std::uintptr_t g_module_base = 0u;
+std::uintptr_t g_module_size = 0u;
 std::unordered_map<std::uint32_t, std::uint64_t> g_host_rva_counts;
+// Samples outside the exe (system and driver DLLs): by module, and by the
+// exe code that called into them (the first return address into the exe
+// found on a copy of the stack). Written to <file>.outside.txt.
+std::unordered_map<std::string, std::uint64_t> g_outside_module_counts;
+std::unordered_map<std::uint32_t, std::uint64_t> g_outside_caller_counts;
+// Every host sample with the first two exe return addresses above it (the
+// caller and its caller, approximately: found by scanning a copy of the
+// stack), so folded or shared code can be told apart by who called it.
+// Written to <file>.stacks.txt as "rip caller1 caller2 count" (hex RVAs;
+// ffffffff = outside the exe or not found).
+struct StackKey {
+    std::uint32_t rip, caller1, caller2;
+    bool operator==(const StackKey &) const = default;
+};
+struct StackKeyHash {
+    std::size_t operator()(const StackKey &k) const noexcept {
+        return (static_cast<std::size_t>(k.rip) * 0x9E3779B97F4A7C15ull) ^ (static_cast<std::size_t>(k.caller1) << 21) ^ k.caller2;
+    }
+};
+std::unordered_map<StackKey, std::uint64_t, StackKeyHash> g_stack_counts;
+
+// The first stack slot that holds an address in the exe just after a call
+// instruction (E8 rel32, or FF /2 in its 2-7 byte forms).
+std::uint32_t first_exe_return(const std::uint64_t *slots, std::size_t count, std::size_t *found_at = nullptr) {
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uintptr_t value = static_cast<std::uintptr_t>(slots[i]);
+        if (value < g_module_base + 0x1000u || value >= g_module_base + g_module_size) continue;
+        const auto *code = reinterpret_cast<const std::uint8_t *>(value);
+        bool after_call = code[-5] == 0xE8u;
+        for (int length = 2; !after_call && length <= 7; ++length)
+            after_call = code[-length] == 0xFFu && ((code[-length + 1] >> 3) & 7u) == 2u;
+        if (after_call) {
+            if (found_at != nullptr) *found_at = i;
+            return static_cast<std::uint32_t>(value - g_module_base);
+        }
+    }
+    return 0xFFFFFFFFu;
+}
 #endif
 double g_report_seconds = 10.0;
 std::string g_report_file;
@@ -154,14 +194,50 @@ void sampler_main() {
         if (g_guest_thread != nullptr && SuspendThread(g_guest_thread) != static_cast<DWORD>(-1)) {
             CONTEXT context{};
             context.ContextFlags = CONTEXT_CONTROL;
+            std::uintptr_t outside_rip = 0u;
+            std::array<std::uint64_t, 512> stack_copy{};
+            std::size_t stack_slots = 0u;
+            std::uint32_t sample_rva = 0xFFFFFFFFu;
             if (GetThreadContext(g_guest_thread, &context)) {
                 const std::uintptr_t rip = static_cast<std::uintptr_t>(context.Rip);
-                if (rip >= g_module_base && rip - g_module_base < 0x80000000u)
-                    ++g_host_rva_counts[static_cast<std::uint32_t>(rip - g_module_base)];
-                else
+                if (rip >= g_module_base && rip - g_module_base < 0x80000000u) {
+                    sample_rva = static_cast<std::uint32_t>(rip - g_module_base);
+                    ++g_host_rva_counts[sample_rva];
+                } else {
                     ++g_host_rva_counts[0xFFFFFFFFu];  // outside the exe (system/driver DLLs)
+                    outside_rip = rip;
+                }
+                {
+                    // Copy only (no lookups that could take a lock the
+                    // suspended thread holds); read after it resumes.
+                    MEMORY_BASIC_INFORMATION region{};
+                    const std::uintptr_t rsp = static_cast<std::uintptr_t>(context.Rsp) & ~std::uintptr_t{7};
+                    if (VirtualQuery(reinterpret_cast<const void *>(rsp), &region, sizeof(region)) != 0u &&
+                        region.State == MEM_COMMIT) {
+                        const std::uintptr_t end = reinterpret_cast<std::uintptr_t>(region.BaseAddress) + region.RegionSize;
+                        stack_slots = std::min<std::size_t>(stack_copy.size(), (end - rsp) / 8u);
+                        std::memcpy(stack_copy.data(), reinterpret_cast<const void *>(rsp), stack_slots * 8u);
+                    }
+                }
             }
             ResumeThread(g_guest_thread);
+            if (stack_slots != 0u) {
+                std::size_t at = 0u;
+                const std::uint32_t caller1 = first_exe_return(stack_copy.data(), stack_slots, &at);
+                const std::uint32_t caller2 = caller1 == 0xFFFFFFFFu ? 0xFFFFFFFFu
+                    : first_exe_return(stack_copy.data() + at + 1u, stack_slots - at - 1u);
+                ++g_stack_counts[StackKey{sample_rva, caller1, caller2}];
+            }
+            if (outside_rip != 0u) {
+                HMODULE module = nullptr;
+                char path[MAX_PATH] = "?";
+                if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       reinterpret_cast<LPCSTR>(outside_rip), &module))
+                    GetModuleFileNameA(module, path, MAX_PATH);
+                const char *slash = std::max(std::strrchr(path, '\\'), std::strrchr(path, '/'));
+                ++g_outside_module_counts[slash != nullptr ? slash + 1 : path];
+                ++g_outside_caller_counts[first_exe_return(stack_copy.data(), stack_slots)];
+            }
         }
 #endif
         const std::uint32_t depth = std::min<std::uint32_t>(g_depth.load(std::memory_order_relaxed), kMaxDepth);
@@ -215,6 +291,18 @@ void sampler_main() {
                 std::ofstream host(g_report_file + ".host.txt", std::ios::trunc);
                 for (const auto &[rva, count] : g_host_rva_counts) host << std::hex << rva << ' ' << std::dec << count << '\n';
             }
+            if (!g_report_file.empty() && !g_outside_module_counts.empty()) {
+                // "module <name> <count>" and "caller <rva> <count>" lines
+                // (tools/host_lines.js reads them).
+                std::ofstream outside(g_report_file + ".outside.txt", std::ios::trunc);
+                for (const auto &[name, count] : g_outside_module_counts) outside << "module " << name << ' ' << count << '\n';
+                for (const auto &[rva, count] : g_outside_caller_counts) outside << "caller " << std::hex << rva << ' ' << std::dec << count << '\n';
+            }
+            if (!g_report_file.empty() && !g_stack_counts.empty()) {
+                std::ofstream stacks(g_report_file + ".stacks.txt", std::ios::trunc);
+                for (const auto &[key, count] : g_stack_counts)
+                    stacks << std::hex << key.rip << ' ' << key.caller1 << ' ' << key.caller2 << ' ' << std::dec << count << '\n';
+            }
 #endif
             counts.clear();
             samples = outside = 0u;
@@ -238,6 +326,11 @@ void guest_profiler_install(psprecomp::Runtime &runtime) {
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_guest_thread,
                     THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0);
     g_module_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    {
+        const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(g_module_base);
+        const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(g_module_base + static_cast<std::uintptr_t>(dos->e_lfanew));
+        g_module_size = nt->OptionalHeader.SizeOfImage;
+    }
 #endif
     psprecomp::set_runtime_pre_dispatch_hook(&pre_dispatch);
     psprecomp::set_runtime_pre_chained_call_hook(&pre_chained);

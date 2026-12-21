@@ -35,6 +35,7 @@ std::vector<std::pair<std::string, std::uint64_t>> take_hle_times();
 #include <cstdlib>
 #include <cstdio>
 #include <iostream>
+#include <cstdarg>
 #include <cstdint>
 #include <fstream>
 #include <filesystem>
@@ -1180,6 +1181,26 @@ bool ge_async_enabled() noexcept {
         return value != nullptr && *value != '\0' && std::strcmp(value, "0") != 0;
     }();
     return enabled;
+}
+
+// PSPRECOMP_GE_ASYNC_TRACE=1: one line per worker event (enqueue, busy,
+// list stopped, callbacks handed over, waits), kept in memory and printed at
+// exit, so it does not change the timing of the races it is for (writing
+// each line to stderr did).
+bool ge_async_trace() noexcept {
+    static const bool enabled = std::getenv("PSPRECOMP_GE_ASYNC_TRACE") != nullptr;
+    return enabled;
+}
+std::mutex ge_async_trace_mutex;
+std::vector<std::string> ge_async_trace_lines;
+void ge_async_note(const char *format, ...) {
+    char line[256];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    std::lock_guard lock(ge_async_trace_mutex);
+    if (ge_async_trace_lines.size() < 400000u) ge_async_trace_lines.emplace_back(line);
 }
 
 bool ge_async_running() noexcept {
@@ -6007,6 +6028,12 @@ bool activate_next_thread(psprecomp::AllegrexContext &ctx, const char *reason) {
                                           " sp=" + psprecomp::hex32(host_call_base_ctx->gpr[29]) + "]"
                                     : std::string{}));
     const std::int32_t previous_uid = thread_table.current_uid;
+    if (ge_async_trace()) {
+        const auto self = thread_table.threads.find(previous_uid);
+        ge_async_note("[ge-async-trace] switch from uid=%d (%s, state %d, pc %08X ra %08X) vblank=%llu\n", previous_uid, reason,
+                      self != thread_table.threads.end() ? static_cast<int>(self->second.state) : -1, ctx.pc, ctx.gpr[31],
+                      static_cast<unsigned long long>(display_vblank_index));
+    }
     promote_expired_delays();
     thread_table.continuations.erase(
         std::remove_if(thread_table.continuations.begin(), thread_table.continuations.end(),
@@ -6694,10 +6721,20 @@ bool start_next_guest_callback(psprecomp::AllegrexContext &ctx, bool begin_chain
 
 bool maybe_start_pending_guest_callback(psprecomp::AllegrexContext &ctx) {
     const auto thread = thread_table.threads.find(thread_table.current_uid);
-    if (thread == thread_table.threads.end() || thread->second.state != ThreadState::Running) return false;
+    const bool trace = ge_async_trace() && !pending_guest_callbacks[thread_table.current_uid].empty();
+    if (thread == thread_table.threads.end() || thread->second.state != ThreadState::Running) {
+        if (trace) ge_async_note("[ge-async-trace] start refused uid=%d: not running\n", thread_table.current_uid);
+        return false;
+    }
     const auto frames = async_return_frames.find(thread_table.current_uid);
-    if (frames != async_return_frames.end() && !frames->second.empty()) return false;
-    return start_next_guest_callback(ctx, true);
+    if (frames != async_return_frames.end() && !frames->second.empty()) {
+        if (trace) ge_async_note("[ge-async-trace] start refused uid=%d: %zu return frames pc=%08X\n", thread_table.current_uid,
+                                 frames->second.size(), ctx.pc);
+        return false;
+    }
+    const bool started = start_next_guest_callback(ctx, true);
+    if (trace) ge_async_note("[ge-async-trace] start uid=%d started=%d pc=%08X\n", thread_table.current_uid, started ? 1 : 0, ctx.pc);
+    return started;
 }
 
 void queue_guest_callback_chain(psprecomp::AllegrexContext &ctx,
@@ -8169,14 +8206,33 @@ void ge_async_worker_main() {
         {
             std::lock_guard lock(ge_async.mutex);
             const auto found = ge_list_table.lists.find(task.id);
+            // The run stopped at a stall without the lock. If the game moved
+            // the stall since, it saw the live stall and only stored the new
+            // value; writing the list back as stalled at the old address would
+            // leave it waiting for an update that already came, and the game
+            // waiting on the list forever (MHFU hung at boot, 2026-12-20). Run on.
+            bool run_on = false;
+            if (ok && task.stall && local.state == GeListState::Stalled && found != ge_list_table.lists.end()) {
+                const std::uint32_t latest = task.stall->load(std::memory_order_acquire);
+                if (latest != local.stall) {
+                    local.stall = latest;
+                    local.state = GeListState::Queued;
+                    ge_async.pending.push_front(GeAsyncTask{task.id, task.submitter_uid, task.stall});
+                    run_on = true;
+                }
+            }
+            if (ge_async_trace())
+                ge_async_note("[ge-async-trace] ran id=%08X ok=%d state=%d pc=%08X stall=%08X callbacks=%zu run_on=%d\n",
+                             task.id, ok ? 1 : 0, static_cast<int>(local.state), local.pc, local.stall,
+                             callbacks.size(), run_on ? 1 : 0);
             if (found != ge_list_table.lists.end()) found->second = std::move(local);
-            ge_async.live_stalls.erase(task.id);
+            if (!run_on) ge_async.live_stalls.erase(task.id);
             if (!callbacks.empty()) {
                 ge_async.completions.push_back(GeAsyncCompletion{task.submitter_uid, std::move(callbacks)});
                 ge_async.completion_count.fetch_add(1u, std::memory_order_release);
             }
             ++ge_async.completed;
-            ge_async.outstanding.fetch_sub(1u, std::memory_order_acq_rel);
+            if (!run_on) ge_async.outstanding.fetch_sub(1u, std::memory_order_acq_rel);
             if (!ok && !ge_async.fatal.load(std::memory_order_acquire)) {
                 ge_async.fatal_reason = "Asynchronous GE display-list execution failed";
                 ge_async.fatal.store(true, std::memory_order_release);
@@ -8210,16 +8266,31 @@ void ge_async_stop_worker() {
 
 void ge_async_drain_completions() {
     if (!ge_async_enabled() || ge_async.completion_count.load(std::memory_order_acquire) == 0u) return;
+    // A finished list's callbacks run as the PSP runs them, like an
+    // interrupt: on whichever thread is running at the next system call, not
+    // only on the thread that queued the list. That thread may be asleep
+    // waiting for the very signal its callback sends (MHFU stopped drawing
+    // after 19 vblanks: thread 1 waited on a semaphore, its GE callback
+    // queued behind it, 2026-12-21). Callers start them right away; left
+    // queued while no thread runs.
+    const auto current = thread_table.threads.find(thread_table.current_uid);
+    if (current == thread_table.threads.end() || current->second.state != ThreadState::Running) {
+        if (ge_async_trace()) ge_async_note("[ge-async-trace] callbacks held: uid=%d not running\n", thread_table.current_uid);
+        return;
+    }
     std::deque<GeAsyncCompletion> ready;
     {
         std::lock_guard lock(ge_async.mutex);
+        if (ge_async_trace())
+            ge_async_note("[ge-async-trace] callbacks %zu lists to uid=%d vblank=%llu\n", ge_async.completions.size(),
+                         thread_table.current_uid, static_cast<unsigned long long>(display_vblank_index));
         ready.swap(ge_async.completions);
         ge_async.completion_count.store(0u, std::memory_order_release);
     }
     while (!ready.empty()) {
         GeAsyncCompletion completion = std::move(ready.front());
         ready.pop_front();
-        auto &pending = pending_guest_callbacks[completion.submitter_uid];
+        auto &pending = pending_guest_callbacks[thread_table.current_uid];
         pending.insert(pending.end(), completion.callbacks.begin(), completion.callbacks.end());
     }
 }
@@ -8235,14 +8306,20 @@ bool ge_async_check_fatal(psprecomp::Runtime &runtime) {
     return false;
 }
 
+// The waits leave a finished list's callbacks queued: they are handed to a
+// thread only where it starts them at once (vcs_post_import_hook,
+// host_ge_settle_for_poll). Handed over here, they were stranded on a thread
+// that then went to sleep (MHFU, vblank 18, 2026-12-21).
 bool ge_async_wait_idle(psprecomp::Runtime &runtime) {
     if (!ge_async_enabled() || !ge_async.started.load(std::memory_order_acquire)) return true;
     if (ge_async.outstanding.load(std::memory_order_acquire) == 0u) {
         ge_async.last_wait_ns.store(0u, std::memory_order_release);
-        ge_async_drain_completions();
         return ge_async_check_fatal(runtime);
     }
     const auto begin = std::chrono::steady_clock::now();
+    if (ge_async_trace())
+        ge_async_note("[ge-async-trace] wait idle uid=%d outstanding=%u vblank=%llu\n", thread_table.current_uid,
+                      ge_async.outstanding.load(), static_cast<unsigned long long>(display_vblank_index));
     {
         std::unique_lock lock(ge_async.mutex);
         ++ge_async.wait_calls;
@@ -8256,13 +8333,15 @@ bool ge_async_wait_idle(psprecomp::Runtime &runtime) {
             std::memory_order_release);
     }
     runtime.memory().memory_barrier();
-    ge_async_drain_completions();
     return ge_async_check_fatal(runtime);
 }
 
 bool ge_async_wait_list(psprecomp::Runtime &runtime, std::uint32_t id) {
     if (!ge_async_enabled() || !ge_async.started.load(std::memory_order_acquire)) return true;
     const auto begin = std::chrono::steady_clock::now();
+    if (ge_async_trace())
+        ge_async_note("[ge-async-trace] wait list id=%08X uid=%d vblank=%llu\n", id, thread_table.current_uid,
+                      static_cast<unsigned long long>(display_vblank_index));
     {
         std::unique_lock lock(ge_async.mutex);
         ++ge_async.wait_calls;
@@ -8275,7 +8354,6 @@ bool ge_async_wait_list(psprecomp::Runtime &runtime, std::uint32_t id) {
         ge_async.wait_time += std::chrono::steady_clock::now() - begin;
     }
     runtime.memory().memory_barrier();
-    ge_async_drain_completions();
     return ge_async_check_fatal(runtime);
 }
 
@@ -8363,6 +8441,9 @@ void enqueue_ge_display_list(psprecomp::Runtime &runtime, psprecomp::AllegrexCon
                 (void)id;
                 if (active.start_pc == list_address && active.state != GeListState::Completed &&
                     active.state != GeListState::None && active.state != GeListState::Error) {
+                    if (ge_async_trace())
+                        ge_async_note("[ge-async-trace] busy list=%08X id=%08X state=%d pc=%08X stall=%08X\n",
+                                     list_address, id, static_cast<int>(active.state), active.pc, active.stall);
                     ctx.set_gpr(2, 0x80000021u);
                     return;
                 }
@@ -8392,6 +8473,10 @@ void enqueue_ge_display_list(psprecomp::Runtime &runtime, psprecomp::AllegrexCon
             ge_async.outstanding.fetch_add(1u, std::memory_order_release);
             ++ge_async.submitted;
         }
+        if (ge_async_trace())
+            ge_async_note("[ge-async-trace] enqueue id=%08X list=%08X stall=%08X cb=%d uid=%d vblank=%llu\n",
+                         guest_id, list_address, stall_address, callback_id, thread_table.current_uid,
+                         static_cast<unsigned long long>(display_vblank_index));
 
         if (ge_histogram_diag_enabled()) {
             std::cerr << "[ge-async] enqueue id=" << psprecomp::hex32(guest_id)
@@ -9737,6 +9822,10 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                 return;
             }
             SemaphoreRecord &semaphore = it->second;
+            if (ge_async_trace())
+                ge_async_note("[ge-async-trace] sema %d signal +%d by uid=%d ra=%08X count=%d waiters=%zu vblank=%llu\n", uid, amount,
+                              thread_table.current_uid, ctx.gpr[31], semaphore.count, semaphore.waiters.size(),
+                              static_cast<unsigned long long>(display_vblank_index));
             semaphore.count += amount;
             auto waiter = semaphore.waiters.begin();
             while (waiter != semaphore.waiters.end()) {
@@ -9760,6 +9849,10 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             ctx.set_gpr(2, 0x80020199u);
             return;
         }
+        if (ge_async_trace())
+            ge_async_note("[ge-async-trace] sema %d wait %d by uid=%d ra=%08X count=%d%s vblank=%llu\n", uid, amount,
+                          thread_table.current_uid, ctx.gpr[31], it->second.count,
+                          it->second.count >= amount ? "" : " BLOCKS", static_cast<unsigned long long>(display_vblank_index));
         if (it->second.count >= amount) {
             it->second.count -= amount;
             set_success(ctx);
@@ -13546,6 +13639,7 @@ void report_disc_read_stats() {
 }
 
 void report_present_stats() {
+    ge_report_decode_census();
     // Runtime::run() has returned but the Runtime object is still alive here.
     // Join the Stage 45.7 GE consumer now so no global worker can retain a
     // dangling Runtime pointer during process/static destruction.
@@ -13575,6 +13669,10 @@ void report_present_stats() {
                   << " completed=" << async_completed
                   << " wait_calls=" << async_wait_calls
                   << " wait_us=" << async_wait_us << "\n";
+    }
+    {
+        std::lock_guard lock(ge_async_trace_mutex);
+        for (const std::string &line : ge_async_trace_lines) std::cerr << line;
     }
 }
 
@@ -14647,5 +14745,11 @@ const bool &host_mod_input_captured() { return g_mod_input_capture; }
 void host_run_click_navigator(bool gameplay) { run_click_navigator(gameplay); }
 void host_set_menu_highlight(MenuHighlightColor color) { g_menu_highlight = color; }
 void host_set_menu_pointer(MenuPointer pointer) { g_menu_pointer = pointer; }
+bool host_ge_settle_for_poll(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (!ge_async_running() || host_call_depth > 0) return false;
+    if (!ge_async_wait_idle(runtime)) return true;
+    ge_async_drain_completions();
+    return maybe_start_pending_guest_callback(ctx);
+}
 
 } // namespace vcs

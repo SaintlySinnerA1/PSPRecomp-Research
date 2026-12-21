@@ -83,8 +83,14 @@ and the sound lagged. LEARNINGS "The third play test" has the fixes (d3a93b6),
 which the owner played: the lag was still bad, one person talked to the
 air, hunters nodded with their arms crossed, and walkers went through
 walls (the school road, the market). LEARNINGS "The fourth play test"
-has the fixes (not yet played). The lag is not gone: drawing the people
-costs the CPU about 8 ms a vblank in decoding their vertices; see there.
+has the fixes, and walkers now keep to the roads read off a ground map
+(LEARNINGS "Where the village's roads are"); not yet played. The lag is
+smaller, not gone: an exact faster vertex decode and the palette and
+rounding fixes took a village picture from 54 to 44.6 ms (median, the game
+alone) against 33.3 for full speed. Since then the GE runs on its own thread
+by default (LEARNINGS "Drawing on its own thread"): the game alone in the
+village now has a median picture of 29.6 ms against 34.0 with it off, 23%
+of pictures over budget against 57%.
 Next for the game: the town maps' look from the free camera (empty sides,
 the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the

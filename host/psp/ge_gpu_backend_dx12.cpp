@@ -3747,15 +3747,14 @@ void ge_gpu_backend_accumulate_hardware_triangles(
         }
 
         if (indexed) {
-            for (std::uint32_t index : triangle_indices) {
-                if (static_cast<std::size_t>(index) >= vertices.size()) {
-                    ++s.report.game_vertex_overflows;
-                    s.vertices.resize(first_vertex);
-                    s.indices.resize(first_index);
-                    return;
-                }
-                s.indices.push_back(index);
+            std::uint32_t largest = 0u;
+            for (std::uint32_t index : triangle_indices) largest = std::max(largest, index);
+            if (static_cast<std::size_t>(largest) >= vertices.size()) {
+                ++s.report.game_vertex_overflows;
+                s.vertices.resize(first_vertex);
+                return;
             }
+            s.indices.insert(s.indices.end(), triangle_indices.begin(), triangle_indices.end());
         }
 
         const std::uint32_t logical = std::max<std::uint32_t>(1u, transform.logical_prim_batches);

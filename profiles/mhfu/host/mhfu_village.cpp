@@ -2206,16 +2206,27 @@ constexpr unsigned kTypeHunter = 0x08u, kTypeChat = 0x0Au;  // talk lines: the h
 
 // The village's places. Nodes 0..6 are the main street from the departure
 // zone's edge (0, where hunters come in and go out) up to the plaza; the
-// rest are plaza spots and waypoints. Every link is a straight walk taken by
-// an earlier fixed route (vplanD, vroot) or a short one across the open
-// plaza; a villager blocked on one counts as there after 90 vblanks.
+// rest are plaza spots and waypoints; a villager blocked on a link counts as
+// there after 90 vblanks.
+//
+// The roads (2026-12-21; the owner: "make them use the road", "look at the
+// visible map too? See where roads actually are"): a ground map, the hunter
+// swept over the whole village with the camera looking down and the ground
+// colour round its feet read as dirt, grass or snow (run groundsweep, 1,650
+// pictures), shows the gate road as one straight dirt diagonal from 0 to the
+// plaza's corner (6), and the way to the Training School as a wide dirt road
+// along the cliff fence, joined to the gate road by the bonfire and to the
+// plaza at 11. The street's points sat on the snow and grass east of it, the
+// school route's on the snow by the houses. Every link of the street and the
+// school road is now on dirt and keeps 45 from every wall (the wall dump,
+// PSPRECOMP_MHFU_VILLAGE_WALL_DUMP); the plaza's snowy south part is open
+// ground, not a road, and its links stay.
 const Graph kVillage{
     {
-        // 1 and 2 were 45-50 from the wall north of the street (9570,8172 by
-        // 9899,8405 to 10290,8310), 1-2 through its corner: walkers going west,
-        // whose lane is on that side, stepped into it (run con1; still at its
-        // corner when 45 further south, paths2). 80 further south.
-        {9640, 8300}, {9800, 8460}, {10027, 8520}, {10150, 8600}, {10195, 8900}, {10170, 9127}, {10285, 9290},  // 0-6 street
+        // 0-6 the gate road, evenly along it (it was 0, 1-3 on the snow and
+        // grass east of the road along the wall north of it, which walkers
+        // stepped into, run con1).
+        {9640, 8300}, {9748, 8465}, {9855, 8630}, {9963, 8795}, {10070, 8960}, {10178, 9125}, {10285, 9290},
         // 7 and 12 stood behind the store's front wall (the wall from
         // 10279,9195 by 10501,9526 to 11166,9647): every walk to them went
         // through it (the owner's fourth play test: "Same with the market").
@@ -2235,20 +2246,18 @@ const Graph kVillage{
         {11050, 10150, 250, 600},   // 19 by the farm path
         {10700, 10230},             // 20
         {10450, 9650, 200, 500},    // 21
-        // 22-28: from the gate to the Training School sign (8314, 9748). The
-        // hunter's own walk there (test/route_school.txt) hugged the houses:
-        // its points sat in pockets closed by walls, and the straight walks
-        // between them went through four (the owner: they "walk thru walls
-        // like the guild school to the guildhall to get thru the gate"). Now
-        // the open way down the road, clear of every wall by 45 (a path over
-        // the floor and walls, PSPRECOMP_MHFU_VILLAGE_WALL_DUMP), walked by
-        // the hunter in run roadwalk.
-        {9600, 8860}, {9410, 9065}, {9220, 9270}, {9030, 9475}, {8840, 9680}, {8620, 9690}, {8400, 9700},
+        // 22-28: the school road, from the gate road by the bonfire (4) to the
+        // Training School sign (8314, 9748). The hunter's own walk there
+        // (test/route_school.txt) hugged the houses and went through four
+        // walls (the owner: they "walk thru walls like the guild school to
+        // the guildhall to get thru the gate"); the first fix kept off the
+        // walls but still walked the snow by the houses.
+        {9881, 9156}, {9693, 9359}, {9450, 9520}, {9200, 9620}, {8912, 9676}, {8650, 9690}, {8400, 9700},
     },
     {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {6, 8}, {7, 12}, {7, 21}, {8, 9}, {9, 10}, {11, 12}, {12, 13},
      {13, 14}, {14, 11}, {15, 16}, {16, 17}, {17, 18}, {18, 15}, {19, 20}, {20, 10}, {10, 21}, {21, 19}, {14, 18}, {10, 15},
      {13, 20}, {13, 16}, {17, 21}, {17, 8}, {9, 17}, {9, 18}, {11, 8}, {12, 21},
-     {0, 22}, {22, 23}, {23, 24}, {24, 25}, {25, 26}, {26, 27}, {27, 28}, {2, 23}},
+     {4, 22}, {22, 23}, {23, 24}, {24, 25}, {25, 26}, {26, 27}, {27, 28}, {11, 23}},
 };
 const std::vector<int> kVillageSpots = {7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 21};
 constexpr int kVillageGate = 0;

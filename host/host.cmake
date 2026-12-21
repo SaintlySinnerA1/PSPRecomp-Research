@@ -70,6 +70,14 @@ set(PSPRECOMP_HOST_SOURCES
 )
 list(TRANSFORM PSPRECOMP_HOST_SOURCES PREPEND "${PSPRECOMP_HOST_DIR}/")
 
+# -DPSPRECOMP_HOST_LINE_TABLES=ON: line tables (DWARF, no change to the code
+# generated) in the host, so a profile's host samples map to source lines
+# (PSPRECOMP_GUEST_PROFILE writes them; llvm-symbolizer --inlines reads them).
+option(PSPRECOMP_HOST_LINE_TABLES "Host line tables for profiling" OFF)
+if(PSPRECOMP_HOST_LINE_TABLES AND NOT MSVC)
+    set_source_files_properties(${PSPRECOMP_HOST_SOURCES} PROPERTIES COMPILE_OPTIONS "-gline-tables-only")
+endif()
+
 set(PSPRECOMP_HOST_INCLUDES
     "${PSPRECOMP_HOST_DIR}"
     "${PSPRECOMP_HOST_DIR}/platform"

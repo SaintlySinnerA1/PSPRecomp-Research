@@ -135,6 +135,18 @@ test.
 - Report whether it is safe as MHFU's default, and if not, what breaks.
 - Control: the same runs with it off.
 
+**Answered (Opus, 2026-12-21).** Four fixes, all inert unless the switch is
+on, except the last, which is in the shared runtime: a stall moved while the
+worker stopped is not lost; a finished list's callbacks run on whichever
+thread is running at its next system call; MHFU's frame-start wait (a loop
+with no system call, sub_088597BC) is hooked to finish the GE work first;
+and a callback started after a system call now resumes after the call, not
+at its stub (it ran the call twice: MHFU took lock 771 twice and hung at
+vblank 18). MHFU boots and plays with the switch on, pictures unchanged; the
+village median picture goes from 40.8 to 37.1 ms. `PSPRECOMP_GE_ASYNC_TRACE=1`
+keeps worker events, thread switches and semaphore traffic in memory and
+prints them at exit. Details: MHFU LEARNINGS "Drawing on its own thread".
+
 ### 7. Characters cost CPU work per piece, not GPU draw calls (taken by Opus, 2026-12-20; answered)
 
 The guess here was GPU draw calls. Measured (runs bon1/2, boff1/2, a new

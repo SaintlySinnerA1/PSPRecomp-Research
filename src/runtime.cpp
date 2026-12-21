@@ -174,6 +174,25 @@ void set_runtime_post_chained_call_hook(RuntimePostChainedCallHook hook) noexcep
 
 void set_runtime_post_import_hook(RuntimePostImportHook hook) noexcept { g_post_import_hook = hook; }
 RuntimePostImportHook runtime_post_import_hook() noexcept { return g_post_import_hook; }
+
+namespace {
+// The post-import hook may start a guest callback (an interrupt-like GE
+// callback) that resumes at ctx.pc when it returns. An import that returns
+// normally still has ctx.pc at its stub here (the generated thunk moves it to
+// the return address afterwards), so such a callback resumed at the stub and
+// ran the import again: MHFU took a lock twice and waited on itself
+// (sceKernelWaitSema 771, 2026-12-21). The hook sees the return address
+// instead; if it started nothing, the stub address comes back and the thunk
+// returns as before. An import that switched threads or redirected the pc is
+// passed through as it is.
+void run_post_import_hook(Runtime &runtime, AllegrexContext &ctx, RuntimeExecutionContextToken entry,
+                          std::uint32_t entry_pc, std::uint32_t entry_ra) {
+    const bool returns_here = runtime_execution_context_matches(entry) && ctx.pc == entry_pc;
+    if (returns_here) ctx.pc = entry_ra;
+    g_post_import_hook(runtime, ctx);
+    if (returns_here && ctx.pc == entry_ra) ctx.pc = entry_pc;
+}
+} // namespace
 void set_runtime_thread_identity(std::int32_t uid, const std::string &name) noexcept {
     if (uid != g_runtime_thread_uid) ++g_runtime_thread_switch_generation_fast;
     g_runtime_thread_uid = uid;
@@ -1303,6 +1322,9 @@ void Runtime::invoke_native_fast_path(std::uint32_t address, AllegrexContext &ct
 void Runtime::invoke_import_cached(std::uint32_t slot, std::string_view library,
                                    std::uint32_t nid, AllegrexContext &ctx) {
     if (hle_histogram_enabled_) ++hle_histogram_[hle_key(library, nid)];
+    const RuntimeExecutionContextToken entry = capture_runtime_execution_context();
+    const std::uint32_t entry_pc = ctx.pc;
+    const std::uint32_t entry_ra = ctx.gpr[31];
 
     const HleFunction *bound = slot < import_bindings_.size() ? import_bindings_[slot] : nullptr;
     if (bound == nullptr) {
@@ -1322,7 +1344,7 @@ void Runtime::invoke_import_cached(std::uint32_t slot, std::string_view library,
 
     if (g_hle_time_enabled) invoke_timed(*bound, *this, ctx, library, nid);
     else (*bound)(*this, ctx);
-    if (!stopped_ && g_post_import_hook != nullptr) g_post_import_hook(*this, ctx);
+    if (!stopped_ && g_post_import_hook != nullptr) run_post_import_hook(*this, ctx, entry, entry_pc, entry_ra);
 }
 
 void Runtime::invoke_import(std::string_view library, std::uint32_t nid, AllegrexContext &ctx) {
@@ -1331,6 +1353,9 @@ void Runtime::invoke_import(std::string_view library, std::uint32_t nid, Allegre
     // while a thread spinning on an operation the host never completes shows up
     // as a huge count on one or two wait imports.
     if (hle_histogram_enabled_) ++hle_histogram_[hle_key(library, nid)];
+    const RuntimeExecutionContextToken entry = capture_runtime_execution_context();
+    const std::uint32_t entry_pc = ctx.pc;
+    const std::uint32_t entry_ra = ctx.gpr[31];
     const auto library_it = hle_.find(library);
     const auto function_it = library_it != hle_.end()
         ? library_it->second.find(nid) : HleLibrary::const_iterator{};
@@ -1342,7 +1367,7 @@ void Runtime::invoke_import(std::string_view library, std::uint32_t nid, Allegre
     }
     if (g_hle_time_enabled) invoke_timed(function_it->second, *this, ctx, library, nid);
     else function_it->second(*this, ctx);
-    if (!stopped_ && g_post_import_hook != nullptr) g_post_import_hook(*this, ctx);
+    if (!stopped_ && g_post_import_hook != nullptr) run_post_import_hook(*this, ctx, entry, entry_pc, entry_ra);
 }
 
 AllegrexContext &Runtime::cpu() noexcept { return cpu_; }
