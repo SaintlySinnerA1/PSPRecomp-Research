@@ -4555,3 +4555,58 @@ Along the way the texture coordinates in `VSMainSkin` became `precise`
 too: unprotected, fxc may fold the 1/128 or 1/32768 into the draw's UV
 scale, and an alpha-tested edge then moves a pixel. That did not explain
 the bird (it was never a UV), but it is what the CPU computes.
+
+## 2026-12-21: Hunts got slower with GPU skinning, then much faster
+
+The village gained, but the big-monster hunt lost: 17.0 ms a picture with
+GPU skinning against 15.4 ms with it off (vblanks 12500-20000, same build).
+The game's own CPU work had dropped; the time went to `present`, waiting on
+the drawing (0.5 to 3.3 ms a vblank). `PSPRECOMP_GPU_DRAIN_DIAG=1` showed the
+graphics card itself was only 0.2 ms slower (1.9 against 1.7 ms of GPU work
+a picture), but a picture had about 1,100 batches instead of 79: the CPU was
+recording 1,100 draws.
+
+Copying the skin records from the upload heap into video memory before the
+draws (reads from the upload heap cross the PCIe bus on a discrete card)
+changed nothing measurable, and was not kept.
+
+A counter on `adjacent_batch_merge_compatible` showed why. Skin batches did
+merge with each other (88% of skin draws joined the one before), but 11%
+followed a draw drawn the old way, and each switch starts a batch. A second
+counter in front of the GPU-skin branch named those draws: their index
+stream is sparse (the used vertices span more than twice the draw's count,
+so there is no compact range and `contiguous_raw` is null). That was about a
+quarter of a hunt's character draws, and they took the slowest path of all,
+`decode_model_vertex_for_gpu` one vertex at a time.
+
+Now such a draw's used vertices are gathered into one block (the sorted
+unique indices, as the CPU fallback already lists them) and its triangles
+index that block through `occurrence_remap`.
+
+| Big-monster hunt, ms a picture | 12500-20000 | 20000-30000 | 30000-40000 |
+|---|---|---|---|
+| GPU skinning off (ft3) | 15.4 | 13.2 | 6.9 |
+| GPU skinning, before the gather (ft2) | 17.0 | 17.0 | 10.5 |
+| GPU skinning with the gather (ft5) | 10.0 | 9.4 | 6.0 |
+
+Batches a picture are back to 74, GPU work is 1.5 ms, and the scenario
+finishes in 160 s instead of about 250 s.
+
+The village, one game, vblanks 7000-10000: 16.0 ms a picture (median 15.9,
+p99 20.7, none over 33.3 ms), against 21.8 ms before the gather and 25.7 ms
+this morning. The 34-scene sweep passes (34/34) and takes 17 minutes
+instead of 22. `PSPRECOMP_GE_GPU_SKIN_SPARSE=0` leaves sparse draws on the
+CPU, for an A/B.
+
+One picture changed for good: quest1 at vblank 27900, 252,188 pixels, small
+colour steps across every textured surface, edges and the hunter's pose
+exact. It was steady (gather on: the same picture every run; off: the old
+picture every run), so it had to be explained. The fast-skin checker
+(`PSPRECOMP_GE_FAST_SKIN_CHECK=1`, extended for the test to sparse draws)
+found the CPU's fast math equal to the generic decoder on all 420 million
+vertices. Gathering only the lit or only the unlit sparse draws each gave
+the old picture exactly; only both together, the fastest run, gave the new
+one. And the gather run slowed by `PSPRECOMP_GPU_DRAIN_DIAG=1` gave the old
+picture to the pixel. Same drawing code, other speed, other picture: the
+game's lighting at that moment follows host time, like the village's
+birds. The control the rule asks for is that slowed run.

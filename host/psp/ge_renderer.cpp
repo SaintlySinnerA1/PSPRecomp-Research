@@ -2112,6 +2112,16 @@ bool gpu_skin_enabled() noexcept {
     return on;
 }
 
+// PSPRECOMP_GE_GPU_SKIN_SPARSE=0: leave draws with a sparse index stream on the
+// CPU (they are gathered into one block for GPU skinning by default).
+bool gpu_skin_sparse_enabled() noexcept {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_GE_GPU_SKIN_SPARSE");
+        return v == nullptr || *v != '0';
+    }();
+    return on;
+}
+
 // The words VSMainSkin reads (byte offsets in the record):
 //   0 flags: 1 lit, 2 skinned, 4 flip normal, weights << 8, lights << 12,
 //     tc type << 16, colour type << 18, normal type << 21, position type << 23
@@ -5159,7 +5169,12 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
         // GPU skinning: the fast skin draws (see gpu_skin_enabled) leave as raw
         // records. Triangles are built as the CPU fallback below builds them
         // (strips and fans as lists), so the batches merge exactly as before.
-        if (gpu_skin_enabled() && !flat_shading && contiguous_raw != nullptr && fast_0115_raw == nullptr &&
+        // A sparse index stream (no compact range) has its used vertices
+        // gathered into one block first: about a quarter of a hunt's character
+        // draws, and each one left on the CPU split the GPU batches around it.
+        const bool sparse_skin_candidate = !contiguous_decode && !unique_indices.empty() && gpu_skin_sparse_enabled();
+        if (gpu_skin_enabled() && !flat_shading && (contiguous_raw != nullptr || sparse_skin_candidate) &&
+            fast_0115_raw == nullptr &&
             fast_skin_enabled() && !fast_skin_check() &&
             !gpu_force_white_vertex_colors_enabled() && !gpu_geometry_debug_colors_enabled() &&
             (!effective_draw.texture_enabled || sampled_texture_ready) &&
@@ -5169,6 +5184,21 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
             std::size_t record_words = 0u;
             if (prepare_fast_skin(layout, uv_generation, cpu_lighting_effective, prepared_lighting, commands, gpu_skin))
                 record_words = build_gpu_skin_record(layout, transform, gpu_skin, record);
+            const bool gathered = contiguous_raw == nullptr;
+            const std::byte *skin_raw = reinterpret_cast<const std::byte *>(contiguous_raw);
+            std::size_t skin_raw_bytes = contiguous_raw_bytes;
+            if (record_words != 0u && gathered) {
+                thread_local std::vector<std::byte> gather;
+                gather.resize(unique_indices.size() * static_cast<std::size_t>(layout.stride));
+                for (std::size_t u = 0u; u < unique_indices.size(); ++u) {
+                    const std::uint8_t *source = memory.raw_pointer(
+                        vertex_address + unique_indices[u] * layout.stride, layout.stride);
+                    if (source == nullptr) { record_words = 0u; break; }
+                    std::memcpy(gather.data() + u * layout.stride, source, layout.stride);
+                }
+                skin_raw = gather.data();
+                skin_raw_bytes = gather.size();
+            }
             if (record_words != 0u) {
                 const bool direct = direct_nonindexed_gpu_draw_enabled() && !indexed && primitive == 3u &&
                     (count % 3u) == 0u && decode_count == count;
@@ -5176,6 +5206,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
                 if (!direct) {
                     const auto local_index = [&](std::size_t i) -> std::uint32_t {
                         if (!indexed) return static_cast<std::uint32_t>(i);
+                        if (gathered) return occurrence_remap[i];
                         return occurrence_indices[i] - contiguous_first;
                     };
                     const auto emit = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
@@ -5204,8 +5235,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
                     PhaseTimer accumulate_timer(g_ge_gpu_accumulate_ns);
                     accepted = ge_gpu_backend_accumulate_hardware_skin(
                         effective_draw, skin_hw,
-                        std::span<const std::byte>(reinterpret_cast<const std::byte *>(contiguous_raw),
-                                                   contiguous_raw_bytes),
+                        std::span<const std::byte>(skin_raw, skin_raw_bytes),
                         layout.stride, static_cast<std::uint32_t>(decode_count), triangle_indices,
                         std::span<const std::uint32_t>(record.data(), record_words));
                 }
