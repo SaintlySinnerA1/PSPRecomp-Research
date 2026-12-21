@@ -48,6 +48,9 @@ local `codex/framework-research` branch. See
 MHFU has 211 regular registrations and 61 explicit offline fallbacks.
 Coded Arms has 201 regular registrations. Both scans found zero missing
 imports. MHFU now has 55 flagged words and Coded Arms has 153.
+[All 11 MHFU MADD sites](docs/FRAMEWORK_RESEARCH.md#mhfu-madd-reachability)
+executed under controlled inputs. None ran in 34 offline scenarios.
+The private prototype leaves 44 BREAK guards. Production is unchanged.
 [Queue item 5](docs/RESEARCH_QUEUE.md) separates likely text from
 other candidates. Neither normal scan flagged likely text. Scanning
 the full Coded Arms executable segment with `--segments` found 4,778
