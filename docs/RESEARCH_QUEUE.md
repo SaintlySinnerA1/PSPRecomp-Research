@@ -102,3 +102,30 @@ test.
   same seed and script), and a hunt.
 - Report whether it is safe as MHFU's default, and if not, what breaks.
 - Control: the same runs with it off.
+
+### 7. Characters cost a draw call per piece: merge skinned draws (open, first)
+
+This is the cause of the village's sound lag (item 6 is the other half).
+The village sends the GE backend about 2,600 draws per vblank with Lively
+Pokke off, and about 3,800 with it on, at about 5 vertices each (the
+`GE GPU backend: draws= vertices=` totals in runs ft_off and ft_on2 over
+10000 vblanks). Each extra person adds roughly 170 draws per vblank, and
+GE time goes from 9.3 ms to 16.1 ms per vblank (frame-time lines). The
+game draws a picture every second vblank, so per picture that is about
+18 ms of GE work with the villagers off and 32 ms with them on, against a
+33.3 ms budget that also holds the game code.
+
+`append_or_merge_batch` (host/psp/ge_gpu_backend_dx12.cpp) merges
+neighbouring batches only when they are compatible. A skinned character's
+pieces each come with their own bone matrix, so they never merge.
+
+- Find what separates consecutive draws of one character (matrix, state,
+  texture) with a draw census of one villager (`PSPRECOMP_GE_PHASE_DIAG`
+  or new counters).
+- Make such draws mergeable (for example, matrices moved into per-draw
+  data so the state matches), or cut the fixed cost per draw.
+- Measure: draws per vblank and GE time, Lively Pokke off and on, same
+  seed and script (`PSPRECOMP_FRAME_TIME_DIAG=1`, vblanks 7000-10000,
+  `PSPRECOMP_MHFU_VILLAGE_SEED=1743865022`), and pictures before and after
+  that must match. Run all MHFU and Coded Arms regressions.
+- Control: `PSPRECOMP_DX12_BATCH_MERGE=0` shows what merging already saves.
