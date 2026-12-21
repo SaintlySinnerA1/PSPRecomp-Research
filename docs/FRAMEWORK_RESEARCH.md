@@ -6,36 +6,39 @@ That project credits our NID tables, HLE work and publication checks.
 Its port of *Work Time Fun* gives us a second example of MWo3 overlays
 and a way to test our decoder without any game files.
 
-## Verified locally — two VFPU instructions reach the unsupported path
+## VFPU products verified on 2026-12-21
 
 The [hell2k journal](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/docs/LEARNINGS.md#L109)
 reports a problem with `vcrs.t`. We checked that instruction and `vdet.p`
 against the [VFPU manual](https://pspdev.github.io/vfpu-docs/) and ran
 a standalone probe against our own [decoder](../src/decoder.cpp).
 
-To repeat it, compile a C++20 harness with `src/decoder.cpp` and the
-`include/` directory. Include `psprecomp/decoder.hpp` and pass each
-synthetic word to `psprecomp::decode_allegrex(word)`. Inspect the returned
-`mnemonic` and `kind`. All register fields are zero.
+The original probe on df9b1e2 returned `vfpu1` for both. The current
+decoder recognises the following synthetic words (zero register fields).
+Only the documented widths of the two new operations are accepted.
 
-| Word | Instruction | Observed mnemonic | Generic `OpcodeKind::Vfpu` |
+| Word | Instruction | Current mnemonic | Generic `OpcodeKind::Vfpu` |
 |---|---|---|---|
-| `0x66808000` | `vcrs.t` (partial cross product) | `vfpu1` | yes |
-| `0x67000080` | `vdet.p` (determinant) | `vfpu1` | yes |
+| `0x66808000` | `vcrs.t` (partial cross product) | `vcrs.t` | no |
+| `0x67000080` | `vdet.p` (determinant) | `vdet.p` | no |
 | `0xF2808000` | `vcrsp.t` (full cross product) | `vcrsp` | no |
 | `0x64800080` | `vdot.p` (dot product) | `vdot` | no |
 
-[Program analysis](../src/program_analysis.cpp) counts the generic kind
-as unsupported. The [code generator](../tools/codegen_main.cpp) emits
-`rt.unsupported` on the ordinary instruction path. The probe establishes
-decoder coverage only. Whether MHFU or Coded Arms reaches either
-instruction during play remains untested.
+The shared and legacy generators use the existing multiply with S.yzx
+and T.zxy for `vcrs.t`. For `vdet.p` they swap the first two T lanes and
+invert the second S lane's sign before the dot product. This preserves
+source modifiers, destination masking and saturation. See
+[codegen_policy.hpp](../include/psprecomp/codegen_policy.hpp).
 
-**Next test.** Keep the last two rows as controls. Check generated code
-with distinct input registers and an overlapping destination. For example,
-with inputs (1, 2, 3) and (4, 5, 6), the partial product should be
-(12, 12, 5) and the full product should be (−3, 6, −3). The determinant
-of the first two components should be −3. These are expected values for the proposed test.
+With Node available at configure time in a native test build, build
+`vfpu_products` and run `ctest --test-dir build -C Release -R vfpu_products`.
+The [fixture](../tests/vfpu_products.js) generates a small ELF and the
+[test](../tests/vfpu_products.cpp) runs the recompiled functions. With
+(1, 2, 3) and (4, 5, 6), the partial product is (12, 12, 5) and the
+full product is (−3, 6, −3). Using the first two components gives −3 for
+the determinant and 14 for the dot product. The fixture also checks
+overlapping registers and prefix consumption. Neither instruction was
+found in the 300 locally audited game images.
 
 ## Open question — what identifies an MWo3 overlay?
 

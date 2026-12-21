@@ -31,14 +31,6 @@ Range extent(std::uint32_t start, std::uint32_t size) {
 }
 
 std::string gap_name(const DecodedInstruction &d) {
-    // The generic vfpu1 bucket includes several suboperations. Ignore the
-    // register fields, retaining the vector size (bits 15 and 7).
-    if (d.kind == OpcodeKind::Vfpu) {
-        switch (d.word & 0xFF808080u) {
-        case 0x66808000u: return "vcrs.t";
-        case 0x67000080u: return "vdet.p";
-        }
-    }
     return d.mnemonic + "/op" + std::to_string(d.word >> 26u);
 }
 

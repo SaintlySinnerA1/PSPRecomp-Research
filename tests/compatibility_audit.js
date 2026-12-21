@@ -35,9 +35,9 @@ function fixture() {
   words(20, 1, base, 52, 0x200);
   [52, 32, 1, 40, 4, 3].forEach((v, i) => half(40 + 2 * i, v));
   words(52, 1, 0x100, base, base, 0x100, 0x120, 7, 4);
-  // Partial cross product (non-zero register fields), determinant, two
-  // supported controls, syscall, unknown major opcode and a gap outside .text.
-  words(0x100, 0x66838102, 0x67000080, 0xF2808000, 0x64800080, 12, 0xCC000000, 0x66808000);
+  // Invalid widths still produce probe sites. The corresponding valid
+  // instructions and two other products are checked separately below.
+  words(0x100, 0x66830182, 0x67008000, 0xF2808000, 0x64800080, 12, 0xCC000000, 0x66800000);
   words(0x130 + 44, base + 0x70, base + 0x84);
   words(0x170, base + 0x88, 0, 0x10005, base + 0x90, base + 0xa0);
   b.write("Demo\0", 0x188);
@@ -94,24 +94,29 @@ try {
   assert.match(run(generated), /1 registered/);
   run(["--generated", "gen", "--host", "empty"], 2);
   run([...generated, "--range", "1:2"], 2);
+  const products = fixture();
+  products.writeUInt32LE(0x66838102, 0x100); // vcrs.t with nonzero registers
+  products.writeUInt32LE(0x67000080, 0x104); // vdet.p
+  write("test.elf", products);
+  assert.equal(json([...elf, "--range", "08804000:08804010", "--strict"]).instructions.gaps, 0);
   write("test.elf", fixture());
   const image = json([...elf, "--strict"], 1);
   assert.equal(image.counts.registered, 1);
   assert.deepEqual(image.instructions, { words: 6, gaps: 3, syscalls: 1 });
   assert.equal(image.images[0].ranges, "sections");
-  assert.deepEqual(image.images[0].gaps.map(g => g.mnemonic).sort(), ["unknown/op51", "vcrs.t", "vdet.p"]);
+  assert.deepEqual(image.images[0].gaps.map(g => g.mnemonic).sort(), ["unknown/op51", "vfpu1/op25"]);
   const detailed = json([...elf, "--sites"]);
   assert.deepEqual(detailed.instructions, image.instructions);
   const sites = detailed.images[0].sites;
   assert.equal(sites.length, 3);
   assert.equal(sites[0].pc, "0x08804000");
   assert.equal(sites[0].opcode, 0x19);
-  assert.equal(sites[0].selector, (0x66838102 >>> 16) & 1023);
+  assert.equal(sites[0].selector, (0x66830182 >>> 16) & 1023);
   const tool = "probe_decoder_gaps.js";
   write("report.json", JSON.stringify(detailed));
   write("gen/generated_units.hpp", "");
   const unit = 'void synthetic_entry() {\nL_08804000:\n' +
-    '    if (condition) rt.unsupported(0x08804000u, 0x66838102u, "test");\n}\n';
+    '    if (condition) rt.unsupported(0x08804000u, 0x66830182u, "test");\n}\n';
   write("gen/generated_unit_0000.cpp", unit);
   const prep = ["report.json", "test.elf", "gen", "probe"];
   run(prep, 0, tool);
@@ -134,7 +139,7 @@ try {
   assert.deepEqual(JSON.parse(run(summary, 0, tool)).hits, ["0x08804000"]);
   write("log.err", active + "[gap-probe] hit 0x08804004\n");
   run(summary, 2, tool);
-  write("gen/generated_unit_0000.cpp", unit.replace("0x66838102", "0x67000080"));
+  write("gen/generated_unit_0000.cpp", unit.replace("0x66830182", "0x67008000"));
   run([...prep.slice(0, 3), "wrong"], 2, tool);
   run([...generated, "--sites"], 2);
   const range = ["--range", "08804008:08804010"];
@@ -150,7 +155,7 @@ try {
   assert.equal(batch.images.length, 2);
   assert.equal(batch.imports.length, 1);
   assert.equal(batch.instructions.gaps, 6);
-  assert.equal(batch.images[0].gaps.find(g => g.mnemonic === "vcrs.t").first, "0x08804000");
+  assert.equal(batch.images[0].gaps.find(g => g.mnemonic === "vfpu1/op25").first, "0x08804000");
   write("jobs.tsv", header + job + job);
   run(jobs, 2);
   // A PRX uses relative section and segment addresses. The fixture's

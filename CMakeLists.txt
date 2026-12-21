@@ -125,6 +125,21 @@ if(PSPRECOMP_BUILD_TESTS)
     add_test(NAME psprecomp_tests COMMAND psprecomp_tests)
     find_program(PSPRECOMP_NODE node)
     if(PSPRECOMP_NODE)
+        if(NOT CMAKE_CROSSCOMPILING)
+            # Compile and execute the generated instructions, including register aliases.
+            set(products_dir "${CMAKE_CURRENT_BINARY_DIR}/products-$<CONFIG>")
+            add_custom_command(OUTPUT "${products_dir}/products.cpp"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${products_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E chdir "${products_dir}"
+                        "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/vfpu_products.js"
+                COMMAND psp_recomp "${products_dir}/products.elf" "${products_dir}/products.csv"
+                        "${products_dir}/products.cpp"
+                DEPENDS psp_recomp tests/vfpu_products.js
+                VERBATIM)
+            add_executable(vfpu_products tests/vfpu_products.cpp "${products_dir}/products.cpp")
+            target_link_libraries(vfpu_products PRIVATE psprecomp_core)
+            add_test(NAME vfpu_products COMMAND vfpu_products)
+        endif()
         add_test(NAME compatibility_audit COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/compatibility_audit.js" "$<TARGET_FILE:psp_audit_image>")
     endif()

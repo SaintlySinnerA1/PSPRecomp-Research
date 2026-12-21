@@ -67,9 +67,10 @@ Pass both host directories now that the games share a host.
   has its own address space. Only images with PSP module metadata contribute
   imports. Inspect `images[].module` in JSON for stripped images.
 - A gap is a scanned word classified as `Unsupported` or generic `Vfpu`.
-  The report groups these by decoder family and major opcode, with separate
-  labels for the two [verified VFPU gaps](FRAMEWORK_RESEARCH.md). Each group
+  The report groups these by decoder family and major opcode. Each group
   gives a count and first PC per image. Syscalls have a separate count.
+  The [VFPU product tests](FRAMEWORK_RESEARCH.md) check that valid
+  `vcrs.t` and `vdet.p` no longer count as gaps.
   Ranges can include padding, tables and unreachable code. Check the PC
   against traces before treating a hit as a gameplay blocker. Loading and
   decoding alone do not prove that the code generator handles a word.
