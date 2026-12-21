@@ -27,10 +27,9 @@ research, verification and tooling go here.
 
 ## Items
 
-**Priority (2026-12-20, 21:30):** take item 7 next, then item 6, before the
-others. The owner's play tests keep hitting the village's sound lag
-("lag still exists badly with other hunters"); everything else waits on
-nothing. Finish what you have in hand first if it is nearly done.
+What the owner meets while playing (a lag, a fault on screen, a sound) is
+game work for Opus even when the fix is in shared code; such items are
+marked taken by Opus below. The research agent works outside the game.
 
 ### 1. `vsocp`: the one real VFPU instruction MHFU's code reaches unsupported (open)
 
@@ -86,7 +85,7 @@ counts like the auditor's. Teach the auditor (or the analysis) to set
 apart words that are printable ASCII inside a function body with no
 caller, and report the real ones separately.
 
-### 6. Drawing on its own thread for MHFU: `PSPRECOMP_GE_ASYNC` (open)
+### 6. Drawing on its own thread for MHFU: `PSPRECOMP_GE_ASYNC` (taken by Opus, 2026-12-20: not for the research agent)
 
 The village with Lively Pokke goes over the frame budget, and the sound
 lags (the owner's third play test, 2026-12-20). Measured with
@@ -108,7 +107,7 @@ test.
 - Report whether it is safe as MHFU's default, and if not, what breaks.
 - Control: the same runs with it off.
 
-### 7. Characters cost a draw call per piece: merge skinned draws (open, first)
+### 7. Characters cost a draw call per piece: merge skinned draws (taken by Opus, 2026-12-20: not for the research agent)
 
 This is the cause of the village's sound lag (item 6 is the other half).
 The village sends the GE backend about 2,600 draws per vblank with Lively
