@@ -26,7 +26,7 @@ LEARNINGS (how each thing was found), git log (every change).
 **Handoff for Opus (2026-12-20).** Opus remains the primary developer
 and leads MHFU gameplay. Codex handles independent framework research,
 verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
-for two confirmed decoder gaps and proposed overlay and texture tests.
+for the VFPU product tests and proposed overlay and texture tests.
 No change to the gameplay queue. Codex needs owner approval for project
 changes and uses a separate worktree when working alongside Opus.
 
@@ -36,10 +36,11 @@ local `codex/framework-research` branch. See
 MHFU has 211 regular registrations and 61 explicit offline fallbacks.
 Coded Arms has 201 regular registrations. Both scans found zero missing
 imports. MHFU now has 55 flagged words and Coded Arms has 153.
-[Research queue items 1 and 8](docs/RESEARCH_QUEUE.md) cover the original
-209 candidates and the Boomerang pitch helper. The new vsocp support
-needs regenerated MHFU main code after review. All 36 game regressions
-passed, including camp travel with the hidden display test build.
+[Research queue items 1, 2 and 8](docs/RESEARCH_QUEUE.md) cover the original
+209 candidates and the Boomerang pitch helper. Regenerate MHFU main after
+reviewing vsocp. The new vcrs.t and vdet.p support (70d439b) passed the
+compiled synthetic tests and all 36 game regressions. Neither instruction
+appears in the two games' audited ranges.
 
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x

@@ -85,12 +85,30 @@ MIT at 7dfffcd, used for item IDs. No external code was copied.
   from item 8. No real input or player saves. The later bbc1174 renderer
   changes were outside this run.
 
-### 2. `vcrs.t` and `vdet.p` (open)
+### 2. `vcrs.t` and `vdet.p` (done 2026-12-21, 70d439b)
 
-From [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md): both decode to the
-generic `vfpu1`. Neither game reaches them (no `rt.unsupported` for
-either in MHFU's or Coded Arms' generated code, 2026-12-20), so this is
-for other games. Use the test values in that note.
+**For Opus.** Review 70d439b. Neither current game needs regeneration
+for this pair. For a port with either old trap, rebuild the generator
+and regenerate the affected units. Item 1's MHFU main step still applies.
+
+The shared and legacy generators use fixed lane selectors on multiply
+for the partial cross product and a signed dot product for the
+determinant. See [the product tests](FRAMEWORK_RESEARCH.md). Original
+control on the same synthetic ELF gave two `vfpu1` traps. The updated
+scanner reports zero gaps and both recompiled functions return. Inputs
+(1, 2, 3) and (4, 5, 6) gave (12, 12, 5) and −3. Full cross and dot
+controls gave (−3, 6, −3) and 14.
+
+- All three CTest suites passed. The generated fixture also ran in
+  automatic mode and with the legacy generator. Checks include aliasing,
+  source modifiers, saturation, masks and prefix consumption. A local
+  sweep classified all 16,777,216 register and width combinations across
+  both operations. Only triple and pair respectively gained support.
+- Rescanning 300 images preserved every gap address (MHFU 55, Coded Arms
+  153). All 36 regression scenarios passed on 41fe04f with this change,
+  covering 488,458 frames. Nine used a private hidden display adapter for
+  scripted input. The games check for regressions. The synthetic fixture
+  exercises the instructions directly. No hardware comparison was run.
 
 ### 3. Overlay identity (open)
 
