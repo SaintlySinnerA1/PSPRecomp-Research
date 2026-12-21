@@ -4363,3 +4363,31 @@ on the vblanks that draw), and the GE took about 36 ms of it against a
   time, not vblanks); runs of the same speed started together match exactly.
   Compare with that strip masked (rows 240-330), or run the control in the
   same batch. The rest of the picture is identical.
+
+## 2026-12-21: Drawing on its own thread (PSPRECOMP_GE_ASYNC), not there yet
+
+A village picture alone is about 47 ms: GE 33.4, game code about 12,
+present 1.7 (run solo_new). The GE runs on the game's thread in turn with
+the game, so overlapping them is the biggest lever left. The worker for
+that exists (shared, from the VCS port) and hung MHFU at boot. Found and
+fixed so far, each only active with the switch on:
+
+- **The frame-start wait.** sub_088597BC loops on byte 0x08A62D65 with no
+  system call; the GE finish callback (0x08859768) sets it. On the PSP an
+  interrupt runs the callback; with the worker it waited for a system call
+  that the loop never makes. A hook on the function
+  (`mhfu_hle.cpp`, `vcs::host_ge_settle_for_poll`) finishes the GE work
+  and starts the callbacks first.
+- **Callbacks stranded on a sleeping thread.** They were queued for the
+  thread that submitted the list, which could be asleep waiting for the
+  very signal. Now they run on whichever thread is running at its next
+  system call, and are handed over only where they start at once.
+- **A lost stall move.** If the game moved a list's stall while the worker
+  was stopping at the old one, the list stayed stalled for good; it now runs
+  on.
+- **Still open.** The game stops drawing at vblank 18: thread 1 waits on
+  semaphore 771 (a lock taken in sub_088A5B50) that nobody releases. The
+  thread interleaving already differs from vblank 8 (loader thread 5 waits
+  on event flag 1536 instead of setting it). `PSPRECOMP_GE_ASYNC_TRACE=1`
+  shows events and thread switches for both runs (in memory; written as
+  they happen they changed the timing enough to hide the stop).

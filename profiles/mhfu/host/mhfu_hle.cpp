@@ -4,6 +4,7 @@
 #include "mhfu_hle.hpp"
 
 #include "mod_hooks.hpp"
+#include "psp_host_shared.hpp"
 #include "psprecomp/runtime.hpp"
 
 #include <cstdint>
@@ -138,7 +139,38 @@ void install_game_print(Runtime &runtime) {
 
 } // namespace
 
+namespace {
+// The game starts a frame by waiting, in a loop with no system call, for a
+// byte its GE callback sets (0x08A62D65, read by sub_088597BC). On the PSP an
+// interrupt runs the callback. With the GE on its own thread
+// (PSPRECOMP_GE_ASYNC=1) the callback waits for the game's next system call,
+// which that loop never makes: the game hung at boot (vblank 6). The hook
+// finishes the GE work and starts its callbacks before the loop.
+constexpr std::uint32_t kGeFlagWait = 0x088597BCu;
+Runtime::RecompiledFunction g_ge_flag_wait = nullptr;
+
+void ge_flag_wait_hook(Runtime &runtime, AllegrexContext &ctx) {
+    ctx.pc = kGeFlagWait;
+    if (vcs::host_ge_settle_for_poll(runtime, ctx)) return;
+    g_ge_flag_wait(runtime, ctx);
+}
+
+void install_ge_flag_wait(Runtime &runtime) {
+    const char *async = std::getenv("PSPRECOMP_GE_ASYNC");
+    if (async == nullptr || *async == '\0' || std::strcmp(async, "0") == 0) return;
+    g_ge_flag_wait = runtime.function_at(kGeFlagWait);
+    if (g_ge_flag_wait == nullptr) {
+        std::fprintf(stderr, "[mhfu] GE flag wait 0x%08X not found; the GE thread may hang the game\n", kGeFlagWait);
+        return;
+    }
+    runtime.register_function(kGeFlagWait, &ge_flag_wait_hook, "mhfu_ge_flag_wait_hook");
+    // Callers in the same generated unit must leave it to reach the hook.
+    runtime.set_guest_hook(kGeFlagWait, true);
+}
+} // namespace
+
 void install_hle(Runtime &runtime) {
+    install_ge_flag_wait(runtime);
     // Names for every MHFU import, so a missing one stops with its name.
 #define MHFU_NID(library, nid, name) runtime.nids().add(library, nid, name);
 #include "mhfu_nid_names.inc"
