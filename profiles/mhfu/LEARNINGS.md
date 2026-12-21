@@ -4272,3 +4272,68 @@ with no nods".
   the opening pair chats (node 7): it now ends by the new one. village_return
   frees 11 bodies, not 5 (every hunter's body is built at the start).
 - **Not yet checked:** a play test of all this.
+
+## 2026-12-21: Where the village's roads are (a ground map)
+
+The owner, after the wall fixes: "look at the visible map too? See where
+roads actually are?". The wall dump says where people cannot go, not where
+the road is.
+
+- **Pictures looking down.** `PSPRECOMP_LOOK_FILE` with a pitch of 0.03 a
+  vblank for 60 vblanks tilts the village camera to its steepest (1.15 rad);
+  `PSPRECOMP_MHFU_CAMERA_ZOOM=1.6`, `..._FOLLOW=0` and `..._SMOOTH=0` keep
+  the hunter at the same spot of the picture, its feet at about (710, 485)
+  of 1440x816. The game's camera (the `[mhfu] pos frame` line gives eye
+  and target) looks toward -x, -z in the village, so down in a picture is
+  toward +x, +z.
+- **The sweep.** The hunter walked every spot 160 apart that keeps 45 from
+  the walls (a path over the wall dump, greedy nearest; 650 spots, some
+  past the walkable ground, skipped after "stuck"), with a picture every 24
+  vblanks (run groundsweep, 1,650 pictures, 44,500 vblanks). The colour in
+  a ring of 45-115 pixels round the feet, read as dirt (brown or grey),
+  grass (green) or snow (white), drawn at the hunter's place, is the map.
+- **What it showed.** The gate road is one straight dirt diagonal from the
+  departure zone's edge to the plaza's corner; the street's old points
+  1-3 were on snow and grass east of it. The way to the Training School is
+  a wide dirt road along the cliff fence, from the gate road by the bonfire
+  and from the plaza; the old school route (both the hunter's own walk and
+  the first wall fix) ran on the snow by the houses. The plaza and the
+  market are dirt; the plaza's south part is snow, open ground. Pictures at
+  six spots of the new routes all show the hunter on the dirt road.
+- **The routes now.** Gate road 0-6 evenly along the diagonal; school road
+  22-28 along the dirt road, joined at 4 (by the bonfire) and 11 (plaza).
+  Every link of both is on dirt and keeps 45 from the walls.
+
+## 2026-12-21: The people's vertices, decoded faster (exactly)
+
+The lag with Lively Pokke is the GE's CPU work. The game draws a picture
+every second vblank; in the village with the extra people a picture is
+about 11,800 draws, 57,000 vertices and 41,000 GE commands (`[ge-phase]`
+on the vblanks that draw), and the GE took about 36 ms of it against a
+33.3 ms budget that also has to hold the game (about 12 ms).
+
+- **Census.** `PSPRECOMP_GE_DECODE_CENSUS=1` prints, at exit, per vertex
+  format the draws, vertices and time in the vertex decode, a least-squares
+  split into a cost per draw and per vertex, and the lights per draw. The
+  people (GE vertex types 0x000B22, 0x004B22, 0x008B22, 0x00CB22, 0x001322...:
+  u8 weights for 1-4 bones, s8 normal, s16 position, u16 UV, no vertex
+  colour) were about 80 % of the decode, 165-200 ns a vertex, lit by 3
+  directional diffuse lights (no specular, no point lights). The plain
+  unlit models (0x00111A, 0x00091A) were 70 ns a vertex.
+- **The fast path** (host/psp/ge_renderer.cpp, `decode_fast_skin`): for a
+  draw whose vertices lie in one span checked once, the same arithmetic in
+  the same order, but reading the bytes straight, and the lighting terms
+  that are the same for the whole draw (the base, each light's ambient, the
+  diffuse colour products: with no vertex colour the material is the
+  draw's) worked out once per draw; the colour rounding inline (exactly
+  lround for 0..255). `PSPRECOMP_GE_FAST_SKIN_CHECK=1` decodes every
+  vertex both ways and compares the bytes: 306 million vertices, 0 differ
+  (run fsk2_check); pictures byte-identical on, off and checking.
+  `PSPRECOMP_GE_FAST_SKIN=0` is the control.
+- **Gain** (three runs side by side, same seed, vblanks 7000-10000): vertex
+  decode 6.9 ms a vblank against 11.1, GE 19.4 against 23.5 (fsk2_on
+  against fsk2_off). The people's vertices 132 ns against 227, the plain
+  ones 64-84 against 122-138 (these include the timers and the per-draw part).
+- **What is left.** Per picture the GE still spends about 2 microseconds
+  a draw outside the decode (setup, handing to the backend, the display
+  list): about 23 ms of 11,800 draws.

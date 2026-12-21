@@ -156,4 +156,7 @@ struct GePhaseTotals {
 [[nodiscard]] GePhaseTotals ge_phase_totals() noexcept;
 void reset_ge_phase_totals() noexcept;
 
+// PSPRECOMP_GE_DECODE_CENSUS=1: prints the vertex decode census (at exit).
+void ge_report_decode_census();
+
 } // namespace vcs

@@ -13546,6 +13546,7 @@ void report_disc_read_stats() {
 }
 
 void report_present_stats() {
+    ge_report_decode_census();
     // Runtime::run() has returned but the Runtime object is still alive here.
     // Join the Stage 45.7 GE consumer now so no global worker can retain a
     // dangling Runtime pointer during process/static destruction.
