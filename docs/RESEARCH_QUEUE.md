@@ -236,15 +236,23 @@ frames after relinking with the ordinary uninstrumented main library.
 Treat the travel paths, other untested gameplay and interpreter-only
 execution as unverified. No change to the games or decoder.
 
-### 9. Overlapping generated-unit dispatch (open)
+### 9. Overlapping generated-unit dispatch (done 2026-12-21, 28d1da6)
 
-[Reproducer](../tests/overlay_identity.cpp) from item 3. Run the test
-executable with `--overlap` in the fixture directory. Exact lookup picks
-B after a swap but chained lookup executes A under both build settings.
-The adjacent-bucket control passes. No current game failure was found.
+**For Opus.** Review the runtime change on `codex/framework-research`.
+No profile edits or code regeneration needed. MHFU's main buckets end
+below its overlays. Profiles must still identify each load and call
+`unregister_range` before installing a replacement.
 
-Evaluate rejecting overlapping layouts at preparation time or disabling
-affected fast buckets on range removal. Check direct chains, nested
-calls and the outer dispatcher, including partially overlapping buckets,
-unrelated neighbors and unknown loads. Promote the diagnostic to a
-required passing regression once the framework handles this layout.
+The [overlap test](FRAMEWORK_RESEARCH.md#reproducing-the-overlay-check)
+is now required. Before the fix a chained call returned A's marker 1
+after exact lookup had switched to B. The neighboring bucket control
+passed. Both now return 2. Removal disables intersecting fast buckets
+for that runtime, preserving exact entries outside the range. Tests
+cover partial overlap across two buckets, re-registration, direct and
+indexed chains, nested and outer dispatch, and unknown images.
+
+All five CTest cases passed in both default and production builds.
+All 298 MHFU images matched fresh registrations in both orders
+(15,681,216 comparisons). Both Coded Arms scenarios and all 34 MHFU scenarios
+passed at their target frame counts. Nine scripted input cases used
+a private hidden-window build. Desktop input and audio were off.
