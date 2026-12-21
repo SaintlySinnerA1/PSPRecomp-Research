@@ -123,6 +123,18 @@ if(PSPRECOMP_BUILD_TESTS)
     target_compile_definitions(psprecomp_tests PRIVATE
         PSPRECOMP_CODEGEN_PATH="$<TARGET_FILE:psp_recomp>")
     add_test(NAME psprecomp_tests COMMAND psprecomp_tests)
+    if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+        option(PSPRECOMP_TEST_GE "Build the offscreen software and DX12 texture tests" OFF)
+        if(PSPRECOMP_TEST_GE)
+            add_executable(texture_reuse tests/texture_reuse.cpp
+                host/psp/ge_renderer.cpp host/psp/ge_gpu_backend_dx12.cpp)
+            target_include_directories(texture_reuse PRIVATE
+                host host/platform host/psp host/psp/legacy_vcs host/mod)
+            target_link_libraries(texture_reuse PRIVATE psprecomp_core d3d12 dxgi d3dcompiler dxguid gdi32)
+            add_test(NAME texture_software COMMAND texture_reuse)
+            add_test(NAME texture_dx12 COMMAND texture_reuse --dx12)
+        endif()
+    endif()
     find_program(PSPRECOMP_NODE node)
     if(PSPRECOMP_NODE)
         if(NOT CMAKE_CROSSCOMPILING)

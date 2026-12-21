@@ -106,17 +106,48 @@ range survive, and neighboring buckets retain fast dispatch. The
 [unit test](../tests/test_main.cpp) checks both sides of a bucket
 boundary, including a compiled direct call and an indexed chain.
 
-## Open question — do reused textures stay fresh?
+## Texture reuse within a frame
 
 [hell2k reports](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/docs/LEARNINGS.md#L128)
-stale pixels after overwriting texture data at the same address. Our
-renderer uses a different cache. No failure has been reproduced here.
+stale pixels after overwriting texture data at the same address. An
+independent [offscreen test](../tests/texture_reuse.cpp) reproduced
+the symptom in our DX12 renderer with RGBA8888 in both RAM and VRAM.
+The test uses the shared GE command register write and primitive renderer.
+It reads the software framebuffer or a DX12 snapshot at 480 × 272.
 
-Draw a red texture, overwrite it with blue at the same address, issue
-`TEXFLUSH` (`0xCB`) and draw again in a different rectangle. Check both
-rectangles in the same frame on software and DX12. Repeat with unchanged
-bytes as a control, then with the flush omitted to isolate its effect.
-Check RAM and VRAM separately before proposing a cache change.
+The first two sprites showed the original failure. After overwriting
+red with blue and issuing `TEXFLUSH` (`0xCB`), software drew red then
+blue. DX12 drew red twice. Rechecking on flush alone failed a longer
+sequence because DX12 queued several draws under the same key and
+looked up the final image at submission.
+
+| Same address, four sprites in one frame | Software | DX12 after fix |
+|---|---|---|
+| Rewrite unchanged red, with or without flush | All red | All red |
+| Write blue without a flush, draw twice, restore red and flush | Red, blue, blue, red | All red |
+| Write blue and flush, draw twice, restore red and flush | Red, blue, blue, red | Red, blue, blue, red |
+| Change only four central texels of a 64 × 64 image, same flushes | Red, blue, blue, red | Red, blue, blue, red |
+
+Each flush now triggers validation on the next use of a texture, even
+when the command word repeats. The first image keeps its cache key.
+Changed versions get separate keys while the original draw is pending.
+The sparse RAM edit initially failed because it fell between sampled
+lines. Validation now covers the full source. GPU framebuffer feedback
+still reads its target directly. The no-flush row records observed cache
+reuse, without assuming a particular PSP hardware result.
+
+To run on native Windows with DX12, configure with
+`-DPSPRECOMP_TEST_GE=ON`, build the `texture_reuse` target, then run
+`ctest --test-dir build -C Release -R "^texture_" --output-on-failure`.
+Adjust the build path as needed. The DX12 case fails on software fallback.
+
+**Timing check.** On the MHFU village route with seed 1, vblanks
+6000–8199, two pairs run in opposite order averaged 15.28 and 15.91 ms
+on the previous build, 15.76 and 15.78 ms with the fix. Other test
+instances shared the machine. The direction reversed between pairs.
+At vblanks 6500 and 8100 the fraction of differing pixels between
+builds (0.20–0.29%) was similar to repeat runs (0.18–0.29%). This
+checks one route and does not establish performance on other workloads.
 
 ## Source use
 

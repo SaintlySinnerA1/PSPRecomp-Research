@@ -48,10 +48,8 @@ struct GeGpuDrawDescriptor {
     // the software rasterizer -- which decodes the palette on every draw and
     // caches nothing -- never showed it.
     std::uint32_t clut_checksum{};
-    // Lightweight signature of the source texel bytes. It is deliberately NOT
-    // part of the cache key: when a PSP title streams new pixels into the same
-    // address/layout, the existing VkImage must be refreshed rather than minting
-    // a permanently new cache identity.
+    // Source texel signature. Only same-frame rewrites need a versioned
+    // cache key so earlier batches retain their original pixels.
     std::uint64_t texture_content_signature{};
     // Stage 42 host-only derived keys. The PSP state above is hashed once after
     // the per-draw CLUT checksum is known; texture lookup/signature/upload and
@@ -431,6 +429,14 @@ struct GeGpuBackendReport {
 // rendering remains authoritative during bring-up.
 [[nodiscard]] bool initialize_ge_gpu_backend(std::string &error);
 void shutdown_ge_gpu_backend() noexcept;
+void ge_gpu_backend_flush_textures() noexcept;
+
+// TEXFLUSH is an event even when the register already holds the same word.
+inline void ge_write_command(std::array<std::uint32_t, 256> &commands, std::uint32_t op) noexcept {
+    const auto command = op >> 24u;
+    commands[command] = op;
+    if (command == 0xCBu) ge_gpu_backend_flush_textures();
+}
 
 [[nodiscard]] bool ge_gpu_backend_active() noexcept;
 [[nodiscard]] bool ge_gpu_backend_transfer_ready() noexcept;
@@ -458,15 +464,11 @@ void ge_gpu_backend_observe_camera(const std::array<float, 12> &view,
     const GeGpuDrawDescriptor &draw,
     std::span<const GeGpuVertex> vertices) noexcept;
 
-// Returns true when the Vulkan-side texture cache does not yet contain the
-// complete PSP texture/CLUT state represented by this draw.
-[[nodiscard]] bool ge_gpu_backend_texture_needed(
-    const GeGpuDrawDescriptor &draw) noexcept;
+// Resolves this draw's image version and returns true if it needs decoding.
+[[nodiscard]] bool ge_gpu_backend_texture_needed(GeGpuDrawDescriptor &draw) noexcept;
 
-// Content hashing is required only once per cache entry per display interval.
-// Repeated draws of the same immutable texture in one vblank can reuse the
-// signature already validated by the first draw. Framebuffer feedback remains
-// conservative and always requests a fresh signature.
+// Validate once per frame and again after each TEXFLUSH. Framebuffer
+// feedback uses the GPU target directly and skips source hashing.
 void ge_gpu_backend_prepare_texture_keys(GeGpuDrawDescriptor &draw) noexcept;
 [[nodiscard]] bool ge_gpu_backend_texture_signature_needed(
     const GeGpuDrawDescriptor &draw) noexcept;

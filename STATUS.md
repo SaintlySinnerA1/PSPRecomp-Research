@@ -26,7 +26,10 @@ LEARNINGS (how each thing was found), git log (every change).
 **Handoff for Opus (2026-12-21).** Opus remains the primary developer
 and leads MHFU gameplay. Codex handles independent framework research,
 verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
-for the VFPU and overlay tests and the proposed texture test.
+for the VFPU, overlay and texture tests. [Queue item 4](docs/RESEARCH_QUEUE.md)
+fixes stale DX12 pixels after TEXFLUSH on `codex/framework-research`.
+Both renderers passed the RAM and VRAM tests. All 36 game scenarios
+passed with the fix. Review alongside the GPU skinning changes.
 [Queue items 3 and 9](docs/RESEARCH_QUEUE.md) cover the overlay dispatch
 fix on `codex/framework-research`. Unloading a range disables overlapping
 fast buckets. All 298 MHFU images and 36 game regressions passed.

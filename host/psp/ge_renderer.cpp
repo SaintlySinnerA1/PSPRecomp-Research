@@ -2342,47 +2342,24 @@ std::uint64_t texture_source_signature(const psprecomp::GuestMemory &memory,
     const std::uint8_t *pixels = memory.raw_pointer(texture.base, size);
     if (pixels == nullptr) return 0u;
 
-    // Full hash for small dynamic surfaces; evenly distributed cache-line
-    // samples for large world textures. Stage 40 mixed one byte at a time, so a
-    // 1 KiB validation sample executed ~1,000 dependent multiply operations.
-    // Fold eight bytes per iteration instead. The signature is process-local
-    // cache validation, not a file format, so only collision quality matters.
+    // A flush can follow a small edit anywhere in the source, including
+    // between the cache lines we used to sample for larger RAM textures.
+    // Process four independent words at once to keep the full scan cheap.
+    constexpr std::uint64_t multiplier = 0xD6E8FEB86659FD93ull;
     std::uint64_t hash = 0x9E3779B97F4A7C15ull;
-    const auto mix64 = [&hash](std::uint64_t value) noexcept {
-        hash ^= value + 0x9E3779B97F4A7C15ull + (hash << 6u) + (hash >> 2u);
-        hash *= 0xD6E8FEB86659FD93ull;
-        hash ^= hash >> 29u;
-    };
-    const auto hash_range = [&](std::size_t begin, std::size_t end) noexcept {
-        std::size_t i = begin;
-        while (i + 8u <= end) {
-            std::uint64_t word{};
-            std::memcpy(&word, pixels + i, sizeof(word));
-            mix64(word);
-            i += 8u;
+    std::size_t i = 0;
+    if (size >= 32) {
+        std::uint64_t lanes[] = {hash, hash + 1, hash + 2, hash + 3};
+        for (; i + 32 <= size; i += 32) {
+            std::uint64_t words[4];
+            std::memcpy(words, pixels + i, sizeof words);
+            for (unsigned j = 0; j < 4; ++j)
+                lanes[j] = std::rotl(lanes[j] ^ words[j], 27) * multiplier;
         }
-        if (i < end) {
-            std::uint64_t tail = 0u;
-            std::memcpy(&tail, pixels + i, end - i);
-            mix64(tail ^ (static_cast<std::uint64_t>(end - i) << 56u));
-        }
-    };
-    // VRAM textures are the dynamic ones (glyph atlases, CPU-drawn images),
-    // and VRAM is only 2 MiB, so hash them whole: MHFU writes a new 4-bit
-    // glyph (the Elder's ★) into a 32 KiB atlas that the samples missed,
-    // and the old atlas stayed cached.
-    const bool in_vram = (texture.base & 0x1F000000u) == 0x04000000u;
-    if (size <= 4096u || (in_vram && size <= 512u * 1024u)) {
-        hash_range(0u, size);
-    } else {
-        constexpr std::size_t blocks = 16u;
-        constexpr std::size_t block_bytes = 64u;
-        for (std::size_t block = 0u; block < blocks; ++block) {
-            const std::size_t center = (size - 1u) * block / (blocks - 1u);
-            const std::size_t begin = center > block_bytes / 2u ? center - block_bytes / 2u : 0u;
-            hash_range(begin, std::min(size, begin + block_bytes));
-        }
+        for (auto lane : lanes) hash = std::rotl(hash ^ lane, 31) * multiplier;
     }
+    for (; i < size; ++i)
+        hash = (hash ^ pixels[i]) * 1099511628211ull;
     hash ^= static_cast<std::uint64_t>(size) +
             (static_cast<std::uint64_t>(texture.width) << 32u) + texture.height;
     hash *= 1099511628211ull;
