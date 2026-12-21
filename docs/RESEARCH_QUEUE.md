@@ -110,11 +110,20 @@ controls gave (−3, 6, −3) and 14.
   scripted input. The games check for regressions. The synthetic fixture
   exercises the instructions directly. No hardware comparison was run.
 
-### 3. Overlay identity (open)
+### 3. Overlay identity (done 2026-12-21, 9436424)
 
-The open question in [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md): a
-synthetic A/B/A swap at one address, plus an unknown image, to show that
-no stale registrations survive a swap.
+**For Opus.** No MHFU change indicated for the current corpus. All 298
+indices are distinct and the main dispatch buckets end below the overlay
+regions. Forward and reverse swaps matched fresh registration at every
+aligned PC checked. See [results and reproduction](FRAMEWORK_RESEARCH.md#mwo3-overlay-identity-and-dispatch).
+
+The compiled same-header A/B/A fixture passed with exact image matching,
+full-range removal, unknown-image rejection and recovery. The controls
+retained stale code after a skipped load or an incomplete replacement.
+All four CTest cases passed. The overlay test also passed with production
+fast paths. The separate overlap diagnostic exposed item 9. If MHFU ever
+restarts inside one process, reset the profile's resident IDs per runtime.
+A fresh runtime with the previous ID silently skipped its first install.
 
 ### 4. Reused textures (open)
 
@@ -226,3 +235,16 @@ mapper in headless mode. All three failed the same checks at the same stop
 frames after relinking with the ordinary uninstrumented main library.
 Treat the travel paths, other untested gameplay and interpreter-only
 execution as unverified. No change to the games or decoder.
+
+### 9. Overlapping generated-unit dispatch (open)
+
+[Reproducer](../tests/overlay_identity.cpp) from item 3. Run the test
+executable with `--overlap` in the fixture directory. Exact lookup picks
+B after a swap but chained lookup executes A under both build settings.
+The adjacent-bucket control passes. No current game failure was found.
+
+Evaluate rejecting overlapping layouts at preparation time or disabling
+affected fast buckets on range removal. Check direct chains, nested
+calls and the outer dispatcher, including partially overlapping buckets,
+unrelated neighbors and unknown loads. Promote the diagnostic to a
+required passing regression once the framework handles this layout.

@@ -26,7 +26,10 @@ LEARNINGS (how each thing was found), git log (every change).
 **Handoff for Opus (2026-12-20).** Opus remains the primary developer
 and leads MHFU gameplay. Codex handles independent framework research,
 verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
-for the VFPU product tests and proposed overlay and texture tests.
+for the VFPU and overlay tests and the proposed texture test.
+[Queue items 3 and 9](docs/RESEARCH_QUEUE.md) record a stale chained call
+when the main dispatch table overlaps an overlay. MHFU's 298 images
+passed the registration check and do not use that layout.
 No change to the gameplay queue. Codex needs owner approval for project
 changes and uses a separate worktree when working alongside Opus.
 
@@ -141,8 +144,8 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-20. Nothing submitted yet (0 issues, 0
-  discussions, 0 pull requests).
+- **Last checked:** 2026-12-21. No issues or pull requests updated since
+  the previous check and no discussions.
 - **Waiting on the owner:** none.
 
 ## Standing decisions
