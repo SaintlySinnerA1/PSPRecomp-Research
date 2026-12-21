@@ -519,11 +519,22 @@ private:
         // worker whose OS thread starts after the first publish must still run
         // that first batch instead of sleeping until the second one.
         std::uint64_t seen = 0u;
+        // Every batch wakes every parked worker (atomic notify_all), but a
+        // batch may need only a few. A worker that was not one of them goes
+        // straight back to sleep: spinning for milliseconds, fifteen of them on
+        // a 16-thread CPU, took the cores the participants and the GE thread
+        // needed, and a new area's texture decodes then cost 15-30 ms more
+        // than decoding them on one thread.
+        static const bool idle_spin = [] {
+            const char *v = std::getenv("PSPRECOMP_POOL_IDLE_SPIN");
+            return v != nullptr && *v != '\0' && *v != '0';
+        }();
+        bool spin_first = true;
         for (;;) {
             unsigned spins = 0u;
             while (generation_.load(std::memory_order_acquire) == seen) {
                 if (stopping_.load(std::memory_order_acquire)) return;
-                if (spins++ < kWorkerSpins) {
+                if (spin_first && spins++ < kWorkerSpins) {
                     raster_cpu_relax();
                     continue;
                 }
@@ -541,6 +552,9 @@ private:
                 run_available_chunks(worker_index);
                 if (pending_.fetch_sub(1u, std::memory_order_acq_rel) == 1u)
                     pending_.notify_one();
+                spin_first = true;
+            } else {
+                spin_first = idle_spin;
             }
         }
     }

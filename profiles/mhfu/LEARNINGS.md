@@ -4656,3 +4656,28 @@ with it in one pair of runs (18.5 against 17.4 ms, within this machine's
 run-to-run noise of about 1 ms), so it stays on for now.
 
 MHFU 34/34 with the heaps (sweep tag heaps); the only pictures that moved are quest1's two timing pictures. Coded Arms boot, training, real save PASS.
+
+## 2026-12-21: Worker threads that were not needed went back to sleep
+
+The rest of the hall's first picture was texture decoding on the worker
+pool (`RowWorkerPool`), slower than decoding on one thread. Each batch
+wakes every parked worker (`atomic::notify_all`, 15 workers on the Ryzen 9
+5980HX's 16 threads) though a texture uses only some of them, and every
+woken worker then spun about a millisecond or more (`kWorkerSpins`) before
+parking again: fifteen spinning threads took the cores the participants and
+the GE thread needed. Now a worker that was not part of the batch parks at
+once; participants still spin, to stay ready for the next texture.
+`PSPRECOMP_POOL_IDLE_SPIN=1` restores the old spin.
+
+| Hall, one game, two runs each | First picture of the hall | Hall average a vblank |
+|---|---|---|
+| idle workers spin (before) | 66, 46 ms | 6.32, 6.29 ms |
+| idle workers park (now) | 24, 24 ms | 7.76, 6.89 ms |
+| one thread (`PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE=0`) | 25, 20 ms | 6.70, 6.27 ms |
+
+The village, two runs each: average 16.9, 17.8 ms against 17.0, 16.8 ms
+before (this machine's noise is about 1 ms); p99 23.8, 25.7 against 21.5,
+22.5, higher in both runs, which wants a closer look; worst picture 112-114
+against 92-128 ms. Kept for the spike, with the switch to undo it.
+
+MHFU 34/34 (sweep tag pool); the only stable picture that moved is quest1 27900, the known timing picture. Coded Arms boot, training, real save PASS.

@@ -97,7 +97,8 @@ village averages 25.7 ms a picture (1.8% over 33.3 ms), a big monster hunt
 indexed draws included: the village averages 16.0 ms (none over), the big
 monster hunt 10.0 ms. Textures are placed in shared heaps: the worst picture
 entering the village fell from about 200 ms to about 90 ms, the Gathering
-Hall's first picture from 116 ms to 31-57 ms.
+Hall's first picture from 116 ms to 24 ms (texture heaps, and worker threads
+not needed for a texture go back to sleep).
 Next for the game: the town maps' look from the free camera (empty sides,
 the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the

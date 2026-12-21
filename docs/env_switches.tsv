@@ -88,25 +88,25 @@ PSPRECOMP_GE_BACKEND	host/platform/vcs_config.cpp:789	profiles/vcs/host/vcs_conf
 PSPRECOMP_GE_DECODE_CENSUS	host/psp/ge_renderer.cpp:178		
 PSPRECOMP_GE_DIAG	host/psp/vcs_profile.cpp:6659	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_DIRECT_NONINDEXED_DRAW	host/psp/ge_renderer.cpp:325	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_GE_FAST_SKIN	host/psp/ge_renderer.cpp:1953		
-PSPRECOMP_GE_FAST_SKIN_CHECK	host/psp/ge_renderer.cpp:1957		
+PSPRECOMP_GE_FAST_SKIN	host/psp/ge_renderer.cpp:1967		
+PSPRECOMP_GE_FAST_SKIN_CHECK	host/psp/ge_renderer.cpp:1971		
 PSPRECOMP_GE_GPU_COLOR_PREVIEW	host/platform/vcs_config.cpp:807	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_config.cpp profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_GPU_DUMP_PATH	host/psp/vcs_profile.cpp:7361	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_GPU_DUMP_VBLANK	host/platform/vcs_config.cpp:815	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_config.cpp profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_GPU_FORCE_WHITE_VERTEX	host/psp/ge_renderer.cpp:3715	profiles/vcs/host/ge_renderer.cpp	
+PSPRECOMP_GE_GPU_FORCE_WHITE_VERTEX	host/psp/ge_renderer.cpp:3729	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_GPU_GEOMETRY_DEBUG_COLORS	host/platform/vcs_config.cpp:811	host/psp/ge_renderer.cpp profiles/vcs/host/ge_renderer.cpp profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_GE_GPU_HW_CULL	host/psp/ge_renderer.cpp:267	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_GE_GPU_HW_LIT	host/psp/ge_renderer.cpp:4902	profiles/vcs/host/ge_renderer.cpp	
+PSPRECOMP_GE_GPU_HW_LIT	host/psp/ge_renderer.cpp:4916	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_GPU_HW_TRANSFORM	host/psp/ge_renderer.cpp:239	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_GE_GPU_SKIN	host/psp/ge_renderer.cpp:2109	profiles/mhfu/host/mhfu_hle.cpp	
-PSPRECOMP_GE_GPU_SKIN_SPARSE	host/psp/ge_renderer.cpp:2119		
-PSPRECOMP_GE_GPU_SKIP_DISPLAYED_RASTER	host/psp/ge_renderer.cpp:2228	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_GE_GPU_SKIP_OWNED_RASTER	host/psp/ge_renderer.cpp:2224	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_GE_GPU_SKIP_SOFTWARE_RASTER	host/psp/ge_renderer.cpp:2213	profiles/vcs/host/ge_renderer.cpp	
+PSPRECOMP_GE_GPU_SKIN	host/psp/ge_renderer.cpp:2123	profiles/mhfu/host/mhfu_hle.cpp	
+PSPRECOMP_GE_GPU_SKIN_SPARSE	host/psp/ge_renderer.cpp:2133		
+PSPRECOMP_GE_GPU_SKIP_DISPLAYED_RASTER	host/psp/ge_renderer.cpp:2242	profiles/vcs/host/ge_renderer.cpp	
+PSPRECOMP_GE_GPU_SKIP_OWNED_RASTER	host/psp/ge_renderer.cpp:2238	profiles/vcs/host/ge_renderer.cpp	
+PSPRECOMP_GE_GPU_SKIP_SOFTWARE_RASTER	host/psp/ge_renderer.cpp:2227	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_GPU_STAGE_VERTICES	host/psp/ge_renderer.cpp:228	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_GPU_TEXTURE_CACHE_MB	host/platform/vcs_config.cpp:803	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_GE_GPU_TEXTURE_DECODE_LIMIT	host/platform/vcs_config.cpp:800	profiles/vcs/host/vcs_config.cpp	
-PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE	host/psp/ge_renderer.cpp:2840	profiles/vcs/host/ge_renderer.cpp	
+PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE	host/psp/ge_renderer.cpp:2854	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PARALLEL_VERTEX_DECODE	host/psp/ge_renderer.cpp:298	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PARALLEL_VERTEX_MAX_WORKERS	host/psp/ge_renderer.cpp:358	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PARALLEL_VERTEX_THRESHOLD	host/psp/ge_renderer.cpp:336	profiles/vcs/host/ge_renderer.cpp	
@@ -253,6 +253,7 @@ PSPRECOMP_PHYSICS_VCALL_CENSUS_OUTER_PC	host/psp/vcs_profile.cpp:6979	profiles/v
 PSPRECOMP_PHYSICS_VCALL_CENSUS_RA	host/psp/vcs_profile.cpp:6981	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_PHYSICS_VCALL_CENSUS_START_VBLANK	host/psp/vcs_profile.cpp:6798	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_POKE_FILE	host/psp/vcs_profile.cpp:3939		PSPRECOMP_POKE_FILE=<path>: lines of "address value" (value with a '.' is a float, otherwise a u32) written once when the file appears, which is then deleted. For trying out memory edits on a live game. The file is first renamed out of the way, which fails while whoever writes it still has it open; 
+PSPRECOMP_POOL_IDLE_SPIN	host/psp/ge_renderer.cpp:529		
 PSPRECOMP_POS_TRACE	profiles/codedarms/host/codedarms_adapter_moved.inc:146		PSPRECOMP_POS_TRACE=1: one line per game frame with the local player's position (+0x1E0) and yaw, for checking movement speed per frame.
 PSPRECOMP_PRESENT_DIAG	host/psp/vcs_profile.cpp:11008		
 PSPRECOMP_PROFILE_DISPATCH	src/runtime.cpp:231		
