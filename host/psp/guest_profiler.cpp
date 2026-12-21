@@ -2,6 +2,7 @@
 #include "game_adapter.hpp"
 
 #include "guest_symbols.hpp"
+#include "psp_host_shared.hpp"
 #include "psprecomp/runtime.hpp"
 
 #include <algorithm>
@@ -49,6 +50,8 @@ std::thread g_thread;
 // The guest runs on the thread that installed the profiler; its native
 // instruction pointer is sampled too (host time: GE translation, HLE...).
 HANDLE g_guest_thread = nullptr;
+std::atomic<HANDLE> g_ge_thread{nullptr};
+bool g_sample_ge = false;
 std::uintptr_t g_module_base = 0u;
 std::uintptr_t g_module_size = 0u;
 std::unordered_map<std::uint32_t, std::uint64_t> g_host_rva_counts;
@@ -92,6 +95,13 @@ std::uint32_t first_exe_return(const std::uint64_t *slots, std::size_t count, st
 }
 #endif
 double g_report_seconds = 10.0;
+// PSPRECOMP_GUEST_PROFILE_VBLANKS=period:first[:count[:from]]: sample only
+// while the displayed vblank index modulo period is first..first+count-1
+// (and the index is at least from), to look at work that runs only on some
+// vblanks (a spike every 20 vblanks hides in a whole-run profile; the host
+// tables add up from boot). 1:0:1:7000 samples everything from vblank 7000.
+// Read while the game thread is suspended.
+std::uint64_t g_vblank_period = 0u, g_vblank_first = 0u, g_vblank_count = 1u, g_vblank_from = 0u;
 std::string g_report_file;
 
 void pre_dispatch(psprecomp::Runtime &, psprecomp::AllegrexContext &ctx, std::uint32_t pc, std::int32_t) {
@@ -191,22 +201,30 @@ void sampler_main() {
         std::this_thread::sleep_for(std::chrono::microseconds(1000));
         ++samples;
 #ifdef _WIN32
-        if (g_guest_thread != nullptr && SuspendThread(g_guest_thread) != static_cast<DWORD>(-1)) {
+        const HANDLE target = g_sample_ge ? g_ge_thread.load() : g_guest_thread;
+        if (target != nullptr && SuspendThread(target) != static_cast<DWORD>(-1)) {
+            if (g_vblank_period != 0u &&
+                (vcs::host_display_vblank_index() < g_vblank_from ||
+                 (vcs::host_display_vblank_index() + g_vblank_period - g_vblank_first) % g_vblank_period >= g_vblank_count)) {
+                ResumeThread(target);
+                --samples;
+                continue;
+            }
             CONTEXT context{};
             context.ContextFlags = CONTEXT_CONTROL;
             std::uintptr_t outside_rip = 0u;
-            std::array<std::uint64_t, 512> stack_copy{};
+            static std::array<std::uint64_t, 8192> stack_copy{};  // 64 KB: driver and DXGI waits sit deep below the exe frame
             std::size_t stack_slots = 0u;
             std::uint32_t sample_rva = 0xFFFFFFFFu;
-            if (GetThreadContext(g_guest_thread, &context)) {
+            if (GetThreadContext(target, &context)) {
                 const std::uintptr_t rip = static_cast<std::uintptr_t>(context.Rip);
-                if (rip >= g_module_base && rip - g_module_base < 0x80000000u) {
+                // No map updates (heap allocations) until the thread runs
+                // again: a suspended thread holding the heap lock would
+                // deadlock the sampler and, through it, the game.
+                if (rip >= g_module_base && rip - g_module_base < 0x80000000u)
                     sample_rva = static_cast<std::uint32_t>(rip - g_module_base);
-                    ++g_host_rva_counts[sample_rva];
-                } else {
-                    ++g_host_rva_counts[0xFFFFFFFFu];  // outside the exe (system/driver DLLs)
-                    outside_rip = rip;
-                }
+                else
+                    outside_rip = rip;  // outside the exe (system/driver DLLs)
                 {
                     // Copy only (no lookups that could take a lock the
                     // suspended thread holds); read after it resumes.
@@ -220,7 +238,8 @@ void sampler_main() {
                     }
                 }
             }
-            ResumeThread(g_guest_thread);
+            ResumeThread(target);
+            if (sample_rva != 0xFFFFFFFFu || outside_rip != 0u) ++g_host_rva_counts[sample_rva];
             if (stack_slots != 0u) {
                 std::size_t at = 0u;
                 const std::uint32_t caller1 = first_exe_return(stack_copy.data(), stack_slots, &at);
@@ -321,6 +340,19 @@ void guest_profiler_install(psprecomp::Runtime &runtime) {
     if (env == nullptr || *env == '\0') return;
     g_report_seconds = std::max(1.0, std::atof(env));
     if (const char *file = std::getenv("PSPRECOMP_GUEST_PROFILE_FILE"); file != nullptr) g_report_file = file;
+    if (const char *which = std::getenv("PSPRECOMP_GUEST_PROFILE_THREAD"); which != nullptr && std::strcmp(which, "ge") == 0)
+        g_sample_ge = true;
+    if (const char *v = std::getenv("PSPRECOMP_GUEST_PROFILE_VBLANKS"); v != nullptr && *v != '\0') {
+        unsigned long long period = 0, first = 0, count = 1, from = 0;
+        if (std::sscanf(v, "%llu:%llu:%llu:%llu", &period, &first, &count, &from) >= 2 && period != 0u && count != 0u) {
+            g_vblank_period = period;
+            g_vblank_first = first % period;
+            g_vblank_count = count;
+            g_vblank_from = from;
+            std::cerr << "[guest-profile] only vblanks " << g_vblank_first << ".." << (g_vblank_first + count - 1u)
+                      << " of every " << period << ", from " << from << "\n";
+        }
+    }
     g_runtime = &runtime;
 #ifdef _WIN32
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_guest_thread,
@@ -339,6 +371,16 @@ void guest_profiler_install(psprecomp::Runtime &runtime) {
     g_thread = std::thread(sampler_main);
     std::cerr << "[guest-profile] sampling every 1 ms, report every " << g_report_seconds << " s"
               << (guest_symbols_loaded() ? "" : " (no symbols loaded: addresses only)") << "\n";
+}
+
+void guest_profiler_register_ge_thread() {
+#ifdef _WIN32
+    HANDLE handle = nullptr;
+    if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &handle,
+                        THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0)) {
+        if (HANDLE old = g_ge_thread.exchange(handle); old != nullptr) CloseHandle(old);
+    }
+#endif
 }
 
 void guest_profiler_shutdown() {

@@ -84,8 +84,23 @@ foreach ($k in $Env.Keys) { Set-Item -Path "env:$k" -Value $Env[$k] }
 $err = Join-Path $runs "$Name.err"
 $out = Join-Path $runs "$Name.out"
 $t0 = Get-Date
-$p = Start-Process -FilePath $exePath -ArgumentList "`"$($g.Boot)`"", "`"$($g.Root)`"" -WorkingDirectory (Split-Path $exePath) `
-    -RedirectStandardError $err -RedirectStandardOutput $out -PassThru -NoNewWindow
+# cmd does the redirection, as play_mhfu.cmd does. Start-Process's own
+# -RedirectStandardError wrote each piece of every log line through to the
+# disk: one fprintf line cost about 20 ms against 0.3 ms this way (measured
+# 2026-12-21), so every logged line stalled the game. The position log
+# (PSPRECOMP_MHFU_LOG_POS=20) put a 25 ms hitch on every 20th vblank of
+# every timing run.
+$cmdLine = "`"`"$exePath`" `"$($g.Boot)`" `"$($g.Root)`" > `"$out`" 2> `"$err`"`""
+$shell = Start-Process -FilePath "$env:ComSpec" -ArgumentList '/d', '/s', '/c', $cmdLine -WorkingDirectory (Split-Path $exePath) `
+    -PassThru -WindowStyle Hidden
+$p = $null
+$exeName = [System.IO.Path]::GetFileName($exePath)
+for ($i = 0; $i -lt 100 -and -not $p; $i++) {
+    $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($shell.Id) AND Name='$exeName'" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($child) { $p = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue }
+    if (-not $p) { if ($shell.HasExited) { break }; Start-Sleep -Milliseconds 100 }
+}
+if (-not $p) { $p = $shell }  # the game never started (or ended at once): wait on cmd
 try { $p.PriorityClass = 'BelowNormal' } catch {}
 $deadline = (Get-Date).AddMinutes($TimeoutMin)
 while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
@@ -95,6 +110,7 @@ while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
 }
 Start-Sleep -Seconds 2
 Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $shell.Id -Force -ErrorAction SilentlyContinue
 $seconds = [int]((Get-Date) - $t0).TotalSeconds
 
 $ppms = Get-ChildItem $shots -Filter *.ppm | Sort-Object { [int]($_.BaseName -replace '\D', '') }

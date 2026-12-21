@@ -21,5 +21,10 @@ namespace vcs {
 // Call after install_profile() (which resets the runtime hooks).
 void guest_profiler_install(psprecomp::Runtime &runtime);
 void guest_profiler_shutdown();
+// Called by the GE worker thread at its start. With
+// PSPRECOMP_GUEST_PROFILE_THREAD=ge the sampler takes its host samples (the
+// .host.txt, .outside.txt and .stacks.txt tables) from that thread instead
+// of the game thread; the guest function report is then meaningless.
+void guest_profiler_register_ge_thread();
 
 } // namespace vcs

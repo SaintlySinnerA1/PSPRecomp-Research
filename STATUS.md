@@ -91,7 +91,12 @@ rounding fixes took a village picture from 54 to 44.6 ms (median, the game
 alone) against 33.3 for full speed. Since then the GE runs on its own thread
 by default (LEARNINGS "Drawing on its own thread"): the game alone in the
 village now has a median picture of 29.6 ms against 34.0 with it off, 23%
-of pictures over budget against 57%.
+of pictures over budget against 57%. The hitch every 20 vblanks in the
+timing runs was the test harness's own log writes, not the game (LEARNINGS
+"The hitch every 20 vblanks"), and the shaders now come from a cache: 8.3 s
+off every start. Measured without that hitch, one game at a time: the
+village averages 25.7 ms a picture (1.8% over 33.3 ms), a big monster hunt
+14.7 ms (0.1%).
 Next for the game: the town maps' look from the free camera (empty sides,
 the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the

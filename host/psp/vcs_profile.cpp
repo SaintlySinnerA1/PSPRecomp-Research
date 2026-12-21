@@ -4,6 +4,7 @@
 #include "game_adapter.hpp"
 #include "nav/nav_grid.hpp"
 #include "psp_host_shared.hpp"
+#include "guest_profiler.hpp"
 #include "audio_output.hpp"
 #include "display_window.hpp"
 #include "vcs_camera_input.hpp"
@@ -7262,6 +7263,10 @@ struct FrameTimeStats {
     // Frame limiter sleep (it runs after the line is printed, so this is the
     // previous vblank's sleep).
     std::chrono::steady_clock::duration sleep_time{};
+    // The game adapter's per-vblank work (host::game().after_frame: camera,
+    // villagers, controls...). Like sleep_time it runs after the line is
+    // printed, so a line shows the previous vblank's.
+    std::chrono::steady_clock::duration hooks_time{};
     // Wall time between the last two images put on screen (what the eye sees).
     std::int64_t present_gap_us{};
     std::chrono::steady_clock::time_point last_present{};
@@ -8174,6 +8179,7 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
 
 void ge_async_worker_main() {
     ge_async_worker_thread = true;
+    guest_profiler_register_ge_thread();
     for (;;) {
         GeAsyncTask task{};
         GeListRecord local{};
@@ -10824,6 +10830,8 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                            << " io_us=" << io_us
                            << " sleep_us=" << std::chrono::duration_cast<std::chrono::microseconds>(
                                   frame_time_stats.sleep_time).count()
+                           << " hooks_us=" << std::chrono::duration_cast<std::chrono::microseconds>(
+                                  frame_time_stats.hooks_time).count()
                            << " present_gap_us=" << frame_time_stats.present_gap_us
                            << " cpu_us=" << (ge_async_running()
                                 ? (frame_us > present_us + io_us ? frame_us - present_us - io_us : 0)
@@ -10928,6 +10936,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             frame_time_stats.ge_time = std::chrono::steady_clock::duration{};
             frame_time_stats.present_time = std::chrono::steady_clock::duration{};
             frame_time_stats.sleep_time = std::chrono::steady_clock::duration{};
+            frame_time_stats.hooks_time = std::chrono::steady_clock::duration{};
             io_host_time_this_vblank = std::chrono::steady_clock::duration{};
             frame_time_stats.ge_calls = 0u;
         }
@@ -10942,7 +10951,11 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         dump_ram_if_requested(rt.memory());
         host::game().before_input(rt.memory());
         run_test_harness(rt.memory());
-        host::game().on_vblank(rt.memory());
+        {
+            const auto hooks_start = std::chrono::steady_clock::now();
+            host::game().on_vblank(rt.memory());
+            frame_time_stats.hooks_time += std::chrono::steady_clock::now() - hooks_start;
+        }
         ge_gpu_backend_set_display_framebuffer(display_state.frame_buffer);
         project2dfx_render_frame(
             rt.memory(), ctx.gpr[28], display_vblank_index, display_state.frame_buffer);
@@ -10973,7 +10986,11 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         const auto sleep_before = frame_time_stats.sleep_time;
         if (pace_before_present) limit_frame_rate();
         const auto limiter_sleep = frame_time_stats.sleep_time - sleep_before;
-        if (host::game().after_frame(rt.memory())) gpu_frame_ready = true;
+        {
+            const auto hooks_start = std::chrono::steady_clock::now();
+            if (host::game().after_frame(rt.memory())) gpu_frame_ready = true;
+            frame_time_stats.hooks_time += std::chrono::steady_clock::now() - hooks_start;
+        }
         // VCS only fills the displayed framebuffer on every other vblank, so the
         // GPU path produces a frame at half the vblank rate. Presenting the
         // software framebuffer in between alternated two differently scaled

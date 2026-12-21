@@ -4436,3 +4436,60 @@ together at the same speed match there exactly.
 The shader compiler (D3DCOMPILER_47) is 8% of a whole village run's host
 samples: the five GE shaders are compiled at start-up, every start. A disk
 cache of the compiled bytecode would cut seconds off the boot.
+
+## 2026-12-21: The hitch every 20 vblanks was the test harness's log writes
+
+With the GE on its own thread, the slowest pictures came on a beat: every
+20th vblank took about 55 ms against 27 (and every 600th more). Drawing,
+the GPU and sound were ruled out each by a direct test (GPU waits logged
+over 3 ms: none; sound off: the same beat). Profiling only those vblanks
+(`PSPRECOMP_GUEST_PROFILE_VBLANKS=20:0:2:7000`) showed the game thread
+waiting in ntdll; timing MHFU's per-vblank hook (`hooks_us` on the
+frame-time line, then `PSPRECOMP_MHFU_SLOW_HOOK_DIAG` on its pieces) put
+23 ms on one block: the position log, one `fprintf` every 20 vblanks.
+Start-Process's redirection wrote each piece of a line through to the
+disk: 20.5 ms a line, against 0.34 ms through cmd's (the play launcher's)
+and 0.005 ms for one `cerr.write` of a whole line (writecost test).
+run_game.ps1 now redirects through cmd. With the position log still on,
+the 20th vblank is 31.1 ms against 30.0 for the others; before, 56.9.
+
+So the owner's play (play_mhfu.cmd) never had this hitch, and every timing
+run before today carried it: their p90 and p99 were worse than play. The
+stack scan in the profiler named callers that were stale return addresses
+left in reused stack space (run_click_navigator, then
+display_window_set_gameplay); timing the blocks found the real one.
+
+## 2026-12-21: Shaders from a cache: 8.3 s off every start
+
+The GE backend compiled its eight shaders from HLSL at every start, the
+large CloudWorks cloud march (a port from the VCS side, not drawn in MHFU)
+among them: 8327 ms. `host/platform/shader_cache.hpp` keeps the compiled
+bytecode next to the exe in `shader_cache\` (keyed by source, entry point,
+target and flags; checked on reading) and the next start takes 3 ms.
+Pictures from cached and freshly compiled shaders: 0 pixels differ. The
+start-up line says which: `[dx12 ge] shaders ready in 3 ms (8 from
+shader_cache, 0 compiled)`. `PSPRECOMP_SHADER_CACHE=0` compiles as before.
+
+## 2026-12-21: Where play stands, measured without the harness's hitch
+
+One game at a time, the drawing thread on (the default), position log off as
+in play, from the trained save:
+
+| Scene | Average | Median | p90 | p99 | Over 33.3 ms |
+|---|---|---|---|---|---|
+| Lively Pokke village, walking (solo_v3) | 25.7 ms | 25.4 | 29.9 | 34.2 | 1.8% |
+| Big monster hunt, vblanks 12500-20000 (bigmonster_ft) | 14.7 ms | 14.2 | 19.1 | 23.8 | 0.1% |
+
+Earlier tables in this file (29.6 ms median, 23% over) carried the log-write
+hitch. Full speed is 33.3 ms a picture; the frame limiter holds it there in
+play, so these are headroom.
+
+What the drawing thread does with its time (village, sampled with
+`PSPRECOMP_GUEST_PROFILE_THREAD=ge`): 12% idle, waiting for the game's next
+list; about a quarter of the busy time skinning and lighting characters on
+the CPU (`decode_fast_skin`, 74-89 ns a vertex with three lights); the rest
+spread thin over the per-draw path (decode set-up 200-330 ns a draw, the
+vertex copied into the upload format, batch merging, texture and palette
+keys). Draws are small, about 13 vertices each and about 12 000 a picture,
+so splitting a draw over cores would not pay; moving skinning and lighting
+into the vertex shader is the large remaining saving.
