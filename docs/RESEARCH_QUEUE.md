@@ -80,3 +80,25 @@ instructions (ASCII words such as `0x6E756F53` "Soun", `0x63736964`
 counts like the auditor's. Teach the auditor (or the analysis) to set
 apart words that are printable ASCII inside a function body with no
 caller, and report the real ones separately.
+
+### 6. Drawing on its own thread for MHFU: `PSPRECOMP_GE_ASYNC` (open)
+
+The village with Lively Pokke goes over the frame budget, and the sound
+lags (the owner's third play test, 2026-12-20). Measured with
+`PSPRECOMP_FRAME_TIME_DIAG=1` over vblanks 7000-10000 of the village (runs
+ft_off and ft_on, same seed): with the villagers off a frame takes 13.4 ms
+(GE 9.3, game code 3.5); with them on, 20.9 ms (GE 16.0, game code 4.2).
+Nearly all of the cost is GE work, done on the game's thread in turn with
+the game code. Opus has cut what the game work can (hunters away on a
+quest are no longer drawn).
+
+`PSPRECOMP_GE_ASYNC=1` runs GE work on a worker thread, which could
+overlap the two (about 16 ms instead of 21). It has no notes and no MHFU
+test.
+
+- Run the full MHFU regression set with it on; list what differs (any
+  failure, any picture that changes, any `fatal` from the worker).
+- Measure the village and the hall with it on and off (frame-time lines,
+  same seed and script), and a hunt.
+- Report whether it is safe as MHFU's default, and if not, what breaks.
+- Control: the same runs with it off.
