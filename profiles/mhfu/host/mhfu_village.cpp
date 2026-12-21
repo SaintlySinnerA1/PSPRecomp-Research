@@ -640,6 +640,7 @@ struct Actor {
     bool walking = false, running = false;
     std::uint32_t pose = 1u;
     bool pose_known = false;
+    int alone_for = 0;             // Talk: vblanks with no one of its group there
     float best = 1e9f;
     int stalled = 0;
     float last_x = 0.0f, last_z = 0.0f;
@@ -681,7 +682,10 @@ const std::vector<int> kBoard = {-1, 650};
 const std::vector<int> kShop = {656, 652, -1};
 const std::vector<int> kSeatedSpeak = {615, 618};
 const std::vector<int> kSeatedListen = {609};
-const std::vector<int> kAlone = {-1, -1, 650, 659};
+// Standing alone: its own pose, which is quiet (see run_actor: arms crossed,
+// 661), or hands clasped in front (650). Not 659: arms crossed with a nod,
+// a listener's loop (the owner: "awkward just nodding while crossed arms").
+const std::vector<int> kAlone = {-1, -1, 650};
 struct Accent { int motion, frames; };   // frames: one play (a loop: one round, cut)
 // Not 623: it is no pointing but a drop to the ground with a fist (run
 // slam2: down from about its 70th frame, still down at 140; the stills at
@@ -793,7 +797,9 @@ void walk_to(Actor &a, float x, float z, bool run = false, bool exact = false) {
 // at x, z instead, so a group does not crowd the node's middle). The points
 // on the way are moved to one side of the way by the walker's own lane
 // (14-38, a different one for each of four walkers in turn), so walkers keep
-// apart and two going opposite ways pass side by side, not through each other.
+// apart and two going opposite ways pass side by side, not through each other;
+// each leg moves it by up to 10 more either way, so no one walks the same
+// line twice (the owner: "not uniformed"). The ways keep 45 from the walls.
 int g_lanes = 0;
 void walk_path(Actor &a, const Graph &g, int to, bool run = false, bool to_point = false, float x = 0.0f, float z = 0.0f) {
     if (a.lane < 0.0f) a.lane = 14.0f + 8.0f * static_cast<float>(g_lanes++ % 4);
@@ -806,8 +812,9 @@ void walk_path(Actor &a, const Graph &g, int to, bool run = false, bool to_point
         const bool last = i + 1 == route.size() && !to_point;
         float ox = 0.0f, oz = 0.0f;
         if (const float dx = p.x - px, dz = p.z - pz, d = std::sqrt(dx * dx + dz * dz); !last && d > 1.0f) {
-            ox = dz / d * a.lane;
-            oz = -dx / d * a.lane;
+            const float lane = a.lane + static_cast<float>(rand_style(-10, 10));
+            ox = dz / d * lane;
+            oz = -dx / d * lane;
         }
         walk_to(a, p.x + ox, p.z + oz, run);
         px = p.x;
@@ -1405,6 +1412,19 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         a.pose = m.load16(npc + kNpcMotion);
         a.pose_known = true;
         std::fprintf(stderr, "[village] scene %d record %d%s: own pose %d\n", scene_of(a.key), record_of(a.key), a.hunter ? " (hunter)" : "", a.pose);
+        // The own poses are not still: the people's (656, 657) are talking
+        // loops with an arm out, so anyone standing alone or waiting talked
+        // to the air (the owner's fourth play test: "a single npc talking to
+        // air ... I rather they just stand silently"); the hunters' (659)
+        // crosses the arms with a nod ("awkward just nodding while crossed
+        // arms"). Everyone stands with 661 instead: arms crossed, still but
+        // for breathing. Pictures through the loops facing the camera (run
+        // still4): the head moves 30-50 a shot in 659, 10-30 in 661, as in
+        // 650 (hands clasped, the stillest standing pose).
+        if (a.pose == 656 || a.pose == 657 || a.pose == 658 || a.pose == 652 || a.pose == 659) {
+            a.pose = 661;
+            std::fprintf(stderr, "[village] scene %d record %d: stands quietly with %d\n", scene_of(a.key), record_of(a.key), a.pose);
+        }
     }
     if (a.tasks.empty() && !a.loop.empty())
         for (const Point &p : a.loop) { walk_to(a, p.x, p.z); if (p.stand > 0) stand(a, p.stand, p.pose, p.face); }
@@ -1567,6 +1587,26 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         }
         const auto g = g_groups.find(t.group);
         const int speaker = g != g_groups.end() ? g->second.speaker : -1;
+        // Everyone else of the group gone (left, called away, never came):
+        // after two seconds it stops talking to no one.
+        if (t.group >= 0) {
+            int there = 0;
+            if (g != g_groups.end())
+                for (int k : g->second.members) {
+                    if (k == a.key) continue;
+                    const Actor &o = g_actors[k];
+                    if (o.npc != 0u && !o.hidden && !o.tasks.empty() && o.tasks.front().what == Do::Talk && o.tasks.front().group == t.group) ++there;
+                }
+            a.alone_for = there > 0 ? 0 : a.alone_for + 1;
+            if (a.alone_for > 120) {
+                a.alone_for = 0;
+                if (t.seat >= 0) free_seat(a.key);
+                play_motion(rt, npc, a.pose);
+                std::fprintf(stderr, "[village] scene %d record %d: no one left to talk to, stops\n", scene_of(a.key), record_of(a.key));
+                finish(a);
+                return;
+            }
+        }
         const int role = speaker == a.key || t.group < 0 ? 1 : 0;
         if (t.seat >= 0) set_facing(m, npc, t.face);
         else if (t.face >= 0) turn_toward(m, npc, t.face, kStandTurn);
@@ -1721,7 +1761,22 @@ bool armour_enabled() {
 // DATA.BIN entry id, decrypted (the game's cipher, profiles/mhfu/tools/databin.js:
 // each word's bytes through the table at 0x0899A138, then XOR a keystream
 // seeded by the entry's start sector; the directory is seeded with 0).
+bool read_data_bin_uncached(psprecomp::Runtime &rt, std::uint32_t id, std::vector<std::uint8_t> &out);
+// Decrypted files kept for the session: every hunter of a sex shares its
+// skin file, and sets share parts, so a body after the first reads little
+// from disk (each armour load took 20-28 ms, a hitch when a hunter first
+// showed: "[village] cost" lines, run snd_on). Cleared past 48 MB.
 bool read_data_bin(psprecomp::Runtime &rt, std::uint32_t id, std::vector<std::uint8_t> &out) {
+    static std::map<std::uint32_t, std::vector<std::uint8_t>> cache;
+    static std::size_t cached_bytes = 0u;
+    if (const auto it = cache.find(id); it != cache.end()) { out = it->second; return true; }
+    if (!read_data_bin_uncached(rt, id, out)) return false;
+    if (cached_bytes + out.size() > 48u * 1024u * 1024u) { cache.clear(); cached_bytes = 0u; }
+    cache[id] = out;
+    cached_bytes += out.size();
+    return true;
+}
+bool read_data_bin_uncached(psprecomp::Runtime &rt, std::uint32_t id, std::vector<std::uint8_t> &out) {
     static std::array<std::uint8_t, 256> table{};
     static bool have_table = false;
     GuestMemory &m = rt.memory();
@@ -1794,6 +1849,7 @@ struct Body {
 };
 std::vector<Body> g_bodies;
 psprecomp::Runtime *g_runtime = nullptr;
+bool g_preload_bodies = false;   // build every hunter's body on the scene's first vblank
 bool g_groups_freed = false;   // the game freed its objects (leaving the lobby): no body goes back in until a scene is built again
 
 bool in_group(const GuestMemory &m, std::uint32_t block, std::uint32_t obj) {
@@ -1852,7 +1908,7 @@ std::uint32_t build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool fema
         if (!read_data_bin(rt, file[s], data)) { std::fprintf(stderr, "[village] armour: no file %X\n", file[s]); return 0u; }
         buf[s] = body_alloc(rt, (static_cast<std::uint32_t>(data.size()) + 63u) & ~63u);
         if (buf[s] == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
-        for (std::size_t i = 0; i < data.size(); ++i) m.store8(buf[s] + static_cast<std::uint32_t>(i), data[i]);
+        m.copy_in(buf[s], data);
     }
     const std::uint32_t mem = body_alloc(rt, kObjectSize);
     if (mem == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
@@ -1898,8 +1954,51 @@ std::uint32_t build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool fema
 constexpr std::uint32_t kVillagerDraw = 0x09AB84B0u;
 std::unordered_set<std::uint32_t> g_dressed;   // villagers wearing a body this vblank
 psprecomp::Runtime::RecompiledFunction g_villager_draw = nullptr;
+
+// People the camera cannot see are not drawn. Every person costs the drawing
+// about as much as the whole plaza (some 170 small draws, each decoded, skinned
+// and lit on the CPU: GE 17 ms a vblank with Lively Pokke, 9 without, run
+// bake_on), and the game draws each one wherever the camera looks. Its view
+// is narrow (30 degrees high, about 25 to each side at 16:9); the cone kept
+// here is 40 to each side plus a body's width, and anyone near the camera is
+// always drawn. PSPRECOMP_MHFU_VILLAGE_CULL=0 draws everyone (the control).
+struct View { bool ok = false; float ex = 0, ey = 0, ez = 0, fx = 0, fy = 0, fz = 0; };
+View g_view;
+bool cull_enabled() {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_CULL");
+        return v == nullptr || *v == 0 || *v != '0';
+    }();
+    return on;
+}
+void read_view(const GuestMemory &m) {
+    g_view.ok = false;
+    const std::uint32_t cam = m.load32(0x089CBD04u);   // the active camera block
+    if (cam < 0x08800000u || cam >= 0x0A000000u) return;
+    const float ex = loadf(m, cam + 0x20u), ey = loadf(m, cam + 0x24u), ez = loadf(m, cam + 0x28u);
+    float fx = loadf(m, cam + 0x30u) - ex, fy = loadf(m, cam + 0x34u) - ey, fz = loadf(m, cam + 0x38u) - ez;
+    const float len = std::sqrt(fx * fx + fy * fy + fz * fz);
+    if (!(len > 1.0f) || !std::isfinite(len)) return;
+    g_view = View{true, ex, ey, ez, fx / len, fy / len, fz / len};
+}
+bool in_view(float x, float y, float z) {
+    if (!cull_enabled() || !g_view.ok) return true;
+    const float vx = x - g_view.ex, vy = y + 80.0f - g_view.ey, vz = z - g_view.ez;   // the body's middle
+    const float dist2 = vx * vx + vy * vy + vz * vz;
+    if (dist2 < 350.0f * 350.0f) return true;
+    const float d = vx * g_view.fx + vy * g_view.fy + vz * g_view.fz;
+    if (d <= 0.0f) return false;
+    const float side = std::sqrt(std::max(0.0f, dist2 - d * d));
+    return side <= d * 0.84f + 150.0f;   // tan 40
+}
+int g_culled = 0;   // people not drawn, summed over the cost line's window
+
 void villager_draw_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
-    if (g_dressed.count(ctx.gpr[4]) != 0u) {
+    const GuestMemory &m = rt.memory();
+    const std::uint32_t npc = ctx.gpr[4];
+    if (g_dressed.count(npc) != 0u ||
+        !in_view(loadf(m, npc + kNpcPosition), loadf(m, npc + kNpcPosition + 4u), loadf(m, npc + kNpcPosition + 8u))) {
+        if (g_dressed.count(npc) == 0u) ++g_culled;
         ctx.gpr[2] = 0u;
         ctx.pc = ctx.gpr[31];
         return;
@@ -1986,6 +2085,14 @@ void dress_hunters(psprecomp::Runtime &rt) {
     g_dressed.clear();
     if (!armour_enabled() || g_groups_freed) return;
     GuestMemory &m = rt.memory();
+    // Every hunter's body on the scene's first vblank, while it is still
+    // loading, instead of one when each first walks into view (a 20-28 ms
+    // hitch each, up to 106 ms for four in one vblank, mid-play).
+    if (g_preload_bodies) {
+        g_preload_bodies = false;
+        for (auto &[k, a] : g_actors)
+            if (a.hunter && a.body == -1) a.body = take_body(rt, a.female, a.tier, a.key);
+    }
     for (auto &[k, a] : g_actors) {
         if (!a.hunter) continue;
         if (a.npc == 0u || a.hidden) {
@@ -1999,6 +2106,16 @@ void dress_hunters(psprecomp::Runtime &rt) {
         if (a.body == -1) a.body = take_body(rt, a.female, a.tier, a.key);
         if (a.body < 0) continue;   // none: the villager's own body stays
         Body &b = g_bodies[static_cast<std::size_t>(a.body)];
+        if (!in_view(loadf(m, a.npc + kNpcPosition), loadf(m, a.npc + kNpcPosition + 4u), loadf(m, a.npc + kNpcPosition + 8u))) {
+            // Out of the camera's view: neither its armour nor the plain
+            // hunter drawn; its motions start again when it comes back.
+            m.store16(a.npc + kNpcModels, 0u);
+            g_dressed.insert(a.npc);
+            unlink_body(m, b.obj);
+            b.motion[0] = b.motion[1] = 0u;
+            ++g_culled;
+            continue;
+        }
         // The villager's own model (the plain hunter) must not show: its
         // draw is skipped (villager_draw_hook). The model count at 0 stops the
         // game posing its bones, which no one sees now.
@@ -2061,6 +2178,7 @@ void run_actors(psprecomp::Runtime &rt) {
     }
     turn_speakers();
     gather_others(m);
+    read_view(m);
     for (int scene = 0; scene < kScenes; ++scene) if (here[static_cast<std::size_t>(scene)]) direct(m, scene);
     for (auto &[k, a] : g_actors) if (a.npc != 0u) run_actor(rt, a);
     if (face_allowed())
@@ -2093,13 +2211,21 @@ constexpr unsigned kTypeHunter = 0x08u, kTypeChat = 0x0Au;  // talk lines: the h
 // plaza; a villager blocked on one counts as there after 90 vblanks.
 const Graph kVillage{
     {
-        {9640, 8300}, {9800, 8380}, {10027, 8438}, {10150, 8600}, {10195, 8900}, {10170, 9127}, {10285, 9290},  // 0-6 street
-        {10450, 9300, 300, 900},    // 7 store front
+        // 1 and 2 were 45-50 from the wall north of the street (9570,8172 by
+        // 9899,8405 to 10290,8310), 1-2 through its corner: walkers going west,
+        // whose lane is on that side, stepped into it (run con1; still at its
+        // corner when 45 further south, paths2). 80 further south.
+        {9640, 8300}, {9800, 8460}, {10027, 8520}, {10150, 8600}, {10195, 8900}, {10170, 9127}, {10285, 9290},  // 0-6 street
+        // 7 and 12 stood behind the store's front wall (the wall from
+        // 10279,9195 by 10501,9526 to 11166,9647): every walk to them went
+        // through it (the owner's fourth play test: "Same with the market").
+        // Now in front of it, 120 and 110 clear.
+        {10380, 9540, 300, 900},    // 7 store front
         {10310, 9560},              // 8
         {10320, 9850, 200, 600},    // 9 plaza middle
         {10330, 10250, 200, 500},   // 10 below the house path
         {10000, 9500, 150, 400},    // 11
-        {10700, 9500, 100, 300},    // 12
+        {10750, 9680, 100, 300},    // 12 before the counter
         {10700, 10100, 200, 500},   // 13
         {9909, 9873, 200, 600},     // 14 where the women chat
         {10300, 10150, 150, 400},   // 15
@@ -2109,14 +2235,20 @@ const Graph kVillage{
         {11050, 10150, 250, 600},   // 19 by the farm path
         {10700, 10230},             // 20
         {10450, 9650, 200, 500},    // 21
-        // 22-28: from the gate west past the peddler to the Training School
-        // sign (8314, 9748), the hunter's own walk there (test/route_school.txt)
-        {9500, 8450}, {9450, 8750}, {9250, 9000}, {9126, 9130}, {8900, 9350}, {8650, 9550}, {8400, 9700},
+        // 22-28: from the gate to the Training School sign (8314, 9748). The
+        // hunter's own walk there (test/route_school.txt) hugged the houses:
+        // its points sat in pockets closed by walls, and the straight walks
+        // between them went through four (the owner: they "walk thru walls
+        // like the guild school to the guildhall to get thru the gate"). Now
+        // the open way down the road, clear of every wall by 45 (a path over
+        // the floor and walls, PSPRECOMP_MHFU_VILLAGE_WALL_DUMP), walked by
+        // the hunter in run roadwalk.
+        {9600, 8860}, {9410, 9065}, {9220, 9270}, {9030, 9475}, {8840, 9680}, {8620, 9690}, {8400, 9700},
     },
     {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {6, 8}, {7, 12}, {7, 21}, {8, 9}, {9, 10}, {11, 12}, {12, 13},
      {13, 14}, {14, 11}, {15, 16}, {16, 17}, {17, 18}, {18, 15}, {19, 20}, {20, 10}, {10, 21}, {21, 19}, {14, 18}, {10, 15},
      {13, 20}, {13, 16}, {17, 21}, {17, 8}, {9, 17}, {9, 18}, {11, 8}, {12, 21},
-     {0, 22}, {22, 23}, {23, 24}, {24, 25}, {25, 26}, {26, 27}, {27, 28}},
+     {0, 22}, {22, 23}, {23, 24}, {24, 25}, {25, 26}, {26, 27}, {27, 28}, {2, 23}},
 };
 const std::vector<int> kVillageSpots = {7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 21};
 constexpr int kVillageGate = 0;
@@ -2191,7 +2323,9 @@ void setup_stages() {
     // Node 7 is by the fence, 380 units from the shopkeeper (she stands at
     // 10813, 9451 facing +z): customers there talked to the fence (run
     // auth0). They stand in front of her, reached from node 12.
-    v.counter_node = 12; v.counter_x = 10813.0f; v.counter_z = 9560.0f;
+    // In front of the counter (its front wall runs at z 9583 here); 9560
+    // was 23 inside it.
+    v.counter_node = 12; v.counter_x = 10813.0f; v.counter_z = 9630.0f;
     v.quest = 3; v.quest_x = 10394.0f; v.quest_z = 8487.0f;  // the Elder (record 0)
     v.away_min = 1200; v.away_max = 3600;
     Stage &h = g_stage[kHallScene];
@@ -2415,6 +2549,7 @@ void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
     apply_adds(memory);
     apply_test(memory);
     apply_routes(memory);
+    g_preload_bodies = true;
 }
 
 // The scene a live villager was spawned for, or -1: its record index is
@@ -2456,10 +2591,37 @@ void apply_retype(GuestMemory &m) {
     }
 }
 
+// PSPRECOMP_MHFU_VILLAGE_WALL_DUMP=file: once the village is up, its floor
+// triangles ("f flags x0 z0 y0 x1 z1 y1 x2 z2 y2") and walls ("w ...", the
+// same), for checking the walks against (a debugging aid; the village's
+// graph was checked with it: every link keeps 45 from the walls but the
+// gate's own, which run beside the wall at the departure zone's edge).
+void dump_collision(const GuestMemory &m) {
+    static bool done = false;
+    static const char *path = std::getenv("PSPRECOMP_MHFU_VILLAGE_WALL_DUMP");
+    if (done || path == nullptr || *path == 0 || g_vblank < 4000u) return;
+    std::FILE *fp = std::fopen(path, "w");
+    if (fp == nullptr) return;
+    done = true;
+    for (const auto &[pointer, tag] : {std::pair{0x09D19A94u, 'f'}, std::pair{0x09D19A90u, 'w'}}) {
+        const std::uint32_t hits = m.load32(pointer) - 8u;
+        if (hits < 0x08800000u || hits >= 0x0A000000u || m.load32(hits) != 0x53544948u) continue;
+        const std::uint32_t t0 = m.load32(hits + 0x24u), end = hits + m.load32(hits + 4u);
+        for (std::uint32_t tri = t0; tri + kTriangleSize <= end; tri += kTriangleSize) {
+            std::fprintf(fp, "%c %X", tag, m.load32(tri));
+            for (int k = 0; k < 3; ++k) std::fprintf(fp, " %.0f %.0f %.0f", loadf(m, tri + 4u + 12u * k), loadf(m, tri + 12u + 12u * k), loadf(m, tri + 8u + 12u * k));
+            std::fprintf(fp, "\n");
+        }
+    }
+    std::fclose(fp);
+    std::fprintf(stderr, "[village] collision dumped to %s\n", path);
+}
+
 void village_vblank(psprecomp::Runtime &runtime) {
     GuestMemory &memory = runtime.memory();
     ++g_vblank;
     if (lobby_resident()) {
+        dump_collision(memory);
         const auto t0 = std::chrono::steady_clock::now();
         motion_sweep(runtime, g_vblank);
         run_actors(runtime);
@@ -2467,8 +2629,10 @@ void village_vblank(psprecomp::Runtime &runtime) {
         g_cost_frame.add(t0);
     }
     if (g_vblank % 600u == 0u && g_cost_frame.n > 0) {
-        std::fprintf(stderr, "[village] cost: %d vblanks, villager code avg %lld us, max %lld us; armour loads %d, max %lld us, total %lld us\n",
-                     g_cost_frame.n, g_cost_frame.sum_us / g_cost_frame.n, g_cost_frame.max_us, g_cost_body.n, g_cost_body.max_us, g_cost_body.sum_us);
+        std::fprintf(stderr, "[village] cost: %d vblanks, villager code avg %lld us, max %lld us; armour loads %d, max %lld us, total %lld us; out of view %.1f a vblank\n",
+                     g_cost_frame.n, g_cost_frame.sum_us / g_cost_frame.n, g_cost_frame.max_us, g_cost_body.n, g_cost_body.max_us, g_cost_body.sum_us,
+                     static_cast<double>(g_culled) / g_cost_frame.n);
+        g_culled = 0;
         g_cost_frame = Cost{};
         g_cost_body = Cost{};
     }

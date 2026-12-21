@@ -107,32 +107,22 @@ test.
 - Report whether it is safe as MHFU's default, and if not, what breaks.
 - Control: the same runs with it off.
 
-### 7. Characters cost a draw call per piece: merge skinned draws (taken by Opus, 2026-12-20: not for the research agent)
+### 7. Characters cost CPU work per piece, not GPU draw calls (taken by Opus, 2026-12-20; answered)
 
-This is the cause of the village's sound lag (item 6 is the other half).
-The village sends the GE backend about 2,600 draws per vblank with Lively
-Pokke off, and about 3,800 with it on, at about 5 vertices each (the
-`GE GPU backend: draws= vertices=` totals in runs ft_off and ft_on2 over
-10000 vblanks). Each extra person adds roughly 170 draws per vblank, and
-GE time goes from 9.3 ms to 16.1 ms per vblank (frame-time lines). The
-game draws a picture every second vblank, so per picture that is about
-18 ms of GE work with the villagers off and 32 ms with them on, against a
-33.3 ms budget that also holds the game code.
+The guess here was GPU draw calls. Measured (runs bon1/2, boff1/2, a new
+`gpu_batches=` total on the `GE GPU backend:` line): the backend already
+merges about 80 game draws into one GPU draw; about 100 GPU draws a picture.
+Moving small pieces into view space so they share a transform cut GPU draws
+by 15 % and changed frame time by nothing measurable, so it was not kept.
 
-`append_or_merge_batch` (host/psp/ge_gpu_backend_dx12.cpp) merges
-neighbouring batches only when they are compatible. A skinned character's
-pieces each come with their own bone matrix, so they never merge.
-
-- Find what separates consecutive draws of one character (matrix, state,
-  texture) with a draw census of one villager (`PSPRECOMP_GE_PHASE_DIAG`
-  or new counters).
-- Make such draws mergeable (for example, matrices moved into per-draw
-  data so the state matches), or cut the fixed cost per draw.
-- Measure: draws per vblank and GE time, Lively Pokke off and on, same
-  seed and script (`PSPRECOMP_FRAME_TIME_DIAG=1`, vblanks 7000-10000,
-  `PSPRECOMP_MHFU_VILLAGE_SEED=1743865022`), and pictures before and after
-  that must match. Run all MHFU and Coded Arms regressions.
-- Control: `PSPRECOMP_DX12_BATCH_MERGE=0` shows what merging already saves.
+Where the GE time goes, village with Lively Pokke (`PSPRECOMP_GE_PHASE_DIAG`,
+vblanks 7000-10000): about 6,300 PRIMs and 31,000 vertices a vblank;
+vertex decode 8-11 ms (skinned and lit on the CPU, one piece of about 5
+vertices at a time, too small for the parallel decoder), draw setup 3-4 ms,
+handing to the backend 3-4 ms, the display list 4-5 ms. The fix in the
+game: the village no longer draws people the camera cannot see. A faster
+per-vertex decoder for small skinned draws stays open (shared code: run
+every MHFU and Coded Arms regression).
 
 ### 8. Which of the 209 decoder candidates execute? (done 2026-12-20, 07d2bee)
 

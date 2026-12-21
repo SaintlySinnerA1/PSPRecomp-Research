@@ -4572,6 +4572,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         else
             s.list->DrawInstanced(batch.vertex_count, 1u, batch.first_vertex, 0u);
         ++executed_batches;
+        ++s.report.gpu_batches;
 
         if (batch.draw.depth_test_enabled) s.report.depth_tested_game_draw_calls += batch.logical_draw_count;
         if (batch.draw.depth_write_enabled) s.report.depth_writing_game_draw_calls += batch.logical_draw_count;

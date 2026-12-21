@@ -79,9 +79,12 @@ but the people did not look real (fast repeated motions, talking sideways,
 talking to the fence by the store). LEARNINGS "Villagers who take their
 time" has that work (9dac710), which the owner played: talkers clipped,
 some had their backs to others, hunters dropped to the ground mid-talk,
-and the sound lagged. LEARNINGS "The third play test" has the fixes (not
-yet played) and the sound lag's cause: the extra people's draw calls (GE
-16 ms a vblank against 9), research queue item 7 for the research agent.
+and the sound lagged. LEARNINGS "The third play test" has the fixes (d3a93b6),
+which the owner played: the lag was still bad, one person talked to the
+air, hunters nodded with their arms crossed, and walkers went through
+walls (the school road, the market). LEARNINGS "The fourth play test"
+has the fixes (not yet played). The lag is not gone: drawing the people
+costs the CPU about 8 ms a vblank in decoding their vertices; see there.
 Next for the game: the town maps' look from the free camera (empty sides,
 the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the

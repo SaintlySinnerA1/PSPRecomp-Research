@@ -379,7 +379,7 @@
             Stop     = 11500
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
-            Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10430,9420'
+            Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10380,9670'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000' }
             ShotAt   = @(6000, 10250)
             Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'villager draw hooked \(0x09AB84B0\)', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 198,32,25,25,205')
@@ -624,7 +624,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(5000, 13800, 17400)
-            Expect   = @('armour: body [0-9A-F]+, male, models 101,125,130,128,112', '\[ovl\] task: game_task -> lobby_task', 'armour: 5 bodies freed', '\[ovl\] stage: stage098 -> stage139')
+            Expect   = @('armour: body [0-9A-F]+, male, models 101,125,130,128,112', '\[ovl\] task: game_task -> lobby_task', 'armour: 11 bodies freed', '\[ovl\] stage: stage098 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         }

@@ -4198,3 +4198,77 @@ to the ground and slam fist emote. Same when standing".
   logs its own pose once ("own pose": 656/657 for the people, 659 for the
   hunters).
 - **Not yet checked:** a play test of these fixes.
+
+## 2026-12-20: The fourth play test (the lag, talking to the air, the nod, walls)
+
+The owner played d3a93b6: "Lag still exists badly with other hunters.
+Noticed a single npc talking to air ... I rather they just stand silently",
+"they walk thru walls like the guild school to the guildhall to get thru the
+gate. Same with the market. Lets make them use the road and not uniformed",
+and, of the test pictures, "3 hunters are nodding emote instead of just
+standing quietly", "There is a pose that's just standing with arms crossed
+with no nods".
+
+- **Where the drawing time goes.** `PSPRECOMP_GE_PHASE_DIAG=1` splits GE
+  time; the village with Lively Pokke, vblanks 7000-10000: about 6,300
+  PRIMs and 31,000 vertices a vblank; vertex decode 8-11 ms (each piece of
+  a person, about 5 vertices, skinned and lit on the CPU, too small for the
+  parallel decoder), draw setup 3-4 ms, handing to the backend 2-4 ms, the
+  display list 4-5 ms. Not GPU draw calls: a new `gpu_batches=` total on
+  the `GE GPU backend:` line shows about 80 game draws merged into one
+  GPU draw already. Moving small pieces into view space so more of them
+  merge cut GPU draws by 15 % and changed frame time by nothing measurable
+  (runs bon1/2 against boff1/2, alternated); not kept. The timings swing
+  with what else runs on the machine (the same build: GE 17 to 24 ms), so
+  every comparison here is alternated or run side by side.
+- **People the camera cannot see are not drawn.** The villager draw is
+  skipped, and an armoured hunter's body taken out of its group, when the
+  person is outside a cone of 40 degrees each side of the camera's look
+  (its view is about 25 at 16:9) plus a body's width, and farther than 350
+  from the eye. Same seed and walk, the test camera on the plaza: GE 15.8
+  ms against 17.2, 5,890 PRIMs against 6,267 (con1/con2 against
+  coff1/coff2); about one person out of view there, more when the free
+  camera looks away. `PSPRECOMP_MHFU_VILLAGE_CULL=0` is the control; the
+  cost lines give "out of view" per vblank.
+- **Armour loads while the scene loads.** Every hunter's body is built on
+  the scene's first vblank (eleven in 230 ms, behind the loading screen)
+  instead of one as each first walks into view (a 20-28 ms hitch each,
+  up to 106 ms for four in one vblank). Decrypted DATA.BIN files are kept
+  (up to 48 MB), and a file goes into guest memory in one copy, not byte
+  by byte.
+- **The async GE worker (`PSPRECOMP_GE_ASYNC=1`) hangs MHFU at boot**: the
+  game stopped after 6 vblanks (run ga_on). Making it work is engine work.
+- **What is left of the lag.** About 20 ms a vblank (GE 15-17, the game
+  3.5-5) against 16.7 with the camera on the crowd. The next lever is the
+  vertex decode for small skinned draws (shared code; research queue item
+  7 has the numbers).
+- **Talking to the air.** The people's own standing poses (656, 657) are
+  talking loops with an arm out, so anyone standing alone or waiting
+  talked to no one. Their stand is now 661. And a talker whose group has
+  all gone (left, called away) stops after two seconds ("no one left to
+  talk to, stops").
+- **The nod.** Pictures of a hunter facing the camera through 27 motions
+  (runs still3, still4): 659, the hunters' own pose, crosses the arms and
+  nods (the head moves 30-50 a shot); 661 crosses them and only breathes
+  (10-30, as 650, hands clasped). 643 and 649 are crouches; 642, 654 and
+  660 move about. Everyone stands with 661; standing alone, 661 or 650;
+  659 stays for listening in a conversation, where a nod fits.
+- **Walls.** `PSPRECOMP_MHFU_VILLAGE_WALL_DUMP=file` writes the village's
+  floor and wall triangles. The school route's points (the hunter's own
+  walk) sat in pockets closed by walls, and four of its legs went through
+  them; the store front (7) and the spot before the counter (12) were
+  behind the store's front wall, and customers stood 23 inside the
+  counter. Measured on walkers' steps 10 vblanks apart: 14 of 297 went
+  through a wall (con1). Now the school route is the open way down the
+  road (walked by the hunter in run roadwalk; pictures show the dirt
+  road, then grass by the houses), 7 and 12 stand in front of the wall,
+  customers 47 in front of the counter, and the gate street's points 45
+  further from the wall north of it. paths1 (before the gate street
+  move): 6 of 216, all on the gate street; paths2 (45 south): 2 of 171,
+  at the wall's corner; paths3 (80 south): 0 of 171.
+- **Not one line each.** A walker's lane now moves by up to 10 either way
+  on every leg.
+- **Tests.** The village test's walk ended by the old store front, where
+  the opening pair chats (node 7): it now ends by the new one. village_return
+  frees 11 bodies, not 5 (every hunter's body is built at the start).
+- **Not yet checked:** a play test of all this.

@@ -232,6 +232,8 @@ struct GeGpuBackendReport {
     std::uint32_t graphics_queue_family{0xFFFFFFFFu};
     std::uint32_t memory_type_index{0xFFFFFFFFu};
     std::uint64_t draw_calls{};
+    // DrawInstanced/DrawIndexedInstanced calls for game geometry, after merging.
+    std::uint64_t gpu_batches{};
     std::uint64_t vertices{};
     std::uint64_t textured_draw_calls{};
     std::uint64_t unique_pipeline_keys{};
