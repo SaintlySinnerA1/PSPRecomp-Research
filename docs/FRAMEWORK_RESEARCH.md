@@ -6,38 +6,41 @@ That project credits our NID tables, HLE work and publication checks.
 Its port of *Work Time Fun* gives us a second example of MWo3 overlays
 and a way to test our decoder without any game files.
 
-## Verified locally — two VFPU instructions reach the unsupported path
+## VFPU products verified on 2026-12-21
 
 The [hell2k journal](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/docs/LEARNINGS.md#L109)
 reports a problem with `vcrs.t`. We checked that instruction and `vdet.p`
 against the [VFPU manual](https://pspdev.github.io/vfpu-docs/) and ran
 a standalone probe against our own [decoder](../src/decoder.cpp).
 
-To repeat it, compile a C++20 harness with `src/decoder.cpp` and the
-`include/` directory. Include `psprecomp/decoder.hpp` and pass each
-synthetic word to `psprecomp::decode_allegrex(word)`. Inspect the returned
-`mnemonic` and `kind`. All register fields are zero.
+The original probe on df9b1e2 returned `vfpu1` for both. The current
+decoder recognises the following synthetic words (zero register fields).
+Only the documented widths of the two new operations are accepted.
 
-| Word | Instruction | Observed mnemonic | Generic `OpcodeKind::Vfpu` |
+| Word | Instruction | Current mnemonic | Generic `OpcodeKind::Vfpu` |
 |---|---|---|---|
-| `0x66808000` | `vcrs.t` (partial cross product) | `vfpu1` | yes |
-| `0x67000080` | `vdet.p` (determinant) | `vfpu1` | yes |
+| `0x66808000` | `vcrs.t` (partial cross product) | `vcrs.t` | no |
+| `0x67000080` | `vdet.p` (determinant) | `vdet.p` | no |
 | `0xF2808000` | `vcrsp.t` (full cross product) | `vcrsp` | no |
 | `0x64800080` | `vdot.p` (dot product) | `vdot` | no |
 
-[Program analysis](../src/program_analysis.cpp) counts the generic kind
-as unsupported. The [code generator](../tools/codegen_main.cpp) emits
-`rt.unsupported` on the ordinary instruction path. The probe establishes
-decoder coverage only. Whether MHFU or Coded Arms reaches either
-instruction during play remains untested.
+The shared and legacy generators use the existing multiply with S.yzx
+and T.zxy for `vcrs.t`. For `vdet.p` they swap the first two T lanes and
+invert the second S lane's sign before the dot product. This preserves
+source modifiers, destination masking and saturation. See
+[codegen_policy.hpp](../include/psprecomp/codegen_policy.hpp).
 
-**Next test.** Keep the last two rows as controls. Check generated code
-with distinct input registers and an overlapping destination. For example,
-with inputs (1, 2, 3) and (4, 5, 6), the partial product should be
-(12, 12, 5) and the full product should be (−3, 6, −3). The determinant
-of the first two components should be −3. These are expected values for the proposed test.
+With Node available at configure time in a native test build, build
+`vfpu_products` and run `ctest --test-dir build -C Release -R vfpu_products`.
+The [fixture](../tests/vfpu_products.js) generates a small ELF and the
+[test](../tests/vfpu_products.cpp) runs the recompiled functions. With
+(1, 2, 3) and (4, 5, 6), the partial product is (12, 12, 5) and the
+full product is (−3, 6, −3). Using the first two components gives −3 for
+the determinant and 14 for the dot product. The fixture also checks
+overlapping registers and prefix consumption. Neither instruction was
+found in the 300 locally audited game images.
 
-## Open question — what identifies an MWo3 overlay?
+## MWo3 overlay identity and dispatch
 
 [MHFU](../profiles/mhfu/host/mhfu_overlays.cpp) uses the word at offset
 `+0x04` as an index and checks the load region. The [Work Time Fun format
@@ -48,11 +51,60 @@ reads the field without using it for dispatch. The
 [runtime](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/src/host/overlay_dispatch.cpp#L32-L55)
 identifies code by a fingerprint.
 
-Keep identity in the profile until the field's meaning is verified per
-title. Test a swap between synthetic images A and B with the same address
-and header word, then reload A. Check that only the resident image's
-functions can run after each swap. Include an unknown image to check
-that stale registrations cannot survive.
+**MHFU result (2026-12-21).** All 298 files in the local corpus had
+distinct indices and agreed with the generated table and region. The
+12 task, 2 sub, 17 em and 267 stage images registered 256,784 entries
+in total, with one empty image. The highest populated main dispatch
+bucket ends at `0x089C4000` (exclusive), below the first overlay at
+`0x09A5F300`. The overlay generator's `--prefix` mode registers exact
+addresses and skips the main module's fast buckets.
+
+A private link check used the real profile manager and generated
+registries. For each header it compared every aligned PC in the region
+against an independent runtime registering just that image. Both passes
+(forward and reverse) matched across 15,681,216 comparisons. Clearing
+all four regions with unknown indices restored the main-only count
+of 55,163 each time. This tested registration without executing game code.
+
+**What the controls exposed.** In a private build of the MHFU manager
+with synthetic entries, different bytes with the same valid ID retained
+the previous functions. An unknown ID cleared them. Skipping overlay
+init also kept the old shared PC callable even with a new ID. Only a
+miss at a B-only PC triggered the fallback. A second Runtime in the
+same process also inherited the resident ID but had no registrations
+for it. The profile's resident array is process-global.
+
+**For other ports.** Identify images in the profile at a reliable load
+boundary before guest code can run. Validate the region, then match a
+verified unique ID or stable code bytes. Clear the whole previous region
+on replacement and leave it empty for unknown images. A dispatch miss
+alone cannot detect an old function at a reused PC. Prefer disjoint main
+and overlay buckets to keep fast dispatch available.
+
+### Reproducing the overlay check
+
+Build the native `overlay_identity` target with Node available at configure
+time. Run `ctest --test-dir build -C Release -R '^overlay_'` (adjust
+the build directory as needed). The [fixture](../tests/overlay_identity.js)
+generates two tiny ELF images with identical headers. The
+[test](../tests/overlay_identity.cpp) compares all fixture bytes, swaps
+A → B → A, rejects an unknown image with A's shared function intact,
+and recovers. Without a swap A stays callable. Registering a replacement
+without clearing the region leaves the previous private entry callable.
+
+**Overlapping dispatch buckets.** The required `overlay_overlap` case
+runs the fixture with `--overlap`, moving one main bucket from just below
+the overlay onto it. Before the fix, exact lookup selected B while a
+chained call at `0x09000040` returned A's marker 1. Both layouts now
+return B's marker 2 and reject an unknown image.
+
+[Runtime::unregister_range](../src/runtime.cpp) disables every generated
+bucket intersecting the removed range, even on a partial overlap. Those
+buckets use exact PC lookup for the rest of that runtime. Re-registering
+a unit cannot restore a stale direct call. Exact entries outside the
+range survive, and neighboring buckets retain fast dispatch. The
+[unit test](../tests/test_main.cpp) checks both sides of a bucket
+boundary, including a compiled direct call and an indexed chain.
 
 ## Open question — do reused textures stay fresh?
 

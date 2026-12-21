@@ -567,12 +567,14 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
             << length << "u, " << immediate << "u);\n";
         break;
     }
+    case psprecomp::OpcodeKind::Vsocp:
     case psprecomp::OpcodeKind::Vocp: {
         const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
         const std::uint32_t length = size_code + 1u;
         const std::uint32_t destination = d.word & 0x7Fu;
         const std::uint32_t source = (d.word >> 8u) & 0x7Fu;
-        out << "    ctx.execute_vfpu_vocp(" << destination << "u, " << source << "u, "
+        const char *operation = d.kind == psprecomp::OpcodeKind::Vsocp ? "vsocp" : "vocp";
+        out << "    ctx.execute_vfpu_" << operation << "(" << destination << "u, " << source << "u, "
             << length << "u);\n";
         break;
     }
@@ -586,6 +588,9 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
             << length << "u, " << (average ? "true" : "false") << ");\n";
         break;
     }
+    case psprecomp::OpcodeKind::Vcrs:
+        out << psprecomp::codegen::vcrs_prefix;
+        [[fallthrough]];
     case psprecomp::OpcodeKind::VfpuVec3: {
         const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
         const std::uint32_t length = size_code + 1u;
@@ -605,6 +610,9 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
             << "      ctx.write_vfpu_vector_with_destination_prefix(vfpu_d, " << destination << "u, " << length << "u); }\n";
         break;
     }
+    case psprecomp::OpcodeKind::Vdet:
+        out << psprecomp::codegen::vdet_prefix;
+        [[fallthrough]];
     case psprecomp::OpcodeKind::Vdot: {
         const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
         const std::uint32_t length = size_code + 1u;

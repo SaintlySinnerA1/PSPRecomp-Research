@@ -1223,6 +1223,27 @@ struct alignas(16) AllegrexContext {
         write_vfpu_vector_with_destination_prefix(value, destination_register, length);
     }
 
+    void execute_vfpu_vsocp(std::uint32_t destination_register, std::uint32_t source_register,
+                            std::uint32_t length) noexcept {
+        if (length != 1u && length != 2u) return;
+        const std::uint32_t width = 2u * length;
+        float source[4]{}, offset[4]{};
+        read_vfpu_vector(source, source_register, length);
+
+        // Expand x,y to -x,x,-y,y and add 1,0,1,0. Swizzle and sign
+        // are internal on S. T supplies constants. The normal prefix
+        // machinery handles remaining lane modifiers and consumes all
+        // three prefixes on writeback, including for overlapping registers.
+        vfpu_ctrl[0] = (vfpu_ctrl[0] & 0xFF00u) | 0x50050u;
+        vfpu_ctrl[1] = (vfpu_ctrl[1] & 0xF0F00u) | 0xF011u;
+        apply_vfpu_source_prefix(source, width, 0u);
+        apply_vfpu_source_prefix(offset, width, 1u);
+        for (std::uint32_t i = 0; i < width; ++i) {
+            source[i] = std::fmin(1.0f, std::fmax(0.0f, offset[i] + source[i]));
+        }
+        write_vfpu_vector_with_destination_prefix(source, destination_register, width);
+    }
+
     void execute_vfpu_vocp(std::uint32_t destination_register, std::uint32_t source_register,
                            std::uint32_t length) noexcept {
         if (length == 0u || length > 4u) return;

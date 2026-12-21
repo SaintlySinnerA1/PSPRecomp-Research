@@ -31,44 +31,99 @@ What the owner meets while playing (a lag, a fault on screen, a sound) is
 game work for Opus even when the fix is in shared code; such items are
 marked taken by Opus below. The research agent works outside the game.
 
-### 1. `vsocp`: the one real VFPU instruction MHFU's code reaches unsupported (open)
+### 1. `vsocp` and the MHFU Boomerang (done 2026-12-21, c4cfef7)
 
-MHFU's generated code has exactly one VFPU instruction that falls back to
-`rt.unsupported`: `0xD0456041` at `0x08897CF8`, in a maths helper
-(`generated_unit_0004.cpp`, after `vrsq`, `vmul`, `vasin` and `vcmp`; it
-looks like part of an arcsine or arccosine routine). By its fields (op
-0x34, group 2, operation 5) it is `vsocp`. Our decoder knows `vocp`
-(operation 4), `vsgn` (10) and `vfad`/`vavg` (6, 7) in that group, but
-not `vsocp`. No play test or regression has reached it yet (the game
-would stop with an unsupported-instruction error), but any quest that
-calls the routine would.
+**For Opus.** Review c4cfef7, rebuild `psp_recomp`, regenerate MHFU
+`main` with the same seeds and ranges, then rebuild the native game.
+The previous generated main still has the unsupported call. No gameplay
+patch is needed. The overlay uses the helper through its existing entry.
 
-- Decode it, lower it in the code generator and the interpreter, and test
-  its result with known inputs against the VFPU reference
-  (`C:/dev/refs/sources/vfpu-docs`, GPL: learn the behaviour, never copy
-  code; see [REFERENCES.md](REFERENCES.md)). Note the prefix rules
-  (`prefix_compat.txt`: `vsocp.p` uses the swizzle to replicate its
-  input).
-- Control: the same test word before the change goes to the unsupported
-  path.
-- Find which MHFU function holds `0x08897CF8` and what calls it, so Opus
-  knows what in the game uses it.
-- `C:/dev/refs/pokee` has a decoder with `Vsocp`. Its origin is not in
-  `C:/dev/refs/PROVENANCE.tsv`: find out where it comes from and under
-  what licence before reading it for more than the encoding.
+**Who calls it.** In `game_task`, the item handler checks for item 57
+(Boomerang) at `0x09A9CDE0` and calls the projectile factory at
+`0x09A9CF80`. Type 28's draw callback at `0x09B905F8` is reached through
+the main image's function pointer at `0x089BD928`. It calls
+`sub_08897CA8` from `0x09B906D0` and negates the result for the model's
+pitch. For the motion vector at object offsets +0xA0/0xA4/0xA8 it uses
+`-atan(y / sqrt(x*x + z*z))`. Only the |ratio| >= 1 branch needs
+`vsocp.s` at `0x08897CF8`. It supplies the saturated complement of the
+squared ratio divided by one plus the squared ratio, before a square root.
 
-### 2. `vcrs.t` and `vdet.p` (open)
+**Evidence.** Private generated copies logged the item ID, draw callback,
+return address, pitch inputs and first instruction hit. Repeat the
+`item` route with test pouch `57:3` instead of potions. Control `58:3`
+(Throwing Knife) on the same route produced no helper calls. The neutral
+Boomerang produced 256 sampled angles within 0.000001 radian of atan.
+For directional throws end item_walk after (9562,8376) and append
+`11200:0:1400:128:0` or `11200:0:1400:128:255` to elderquest_buttons.
+Both gave variant 2. No tested throw reached the steep branch naturally.
+The instruction was exercised directly in the following control.
 
-From [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md): both decode to the
-generic `vfpu1`. Neither game reaches them (no `rt.unsupported` for
-either in MHFU's or Coded Arms' generated code, 2026-12-20), so this is
-for other games. Use the test values in that note.
+A separate local harness generated the actual helper (start
+`0x08897CA8`, size `0x80`), passed ratios in f12 and checked f0 and the
+return PC. The old generator stopped at the unsupported instruction for
+1 and passed 0.5. The new one returned for all 14 inputs including
+both signs of 1 and infinity. At 10000 the preceding float calculation
+rounds to 1, so the correct complement is 0 and the angle differs from
+host atan by about 0.0001 radian. Hardware bit accuracy remains
+unverified.
 
-### 3. Overlay identity (open)
+**Framework.** Both generators now call the shared AllegrexContext
+implementation. This checkout has no independent CPU interpreter dispatch.
+Each scalar expands to the saturated complement followed by the saturated
+input. Pair mode repeats this for the second lane. Triple and quad remain
+unsupported. See the [VFPU manual](https://pspdev.github.io/vfpu-docs/)
+and PSP-3000 prefix results (vfpu-docs f283bbb), with PPSSPP 28d1d93
+as a behaviour cross-check. Pokee is LocalBBQ/Pokee-MHFU_Recomp,
+MIT at 7dfffcd, used for item IDs. No external code was copied.
 
-The open question in [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md): a
-synthetic A/B/A swap at one address, plus an unknown image, to show that
-no stale registrations survive a swap.
+- Both CTest suites passed. A separate sweep checked 524,288 combinations
+  of source and destination registers, width and mask. Rechecking 300
+  images removed exactly this PC (MHFU 56 to 55, Coded Arms still 153).
+- All 34 MHFU and 2 Coded Arms scenarios passed at their requested stop
+  frames on e42aaf8 with this change. Nine used a private hidden display
+  build with scripted input only, including the three camp-travel checks
+  from item 8. No real input or player saves. The later bbc1174 renderer
+  changes were outside this run.
+
+### 2. `vcrs.t` and `vdet.p` (done 2026-12-21, 70d439b)
+
+**For Opus.** Review 70d439b. Neither current game needs regeneration
+for this pair. For a port with either old trap, rebuild the generator
+and regenerate the affected units. Item 1's MHFU main step still applies.
+
+The shared and legacy generators use fixed lane selectors on multiply
+for the partial cross product and a signed dot product for the
+determinant. See [the product tests](FRAMEWORK_RESEARCH.md). Original
+control on the same synthetic ELF gave two `vfpu1` traps. The updated
+scanner reports zero gaps and both recompiled functions return. Inputs
+(1, 2, 3) and (4, 5, 6) gave (12, 12, 5) and −3. Full cross and dot
+controls gave (−3, 6, −3) and 14.
+
+- All three CTest suites passed. The generated fixture also ran in
+  automatic mode and with the legacy generator. Checks include aliasing,
+  source modifiers, saturation, masks and prefix consumption. A local
+  sweep classified all 16,777,216 register and width combinations across
+  both operations. Only triple and pair respectively gained support.
+- Rescanning 300 images preserved every gap address (MHFU 55, Coded Arms
+  153). All 36 regression scenarios passed on 41fe04f with this change,
+  covering 488,458 frames. Nine used a private hidden display adapter for
+  scripted input. The games check for regressions. The synthetic fixture
+  exercises the instructions directly. No hardware comparison was run.
+
+### 3. Overlay identity (done 2026-12-21, 9436424)
+
+**For Opus.** No MHFU change indicated for the current corpus. All 298
+indices are distinct and the main dispatch buckets end below the overlay
+regions. Forward and reverse swaps matched fresh registration at every
+aligned PC checked. See [results and reproduction](FRAMEWORK_RESEARCH.md#mwo3-overlay-identity-and-dispatch).
+
+The compiled same-header A/B/A fixture passed with exact image matching,
+full-range removal, unknown-image rejection and recovery. The controls
+retained stale code after a skipped load or an incomplete replacement.
+All four CTest cases passed. The overlay test also passed with production
+fast paths. The separate overlap diagnostic exposed item 9. If MHFU ever
+restarts inside one process, reset the profile's resident IDs per runtime.
+A fresh runtime with the previous ID silently skipped its first install.
 
 ### 4. Reused textures (open)
 
@@ -135,3 +190,69 @@ handing to the backend 3-4 ms, the display list 4-5 ms. The fix in the
 game: the village no longer draws people the camera cannot see. A faster
 per-vertex decoder for small skinned draws stays open (shared code: run
 every MHFU and Coded Arms regression).
+
+### 8. Which of the 209 decoder candidates execute? (done 2026-12-20, 07d2bee)
+
+**No observed trap hits.** [Probe instructions](COMPATIBILITY_AUDIT.md#checking-which-decoder-gaps-run).
+The scanner counted candidates by image and PC. The
+probe watches calls to the generated unsupported-instruction handler.
+It covered 200 distinct sites directly.
+
+| Image | Candidates | Emitted traps | No direct probe |
+| --- | ---: | ---: | --- |
+| Coded Arms BOOT.BIN | 153 | 149 BREAK 7 | 4 vsrt4.q |
+| MHFU main | 56 | 44 BREAK 7, 6 MADD, 1 vsocp.s | 5 MADD |
+| MHFU overlays (298) | 0 | 0 | 0 |
+
+- 160 BREAKs follow a nonzero branch with DIV or DIVU in its delay
+  slot. The other 33 are in the delay slot of a branch likely on zero.
+  Preserve these guards. No printable ASCII examples from item 5
+  contributed to the 209.
+- The five later MADD instructions sit beyond an earlier unsupported MADD in their
+  generated blocks. Check them again after implementing MADD. The four
+  Coded Arms candidates fall in a gap after a return and before the next
+  generated label. Whether they are live instructions remains unknown.
+- Item 1 lead for Opus. The MHFU scalar `vsocp` at `0x08897CF8` is in
+  `sub_08897CA8`. The main image alone missed its caller. Scanning the
+  primary code ranges of all 299 images found a direct call in
+  `game_task` at `0x09B906D0` (return `0x09B906D8`), confirmed in
+  generated unit 0009. Trace this call on a hunt to narrow down its
+  purpose. A call target alone cannot establish execution of the trap.
+
+**Verification.** Both CTest suites passed. A compiled synthetic branch
+logged its unit and label on both runs and a hit only when taken. The
+instrumented builds used game code at d3a93b6 and isolated test saves.
+Every run showed live unit markers and reached its requested software
+present count. Coded Arms logged 15 distinct units and 205 nearby
+labels over 7,800 frames. MHFU logged 3 and 12 over 450,700 frames.
+Nearby labels are controls only.
+
+Both Coded Arms and 25 of 28 MHFU scenarios passed. Six additional
+windowed scenarios were excluded. With the window off, `livingworld`,
+`livingworld_save` and `livingworld_dead` missed camp travel. The key
+script logged presses but the display input path returns before the key
+mapper in headless mode. All three failed the same checks at the same stop
+frames after relinking with the ordinary uninstrumented main library.
+Treat the travel paths, other untested gameplay and interpreter-only
+execution as unverified. No change to the games or decoder.
+
+### 9. Overlapping generated-unit dispatch (done 2026-12-21, 28d1da6)
+
+**For Opus.** Review the runtime change on `codex/framework-research`.
+No profile edits or code regeneration needed. MHFU's main buckets end
+below its overlays. Profiles must still identify each load and call
+`unregister_range` before installing a replacement.
+
+The [overlap test](FRAMEWORK_RESEARCH.md#reproducing-the-overlay-check)
+is now required. Before the fix a chained call returned A's marker 1
+after exact lookup had switched to B. The neighboring bucket control
+passed. Both now return 2. Removal disables intersecting fast buckets
+for that runtime, preserving exact entries outside the range. Tests
+cover partial overlap across two buckets, re-registration, direct and
+indexed chains, nested and outer dispatch, and unknown images.
+
+All five CTest cases passed in both default and production builds.
+All 298 MHFU images matched fresh registrations in both orders
+(15,681,216 comparisons). Both Coded Arms scenarios and all 34 MHFU scenarios
+passed at their target frame counts. Nine scripted input cases used
+a private hidden-window build. Desktop input and audio were off.

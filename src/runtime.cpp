@@ -437,9 +437,10 @@ void Runtime::register_generated_unit(std::uint32_t unit_index,
         generated_unit_layout_valid_ = false;
         return;
     }
-    if (generated_unit_disabled_[unit_index] == 0u)
+    if (generated_unit_disabled_[unit_index] == 0u) {
         generated_units_[unit_index] = function;
-    generated_unit_entries_[unit_index] = entry_function;
+        generated_unit_entries_[unit_index] = entry_function;
+    }
 }
 
 std::string Runtime::function_name_at(std::uint32_t address) const {
@@ -623,12 +624,26 @@ void Runtime::register_hle(std::string library, std::uint32_t nid, HleFunction f
 bool Runtime::has_function(std::uint32_t address) const { return lookup_function(address) != nullptr; }
 
 void Runtime::unregister_range(std::uint32_t begin, std::uint32_t end) {
+    if (begin >= end) return;
     for (auto it = functions_.begin(); it != functions_.end();) {
         if (it->first >= begin && it->first < end) it = functions_.erase(it);
         else ++it;
     }
     const std::uint32_t cb = memory_.canonical(begin), ce = memory_.canonical(end - 1u) + 1u;
-    for (std::uint32_t c = std::max(cb & ~3u, direct_base_); c < ce; c += 4u) {
+    // Even a partial overlap makes the entire generated unit unsafe: a
+    // compiled direct call can bypass the per-PC tables. Keep those buckets
+    // on exact lookup for the rest of this runtime, including after reload.
+    if (generated_unit_span_ != 0u && ce > generated_unit_base_) {
+        const std::uint32_t start = std::max(cb, generated_unit_base_);
+        const std::size_t first = (start - generated_unit_base_) / generated_unit_span_;
+        const std::size_t last = (ce - 1u - generated_unit_base_) / generated_unit_span_;
+        for (std::size_t i = first; i <= last && i < kGeneratedUnitFastCapacity; ++i) {
+            generated_unit_disabled_[i] = 1u;
+            generated_units_[i] = nullptr;
+            generated_unit_entries_[i] = nullptr;
+        }
+    }
+    for (std::uint32_t c = std::max((cb + 3u) & ~3u, direct_base_); c < ce; c += 4u) {
         const std::size_t index = static_cast<std::size_t>(c - direct_base_) / 4u;
         if (index >= direct_functions_.size()) break;
         direct_functions_[index] = nullptr;

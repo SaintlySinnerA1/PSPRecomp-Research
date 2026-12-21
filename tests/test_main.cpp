@@ -71,6 +71,57 @@ static void chained_switch_context(psprecomp::Runtime &, psprecomp::AllegrexCont
     ctx.pc = 0x08804120u;
 }
 
+static void test_partial_unit_removal() {
+    using namespace psprecomp;
+    constexpr std::uint32_t base = 0x08804000u, span = 0x4000u;
+    constexpr std::uint32_t left = base + 2 * span - 4, right = left + 4;
+    Runtime rt;
+    AllegrexContext ctx{};
+    auto mem = rt.memory().aot_fast_view();
+    constexpr auto old = +[](Runtime &, AllegrexContext &c) { c.gpr[2] = 1; };
+    constexpr auto replacement = +[](Runtime &, AllegrexContext &c) { c.gpr[2] = 2; };
+    constexpr auto entry = +[](Runtime &, AllegrexContext &c, std::uint16_t, GuestMemory::AotFastView &) {
+        c.gpr[2] = 3;
+    };
+    for (unsigned i = 0; i < 4; ++i)
+        rt.register_generated_unit(i, base + span * i, span, old, entry);
+    for (const auto pc : {left - 4, left, right, right + 4})
+        rt.register_function(pc, old, "recomp_unit_old");
+
+    auto direct = [&] { return rt.invoke_chained_direct<entry, 1, 1, left>(ctx, &mem); };
+    require(direct() && ctx.gpr[2] == 3, "Direct entry control did not use the fast path");
+    // Start one byte past the preceding PC, covering the last entry
+    // of unit 1 and the first entry of unit 2. The exact entries
+    // on either side must still run even though their buckets are disabled.
+    rt.unregister_range(left - 3, right + 4);
+    ctx.gpr[2] = 0;
+    require(!direct() && ctx.pc == left && ctx.gpr[2] == 0, "Direct call reached removed code");
+    ctx.pc = right;
+    require(!rt.invoke_chained_unit(ctx, 2, &mem), "Indexed call reached removed code");
+    for (const auto pc : {left - 4, right + 4}) {
+        ctx.pc = pc;
+        ctx.gpr[2] = 0;
+        require(rt.invoke_chained_call(ctx, &mem) && ctx.gpr[2] == 1, "Lost adjacent exact entry");
+    }
+
+    rt.register_function(left, replacement, "recomp_unit_new");
+    rt.register_function(right, replacement, "recomp_unit_new");
+    rt.register_generated_unit(1, base + span, span, old, entry);
+    require(direct() && ctx.gpr[2] == 2, "Re-registration revived a stale direct entry");
+    ctx.pc = right;
+    ctx.gpr[2] = 0;
+    require(rt.invoke_chained_unit(ctx, 2, &mem) && ctx.gpr[2] == 2, "Wrong indexed replacement");
+
+    // These units have no exact entries, so only the fast path can succeed.
+    rt.unregister_range(base, base);
+    rt.unregister_range(base + span, base + 3 * span);
+    for (const auto pc : {base, base + 3 * span}) {
+        ctx.pc = pc;
+        ctx.gpr[2] = 0;
+        require(rt.invoke_chained_call(ctx, &mem) && ctx.gpr[2] == 3, "Unrelated fast bucket disabled");
+    }
+}
+
 static void test_chained_call_context_guard() {
     psprecomp::Runtime runtime;
     runtime.register_function(0x08804100u, &chained_same_context, "recomp_unit_chain_same");
@@ -348,18 +399,70 @@ static std::vector<std::uint8_t> make_vh2f_test_elf() {
     return bytes;
 }
 
-// The two VFPU4 encodings Coded Arms (ULUS-10019) uses that were missing.
+static void test_vsocp() {
+    using psprecomp::OpcodeKind;
+    using psprecomp::decode_allegrex;
+    for (const auto word : {0xD0456041u, 0xD0450084u}) {
+        const auto decoded = decode_allegrex(word);
+        require(decoded.kind == OpcodeKind::Vsocp && decoded.mnemonic == "vsocp",
+                "VSOCP.S/P classification failed");
+    }
+    for (const auto word : {0xD0458000u, 0xD0458080u}) {
+        require(decode_allegrex(word).kind == OpcodeKind::Vfpu,
+                "VSOCP must leave unsupported triple and quad sizes alone");
+    }
+
+    psprecomp::AllegrexContext ctx{};
+    ctx.eat_vfpu_prefixes();
+    float out[4]{};
+    // S003 -> C012. Both halves of the expanded destination matter.
+    ctx.set_vfpu_scalar_bits(96u, std::bit_cast<std::uint32_t>(0.25f));
+    ctx.execute_vfpu_vsocp(65u, 96u, 1u);
+    require(ctx.vfpu_scalar_bits(65u) == std::bit_cast<std::uint32_t>(0.75f) &&
+                ctx.vfpu_scalar_bits(97u) == std::bit_cast<std::uint32_t>(0.25f),
+            "VSOCP.S must expand to the high pair");
+
+    const float pair[4]{0.125f, 0.75f};
+    ctx.write_vfpu_vector(pair, 0u, 2u);
+    ctx.vfpu_ctrl[0] = 0xF001Bu; // external negate and swizzle must not reorder the expansion
+    ctx.execute_vfpu_vsocp(0u, 0u, 2u);
+    ctx.read_vfpu_vector(out, 0u, 4u);
+    require(out[0] == 0.875f && out[1] == 0.125f && out[2] == 0.25f && out[3] == 0.75f,
+            "VSOCP.P must snapshot both input lanes before in-place expansion");
+
+    const float extremes[4]{-3.0f, 4.0f};
+    ctx.write_vfpu_vector(extremes, 4u, 2u);
+    ctx.execute_vfpu_vsocp(32u, 4u, 2u);
+    ctx.read_vfpu_vector(out, 32u, 4u);
+    require(out[0] == 1.0f && out[1] == 0.0f && out[2] == 0.0f && out[3] == 1.0f,
+            "VSOCP.P must saturate every result, including transposed destinations");
+
+    ctx.write_vfpu_vector(pair, 4u, 2u);
+    ctx.vfpu_ctrl[0] = 0u;
+    ctx.vfpu_ctrl[1] = 0u;
+    ctx.vfpu_ctrl[2] = 0xA55u; // preserve lanes 1 and 3
+    ctx.execute_vfpu_vsocp(32u, 4u, 2u);
+    ctx.read_vfpu_vector(out, 32u, 4u);
+    require(out[0] == 0.875f && out[1] == 0.0f && out[2] == 0.25f && out[3] == 1.0f,
+            "VSOCP destination write masks must span the full output");
+    require(ctx.vfpu_ctrl[0] == 0xE4u && ctx.vfpu_ctrl[1] == 0xE4u && ctx.vfpu_ctrl[2] == 0u,
+            "VSOCP did not consume all prefixes");
+}
+
+// Synthetic VFPU4 encodings from both supported games.
 static std::vector<std::uint8_t> make_vsgn_vi2uc_test_elf() {
     auto bytes = make_branch_delay_test_elf();
     const std::uint32_t code[] = {
         0xD04A0020u, // vsgn.s  S200, S000
         0xD03C8080u, // vi2uc.q S000, C000
+        0xD0456041u, // vsocp.s
+        0xD0450084u, // vsocp.p
         0x03E00008u, // jr ra
         0x00000000u, // nop
     };
     for (std::size_t i = 0; i < std::size(code); ++i) put32(bytes, 0x80u + i * 4u, code[i]);
-    put32(bytes, 68u, 0x10u);
-    put32(bytes, 72u, 0x10u);
+    put32(bytes, 68u, sizeof(code));
+    put32(bytes, 72u, sizeof(code));
     return bytes;
 }
 
@@ -549,7 +652,7 @@ static void test_codegen_vsgn_vi2uc_lowering() {
 
     const auto bytes = make_vsgn_vi2uc_test_elf();
     { std::ofstream out(elf_path, std::ios::binary); out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())); }
-    { std::ofstream out(csv_path); out << "name,address,size\nvsgn_vi2uc_test,0x08804000,0x00000010\n"; }
+    { std::ofstream out(csv_path); out << "name,address,size\nvsgn_vi2uc_test,0x08804000,0x00000018\n"; }
 
     const std::filesystem::path codegen_path = PSPRECOMP_CODEGEN_PATH;
     const std::string command = shell_quote(codegen_path) + " " + shell_quote(elf_path) + " " + shell_quote(csv_path) + " " + shell_quote(cpp_path);
@@ -564,6 +667,9 @@ static void test_codegen_vsgn_vi2uc_lowering() {
             "VSGN was not lowered to sign semantics");
     require(text.find("ctx.execute_vfpu_vi2x(0u, 0u, 4u, 0u)") != std::string::npos,
             "VI2UC.Q was not lowered to the dedicated AOT helper");
+    require(text.find("ctx.execute_vfpu_vsocp(65u, 96u, 1u)") != std::string::npos &&
+                text.find("ctx.execute_vfpu_vsocp(4u, 0u, 2u)") != std::string::npos,
+            "VSOCP lowering lost a register or input width");
     require(text.find("not lowered yet") == std::string::npos,
             "VSGN/VI2UC codegen retained an unsupported fallback");
     std::filesystem::remove_all(root);
@@ -850,6 +956,7 @@ static std::vector<std::uint8_t> make_relocation_test_prx() {
 
 int main() {
     try {
+        test_partial_unit_removal();
         test_import_return_context_guard();
         test_chained_call_context_guard();
         test_nested_direct_chain_context_guard();
@@ -1720,6 +1827,7 @@ int main() {
         test_codegen_link_branch_before_delay_slot();
         test_codegen_zero_divisor_constant_folding();
         test_codegen_vh2f_lowering();
+        test_vsocp();
         test_codegen_vsgn_vi2uc_lowering();
         test_vfpu_branch_cfg_discovery();
         test_automatic_cfg_and_codegen();

@@ -46,7 +46,7 @@ Run it from the workspace: `build/mhfu/profiles/mhfu/MHFUNative.exe extracted/PS
 Sanity checks:
 
 - `mhfu_link_check.exe` registers all 298 overlays: "swapped 298 overlays (1 without code)". `show_select_task` is a 128-byte stub with no code.
-- `node PSPRecomp/tools/missing_imports.js generated PSPRecomp/profiles/mhfu/host` should report 0 missing.
+- `node PSPRecomp/tools/missing_imports.js generated PSPRecomp/host PSPRecomp/profiles/mhfu/host` should report 0 missing.
 
 ## Memory map
 

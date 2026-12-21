@@ -17,27 +17,34 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-20*
+*Last updated: 2026-12-21*
 
 ---
 
 ## Now
 
-**Handoff for Opus (2026-12-20).** Opus remains the primary developer
+**Handoff for Opus (2026-12-21).** Opus remains the primary developer
 and leads MHFU gameplay. Codex handles independent framework research,
 verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
-for two confirmed decoder gaps and proposed overlay and texture tests.
+for the VFPU and overlay tests and the proposed texture test.
+[Queue items 3 and 9](docs/RESEARCH_QUEUE.md) cover the overlay dispatch
+fix on `codex/framework-research`. Unloading a range disables overlapping
+fast buckets. All 298 MHFU images and 36 game regressions passed.
+Review the runtime fix. Neither game needs a profile change.
 No change to the gameplay queue. Codex needs owner approval for project
 changes and uses a separate worktree when working alongside Opus.
 
-**Auditor for Opus (2026-12-20).** The compatibility auditor is on the
+**Auditor for Opus (2026-12-21).** The compatibility auditor is on the
 local `codex/framework-research` branch. See
 `git show codex/framework-research:docs/COMPATIBILITY_AUDIT.md` for usage.
 MHFU has 211 regular registrations and 61 explicit offline fallbacks.
 Coded Arms has 201 regular registrations. Both scans found zero missing
-imports. The decoder flagged 56 MHFU words and 153 Coded Arms words.
-Check execution traces before treating those as bugs. No gameplay change
-or action needed from Opus.
+imports. MHFU now has 55 flagged words and Coded Arms has 153.
+[Research queue items 1, 2 and 8](docs/RESEARCH_QUEUE.md) cover the original
+209 candidates and the Boomerang pitch helper. Regenerate MHFU main after
+reviewing vsocp. The new vcrs.t and vdet.p support (70d439b) passed the
+compiled synthetic tests and all 36 game regressions. Neither instruction
+appears in the two games' audited ranges.
 
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
@@ -143,8 +150,8 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-20. Nothing submitted yet (0 issues, 0
-  discussions, 0 pull requests).
+- **Last checked:** 2026-12-21. No issues or pull requests updated since
+  the previous check and no discussions.
 - **Waiting on the owner:** none.
 
 ## Standing decisions
@@ -169,6 +176,12 @@ each session; they are suggestions, not commitments.
   small and are listed in [docs/evidence](docs/evidence/README.md).
 
 ## Log (newest first, about two weeks)
+
+- **2026-12-20** [Compatibility auditor](docs/COMPATIBILITY_AUDIT.md) added
+  to the research branch. It matches imports by library and NID, reports
+  fallback tables separately and scans executable ranges with our decoder.
+  Removing only the offline registration loop in memory exposed all 61
+  missing bindings even with their names present.
 
 - **2026-12-20**
   - After a play test: village hunters keep apart (lanes, steering, free

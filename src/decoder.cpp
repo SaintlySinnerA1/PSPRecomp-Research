@@ -241,6 +241,12 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
         } else if (operation == 4u) {
             d.kind = OpcodeKind::Vhdp;
             d.mnemonic = "vhdp";
+        } else if (operation == 5u && (word & 0x8080u) == 0x8000u) {
+            d.kind = OpcodeKind::Vcrs;
+            d.mnemonic = "vcrs.t";
+        } else if (operation == 6u && (word & 0x8080u) == 0x0080u) {
+            d.kind = OpcodeKind::Vdet;
+            d.mnemonic = "vdet.p";
         } else {
             d.kind = OpcodeKind::Vfpu;
             d.mnemonic = "vfpu1";
@@ -329,6 +335,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
         } else if (group == 2u && operation == 4u) {
             d.kind = OpcodeKind::Vocp;
             d.mnemonic = "vocp";
+        } else if (group == 2u && operation == 5u && (word & 0x8000u) == 0u) {
+            // Only scalar and pair inputs fit the doubled output width.
+            d.kind = OpcodeKind::Vsocp;
+            d.mnemonic = "vsocp";
         } else if (group == 2u && (operation == 6u || operation == 7u)) {
             d.kind = OpcodeKind::VfpuHorizontal;
             d.mnemonic = operation == 6u ? "vfad" : "vavg";
