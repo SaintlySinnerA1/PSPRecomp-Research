@@ -71,6 +71,57 @@ static void chained_switch_context(psprecomp::Runtime &, psprecomp::AllegrexCont
     ctx.pc = 0x08804120u;
 }
 
+static void test_partial_unit_removal() {
+    using namespace psprecomp;
+    constexpr std::uint32_t base = 0x08804000u, span = 0x4000u;
+    constexpr std::uint32_t left = base + 2 * span - 4, right = left + 4;
+    Runtime rt;
+    AllegrexContext ctx{};
+    auto mem = rt.memory().aot_fast_view();
+    constexpr auto old = +[](Runtime &, AllegrexContext &c) { c.gpr[2] = 1; };
+    constexpr auto replacement = +[](Runtime &, AllegrexContext &c) { c.gpr[2] = 2; };
+    constexpr auto entry = +[](Runtime &, AllegrexContext &c, std::uint16_t, GuestMemory::AotFastView &) {
+        c.gpr[2] = 3;
+    };
+    for (unsigned i = 0; i < 4; ++i)
+        rt.register_generated_unit(i, base + span * i, span, old, entry);
+    for (const auto pc : {left - 4, left, right, right + 4})
+        rt.register_function(pc, old, "recomp_unit_old");
+
+    auto direct = [&] { return rt.invoke_chained_direct<entry, 1, 1, left>(ctx, &mem); };
+    require(direct() && ctx.gpr[2] == 3, "Direct entry control did not use the fast path");
+    // Start one byte past the preceding PC, covering the last entry
+    // of unit 1 and the first entry of unit 2. The exact entries
+    // on either side must still run even though their buckets are disabled.
+    rt.unregister_range(left - 3, right + 4);
+    ctx.gpr[2] = 0;
+    require(!direct() && ctx.pc == left && ctx.gpr[2] == 0, "Direct call reached removed code");
+    ctx.pc = right;
+    require(!rt.invoke_chained_unit(ctx, 2, &mem), "Indexed call reached removed code");
+    for (const auto pc : {left - 4, right + 4}) {
+        ctx.pc = pc;
+        ctx.gpr[2] = 0;
+        require(rt.invoke_chained_call(ctx, &mem) && ctx.gpr[2] == 1, "Lost adjacent exact entry");
+    }
+
+    rt.register_function(left, replacement, "recomp_unit_new");
+    rt.register_function(right, replacement, "recomp_unit_new");
+    rt.register_generated_unit(1, base + span, span, old, entry);
+    require(direct() && ctx.gpr[2] == 2, "Re-registration revived a stale direct entry");
+    ctx.pc = right;
+    ctx.gpr[2] = 0;
+    require(rt.invoke_chained_unit(ctx, 2, &mem) && ctx.gpr[2] == 2, "Wrong indexed replacement");
+
+    // These units have no exact entries, so only the fast path can succeed.
+    rt.unregister_range(base, base);
+    rt.unregister_range(base + span, base + 3 * span);
+    for (const auto pc : {base, base + 3 * span}) {
+        ctx.pc = pc;
+        ctx.gpr[2] = 0;
+        require(rt.invoke_chained_call(ctx, &mem) && ctx.gpr[2] == 3, "Unrelated fast bucket disabled");
+    }
+}
+
 static void test_chained_call_context_guard() {
     psprecomp::Runtime runtime;
     runtime.register_function(0x08804100u, &chained_same_context, "recomp_unit_chain_same");
@@ -905,6 +956,7 @@ static std::vector<std::uint8_t> make_relocation_test_prx() {
 
 int main() {
     try {
+        test_partial_unit_removal();
         test_import_return_context_guard();
         test_chained_call_context_guard();
         test_nested_direct_chain_context_guard();

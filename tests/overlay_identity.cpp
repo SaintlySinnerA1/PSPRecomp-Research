@@ -121,13 +121,15 @@ int main(int argc, char **argv) try {
     sync();
     verify(1);
 
-    // Opt-in diagnostic for a layout outside the --prefix contract:
-    // a main-module fast bucket also claims the shared entry.
-    // The default puts the same fast bucket just below the overlay.
+    // Run both layouts in CTest. An overlapping main-module fast bucket
+    // must yield to the new overlay just as an adjacent one does.
     rt.register_generated_unit(0, overlap ? base : base - 0x4000u, 0x4000u, rt.function_at(common));
     memory.copy_in(base, b);
     sync();
     verify(2);
+    rt.cpu().gpr[31] = end;
+    rt.run(common, 1);
+    check(rt.cpu().gpr[2] == 2 && rt.cpu().pc == end, "Outer dispatch missed the replacement");
 
     memory.copy_in(base, unknown);
     sync();

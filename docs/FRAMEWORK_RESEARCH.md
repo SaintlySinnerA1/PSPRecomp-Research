@@ -77,14 +77,14 @@ for it. The profile's resident array is process-global.
 **For other ports.** Identify images in the profile at a reliable load
 boundary before guest code can run. Validate the region, then match a
 verified unique ID or stable code bytes. Clear the whole previous region
-on replacement and leave it empty for unknown images. Check that no
-main dispatch bucket covers overlay code, including partial overlaps.
-A dispatch miss alone cannot detect an old function at a reused PC.
+on replacement and leave it empty for unknown images. A dispatch miss
+alone cannot detect an old function at a reused PC. Prefer disjoint main
+and overlay buckets to keep fast dispatch available.
 
 ### Reproducing the overlay check
 
 Build the native `overlay_identity` target with Node available at configure
-time. Run `ctest --test-dir build -C Release -R overlay_identity` (adjust
+time. Run `ctest --test-dir build -C Release -R '^overlay_'` (adjust
 the build directory as needed). The [fixture](../tests/overlay_identity.js)
 generates two tiny ELF images with identical headers. The
 [test](../tests/overlay_identity.cpp) compares all fixture bytes, swaps
@@ -92,15 +92,19 @@ A → B → A, rejects an unknown image with A's shared function intact,
 and recovers. Without a swap A stays callable. Registering a replacement
 without clearing the region leaves the previous private entry callable.
 
-**Known failure.** From the build's `overlay-test-Release` directory run
-the same executable with `--overlap` (typically
-`../overlay_identity --overlap` for Ninja). This moves a fast bucket
-from immediately below the region onto it. After the swap, exact lookup
-returns B but chained dispatch at `0x09000040` returns A's marker 1
-instead of 2. Both default and production fast paths reproduced this.
-[Runtime::unregister_range](../src/runtime.cpp) clears the per-PC tables
-but leaves the generated-unit fast table intact. The diagnostic exits 1
-on the affected revision. It is separate from the passing CTest case.
+**Overlapping dispatch buckets.** The required `overlay_overlap` case
+runs the fixture with `--overlap`, moving one main bucket from just below
+the overlay onto it. Before the fix, exact lookup selected B while a
+chained call at `0x09000040` returned A's marker 1. Both layouts now
+return B's marker 2 and reject an unknown image.
+
+[Runtime::unregister_range](../src/runtime.cpp) disables every generated
+bucket intersecting the removed range, even on a partial overlap. Those
+buckets use exact PC lookup for the rest of that runtime. Re-registering
+a unit cannot restore a stale direct call. Exact entries outside the
+range survive, and neighboring buckets retain fast dispatch. The
+[unit test](../tests/test_main.cpp) checks both sides of a bucket
+boundary, including a compiled direct call and an indexed chain.
 
 ## Open question — do reused textures stay fresh?
 

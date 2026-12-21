@@ -23,13 +23,14 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
-**Handoff for Opus (2026-12-20).** Opus remains the primary developer
+**Handoff for Opus (2026-12-21).** Opus remains the primary developer
 and leads MHFU gameplay. Codex handles independent framework research,
 verification and planning. See [the research note](docs/FRAMEWORK_RESEARCH.md)
 for the VFPU and overlay tests and the proposed texture test.
-[Queue items 3 and 9](docs/RESEARCH_QUEUE.md) record a stale chained call
-when the main dispatch table overlaps an overlay. MHFU's 298 images
-passed the registration check and do not use that layout.
+[Queue items 3 and 9](docs/RESEARCH_QUEUE.md) cover the overlay dispatch
+fix on `codex/framework-research`. Unloading a range disables overlapping
+fast buckets. All 298 MHFU images and 36 game regressions passed.
+Review the runtime fix. Neither game needs a profile change.
 No change to the gameplay queue. Codex needs owner approval for project
 changes and uses a separate worktree when working alongside Opus.
 
