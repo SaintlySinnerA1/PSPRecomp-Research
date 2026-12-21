@@ -58,6 +58,11 @@ Pass both host directories now that the games share a host.
 - `--elf` scans allocated executable sections, excluding `.sceStub.text`.
   Without sections it falls back to executable file-backed segments with
   a warning. PRX images use the framework's default load base.
+- With `--elf`, use `--segments` to scan every executable file-backed
+  load segment even if the ELF has sections. This matches the default
+  automatic generator's range choice. A segment may contain data and
+  import stubs. Use this mode to investigate discrepancies with generated
+  traps. It emits a warning and is mutually exclusive with `--range`.
 - Use repeated `--range LO:HI` to override the ranges. Addresses are hex,
   end-exclusive, word-aligned, disjoint and inside a file-backed load segment.
 - `--jobs` consumes the TSV from [prepare_recomp.js](../profiles/mhfu/tools/prepare_recomp.js).
@@ -80,6 +85,35 @@ An import-only report has `instructions: null`. A completed scan exits 0.
 With `--strict`, any explicit stub, missing or unknown import, decoder gap,
 syscall or warning sets exit 1. Bad arguments, unreadable inputs, an empty
 registry set or a failed image scan exit 2 without a partial report.
+
+### Separating likely text from other candidates
+
+Rebuild `psp_audit_image` with the matching JS tool. For a mixed image,
+compare the default report with the same command plus `--segments`.
+Add `--sites --json` for individual classifications.
+
+| JSON field | Meaning |
+|---|---|
+| `instructions.gaps` | All decoder candidates, including likely text. |
+| `instructions.likelyText` | Candidates with four printable ASCII bytes and no known directly called owner. |
+| `instructions.review` | Remaining candidates, including undecided data and code. |
+| `images[].gaps[]` | Each group keeps its original count and first PC, plus both subtotals and `firstReview` (null if none). |
+| `images[].sites[].likelyText` | Boolean hint for each PC when `--sites` is set. |
+
+The [scanner](../tools/audit_image.cpp) runs the framework's function
+analysis only when it sees a candidate with all bytes in 0x20–0x7E.
+A likely text site must belong to a discovered function body or its
+delay slots. Any owner that is the ELF entry, a direct call target,
+a known tail-call target or a truncated function keeps the site in
+review. So does a word with no known owner. The check is per image
+and uses the selected ranges. It cannot rule out callbacks, indirect
+calls or entry points supplied by other images or external seed files.
+Both groups still count for `--strict` and remain available to probes.
+
+For a control, the synthetic fixture adds a direct call to an otherwise
+uncalled function without changing the printable words. Both words
+move from likely text to review. The tests also cover a delay slot
+shared with an entry path and a word containing a nonprintable byte.
 
 ## Verification
 

@@ -3,12 +3,15 @@
 #include "psprecomp/common.hpp"
 #include "psprecomp/decoder.hpp"
 #include "psprecomp/elf32.hpp"
+#include "psprecomp/program_analysis.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -34,7 +37,45 @@ std::string gap_name(const DecodedInstruction &d) {
     return d.mnemonic + "/op" + std::to_string(d.word >> 26u);
 }
 
-void scan(const Elf32Image &elf, std::vector<Range> ranges, bool sites) {
+bool printable(std::uint32_t word) {
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        const auto byte = (word >> shift) & 0xffu;
+        if (byte < 0x20 || byte > 0x7e) return false;
+    }
+    return true;
+}
+
+// A missing direct caller is weak evidence: the function could be a callback.
+// Keep each candidate probeable, and let any called owner veto the text hint.
+std::unordered_set<std::uint32_t> likely_text(const Elf32Image &elf, const GuestMemory &mem,
+                                               const std::vector<ExecutableRange> &ranges) {
+    AnalysisOptions options;
+    options.code_ranges = ranges;
+    const auto program = analyze_program(elf, mem, kDefaultPspUserLoadBase, 131072u, &options);
+    std::unordered_set<std::uint32_t> called{elf.runtime_entry()};
+    for (const auto &function : program.functions)
+        called.insert(function.direct_calls.begin(), function.direct_calls.end());
+    // The analyzer also seeds JAL targets even if it never follows the caller.
+    for (const auto &[entry, source] : program.seeds)
+        if (source == "direct_jal_target") called.insert(entry);
+
+    std::unordered_set<std::uint32_t> text, keep;
+    for (const auto &function : program.functions) {
+        auto &dest = function.truncated || called.contains(function.entry) ? keep : text;
+        for (const auto pc : function.labels) {
+            const auto word = mem.load32(pc);
+            if (printable(word)) dest.insert(pc);
+            // Function labels omit delay slots, including ones with another owner.
+            if (decode_allegrex(word).has_delay_slot() &&
+                is_executable_address(program.executable_ranges, pc + 4u) &&
+                printable(mem.load32(pc + 4u))) dest.insert(pc + 4u);
+        }
+    }
+    for (const auto pc : keep) text.erase(pc);
+    return text;
+}
+
+void scan(const Elf32Image &elf, std::vector<Range> ranges, bool sites, bool segments) {
     GuestMemory mem;
     const auto reloc = elf.load_and_relocate(mem);
     if (reloc.invalid || reloc.unsupported) throw Error("Incomplete ELF relocations");
@@ -56,8 +97,12 @@ void scan(const Elf32Image &elf, std::vector<Range> ranges, bool sites) {
         loaded.push_back(extent(elf.segment_runtime_address(i), s.file_size));
         if (s.flags & 1u) executable.push_back(loaded.back());
     }
-    const char *source = "explicit";
-    if (ranges.empty()) {
+    std::string_view source = "explicit";
+    if (segments) {
+        if (!ranges.empty()) throw Error("Choose segments or explicit ranges");
+        source = "segments";
+        ranges = executable;
+    } else if (ranges.empty()) {
         source = "sections";
         for (const auto &s : elf.sections()) {
             // Only allocated, executable PROGBITS. Import wrappers are HLE.
@@ -71,7 +116,12 @@ void scan(const Elf32Image &elf, std::vector<Range> ranges, bool sites) {
     }
     if (ranges.empty()) throw Error("No executable ranges");
     std::sort(ranges.begin(), ranges.end());
-    struct Gap { std::size_t count{}; std::uint32_t first{}; };
+    struct Gap {
+        std::size_t count{}, text{};
+        std::uint32_t first{}, first_review{};
+    };
+    std::vector<ExecutableRange> code_ranges;
+    std::optional<std::unordered_set<std::uint32_t>> text;
     std::map<std::string, Gap> gaps;
     std::size_t words = 0, syscalls = 0;
     std::uint32_t previous = 0;
@@ -81,41 +131,55 @@ void scan(const Elf32Image &elf, std::vector<Range> ranges, bool sites) {
                 return lo >= p.first && hi <= p.second;
             })) throw Error("Empty, misaligned, overlapping or unmapped code range at " + hex32(lo));
         previous = hi;
+        // Leave ranges empty in segment mode to match the generator's default seed discovery.
+        if (source != "segments") code_ranges.push_back({lo, hi});
+    }
+    for (auto [lo, hi] : ranges) {
         for (auto pc = lo; pc < hi; pc += 4u) {
             const auto d = decode_allegrex(mem.load32(pc));
             ++words;
             if (d.kind == OpcodeKind::Syscall) ++syscalls;
             if (d.kind != OpcodeKind::Unsupported && d.kind != OpcodeKind::Vfpu) continue;
+            // Avoid building the control-flow graph on scans without printable gaps.
+            if (!text && printable(d.word)) text = likely_text(elf, mem, code_ranges);
+            const bool likely = text && text->contains(pc);
             const auto name = gap_name(d);
             if (sites) {
                 // Report only the opcode selector, never the complete game word.
                 const auto op = d.word >> 26u;
                 const auto sub = op == 0 ? d.word & 63u : (d.word >> 16u) & 1023u;
                 std::cout << "site\t" << hex32(pc) << '\t' << name << '\t' << op
-                          << '\t' << sub << '\n';
+                          << '\t' << sub << '\t' << likely << '\n';
             }
             auto &gap = gaps[name];
-            if (gap.count++ == 0) gap.first = pc;
+            if (gap.count == 0) gap.first = pc;
+            if (!likely && gap.count == gap.text) gap.first_review = pc;
+            if (likely) ++gap.text;
+            ++gap.count;
         }
     }
     std::cout << "scan\t" << source << '\t' << words << '\t' << syscalls << '\n';
     for (const auto &[name, gap] : gaps)
-        std::cout << "gap\t" << name << '\t' << gap.count << '\t' << hex32(gap.first) << '\n';
+        std::cout << "gap\t" << name << '\t' << gap.count << '\t' << hex32(gap.first)
+                  << '\t' << gap.text << '\t' << hex32(gap.first_review) << '\n';
 }
 } // namespace
 
 int main(int argc, char **argv) {
     try {
-        if (argc < 2) throw psprecomp::Error("Usage: psp_audit_image <ELF/PRX> [--sites] [lo:hi ...]");
+        if (argc < 2) throw psprecomp::Error("Usage: psp_audit_image <ELF/PRX> [--sites] [--segments | lo:hi ...]");
         std::vector<Range> ranges;
         const bool sites = argc >= 3 && std::string_view(argv[2]) == "--sites";
-        for (int i = sites ? 3 : 2; i < argc; ++i) {
+        int start = sites ? 3 : 2;
+        const bool segments = start < argc && std::string_view(argv[start]) == "--segments";
+        if (segments) ++start;
+        for (int i = start; i < argc; ++i) {
             std::string_view s(argv[i]);
             const auto colon = s.find(':');
             if (colon == s.npos) throw psprecomp::Error("Expected lo:hi");
             ranges.emplace_back(address(s.substr(0, colon)), address(s.substr(colon + 1)));
         }
-        scan(psprecomp::Elf32Image::from_file(argv[1]), ranges, sites);
+        scan(psprecomp::Elf32Image::from_file(argv[1]), ranges, sites, segments);
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
