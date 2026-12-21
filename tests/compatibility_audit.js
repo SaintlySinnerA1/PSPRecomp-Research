@@ -94,6 +94,62 @@ try {
   assert.match(run(generated), /1 registered/);
   run(["--generated", "gen", "--host", "empty"], 2);
   run([...generated, "--range", "1:2"], 2);
+  // A pointer in data seeds a function with printable gaps in its body
+  // and its delay slot. A direct caller, even a tail call, vetoes the hint.
+  const text = fixture();
+  const base = 0x08804000, target = base + 0x10;
+  const word = 0x62626262, ret = 0x03e00008;
+  text.fill(0, 0x100, 0x130);
+  text.writeUInt32LE(0x20, 0x200 + 40 + 20); // extend .text through the delay slot
+  text.writeUInt32LE(ret, 0x108);
+  text.writeUInt32LE(word, 0x110);
+  text.writeUInt32LE(ret, 0x118);
+  text.writeUInt32LE(word, 0x11c);
+  text.writeUInt32LE(target, 0x120); // outside .text
+  write("test.elf", text);
+  const onlyText = json([...elf, "--sites", "--strict"], 1);
+  assert.deepEqual(onlyText.instructions, { words: 8, gaps: 2, syscalls: 0, likelyText: 2, review: 0 });
+  assert.deepEqual(onlyText.images[0].sites.map(s => s.likelyText), [true, true]);
+  assert.equal(onlyText.images[0].gaps[0].likelyText, 2);
+  assert.equal(onlyText.images[0].gaps[0].review, 0);
+  assert.equal(onlyText.images[0].gaps[0].firstReview, null);
+  assert.match(run(elf), /2 likely text \| 0 for review/);
+  for (const op of [2, 3]) { // J or JAL
+    const called = Buffer.from(text);
+    called.writeUInt32LE((op << 26) | (target >>> 2), 0x100);
+    write("test.elf", called);
+    const result = json([...elf, "--sites"]);
+    assert.deepEqual(result.images[0].sites.map(s => s.likelyText), [false, false]);
+    assert.equal(result.instructions.review, 2);
+  }
+  // The ELF entry branches into a block also reached from the uncalled seed.
+  // The shared delay slot must remain visible to reviewers.
+  const shared = Buffer.from(text);
+  shared.writeUInt32LE(0x10000005, 0x100); // BEQ zero, zero, base + 0x18
+  write("test.elf", shared);
+  assert.deepEqual(json([...elf, "--sites"]).images[0].sites.map(s => s.likelyText), [true, false]);
+  const mixed = Buffer.from(text);
+  mixed.writeUInt32LE(0x627e207f, 0x114); // DEL is not printable
+  write("test.elf", mixed);
+  assert.equal(json(elf).images[0].gaps[0].firstReview, "0x08804014");
+  mixed.writeUInt32LE(word, 0x100); // ELF entry
+  mixed.writeUInt32LE(word, 0x124); // inside PT_LOAD, outside .text
+  write("test.elf", mixed);
+  const split = json([...elf, "--sites"]);
+  assert.deepEqual(split.images[0].sites.map(s => s.likelyText), [false, true, false, true]);
+  assert.equal(split.instructions.review, 2);
+  const whole = json([...elf, "--segments", "--sites"]);
+  assert.equal(whole.images[0].ranges, "segments");
+  assert.equal(whole.instructions.words, 64);
+  assert.ok(whole.images[0].sites.some(s => s.pc === "0x08804024"));
+  assert.equal(whole.instructions.gaps, whole.instructions.review + whole.instructions.likelyText);
+  assert.ok(whole.warnings.some(s => s.includes("segments")));
+  run([...elf, "--segments", "--range", "08804000:08804020"], 2);
+  run([...generated, "--segments"], 2);
+  text.writeUInt32LE(0, 0x120); // remove the only seed, leaving no known owner
+  write("test.elf", text);
+  assert.deepEqual(json([...elf, "--sites"]).images[0].sites.map(s => s.likelyText), [false, false]);
+
   const products = fixture();
   products.writeUInt32LE(0x66838102, 0x100); // vcrs.t with nonzero registers
   products.writeUInt32LE(0x67000080, 0x104); // vdet.p
@@ -102,7 +158,7 @@ try {
   write("test.elf", fixture());
   const image = json([...elf, "--strict"], 1);
   assert.equal(image.counts.registered, 1);
-  assert.deepEqual(image.instructions, { words: 6, gaps: 3, syscalls: 1 });
+  assert.deepEqual(image.instructions, { words: 6, gaps: 3, syscalls: 1, likelyText: 0, review: 3 });
   assert.equal(image.images[0].ranges, "sections");
   assert.deepEqual(image.images[0].gaps.map(g => g.mnemonic).sort(), ["unknown/op51", "vfpu1/op25"]);
   const detailed = json([...elf, "--sites"]);
@@ -151,6 +207,7 @@ try {
   const job = "main\ttest.elf\t0x08804000\t0x08804008\t0x08804018:0x0880401C\n";
   const jobs = [...host, "--scanner", scanner, "--jobs", "jobs.tsv"];
   write("jobs.tsv", header + job + job.replace("main", "overlay"));
+  run([...jobs, "--segments"], 2);
   const batch = json(jobs);
   assert.equal(batch.images.length, 2);
   assert.equal(batch.imports.length, 1);

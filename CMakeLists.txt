@@ -152,6 +152,19 @@ if(PSPRECOMP_BUILD_TESTS)
             target_link_libraries(vfpu_products PRIVATE psprecomp_core)
             add_test(NAME vfpu_products COMMAND vfpu_products)
 
+            set(madd_dir "${CMAKE_CURRENT_BINARY_DIR}/madd-$<CONFIG>")
+            add_custom_command(OUTPUT "${madd_dir}/madd.cpp" "${madd_dir}/madd_vectors.inc"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${madd_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E chdir "${madd_dir}"
+                        "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/madd.js"
+                COMMAND psp_recomp "${madd_dir}/madd.elf" "${madd_dir}/madd.csv" "${madd_dir}/madd.cpp"
+                DEPENDS psp_recomp tests/madd.js
+                VERBATIM)
+            add_executable(madd tests/madd.cpp "${madd_dir}/madd.cpp" "${madd_dir}/madd_vectors.inc")
+            target_include_directories(madd PRIVATE "${madd_dir}")
+            target_link_libraries(madd PRIVATE psprecomp_core)
+            add_test(NAME madd COMMAND madd)
+
             # Exercise actual prefixed overlay registrations at a shared load address.
             set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/overlay-test-$<CONFIG>")
             set(overlay_sources)

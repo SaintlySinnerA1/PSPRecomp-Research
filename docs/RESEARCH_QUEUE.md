@@ -147,14 +147,35 @@ build. Desktop input and audio were off. A separate temporary merge
 with GPU skinning (a3ce3eb) passed the software and DX12 texture tests.
 The full game runs predate that combination.
 
-### 5. Data decoded as code (open)
+### 5. Data decoded as code (done 2026-12-21, ad67d04)
 
-Most of Coded Arms' `rt.unsupported` entries are text in data read as
-instructions (ASCII words such as `0x6E756F53` "Soun", `0x63736964`
-"disc", `0x67756C50` "Plug"). They never run, but they hide real gaps in
-counts like the auditor's. Teach the auditor (or the analysis) to set
-apart words that are printable ASCII inside a function body with no
-caller, and report the real ones separately.
+**For Opus.** Rebuild `psp_audit_image` with the JS auditor. Compare
+the default and `--segments` reports with [these instructions](COMPATIBILITY_AUDIT.md#separating-likely-text-from-other-candidates).
+No game regeneration needed. Keep the raw totals for probes and strict
+mode. The text hint alone cannot establish that a PC never runs.
+
+| Local scan | Decoder candidates | Likely text | Review |
+|---|---:|---:|---:|
+| Coded Arms executable sections | 153 | 0 | 153 |
+| Coded Arms full executable segment | 14,283 | 4,778 | 9,505 |
+| MHFU main and 298 overlays, jobs ranges | 55 | 0 | 55 |
+
+The full segment includes the sections. All three examples from the
+original question fell outside the default scan and were classified as
+likely text. Of the 4,778 hints, 4,734 were in `.data` and 44 elsewhere
+outside `.text`. These results leave the normal candidate totals intact.
+
+The local generated Coded Arms units contained 6,430 fixed-PC trap calls
+at 6,271 distinct PCs. Of those PCs, 3,002 had four printable bytes.
+The full-segment probe matched 4,452 distinct traps, including 2,665
+likely text sites. The other 337 printable trap PCs came from checks for
+control flow in delay slots (263) or unsupported CFC1 registers (74).
+These checks are outside the auditor's two decoder categories.
+
+Both seven-case CTest suites passed. Adding a direct or tail call moved
+both synthetic printable sites back to review. Unowned sites and a delay
+slot shared with the ELF entry stayed in review. A text-only report still
+failed strict mode. This was a static check with no gameplay changes.
 
 ### 6. Drawing on its own thread for MHFU: `PSPRECOMP_GE_ASYNC` (taken by Opus, 2026-12-20: not for the research agent)
 
@@ -224,10 +245,10 @@ It covered 200 distinct sites directly.
   slot. The other 33 are in the delay slot of a branch likely on zero.
   Preserve these guards. No printable ASCII examples from item 5
   contributed to the 209.
-- The five later MADD instructions sit beyond an earlier unsupported MADD in their
-  generated blocks. Check them again after implementing MADD. The four
-  Coded Arms candidates fall in a gap after a return and before the next
-  generated label. Whether they are live instructions remains unknown.
+- The five later MADD instructions sit beyond an earlier unsupported MADD
+  in their generated blocks. The follow-up below reached all five.
+  The four Coded Arms candidates fall in a gap after a return and before
+  the next generated label. Whether they are live instructions remains unknown.
 - Item 1 lead for Opus. The MHFU scalar `vsocp` at `0x08897CF8` is in
   `sub_08897CA8`. The main image alone missed its caller. Scanning the
   primary code ranges of all 299 images found a direct call in
@@ -251,6 +272,31 @@ mapper in headless mode. All three failed the same checks at the same stop
 frames after relinking with the ordinary uninstrumented main library.
 Treat the travel paths, other untested gameplay and interpreter-only
 execution as unverified. No change to the games or decoder.
+
+**MHFU MADD follow-up (done 2026-12-21, 659efbd).**
+[Three controlled calls](FRAMEWORK_RESEARCH.md#mhfu-madd-reachability)
+reached all 11 sites. Formatting a large double used eight, a
+`game_task` setup path used two for the RNG and `download_task`
+used one for integer parsing. The original build trapped on all three.
+A private prototype passed the calls, 294 HI/LO checks and all 34
+offline scenarios. None of those scenarios hit a MADD. The prototype
+scan left the same 44 BREAK guards.
+
+**Signed MADD implementation (done 2026-12-21, 1ddd684).**
+The original generator trapped on the first synthetic input. The new
+`madd` test passed 294 single and 294 paired cases, including a return
+delay slot. Both default and production fast-path builds passed all
+eight CTest cases. The regenerated main matched the prototype on all
+31 controlled runs. Both Coded Arms scenarios and all 34 MHFU scenarios
+passed at the requested stops (7,800 and 480,658 presentations).
+Nine scripted scenarios used a private hidden window. Desktop input
+and audio were off. No online session was tested.
+
+**For Opus.** Review 1ddd684 on `codex/framework-research`. Rebuild
+`psp_recomp` and `psp_audit_image`, regenerate MHFU main and rebuild
+the game. Only unit 0000 changed relative to the previous generator.
+The remaining 44 MHFU sites are BREAK guards. All 153 Coded Arms
+candidates are unchanged. No profile or overlay changes are needed.
 
 ### 9. Overlapping generated-unit dispatch (done 2026-12-21, 28d1da6)
 

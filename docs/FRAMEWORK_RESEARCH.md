@@ -149,6 +149,113 @@ At vblanks 6500 and 8100 the fraction of differing pixels between
 builds (0.20–0.29%) was similar to repeat runs (0.18–0.29%). This
 checks one route and does not establish performance on other workloads.
 
+## MHFU MADD reachability
+
+**2026-12-21, research branch at 5a86292.** All 11 candidates are executable.
+Three isolated calls cover them all. None ran in the 34 offline scenarios.
+Treat signed `MADD` as a framework compatibility improvement. There is no
+evidence here of an offline quest or save failure that it would fix.
+
+### Three ways to reproduce the gap
+
+Use the main image from the MHFU profile and its normal generation ranges
+and seeds. Load it into fresh guest memory for each test. Register the
+generated main functions and the named overlay, if any. Supply scratch
+stack and reentrancy storage, including the allocator used by decimal
+conversion. Run the compiled guest code with `Runtime::run_nested`.
+For isolated overlay calls stop at the return PC before the next guest
+operation. The inputs below are synthetic. No network service was used.
+
+| Entry and input | First unsupported PC | Result with private decoder |
+| --- | --- | --- |
+| Main `0x0880E8F0`, format `1e250` with `%.17g` | `0x0880CA48` | `9.9999999999999992e+249` round-trips to the input. All eight decimal sites ran. |
+| `game_task` at `0x09A5F4C0`, flag bit 0 set and count 1 | `0x0880DABC` | Both RNG sites ran. State advanced once and one output byte was written. |
+| `download_task` at `0x09A6F3A0`, parse `345` | `0x0880F4F0` | The integer parser returned 345. |
+
+**Controls.** Both builds formatted 42 with `%d` and π with `%.3f`.
+Switching π to `%.17g` reached four sites. Formatting 0.1 with `%.17g`
+reached two. Clearing the setup flag or using a zero count left the RNG
+unchanged. A count of four advanced it four times. Parsing `abc` returned
+zero on both builds.
+
+### What the sites do
+
+These are roles inferred from the code and results. All PCs are in main.
+The original generator emitted six traps. Each of the five other sites
+came after a trap that terminated its generated block.
+
+| Routine | MADD PCs | Independent check |
+| --- | --- | --- |
+| Decimal quotient `0x08808CF0` | `0x08808E50`, `0x08808E70` | 7,654,321 divided by 1,000,000 gave digit 7 and remainder 654,321. |
+| Multiply and add carry `0x0880CA00` | `0x0880CA48`, `0x0880CA60` | Checked both words of `0xFFFFFFFE * 10 + 9`. |
+| Multiword multiplication `0x0880CCB8` | `0x0880CDA0`, `0x0880CDB8`, `0x0880CE1C`, `0x0880CE4C` | `0x76543210 * 0x12345678` used both pairs. Zeroing each low half reached the second pair directly. |
+| RNG `0x0880DA7C` | `0x0880DABC`, `0x0880DACC` | Compared 16 consecutive state updates and return values with a separate 64-bit calculation. |
+| Integer parser `0x0880F404` | `0x0880F4F0` | Checked values and end pointers for `-12345!`, `0x7f` and `2147483647`. |
+
+The direct jump and call scan covered the configured ranges of main
+and 298 overlays. `game_task` calls `0x088AB068` at `0x09A5F4F4`, then
+`0x088AB068` calls `0x088A9914`, which calls the RNG. For the controlled setup, bit 0 is at
+`*[0x08A632C0] + 0xF7A57C` and the count byte at
+`*[0x09A0B684] + 3005`. Stop at `0x09A5F4FC` on the enabled path.
+Each record gets the low byte of the RNG result with bit 7 set.
+`download_task` has 31 direct RNG calls and two calls to parser wrapper
+`0x08808BA4`. The tests exercised one of each at `0x09A84724` and
+`0x09A6F3C4`, stopping at the call PC plus eight.
+
+There were 259 direct calls or jumps to the formatter. A local scan of
+the preceding 20 instructions and the delay slot identified 121 likely
+constant format strings. None requested floating-point conversion.
+The other 138 arguments and indirect callers remain unresolved.
+
+### Verification and implementation
+
+- The initial 27 runs stopped 17 times on the original build. The
+  prototype passed all 27 at both `-O0` and `-O1`. Repeating each run in
+  a separate process and adding four formatting inputs gave 21 traps
+  and 10 passing controls on the original build. The prototype passed
+  all 31 runs, including one repeated multiplication case. Each baseline
+  trap matched the first instrumented MADD on the same input.
+- The instrumented prototype passed all 34 offline scenarios at their
+  requested stops (480,658 presentations). Each logged the unit marker
+  and three nearby routine entries. No MADD or entry into any of the
+  five routines was logged. Nine scenarios used a private hidden window
+  for scripted input. Desktop input and audio were off. Saves were isolated.
+- The private auditor left precisely the same 44 `BREAK` sites. The
+  original scan reported 55 candidates. Only generated main unit
+  0000 changed when regenerating with the prototype.
+
+The framework now decodes SPECIAL function `0x1C` with bits 15–6 zero.
+`emit_regular` widens the signed 32-bit operands before multiplication,
+adds the product to HI:LO using unsigned 64-bit arithmetic and writes back
+both halves. Nonzero rd or shift fields and function `0x1D` remain
+unsupported.
+See the PPSSPP [opcode table](https://github.com/hrydgard/ppsspp/blob/master/Core/MIPS/MIPSTables.cpp)
+and [interpreter](https://github.com/hrydgard/ppsspp/blob/master/Core/MIPS/Interpreter.cpp)
+for reference only. No implementation was copied.
+
+The guest routines use LO, so test HI independently. A synthetic
+`MADD` followed by `MFHI` and `MFLO` trapped on the original build.
+The prototype matched JavaScript BigInt reduced modulo 2^64 on all
+294 combinations of the following inputs, including direct register
+checks, operand preservation and return PC.
+
+- Left operand in {INT32_MIN, −123456, −1, 0, 1, 2, INT32_MAX}
+- Right operand in {INT32_MIN, −3, −1, 0, 1, INT32_MAX}
+- HI:LO in {0, 1, 2^32−1, 2^63−1, 2^63, 2^64−1, 0xDEADBEEF12345678}
+
+The permanent `madd` CTest compiles two synthetic guest functions. It
+checks those 294 cases once with `MFHI` and `MFLO` readback and again
+with `MTHI`, `MTLO` and two accumulations, the second in a return delay
+slot. The original generator trapped on the first input. Both default
+and production fast-path builds passed all 588 executions. With Node
+available in a native test build, build the `madd` target and run
+`ctest --test-dir build -R "^madd$" --output-on-failure`.
+
+After regenerating main, the framework matched the prototype on all
+31 controlled runs. Only main unit 0000 differed from the baseline.
+The standard auditor removed exactly the 11 MADD sites. All 44 MHFU
+BREAK guards and all 153 Coded Arms candidates retained their addresses.
+
 ## Source use
 
 hell2k [declares AGPL-3.0-only](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/THIRD_PARTY_LICENSES.md)

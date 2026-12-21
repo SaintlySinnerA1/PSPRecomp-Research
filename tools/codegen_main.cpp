@@ -196,10 +196,17 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
     case psprecomp::OpcodeKind::Mflo: out << "    ctx.set_gpr(" << d.rd << ", ctx.lo);\n"; break;
     case psprecomp::OpcodeKind::Mthi: out << "    ctx.hi = " << reg(d.rs) << ";\n"; break;
     case psprecomp::OpcodeKind::Mtlo: out << "    ctx.lo = " << reg(d.rs) << ";\n"; break;
+    case psprecomp::OpcodeKind::Madd:
     case psprecomp::OpcodeKind::Mult:
         out << "    { const std::int64_t product = static_cast<std::int64_t>(static_cast<std::int32_t>(" << reg(d.rs) << ")) * "
-            << "static_cast<std::int64_t>(static_cast<std::int32_t>(" << reg(d.rt) << ")); "
-            << "ctx.lo = static_cast<std::uint32_t>(product); ctx.hi = static_cast<std::uint32_t>(static_cast<std::uint64_t>(product) >> 32u); }\n";
+            << "static_cast<std::int64_t>(static_cast<std::int32_t>(" << reg(d.rt) << ")); ";
+        if (d.kind == psprecomp::OpcodeKind::Madd) {
+            // Signed 32x32 fits in int64_t. Accumulate unsigned so HI:LO wraps modulo 2^64.
+            out << "const auto sum = ((static_cast<std::uint64_t>(ctx.hi) << 32u) | ctx.lo) + static_cast<std::uint64_t>(product); "
+                << "ctx.lo = static_cast<std::uint32_t>(sum); ctx.hi = static_cast<std::uint32_t>(sum >> 32u); }\n";
+        } else {
+            out << "ctx.lo = static_cast<std::uint32_t>(product); ctx.hi = static_cast<std::uint32_t>(static_cast<std::uint64_t>(product) >> 32u); }\n";
+        }
         break;
     case psprecomp::OpcodeKind::Multu:
         out << "    { const std::uint64_t product = static_cast<std::uint64_t>(" << reg(d.rs) << ") * static_cast<std::uint64_t>(" << reg(d.rt) << "); "

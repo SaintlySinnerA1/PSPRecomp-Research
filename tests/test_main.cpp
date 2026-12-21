@@ -1077,6 +1077,14 @@ int main() {
                 "SUB decode failed");
         require(psprecomp::decode_allegrex(0x0085001Au).kind == psprecomp::OpcodeKind::Div, "DIV decode failed");
         require(psprecomp::decode_allegrex(0x00C40018u).kind == psprecomp::OpcodeKind::Mult, "MULT decode failed");
+        const auto madd = psprecomp::decode_allegrex(0x0085001Cu);
+        require(madd.kind == psprecomp::OpcodeKind::Madd && madd.mnemonic == "madd" &&
+                madd.rs == 4u && madd.rt == 5u && !madd.is_control_flow(), "MADD decode failed");
+        for (auto word : {0x0085081Cu, 0x0085005Cu, 0x0085001Du}) {
+            const auto other = psprecomp::decode_allegrex(word);
+            require(other.kind == psprecomp::OpcodeKind::Unsupported && !other.mnemonic.empty(),
+                    "MADD must not absorb nonzero rd, shift fields or MADDU");
+        }
         require(psprecomp::decode_allegrex(0xC4AC000Cu).kind == psprecomp::OpcodeKind::Lwc1, "LWC1 decode failed");
         require(psprecomp::decode_allegrex(0xE7B40020u).kind == psprecomp::OpcodeKind::Swc1, "SWC1 decode failed");
         const auto mfc1 = psprecomp::decode_allegrex(0x44056000u);

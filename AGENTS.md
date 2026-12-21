@@ -26,6 +26,14 @@ the last two weeks, what is next and what is waiting on a person. Read it at
 the start of every session and again after any context summary or reset, and
 update it in the same commit as any change of state.
 
+**Local Opus and Codex sessions.** In the owner's two worktrees under
+`C:/dev/recomp`, read `C:/dev/recomp/PSPRecomp-HANDOFF.md` with STATUS.md
+at startup and after context resets. Recheck it before touching shared
+files or integrating work. Append dated acknowledgements, assignments,
+overlaps and results there. Keep review decisions and integration commits
+distinct. Keep technical details in the research queue. Other checkouts
+can skip this local file.
+
 **Then, in the owner's own work sessions** (the agent maintaining
 [SaintlySinnerA1/PSPRecomp-Research](https://github.com/SaintlySinnerA1/PSPRecomp-Research);
 a fork or another project skips this): check the community submissions, as
