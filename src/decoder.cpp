@@ -329,6 +329,10 @@ DecodedInstruction decode_allegrex(std::uint32_t word) {
         } else if (group == 2u && operation == 4u) {
             d.kind = OpcodeKind::Vocp;
             d.mnemonic = "vocp";
+        } else if (group == 2u && operation == 5u && (word & 0x8000u) == 0u) {
+            // Only scalar and pair inputs fit the doubled output width.
+            d.kind = OpcodeKind::Vsocp;
+            d.mnemonic = "vsocp";
         } else if (group == 2u && (operation == 6u || operation == 7u)) {
             d.kind = OpcodeKind::VfpuHorizontal;
             d.mnemonic = operation == 6u ? "vfad" : "vavg";

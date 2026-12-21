@@ -348,18 +348,70 @@ static std::vector<std::uint8_t> make_vh2f_test_elf() {
     return bytes;
 }
 
-// The two VFPU4 encodings Coded Arms (ULUS-10019) uses that were missing.
+static void test_vsocp() {
+    using psprecomp::OpcodeKind;
+    using psprecomp::decode_allegrex;
+    for (const auto word : {0xD0456041u, 0xD0450084u}) {
+        const auto decoded = decode_allegrex(word);
+        require(decoded.kind == OpcodeKind::Vsocp && decoded.mnemonic == "vsocp",
+                "VSOCP.S/P classification failed");
+    }
+    for (const auto word : {0xD0458000u, 0xD0458080u}) {
+        require(decode_allegrex(word).kind == OpcodeKind::Vfpu,
+                "VSOCP must leave unsupported triple and quad sizes alone");
+    }
+
+    psprecomp::AllegrexContext ctx{};
+    ctx.eat_vfpu_prefixes();
+    float out[4]{};
+    // S003 -> C012. Both halves of the expanded destination matter.
+    ctx.set_vfpu_scalar_bits(96u, std::bit_cast<std::uint32_t>(0.25f));
+    ctx.execute_vfpu_vsocp(65u, 96u, 1u);
+    require(ctx.vfpu_scalar_bits(65u) == std::bit_cast<std::uint32_t>(0.75f) &&
+                ctx.vfpu_scalar_bits(97u) == std::bit_cast<std::uint32_t>(0.25f),
+            "VSOCP.S must expand to the high pair");
+
+    const float pair[4]{0.125f, 0.75f};
+    ctx.write_vfpu_vector(pair, 0u, 2u);
+    ctx.vfpu_ctrl[0] = 0xF001Bu; // external negate and swizzle must not reorder the expansion
+    ctx.execute_vfpu_vsocp(0u, 0u, 2u);
+    ctx.read_vfpu_vector(out, 0u, 4u);
+    require(out[0] == 0.875f && out[1] == 0.125f && out[2] == 0.25f && out[3] == 0.75f,
+            "VSOCP.P must snapshot both input lanes before in-place expansion");
+
+    const float extremes[4]{-3.0f, 4.0f};
+    ctx.write_vfpu_vector(extremes, 4u, 2u);
+    ctx.execute_vfpu_vsocp(32u, 4u, 2u);
+    ctx.read_vfpu_vector(out, 32u, 4u);
+    require(out[0] == 1.0f && out[1] == 0.0f && out[2] == 0.0f && out[3] == 1.0f,
+            "VSOCP.P must saturate every result, including transposed destinations");
+
+    ctx.write_vfpu_vector(pair, 4u, 2u);
+    ctx.vfpu_ctrl[0] = 0u;
+    ctx.vfpu_ctrl[1] = 0u;
+    ctx.vfpu_ctrl[2] = 0xA55u; // preserve lanes 1 and 3
+    ctx.execute_vfpu_vsocp(32u, 4u, 2u);
+    ctx.read_vfpu_vector(out, 32u, 4u);
+    require(out[0] == 0.875f && out[1] == 0.0f && out[2] == 0.25f && out[3] == 1.0f,
+            "VSOCP destination write masks must span the full output");
+    require(ctx.vfpu_ctrl[0] == 0xE4u && ctx.vfpu_ctrl[1] == 0xE4u && ctx.vfpu_ctrl[2] == 0u,
+            "VSOCP did not consume all prefixes");
+}
+
+// Synthetic VFPU4 encodings from both supported games.
 static std::vector<std::uint8_t> make_vsgn_vi2uc_test_elf() {
     auto bytes = make_branch_delay_test_elf();
     const std::uint32_t code[] = {
         0xD04A0020u, // vsgn.s  S200, S000
         0xD03C8080u, // vi2uc.q S000, C000
+        0xD0456041u, // vsocp.s
+        0xD0450084u, // vsocp.p
         0x03E00008u, // jr ra
         0x00000000u, // nop
     };
     for (std::size_t i = 0; i < std::size(code); ++i) put32(bytes, 0x80u + i * 4u, code[i]);
-    put32(bytes, 68u, 0x10u);
-    put32(bytes, 72u, 0x10u);
+    put32(bytes, 68u, sizeof(code));
+    put32(bytes, 72u, sizeof(code));
     return bytes;
 }
 
@@ -549,7 +601,7 @@ static void test_codegen_vsgn_vi2uc_lowering() {
 
     const auto bytes = make_vsgn_vi2uc_test_elf();
     { std::ofstream out(elf_path, std::ios::binary); out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())); }
-    { std::ofstream out(csv_path); out << "name,address,size\nvsgn_vi2uc_test,0x08804000,0x00000010\n"; }
+    { std::ofstream out(csv_path); out << "name,address,size\nvsgn_vi2uc_test,0x08804000,0x00000018\n"; }
 
     const std::filesystem::path codegen_path = PSPRECOMP_CODEGEN_PATH;
     const std::string command = shell_quote(codegen_path) + " " + shell_quote(elf_path) + " " + shell_quote(csv_path) + " " + shell_quote(cpp_path);
@@ -564,6 +616,9 @@ static void test_codegen_vsgn_vi2uc_lowering() {
             "VSGN was not lowered to sign semantics");
     require(text.find("ctx.execute_vfpu_vi2x(0u, 0u, 4u, 0u)") != std::string::npos,
             "VI2UC.Q was not lowered to the dedicated AOT helper");
+    require(text.find("ctx.execute_vfpu_vsocp(65u, 96u, 1u)") != std::string::npos &&
+                text.find("ctx.execute_vfpu_vsocp(4u, 0u, 2u)") != std::string::npos,
+            "VSOCP lowering lost a register or input width");
     require(text.find("not lowered yet") == std::string::npos,
             "VSGN/VI2UC codegen retained an unsupported fallback");
     std::filesystem::remove_all(root);
@@ -1720,6 +1775,7 @@ int main() {
         test_codegen_link_branch_before_delay_slot();
         test_codegen_zero_divisor_constant_folding();
         test_codegen_vh2f_lowering();
+        test_vsocp();
         test_codegen_vsgn_vi2uc_lowering();
         test_vfpu_branch_cfg_discovery();
         test_automatic_cfg_and_codegen();

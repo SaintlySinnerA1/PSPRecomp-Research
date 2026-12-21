@@ -556,12 +556,14 @@ std::string emit_regular(const psprecomp::DecodedInstruction &d, std::uint32_t p
             << length << "u, " << immediate << "u);\n";
         break;
     }
+    case psprecomp::OpcodeKind::Vsocp:
     case psprecomp::OpcodeKind::Vocp: {
         const std::uint32_t size_code = ((d.word >> 7u) & 1u) | (((d.word >> 15u) & 1u) << 1u);
         const std::uint32_t length = size_code + 1u;
         const std::uint32_t destination = d.word & 0x7Fu;
         const std::uint32_t source = (d.word >> 8u) & 0x7Fu;
-        out << "    ctx.execute_vfpu_vocp(" << destination << "u, " << source << "u, "
+        const char *operation = d.kind == psprecomp::OpcodeKind::Vsocp ? "vsocp" : "vocp";
+        out << "    ctx.execute_vfpu_" << operation << "(" << destination << "u, " << source << "u, "
             << length << "u);\n";
         break;
     }
