@@ -4364,7 +4364,7 @@ on the vblanks that draw), and the GE took about 36 ms of it against a
   Compare with that strip masked (rows 240-330), or run the control in the
   same batch. The rest of the picture is identical.
 
-## 2026-12-21: Drawing on its own thread (PSPRECOMP_GE_ASYNC), not there yet
+## 2026-12-21: Drawing on its own thread (PSPRECOMP_GE_ASYNC)
 
 A village picture alone is about 47 ms: GE 33.4, game code about 12,
 present 1.7 (run solo_new). The GE runs on the game's thread in turn with
@@ -4385,9 +4385,54 @@ fixed so far, each only active with the switch on:
 - **A lost stall move.** If the game moved a list's stall while the worker
   was stopping at the old one, the list stayed stalled for good; it now runs
   on.
-- **Still open.** The game stops drawing at vblank 18: thread 1 waits on
-  semaphore 771 (a lock taken in sub_088A5B50) that nobody releases. The
-  thread interleaving already differs from vblank 8 (loader thread 5 waits
-  on event flag 1536 instead of setting it). `PSPRECOMP_GE_ASYNC_TRACE=1`
-  shows events and thread switches for both runs (in memory; written as
-  they happen they changed the timing enough to hide the stop).
+- **A callback that ran the system call again** (the stop at vblank 18,
+  in the shared runtime, `src/runtime.cpp`). The hook that runs after every
+  system call can start a GE callback, which resumes where the thread was
+  when it returns. For a call that returns normally that was the call's stub
+  (the generated thunk moves the pc to the return address only afterwards),
+  so the callback resumed into the same system call a second time. MHFU took
+  its lock 771 (sceKernelWaitSema from sub_088A5B50) twice and waited on
+  itself. Found with semaphore waits and signals in the in-memory trace: the
+  second wait came from the same return address with no signal between. The
+  hook now sees the return address, and the stub comes back if it started
+  nothing.
+
+With all four, MHFU boots and plays with the switch on. Pictures are the
+same as without it (0 pixels differ at vblank 1000 and 2900 of the boot,
+and at 8000 and 9500 in the village). The village, three games side by
+side, 1499 pictures each (run gv1):
+
+| | median | p90 | over 33.3 ms |
+|---|---|---|---|
+| GE in turn | 40.8 ms | 55.2 | 90.5% |
+| GE on its thread (two runs) | 37.1, 37.2 ms | 58.4, 56.5 | 82.7%, 82.9% |
+
+The gain is smaller than the game code's whole share because the game waits
+for the previous picture's GE work at the start of each frame
+(sub_088597BC): only the game code between handing over a list and that
+wait runs alongside.
+
+**On by default for MHFU** (`mhfu_hle.cpp`; `PSPRECOMP_GE_ASYNC=0` turns it
+off; the shared default, and Coded Arms, stay off). All 34 MHFU tests pass
+with it on (sweep_async2) and off (sweep_v16); Coded Arms passes with the
+runtime fix. The game alone in the village, one run after the other, 1499
+pictures each:
+
+| | median | p90 | p99 | over 33.3 ms |
+|---|---|---|---|---|
+| GE in turn (solo_sync) | 34.0 ms | 49.3 | 65.4 | 56.8% |
+| GE on its thread (solo_async) | 29.6 ms | 46.7 | 60.8 | 22.9% |
+
+The median is now inside the budget. With the thread on, the game's own
+thread waits about 17 ms of each picture for the GE, so the GE alone sets
+the pace now; further cuts have to come from the GE's own work (per draw
+about 1.3 us over about 11,800 draws, per vertex about 184 ns).
+
+A second thing besides the grass follows real time: the green ball hanging
+from the rope above the market sways, so runs at different speeds catch it
+at different points (vblank 9500, x 796-807, y 224-234). Runs started
+together at the same speed match there exactly.
+
+The shader compiler (D3DCOMPILER_47) is 8% of a whole village run's host
+samples: the five GE shaders are compiled at start-up, every start. A disk
+cache of the compiled bytecode would cut seconds off the boot.

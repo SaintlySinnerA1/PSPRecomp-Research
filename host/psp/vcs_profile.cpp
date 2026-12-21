@@ -9822,6 +9822,10 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                 return;
             }
             SemaphoreRecord &semaphore = it->second;
+            if (ge_async_trace())
+                ge_async_note("[ge-async-trace] sema %d signal +%d by uid=%d ra=%08X count=%d waiters=%zu vblank=%llu\n", uid, amount,
+                              thread_table.current_uid, ctx.gpr[31], semaphore.count, semaphore.waiters.size(),
+                              static_cast<unsigned long long>(display_vblank_index));
             semaphore.count += amount;
             auto waiter = semaphore.waiters.begin();
             while (waiter != semaphore.waiters.end()) {
@@ -9845,6 +9849,10 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             ctx.set_gpr(2, 0x80020199u);
             return;
         }
+        if (ge_async_trace())
+            ge_async_note("[ge-async-trace] sema %d wait %d by uid=%d ra=%08X count=%d%s vblank=%llu\n", uid, amount,
+                          thread_table.current_uid, ctx.gpr[31], it->second.count,
+                          it->second.count >= amount ? "" : " BLOCKS", static_cast<unsigned long long>(display_vblank_index));
         if (it->second.count >= amount) {
             it->second.count -= amount;
             set_success(ctx);

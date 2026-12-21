@@ -155,7 +155,13 @@ void ge_flag_wait_hook(Runtime &runtime, AllegrexContext &ctx) {
     g_ge_flag_wait(runtime, ctx);
 }
 
+// MHFU draws on its own GE thread by default (2026-12-21: the village's median
+// picture 40.8 -> 37.1 ms, pictures unchanged, every MHFU test passes);
+// PSPRECOMP_GE_ASYNC=0 turns it off. This runs before the first GE list, so
+// the shared switch (read once, at the first list) sees the default.
 void install_ge_flag_wait(Runtime &runtime) {
+    if (const char *set = std::getenv("PSPRECOMP_GE_ASYNC"); set == nullptr || *set == 0)
+        _putenv_s("PSPRECOMP_GE_ASYNC", "1");
     const char *async = std::getenv("PSPRECOMP_GE_ASYNC");
     if (async == nullptr || *async == '\0' || std::strcmp(async, "0") == 0) return;
     g_ge_flag_wait = runtime.function_at(kGeFlagWait);

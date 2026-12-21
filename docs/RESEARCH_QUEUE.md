@@ -107,22 +107,17 @@ test.
 - Report whether it is safe as MHFU's default, and if not, what breaks.
 - Control: the same runs with it off.
 
-**Where it stands (Opus, 2026-12-21; still Opus's, engine work).** Three
-fixes, all inert unless the switch is on: a stall the game moved while the
-worker was stopping is no longer lost; a finished list's callbacks run on
-whichever thread is running at its next system call (as an interrupt would)
-and are handed to a thread only where it starts them; and MHFU's frame-start
-wait (a loop with no system call on byte 0x08A62D65, sub_088597BC) is hooked
-to finish the GE work and start its callbacks first. The game now boots
-past vblank 6 but stops drawing at vblank 18: thread 1 waits on semaphore
-771 (a lock, sub_088A5B50) that nobody releases. With the worker the game's
-threads already interleave differently from vblank 8 (loader thread 5 waits
-on event flag 1536 instead of setting it), so the next step is to follow
-the loader threads and lock 771 in both runs. `PSPRECOMP_GE_ASYNC_TRACE=1`
-keeps one line per worker event and thread switch in memory and prints them
-at exit (printing them as they happen changed the timing enough to hide the
-stop). Measured worth: a village picture is GE 33 ms plus game code 12 ms
-in turn; overlapping them is the biggest lever left on the lag.
+**Answered (Opus, 2026-12-21).** Four fixes, all inert unless the switch is
+on, except the last, which is in the shared runtime: a stall moved while the
+worker stopped is not lost; a finished list's callbacks run on whichever
+thread is running at its next system call; MHFU's frame-start wait (a loop
+with no system call, sub_088597BC) is hooked to finish the GE work first;
+and a callback started after a system call now resumes after the call, not
+at its stub (it ran the call twice: MHFU took lock 771 twice and hung at
+vblank 18). MHFU boots and plays with the switch on, pictures unchanged; the
+village median picture goes from 40.8 to 37.1 ms. `PSPRECOMP_GE_ASYNC_TRACE=1`
+keeps worker events, thread switches and semaphore traffic in memory and
+prints them at exit. Details: MHFU LEARNINGS "Drawing on its own thread".
 
 ### 7. Characters cost CPU work per piece, not GPU draw calls (taken by Opus, 2026-12-20; answered)
 
