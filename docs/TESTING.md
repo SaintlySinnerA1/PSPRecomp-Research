@@ -89,6 +89,11 @@ are pictures of the game, so they stay on the machine.
   fault. To judge a drawing change, compare change-on against change-on as
   well as against change-off, and look only at pictures where on-vs-off
   differs and on-vs-on does not (MHFU LEARNINGS, "Testing GPU skinning").
+- **Counting hitches.** A slow picture next to a file read is loading;
+  `ge_calls=0` is not (half of all vblanks draw nothing). The harness's
+  screenshots cost about 50 ms each, two vblanks after every `ShotAt`
+  point: leave those windows out (MHFU LEARNINGS, "Hitches, and textures
+  placed in shared heaps").
 - **Other games running change the times.** Compare runs made side by side
   in one session, never runs from different hours.
 

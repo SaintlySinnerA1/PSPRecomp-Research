@@ -4610,3 +4610,49 @@ one. And the gather run slowed by `PSPRECOMP_GPU_DRAIN_DIAG=1` gave the old
 picture to the pixel. Same drawing code, other speed, other picture: the
 game's lighting at that moment follows host time, like the village's
 birds. The control the rule asks for is that slowed run.
+
+## 2026-12-21: Hitches, and textures placed in shared heaps
+
+With averages at half the budget, the next thing a player feels is a single
+slow picture. A survey ran every scenario with `PSPRECOMP_FRAME_TIME_DIAG=1`,
+two games at a time, and counted pictures (vblank pairs) over 33.4 ms that
+were not within 30 vblanks of a file read. Two traps on the way: half of all
+vblanks draw nothing (`ge_calls=0`), so that is no sign of loading; and the
+harness's own screenshots cost about 50 ms each, two vblanks after every
+`ShotAt` point, so those windows are left out.
+
+What it found: most scenes have a handful of slow pictures. aimbow (228) and
+elderquest (191) had many more, in stretches, but those two ran side by side
+in the survey: aimbow alone (with committed textures, as then) is 5.0 ms a
+vblank over the same stretch and has 2 slow pictures. Two games at once is
+fine for averages, not for counting hitches. What did repeat: the three hall
+scenes share one large spike, the first picture of the Gathering Hall
+(vblank 6091), 116-179 ms, all of it on the drawing thread.
+
+That spike was 31 new textures. Each was a committed resource of its own,
+and on this machine (laptop RX 6800M) `CreateCommittedResource` costs about
+2 ms a texture, with or without `D3D12_HEAP_FLAG_CREATE_NOT_ZEROED`: 62 ms
+for the hall, 108 ms for the 54 textures entering the village. A placed
+resource in an existing heap costs about 60 us. Textures now live in 64 MB
+heaps (`ALLOW_ONLY_NON_RT_DS_TEXTURES`, 4 KB alignment when the texture
+allows it, first fit over a free list merged with its neighbours); the first
+heap is made at start-up, a block freed by an evicted texture is reused only
+after every frame that could sample it has passed its fence (as the SRV
+slots already were), and a placed texture gets an aliasing barrier before
+its first copy. `PSPRECOMP_DX12_TEXTURE_HEAPS=0` goes back to committed
+textures.
+
+| Village, one game, two runs each | Average | p99 | Worst picture of the run |
+|---|---|---|---|
+| committed textures | 16.5, 16.3 ms | 21.9, 21.3 | 198, 199 ms (entering the village) |
+| texture heaps | 16.3, 16.4 ms | 21.2, 20.9 | 91, 83 ms |
+
+The hall's first picture: 116 ms before, 31-57 ms with the heaps. What is
+left there is mostly decoding the new textures: the drawing thread waits on
+the worker pool (`RowWorkerPool::run`), and waking sleeping workers costs
+more than the decode. `PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE=0` brought the
+hall's first picture to 15-26 ms, but the village averaged a little slower
+with it in one pair of runs (18.5 against 17.4 ms, within this machine's
+run-to-run noise of about 1 ms), so it stays on for now.
+
+MHFU 34/34 with the heaps (sweep tag heaps); the only pictures that moved are quest1's two timing pictures. Coded Arms boot, training, real save PASS.

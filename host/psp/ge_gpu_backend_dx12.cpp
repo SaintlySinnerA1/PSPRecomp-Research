@@ -203,6 +203,11 @@ struct Dx12Texture {
     std::uint64_t signature_epoch{};
     std::uint64_t last_used_epoch{};
     std::vector<std::byte> rgba8;
+    // Placed in a shared texture heap (see allocate_texture_block); heap
+    // index 0xFFFFFFFF is a committed resource of its own.
+    std::uint32_t block_heap{0xFFFFFFFFu};
+    UINT64 block_offset{};
+    UINT64 block_size{};
 };
 
 struct Dx12FramebufferTarget {
@@ -236,6 +241,23 @@ struct Dx12FramebufferTarget {
 
 struct Dx12RetiredSrv {
     std::uint32_t index{};
+    UINT64 fence_value{};
+};
+
+// Textures live in a few large heaps instead of one committed resource each:
+// on this driver a committed texture costs about 2 ms to create (a kernel
+// allocation), a placed one about 60 us, and a new area's first frame makes
+// 30-50 of them. Free space is kept by offset and merged with its neighbours.
+struct Dx12TextureHeap {
+    ComPtr<ID3D12Heap> heap;
+    UINT64 size{};
+    std::map<UINT64, UINT64> free;  // offset -> bytes
+};
+
+struct Dx12RetiredBlock {
+    std::uint32_t heap{};
+    UINT64 offset{};
+    UINT64 size{};
     UINT64 fence_value{};
 };
 
@@ -338,6 +360,8 @@ struct Dx12GeState {
     std::vector<std::uint64_t> pending_texture_keys;
     std::vector<std::uint32_t> free_texture_srvs;
     std::vector<Dx12RetiredSrv> retired_texture_srvs;
+    std::vector<Dx12TextureHeap> texture_heaps;
+    std::vector<Dx12RetiredBlock> retired_texture_blocks;
     std::unordered_map<std::uint64_t, std::uint32_t> sampler_cache;
     std::unordered_set<std::uint32_t> known_frame_targets;
     std::uint32_t last_registered_framebuffer_target{0xFFFFFFFFu};
@@ -536,6 +560,105 @@ void retire_texture_srv(Dx12GeState &s, std::uint32_t index) noexcept {
         s.free_texture_srvs.push_back(index);
     else
         s.retired_texture_srvs.push_back({index, retire_after});
+}
+
+constexpr UINT64 kTextureHeapBytes = 64ull * 1024ull * 1024ull;
+
+bool texture_heaps_enabled() noexcept {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_DX12_TEXTURE_HEAPS");
+        return v == nullptr || *v != '0';
+    }();
+    return on;
+}
+
+void free_texture_block(Dx12GeState &s, std::uint32_t heap_index, UINT64 offset, UINT64 size) noexcept {
+    if (heap_index >= s.texture_heaps.size() || size == 0u) return;
+    std::map<UINT64, UINT64> &free = s.texture_heaps[heap_index].free;
+    auto next = free.lower_bound(offset);
+    if (next != free.end() && offset + size == next->first) {
+        size += next->second;
+        next = free.erase(next);
+    }
+    if (next != free.begin()) {
+        auto previous = std::prev(next);
+        if (previous->first + previous->second == offset) {
+            previous->second += size;
+            return;
+        }
+    }
+    free.emplace(offset, size);
+}
+
+void reap_retired_texture_blocks(Dx12GeState &s) noexcept {
+    if (s.retired_texture_blocks.empty()) return;
+    const UINT64 completed = s.fence ? s.fence->GetCompletedValue() : ~UINT64{0};
+    std::size_t write = 0u;
+    for (std::size_t i = 0u; i < s.retired_texture_blocks.size(); ++i) {
+        const Dx12RetiredBlock retired = s.retired_texture_blocks[i];
+        if (retired.fence_value == 0u || completed >= retired.fence_value) {
+            free_texture_block(s, retired.heap, retired.offset, retired.size);
+        } else {
+            if (write != i) s.retired_texture_blocks[write] = retired;
+            ++write;
+        }
+    }
+    s.retired_texture_blocks.resize(write);
+}
+
+// The block returns to its heap once every frame that could sample the
+// texture has finished, as retire_texture_srv does for the descriptor.
+void retire_texture_block(Dx12GeState &s, Dx12Texture &texture) noexcept {
+    if (texture.block_heap == 0xFFFFFFFFu) return;
+    UINT64 retire_after = 0u;
+    for (const Dx12FrameResources &frame : s.frames)
+        retire_after = std::max(retire_after, frame.fence_value);
+    if (!s.fence || retire_after == 0u || s.fence->GetCompletedValue() >= retire_after)
+        free_texture_block(s, texture.block_heap, texture.block_offset, texture.block_size);
+    else
+        s.retired_texture_blocks.push_back({texture.block_heap, texture.block_offset, texture.block_size, retire_after});
+    texture.block_heap = 0xFFFFFFFFu;
+}
+
+bool add_texture_heap(Dx12GeState &s, UINT64 bytes) noexcept {
+    D3D12_HEAP_DESC desc{};
+    desc.SizeInBytes = bytes;
+    desc.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+    desc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+    Dx12TextureHeap heap{};
+    if (FAILED(s.device->CreateHeap(&desc, IID_PPV_ARGS(&heap.heap)))) return false;
+    heap.size = bytes;
+    heap.free.emplace(0u, bytes);
+    s.texture_heaps.push_back(std::move(heap));
+    return true;
+}
+
+// First fit over the heaps; a new heap when none has room.
+bool allocate_texture_block(Dx12GeState &s, UINT64 size, UINT64 alignment,
+                            std::uint32_t &heap_index, UINT64 &offset) noexcept {
+    if (size == 0u || size > kTextureHeapBytes / 2u) return false;
+    reap_retired_texture_blocks(s);
+    const auto fit = [&](std::uint32_t h) -> bool {
+        std::map<UINT64, UINT64> &free = s.texture_heaps[h].free;
+        for (auto it = free.begin(); it != free.end(); ++it) {
+            const UINT64 start = (it->first + alignment - 1u) & ~(alignment - 1u);
+            const UINT64 end = it->first + it->second;
+            if (start + size > end) continue;
+            const UINT64 range_start = it->first;
+            free.erase(it);
+            if (start > range_start) free.emplace(range_start, start - range_start);
+            if (start + size < end) free.emplace(start + size, end - (start + size));
+            heap_index = h;
+            offset = start;
+            return true;
+        }
+        return false;
+    };
+    for (std::uint32_t h = 0u; h < s.texture_heaps.size(); ++h)
+        if (fit(h)) return true;
+    if (!add_texture_heap(s, kTextureHeapBytes)) return false;
+    return fit(static_cast<std::uint32_t>(s.texture_heaps.size() - 1u));
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE swap_rtv(Dx12GeState &s, UINT index) noexcept {
@@ -2828,6 +2951,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
         for (Dx12FrameResources &retire : s.frames)
             retire.transient_resources.push_back(found->second.image);
         retire_texture_srv(s, found->second.srv_index);
+        retire_texture_block(s, found->second);
         s.texture_cache_bytes -= std::min<std::uint64_t>(s.texture_cache_bytes, found->second.rgba8.size());
         clear_texture_lookup_cache(s);
         s.textures.erase(found);
@@ -2849,6 +2973,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
         for (Dx12FrameResources &retire : s.frames)
             retire.transient_resources.push_back(victim->second.image);
         retire_texture_srv(s, victim->second.srv_index);
+        retire_texture_block(s, victim->second);
         s.texture_cache_bytes -= std::min<std::uint64_t>(
             s.texture_cache_bytes, victim->second.rgba8.size());
         clear_texture_lookup_cache(s);
@@ -2876,9 +3001,35 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
     texture.signature_epoch = s.frame_epoch;
     texture.last_used_epoch = s.frame_epoch;
     texture.rgba8 = std::move(packed);
-    HRESULT hr = s.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                                                    D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                                                    IID_PPV_ARGS(&texture.image));
+    HRESULT hr = E_FAIL;
+    if (texture_heaps_enabled()) {
+        D3D12_RESOURCE_DESC placed = desc;
+        placed.Alignment = D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT;
+        D3D12_RESOURCE_ALLOCATION_INFO info = s.device->GetResourceAllocationInfo(0u, 1u, &placed);
+        if (info.Alignment != D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT) {
+            placed.Alignment = 0u;
+            info = s.device->GetResourceAllocationInfo(0u, 1u, &placed);
+        }
+        std::uint32_t heap_index = 0u;
+        UINT64 offset = 0u;
+        if (info.SizeInBytes != ~UINT64{0} &&
+            allocate_texture_block(s, info.SizeInBytes, info.Alignment, heap_index, offset)) {
+            hr = s.device->CreatePlacedResource(s.texture_heaps[heap_index].heap.Get(), offset, &placed,
+                                                D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                IID_PPV_ARGS(&texture.image));
+            if (SUCCEEDED(hr)) {
+                texture.block_heap = heap_index;
+                texture.block_offset = offset;
+                texture.block_size = info.SizeInBytes;
+            } else {
+                free_texture_block(s, heap_index, offset, info.SizeInBytes);
+            }
+        }
+    }
+    if (FAILED(hr))
+        hr = s.device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                               D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                               IID_PPV_ARGS(&texture.image));
     if (FAILED(hr)) { runtime_log_error("dx12 texture create", hr_text(hr, "CreateCommittedResource(texture)")); return false; }
 
     // Stage 45.2 defers the CPU copy until the frame slot is fence-safe.
@@ -3031,6 +3182,13 @@ void record_pending_texture_uploads(Dx12GeState &s, Dx12FrameResources &frame) n
             frame.transient_resources.push_back(fallback_upload);
         }
 
+        if (texture.block_heap != 0xFFFFFFFFu) {
+            D3D12_RESOURCE_BARRIER alias{};
+            alias.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+            alias.Aliasing.pResourceBefore = nullptr;
+            alias.Aliasing.pResourceAfter = texture.image.Get();
+            s.list->ResourceBarrier(1u, &alias);
+        }
         for (std::uint32_t level = 0u; level < texture.mip_levels; ++level) {
             D3D12_TEXTURE_COPY_LOCATION dst{};
             dst.pResource = texture.image.Get();
@@ -3339,6 +3497,7 @@ bool create_backend(Dx12GeState &s, std::string &error) noexcept {
     hr = D3D12CreateDevice(s.adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&s.device));
     if (FAILED(hr)) { error = hr_text(hr, "D3D12CreateDevice(DX12 GE)"); return false; }
     select_depth_and_msaa(s);
+    if (texture_heaps_enabled()) (void)add_texture_heap(s, kTextureHeapBytes);
     D3D12_COMMAND_QUEUE_DESC queue_desc{};
     queue_desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     hr = s.device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&s.queue));
@@ -3478,6 +3637,8 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.present_vertex_shader.Reset();
     s.pipelines.clear();
     s.textures.clear();
+    s.retired_texture_blocks.clear();
+    s.texture_heaps.clear();
     s.pending_texture_keys.clear();
     s.free_texture_srvs.clear();
     s.retired_texture_srvs.clear();
