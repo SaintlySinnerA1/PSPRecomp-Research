@@ -1210,7 +1210,9 @@ VSOut VSMainSkin(VSInSkin input) {
     const uint normalOffset = vtx + ((offsets >> 16u) & 0xFFu);
     const uint positionOffset = vtx + (offsets >> 24u);
 
-    float2 uv;
+    // precise: unprotected, fxc folds the 1/128 or 1/32768 into the draw's UV
+    // scale, which moves alpha-tested texture edges by a pixel.
+    precise float2 uv;
     if (tcType == 1u) uv = float2(float(SkinU8(tcOffset)), float(SkinU8(tcOffset + 1u))) * (1.0 / 128.0);
     else if (tcType == 2u) uv = float2(float(SkinU16(tcOffset)), float(SkinU16(tcOffset + 2u))) * (1.0 / 32768.0);
     else uv = float2(SkinF32(tcOffset), SkinF32(tcOffset + 4u));

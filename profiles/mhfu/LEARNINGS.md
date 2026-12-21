@@ -4527,3 +4527,31 @@ game crawled through vblank 4120 in ten minutes and looked hung. A compile
 failure now prints `[dx12 ge] shader compile failed`. And Coded Arms keeps
 it off: its frame interpolation blends CPU-skinned vertices between frames,
 and GPU-skinned batches have none to blend.
+
+## 2026-12-21: Testing GPU skinning across all 34 scenes
+
+Every scenario was run three times: GPU skinning on (the morning sweep, one
+game at a time), off (`-Env PSPRECOMP_GE_GPU_SKIN=0`, tag gsoff, three at a
+time) and on again (tag gson, three at a time): 78 pictures each.
+
+| Pair | Pictures within 10 pixels |
+|---|---|
+| on against off | 28 |
+| on against on | 29 |
+| on (gson) against off | 30 |
+
+So most differences are the game itself, not the drawing: a hunt goes
+differently (elderquest's control even missed its kill in time), the fire
+in the hall flickers to another frame. Four pictures differed on-vs-off
+and not on-vs-on. Two (the shop's left edge, the abandon dialog's
+background) differ as much between two CPU runs (this morning's against
+gsoff): a villager walking past. One (village_door at 7400 and 7850) is
+steady per path: both GPU runs show a red bird on the right of the window,
+both CPU runs a blue bird on the left. The village's birds follow the
+host's timing, and GPU skinning changes the timing. No picture showed a
+character drawn wrong or missing.
+
+Along the way the texture coordinates in `VSMainSkin` became `precise`
+too: unprotected, fxc may fold the 1/128 or 1/32768 into the draw's UV
+scale, and an alpha-tested edge then moves a pixel. That did not explain
+the bird (it was never a UV), but it is what the CPU computes.

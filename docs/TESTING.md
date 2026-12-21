@@ -83,6 +83,12 @@ are pictures of the game, so they stay on the machine.
   a build for profiling while the next one builds) must sit in the build
   folder: the video DLLs are there, and a copy elsewhere stops at a hidden
   missing-DLL message with empty logs until the timeout.
+- **A change that makes the game faster changes what the game does.** The
+  village's birds, villagers' poses and a hunt's course follow the host's
+  speed, so two runs at different speeds differ in pictures with no drawing
+  fault. To judge a drawing change, compare change-on against change-on as
+  well as against change-off, and look only at pictures where on-vs-off
+  differs and on-vs-on does not (MHFU LEARNINGS, "Testing GPU skinning").
 - **Other games running change the times.** Compare runs made side by side
   in one session, never runs from different hours.
 
