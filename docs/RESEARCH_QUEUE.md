@@ -147,14 +147,35 @@ build. Desktop input and audio were off. A separate temporary merge
 with GPU skinning (a3ce3eb) passed the software and DX12 texture tests.
 The full game runs predate that combination.
 
-### 5. Data decoded as code (open)
+### 5. Data decoded as code (done 2026-12-21, ad67d04)
 
-Most of Coded Arms' `rt.unsupported` entries are text in data read as
-instructions (ASCII words such as `0x6E756F53` "Soun", `0x63736964`
-"disc", `0x67756C50` "Plug"). They never run, but they hide real gaps in
-counts like the auditor's. Teach the auditor (or the analysis) to set
-apart words that are printable ASCII inside a function body with no
-caller, and report the real ones separately.
+**For Opus.** Rebuild `psp_audit_image` with the JS auditor. Compare
+the default and `--segments` reports with [these instructions](COMPATIBILITY_AUDIT.md#separating-likely-text-from-other-candidates).
+No game regeneration needed. Keep the raw totals for probes and strict
+mode. The text hint alone cannot establish that a PC never runs.
+
+| Local scan | Decoder candidates | Likely text | Review |
+|---|---:|---:|---:|
+| Coded Arms executable sections | 153 | 0 | 153 |
+| Coded Arms full executable segment | 14,283 | 4,778 | 9,505 |
+| MHFU main and 298 overlays, jobs ranges | 55 | 0 | 55 |
+
+The full segment includes the sections. All three examples from the
+original question fell outside the default scan and were classified as
+likely text. Of the 4,778 hints, 4,734 were in `.data` and 44 elsewhere
+outside `.text`. These results leave the normal candidate totals intact.
+
+The local generated Coded Arms units contained 6,430 fixed-PC trap calls
+at 6,271 distinct PCs. Of those PCs, 3,002 had four printable bytes.
+The full-segment probe matched 4,452 distinct traps, including 2,665
+likely text sites. The other 337 printable trap PCs came from checks for
+control flow in delay slots (263) or unsupported CFC1 registers (74).
+These checks are outside the auditor's two decoder categories.
+
+Both seven-case CTest suites passed. Adding a direct or tail call moved
+both synthetic printable sites back to review. Unowned sites and a delay
+slot shared with the ELF entry stayed in review. A text-only report still
+failed strict mode. This was a static check with no gameplay changes.
 
 ### 6. Drawing on its own thread for MHFU: `PSPRECOMP_GE_ASYNC` (taken by Opus, 2026-12-20: not for the research agent)
 
