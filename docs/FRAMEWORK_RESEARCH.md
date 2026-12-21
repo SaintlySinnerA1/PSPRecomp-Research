@@ -40,7 +40,7 @@ the determinant and 14 for the dot product. The fixture also checks
 overlapping registers and prefix consumption. Neither instruction was
 found in the 300 locally audited game images.
 
-## Open question — what identifies an MWo3 overlay?
+## MWo3 overlay identity and dispatch
 
 [MHFU](../profiles/mhfu/host/mhfu_overlays.cpp) uses the word at offset
 `+0x04` as an index and checks the load region. The [Work Time Fun format
@@ -51,11 +51,56 @@ reads the field without using it for dispatch. The
 [runtime](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/src/host/overlay_dispatch.cpp#L32-L55)
 identifies code by a fingerprint.
 
-Keep identity in the profile until the field's meaning is verified per
-title. Test a swap between synthetic images A and B with the same address
-and header word, then reload A. Check that only the resident image's
-functions can run after each swap. Include an unknown image to check
-that stale registrations cannot survive.
+**MHFU result (2026-12-21).** All 298 files in the local corpus had
+distinct indices and agreed with the generated table and region. The
+12 task, 2 sub, 17 em and 267 stage images registered 256,784 entries
+in total, with one empty image. The highest populated main dispatch
+bucket ends at `0x089C4000` (exclusive), below the first overlay at
+`0x09A5F300`. The overlay generator's `--prefix` mode registers exact
+addresses and skips the main module's fast buckets.
+
+A private link check used the real profile manager and generated
+registries. For each header it compared every aligned PC in the region
+against an independent runtime registering just that image. Both passes
+(forward and reverse) matched across 15,681,216 comparisons. Clearing
+all four regions with unknown indices restored the main-only count
+of 55,163 each time. This tested registration without executing game code.
+
+**What the controls exposed.** In a private build of the MHFU manager
+with synthetic entries, different bytes with the same valid ID retained
+the previous functions. An unknown ID cleared them. Skipping overlay
+init also kept the old shared PC callable even with a new ID. Only a
+miss at a B-only PC triggered the fallback. A second Runtime in the
+same process also inherited the resident ID but had no registrations
+for it. The profile's resident array is process-global.
+
+**For other ports.** Identify images in the profile at a reliable load
+boundary before guest code can run. Validate the region, then match a
+verified unique ID or stable code bytes. Clear the whole previous region
+on replacement and leave it empty for unknown images. Check that no
+main dispatch bucket covers overlay code, including partial overlaps.
+A dispatch miss alone cannot detect an old function at a reused PC.
+
+### Reproducing the overlay check
+
+Build the native `overlay_identity` target with Node available at configure
+time. Run `ctest --test-dir build -C Release -R overlay_identity` (adjust
+the build directory as needed). The [fixture](../tests/overlay_identity.js)
+generates two tiny ELF images with identical headers. The
+[test](../tests/overlay_identity.cpp) compares all fixture bytes, swaps
+A → B → A, rejects an unknown image with A's shared function intact,
+and recovers. Without a swap A stays callable. Registering a replacement
+without clearing the region leaves the previous private entry callable.
+
+**Known failure.** From the build's `overlay-test-Release` directory run
+the same executable with `--overlap` (typically
+`../overlay_identity --overlap` for Ninja). This moves a fast bucket
+from immediately below the region onto it. After the swap, exact lookup
+returns B but chained dispatch at `0x09000040` returns A's marker 1
+instead of 2. Both default and production fast paths reproduced this.
+[Runtime::unregister_range](../src/runtime.cpp) clears the per-PC tables
+but leaves the generated-unit fast table intact. The diagnostic exits 1
+on the affected revision. It is separate from the passing CTest case.
 
 ## Open question — do reused textures stay fresh?
 

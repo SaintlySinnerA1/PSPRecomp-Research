@@ -139,6 +139,24 @@ if(PSPRECOMP_BUILD_TESTS)
             add_executable(vfpu_products tests/vfpu_products.cpp "${products_dir}/products.cpp")
             target_link_libraries(vfpu_products PRIVATE psprecomp_core)
             add_test(NAME vfpu_products COMMAND vfpu_products)
+
+            # Exercise actual prefixed overlay registrations at a shared load address.
+            set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/overlay-test-$<CONFIG>")
+            set(overlay_sources)
+            foreach(image alpha beta)
+                list(APPEND overlay_sources "${overlay_dir}/${image}/generated_unit_0000.cpp"
+                                            "${overlay_dir}/${image}/generated_registry.cpp")
+            endforeach()
+            add_custom_command(OUTPUT ${overlay_sources} "${overlay_dir}/alpha.elf" "${overlay_dir}/beta.elf"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${overlay_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E chdir "${overlay_dir}"
+                        "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/overlay_identity.js"
+                        "$<TARGET_FILE:psp_recomp>"
+                DEPENDS psp_recomp tests/overlay_identity.js
+                VERBATIM)
+            add_executable(overlay_identity tests/overlay_identity.cpp ${overlay_sources})
+            target_link_libraries(overlay_identity PRIVATE psprecomp_core)
+            add_test(NAME overlay_identity COMMAND overlay_identity WORKING_DIRECTORY "${overlay_dir}")
         endif()
         add_test(NAME compatibility_audit COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/compatibility_audit.js" "$<TARGET_FILE:psp_audit_image>")
