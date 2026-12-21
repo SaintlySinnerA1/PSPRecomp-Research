@@ -50,6 +50,8 @@ std::thread g_thread;
 // The guest runs on the thread that installed the profiler; its native
 // instruction pointer is sampled too (host time: GE translation, HLE...).
 HANDLE g_guest_thread = nullptr;
+std::atomic<HANDLE> g_ge_thread{nullptr};
+bool g_sample_ge = false;
 std::uintptr_t g_module_base = 0u;
 std::uintptr_t g_module_size = 0u;
 std::unordered_map<std::uint32_t, std::uint64_t> g_host_rva_counts;
@@ -199,11 +201,12 @@ void sampler_main() {
         std::this_thread::sleep_for(std::chrono::microseconds(1000));
         ++samples;
 #ifdef _WIN32
-        if (g_guest_thread != nullptr && SuspendThread(g_guest_thread) != static_cast<DWORD>(-1)) {
+        const HANDLE target = g_sample_ge ? g_ge_thread.load() : g_guest_thread;
+        if (target != nullptr && SuspendThread(target) != static_cast<DWORD>(-1)) {
             if (g_vblank_period != 0u &&
                 (vcs::host_display_vblank_index() < g_vblank_from ||
                  (vcs::host_display_vblank_index() + g_vblank_period - g_vblank_first) % g_vblank_period >= g_vblank_count)) {
-                ResumeThread(g_guest_thread);
+                ResumeThread(target);
                 --samples;
                 continue;
             }
@@ -213,15 +216,15 @@ void sampler_main() {
             static std::array<std::uint64_t, 8192> stack_copy{};  // 64 KB: driver and DXGI waits sit deep below the exe frame
             std::size_t stack_slots = 0u;
             std::uint32_t sample_rva = 0xFFFFFFFFu;
-            if (GetThreadContext(g_guest_thread, &context)) {
+            if (GetThreadContext(target, &context)) {
                 const std::uintptr_t rip = static_cast<std::uintptr_t>(context.Rip);
-                if (rip >= g_module_base && rip - g_module_base < 0x80000000u) {
+                // No map updates (heap allocations) until the thread runs
+                // again: a suspended thread holding the heap lock would
+                // deadlock the sampler and, through it, the game.
+                if (rip >= g_module_base && rip - g_module_base < 0x80000000u)
                     sample_rva = static_cast<std::uint32_t>(rip - g_module_base);
-                    ++g_host_rva_counts[sample_rva];
-                } else {
-                    ++g_host_rva_counts[0xFFFFFFFFu];  // outside the exe (system/driver DLLs)
-                    outside_rip = rip;
-                }
+                else
+                    outside_rip = rip;  // outside the exe (system/driver DLLs)
                 {
                     // Copy only (no lookups that could take a lock the
                     // suspended thread holds); read after it resumes.
@@ -235,7 +238,8 @@ void sampler_main() {
                     }
                 }
             }
-            ResumeThread(g_guest_thread);
+            ResumeThread(target);
+            if (sample_rva != 0xFFFFFFFFu || outside_rip != 0u) ++g_host_rva_counts[sample_rva];
             if (stack_slots != 0u) {
                 std::size_t at = 0u;
                 const std::uint32_t caller1 = first_exe_return(stack_copy.data(), stack_slots, &at);
@@ -336,6 +340,8 @@ void guest_profiler_install(psprecomp::Runtime &runtime) {
     if (env == nullptr || *env == '\0') return;
     g_report_seconds = std::max(1.0, std::atof(env));
     if (const char *file = std::getenv("PSPRECOMP_GUEST_PROFILE_FILE"); file != nullptr) g_report_file = file;
+    if (const char *which = std::getenv("PSPRECOMP_GUEST_PROFILE_THREAD"); which != nullptr && std::strcmp(which, "ge") == 0)
+        g_sample_ge = true;
     if (const char *v = std::getenv("PSPRECOMP_GUEST_PROFILE_VBLANKS"); v != nullptr && *v != '\0') {
         unsigned long long period = 0, first = 0, count = 1, from = 0;
         if (std::sscanf(v, "%llu:%llu:%llu:%llu", &period, &first, &count, &from) >= 2 && period != 0u && count != 0u) {
@@ -365,6 +371,16 @@ void guest_profiler_install(psprecomp::Runtime &runtime) {
     g_thread = std::thread(sampler_main);
     std::cerr << "[guest-profile] sampling every 1 ms, report every " << g_report_seconds << " s"
               << (guest_symbols_loaded() ? "" : " (no symbols loaded: addresses only)") << "\n";
+}
+
+void guest_profiler_register_ge_thread() {
+#ifdef _WIN32
+    HANDLE handle = nullptr;
+    if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &handle,
+                        THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0)) {
+        if (HANDLE old = g_ge_thread.exchange(handle); old != nullptr) CloseHandle(old);
+    }
+#endif
 }
 
 void guest_profiler_shutdown() {

@@ -4469,3 +4469,27 @@ target and flags; checked on reading) and the next start takes 3 ms.
 Pictures from cached and freshly compiled shaders: 0 pixels differ. The
 start-up line says which: `[dx12 ge] shaders ready in 3 ms (8 from
 shader_cache, 0 compiled)`. `PSPRECOMP_SHADER_CACHE=0` compiles as before.
+
+## 2026-12-21: Where play stands, measured without the harness's hitch
+
+One game at a time, the drawing thread on (the default), position log off as
+in play, from the trained save:
+
+| Scene | Average | Median | p90 | p99 | Over 33.3 ms |
+|---|---|---|---|---|---|
+| Lively Pokke village, walking (solo_v3) | 25.7 ms | 25.4 | 29.9 | 34.2 | 1.8% |
+| Big monster hunt, vblanks 12500-20000 (bigmonster_ft) | 14.7 ms | 14.2 | 19.1 | 23.8 | 0.1% |
+
+Earlier tables in this file (29.6 ms median, 23% over) carried the log-write
+hitch. Full speed is 33.3 ms a picture; the frame limiter holds it there in
+play, so these are headroom.
+
+What the drawing thread does with its time (village, sampled with
+`PSPRECOMP_GUEST_PROFILE_THREAD=ge`): 12% idle, waiting for the game's next
+list; about a quarter of the busy time skinning and lighting characters on
+the CPU (`decode_fast_skin`, 74-89 ns a vertex with three lights); the rest
+spread thin over the per-draw path (decode set-up 200-330 ns a draw, the
+vertex copied into the upload format, batch merging, texture and palette
+keys). Draws are small, about 13 vertices each and about 12 000 a picture,
+so splitting a draw over cores would not pay; moving skinning and lighting
+into the vertex shader is the large remaining saving.

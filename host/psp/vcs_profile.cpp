@@ -4,6 +4,7 @@
 #include "game_adapter.hpp"
 #include "nav/nav_grid.hpp"
 #include "psp_host_shared.hpp"
+#include "guest_profiler.hpp"
 #include "audio_output.hpp"
 #include "display_window.hpp"
 #include "vcs_camera_input.hpp"
@@ -8178,6 +8179,7 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
 
 void ge_async_worker_main() {
     ge_async_worker_thread = true;
+    guest_profiler_register_ge_thread();
     for (;;) {
         GeAsyncTask task{};
         GeListRecord local{};

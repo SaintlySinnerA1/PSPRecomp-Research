@@ -79,6 +79,10 @@ are pictures of the game, so they stay on the machine.
 - **The frame limiter is off in tests** (`PSPRECOMP_FRAME_LIMIT=0`): pictures
   come as fast as the host makes them, so "over 33.3 ms" counts real misses
   and an average under 33.3 ms means the game can hold full speed.
+- **A copied exe goes next to the built one.** `-Exe` with a copy (to keep
+  a build for profiling while the next one builds) must sit in the build
+  folder: the video DLLs are there, and a copy elsewhere stops at a hidden
+  missing-DLL message with empty logs until the timeout.
 - **Other games running change the times.** Compare runs made side by side
   in one session, never runs from different hours.
 
