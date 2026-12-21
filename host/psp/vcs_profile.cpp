@@ -7680,7 +7680,7 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
         const std::uint32_t command = op >> 24u;
         const std::uint32_t data = op & 0x00FFFFFFu;
         const std::uint32_t previous_command = ge_state.commands[command];
-        ge_state.commands[command] = op;
+        ge_write_command(ge_state.commands, op);
         if (op != previous_command && ge_command_affects_gpu_draw_descriptor(command))
             ++ge_draw_state_revision;
         if (op != previous_command && ge_command_affects_lighting(command))

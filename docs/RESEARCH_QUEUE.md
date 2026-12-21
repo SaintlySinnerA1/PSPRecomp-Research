@@ -125,11 +125,27 @@ fast paths. The separate overlap diagnostic exposed item 9. If MHFU ever
 restarts inside one process, reset the profile's resident IDs per runtime.
 A fresh runtime with the previous ID silently skipped its first install.
 
-### 4. Reused textures (open)
+### 4. Reused textures (done 2026-12-21, 122107e)
 
-The texture flush test in [FRAMEWORK_RESEARCH.md](FRAMEWORK_RESEARCH.md)
-(red, then blue at the same address, with and without `TEXFLUSH`, software
-and DX12).
+**For Opus.** Review the shared renderer change on
+`codex/framework-research`. No profile edits or game regeneration needed.
+[Reproduction and timing](FRAMEWORK_RESEARCH.md#texture-reuse-within-a-frame)
+cover the offscreen fixture and two pairs of village runs. Full source
+validation costs more work on flush-heavy streams. The paired timings
+did not show a consistent slowdown.
+
+DX12 returned red twice after a red-to-blue overwrite and TEXFLUSH
+in both RAM and VRAM. Software returned red then blue. Flushes now
+revalidate the source, and same-frame image versions keep earlier
+draws intact. Tests include unchanged bytes, no flush, repeated flushes,
+restoring red and a four-texel edit missed by the old RAM sampling.
+
+Both seven-case CTest suites passed with `PSPRECOMP_TEST_GE=ON`.
+All 36 game scenarios passed on the research branch with no rejected
+texture decodes. Nine input scenarios used a private hidden-window
+build. Desktop input and audio were off. A separate temporary merge
+with GPU skinning (a3ce3eb) passed the software and DX12 texture tests.
+The full game runs predate that combination.
 
 ### 5. Data decoded as code (open)
 

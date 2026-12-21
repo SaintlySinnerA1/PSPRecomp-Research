@@ -201,6 +201,7 @@ struct Dx12Texture {
     std::uint32_t sampler_index{};
     std::uint64_t checksum{};
     std::uint64_t signature_epoch{};
+    std::uint64_t active_version_key{};
     std::uint64_t last_used_epoch{};
     std::vector<std::byte> rgba8;
     // Placed in a shared texture heap (see allocate_texture_block); heap
@@ -367,6 +368,7 @@ struct Dx12GeState {
     std::uint32_t last_registered_framebuffer_target{0xFFFFFFFFu};
     std::uint64_t texture_cache_bytes{};
     std::uint64_t frame_epoch{1u};
+    std::uint64_t texture_flush_epoch{};
 
     // CPU-presented frames (movies) reach the flip-model swapchain through this
     // small texture; GDI paints are invisible once the swapchain owns the window.
@@ -2937,7 +2939,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
     const std::uint64_t key = texture_key(draw);
     const std::uint64_t checksum = fnv1a64(packed);
     if (auto found = s.textures.find(key); found != s.textures.end()) {
-        found->second.signature_epoch = s.frame_epoch;
+        found->second.signature_epoch = s.texture_flush_epoch;
         if (found->second.checksum == checksum) {
             found->second.descriptor = draw;
             ++s.report.texture_cache_hits;
@@ -2998,7 +3000,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
     texture.height = base_height;
     texture.mip_levels = mip_levels;
     texture.checksum = checksum;
-    texture.signature_epoch = s.frame_epoch;
+    texture.signature_epoch = s.texture_flush_epoch;
     texture.last_used_epoch = s.frame_epoch;
     texture.rgba8 = std::move(packed);
     HRESULT hr = E_FAIL;
@@ -3912,7 +3914,11 @@ bool ge_gpu_backend_stage_vertices(const GeGpuDrawDescriptor &, std::span<const 
     return true;
 }
 
-bool ge_gpu_backend_texture_needed(const GeGpuDrawDescriptor &draw) noexcept {
+void ge_gpu_backend_flush_textures() noexcept {
+    ++state().texture_flush_epoch;
+}
+
+bool ge_gpu_backend_texture_needed(GeGpuDrawDescriptor &draw) noexcept {
     Dx12GeState &s = state();
     if (!s.enabled || !draw.texture_enabled || draw.texture_format > 10u ||
         draw.texture_width == 0u || draw.texture_height == 0u) return false;
@@ -3925,7 +3931,22 @@ bool ge_gpu_backend_texture_needed(const GeGpuDrawDescriptor &draw) noexcept {
     const std::uint64_t key = texture_key(draw);
     Dx12Texture *found = find_cached_texture(s, key);
     if (found == nullptr) return true;
-    found->signature_epoch = s.frame_epoch;
+    // Batches and pending uploads resolve their keys at frame submission.
+    // Keep the first image under its normal key. When a flush reveals a
+    // different image in the same frame, give it a separate cache entry.
+    // Draws without a new signature keep using the last selected version.
+    if (found->last_used_epoch != s.frame_epoch) {
+        found->active_version_key = 0u;
+    } else if (draw.texture_content_signature != 0u) {
+        found->active_version_key = found->descriptor.texture_content_signature == draw.texture_content_signature
+            ? 0u : hash_mix(key, draw.texture_content_signature);
+    }
+    found->signature_epoch = s.texture_flush_epoch;
+    if (found->active_version_key != 0u) {
+        draw.texture_cache_key_hint = found->active_version_key;
+        found = find_cached_texture(s, draw.texture_cache_key_hint);
+        if (found == nullptr) return true;
+    }
     found->last_used_epoch = s.frame_epoch;
     if (draw.texture_content_signature != 0u &&
         found->descriptor.texture_content_signature != draw.texture_content_signature)
@@ -3954,7 +3975,8 @@ bool ge_gpu_backend_texture_signature_needed(const GeGpuDrawDescriptor &draw) no
     if (find_framebuffer_target(s, draw.texture_address) != nullptr)
         return false; // framebuffer target already has authoritative content on the GPU
     Dx12Texture *found = find_cached_texture(s, texture_key(draw));
-    return found == nullptr || found->signature_epoch != s.frame_epoch;
+    return found == nullptr || found->last_used_epoch != s.frame_epoch ||
+           found->signature_epoch != s.texture_flush_epoch;
 }
 
 bool ge_gpu_backend_is_framebuffer_feedback_texture(const GeGpuDrawDescriptor &draw) noexcept {
@@ -6030,7 +6052,8 @@ void ge_gpu_backend_observe_camera(const std::array<float, 12> &,
                                    const GeGpuDrawDescriptor &,
                                    std::uint32_t) noexcept {}
 bool ge_gpu_backend_stage_vertices(const GeGpuDrawDescriptor &, std::span<const GeGpuVertex>) noexcept { return false; }
-bool ge_gpu_backend_texture_needed(const GeGpuDrawDescriptor &) noexcept { return false; }
+void ge_gpu_backend_flush_textures() noexcept {}
+bool ge_gpu_backend_texture_needed(GeGpuDrawDescriptor &) noexcept { return false; }
 void ge_gpu_backend_prepare_texture_keys(GeGpuDrawDescriptor &) noexcept {}
 bool ge_gpu_backend_texture_signature_needed(const GeGpuDrawDescriptor &) noexcept { return false; }
 bool ge_gpu_backend_is_framebuffer_feedback_texture(const GeGpuDrawDescriptor &) noexcept { return false; }
