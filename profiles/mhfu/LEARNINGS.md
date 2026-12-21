@@ -4677,7 +4677,16 @@ once; participants still spin, to stay ready for the next texture.
 
 The village, two runs each: average 16.9, 17.8 ms against 17.0, 16.8 ms
 before (this machine's noise is about 1 ms); p99 23.8, 25.7 against 21.5,
-22.5, higher in both runs, which wants a closer look; worst picture 112-114
-against 92-128 ms. Kept for the spike, with the switch to undo it.
+22.5, higher in both runs; worst picture 112-114 against 92-128 ms. Another
+project's test games may have been running then. Rerun with nothing else
+running, alternating, two runs each:
+
+| Quiet machine | Village average | Village p99 | Village worst | Hall first picture |
+|---|---|---|---|---|
+| idle workers spin (before) | 15.7, 16.1 ms | 20.3, 21.3 | 93, 95 ms | 29, 33 ms |
+| idle workers park (now) | 15.6, 16.1 ms | 20.1, 23.5 | 84, 92 ms | 15, 16 ms |
+
+The village is the same within noise (one p99 apart, one equal); the hall's
+first picture is half. Kept, with the switch to undo it.
 
 MHFU 34/34 (sweep tag pool); the only stable picture that moved is quest1 27900, the known timing picture. Coded Arms boot, training, real save PASS.
