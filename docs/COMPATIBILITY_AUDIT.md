@@ -88,3 +88,42 @@ Build all targets with Node on PATH at configure time, then run
 and require no game data. For a control, remove only the binding loop from
 a fixture while retaining its name table. The affected rows should change
 from `stub` to `missing`.
+
+## Checking which decoder gaps run
+
+Add `--sites --json` to an ELF or jobs scan above and save stdout as
+UTF-8 in private scratch space. Each image lists the PC, mnemonic, major
+opcode and selector (SPECIAL function or bits 25–16) for each candidate.
+Use the same input revision and address ranges as the generated code.
+The tool checks selectors at matching traps, which cannot verify the
+entire image. Keep all generated files and logs private.
+
+For example, with a Coded Arms report and a fresh destination under an
+existing directory, run
+
+```sh
+node tools/probe_decoder_gaps.js scratch/report.json BOOT.BIN path/to/generated scratch/probed
+```
+
+This copies the registry, header and generated units for one image. It
+adds a stderr marker immediately before each matching `rt.unsupported`
+call, preserving conditional execution. Check the count and inspect
+`gap-sites.json` for sites with zero copies. Use a separate build tree
+with `CODEDARMS_GENERATED_DIR` pointing to the copy. For MHFU, select
+`main`, put the copy in a new tree's `main` folder, copy the matching
+overlay table and overlay directories alongside it, and set
+`MHFU_GENERATED_DIR` to that tree. Leave the ordinary build untouched.
+
+Run the resulting executable with separate test saves. Verify each
+scenario's assertions and stop frame, then pass its stderr files to
+
+```sh
+node tools/probe_decoder_gaps.js --summarize scratch/probed/gap-sites.json scratch/boot.err scratch/training.err
+```
+
+Use logs from that build only. Unit names can repeat across images.
+Each log needs a unit marker. Labels within 32 bytes show nearby activity.
+Only `hit` identifies an executed trap. The summary lists distinct PCs.
+Zero hits applies only to the tested paths. A site with zero copies has
+no direct probe. Check for earlier translation stops, omitted blocks
+and interpreter paths before drawing conclusions.

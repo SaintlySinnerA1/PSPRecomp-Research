@@ -42,7 +42,7 @@ std::string gap_name(const DecodedInstruction &d) {
     return d.mnemonic + "/op" + std::to_string(d.word >> 26u);
 }
 
-void scan(const Elf32Image &elf, std::vector<Range> ranges) {
+void scan(const Elf32Image &elf, std::vector<Range> ranges, bool sites) {
     GuestMemory mem;
     const auto reloc = elf.load_and_relocate(mem);
     if (reloc.invalid || reloc.unsupported) throw Error("Incomplete ELF relocations");
@@ -94,7 +94,15 @@ void scan(const Elf32Image &elf, std::vector<Range> ranges) {
             ++words;
             if (d.kind == OpcodeKind::Syscall) ++syscalls;
             if (d.kind != OpcodeKind::Unsupported && d.kind != OpcodeKind::Vfpu) continue;
-            auto &gap = gaps[gap_name(d)];
+            const auto name = gap_name(d);
+            if (sites) {
+                // Report only the opcode selector, never the complete game word.
+                const auto op = d.word >> 26u;
+                const auto sub = op == 0 ? d.word & 63u : (d.word >> 16u) & 1023u;
+                std::cout << "site\t" << hex32(pc) << '\t' << name << '\t' << op
+                          << '\t' << sub << '\n';
+            }
+            auto &gap = gaps[name];
             if (gap.count++ == 0) gap.first = pc;
         }
     }
@@ -106,15 +114,16 @@ void scan(const Elf32Image &elf, std::vector<Range> ranges) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc < 2) throw psprecomp::Error("Usage: psp_audit_image <ELF/PRX> [lo:hi ...]");
+        if (argc < 2) throw psprecomp::Error("Usage: psp_audit_image <ELF/PRX> [--sites] [lo:hi ...]");
         std::vector<Range> ranges;
-        for (int i = 2; i < argc; ++i) {
+        const bool sites = argc >= 3 && std::string_view(argv[2]) == "--sites";
+        for (int i = sites ? 3 : 2; i < argc; ++i) {
             std::string_view s(argv[i]);
             const auto colon = s.find(':');
             if (colon == s.npos) throw psprecomp::Error("Expected lo:hi");
             ranges.emplace_back(address(s.substr(0, colon)), address(s.substr(colon + 1)));
         }
-        scan(psprecomp::Elf32Image::from_file(argv[1]), ranges);
+        scan(psprecomp::Elf32Image::from_file(argv[1]), ranges, sites);
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
