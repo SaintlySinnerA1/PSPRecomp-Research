@@ -245,10 +245,10 @@ It covered 200 distinct sites directly.
   slot. The other 33 are in the delay slot of a branch likely on zero.
   Preserve these guards. No printable ASCII examples from item 5
   contributed to the 209.
-- The five later MADD instructions sit beyond an earlier unsupported MADD in their
-  generated blocks. Check them again after implementing MADD. The four
-  Coded Arms candidates fall in a gap after a return and before the next
-  generated label. Whether they are live instructions remains unknown.
+- The five later MADD instructions sit beyond an earlier unsupported MADD
+  in their generated blocks. The follow-up below reached all five.
+  The four Coded Arms candidates fall in a gap after a return and before
+  the next generated label. Whether they are live instructions remains unknown.
 - Item 1 lead for Opus. The MHFU scalar `vsocp` at `0x08897CF8` is in
   `sub_08897CA8`. The main image alone missed its caller. Scanning the
   primary code ranges of all 299 images found a direct call in
@@ -272,6 +272,19 @@ mapper in headless mode. All three failed the same checks at the same stop
 frames after relinking with the ordinary uninstrumented main library.
 Treat the travel paths, other untested gameplay and interpreter-only
 execution as unverified. No change to the games or decoder.
+
+**MHFU MADD follow-up (done 2026-12-21, 659efbd).**
+[Three controlled calls](FRAMEWORK_RESEARCH.md#mhfu-madd-reachability)
+reached all 11 sites. Formatting a large double used eight, a
+`game_task` setup path used two for the RNG and `download_task`
+used one for integer parsing. The original build trapped on all three.
+A private prototype passed the calls, 294 HI/LO checks and all 34
+offline scenarios. None of those scenarios hit a MADD. The prototype
+scan left the same 44 BREAK guards.
+
+**For Opus.** Treat signed MADD as framework work. No gameplay change
+is indicated. The production decoder is unchanged. Retain the guard
+instructions and regenerate MHFU main when adding MADD support.
 
 ### 9. Overlapping generated-unit dispatch (done 2026-12-21, 28d1da6)
 
