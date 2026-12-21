@@ -282,9 +282,21 @@ A private prototype passed the calls, 294 HI/LO checks and all 34
 offline scenarios. None of those scenarios hit a MADD. The prototype
 scan left the same 44 BREAK guards.
 
-**For Opus.** Treat signed MADD as framework work. No gameplay change
-is indicated. The production decoder is unchanged. Retain the guard
-instructions and regenerate MHFU main when adding MADD support.
+**Signed MADD implementation (done 2026-12-21, 1ddd684).**
+The original generator trapped on the first synthetic input. The new
+`madd` test passed 294 single and 294 paired cases, including a return
+delay slot. Both default and production fast-path builds passed all
+eight CTest cases. The regenerated main matched the prototype on all
+31 controlled runs. Both Coded Arms scenarios and all 34 MHFU scenarios
+passed at the requested stops (7,800 and 480,658 presentations).
+Nine scripted scenarios used a private hidden window. Desktop input
+and audio were off. No online session was tested.
+
+**For Opus.** Review 1ddd684 on `codex/framework-research`. Rebuild
+`psp_recomp` and `psp_audit_image`, regenerate MHFU main and rebuild
+the game. Only unit 0000 changed relative to the previous generator.
+The remaining 44 MHFU sites are BREAK guards. All 153 Coded Arms
+candidates are unchanged. No profile or overlay changes are needed.
 
 ### 9. Overlapping generated-unit dispatch (done 2026-12-21, 28d1da6)
 
