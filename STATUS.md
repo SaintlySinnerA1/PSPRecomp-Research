@@ -75,7 +75,13 @@ logs had not shown (the plain hunter inside the armour, bodies facing one
 way, the camera's aim); fixed in 38320d1, which the owner played: it works,
 but the people did not look real (fast repeated motions, talking sideways,
 talking to the fence by the store). LEARNINGS "Villagers who take their
-time" has that work; not yet played. Known, not from this work: the abandon test froze once in
+time" has that work (9dac710), which the owner played: talkers clipped,
+some had their backs to others, hunters dropped to the ground mid-talk,
+and the sound lagged. LEARNINGS "The third play test" has the fixes (not
+yet played) and the sound lag's cause: the extra people's draw calls (GE
+16 ms a vblank against 9), research queue item 7 for the research agent.
+Next for the game: the town maps' look from the free camera (empty sides,
+the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the
   quest's stage loaded, all threads waiting on semaphore 769). Every run
   ends with a "scheduler deadlock" line, so only an early stop marks the

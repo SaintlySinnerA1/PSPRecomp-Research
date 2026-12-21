@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <cstdio>
@@ -606,6 +607,7 @@ struct Task {
     Mood mood = Mood::Chat;    // Talk
     int seat = -1;             // Talk: sitting at this table seat (the hall)
     bool exact = false;        // Walk: to this very point (a bench), not a free place beside it
+    bool close = false;        // Walk: stops within kArriveClose (its place in a conversation)
 };
 
 struct Group {
@@ -665,7 +667,7 @@ const char *scene_name(int scene) { return scene == kHallScene ? "Guild Hall" : 
 // played 300 vblanks on a villager the director left alone, its frame
 // counter at npc + 0x90): most of them loop (652 and 656-658 talking with an
 // arm out, 659 and 661 arms folded, 650, 609 eating, 615 and 618 seated, 620
-// a fist, 622 arms flung, 623 pointing, 625 a stomp), a few play once and
+// a fist, 622 arms flung, 623 down on the ground (run slam2), 625 a stomp), a few play once and
 // hold their last frame (651 70 frames, 653 56, 640 62, 624 16). Before, a
 // gesture was swapped for another every 100-220 vblanks (50-110 in a row):
 // a one-off froze on its last frame, a loop repeated on the spot (the stomp,
@@ -681,11 +683,15 @@ const std::vector<int> kSeatedSpeak = {615, 618};
 const std::vector<int> kSeatedListen = {609};
 const std::vector<int> kAlone = {-1, -1, 650, 659};
 struct Accent { int motion, frames; };   // frames: one play (a loop: one round, cut)
-const std::vector<Accent> kSpeakAccent = {{651, 70}, {653, 56}, {640, 62}, {623, 150}};
+// Not 623: it is no pointing but a drop to the ground with a fist (run
+// slam2: down from about its 70th frame, still down at 140; the stills at
+// 30 frames missed it). The owner, third play test: hunters "talking and
+// then doing the go to the ground and slam fist emote", and standing too.
+const std::vector<Accent> kSpeakAccent = {{651, 70}, {653, 56}, {640, 62}};
 const std::vector<Accent> kListenAccent = {{640, 62}};
 const std::vector<Accent> kArgueAccent = {{620, 82}, {625, 64}, {651, 70}, {630, 120}};
-const std::vector<Accent> kBoardAccent = {{623, 150}, {640, 62}};
-const std::vector<Accent> kShopAccent = {{651, 70}, {653, 56}, {623, 150}};
+const std::vector<Accent> kBoardAccent = {{640, 62}};
+const std::vector<Accent> kShopAccent = {{651, 70}, {653, 56}};
 constexpr int kPoseSit = 609;         // sits at the hall's table, eating (vhallSeat2)
 constexpr int kStomp = 625, kShrug = 630, kThink = 640, kCheer = 620, kArmsUp = 622;
 
@@ -807,7 +813,10 @@ void walk_path(Actor &a, const Graph &g, int to, bool run = false, bool to_point
         px = p.x;
         pz = p.z;
     }
-    if (to_point) walk_to(a, x, z, run);
+    if (to_point) {
+        walk_to(a, x, z, run);
+        a.tasks.back().close = true;
+    }
     a.node = to;
 }
 void stand(Actor &a, int time, int motion = -1, int face = -1, const char *note = nullptr) {
@@ -838,7 +847,10 @@ using Spots = std::vector<std::array<float, 2>>;
 // Places for n people around (cx, cz), facing in.
 Spots ring(float cx, float cz, int n) {
     Spots out;
-    const float r = n <= 2 ? 48.0f : 60.0f, a0 = static_cast<float>(rand_in(0, 359)) * 3.14159265f / 180.0f;
+    // 116 apart for two, 118 for three. At 96 (48), with walks ending up
+    // to 30 short, pairs stood 60-80 apart and armour clipped (the owner's
+    // third play test, 2026-12-20; run auth3: 266 samples under 60).
+    const float r = n <= 2 ? 58.0f : 68.0f, a0 = static_cast<float>(rand_in(0, 359)) * 3.14159265f / 180.0f;
     for (int i = 0; i < n; ++i) {
         const float a = a0 + static_cast<float>(i) * 2.0f * 3.14159265f / static_cast<float>(n);
         out.push_back({cx + r * std::sin(a), cz + r * std::cos(a)});
@@ -899,6 +911,19 @@ bool place_busy(int scene, float px, float pz) {
             if (t.what == Do::Talk && t.group >= 0 && (t.x - px) * (t.x - px) + (t.z - pz) * (t.z - pz) < 200.0f * 200.0f) return true;
     }
     return false;
+}
+
+// A spot to stand about at alone where no group talks and the player does
+// not stand: one stood still 93 behind a talker for half a minute (run
+// kneel1, vblank 7140; the owner's third play test: "some have their backs
+// to another person"). Any spot when every one is busy.
+int quiet_spot(const Stage &s, int scene, int not_this) {
+    for (int tries = 0; tries < 8; ++tries) {
+        const int to = random_spot(s.spots, not_this);
+        const Node &n = s.graph->nodes[static_cast<std::size_t>(to)];
+        if (!place_busy(scene, n.x, n.z)) return to;
+    }
+    return random_spot(s.spots, not_this);
 }
 
 // Where someone standing about on its own looks, at a spot with no facing of
@@ -1117,7 +1142,7 @@ void solo(Stage &s, int scene, Actor &a, int hunters_here, GuestMemory &m) {
             return;
         }
         if (roll < 75) {
-            const int to = random_spot(s.spots, a.node);
+            const int to = quiet_spot(s, scene, a.node);
             walk_path(a, *s.graph, to);
             const Node &n = s.graph->nodes[static_cast<std::size_t>(to)];
             talk(a, -1, Mood::Alone, rand_in(kMinute / 2, 2 * kMinute), n.x, n.z, n.face >= 0 ? n.face : look_out(scene, n));
@@ -1143,7 +1168,7 @@ void solo(Stage &s, int scene, Actor &a, int hunters_here, GuestMemory &m) {
              note("[village] scene %d: record %d shops at the store (%d)", scene, record_of(a.key), 1));
         return;
     }
-    const int to = random_spot(s.spots, a.node);
+    const int to = quiet_spot(s, scene, a.node);
     walk_path(a, *s.graph, to);
     const Node &n = s.graph->nodes[static_cast<std::size_t>(to)];
     stand(a, rand_in(kMinute / 2, 3 * kMinute), -1, n.face >= 0 ? n.face : look_out(scene, n));
@@ -1277,6 +1302,8 @@ void turn_speakers() {
 constexpr int kWalkTurn = 0x2C0;       // a walker turns at most this a vblank (about 3.9 degrees)
 constexpr float kCorner = 60.0f;       // a point on the way counts as passed this near
 constexpr float kArrive = 30.0f;       // the end of a walk
+constexpr float kArriveClose = 10.0f;  // the end of a walk to a place in a conversation
+constexpr float kAvoidStill = 125.0f;  // a walker keeps this far from people standing (not its company)
 constexpr float kPersonal = 60.0f;     // standing villagers keep this far apart
 constexpr float kAvoid = 95.0f;        // a walker steers round anyone nearer than this ahead of it
 constexpr float kGateClear = 80.0f;    // a newcomer waits until nobody is this near its way in
@@ -1374,7 +1401,11 @@ void reset_actor(Actor &a) {
 void run_actor(psprecomp::Runtime &rt, Actor &a) {
     GuestMemory &m = rt.memory();
     const std::uint32_t npc = a.npc;
-    if (!a.pose_known) { a.pose = m.load16(npc + kNpcMotion); a.pose_known = true; }
+    if (!a.pose_known) {
+        a.pose = m.load16(npc + kNpcMotion);
+        a.pose_known = true;
+        std::fprintf(stderr, "[village] scene %d record %d%s: own pose %d\n", scene_of(a.key), record_of(a.key), a.hunter ? " (hunter)" : "", a.pose);
+    }
     if (a.tasks.empty() && !a.loop.empty())
         for (const Point &p : a.loop) { walk_to(a, p.x, p.z); if (p.stand > 0) stand(a, p.stand, p.pose, p.face); }
     const float x = loadf(m, npc + kNpcPosition), y = loadf(m, npc + kNpcPosition + 4u), z = loadf(m, npc + kNpcPosition + 8u);
@@ -1456,7 +1487,7 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         // getting nearer it counts as there.
         if (dist < a.best - 4.0f) { a.best = dist; a.stalled = 0; }
         else ++a.stalled;
-        if (dist <= (via ? kCorner : kArrive) || a.stalled > 90) {
+        if (dist <= (via ? kCorner : t.close ? kArriveClose : kArrive) || a.stalled > 90) {
             if (a.stalled > 90)
                 std::fprintf(stderr, "[village] scene %d record %d stuck at %.0f,%.0f short of %.0f,%.0f (vblank %llu)\n", scene_of(a.key), record_of(a.key), x, z,
                              t.x, t.z, static_cast<unsigned long long>(g_vblank));
@@ -1472,10 +1503,15 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         for (const Other &o : g_others) {
             if (o.npc == npc) continue;
             const float rx = o.x - x, rz = o.z - z, d = std::sqrt(rx * rx + rz * rz);
-            if (d < 1.0f || d > kAvoid) continue;
+            // Wider round people standing still who are not where it is
+            // going (its company): walkers cut through conversations, 58
+            // behind a talker (auth3, vblank 9610).
+            const bool company = (o.x - t.x) * (o.x - t.x) + (o.z - t.z) * (o.z - t.z) < 140.0f * 140.0f;
+            const float reach = !o.walking && !company ? kAvoidStill : kAvoid;
+            if (d < 1.0f || d > reach) continue;
             const float ahead = (rx * ux + rz * uz) / d;
             if (ahead < -0.2f) continue;
-            const float w = (kAvoid - d) / kAvoid * (0.4f + 0.6f * std::max(ahead, 0.0f));
+            const float w = (reach - d) / reach * (0.4f + 0.6f * std::max(ahead, 0.0f));
             const float sign = rx * uz - rz * ux > 0.0f ? -1.0f : 1.0f;   // > 0: it is on the lane side (uz, -ux)
             sx += sign * uz * w;
             sz -= sign * ux * w;
@@ -1898,7 +1934,25 @@ std::uint32_t look_pick(int key) {
     h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
     return h;
 }
+// What the mod costs the game, on the host: the villager code each vblank and
+// each armour load, printed every 600 vblanks ("[village] cost"). The owner
+// heard sound lag in the village (third play test, 2026-12-20: audio stalls
+// up to 0.5 s, 435 resyncs in two minutes against 13 in five before).
+struct Cost {
+    long long sum_us = 0, max_us = 0;
+    int n = 0;
+    void add(std::chrono::steady_clock::time_point t0) {
+        const long long us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+        sum_us += us;
+        max_us = std::max(max_us, us);
+        ++n;
+    }
+};
+Cost g_cost_frame, g_cost_body;
+
 int take_body(psprecomp::Runtime &rt, bool female, int tier, int key) {
+    const auto t0 = std::chrono::steady_clock::now();
+    struct Done { std::chrono::steady_clock::time_point t0; ~Done() { g_cost_body.add(t0); } } done{t0};
     const auto &sets = g_sets[female ? 1 : 0][tier];
     if (g_bodies.size() >= kMaxBodies || sets.empty() || g_heap_alloc == nullptr) return -2;
     const ArmourSet &set = sets[look_pick(key) % sets.size()];
@@ -2162,7 +2216,9 @@ Actor *add_hunter(GuestMemory &m, int scene, unsigned type, float x, float y, fl
     a.key = plan_key(scene, r);
     a.hunter = true;
     const int rank = rand_look(0, 99);
-    a.tier = rank < 35 ? 0 : rank < 75 ? 1 : 2;
+    // Most hunters are still in low rank gear, a quarter in high rank and
+    // a few masters in G rank (the owner, 2026-12-20; it was 35/40/25).
+    a.tier = rank < 70 ? 0 : rank < 95 ? 1 : 2;
     a.female = rand_look(0, 99) < 35;
     return &a;
 }
@@ -2404,9 +2460,17 @@ void village_vblank(psprecomp::Runtime &runtime) {
     GuestMemory &memory = runtime.memory();
     ++g_vblank;
     if (lobby_resident()) {
+        const auto t0 = std::chrono::steady_clock::now();
         motion_sweep(runtime, g_vblank);
         run_actors(runtime);
         apply_retype(memory);
+        g_cost_frame.add(t0);
+    }
+    if (g_vblank % 600u == 0u && g_cost_frame.n > 0) {
+        std::fprintf(stderr, "[village] cost: %d vblanks, villager code avg %lld us, max %lld us; armour loads %d, max %lld us, total %lld us\n",
+                     g_cost_frame.n, g_cost_frame.sum_us / g_cost_frame.n, g_cost_frame.max_us, g_cost_body.n, g_cost_body.max_us, g_cost_body.sum_us);
+        g_cost_frame = Cost{};
+        g_cost_body = Cost{};
     }
     static const int log_every = [] {
         const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_LOG");
@@ -2442,6 +2506,9 @@ void village_vblank(psprecomp::Runtime &runtime) {
             std::snprintf(buf, sizeof buf, ">%.0f,%.0f%s", a.tasks.front().x, a.tasks.front().z, a.tasks.size() > 1 && a.tasks[1].what == Do::Walk ? "" : "!");
             line += buf;
         }
+        // the motions playing on its two channels (a hunter's body copies them)
+        std::snprintf(buf, sizeof buf, "#%u.%u", memory.load16(a.npc + kNpcMotion), memory.load16(a.npc + kNpcMotion + 2u));
+        line += buf;
     }
     std::fprintf(stderr, "[village] actors vblank=%llu%s\n", static_cast<unsigned long long>(g_vblank), line.c_str());
 }

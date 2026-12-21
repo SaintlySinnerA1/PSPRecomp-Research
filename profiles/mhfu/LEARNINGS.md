@@ -4144,3 +4144,57 @@ shopkeeper), 5.3 changes a minute, talks a median 22 s.
 
 **Not yet checked:** how the motions look over time (the shots are
 stills), and the Elder's spot, 270 units from him (not looked at).
+
+## 2026-12-20: The third play test (clipping, backs, the drop to the ground, the sound lag)
+
+The owner played 9dac710: "npcs clip near each other when talking. And
+some have their backs to another person. Also sound lag", then "what is up
+with npcs kneeling down a lot?", and later: "Talking and then doing the go
+to the ground and slam fist emote. Same when standing".
+
+- **The drop to the ground is motion 623.** Pictures through the motion on
+  an armoured hunter (run slam2, a sweep of group 6 with shots every
+  15-25 frames): it stands for about a second, goes down from about its
+  70th frame and is still down at 140. The stills of the first sweep
+  (chd5) were taken 30 frames in and missed it, so it had been listed as
+  "pointing" and used as an accent for speakers, quest-board readers and
+  shoppers. Taken out of all three lists. Run auth4 against kneel1 (same
+  seed and walk): 0 log samples of 623 against 123. Pictures of 620, 622,
+  625 and 640 through their motions (slam1): fist pump, arms flung, arms
+  out, a hand to the head; none goes down. 609, 615 and 618 are seated
+  poses (a squat without a bench), played only at the hall's table seats.
+- **Clipping.** Talkers were placed 96 apart, but a walk ended up to 30
+  short, so pairs stood 60-80 apart (auth3: 266 samples under 60). Now a
+  walk to a place in a conversation stops within 10 (`kArriveClose`), and
+  the places are 116 apart for two, 118 for three (auth4: none under 100).
+- **Backs to others.** Mostly people passing right behind a talker, or
+  standing alone behind one: record 20 stood 93 behind a talker for half a
+  minute (kneel1, vblank 7140). Walkers now keep 125 from people standing
+  still who are not their company (`kAvoidStill`), and someone standing
+  alone picks a spot where no group talks and the player does not stand
+  (`quiet_spot`). auth4: 4 samples of anyone within 130 behind a talker,
+  one passer-by for a moment, against 373 in kneel1.
+- **The armour mix.** At the owner's request most NPC hunters wear low rank
+  armour: 70 % low, 25 % high, 5 % G rank (it was 35/40/25). Three tests
+  that check one hunter's models were updated to the new sets; village_return
+  still checks that a hunter keeps its armour after a quest.
+- **The sound lag.** Same exe, sound and the frame limiter on, the village
+  for 9000 vblanks: 523 audio resyncs with Lively Pokke, 16 without (runs
+  snd_on, snd_off). Frame-time lines over vblanks 7000-10000 (ft_off,
+  ft_on): 13.4 ms a vblank without, 20.9 with (budget 16.7); GE 9.3 against
+  16.0 ms, game code 3.5 against 4.2. The game sends about 2,600 draws a
+  vblank without the extra people and 3,800 with them, about 5 vertices
+  each: a character is drawn as many small pieces, each with its own bone
+  matrix, so the DX12 backend cannot merge them. That is shared drawing
+  code: research queue items 7 (merge skinned draws) and 6 (the async GE
+  worker). Not drawing the hunters away on a quest changed nothing
+  (ft_on2: GE 16.1 ms), so it was taken out again.
+- **What the mod itself costs.** "[village] cost" lines every 600 vblanks:
+  the villager code 0.2-0.6 ms a vblank; each armour load 20-28 ms (up to
+  106 ms in one vblank for four). The loads are a hitch on a hunter's
+  first showing; not yet spread out.
+- **New log fields.** The actors line ends each actor with `#ch0.ch1`, the
+  motions on its two channels (a hunter's body copies them); each villager
+  logs its own pose once ("own pose": 656/657 for the people, 659 for the
+  hunters).
+- **Not yet checked:** a play test of these fixes.
