@@ -2098,6 +2098,63 @@ void decode_fast_skin(const std::uint8_t *raw, const VertexLayout &layout,
         (static_cast<std::uint32_t>(final_color.a) << 24u);
 }
 
+// GPU skinning (PSPRECOMP_GE_GPU_SKIN): the draws decode_fast_skin takes go
+// to the DX12 vertex shader VSMainSkin as their raw PSP records plus one
+// record of the per-draw terms, instead of being decoded, skinned and lit
+// here vertex by vertex (a quarter of the GE thread's busy time in the
+// Lively Pokke village, 2026-12-21). Off by default in the shared code; MHFU
+// turns it on (mhfu_hle.cpp), =0 turns it off there.
+bool gpu_skin_enabled() noexcept {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_GE_GPU_SKIN");
+        return v != nullptr && *v != '\0' && std::strcmp(v, "0") != 0;
+    }();
+    return on;
+}
+
+// The words VSMainSkin reads (byte offsets in the record):
+//   0 flags: 1 lit, 2 skinned, 4 flip normal, weights << 8, lights << 12,
+//     tc type << 16, colour type << 18, normal type << 21, position type << 23
+//   4 tc, colour, normal and position offsets in the vertex (a byte each)
+//   8 weight offset;  12 material colour (RGBA8, the unlit colour)
+//   16 lighting base (float4);  32 world matrix (12 floats)
+//   80 the bones (12 floats each), then the lights (vector, pad, ambient,
+//      diffuse: 12 floats each)
+constexpr std::size_t kGpuSkinRecordWords = 20u + 8u * 12u + 4u * 12u;
+std::size_t build_gpu_skin_record(const VertexLayout &layout, const GeTransformState &transform,
+                                  const FastSkin &fast,
+                                  std::array<std::uint32_t, kGpuSkinRecordWords> &record) noexcept {
+    const std::uint32_t weights = fast.skinned ? layout.weight_count : 0u;
+    const std::uint32_t lights = fast.lit ? fast.light_count : 0u;
+    if (weights > 8u || lights > 4u || layout.tc_offset > 255u || layout.color_offset > 255u ||
+        layout.normal_offset > 255u || layout.position_offset > 255u || layout.weight_offset > 255u ||
+        layout.tc_type > 3u || layout.color_type > 7u || layout.normal_type > 3u || layout.position_type > 3u)
+        return 0u;
+    const auto f = [](float value) noexcept { return std::bit_cast<std::uint32_t>(value); };
+    record[0] = (fast.lit ? 1u : 0u) | (fast.skinned ? 2u : 0u) | (fast.flip ? 4u : 0u) |
+        (weights << 8u) | (lights << 12u) | (layout.tc_type << 16u) | (layout.color_type << 18u) |
+        (layout.normal_type << 21u) | (layout.position_type << 23u);
+    record[1] = layout.tc_offset | (layout.color_offset << 8u) | (layout.normal_offset << 16u) |
+        (layout.position_offset << 24u);
+    record[2] = layout.weight_offset;
+    record[3] = static_cast<std::uint32_t>(fast.color.r) | (static_cast<std::uint32_t>(fast.color.g) << 8u) |
+        (static_cast<std::uint32_t>(fast.color.b) << 16u) | (static_cast<std::uint32_t>(fast.color.a) << 24u);
+    record[4] = f(fast.base.r); record[5] = f(fast.base.g); record[6] = f(fast.base.b); record[7] = f(fast.base.a);
+    for (std::size_t i = 0u; i < 12u; ++i) record[8u + i] = f(transform.world[i]);
+    std::size_t w = 20u;
+    for (std::uint32_t bone = 0u; bone < weights; ++bone)
+        for (std::size_t i = 0u; i < 12u; ++i) record[w++] = f(transform.bones[bone * 12u + i]);
+    for (std::uint32_t k = 0u; k < lights; ++k) {
+        record[w++] = f(fast.light_vector[k].x); record[w++] = f(fast.light_vector[k].y);
+        record[w++] = f(fast.light_vector[k].z); record[w++] = 0u;
+        record[w++] = f(fast.light_ambient[k].r); record[w++] = f(fast.light_ambient[k].g);
+        record[w++] = f(fast.light_ambient[k].b); record[w++] = f(fast.light_ambient[k].a);
+        record[w++] = f(fast.light_diffuse[k].r); record[w++] = f(fast.light_diffuse[k].g);
+        record[w++] = f(fast.light_diffuse[k].b); record[w++] = f(fast.light_diffuse[k].a);
+    }
+    return w;
+}
+
 std::uint32_t framebuffer_address(const std::array<std::uint32_t, 256> &commands) noexcept {
     return kVramBase | (data24(commands[0x9Cu]) & 0x001FFFF0u);
 }
@@ -5097,6 +5154,70 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
                 return true;
             }
             triangle_indices.clear();
+        }
+
+        // GPU skinning: the fast skin draws (see gpu_skin_enabled) leave as raw
+        // records. Triangles are built as the CPU fallback below builds them
+        // (strips and fans as lists), so the batches merge exactly as before.
+        if (gpu_skin_enabled() && !flat_shading && contiguous_raw != nullptr && fast_0115_raw == nullptr &&
+            fast_skin_enabled() && !fast_skin_check() &&
+            !gpu_force_white_vertex_colors_enabled() && !gpu_geometry_debug_colors_enabled() &&
+            (!effective_draw.texture_enabled || sampled_texture_ready) &&
+            decode_count <= std::numeric_limits<std::uint32_t>::max()) {
+            FastSkin gpu_skin{};
+            std::array<std::uint32_t, kGpuSkinRecordWords> record{};
+            std::size_t record_words = 0u;
+            if (prepare_fast_skin(layout, uv_generation, cpu_lighting_effective, prepared_lighting, commands, gpu_skin))
+                record_words = build_gpu_skin_record(layout, transform, gpu_skin, record);
+            if (record_words != 0u) {
+                const bool direct = direct_nonindexed_gpu_draw_enabled() && !indexed && primitive == 3u &&
+                    (count % 3u) == 0u && decode_count == count;
+                triangle_indices.clear();
+                if (!direct) {
+                    const auto local_index = [&](std::size_t i) -> std::uint32_t {
+                        if (!indexed) return static_cast<std::uint32_t>(i);
+                        return occurrence_indices[i] - contiguous_first;
+                    };
+                    const auto emit = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+                        triangle_indices.push_back(a);
+                        triangle_indices.push_back(b);
+                        triangle_indices.push_back(c);
+                    };
+                    triangle_indices.reserve((primitive == 3u ? count / 3u : (count > 2u ? count - 2u : 0u)) * 3u);
+                    if (primitive == 3u) {
+                        for (std::size_t i = 0u; i + 2u < count; i += 3u)
+                            emit(local_index(i), local_index(i + 1u), local_index(i + 2u));
+                    } else if (primitive == 4u) {
+                        for (std::size_t i = 0u; i + 2u < count; ++i) {
+                            if ((i & 1u) == 0u) emit(local_index(i), local_index(i + 1u), local_index(i + 2u));
+                            else emit(local_index(i + 1u), local_index(i), local_index(i + 2u));
+                        }
+                    } else {
+                        for (std::size_t i = 1u; i + 1u < count; ++i)
+                            emit(local_index(0u), local_index(i), local_index(i + 1u));
+                    }
+                }
+                GeGpuHardwareTransform skin_hw = hw;
+                skin_hw.primitive = 3u;
+                bool accepted = false;
+                {
+                    PhaseTimer accumulate_timer(g_ge_gpu_accumulate_ns);
+                    accepted = ge_gpu_backend_accumulate_hardware_skin(
+                        effective_draw, skin_hw,
+                        std::span<const std::byte>(reinterpret_cast<const std::byte *>(contiguous_raw),
+                                                   contiguous_raw_bytes),
+                        layout.stride, static_cast<std::uint32_t>(decode_count), triangle_indices,
+                        std::span<const std::uint32_t>(record.data(), record_words));
+                }
+                if (accepted) {
+                    if (collect_diagnostic_stats) stats.decoded_vertices += decode_count;
+                    if (collect_diagnostic_stats)
+                        stats.triangles += direct ? count / 3u : triangle_indices.size() / 3u;
+                    advance_stream();
+                    return true;
+                }
+                triangle_indices.clear();
+            }
         }
 
         // Fallback for lit/skinned/morphed/sparse/debug draws and for any backend

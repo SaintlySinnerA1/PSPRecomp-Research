@@ -162,6 +162,10 @@ void ge_flag_wait_hook(Runtime &runtime, AllegrexContext &ctx) {
 void install_ge_flag_wait(Runtime &runtime) {
     if (const char *set = std::getenv("PSPRECOMP_GE_ASYNC"); set == nullptr || *set == 0)
         _putenv_s("PSPRECOMP_GE_ASYNC", "1");
+    // MHFU also skins and lights its characters on the GPU (ge_renderer.cpp
+    // gpu_skin_enabled); PSPRECOMP_GE_GPU_SKIN=0 decodes them on the CPU.
+    if (const char *set = std::getenv("PSPRECOMP_GE_GPU_SKIN"); set == nullptr || *set == 0)
+        _putenv_s("PSPRECOMP_GE_GPU_SKIN", "1");
     const char *async = std::getenv("PSPRECOMP_GE_ASYNC");
     if (async == nullptr || *async == '\0' || std::strcmp(async, "0") == 0) return;
     g_ge_flag_wait = runtime.function_at(kGeFlagWait);

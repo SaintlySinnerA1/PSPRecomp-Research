@@ -126,6 +126,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_GUEST_PROFILE_THREAD=ge` | With `PSPRECOMP_GUEST_PROFILE` and `PSPRECOMP_GE_ASYNC` on: take the host samples (`.host.txt`, `.outside.txt`, `.stacks.txt`) from the GE worker thread instead of the game thread; the guest function report is then meaningless. Time in `__libcpp_condvar_wait` is the worker idle, waiting for a list |
 | `PSPRECOMP_GUEST_PROFILE_VBLANKS=period:first[:count[:from]]` | With `PSPRECOMP_GUEST_PROFILE`: sample only vblanks first..first+count-1 of every period, from vblank `from` (a spike every 20 vblanks hides in a whole-run profile; the host tables add up from boot, so `from` keeps loading out) |
 | `PSPRECOMP_MHFU_SLOW_HOOK_DIAG=<ms>` | Log any piece of MHFU's per-vblank host work (the whole `on_vblank`, camera, village, stage edit, Living World) of at least that long; `mhfu_slow.hpp` times any other block |
+| `PSPRECOMP_GE_GPU_SKIN=0` | MHFU: skin and light characters on the CPU again (`decode_fast_skin`) instead of in the vertex shader `VSMainSkin`; for an A/B of pictures or timing. Off by default in the shared code (Coded Arms) |
 | `PSPRECOMP_SHADER_CACHE=0` | Compile the host's shaders at every start instead of reading `shader_cache\` next to the exe |
 | `PSPRECOMP_CHAIN_DIRECT=1` *(CA)* | Inline direct chains instead of the unit table (slower here; kept for comparison) |
 

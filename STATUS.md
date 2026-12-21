@@ -93,7 +93,8 @@ timing runs was the test harness's own log writes, not the game (LEARNINGS
 "The hitch every 20 vblanks"), and the shaders now come from a cache: 8.3 s
 off every start. Measured without that hitch, one game at a time: the
 village averages 25.7 ms a picture (1.8% over 33.3 ms), a big monster hunt
-14.7 ms (0.1%).
+14.7 ms (0.1%). Characters are now skinned and lit on the GPU: the village
+averages 21.8 ms (0.3% over).
 Next for the game: the town maps' look from the free camera (empty sides,
 the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the

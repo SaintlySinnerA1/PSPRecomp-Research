@@ -575,6 +575,22 @@ void ge_gpu_backend_accumulate_hardware_triangles(
     std::uint32_t vertex_count,
     std::span<const std::uint32_t> triangle_indices) noexcept;
 
+// GPU skinning and lighting (PSPRECOMP_GE_GPU_SKIN) for the draws the CPU's
+// fast skin path takes: raw_vertices is the draw's compact run of original
+// PSP records (stride bytes each), record the per-draw words that
+// build_gpu_skin_record() writes (layout, material, lights, world and bone
+// matrices), triangle_indices local indices as for the packed path. The DX12
+// vertex shader does decode_fast_skin's arithmetic. Returns false where not
+// implemented, so the caller decodes on the CPU instead.
+[[nodiscard]] bool ge_gpu_backend_accumulate_hardware_skin(
+    const GeGpuDrawDescriptor &draw,
+    const GeGpuHardwareTransform &transform,
+    std::span<const std::byte> raw_vertices,
+    std::uint32_t stride,
+    std::uint32_t vertex_count,
+    std::span<const std::uint32_t> triangle_indices,
+    std::span<const std::uint32_t> record) noexcept;
+
 // Stage 45.5 broad raw-vertex GPU decode. The source span contains a compact
 // contiguous range of original PSP records described by `layout`. `indices`
 // are local indices into that compact range; an empty span means non-indexed.

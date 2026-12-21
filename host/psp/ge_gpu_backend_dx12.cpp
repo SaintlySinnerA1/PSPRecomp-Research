@@ -86,6 +86,9 @@ struct Dx12Batch {
     // Dominant VCS 0x000115 stream kept in its original 10-byte PSP encoding.
     // A separate IA layout/VS decodes UV/5551/s16 directly on the GPU.
     bool packed_0115{};
+    // GPU skinning (PSPRECOMP_GE_GPU_SKIN): the vertex stream is skin_refs and
+    // VSMainSkin decodes, skins and lights the raw PSP records in skin_data.
+    bool skin{};
     std::uint32_t logical_draw_count{1u};
     bool framebuffer_feedback{};
     std::uint32_t feedback_address{};
@@ -184,6 +187,7 @@ struct Dx12FrameResources {
     std::size_t texture_upload_cursor{};
     UINT64 fence_value{};
     std::vector<ComPtr<ID3D12Resource>> transient_resources;
+    UINT skin_srv_index{};  // raw view of this frame's skin_data region
 };
 
 struct Dx12Texture {
@@ -256,6 +260,10 @@ struct Dx12GeState {
     std::uint32_t depth_bits{32u};
     std::vector<Dx12UploadVertex> vertices;
     std::vector<std::byte> packed_0115_vertices;
+    // GPU skinning: two words a vertex (byte offsets in skin_data of its draw
+    // record and of its raw PSP record), and the records and raw bytes.
+    std::vector<std::uint32_t> skin_refs;
+    std::vector<std::byte> skin_data;
     std::vector<std::uint32_t> indices;
     std::vector<Dx12Batch> batches;
     std::vector<CloudCameraCandidate> cloud_cameras;
@@ -270,6 +278,8 @@ struct Dx12GeState {
         std::array<float, 12> view{};           // its dominant (scene) camera
         std::vector<Dx12UploadVertex> vertices;
         std::vector<std::byte> packed_0115_vertices;
+        std::vector<std::uint32_t> skin_refs;
+        std::vector<std::byte> skin_data;
         std::vector<std::uint32_t> indices;
         std::vector<Dx12Batch> batches;
     };
@@ -315,6 +325,7 @@ struct Dx12GeState {
     ComPtr<ID3D12RootSignature> cloud_root_signature;
     ComPtr<ID3DBlob> vertex_shader;
     ComPtr<ID3DBlob> packed_0115_vertex_shader;
+    ComPtr<ID3DBlob> skin_vertex_shader;
     ComPtr<ID3DBlob> pixel_shader;
     std::unordered_map<std::uint64_t, ComPtr<ID3D12PipelineState>> pipelines;
     std::unordered_map<std::uint64_t, Dx12Texture> textures;
@@ -929,6 +940,7 @@ bool adjacent_batch_merge_compatible(const Dx12Batch &a, const Dx12Batch &b) noe
     if (a.framebuffer_feedback || b.framebuffer_feedback) return false;
     if (a.indexed != b.indexed) return false;
     if (a.packed_0115 != b.packed_0115) return false;
+    if (a.skin != b.skin) return false;
     if (a.first_vertex + a.vertex_count != b.first_vertex) return false;
     if (a.indexed && a.first_index + a.index_count != b.first_index) return false;
     if ((a.draw.framebuffer_address & 0x001FFFF0u) !=
@@ -1120,6 +1132,170 @@ VSOut VSMainPacked0115(VSInPacked0115 input) {
     return o;
 }
 
+// GPU skinning (PSPRECOMP_GE_GPU_SKIN). The CPU appends, per draw, a record
+// (layout, material colour, lighting terms, world matrix, bone matrices; see
+// build_gpu_skin_record in ge_renderer.cpp) and the draw's untouched PSP
+// vertex records to SkinData; each vertex of the stream holds the byte
+// offsets of its draw record and of its PSP record. This is decode_fast_skin
+// on the GPU, with the arithmetic in the same order; precise keeps the
+// compiler from fusing or reordering it.
+ByteAddressBuffer SkinData : register(t1);
+struct VSInSkin {
+    uint2 refs : TEXCOORD3;
+};
+uint SkinU8(uint a) { return (SkinData.Load(a & ~3u) >> ((a & 3u) * 8u)) & 0xFFu; }
+uint SkinU16(uint a) { return (SkinData.Load(a & ~3u) >> ((a & 2u) * 8u)) & 0xFFFFu; }
+float SkinS8(uint a) { return float(int(SkinU8(a) << 24u) >> 24) * (1.0 / 128.0); }
+float SkinS16(uint a) { return float(int(SkinU16(a) << 16u) >> 16) * (1.0 / 32768.0); }
+float SkinF32(uint a) { return asfloat(SkinData.Load(a)); }
+uint SkinExpand4(uint v) { v &= 15u; return (v << 4u) | v; }
+uint SkinExpand5(uint v) { v &= 31u; return (v << 3u) | (v >> 2u); }
+uint SkinExpand6(uint v) { v &= 63u; return (v << 2u) | (v >> 4u); }
+// round_clamp_to_byte()
+// (One return each here and in SkinNormalize001: fxc reports early returns as
+// X4000 "potentially uninitialized", an error under WARNINGS_ARE_ERRORS.)
+uint SkinRoundByte(float value) {
+    uint byteValue = value >= 255.5 ? 255u : 0u;
+    if (value > -0.5 && value < 255.5) {
+        precise float truncated = trunc(value);
+        precise float fraction = value - truncated;
+        int rounded = int(truncated) + (fraction >= 0.5 ? 1 : 0) - (fraction <= -0.5 ? 1 : 0);
+        byteValue = uint(clamp(rounded, 0, 255));
+    }
+    return byteValue;
+}
+// transform_4x3() and transform_normal_4x3() on a 12-float column matrix
+// held as three float4s (m0 = elements 0-3, m1 = 4-7, m2 = 8-11).
+float3 SkinTransform(float4 m0, float4 m1, float4 m2, float3 v) {
+    precise float3 r;
+    r.x = m0.x * v.x + m0.w * v.y + m1.z * v.z + m2.y;
+    r.y = m0.y * v.x + m1.x * v.y + m1.w * v.z + m2.z;
+    r.z = m0.z * v.x + m1.y * v.y + m2.x * v.z + m2.w;
+    return r;
+}
+float3 SkinTransformNormal(float4 m0, float4 m1, float4 m2, float3 v) {
+    precise float3 r;
+    r.x = m0.x * v.x + m0.w * v.y + m1.z * v.z;
+    r.y = m0.y * v.x + m1.x * v.y + m1.w * v.z;
+    r.z = m0.z * v.x + m1.y * v.y + m2.x * v.z;
+    return r;
+}
+float3 SkinNormalize001(float3 v) {
+    precise float lengthSquared = v.x * v.x + v.y * v.y + v.z * v.z;
+    float3 result = float3(0.0, 0.0, 1.0);
+    if (isfinite(lengthSquared) && lengthSquared > 1.0e-30) {
+        precise float inverseLength = 1.0 / sqrt(lengthSquared);
+        precise float3 scaled = v * inverseLength;
+        result = scaled;
+    }
+    return result;
+}
+VSOut VSMainSkin(VSInSkin input) {
+    const uint rec = input.refs.x;
+    const uint vtx = input.refs.y;
+    const uint flags = SkinData.Load(rec);
+    const uint offsets = SkinData.Load(rec + 4u);
+    const uint weightOffset = vtx + (SkinData.Load(rec + 8u) & 0xFFu);
+    const bool lit = (flags & 1u) != 0u;
+    const bool skinned = (flags & 2u) != 0u;
+    const bool flip = (flags & 4u) != 0u;
+    const uint weightCount = (flags >> 8u) & 15u;
+    const uint lightCount = (flags >> 12u) & 7u;
+    const uint tcType = (flags >> 16u) & 3u;
+    const uint colorType = (flags >> 18u) & 7u;
+    const uint normalType = (flags >> 21u) & 3u;
+    const uint positionType = (flags >> 23u) & 3u;
+    const uint tcOffset = vtx + (offsets & 0xFFu);
+    const uint colorOffset = vtx + ((offsets >> 8u) & 0xFFu);
+    const uint normalOffset = vtx + ((offsets >> 16u) & 0xFFu);
+    const uint positionOffset = vtx + (offsets >> 24u);
+
+    float2 uv;
+    if (tcType == 1u) uv = float2(float(SkinU8(tcOffset)), float(SkinU8(tcOffset + 1u))) * (1.0 / 128.0);
+    else if (tcType == 2u) uv = float2(float(SkinU16(tcOffset)), float(SkinU16(tcOffset + 2u))) * (1.0 / 32768.0);
+    else uv = float2(SkinF32(tcOffset), SkinF32(tcOffset + 4u));
+
+    const uint material = SkinData.Load(rec + 12u);
+    uint4 color = uint4(material & 0xFFu, (material >> 8u) & 0xFFu, (material >> 16u) & 0xFFu, material >> 24u);
+    if (colorType >= 4u && colorType <= 6u) {
+        const uint c = SkinU16(colorOffset);
+        if (colorType == 4u) color = uint4(SkinExpand5(c), SkinExpand6(c >> 5u), SkinExpand5(c >> 11u), 255u);
+        else if (colorType == 5u) color = uint4(SkinExpand5(c), SkinExpand5(c >> 5u), SkinExpand5(c >> 10u), (c & 0x8000u) != 0u ? 255u : 0u);
+        else color = uint4(SkinExpand4(c), SkinExpand4(c >> 4u), SkinExpand4(c >> 8u), SkinExpand4(c >> 12u));
+    } else if (colorType == 7u) {
+        const uint c = SkinData.Load(colorOffset);
+        color = uint4(c & 0xFFu, (c >> 8u) & 0xFFu, (c >> 16u) & 0xFFu, c >> 24u);
+    }
+
+    precise float3 position;
+    if (positionType == 1u) position = float3(SkinS8(positionOffset), SkinS8(positionOffset + 1u), SkinS8(positionOffset + 2u));
+    else if (positionType == 2u) position = float3(SkinS16(positionOffset), SkinS16(positionOffset + 2u), SkinS16(positionOffset + 4u));
+    else position = float3(SkinF32(positionOffset), SkinF32(positionOffset + 4u), SkinF32(positionOffset + 8u));
+    precise float3 normal = float3(0.0, 0.0, 1.0);
+    if (lit && normalType == 1u)
+        normal = float3(SkinS8(normalOffset), SkinS8(normalOffset + 1u), SkinS8(normalOffset + 2u));
+
+    if (skinned) {
+        precise float4 s0 = float4(0.0, 0.0, 0.0, 0.0);
+        precise float4 s1 = s0;
+        precise float4 s2 = s0;
+        for (uint bone = 0u; bone < weightCount; ++bone) {
+            const float weight = float(SkinU8(weightOffset + bone)) * (1.0 / 128.0);
+            if (weight == 0.0) continue;
+            const uint m = rec + 80u + bone * 48u;
+            s0 = s0 + asfloat(SkinData.Load4(m)) * weight;
+            s1 = s1 + asfloat(SkinData.Load4(m + 16u)) * weight;
+            s2 = s2 + asfloat(SkinData.Load4(m + 32u)) * weight;
+        }
+        position = SkinTransform(s0, s1, s2, position);
+        if (lit) normal = SkinTransformNormal(s0, s1, s2, normal);
+    }
+
+    if (lit) {
+        const float4 w0 = asfloat(SkinData.Load4(rec + 32u));
+        const float4 w1 = asfloat(SkinData.Load4(rec + 48u));
+        const float4 w2 = asfloat(SkinData.Load4(rec + 64u));
+        precise float3 worldPosition = SkinTransform(w0, w1, w2, position);
+        precise float3 worldNormal = SkinTransformNormal(w0, w1, w2, normal);
+        if (flip) worldNormal = worldNormal * -1.0;
+        worldNormal = SkinNormalize001(worldNormal);
+        worldNormal = SkinNormalize001(worldNormal);
+        precise float4 result = asfloat(SkinData.Load4(rec + 16u));
+        const uint lights = rec + 80u + (skinned ? weightCount * 48u : 0u);
+        for (uint k = 0u; k < lightCount; ++k) {
+            const uint l = lights + k * 48u;
+            const float3 lightVector = asfloat(SkinData.Load3(l));
+            const float4 ambient = asfloat(SkinData.Load4(l + 16u));
+            const float4 diffuse = asfloat(SkinData.Load4(l + 32u));
+            result.rgb = result.rgb + ambient.rgb;
+            precise float diffuseFactor = lightVector.x * worldNormal.x + lightVector.y * worldNormal.y +
+                                          lightVector.z * worldNormal.z;
+            if (diffuseFactor > 0.0) {
+                precise float scale = 1.0 * diffuseFactor;
+                result.rgb = result.rgb + diffuse.rgb * scale;
+            }
+        }
+        precise float4 scaled = result * 255.0;
+        color = uint4(SkinRoundByte(scaled.r), SkinRoundByte(scaled.g), SkinRoundByte(scaled.b), SkinRoundByte(scaled.a));
+        position = worldPosition;
+    }
+
+    // As VSMain with TransformControl.x == 1 (hardware transform).
+    VSOut o;
+    float4 p = float4(position, 1.0);
+    float clipW = dot(TransformRow3, p);
+    if (abs(clipW) < 1.0e-12) clipW = 1.0;
+    float clipZ = dot(TransformRow2, p);
+    if (TransformControl.y == 0u) clipZ = clamp(clipZ, 0.0, clipW);
+    o.position = float4(dot(TransformRow0, p), dot(TransformRow1, p), clipZ, clipW);
+    o.uv = uv * UvScaleOffset.xy + UvScaleOffset.zw;
+    float viewZ = dot(ModelToViewZ, p);
+    o.fogFactor = saturate((viewZ + FogParameters.x) * FogParameters.y);
+    o.color = float4(color) / 255.0;
+    o.q = 1.0;
+    return o;
+}
+
 bool AlphaPass(uint fn, uint lhs, uint rhs) {
     switch (fn & 7u) {
         case 0u: return false;
@@ -1232,6 +1408,14 @@ float4 PSMain(VSOut input) : SV_TARGET {
     }
     errors.Reset();
     hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
+                    "VSMainSkin", "vs_5_1", flags, 0u, &s.skin_vertex_shader, &errors);
+    if (FAILED(hr)) {
+        error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
+                       : hr_text(hr, "D3DCompile(DX12 GE skin VS)");
+        return false;
+    }
+    errors.Reset();
+    hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
                     "PSMain", "ps_5_1", flags, 0u, &s.pixel_shader, &errors);
     if (FAILED(hr)) {
         error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
@@ -1308,7 +1492,13 @@ bool create_root_signature(Dx12GeState &s, std::string &error) noexcept {
     sampler_range.BaseShaderRegister = 0u;
     sampler_range.RegisterSpace = 0u;
     sampler_range.OffsetInDescriptorsFromTableStart = 0u;
-    std::array<D3D12_ROOT_PARAMETER, 4> parameters{};
+    D3D12_DESCRIPTOR_RANGE skin_range{};
+    skin_range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    skin_range.NumDescriptors = 1u;
+    skin_range.BaseShaderRegister = 1u;
+    skin_range.RegisterSpace = 0u;
+    skin_range.OffsetInDescriptorsFromTableStart = 0u;
+    std::array<D3D12_ROOT_PARAMETER, 5> parameters{};
     parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     parameters[0].DescriptorTable.NumDescriptorRanges = 1u;
     parameters[0].DescriptorTable.pDescriptorRanges = &srv_range;
@@ -1333,6 +1523,11 @@ bool create_root_signature(Dx12GeState &s, std::string &error) noexcept {
     // D3D12 root signature's 64 DWORD budget.
     parameters[3].Constants.Num32BitValues = 21u;
     parameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    // The 64th DWORD: GPU skinning's SkinData (t1), one raw buffer view.
+    parameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    parameters[4].DescriptorTable.NumDescriptorRanges = 1u;
+    parameters[4].DescriptorTable.pDescriptorRanges = &skin_range;
+    parameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     D3D12_ROOT_SIGNATURE_DESC desc{};
     desc.NumParameters = static_cast<UINT>(parameters.size());
     desc.pParameters = parameters.data();
@@ -1697,7 +1892,8 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
                                             bool accept_counter_clockwise,
                                             std::string &error,
                                             ID3D12RootSignature *root_override = nullptr,
-                                            ID3DBlob *pixel_override = nullptr) noexcept {
+                                            ID3DBlob *pixel_override = nullptr,
+                                            bool skin = false) noexcept {
     static const D3D12_INPUT_ELEMENT_DESC layout[] = {
         {"POSITION", 0u, DXGI_FORMAT_R32G32B32A32_FLOAT, 0u,
          static_cast<UINT>(offsetof(Dx12UploadVertex, x)), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0u},
@@ -1720,15 +1916,22 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
         {"POSITION", 2u, DXGI_FORMAT_R16_SINT, 0u, 8u,
          D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0u},
     };
+    static const D3D12_INPUT_ELEMENT_DESC skin_layout[] = {
+        {"TEXCOORD", 3u, DXGI_FORMAT_R32G32_UINT, 0u, 0u,
+         D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0u},
+    };
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pso{};
     // Overrides: mod shaders (mod_render_dx12.inl) that share the GE vertex
     // shader and fixed-function state but bring their own pixel shader.
     pso.pRootSignature = root_override != nullptr ? root_override : s.root_signature.Get();
-    ID3DBlob *vs = packed_0115 ? s.packed_0115_vertex_shader.Get() : s.vertex_shader.Get();
+    ID3DBlob *vs = skin ? s.skin_vertex_shader.Get()
+        : packed_0115 ? s.packed_0115_vertex_shader.Get() : s.vertex_shader.Get();
     ID3DBlob *ps = pixel_override != nullptr ? pixel_override : s.pixel_shader.Get();
     pso.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
     pso.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
-    pso.InputLayout = packed_0115
+    pso.InputLayout = skin
+        ? D3D12_INPUT_LAYOUT_DESC{skin_layout, static_cast<UINT>(std::size(skin_layout))}
+        : packed_0115
         ? D3D12_INPUT_LAYOUT_DESC{packed_layout, static_cast<UINT>(std::size(packed_layout))}
         : D3D12_INPUT_LAYOUT_DESC{layout, static_cast<UINT>(std::size(layout))};
     pso.SampleMask = UINT_MAX;
@@ -1819,15 +2022,17 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
 
 ID3D12PipelineState *pipeline_for(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
                                   bool packed_0115, bool cull_enabled,
-                                  bool accept_counter_clockwise, std::string &error) noexcept {
+                                  bool accept_counter_clockwise, std::string &error,
+                                  bool skin = false) noexcept {
     const std::uint64_t key = pipeline_key(draw) |
         (packed_0115 ? (std::uint64_t{1} << 63u) : 0u) |
+        (skin ? (std::uint64_t{1} << 60u) : 0u) |
         (cull_enabled ? (std::uint64_t{1} << 62u) : 0u) |
         (accept_counter_clockwise ? (std::uint64_t{1} << 61u) : 0u);
     const auto found = s.pipelines.find(key);
     if (found != s.pipelines.end()) return found->second.Get();
     ComPtr<ID3D12PipelineState> pipeline = create_pipeline(
-        s, draw, packed_0115, cull_enabled, accept_counter_clockwise, error);
+        s, draw, packed_0115, cull_enabled, accept_counter_clockwise, error, nullptr, nullptr, skin);
     if (!pipeline) return nullptr;
     ID3D12PipelineState *raw = pipeline.Get();
     s.pipelines.emplace(key, std::move(pipeline));
@@ -2988,6 +3193,8 @@ void clear_accumulation(Dx12GeState &s) noexcept {
     if (s.replaying) return;
     s.vertices.clear();
     s.packed_0115_vertices.clear();
+    s.skin_refs.clear();
+    s.skin_data.clear();
     s.indices.clear();
     s.batches.clear();
     s.cloud_cameras.clear();
@@ -3046,6 +3253,8 @@ void save_frame_for_reprojection(Dx12GeState &s) {
     slot->view = view;
     slot->vertices = s.vertices;
     slot->packed_0115_vertices = s.packed_0115_vertices;
+    slot->skin_refs = s.skin_refs;
+    slot->skin_data = s.skin_data;
     slot->indices = s.indices;
     slot->batches = s.batches;
 }
@@ -3190,7 +3399,12 @@ bool create_backend(Dx12GeState &s, std::string &error) noexcept {
     if (s.fence_event == nullptr) { error = "CreateEventW failed for DX12 GE fence"; return false; }
     {
         const auto compile_start = std::chrono::steady_clock::now();
-        if (!compile_shaders(s, error)) return false;
+        if (!compile_shaders(s, error)) {
+            // Loud: without its shaders the DX12 GE stays off and every frame
+            // takes the slow path, which otherwise looks like a hang.
+            std::fprintf(stderr, "[dx12 ge] shader compile failed: %s\n", error.c_str());
+            return false;
+        }
         std::fprintf(stderr, "[dx12 ge] shaders ready in %.0f ms (%u from shader_cache, %u compiled)\n",
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count(),
                      g_shader_cache_hits.load(), g_shader_cache_misses.load());
@@ -3204,6 +3418,8 @@ bool create_backend(Dx12GeState &s, std::string &error) noexcept {
     if (!create_cloud_composite_pipeline(s, error)) return false;
     s.vertices.reserve(262144u);
     s.packed_0115_vertices.reserve(2621440u);
+    s.skin_refs.reserve(524288u);
+    s.skin_data.reserve(4u << 20u);
     s.indices.reserve(524288u);
     s.batches.reserve(4096u);
     // Stage 45.2: reserve hot node maps up front. City streaming otherwise can
@@ -3268,6 +3484,7 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.last_registered_framebuffer_target = 0xFFFFFFFFu;
     s.pixel_shader.Reset();
     s.packed_0115_vertex_shader.Reset();
+    s.skin_vertex_shader.Reset();
     s.vertex_shader.Reset();
     s.root_signature.Reset();
     s.cloud_root_signature.Reset();
@@ -3293,6 +3510,7 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.next_rtv = 0u;
     s.next_dsv = 0u;
     s.next_srv = 1u;
+    for (Dx12FrameResources &frame : s.frames) frame.skin_srv_index = 0u;
     s.next_sampler = 1u;
     s.frame_cursor = 0u;
     s.frame_epoch = 1u;
@@ -3931,6 +4149,114 @@ bool ge_gpu_backend_accumulate_hardware_packed_0115(
     }
 }
 
+bool ge_gpu_backend_accumulate_hardware_skin(
+    const GeGpuDrawDescriptor &draw,
+    const GeGpuHardwareTransform &transform,
+    std::span<const std::byte> raw_vertices,
+    std::uint32_t stride,
+    std::uint32_t vertex_count,
+    std::span<const std::uint32_t> triangle_indices,
+    std::span<const std::uint32_t> record) noexcept {
+    Dx12GeState &s = state();
+    if (!s.enabled || !s.skin_vertex_shader || vertex_count == 0u || stride == 0u || record.empty() ||
+        raw_vertices.size() != static_cast<std::size_t>(vertex_count) * stride)
+        return false;
+    const bool indexed = native_indexed_draw_enabled() && !triangle_indices.empty();
+    const std::size_t emitted_count = triangle_indices.empty()
+        ? static_cast<std::size_t>(vertex_count) : triangle_indices.size();
+    if (emitted_count == 0u ||
+        (transform.primitive == 4u ? emitted_count < 3u : (emitted_count % 3u) != 0u)) return false;
+
+    const std::size_t first_ref_word = s.skin_refs.size();
+    const std::size_t first_data_byte = s.skin_data.size();  // always a multiple of 4
+    const std::size_t ref_count = indexed || triangle_indices.empty()
+        ? static_cast<std::size_t>(vertex_count) : emitted_count;
+    const std::size_t raw_offset = first_data_byte + record.size() * sizeof(std::uint32_t);
+    const std::size_t data_end = raw_offset + ((raw_vertices.size() + 3u) & ~std::size_t{3u});
+    const std::size_t index_append_count = indexed ? triangle_indices.size() : 0u;
+    const std::size_t required = s.vertices.size() * sizeof(Dx12UploadVertex) + s.packed_0115_vertices.size() +
+        (first_ref_word + ref_count * 2u) * sizeof(std::uint32_t) + data_end +
+        (s.indices.size() + index_append_count) * sizeof(std::uint32_t) + 64u;
+    if (required > kGeometryUploadCapacity || data_end > std::numeric_limits<std::uint32_t>::max() ||
+        first_ref_word / 2u + ref_count > std::numeric_limits<std::uint32_t>::max() ||
+        s.indices.size() > std::numeric_limits<std::uint32_t>::max()) {
+        ++s.report.game_vertex_overflows;
+        return false;
+    }
+    const std::uint32_t first_vertex = static_cast<std::uint32_t>(first_ref_word / 2u);
+    const std::uint32_t first_index = static_cast<std::uint32_t>(s.indices.size());
+    const auto roll_back = [&] {
+        s.skin_refs.resize(first_ref_word);
+        s.skin_data.resize(first_data_byte);
+        s.indices.resize(first_index);
+        ++s.report.game_vertex_overflows;
+    };
+    try {
+        s.skin_data.resize(data_end);
+        std::memcpy(s.skin_data.data() + first_data_byte, record.data(), record.size() * sizeof(std::uint32_t));
+        std::memcpy(s.skin_data.data() + raw_offset, raw_vertices.data(), raw_vertices.size());
+        const auto record_at = static_cast<std::uint32_t>(first_data_byte);
+        const auto raw_at = static_cast<std::uint32_t>(raw_offset);
+        s.skin_refs.resize(first_ref_word + ref_count * 2u);
+        std::uint32_t *out = s.skin_refs.data() + first_ref_word;
+        if (indexed || triangle_indices.empty()) {
+            for (std::uint32_t i = 0u; i < vertex_count; ++i) {
+                *out++ = record_at;
+                *out++ = raw_at + i * stride;
+            }
+        } else {
+            for (std::uint32_t index : triangle_indices) {
+                if (index >= vertex_count) { roll_back(); return false; }
+                *out++ = record_at;
+                *out++ = raw_at + index * stride;
+            }
+        }
+        if (indexed) {
+            for (std::uint32_t index : triangle_indices) {
+                if (index >= vertex_count) { roll_back(); return false; }
+                s.indices.push_back(index);
+            }
+        }
+
+        const std::uint32_t logical = std::max<std::uint32_t>(1u, transform.logical_prim_batches);
+        const std::uint32_t feedback_address = draw.texture_address & 0x001FFFF0u;
+        const bool framebuffer_feedback = draw.texture_enabled &&
+            find_framebuffer_target(s, feedback_address) != nullptr;
+        Dx12Batch batch{};
+        batch.draw = draw;
+        batch.first_vertex = first_vertex;
+        batch.vertex_count = static_cast<std::uint32_t>(ref_count);
+        batch.first_index = first_index;
+        batch.index_count = indexed ? static_cast<std::uint32_t>(triangle_indices.size()) : 0u;
+        batch.indexed = indexed;
+        batch.skin = true;
+        batch.logical_draw_count = logical;
+        batch.framebuffer_feedback = framebuffer_feedback;
+        batch.feedback_address = feedback_address;
+        batch.hardware_transform = true;
+        batch.transform = transform;
+        (void)append_or_merge_batch(s, std::move(batch));
+
+        s.report.game_draw_calls += logical;
+        s.report.game_triangles += transform.primitive == 4u
+            ? (emitted_count > 2u ? emitted_count - 2u : 0u) : emitted_count / 3u;
+        s.report.game_vertices += emitted_count;
+        s.report.hw_transform_draw_calls += logical;
+        s.report.hw_transform_vertices += vertex_count;
+        s.report.hw_transform_prim_batches += logical;
+        s.report.hw_transform_unique_vertices_decoded += transform.unique_vertices_decoded;
+        s.report.hw_transform_index_reuses += transform.index_reuses;
+        if (draw.texture_enabled && ge_gpu_backend_texture_available(draw))
+            s.report.textured_game_draw_calls += logical;
+        else if (draw.texture_enabled)
+            s.report.game_textured_draws_without_texture += logical;
+        return true;
+    } catch (...) {
+        roll_back();
+        return false;
+    }
+}
+
 void ge_gpu_backend_set_native_window(void *native_window) noexcept {
     Dx12GeState &s = state();
     const HWND window = static_cast<HWND>(native_window);
@@ -3996,7 +4322,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         ++s.frame_epoch;
         return false;
     }
-    if ((s.vertices.empty() && s.packed_0115_vertices.empty()) || s.batches.empty()) {
+    if ((s.vertices.empty() && s.packed_0115_vertices.empty() && s.skin_refs.empty()) || s.batches.empty()) {
         static const bool flip_present = [] {
             const char *v = std::getenv("PSPRECOMP_FLIP_PRESENT");
             return v == nullptr || std::atoi(v) != 0;
@@ -4004,7 +4330,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         // With smooth mouse look on, the host presents (reprojected or not)
         // through ge_gpu_backend_present_displayed / reproject_displayed_frame.
         if (flip_present && !s.reprojection_enabled && s.batches.empty() && s.vertices.empty() &&
-            s.packed_0115_vertices.empty() && s.display_framebuffer != s.presented_framebuffer &&
+            s.packed_0115_vertices.empty() && s.skin_refs.empty() && s.display_framebuffer != s.presented_framebuffer &&
             present_display_only(s)) {
             ++s.frame_epoch;
             return true;
@@ -4021,7 +4347,11 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     const std::size_t vertex_bytes = s.vertices.size() * sizeof(Dx12UploadVertex);
     const std::size_t packed_offset = (vertex_bytes + 3u) & ~std::size_t{3u};
     const std::size_t packed_bytes = s.packed_0115_vertices.size();
-    const std::size_t index_offset = (packed_offset + packed_bytes + 3u) & ~std::size_t{3u};
+    const std::size_t skin_refs_offset = (packed_offset + packed_bytes + 15u) & ~std::size_t{15u};
+    const std::size_t skin_refs_bytes = s.skin_refs.size() * sizeof(std::uint32_t);
+    const std::size_t skin_data_offset = (skin_refs_offset + skin_refs_bytes + 15u) & ~std::size_t{15u};
+    const std::size_t skin_data_bytes = (s.skin_data.size() + 15u) & ~std::size_t{15u};
+    const std::size_t index_offset = skin_data_offset + skin_data_bytes;
     const std::size_t index_bytes = s.indices.size() * sizeof(std::uint32_t);
     const std::size_t bytes = index_offset + index_bytes;
     if (bytes > kGeometryUploadCapacity) {
@@ -4147,7 +4477,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                       << '/' << batch.draw.depth_write_enabled
                       << " thr=" << batch.draw.through << " view=" << batch.transform.view[0] << "," << batch.transform.view[2]
                       << "," << batch.transform.view[9] << "," << batch.transform.view[11];
-            if (batch.first_vertex + batch.vertex_count <= s.vertices.size() && !batch.packed_0115) {
+            if (batch.first_vertex + batch.vertex_count <= s.vertices.size() && !batch.packed_0115 && !batch.skin) {
                 float zmin = 1e30f, zmax = -1e30f, wmin = 1e30f, wmax = -1e30f, xmin = 1e30f, xmax = -1e30f, ymin = 1e30f, ymax = -1e30f;
                 std::uint32_t amin = 255u, amax = 0u, cor = 0u, cand = 0xFFFFFFFFu;
                 for (std::uint32_t i = 0u; i < batch.vertex_count; ++i) {
@@ -4176,7 +4506,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                     return h;
                 };
                 std::uint64_t hv = 0, hi = 0;
-                if (!batch.packed_0115 && batch.first_vertex + batch.vertex_count <= s.vertices.size())
+                if (!batch.packed_0115 && !batch.skin && batch.first_vertex + batch.vertex_count <= s.vertices.size())
                     hv = fnv(s.vertices.data() + batch.first_vertex, sizeof(Dx12UploadVertex) * batch.vertex_count);
                 if (batch.indexed && batch.first_index + batch.index_count <= s.indices.size())
                     hi = fnv(s.indices.data() + batch.first_index, sizeof(s.indices[0]) * batch.index_count);
@@ -4205,6 +4535,23 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::memcpy(frame.mapped_upload, s.vertices.data(), vertex_bytes);
     if (packed_bytes != 0u)
         std::memcpy(frame.mapped_upload + packed_offset, s.packed_0115_vertices.data(), packed_bytes);
+    if (skin_refs_bytes != 0u)
+        std::memcpy(frame.mapped_upload + skin_refs_offset, s.skin_refs.data(), skin_refs_bytes);
+    if (skin_data_bytes != 0u) {
+        std::memcpy(frame.mapped_upload + skin_data_offset, s.skin_data.data(), s.skin_data.size());
+        // This frame slot's fence was waited above, so its view is free to rewrite.
+        if (frame.skin_srv_index == 0u && s.next_srv < kSrvCapacity) frame.skin_srv_index = s.next_srv++;
+        if (frame.skin_srv_index != 0u) {
+            D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+            view.Format = DXGI_FORMAT_R32_TYPELESS;
+            view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+            view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            view.Buffer.FirstElement = skin_data_offset / 4u;
+            view.Buffer.NumElements = static_cast<UINT>(skin_data_bytes / 4u);
+            view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+            s.device->CreateShaderResourceView(frame.upload_buffer.Get(), &view, srv_cpu(s, frame.skin_srv_index));
+        }
+    }
     if (index_bytes != 0u)
         std::memcpy(frame.mapped_upload + index_offset, s.indices.data(), index_bytes);
     const auto ftc = std::chrono::steady_clock::now();
@@ -4241,6 +4588,9 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     const D3D12_VERTEX_BUFFER_VIEW packed_vb{
         frame.upload_buffer->GetGPUVirtualAddress() + packed_offset,
         static_cast<UINT>(packed_bytes), 10u};
+    const D3D12_VERTEX_BUFFER_VIEW skin_vb{
+        frame.upload_buffer->GetGPUVirtualAddress() + skin_refs_offset,
+        static_cast<UINT>(skin_refs_bytes), 8u};
     D3D12_INDEX_BUFFER_VIEW ib{};
     if (index_bytes != 0u) {
         ib.BufferLocation = frame.upload_buffer->GetGPUVirtualAddress() + index_offset;
@@ -4268,6 +4618,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     bool active_scissor_valid = false;
     std::uint32_t active_blend_fix = std::numeric_limits<std::uint32_t>::max();
     bool active_packed_0115 = false;
+    bool active_skin = false;
     bool active_vertex_layout_valid = false;
     D3D12_PRIMITIVE_TOPOLOGY active_topology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
     bool touched_display = false;
@@ -4440,22 +4791,27 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             active_topology = topology;
         }
 
-        if (!active_vertex_layout_valid || active_packed_0115 != batch.packed_0115) {
-            const D3D12_VERTEX_BUFFER_VIEW &active_vb = batch.packed_0115 ? packed_vb : vb;
+        if (batch.skin && frame.skin_srv_index == 0u) continue;  // no view: cannot draw it
+        if (!active_vertex_layout_valid || active_packed_0115 != batch.packed_0115 || active_skin != batch.skin) {
+            const D3D12_VERTEX_BUFFER_VIEW &active_vb = batch.skin ? skin_vb : batch.packed_0115 ? packed_vb : vb;
             s.list->IASetVertexBuffers(0u, 1u, &active_vb);
             active_packed_0115 = batch.packed_0115;
+            active_skin = batch.skin;
             active_vertex_layout_valid = true;
         }
+        // Set for every skin batch: mod and cloud passes rebind root signatures.
+        if (batch.skin) s.list->SetGraphicsRootDescriptorTable(4u, srv_gpu(s, frame.skin_srv_index));
 
         const bool batch_cull = batch.hardware_transform && batch.transform.cull_enabled;
         const bool batch_accept_ccw = batch_cull && batch.transform.accept_counter_clockwise;
         const std::uint64_t batch_pipeline_key = pipeline_key(batch.draw) |
             (batch.packed_0115 ? (std::uint64_t{1} << 63u) : 0u) |
+            (batch.skin ? (std::uint64_t{1} << 60u) : 0u) |
             (batch_cull ? (std::uint64_t{1} << 62u) : 0u) |
             (batch_accept_ccw ? (std::uint64_t{1} << 61u) : 0u);
         if (active_pipeline == nullptr || batch_pipeline_key != active_pipeline_key) {
             ID3D12PipelineState *pipeline = pipeline_for(
-                s, batch.draw, batch.packed_0115, batch_cull, batch_accept_ccw, error);
+                s, batch.draw, batch.packed_0115, batch_cull, batch_accept_ccw, error, batch.skin);
             if (pipeline == nullptr) {
                 runtime_log_error("dx12 ge pipeline", error);
                 continue;
@@ -4889,7 +5245,7 @@ bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t vblank, const std::a
     Dx12GeState &s = state();
     // Never touch a frame the game is still drawing.
     if (!s.enabled || !s.reprojection_enabled || g_cpu_presentation || !s.batches.empty() ||
-        !s.vertices.empty() || !s.packed_0115_vertices.empty())
+        !s.vertices.empty() || !s.packed_0115_vertices.empty() || !s.skin_refs.empty())
         return false;
     Dx12GeState::SavedFrame *frame = displayed_saved_frame(s);
     if (frame == nullptr) return false;
@@ -4902,6 +5258,8 @@ bool ge_gpu_backend_reproject_displayed_frame(std::uint64_t vblank, const std::a
     const auto swap_buffers = [&] {
         std::swap(s.vertices, frame->vertices);
         std::swap(s.packed_0115_vertices, frame->packed_0115_vertices);
+        std::swap(s.skin_refs, frame->skin_refs);
+        std::swap(s.skin_data, frame->skin_data);
         std::swap(s.indices, frame->indices);
         std::swap(s.batches, frame->batches);
     };
@@ -5106,7 +5464,7 @@ bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
     Dx12GeState &s = state();
     const auto prep_start = std::chrono::steady_clock::now();
     if (!s.enabled || !s.reprojection_enabled || g_cpu_presentation || !s.batches.empty() ||
-        !s.vertices.empty() || !s.packed_0115_vertices.empty())
+        !s.vertices.empty() || !s.packed_0115_vertices.empty() || !s.skin_refs.empty())
         return false;
     Dx12GeState::SavedFrame *latest = nullptr, *previous = nullptr;
     for (auto &slot : s.saved)
@@ -5212,7 +5570,7 @@ bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
                 // Animated meshes are skinned on the CPU into model space: the
                 // same mesh with moved vertices is blended vertex by vertex.
                 const Dx12Batch &pb = previous->batches[static_cast<std::size_t>(best)];
-                if (!b.packed_0115 && !pb.packed_0115 && b.vertex_count == pb.vertex_count &&
+                if (!b.packed_0115 && !pb.packed_0115 && !b.skin && !pb.skin && b.vertex_count == pb.vertex_count &&
                     b.vertex_count != 0u &&
                     std::size_t{b.first_vertex} + b.vertex_count <= latest->vertices.size() &&
                     std::size_t{pb.first_vertex} + pb.vertex_count <= previous->vertices.size()) {
@@ -5251,6 +5609,8 @@ bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
     const auto swap_buffers = [&] {
         std::swap(s.vertices, latest->vertices);
         std::swap(s.packed_0115_vertices, latest->packed_0115_vertices);
+        std::swap(s.skin_refs, latest->skin_refs);
+        std::swap(s.skin_data, latest->skin_data);
         std::swap(s.indices, latest->indices);
         std::swap(s.batches, latest->batches);
     };
@@ -5522,6 +5882,7 @@ bool ge_gpu_backend_copy_last_texture_rgba(std::span<std::byte>) noexcept { retu
 void ge_gpu_backend_accumulate_color_triangles(const GeGpuDrawDescriptor &, std::span<const GeGpuVertex>) noexcept {}
 void ge_gpu_backend_accumulate_hardware_triangles(const GeGpuDrawDescriptor &, const GeGpuHardwareTransform &, std::span<const GeGpuVertex>, std::span<const std::uint32_t>) noexcept {}
 bool ge_gpu_backend_accumulate_hardware_packed_0115(const GeGpuDrawDescriptor &, const GeGpuHardwareTransform &, std::span<const std::byte>, std::uint32_t, std::span<const std::uint32_t>) noexcept { return false; }
+bool ge_gpu_backend_accumulate_hardware_skin(const GeGpuDrawDescriptor &, const GeGpuHardwareTransform &, std::span<const std::byte>, std::uint32_t, std::uint32_t, std::span<const std::uint32_t>, std::span<const std::uint32_t>) noexcept { return false; }
 void ge_gpu_backend_set_native_window(void *) noexcept {}
 void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { state().display_framebuffer = address & 0x001FFFF0u; }
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }

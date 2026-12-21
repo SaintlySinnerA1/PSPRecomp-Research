@@ -4493,3 +4493,37 @@ vertex copied into the upload format, batch merging, texture and palette
 keys). Draws are small, about 13 vertices each and about 12 000 a picture,
 so splitting a draw over cores would not pay; moving skinning and lighting
 into the vertex shader is the large remaining saving.
+
+## 2026-12-21: Characters skinned and lit on the GPU (PSPRECOMP_GE_GPU_SKIN)
+
+The draws the CPU's fast skin path took (u8 weights, s8 or no normal, one
+morph, directional diffuse lights or none: MHFU's people and monsters and
+its plain unlit models) now go to the DX12 vertex shader `VSMainSkin` as
+they are. Per draw the CPU appends one record (layout, material colour,
+lighting base and terms, world matrix, the bones it uses; see
+`build_gpu_skin_record`) and the draw's untouched PSP vertex records to
+`skin_data`; per vertex it writes two words, the byte offsets of the record
+and of the vertex. The shader reads both through a raw buffer view (the 64th
+root-signature DWORD) and does decode_fast_skin's arithmetic in the same
+order, `precise` so nothing is fused. Strips and fans become lists exactly
+as the CPU path made them, so batches merge as before.
+
+| Village, vblanks 7000-9600 | Average | p90 | p99 | Over 33.3 ms | Game waits on drawing |
+|---|---|---|---|---|---|
+| side by side, on (gs_on) | 25.4 ms | 29.7 | 41.6 | 2.8% | 19.1 ms a picture |
+| side by side, off (gs_off) | 30.8 ms | 36.2 | 46.7 | 23.1% | 26.9 ms |
+| alone, on (solo_v4) | 21.8 ms | 24.3 | 27.8 | 0.3% | |
+| alone, before (solo_v3) | 25.7 ms | 29.9 | 34.2 | 1.8% | |
+
+Pictures on against off at vblanks 3000, 6000, 7600, 8000 and 9500: 0, 1,
+1, 0 and 1 pixel differ. Positions are exact (GPU add and multiply round
+like the CPU's); the lighting's square root and division may round an ulp
+apart, which can move a colour by one step.
+
+Two things to know. The shader failed to compile at first (fxc's X4000
+"potentially uninitialized" on early returns, an error under
+WARNINGS_ARE_ERRORS), and the DX12 GE then stayed off without a word: the
+game crawled through vblank 4120 in ten minutes and looked hung. A compile
+failure now prints `[dx12 ge] shader compile failed`. And Coded Arms keeps
+it off: its frame interpolation blends CPU-skinned vertices between frames,
+and GPU-skinned batches have none to blend.
