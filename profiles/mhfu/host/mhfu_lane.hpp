@@ -41,8 +41,18 @@ LanePlace lane_stair(int stair, float up);
 constexpr int kLaneStalls = 3;
 LanePlace lane_stall(int stall, float out);
 float lane_stall_at(int stall);   // along the lane
-// The hot spring's pool: its middle, along the lane and off it.
-constexpr float kLanePoolAt = 4200.0f, kLanePoolOff = -700.0f;
+float lane_stall_off(int stall);
+// Whether a home's walls stand between two points.
+bool lane_house_between(float ax, float ay, float az, float bx, float by, float bz);
+// The hot springs: a pool's middle along the lane and off it, and half its size.
+struct LanePool { float at, off, along, across; };
+constexpr int kLanePools = 3;
+LanePool lane_pool(int pool);
+// Where one sits at the foot bath, its feet in it: along the lane, off it.
+constexpr float kLaneFootBathAt = 5010.0f, kLaneFootBathOff = -215.0f;
+// The benches under the parasols, which look south.
+struct LaneSeat { float at, off; };
+constexpr LaneSeat kLaneSeats[] = {{3620.0f, -1010.0f}, {4900.0f, -1070.0f}};
 // In front of a house's door (0 the family's, 1 the hunters' cottage, 9 the
 // bathhouse), out from its wall.
 LanePlace lane_door(int house, float out);

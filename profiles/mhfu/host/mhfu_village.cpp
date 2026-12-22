@@ -38,6 +38,7 @@
 #include <initializer_list>
 #include <random>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -157,17 +158,17 @@ void apply_routes(GuestMemory &m) {
 }
 
 // Appending villagers: the village's record array is copied into mod memory
-// (once per load of lobby_task) and grows there, up to 40 records; each new
+// (once per load of lobby_task) and grows there, up to 60 records; each new
 // record gets a one-step script in mod memory. Any scene's array can grow
-// (the Guild Hall too): each has its own 0x400 bytes.
+// (the Guild Hall too): each has its own 0x600 bytes.
 constexpr std::uint32_t kArray = kModData + 0x8000u;
 constexpr std::uint32_t kAddScripts = kModData + 0xC000u;
-constexpr int kMaxRecords = 40;
+constexpr int kMaxRecords = 60;
 constexpr int kScenes = 6;
 bool g_relocated[kScenes] = {};
 std::uint32_t g_add_script = kAddScripts;
 
-std::uint32_t scene_array(int scene) { return kArray + static_cast<std::uint32_t>(scene) * 0x400u; }
+std::uint32_t scene_array(int scene) { return kArray + static_cast<std::uint32_t>(scene) * 0x600u; }
 
 void relocate_records(GuestMemory &m, int scene) {
     if (g_relocated[scene]) return;
@@ -631,9 +632,11 @@ struct Group {
 struct Actor {
     int key = -1;
     bool hunter = false;           // comes and goes by the gate or door
-    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage, 3 and 4 on its upper street, 5 and 6 at the bathhouse, 9 keeps a stall
-    int stall = -1;                // home 9: which
+    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage, 3 and 4 on its upper street, 5 to 8 bathe, 9 keeps a stall, 10 and up are visitors, who stay at the bathhouse
+    float post_at = 0.0f, post_off = 0.0f;  // home 9: where on the lane it stands, looking south
+    int outfit = -1;               // clothes from the wardrobe (kOutfits) over the villager's own look
     bool out = false;              // home > 0 and hidden: by the gate, not indoors
+    bool been = false;             // a bather: has soaked once this visit
     int party = -1;                // hunters who go out and come back together (-1: on its own)
     bool quest = false;            // took a quest from the Elder: reports to him on its return
     std::deque<Task> tasks;
@@ -1426,7 +1429,7 @@ void free_seat(int key) {
 // ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
 // The village's graph with the way there and the lane added to it: from the
 // house path (10) over the ledge beside the Farm Lift and the bridge.
-struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, bath, pool, bath_door, stall[kLaneStalls]; };
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, bath, pool[kLanePools], bath_door, foot_bath, seat[2], stall[kLaneStalls]; };
 LaneNodes g_lane_nodes{};
 Graph lane_graph(const Graph &village) {
     Graph g = village;
@@ -1444,7 +1447,7 @@ Graph lane_graph(const Graph &village) {
     for (const auto &p : {std::array{10400.0f, 10550.0f}, {10520.0f, 10880.0f}, {10380.0f, 11000.0f}, {10300.0f, 11150.0f}, {10700.0f, 11150.0f}, {11250.0f, 11130.0f},
                           {11700.0f, 11150.0f}, {12080.0f, 11060.0f}, {12600.0f, 11055.0f}, {13450.0f, 11055.0f}})
         n = add(p[0], p[1], n);
-    n = along(600.0f, 0.0f, n);
+    const int first = n = along(600.0f, 0.0f, n);
     const int family = along(1180.0f, 0.0f, n);
     g_lane_nodes.family_door = door(0, family);
     n = along(1800.0f, 0.0f, family);
@@ -1459,15 +1462,27 @@ Graph lane_graph(const Graph &village) {
     n = along(3300.0f, 0.0f, n);
     const int below_east = n;
     n = along(4000.0f, 0.0f, n);
-    const int by_bath = n = along(kLanePoolAt, 0.0f, n);
+    const int by_bath = n = along(lane_pool(0).at, 0.0f, n);
     n = along(4700.0f, 0.0f, n);
     // The hot spring: under its arch, to the pool, and round to the bathhouse.
-    g_lane_nodes.bath = along(kLanePoolAt, -365.0f, along(kLanePoolAt, -200.0f, by_bath));
-    g_lane_nodes.pool = along(kLanePoolAt, -580.0f, along(kLanePoolAt, -470.0f, g_lane_nodes.bath));
+    const float bath_at = lane_pool(0).at;
+    g_lane_nodes.bath = along(bath_at, -365.0f, along(bath_at, -200.0f, by_bath));
+    const int brink = along(bath_at, -460.0f, g_lane_nodes.bath);
+    g_lane_nodes.pool[0] = along(bath_at, -580.0f, brink);
+    // To the second pool behind the screen, and between the two down the stones
+    // to the shelf: the wide pool, and the benches that look out.
+    const int behind = along(4520.0f, -445.0f, brink);
+    g_lane_nodes.pool[1] = along(lane_pool(1).at, -550.0f, along(lane_pool(1).at, -400.0f, along(4800.0f, -400.0f, behind)));
+    const int shelf = along(4660.0f, -880.0f, along(4668.0f, -640.0f, along(4668.0f, -480.0f, behind)));
+    const int foot_of_it = along(4370.0f, -1110.0f, shelf);
+    g_lane_nodes.pool[2] = along(lane_pool(2).at, -1280.0f, along(lane_pool(2).at, -1170.0f, foot_of_it));
+    g_lane_nodes.seat[0] = along(kLaneSeats[0].at, kLaneSeats[0].off - 62.0f, along(4000.0f, -1085.0f, foot_of_it));
+    g_lane_nodes.seat[1] = along(kLaneSeats[1].at, kLaneSeats[1].off - 62.0f, shelf);
+    g_lane_nodes.foot_bath = along(kLaneFootBathAt, -150.0f, along(kLaneFootBathAt, 0.0f, n));
     g_lane_nodes.bath_door = door(9, along(3790.0f, -480.0f, along(3970.0f, -410.0f, g_lane_nodes.bath)));
     for (int k = 0; k < kLaneStalls; ++k) {
         const LanePlace p = lane_stall(k, 92.0f);
-        g_lane_nodes.stall[k] = add(p.x, p.z, k == 0 ? middle : k == 1 ? below_east : n);
+        g_lane_nodes.stall[k] = add(p.x, p.z, k == 0 ? middle : k == 1 ? first : n);
     }
     g_lane_nodes.end = n;
     g_lane_nodes.gate = along(5560.0f, 30.0f, along(5200.0f, 0.0f, n));
@@ -1502,25 +1517,72 @@ void lane_people(Stage &s, int scene) {
         const bool now = a.hidden && a.tasks.empty() && g_vblank >= a.ready_at;
         if (a.home == 9) {   // behind the counter, all day
             if (a.tasks.empty() && !a.hidden) {
-                const LanePlace own = lane_stall(a.stall, -45.0f), to = lane_stall(a.stall, 90.0f);
+                const LanePlace own = lane_place(a.post_at, a.post_off), to = lane_place(a.post_at, a.post_off - 200.0f);
                 stand(a, 4 * kMinute, -1, face_to(own.x, own.z, to.x, to.z));
             }
             continue;
         }
         if (a.home == 2) { cottage.push_back(k); ready = ready && now; continue; }
         if (!now) continue;
-        if (a.home >= 5) {   // a guest of the bathhouse: into the pool, then round the stalls
+        if (a.home >= 10) {   // a visitor: three things to see, and back to the bathhouse
+            const int i = a.home - 10;
+            const float beside = static_cast<float>(i - 2);
+            enter(a, s, 0, note("[village] scene %d: visitor %d comes out of the bathhouse", scene, record_of(k)), g_lane_nodes.bath_door);
+            const auto sit_at = [&](int node, float at, float off, const char *what) {
+                const LanePlace seat = lane_place(at, off), front = lane_place(at, off - 200.0f);
+                walk_path(a, g, node);
+                walk_to(a, seat.x, seat.z);
+                stand(a, rand_in(kMinute / 2, kMinute), kPoseSit, face_to(seat.x, seat.z, front.x, front.z), note(what, scene, record_of(k)));
+                const Node &out = g.nodes[static_cast<std::size_t>(node)];
+                walk_to(a, out.x, out.z);
+            };
+            const auto look_at = [&](int node, float at, float off, const char *what) {
+                walk_path(a, g, node);
+                stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_place(node, at, off), note(what, scene, record_of(k)));
+            };
+            int stop = i;   // each begins elsewhere
+            for (int n = 0; n < 3; ++n, stop += rand_in(1, 3)) {
+                switch (stop % 8) {
+                case 0: case 2: case 6: {
+                    const int stall = stop % 8 / 2 % kLaneStalls;
+                    const LanePlace p = lane_place(lane_stall_at(stall) + 46.0f * beside, lane_stall_off(stall) - 92.0f - 8.0f * static_cast<float>(i % 2));
+                    walk_path(a, g, g_lane_nodes.stall[stall]);
+                    walk_to(a, p.x, p.z);
+                    const LanePlace to = lane_place(lane_stall_at(stall), lane_stall_off(stall));
+                    stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_to(p.x, p.z, to.x, to.z), note("[village] scene %d: visitor %d at a stall", scene, record_of(k)));
+                    break;
+                }
+                case 1: case 5: sit_at(g_lane_nodes.foot_bath, kLaneFootBathAt + 55.0f * beside, kLaneFootBathOff, "[village] scene %d: visitor %d rests at the foot bath"); break;
+                case 3: case 7: {
+                    const LaneSeat &b = kLaneSeats[stop % 8 / 4];
+                    sit_at(g_lane_nodes.seat[stop % 8 / 4], b.at + 32.0f * beside, b.off, "[village] scene %d: visitor %d sits under a parasol");
+                    break;
+                }
+                default: look_at(g_lane_nodes.view, 2750.0f, -600.0f, "[village] scene %d: visitor %d looks out from the upper street"); break;
+                }
+            }
+            walk_path(a, g, g_lane_nodes.bath_door);
+            go_indoors(a);
+            continue;
+        }
+        if (a.home >= 5) {   // a bather: one pool, often another, and in again
             enter(a, s, 0, note("[village] scene %d: record %d comes out of the bathhouse", scene, record_of(k)), g_lane_nodes.bath_door);
-            walk_path(a, g, g_lane_nodes.pool);
-            const LanePlace sit = lane_place(kLanePoolAt + (a.home == 5 ? -110.0f : 105.0f), kLanePoolOff + (a.home == 5 ? -20.0f : -45.0f));
-            const LanePlace to = lane_place(kLanePoolAt, kLanePoolOff + 60.0f);
-            walk_to(a, sit.x, sit.z);
-            stand(a, rand_in(kMinute / 2, kMinute), kPoseSit, face_to(sit.x, sit.z, to.x, to.z), note("[village] scene %d: record %d soaks in the hot spring", scene, record_of(k)));
-            const Node &in = g.nodes[static_cast<std::size_t>(g_lane_nodes.pool)];
-            walk_to(a, in.x, in.z);
-            const int stall = rand_in(0, kLaneStalls - 1);
-            walk_path(a, g, g_lane_nodes.stall[stall]);
-            stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_place(g_lane_nodes.stall[stall], lane_stall_at(stall), 260.0f), note("[village] scene %d: record %d at a stall", scene, record_of(k)));
+            // Each its own place in every pool, clear of the way in.
+            static constexpr float places[4][2] = {{-0.52f, 0.2f}, {0.5f, 0.2f}, {-0.3f, -0.45f}, {0.32f, -0.45f}};
+            const float *own = places[a.home - 5];
+            int pool = a.home == 5 ? 0 : a.home - 6;
+            if (a.been) pool = rand_in(0, kLanePools - 1);
+            a.been = true;
+            const int count = rand_in(1, 2);
+            for (int n = 0; n < count; ++n, pool = (pool + 1) % kLanePools) {
+                const LanePool q = lane_pool(pool);
+                const LanePlace sit = lane_place(q.at + own[0] * q.along, q.off + own[1] * q.across), to = lane_place(q.at, q.off);
+                walk_path(a, g, g_lane_nodes.pool[pool]);
+                walk_to(a, sit.x, sit.z);
+                stand(a, rand_in(kMinute, 2 * kMinute), kPoseSit, face_to(sit.x, sit.z, to.x, to.z), note("[village] scene %d: record %d soaks in the hot spring", scene, record_of(k)));
+                const Node &in = g.nodes[static_cast<std::size_t>(g_lane_nodes.pool[pool])];
+                walk_to(a, in.x, in.z);
+            }
             walk_path(a, g, g_lane_nodes.bath_door);
             go_indoors(a);
             continue;
@@ -1534,7 +1596,7 @@ void lane_people(Stage &s, int scene) {
                                   {g_lane_nodes.gate, 5800.0f, 0.0f, "[village] scene %d: record %d at the lane's gate"},
                                   {g_lane_nodes.wood, 2050.0f, -590.0f, "[village] scene %d: record %d at the woodpile"},
                                   {g_lane_nodes.stall[1], lane_stall_at(1), 260.0f, "[village] scene %d: record %d at a stall"},
-                                  {g_lane_nodes.bath, kLanePoolAt, kLanePoolOff, "[village] scene %d: record %d looks at the hot spring"}};
+                                  {g_lane_nodes.bath, lane_pool(0).at, lane_pool(0).off, "[village] scene %d: record %d looks at the hot spring"}};
             const int first = rand_in(0, 5);
             for (int i = 0; i < 2; ++i) {
                 const Stop &p = stops[(first + i * rand_in(1, 5)) % 6];
@@ -2162,6 +2224,20 @@ constexpr ArmourTable kArmourTables[5] = {
     {0x08973954u, 415, 0}, {0x08963374u, 436, 2}, {0x08967794u, 420, 3}, {0x0896B934u, 411, 4}, {0x0896F96Cu, 409, 5}};
 
 struct ArmourSet { std::array<int, 6> model{}; };
+// The names of the armour pieces, in the game's text block: a table each for
+// the head (7), chest, arms, waist and legs (15).
+std::string armour_name(const GuestMemory &m, int part, int index) {
+    constexpr std::uint32_t kText = 0x089CC560u;
+    constexpr std::uint32_t tables[6] = {15u, 0u, 7u, 9u, 11u, 13u};
+    const std::uint32_t t = kText + m.load32(kText + (tables[part] + 2u) * 4u);
+    std::string s;
+    for (std::uint32_t at = t + m.load32(t + static_cast<std::uint32_t>(index) * 4u); s.size() < 40u; ++at) {
+        const char ch = static_cast<char>(m.load8(at));
+        if (ch == 0) break;
+        s += ch;
+    }
+    return s;
+}
 std::vector<ArmourSet> g_sets[2][3];   // [female][tier]
 int tier_of(int rarity) { return rarity <= 3 ? 0 : rarity <= 6 ? 1 : 2; }  // low, high, G rank
 
@@ -2186,8 +2262,42 @@ void scan_armour(const GuestMemory &m) {
         for (const auto &[key, entry] : sets)
             if (entry.second == 0x3Du) g_sets[sex][tier_of(key[0])].push_back(entry.first);  // parts 0, 2-5
     }
+    // PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
+    if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_WARDROBE"); v != nullptr && *v == '1')
+        for (const ArmourTable &t : kArmourTables)
+            for (int i = 0; i < t.count; ++i) {
+                const std::uint32_t r = t.at + static_cast<std::uint32_t>(i) * 40u;
+                std::fprintf(stderr, "[wardrobe] part %d piece %d who %X rarity %d male %d female %d %s\n", t.part, i, m.load8(r + 4u), m.load8(r + 5u) + 1, m.load16(r), m.load16(r + 2u),
+                             armour_name(m, t.part, i).c_str());
+            }
     std::fprintf(stderr, "[village] armour: %zu/%zu/%zu male sets, %zu/%zu/%zu female (low/high/G rank)\n", g_sets[0][0].size(),
                  g_sets[0][1].size(), g_sets[0][2].size(), g_sets[1][0].size(), g_sets[1][1].size(), g_sets[1][2].size());
+}
+
+// Clothes for those who are no hunters: guests, bathers, who keeps a stall.
+// The game's own pieces that look like clothes, by model number (legs, body,
+// head, chest, arms, waist; 0 is nothing worn there: the hair, and what a
+// hunter has on under the armour; below 0 another hair). PSPRECOMP_MHFU_VILLAGE_WARDROBE=1 lists
+// every piece; =2 lines these up on the lane.
+struct Outfit { const char *name; bool female; ArmourSet set; };
+constexpr Outfit kOutfits[] = {
+    {"bather", false, {{0, 0, 0, 0, 0, 0}}}, {"bather", true, {{0, 0, -4, 0, 0, 0}}},
+    {"mafumofu", false, {{205, 0, 223, 236, 229, 208}}}, {"mafumofu", true, {{206, 0, 223, 235, 229, 208}}},
+    {"t-shirt", false, {{205, 0, -3, 228, 0, 0}}}, {"t-shirt", true, {{206, 0, -7, 227, 0, 0}}},
+    {"soul t-shirt", false, {{6, 0, -8, 249, 0, 208}}}, {"bistro", false, {{205, 0, 203, 216, 229, 192}}},
+    {"bistro", true, {{206, 0, 203, 215, 229, 192}}}, {"maiden", true, {{120, 0, 212, 228, 222, 201}}},
+    {"personal", true, {{123, 0, 0, 229, 223, 202}}}, {"healer", true, {{37, 0, 54, 50, 50, 38}}},
+    {"melahoa", true, {{200, 0, 202, 214, 228, 193}}}, {"melahoa", false, {{199, 0, 202, 215, 228, 193}}},
+    {"mizuha", false, {{149, 0, 165, 173, 169, 158}}}, {"mizuha", true, {{150, 0, 165, 172, 169, 158}}},
+    {"obituary", false, {{210, 0, 228, 241, 234, 213}}}, {"butterfly", true, {{211, 0, 228, 240, 234, 213}}},
+    {"haori", false, {{149, 0, 0, 197, 169, 158}}}, {"helper", true, {{36, 0, 53, 49, 49, 37}}},
+    {"bather", false, {{0, 0, -5, 0, 0, 0}}}, {"bather", true, {{0, 0, -9, 0, 0, 0}}},
+};
+
+constexpr int outfit_called(std::string_view name, bool female) {
+    for (int k = 0; k < static_cast<int>(std::size(kOutfits)); ++k)
+        if (kOutfits[k].name == name && kOutfits[k].female == female) return k;
+    return -1;
 }
 
 bool armour_enabled() {
@@ -2359,7 +2469,7 @@ std::uint32_t build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool fema
     for (std::uint32_t p = 0; p < 6u; ++p) {
         const int model = set.model[p];
         const std::uint32_t bare = m.load16(kBareBases + (sex * 6u + p) * 2u);
-        file[p] = model == 0 && bare != 0xFFFFu && p == 2u ? bare : m.load16(kPartBases + (sex * 6u + p) * 2u) + static_cast<std::uint32_t>(model);
+        file[p] = model <= 0 && bare != 0xFFFFu && p == 2u ? bare + static_cast<std::uint32_t>(-model) : m.load16(kPartBases + (sex * 6u + p) * 2u) + static_cast<std::uint32_t>(model);
     }
     file[6] = 0u;   // the weapon
     file[7] = m.load16(kSkinFiles + sex * 2u);
@@ -2443,6 +2553,7 @@ void read_view(const GuestMemory &m) {
     if (!(len > 1.0f) || !std::isfinite(len)) return;
     g_view = View{true, ex, ey, ez, fx / len, fy / len, fz / len};
 }
+constexpr float kLaneFromX = 12800.0f, kLaneSight = 6000.0f;
 bool in_view(float x, float y, float z) {
     if (!cull_enabled() || !g_view.ok) return true;
     const float vx = x - g_view.ex, vy = y + 80.0f - g_view.ey, vz = z - g_view.ez;   // the body's middle
@@ -2451,7 +2562,18 @@ bool in_view(float x, float y, float z) {
     const float d = vx * g_view.fx + vy * g_view.fy + vz * g_view.fz;
     if (d <= 0.0f) return false;
     const float side = std::sqrt(std::max(0.0f, dist2 - d * d));
-    return side <= d * 0.84f + 150.0f;   // tan 40
+    if (side > d * 0.84f + 150.0f) return false;   // tan 40
+    // From the lower lane the cone holds half the village: 47 were drawn from
+    // the hot springs' shelf, 36 to 39 ms a frame of the 33 there are (run
+    // tr_ft). There, not those so far off that they are a few dots high, nor
+    // those with a home of the lane's between: a line to the head, one to each
+    // side of the body. The village's own views never get here.
+    if (g_view.ex < kLaneFromX) return true;
+    if (dist2 > kLaneSight * kLaneSight) return false;
+    const float l = std::max(1.0f, std::hypot(vx, vz)), sx = -vz / l * 55.0f, sz = vx / l * 55.0f;
+    return !(lane_house_between(g_view.ex, g_view.ey, g_view.ez, x, y + 200.0f, z) &&
+             lane_house_between(g_view.ex, g_view.ey, g_view.ez, x + sx, y + 90.0f, z + sz) &&
+             lane_house_between(g_view.ex, g_view.ey, g_view.ez, x - sx, y + 90.0f, z - sz));
 }
 int g_culled = 0;   // people not drawn, summed over the cost line's window
 
@@ -2511,12 +2633,14 @@ struct Cost {
 };
 Cost g_cost_frame, g_cost_body;
 
-int take_body(psprecomp::Runtime &rt, bool female, int tier, int key) {
+int take_body(psprecomp::Runtime &rt, const Actor &a) {
+    const Outfit *own = a.outfit >= 0 ? &kOutfits[a.outfit] : nullptr;
+    const bool female = own != nullptr ? own->female : a.female;
     const auto t0 = std::chrono::steady_clock::now();
     struct Done { std::chrono::steady_clock::time_point t0; ~Done() { g_cost_body.add(t0); } } done{t0};
-    const auto &sets = g_sets[female ? 1 : 0][tier];
+    const auto &sets = g_sets[female ? 1 : 0][a.tier];
     if (g_bodies.size() >= kMaxBodies || sets.empty() || g_heap_alloc == nullptr) return -2;
-    const ArmourSet &set = sets[look_pick(key) % sets.size()];
+    const ArmourSet &set = own != nullptr ? own->set : sets[look_pick(a.key) % sets.size()];
     g_body_memory.clear();
     const std::uint32_t obj = build_body(rt, set, female);
     if (obj == 0u) {
@@ -2553,10 +2677,10 @@ void dress_hunters(psprecomp::Runtime &rt) {
     if (g_preload_bodies) {
         g_preload_bodies = false;
         for (auto &[k, a] : g_actors)
-            if (a.hunter && a.body == -1) a.body = take_body(rt, a.female, a.tier, a.key);
+            if ((a.hunter || a.outfit >= 0) && a.body == -1) a.body = take_body(rt, a);
     }
     for (auto &[k, a] : g_actors) {
-        if (!a.hunter) continue;
+        if (!a.hunter && a.outfit < 0) continue;
         if (a.npc == 0u || a.hidden) {
             if (a.body >= 0) {
                 Body &b = g_bodies[static_cast<std::size_t>(a.body)];
@@ -2565,7 +2689,7 @@ void dress_hunters(psprecomp::Runtime &rt) {
             }
             continue;
         }
-        if (a.body == -1) a.body = take_body(rt, a.female, a.tier, a.key);
+        if (a.body == -1) a.body = take_body(rt, a);
         if (a.body < 0) continue;   // none: the villager's own body stays
         Body &b = g_bodies[static_cast<std::size_t>(a.body)];
         if (!in_view(loadf(m, a.npc + kNpcPosition), loadf(m, a.npc + kNpcPosition + 4u), loadf(m, a.npc + kNpcPosition + 8u))) {
@@ -3183,20 +3307,51 @@ void apply_plan(GuestMemory &m) {
             taken.push_back({kVillage.nodes[static_cast<std::size_t>(start)].x, kVillage.nodes[static_cast<std::size_t>(start)].z});
         }
         const Node &n = kVillage.nodes[static_cast<std::size_t>(start)];
-        const int r = append_record(m, kVillageScene, kVillageScene, look, kTypeChat, n.x, -704.0f, n.z);
+        const int r = append_record(m, kVillageScene, kVillageScene, s.lane && (k == 2 || k == 3) && people > 6 ? kRecordHunter : look, kTypeChat, n.x, -704.0f, n.z);
         if (r < 0) continue;
         Actor &a = add_actor(kVillageScene, r);
         a.node = start;
         if (s.lane && (k == 2 || k == 3) && people > 6) {   // and two are guests of the bathhouse
             a.home = 3 + k;
+            a.outfit = k == 2 ? 0 : 1;
             a.hidden = true;
-            a.ready_at = g_vblank + (k == 2 ? 400u : 1300u);
+            a.ready_at = g_vblank + (k == 2 ? 200u : 420u);
         }
         if (s.lane && k < 2 && people > 4) {   // two of them live on the lane's upper street
             a.home = 3 + k;
             a.hidden = true;
             a.ready_at = g_vblank + (k == 0 ? 240u : 900u);
         }
+    }
+    if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_WARDROBE"); s.lane && v != nullptr && *v == '2')
+        for (int k = 0; k < static_cast<int>(std::size(kOutfits)); ++k) {
+            const float at = 1880.0f + 95.0f * static_cast<float>(k % 10), off = k < 10 ? 20.0f : 160.0f;
+            const LanePlace p = lane_place(at, off);
+            const int r = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeChat, p.x, p.y, p.z);
+            if (r < 0) continue;
+            Actor &a = add_actor(kVillageScene, r);
+            a.home = 9;
+            a.outfit = k;
+            a.post_at = at;
+            a.post_off = off;
+        }
+    // Two more bathers, and five who came to see the place (the owner: "a
+    // proper tourist area", its tourists in the hunters' pieces that look like
+    // clothes).
+    struct Visitor { int home, outfit; unsigned ready; };
+    static constexpr Visitor visitors[] = {{7, outfit_called("helper", true) + 1, 640}, {8, outfit_called("helper", true) + 2, 900}, {10, outfit_called("t-shirt", false), 260},
+                                           {11, outfit_called("maiden", true), 340}, {12, outfit_called("t-shirt", true), 700}, {13, outfit_called("healer", true), 980},
+                                           {14, outfit_called("mafumofu", true), 1300}};
+    for (const Visitor &v : visitors) {
+        if (!s.lane || !crowd()) break;
+        const LanePlace p = lane_place(lane_pool(0).at, -200.0f);
+        const int r = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeChat, p.x, p.y, p.z);
+        if (r < 0) break;
+        Actor &a = add_actor(kVillageScene, r);
+        a.home = v.home;
+        a.outfit = v.outfit;
+        a.hidden = true;
+        a.ready_at = g_vblank + v.ready;
     }
     for (int k = 0; s.lane && crowd() && k < kLaneStalls; ++k) {   // who keep the lane's stalls
         const int looks[] = {10, kRecordMan, 11};
@@ -3205,7 +3360,9 @@ void apply_plan(GuestMemory &m) {
         if (r < 0) continue;
         Actor &a = add_actor(kVillageScene, r);
         a.home = 9;
-        a.stall = k;
+        if (k == 2) a.outfit = outfit_called("bistro", true);   // the cook
+        a.post_at = lane_stall_at(k);
+        a.post_off = lane_stall_off(k) + 45.0f;
     }
     // More Felynes, walked by the game round three random plaza spots each.
     for (int f = 0; f < (crowd() ? 2 : 1); ++f) {

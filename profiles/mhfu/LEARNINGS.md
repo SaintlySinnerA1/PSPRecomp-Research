@@ -5187,10 +5187,60 @@ MHFU 38/38 (sweep tag lane1).
 - **The village's own views:** 27 of 29 the same to the pixel, as before
   (gp_on, gp_off); the two at the bridge show the lane's rail.
 - Scene `village_bath`: into the pool, its far edge holds, out again; guests
-  come out, soak and shop. The bathers keep their winter clothes on: no other
-  look for them has been tried.
+  come out, soak and shop. (Here they still bathed in their winter clothes;
+  see "More hot springs, visitors and clothes" below.)
 - **Frame time** (run hs_ft, nothing else running, uncapped, villagers on, one
   run): along the stalls 12.6 ms a frame (p99 27.3), at the pool 13.2 (27.8);
   the plaza with the lane was 12.1 (30.2) on the build before.
 - A flag pole on the verge stopped the walk of `village_upper` (run
   village_upper_hs): the poles stand 255 off the middle of the road now.
+
+## 2026-12-22: More hot springs, visitors and clothes
+
+- The owner: "we need more hotsprings no? ... Proper tourist area with...
+  maybe a few tourists? With touristy... outfits? ... some of the stalls going
+  inside another object." Now three pools (`kPools`: two on the ledge, a wide
+  one on a shelf below, down a path of flat stones), a foot bath by the road,
+  benches under paper parasols. A pool is 92 deep: at 66 those who sat in it
+  had only their legs in the water.
+- **The lane's own measure shrinks on the south side**, inside its bend: at
+  1,340 off, a step along is about a third of one on the lane. Two pools set
+  side by side there stood in one another; the wide one is 620 "long" to be
+  some 230 to each side.
+- **Clothes for villagers:** the hunters' armour goes on anybody. A record
+  that copies record 8 and has an `outfit` (`kOutfits`, model numbers for
+  legs, head, chest, arms, waist) is dressed by the same code as the hunters.
+  Model 0 is what a hunter wears with nothing on (the game's own innerwear);
+  a head below 0 is another hair (the bare hair's file plus that number).
+  `PSPRECOMP_MHFU_VILLAGE_WARDROBE=1` prints every piece of armour with its
+  name and models (the game's own tables), `=2` also lines up all outfits on
+  the lane. Pieces that look like clothes: Hunter T-Shirt, Mafumofu,
+  Maiden's, Healer, Helper, Bistro. Mizuha, Melahoa and Obituary look like
+  armour from near.
+- **Who:** four bathers in innerwear (homes 5 to 8), five visitors in clothes
+  (homes 10 to 14) who go round the stalls, the foot bath, the benches and
+  the view, and a cook at the food stall. The table-sitting motion (609) fits
+  a bench 38 high and the foot bath's rim with the feet on the ground.
+- The village's list of people has room for 60 now (0x600 bytes a scene; 58
+  were up at once in run wd_a).
+- **What stands in what** can be found from the numbers: each part's
+  triangles kept apart, and an edge of one through a triangle of another
+  listed by pair. All three stalls stood in a roof, the first also in the
+  drying rail; now no stall, bench or flag pole meets anything. (Left: the
+  trees behind the upper street reach into its roofs.)
+- The hill south of the lane rose through the new shelf and buried the lower
+  pool; the hill dips under it now.
+- A sheet of steam that is nearly flat shows as a white line when seen along
+  its edge: they are curved now.
+- **Frame time is the people, not the scenery** (uncapped, nothing else
+  running, one run each; a game frame is two vblanks, 33 ms): with no
+  villagers 15 ms a frame anywhere on the lane (run tr_f0). With them, 34 at
+  the pools and 39 on the shelf (tr_ft): the camera's cone held half the
+  village from there, the plaza included. From the lane, people more than
+  6,000 off or wholly behind one of its homes (`lane_house_between`) are not
+  drawn now: 23 and 29 (tr_f1). Twelve pictures of that walk against
+  `PSPRECOMP_MHFU_VILLAGE_CULL=0` differ only in where people are in their
+  step (cu_on, cu_off).
+- **The village's own views:** 27 of 29 the same to the pixel, as before
+  (gq_on, gq_off), on the build before that change, which does nothing while
+  the camera is west of 12,800.
