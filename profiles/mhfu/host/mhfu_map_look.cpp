@@ -7,6 +7,7 @@
 // is part of the village's model, drawn from a record of its own.
 
 #include "mhfu_map_look.hpp"
+#include "mhfu_lane.hpp"
 #include "mhfu_camera.hpp"
 #include "mhfu_map_parts.hpp"
 #include "mhfu_stage_edit.hpp"
@@ -431,7 +432,9 @@ float fade_step() {
 Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, with these pieces in it
 unsigned g_editor_generation = 0;
 std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
-Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}};
+Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}, {0x09D63B60u, "hot spring"}};
+constexpr std::size_t kSpringRecord = 3;   // the village's second model: its own pool, and the lane's (mhfu_lane.cpp)
+constexpr std::uint32_t kSecondSize = 0x7330u, kSecondMeshes = 20u;
 std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;  // display lists may still CALL into these
 unsigned g_vblank = 0;
 constexpr unsigned kFreeAfter = 8u;
@@ -444,7 +447,7 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
     if (p < 0x08800000u || p >= 0x0A000000u || (p & 3u) != 0u) return 0u;
     if (m.load32(p) != kPmoMagic || m.load32(p + 4u) != kPmoVersion) return 0u;
     const std::uint32_t size = m.load32(p + 8u), meshes = m.load16(p + 0x1Cu);
-    if (!((size == kVillageSize && meshes == kVillageMeshes) || (size == kHallSize && meshes == kHallMeshes))) return 0u;
+    if (!((size == kVillageSize && meshes == kVillageMeshes) || (size == kHallSize && meshes == kHallMeshes) || (size == kSecondSize && meshes == kSecondMeshes))) return 0u;
     for (std::uint32_t k = 0; k < 3u; ++k)
         if (m.load32(record + 0x10u + 4u * k) != m.load32(p + 0x10u + 4u * k)) return 0u;
     return p;
@@ -564,6 +567,11 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
         return true;
     });
     for (Record &r : g_records) {
+        const bool spring = &r == &g_records[kSpringRecord];
+        if (spring && r.ours != 0u && !stage_edit_lane_up() && m.load32(r.at) == r.ours) {   // the lane went
+            m.store32(r.at, r.original);
+            m.store32(r.at + 4u, r.original_data);
+        }
         if (r.ours != 0u) {
             if (m.load32(r.at) == r.ours) {
                 if (eye != nullptr) face_pieces(m, r, eye);
@@ -593,12 +601,13 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
             if (eye != nullptr) face_pieces(m, g_editor, eye);
             continue;
         }
+        if (spring && !stage_edit_lane_up()) continue;
         const std::uint32_t p = known_map(m, r.at);
-        if (p == 0u) continue;
+        if (p == 0u || spring != (m.load32(p + 8u) == kSecondSize)) continue;
         const auto started = std::chrono::steady_clock::now();
         Bytes src(m.load32(p + 8u));
         m.copy_out(p, src);
-        const std::vector<ExtraGroup> groups = map_look_groups(src, &r == &g_records[1]);
+        const std::vector<ExtraGroup> groups = spring ? spring_groups(src) : map_look_groups(src, &r == &g_records[1]);
         const Bytes built = stage_model_with_groups(src, groups);
         const std::uint32_t at = built.empty() ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.size()));
         if (at == 0u) {
@@ -611,7 +620,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
         r.original = p;
         r.original_data = m.load32(r.at + 4u);
         r.ours = at;
-        r.pieces = find_pieces(built, at);
+        r.pieces = spring ? std::vector<std::uint32_t>{} : find_pieces(built, at);
         if (&r == &g_records[0]) read_walls(built);
         r.drawn = -1;
         if (eye != nullptr) face_pieces(m, r, eye);

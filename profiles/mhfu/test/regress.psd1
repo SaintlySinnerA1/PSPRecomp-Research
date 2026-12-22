@@ -451,7 +451,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14950,11640;15500,11930;16200,11930;16900,11660;17600,11460;18200,11480;16900,11660;15500,11930;14420,11285;13450,11055;12600,11055;12080,11060;11700,11150'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(5500, 6600, 7300, 9600)
-            Expect   = @('the lower lane: 9 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
+            Expect   = @('the lower lane: 10 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'stuck at', 'camera eye \(11088, 138, 12611\)')
             TimeoutMin = 15
         },
@@ -468,8 +468,24 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15406,11147;15491,10700;15840,10823;16183,10769;16563,10636;17040,10433;17665,10311;18272,10334;17040,10433;16563,10636;16570,11091;16577,11541;17828,11450;18677,11583;18814,11611;18677,11583;17828,11450;16577,11541;16570,11091;16563,10636;16183,10769;15912,10827;15884,11180;15912,10827;15872,10530;15940,9400'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6500, 7300, 9400)
-            Expect   = @('the lower lane: 9 houses', '\[walk\] vblank=\d+ reached 17 \(18272,10334\)', '\[walk\] vblank=\d+ reached 24 \(18814,11611\)', '\[walk\] vblank=\d+ stuck at 158\d\d[^ ]* before 32 \(15884,11180\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 35 \(15940,9400\)')
+            Expect   = @('the lower lane: 10 houses', '\[walk\] vblank=\d+ reached 17 \(18272,10334\)', '\[walk\] vblank=\d+ reached 24 \(18814,11611\)', '\[walk\] vblank=\d+ stuck at 158\d\d[^ ]* before 32 \(15884,11180\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 35 \(15940,9400\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (32|35) ', 'stuck at [^ ]* before ([1-9]|1\d|2\d|3[01]) ')
+            TimeoutMin = 15
+        },
+        @{
+            # The lane's hot spring (LEARNINGS 2026-12-22 "The hot spring"): into
+            # the pool, where one stands 66 lower; its far edge holds; out again.
+            # The bath's guests come and go, the stalls are kept, nobody stands
+            # in the ground or in the air (227 samples each did, run hs_b).
+            Name     = 'village_bath'
+            Stop     = 9000
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16532,11818;16862,11677;17140,11564;17333,11513;17377,11708;17413,11869;17436,11972;17455,12060;17486,12196;17486,12600;17455,12060;17436,11972;17377,11708;17333,11513'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
+            ShotAt   = @(6700, 7260, 8950)
+            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ reached 20 \(17486,12196\)', 'pos frame \d+ area 139 \(174\d\d, -27\d, 12\d\d\d\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 21 \(17486,12600\)', '\[walk\] vblank=\d+ reached 25 \(17333,11513\)', 'comes out of the bathhouse', 'soaks in the hot spring', 'at a stall')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached 21 ', 'stuck at [^ ]* before ([1-9]|1\d|20|2[2-5]) ')
             TimeoutMin = 15
         },
         @{

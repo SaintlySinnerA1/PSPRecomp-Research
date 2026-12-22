@@ -37,10 +37,18 @@ float lane_length();
 // Up the first (0) or second (1) stair to the upper street: 0 on the lane
 // before it, 1 on the street above.
 LanePlace lane_stair(int stair, float up);
-// In front of a house's door (0 the family's, 1 the hunters' cottage), out
-// from its wall.
+// A stall's counter (0 to 2), this far out from its middle, towards the lane.
+constexpr int kLaneStalls = 3;
+LanePlace lane_stall(int stall, float out);
+float lane_stall_at(int stall);   // along the lane
+// The hot spring's pool: its middle, along the lane and off it.
+constexpr float kLanePoolAt = 4200.0f, kLanePoolOff = -700.0f;
+// In front of a house's door (0 the family's, 1 the hunters' cottage, 9 the
+// bathhouse), out from its wall.
 LanePlace lane_door(int house, float out);
 
 bool make_lane(const std::vector<std::uint8_t> &pmo, Lane &out);
+// The hot spring's water and steam, to add to the village's second model.
+std::vector<ExtraGroup> spring_groups(const std::vector<std::uint8_t> &second);
 
 } // namespace mhfu

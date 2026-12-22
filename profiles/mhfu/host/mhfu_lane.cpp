@@ -40,22 +40,24 @@ float hash(int k) {
 // A material of the village's: the mesh it belongs to and its number there.
 struct Material { int mesh; std::uint8_t number; int texture; };
 constexpr Material kPlaster{7, 2, 0}, kRoof{7, 1, 1}, kWood{7, 0, 2}, kGrass{9, 7, 18}, kDirt{9, 0, 21}, kPath{9, 4, 22},
-    kDirtEdge{9, 6, 23}, kSnow{9, 2, 28}, kSnowPatch{1, 1, 26}, kTree{3, 0, 14}, kRock{9, 8, 25}, kCloth{14, 1, 13}, kStone{14, 6, 31}, kMountain{8, 0, 17}, kForest{8, 1, 16};
+    kDirtEdge{9, 6, 23}, kSnow{9, 2, 28}, kSnowPatch{1, 1, 26}, kTree{3, 0, 14}, kRock{9, 8, 25}, kCloth{14, 1, 13}, kStone{14, 6, 31}, kMountain{8, 0, 17}, kForest{8, 1, 16}, kBoulder{18, 2, 8}, kGoods{14, 5, 4};
 constexpr int kDrawnIn = 14;  // the mesh the pieces hang on: the last one the village shows
 
 // A part of a texture.
 struct Rect { float u0, v0, u1, v1; };
 constexpr Rect kPlanks{0.51f, 0.0f, 0.83f, 0.39f}, kBark{0.0f, 0.62f, 0.86f, 0.94f}, kDoor{0.0f, 0.0f, 0.255f, 0.48f},
     kEaves{0.27f, 0.78f, 0.99f, 0.98f}, kRake{0.0f, 0.0f, 0.2f, 0.75f}, kRoofSnow{0.27f, 0.02f, 0.99f, 0.68f},
-    kPlainWall{0.58f, 0.34f, 0.93f, 0.66f}, kSheet{0.42f, 0.11f, 0.86f, 0.33f}, kHide{0.76f, 0.52f, 0.98f, 0.98f};
+    kPlainWall{0.58f, 0.34f, 0.93f, 0.66f}, kSheet{0.42f, 0.11f, 0.86f, 0.33f}, kHide{0.76f, 0.52f, 0.98f, 0.98f}, kWoven{0.005f, 0.67f, 0.165f, 0.99f}, kBoulderPart{0.45f, 0.25f, 0.95f, 0.9f},
+    kOranges{0.015f, 0.68f, 0.155f, 0.965f}, kApples{0.185f, 0.69f, 0.335f, 0.965f}, kCabbages{0.355f, 0.69f, 0.495f, 0.965f}, kPeppers{0.53f, 0.7f, 0.67f, 0.965f};
 
-struct Corner { Vec p; float u, v, light, blue = 0.0f; };
+struct Corner { Vec p; float u, v, light, blue = 0.0f, red = 0.0f, alpha = 1.0f; };
+struct Tint { float light, red, blue; };
 
 class Maker {
 public:
-    explicit Maker(const Bytes &pmo) {
+    explicit Maker(const Bytes &pmo, int mesh = kDrawnIn) : mesh_(mesh) {
         for (std::size_t k = 0; k < 3u; ++k) scale_[k] = rf(pmo, 0x10u + 4u * k);
-        for (std::size_t k = 0; k < 2u; ++k) uv_scale_[k] = rf(pmo, r32(pmo, 0x20u) + kDrawnIn * 0x18u + 4u * k);
+        for (std::size_t k = 0; k < 2u; ++k) uv_scale_[k] = rf(pmo, r32(pmo, 0x20u) + static_cast<std::size_t>(mesh) * 0x18u + 4u * k);
     }
     void quad(const Material &m, const Corner &a, const Corner &b, const Corner &c, const Corner &d) {
         const float du = std::floor(std::min({a.u, b.u, c.u, d.u}) + 1e-3f), dv = std::floor(std::min({a.v, b.v, c.v, d.v}) + 1e-3f);
@@ -66,8 +68,8 @@ public:
             const auto level = static_cast<std::uint16_t>(std::clamp(std::lround(q.light * 15.0f), 0l, 15l));
             put16(part->vertices, uv(q.u - du, uv_scale_[0]));
             put16(part->vertices, uv(q.v - dv, uv_scale_[1]));
-            const auto cold = static_cast<std::uint16_t>(std::clamp(std::lround((q.light + q.blue) * 15.0f), 0l, 15l));
-            put16(part->vertices, static_cast<std::uint16_t>(0xF000u | cold << 8 | level << 4 | level));
+            const auto part_of = [](float v) { return static_cast<std::uint32_t>(std::clamp(std::lround(v * 15.0f), 0l, 15l)); };
+            put16(part->vertices, static_cast<std::uint16_t>(part_of(q.alpha) << 12 | part_of(q.light + q.blue) << 8 | static_cast<std::uint32_t>(level) << 4 | part_of(q.light + q.red)));
             const float p[3] = {q.p.x, q.p.y, q.p.z};
             for (std::size_t k = 0; k < 3u; ++k)
                 put16(part->vertices, static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp(std::lround(p[k] / scale_[k] * 32768.0f), -32768l, 32767l))));
@@ -112,7 +114,7 @@ public:
             for (const Part &p : list.parts) {
                 const auto &[mesh, material, seen] = key;
                 const Plane side = seen == kFromLane ? Plane{1, 0, 0, kLaneSide} : seen == kFromVillage ? Plane{-1, 0, 0, -kLaneSide} : Plane{};
-                out.push_back(faced_group(kDrawnIn, material, p.vertices, p.indexes, side, {}, seen == 0 ? 0u : seen == kFromLane ? kMark : kMarkTurned));
+                out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, side, {}, seen == 0 ? 0u : seen == kFromLane ? kMark : kMarkTurned));
                 out.back().material_mesh = mesh;
             }
     }
@@ -135,7 +137,7 @@ private:
     };
     float scale_[3]{}, uv_scale_[2]{};
     std::map<std::tuple<int, std::uint8_t, int>, Parts> parts_;
-    int seen_ = 0;
+    int seen_ = 0, mesh_;
 };
 
 // ---- The lay of the land ----
@@ -191,6 +193,20 @@ Row row_at(float s) {
 
 constexpr float kYardAt = 2350.0f, kYardOff = -430.0f, kYardAcross = 330.0f;  // the work yard: along, off the lane, its radius
 constexpr float kPathHalf = 150.0f;
+// The hot spring (the owner, 2026-12-22: "isn't Pokke village known for their
+// hotsprings? We should make that"): a ledge on the open side, looking out
+// over the woods. Its pool's middle, and half its size along and across.
+constexpr float kBathAt = 4200.0f, kBathOff = -700.0f, kBathLong = 300.0f, kBathWide = 215.0f, kBathDeep = 66.0f;
+// How far out of the pool's middle: 1 at its edge.
+float bath_out(float s, float off) {
+    const float a = (s - kBathAt) / kBathLong, b = (off - kBathOff) / kBathWide, t = std::atan2(b, a);
+    return std::hypot(a, b) / (1.0f + 0.07f * std::sin(3.0f * t + 0.5f) + 0.045f * std::sin(5.0f * t));
+}
+// The edge at an angle (along the lane 0, uphill a quarter turn), this much of it out.
+std::pair<float, float> bath_edge(float t, float out) {
+    const float k = out * (1.0f + 0.07f * std::sin(3.0f * t + 0.5f) + 0.045f * std::sin(5.0f * t));
+    return {kBathAt + kBathLong * k * std::cos(t), kBathOff + kBathWide * k * std::sin(t)};
+}
 // The way uphill from the lane's north edge. Square to the lane all the way, it
 // ran together inside the lane's bend: from 1250 up the land folded over
 // itself, and two homes of the upper street stood in one another (run us_h).
@@ -201,7 +217,7 @@ Vec uphill(const Row &r) {
 Vec across(const Row &r, float off) { return off <= kPathHalf ? r.p + r.north * off : r.p + r.north * kPathHalf + uphill(r) * (off - kPathHalf); }
 // How far the land reaches either side, and how far one can walk.
 float ends(float s) { return smooth(-250.0f, 700.0f, s) * smooth(length() + 250.0f, length() - 700.0f, s); }
-float south(float s) { return 260.0f + 170.0f * ends(s) + 480.0f * smooth(750.0f, 350.0f, std::fabs(s - kYardAt)) + 40.0f * std::sin(s / 310.0f); }
+float south(float s) { return 260.0f + 170.0f * ends(s) + 480.0f * smooth(750.0f, 350.0f, std::fabs(s - kYardAt)) + 690.0f * smooth(1080.0f, 780.0f, std::fabs(s - kBathAt)) + 40.0f * std::sin(s / 310.0f); }
 // To the north it stays wide to its east end, where the palisade closes it.
 float north(float s) { return 420.0f + 1780.0f * smooth(-250.0f, 700.0f, s) + 70.0f * std::sin(s / 420.0f); }
 float walk_south(float s) { return south(s) - 90.0f; }
@@ -255,6 +271,8 @@ constexpr House kHouses[] = {
     {3600, 1690, 0, 290, 210, 320, 620, 1, 0b0001, 0, -1, true},
     {4540, 1640, -6, 280, 205, 315, 600, 0, 0b0010, 150, 0, true},
     {5330, 1690, 3, 265, 200, 305, 580, 1, 0b0001, 0, 0, true},
+    // The bathhouse, its door to the pool.
+    {3545, -570, 90, 200, 150, 262, 450, 0, 0b0010, 0, 0, true},
 };
 
 float ground_only(float s, float off) {
@@ -263,8 +281,13 @@ float ground_only(float s, float off) {
     y += rise(s) * std::clamp((off - foot(s)) / kBatter, 0.0f, 1.0f);                       // the terrace
     y -= smooth(220.0f, 520.0f, -off) * 25.0f * smooth(500.0f, 900.0f, std::fabs(s - kYardAt));  // falls away to the south
     y += smooth(kPathHalf, 420.0f, edge) * smooth(600.0f, 900.0f, std::fabs(s - kYardAt) + (off > 0.0f ? 600.0f : 0.0f)) * (12.0f * std::sin(s / 170.0f + off / 260.0f) + 8.0f * std::sin(off / 130.0f - s / 330.0f));
+    if (const float out = bath_out(s, off); out < 2.0f) {   // level round the pool, and the pool itself
+        y = std::lerp(row_at(kBathAt).p.y - 5.0f, y, smooth(1.4f, 2.0f, out));
+        y -= kBathDeep * smooth(1.0f, 0.72f, out);
+    }
     return y;
 }
+float bath_water() { return row_at(kBathAt).p.y - 5.0f - 15.0f; }
 // Level under the houses, each on its own floor.
 float ground_at(float s, float off) {
     float y = ground_only(s, off);
@@ -282,6 +305,12 @@ Vec place(float s, float off) {
     return p;
 }
 
+// The stalls for those who come to bathe: on the uphill side, where there is
+// room between the homes, so that their awnings do not stand between the
+// game's own camera (south of the hunter) and the hunter (run hs_a).
+struct Stall { float s, off, turn; int kind; };
+constexpr Stall kStalls[] = {{2330, 262, 2, 0}, {3075, 240, -2, 1}, {4460, 262, 2, 2}};
+
 class Builder {
 public:
     Builder(const Bytes &pmo, Lane &out) : m_(pmo), out_(out) {}
@@ -292,6 +321,9 @@ public:
         yard();
         for (const House &h : kHouses) house(h);
         belongings();
+        bath();
+        for (const Stall &q : kStalls) stall(q);
+        for (const float s : {3650.0f, 4790.0f}) bunting(s);
         growth(pmo);
         rail();
         palisade();
@@ -347,10 +379,11 @@ private:
 
     void land() {
         const auto &rs = rows();
+        constexpr std::size_t kSouth = 10;   // rows of ground to the south
         const auto offsets = [](float s) {
             const float a = south(s), b = north(s);
             std::vector<float> o{-a};
-            for (const float k : {0.66f, 0.33f}) o.push_back(-kPathHalf - (a - kPathHalf) * k);
+            for (std::size_t k = 1; k < kSouth; ++k) o.push_back(-std::lerp(a, kPathHalf, static_cast<float>(k) / static_cast<float>(kSouth)));
             o.push_back(-kPathHalf);
             o.push_back(kPathHalf);
             const float f = stair_foot(s), e = foot(s), top = brink(s), left = b - top;
@@ -361,7 +394,7 @@ private:
             for (int k = 0; k <= 6; ++k) o.push_back(std::lerp(top + out, b, static_cast<float>(k) / 6.0f));
             return o;
         };
-        constexpr std::size_t kPathColumn = 3, kStairColumn = 5, kWallColumn = 10, kUpperPath = 12;
+        constexpr std::size_t kPathColumn = kSouth, kStairColumn = kSouth + 2u, kWallColumn = kSouth + 7u, kUpperPath = kSouth + 9u;
         const auto stair_at = [](std::size_t j) {
             return std::any_of(std::begin(kStairs), std::end(kStairs), [&](const Stair &q) { const auto [a, b] = stair_rows(q); return static_cast<int>(j) >= a && static_cast<int>(j) < b; });
         };
@@ -429,7 +462,7 @@ private:
             const float s = 200.0f + (length() - 400.0f) * (static_cast<float>(k) + hash(k + 200)) / 46.0f;
             const float o = std::lerp(-walk_south(s) + 90.0f, 880.0f, hash(k + 300)), size = 210.0f + 230.0f * hash(k + 400);
             // Off the trodden lane and the yard.
-            if (std::fabs(o) < kPathHalf + size * 0.42f || std::hypot((s - kYardAt) / 1.25f, o - kYardOff) < kYardAcross + size * 0.3f) continue;
+            if (std::fabs(o) < kPathHalf + size * 0.42f || std::hypot((s - kYardAt) / 1.25f, o - kYardOff) < kYardAcross + size * 0.3f || (o < 0.0f && s > 2850.0f && s < 4900.0f)) continue;
             patch(s, o, size);
         }
     }
@@ -912,6 +945,207 @@ private:
         block(d.o, d.x * 135.0f, d.z * 24.0f, 200);
     }
 
+    // ---- The hot spring ----
+    // Its water and steam are the game's own, of the pool below the village
+    // (spring_groups): here is what stands round it.
+    void tinted(const Vec &a, const Vec &b, const Vec &c, const Vec &d, const Tint &t, float low = 1.0f) {
+        m_.quad(kSnow, {a, 0.1f, 0.4f, t.light * low, t.blue * low, t.red * low}, {b, 0.4f, 0.4f, t.light * low, t.blue * low, t.red * low}, {c, 0.4f, 0.1f, t.light, t.blue, t.red}, {d, 0.1f, 0.1f, t.light, t.blue, t.red});
+    }
+    void rock(const Vec &c, float wide, float high, int seed, bool snow) {
+        constexpr int around = 7, rings = 4;
+        const auto at = [&](int ring, int k) {
+            const float t = 6.2831853f * (static_cast<float>(k % around) + 0.4f * hash(seed)) / around, up = static_cast<float>(ring) / rings;
+            const float bulge = std::sqrt(std::max(0.0f, 1.0f - up * up * 0.98f)) * (0.82f + 0.36f * hash(seed + ring * 31 + (k % around) * 7));
+            return c + Vec{std::cos(t) * wide * bulge * (0.8f + 0.4f * hash(seed + 3)), high * (up - 0.25f) * (0.9f + 0.2f * hash(seed + ring * 13 + (k % around) * 5)), std::sin(t) * wide * bulge};
+        };
+        const Vec top = c + kUp * (high * 0.8f);
+        for (int ring = 0; ring < rings; ++ring)
+            for (int k = 0; k < around; ++k) {
+                const Vec a = at(ring, k), b = at(ring, k + 1), e = ring + 1 == rings ? top : at(ring + 1, k + 1), d = ring + 1 == rings ? top : at(ring + 1, k);
+                const Vec n = unit(cross(b - a, e - a)), out = unit((a + b) * 0.5f - c);
+                const float l = std::clamp(0.55f + 0.42f * dot(dot(n, out) < 0.0f ? n * -1.0f : n, unit({0.35f, 0.85f, 0.4f})), 0.25f, 1.0f);
+                if (snow && ring + 1 >= rings - 1 + (hash(seed + k) > 0.4f ? 0 : 1)) { m_.quad(kSnow, planar(a, 260, l), planar(b, 260, l), planar(e, 260, 1.0f), planar(d, 260, 1.0f)); continue; }
+                const float u0 = std::lerp(kBoulderPart.u0, kBoulderPart.u1, static_cast<float>(k) / around), u1 = std::lerp(kBoulderPart.u0, kBoulderPart.u1, static_cast<float>(k + 1) / around);
+                const float v0 = std::lerp(kBoulderPart.v1, kBoulderPart.v0, static_cast<float>(ring) / rings), v1 = std::lerp(kBoulderPart.v1, kBoulderPart.v0, static_cast<float>(ring + 1) / rings);
+                m_.quad(kBoulder, {a, u0, v0, l}, {b, u1, v0, l}, {e, u1, v1, l}, {d, u0, v1, l});
+            }
+    }
+    // A woven screen from a to b.
+    void screen(const Vec &a, const Vec &b, float high) {
+        const float run = std::hypot(b.x - a.x, b.z - a.z);
+        const int n = std::max(1, static_cast<int>(std::lround(run / 115.0f)));
+        const auto at = [&](int k) { Vec p = a + (b - a) * (static_cast<float>(k) / static_cast<float>(n)); p.y = on_ground(p); return p; };
+        for (int k = 0; k <= n; ++k) m_.log(at(k) - kUp * 10.0f, at(k) + kUp * (high + 16.0f), 7, 0.9f);
+        for (int k = 0; k < n; ++k) {
+            const Vec p = at(k), q = at(k + 1);
+            m_.face(kCloth, p + kUp * 8.0f, q + kUp * 8.0f, q + kUp * high, p + kUp * high, kWoven, 0.8f, 1.0f);
+            for (const float y : {10.0f, high}) m_.log(p + kUp * y, q + kUp * y, 5, 0.95f);
+        }
+        wall(at(0), at(n));
+    }
+    // A paper lantern on a post, or hung.
+    void lantern(const Vec &c) {
+        const Tint glow{0.86f, 0.14f, -0.42f};
+        const Vec x{10, 0, 0}, z{0, 0, 10}, y = kUp * 15.0f;
+        for (const auto &[a, b] : {std::pair{x, z}, std::pair{z, x * -1.0f}, std::pair{x * -1.0f, z * -1.0f}, std::pair{z * -1.0f, x}}) tinted(c + a - b - y, c + a + b - y, c + a + b + y, c + a - b + y, glow, 0.92f);
+        for (const float e : {-1.0f, 1.0f}) m_.box(kWood, c + y * (e * 1.1f), Vec{12, 0, 0}, kUp * 2.5f, Vec{0, 0, 12}, kBark, 0.7f);
+    }
+    // The mark of a hot spring on a cloth: a bowl, and three lines of steam.
+    void bath_mark(const Vec &c, const Vec &x, float size) {
+        const Tint white{1.0f, 0.0f, 0.0f};
+        const auto at = [&](float a, float b) { return c + x * (a * size) + kUp * (b * size); };
+        constexpr int n = 9;
+        const auto bowl = [&](int k, float r) { const float t = (155.0f + 230.0f * static_cast<float>(k) / n) * 0.0174533f; return at(0.62f * r * std::cos(t), -0.2f + 0.42f * r * std::sin(t)); };
+        for (int k = 0; k < n; ++k) tinted(bowl(k, 1.0f), bowl(k + 1, 1.0f), bowl(k + 1, 0.76f), bowl(k, 0.76f), white);
+        for (const float a : {-0.24f, 0.0f, 0.24f}) {
+            const auto line = [&](int k, float side) { const float h = static_cast<float>(k) / 6.0f; return at(a + side * 0.05f + 0.06f * std::sin(h * 6.28f), -0.18f + h * (a == 0.0f ? 0.86f : 0.7f)); };
+            for (int k = 0; k < 6; ++k) tinted(line(k, -1), line(k, 1), line(k + 1, 1), line(k + 1, -1), white);
+        }
+    }
+    // Strips of cloth over a door or under a beam.
+    void noren(const Vec &c, const Vec &x, float half, float high, int strips, const Tint &t) {
+        const float w = 2.0f * half / static_cast<float>(strips);
+        for (int k = 0; k < strips; ++k) {
+            const Vec a = c + x * (-half + w * static_cast<float>(k) + 2.0f), b = c + x * (-half + w * static_cast<float>(k + 1) - 2.0f);
+            tinted(a - kUp * (high + 5.0f * hash(k + 11)), b - kUp * (high + 5.0f * hash(k + 12)), b, a, t, 0.85f);
+        }
+    }
+    void bath() {
+        // The way in: boards from the lane, under an arch with the bath's cloth.
+        for (float o = -172.0f; o > -455.0f; o -= 31.0f) {
+            const Spot p = spot(kBathAt, o, 0);
+            m_.box(kWood, p.at(0, 3, 0), p.x * (82.0f + 8.0f * hash(static_cast<int>(-o))), kUp * 4.0f, p.z * 14.0f, kPlanks, 0.85f + 0.12f * hash(static_cast<int>(-o) + 5));
+        }
+        const Spot g = spot(kBathAt, -205.0f, 0);
+        for (const float e : {-1.0f, 1.0f}) {
+            m_.log(g.at(e * 118, -20, 0), g.at(e * 112, 318, 0), 12, 0.95f);
+            m_.box(kStone, g.at(e * 118, 4, 0), g.x * 24.0f, kUp * 12.0f, g.z * 24.0f, {0, 0, 0.4f, 0.2f}, 0.95f);
+            block(g.at(e * 118, 0, 0), g.x * 18.0f, g.z * 18.0f, 320);
+            m_.log(g.at(e * 112, 268, 0), g.at(e * 168, 268, 0), 5, 0.9f);
+            lantern(g.at(e * 160, 240, 0));
+        }
+        m_.log(g.at(-160, 318, 0), g.at(160, 318, 0), 13, 1.0f);
+        m_.log(g.at(-118, 282, 0), g.at(118, 282, 0), 8, 0.9f);
+        const Tint navy{0.2f, -0.06f, 0.22f}, red{0.2f, 0.5f, -0.02f};
+        for (const float e : {-1.0f, 1.0f}) {
+            noren(g.at(0, 280, e * 9.0f), g.x, 100, 78, 3, navy);
+            bath_mark(g.at(0, 236, e * 11.0f), g.x * e, 44);
+        }
+        // Rocks round the pool, but where one steps in.
+        constexpr int n = 30;
+        const auto stepping_in = [](float t) { return std::fabs(t - 1.5707963f) < 0.36f; };
+        const auto edge = [&](float t, float out) { const auto [s, o] = bath_edge(t, out); Vec p = place(s, o); p.y = row_at(kBathAt).p.y - 5.0f; return p; };
+        for (int k = 0; k < n; ++k) {
+            const float t = 6.2831853f * (static_cast<float>(k) + 0.35f * hash(k + 40)) / n;
+            if (stepping_in(t)) continue;
+            const float big = hash(k + 60);
+            rock(edge(t, 1.06f + 0.05f * hash(k + 70)), 40.0f + 22.0f * big, 34.0f + 52.0f * big * big, 900 + k * 17, k % 4 == 1);
+        }
+        constexpr int m = 24;
+        for (int k = 0; k < m; ++k) {
+            const float t0 = 6.2831853f * static_cast<float>(k) / m, t1 = 6.2831853f * static_cast<float>(k + 1) / m;
+            if (stepping_in((t0 + t1) * 0.5f)) continue;
+            wall(edge(t0, 1.0f), edge(t1, 1.0f), -100.0f, 260.0f);
+        }
+        // Stones to step in by.
+        for (const float side : {-0.5f, 0.5f}) {
+            const Spot p = spot(kBathAt + side * 90.0f, kBathOff + kBathWide * 0.98f, 0);
+            m_.box(kStone, Vec{p.o.x, bath_water() - 10.0f, p.o.z}, p.x * 42.0f, kUp * 13.0f, p.z * 26.0f, {0, 0, 0.5f, 0.3f}, 0.95f);
+        }
+        // Screens to both sides, open to the south for the view.
+        const auto on = [&](float s, float o) { return place(s, o); };
+        screen(on(kBathAt + 520, -330), on(kBathAt + 520, -760), 150);
+        screen(on(kBathAt + 520, -330), on(kBathAt + 170, -330), 150);
+        screen(on(kBathAt - 170, -330), on(kBathAt - 380, -330), 150);
+        // A spout that feeds it, from the rocks at the east end.
+        const Vec from = edge(0.12f, 1.16f) + kUp * 96.0f, to = edge(0.12f, 0.86f) + kUp * 74.0f;
+        m_.log(from, to, 9, 1.0f);
+        m_.log(edge(0.12f, 1.1f) - kUp * 10.0f, edge(0.12f, 1.1f) + kUp * 92.0f, 9, 0.85f);
+        rock(edge(0.12f, 1.22f), 62, 120, 4242, true);
+        // Buckets and a bench by the way in.
+        for (const auto &[s, o, size] : {std::array{-225.0f, -440.0f, 1.0f}, std::array{-262.0f, -452.0f, 0.85f}, std::array{215.0f, -430.0f, 0.95f}}) {
+            const Spot p = spot(kBathAt + s, o, 0);
+            m_.log(p.at(0, 0, 0), p.at(0, 27.0f * size, 0), 17.0f * size, 1.0f);
+        }
+        const Spot b = spot(kBathAt + 330.0f, -420.0f, 0);
+        m_.box(kWood, b.at(0, 40, 0), b.x * 85.0f, kUp * 5.0f, b.z * 22.0f, kPlanks, 1.0f);
+        for (const float x : {-65.0f, 65.0f}) m_.box(kWood, b.at(x, 18, 0), b.x * 7.0f, kUp * 18.0f, b.z * 18.0f, kBark, 0.8f);
+        for (int k = 0; k < 3; ++k) m_.box(kSnow, b.at(-40.0f + 24.0f * static_cast<float>(k), 50, 0), b.x * 10.0f, kUp * 5.0f, b.z * 14.0f, {0.1f, 0.1f, 0.3f, 0.3f}, 0.95f);   // towels
+        block(b.o, b.x * 90.0f, b.z * 26.0f, 120);
+        // The bathhouse's cloth, and a lantern by its door.
+        const House &h = kHouses[std::size(kHouses) - 1u];
+        const Spot d = spot(h.s, h.off, h.turn);
+        noren(d.at(-h.half_length * 0.5f, 212, h.half_width + 16.0f), d.x, 52, 74, 3, red);
+        m_.log(d.at(-h.half_length * 0.5f - 62.0f, 214, h.half_width + 14.0f), d.at(-h.half_length * 0.5f + 62.0f, 214, h.half_width + 14.0f), 4, 0.9f);
+        bath_mark(d.at(-h.half_length * 0.5f, 172, h.half_width + 18.0f), d.x, 34);
+        lantern(d.at(8, 196, h.half_width + 26.0f));
+    }
+    // A stall: a counter with wares under a striped cloth.
+    void stall(const Stall &q) {
+        const Spot p = spot(q.s, q.off, q.turn);
+        const Tint cloths[] = {{0.26f, 0.42f, -0.02f}, {0.28f, -0.06f, 0.2f}, {0.62f, 0.2f, -0.32f}}, white{0.9f, 0.02f, -0.08f}, &colour = cloths[q.kind];
+        for (const float x : {-1.0f, 1.0f}) {
+            m_.log(p.at(x * 108, -15, 46), p.at(x * 108, 222, 46), 7, 0.95f);
+            m_.log(p.at(x * 108, -15, -86), p.at(x * 108, 262, -86), 7, 0.85f);
+            m_.log(p.at(x * 108, 264, -90), p.at(x * 108, 200, 92), 5, 0.9f);
+        }
+        constexpr int stripes = 9;
+        for (int k = 0; k < stripes; ++k) {
+            const float x0 = -122.0f + 244.0f * static_cast<float>(k) / stripes, x1 = x0 + 244.0f / stripes;
+            const Tint &t = k % 2 == 0 ? colour : white;
+            tinted(p.at(x0, 214, 98), p.at(x1, 214, 98), p.at(x1, 284, -98), p.at(x0, 284, -98), t, 0.94f);
+            tinted(p.at(x0, 194, 99), p.at(x1, 194, 99), p.at(x1, 214, 98), p.at(x0, 214, 98), t, 0.86f);
+        }
+        m_.box(kWood, p.at(0, 38, 12), p.x * 104.0f, kUp * 38.0f, p.z * 30.0f, kPlanks, 0.92f);
+        m_.box(kWood, p.at(0, 78, 12), p.x * 112.0f, kUp * 4.0f, p.z * 38.0f, kPlanks, 1.0f);
+        m_.face(kWood, p.at(-108, 20, -88), p.at(108, 20, -88), p.at(108, 170, -88), p.at(-108, 170, -88), kPlanks, 0.6f, 0.75f);
+        if (q.kind != 1) {   // trays of food, tipped towards who buys
+            const Rect wares[] = {kOranges, kApples, kCabbages, kPeppers};
+            for (int k = 0; k < 4; ++k) {
+                const float x = -78.0f + 52.0f * static_cast<float>(k), y0 = 90.0f, y1 = 112.0f;
+                m_.face(kGoods, p.at(x - 23, y0, 42), p.at(x + 23, y0, 42), p.at(x + 23, y1, -12), p.at(x - 23, y1, -12), wares[(k + q.kind) % 4], 1.0f, 0.95f);
+                m_.box(kWood, p.at(x, 84, 15), p.x * 25.0f, kUp * 6.0f, p.z * 30.0f, kPlanks, 0.8f);
+                m_.face(kWood, p.at(x - 25, 84, -14), p.at(x + 25, 84, -14), p.at(x + 25, 116, -14), p.at(x - 25, 116, -14), kPlanks, 0.6f, 0.8f);
+                for (const float e : {-25.0f, 25.0f}) m_.quad(kWood, {p.at(x + e, 84, 45), 0.55f, 0.1f, 0.8f}, {p.at(x + e, 84, -14), 0.7f, 0.1f, 0.8f}, {p.at(x + e, 116, -14), 0.7f, 0.02f, 0.9f}, {p.at(x + e, 94, 45), 0.55f, 0.05f, 0.9f});
+            }
+        } else {   // keepsakes: small cloths, and little figures in rows
+            const Tint paints[] = {{0.25f, 0.55f, -0.05f}, {0.85f, 0.1f, -0.5f}, {0.3f, -0.1f, 0.4f}, {0.42f, -0.18f, -0.12f}, {0.95f, 0.0f, 0.0f}};
+            for (int k = 0; k < 14; ++k) {
+                const float x = -88.0f + 28.0f * static_cast<float>(k % 7), z = k < 7 ? 30.0f : 2.0f, y = k < 7 ? 82.0f : 92.0f;
+                const Tint &t = paints[(k * 3 + k / 7) % 5];
+                const Vec o = p.at(x, y, z);
+                for (const auto &[a, b] : {std::pair{p.z, p.x}, std::pair{p.x, p.z * -1.0f}, std::pair{p.x * -1.0f, p.z}}) {   // a body and a head
+                    tinted(o + a * 8.0f - b * 8.0f, o + a * 8.0f + b * 8.0f, o + a * 6.0f + b * 6.0f + kUp * 15.0f, o + a * 6.0f - b * 6.0f + kUp * 15.0f, t, 0.8f);
+                    tinted(o + a * 7.0f - b * 7.0f + kUp * 15.0f, o + a * 7.0f + b * 7.0f + kUp * 15.0f, o + a * 6.0f + b * 6.0f + kUp * 27.0f, o + a * 6.0f - b * 6.0f + kUp * 27.0f, white, 0.85f);
+                }
+                tinted(o - p.x * 6.0f + p.z * 6.0f + kUp * 27.0f, o + p.x * 6.0f + p.z * 6.0f + kUp * 27.0f, o + p.x * 6.0f - p.z * 6.0f + kUp * 27.0f, o - p.x * 6.0f - p.z * 6.0f + kUp * 27.0f, white);
+            }
+            m_.box(kWood, p.at(0, 86, 2), p.x * 100.0f, kUp * 6.0f, p.z * 12.0f, kPlanks, 0.9f);
+            for (int k = 0; k < 5; ++k) {   // hung along the back
+                const float x = -80.0f + 40.0f * static_cast<float>(k);
+                tinted(p.at(x - 15, 112, -84), p.at(x + 15, 112, -84), p.at(x + 15, 164, -84), p.at(x - 15, 164, -84), paints[(k * 2 + 1) % 5], 0.85f);
+            }
+        }
+        lantern(p.at(-100, 176, 100));
+        lantern(p.at(100, 176, 100));
+        block(p.at(0, 0, -20), p.x * 118.0f, p.z * 74.0f, 280);
+    }
+    // Little flags on a line across the lane.
+    void bunting(float s) {
+        const Vec a = spot(s, -255, 0).o, b = spot(s, 255, 0).o;   // off the verge one walks on
+        const Vec ta = a + kUp * 330.0f, tb = b + kUp * 330.0f;
+        for (const auto &[foot_at, top] : {std::pair{a, ta}, std::pair{b, tb}}) { m_.log(foot_at - kUp * 15.0f, top + kUp * 8.0f, 8, 0.95f); block(foot_at, Vec{14, 0, 0}, Vec{0, 0, 14}, 320); }
+        constexpr int n = 12;
+        const auto line = [&](float t) { return ta + (tb - ta) * t - kUp * (160.0f * t * (1.0f - t)); };
+        const Tint paints[] = {{0.25f, 0.55f, -0.05f}, {0.97f, 0.0f, 0.0f}, {0.22f, -0.04f, 0.36f}, {0.85f, 0.12f, -0.5f}};
+        for (int k = 0; k < n; ++k) {
+            const Vec p = line(static_cast<float>(k) / n), q = line(static_cast<float>(k + 1) / n), m = (p + q) * 0.5f - kUp * 34.0f;
+            m_.log(p, q, 1.5f, 0.6f);
+            const Vec i = p + (q - p) * 0.12f, j = p + (q - p) * 0.88f;
+            tinted(m, m, j, i, paints[k % 4], 0.85f);
+        }
+    }
+
     // ---- Trees and grass: the village's own, stood elsewhere ----
     void growth(const Bytes &pmo) {
         const std::vector<ModelTriangle> all = model_triangles(pmo, kTree.mesh);
@@ -984,13 +1218,14 @@ private:
         for (const Tree &t : {Tree{330, 520, 0.62f, 0.4f, false, true}, {1310, 1810, 0.8f, 5.4f, true, true}, {2690, 1560, 0.72f, 3.6f, false, true}, {2770, 1960, 0.8f, 1.2f, true, true},
                               {4060, 1900, 0.72f, 0.9f, false, true},
                               {430, 1330, 0.7f, 1.9f, false, true}, {240, 860, 0.6f, 3.1f, true, true}, {4100, 1500, 0.6f, 2.4f, false, true}, {4960, 1930, 0.75f, 4.4f, true, true},
-                              {4460, 800, 0.55f, 5.2f, false, true}, {3240, 830, 0.55f, 1.0f, false, true}})
+                              {4460, 1960, 0.55f, 5.2f, false, true}, {3240, 1970, 0.55f, 1.0f, false, true}})
             stand(t.tall ? tall : pine, t.s, t.off, t.size, t.turn, 45.0f, t.walked);
         for (int k = 0; k < 34; ++k) {
             const float s = 250.0f + 148.0f * static_cast<float>(k) + 60.0f * hash(k), up = hash(k + 90) > 0.45f ? 1.0f : -1.0f;
             const float off = up > 0.0f ? 185.0f + 120.0f * hash(k + 40) : -190.0f - 60.0f * hash(k + 40);
             if (std::fabs(s - kYardAt) < 520.0f && up < 0.0f) continue;
             if (on_stair(s, off, 130.0f)) continue;
+            if ((up < 0.0f && std::fabs(s - kBathAt) < 160.0f) || (up > 0.0f && std::any_of(std::begin(kStalls), std::end(kStalls), [&](const Stall &q) { return std::fabs(s - q.s) < 170.0f; }))) continue;
             if (std::any_of(std::begin(kHouses), std::end(kHouses), [&](const House &h) { return std::fabs(s - h.s) < h.half_length + 60.0f && off > h.off - h.half_width - h.porch - 40.0f; })) continue;
             stand(k % 4 == 0 ? reeds : tuft, s, off, 0.8f + 0.5f * hash(k + 7), 6.28f * hash(k + 3), 4.0f, false);
         }
@@ -1221,7 +1456,55 @@ private:
     Lane &out_;
 };
 
+// The pool's water and steam, as pieces of the game's own second model of the
+// village (20 meshes, among them its pool: mesh 6 the water, 8 the steam, 5
+// the falls), so that the game moves them as it moves its own.
+constexpr Material kWater{6, 0, 33}, kSteam{8, 0, 41}, kLowSteam{8, 2, 41}, kFalls{5, 0, 32};
+
 } // namespace
+
+std::vector<ExtraGroup> spring_groups(const std::vector<std::uint8_t> &second) {
+    std::vector<ExtraGroup> out;
+    Maker water(second, 6), steam(second, 8), falls(second, 5);
+    const float y = bath_water();
+    const auto at = [&](float t, float r, float up) { const auto [s, o] = bath_edge(t, r); Vec p = place(s, o); p.y = y + up; return p; };
+    constexpr int n = 24;
+    for (int k = 0; k < n; ++k) {
+        const float t0 = 6.2831853f * static_cast<float>(k) / n, t1 = 6.2831853f * static_cast<float>(k + 1) / n;
+        for (const auto &[a, b] : {std::pair{1.04f, 0.55f}, std::pair{0.55f, 0.0f}}) {
+            const auto corner = [&](float t, float r) { const Vec p = at(t, r, 0); return Corner{p, p.x / 520.0f, p.z / 520.0f, 0.6f, -0.2f, -0.2f}; };
+            water.quad(kWater, corner(t0, a), corner(t1, a), corner(t1, b), corner(t0, b));
+        }
+    }
+    // Sheets of steam standing in it: thin at the water and at the top, and at both ends.
+    struct Sheet { float s, off, turn, half, high; const Material &m; float thick; };
+    for (const Sheet &q : {Sheet{-90, 60, 12, 190, 300, kSteam, 0.75f}, {110, -40, -28, 170, 360, kSteam, 0.7f}, {0, -120, 5, 210, 260, kSteam, 0.7f},
+                           {-60, 0, 65, 150, 170, kLowSteam, 0.8f}, {150, 60, -60, 130, 150, kLowSteam, 0.8f}, {20, -10, -8, 240, 130, kLowSteam, 0.9f}}) {
+        const Row r = row_at(kBathAt);
+        const float w = q.turn * 0.0174533f;
+        Vec o = place(kBathAt + q.s, kBathOff + q.off);
+        o.y = y;
+        const Vec x = r.along * std::cos(w) + r.north * std::sin(w), z = r.north * std::cos(w) - r.along * std::sin(w);
+        constexpr int across = 5, up = 5;
+        static constexpr float thin[up + 1] = {0.0f, 0.55f, 1.0f, 0.8f, 0.4f, 0.0f};
+        const auto corner = [&](int i, int j) {
+            const float a = static_cast<float>(i) / across, h = static_cast<float>(j) / up;
+            const float side = i == 0 || i == across ? 0.0f : i == 1 || i == across - 1 ? 0.7f : 1.0f;
+            return Corner{o + x * ((a * 2.0f - 1.0f) * q.half) + z * (22.0f * std::sin(a * 5.0f) + 30.0f * h) + kUp * (2.0f + h * q.high), 0.75f * (1.0f - h), 0.02f + 0.96f * a, 1.0f, 0.0f, 0.0f, q.thick * thin[j] * side};
+        };
+        for (int i = 0; i < across; ++i)
+            for (int j = 0; j < up; ++j) steam.quad(q.m, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
+    }
+    // What falls from the spout.
+    const Vec lip = at(0.12f, 0.86f, 84), side = row_at(kBathAt).north;
+    const Vec in = unit(at(0.12f, 0.5f, 84) - lip);
+    const auto drop = [&](float e, float h) { return Corner{lip + side * (e * 9.0f) + in * (16.0f * std::sqrt(h)) - kUp * (84.0f * h), (e + 1.0f) * 0.47f + 0.03f, 0.98f - 0.96f * h, 1.0f, 0.0f, 0.0f, 0.85f - 0.3f * h}; };
+    for (int k = 0; k < 4; ++k) falls.quad(kFalls, drop(-1, 0.25f * static_cast<float>(k)), drop(1, 0.25f * static_cast<float>(k)), drop(1, 0.25f * static_cast<float>(k + 1)), drop(-1, 0.25f * static_cast<float>(k + 1)));
+    water.finish(out);
+    steam.finish(out);
+    falls.finish(out);
+    return out;
+}
 
 // A stair's middle: its foot (0) to its head (1), off the lane.
 float stair_middle(int k) { const auto [a, b] = stair_rows(kStairs[k]); return (rows()[static_cast<std::size_t>(a)].s + rows()[static_cast<std::size_t>(b)].s) * 0.5f; }
@@ -1230,6 +1513,12 @@ LanePlace lane_stair(int k, float up) {
     const Vec p = place(s, std::lerp(stair_foot(s) - 60.0f, brink(s) + 170.0f, up));
     return {p.x, p.y, p.z};
 }
+LanePlace lane_stall(int k, float out) {
+    const Stall &q = kStalls[static_cast<std::size_t>(k)];
+    const Vec p = place(q.s, q.off - out);
+    return {p.x, p.y, p.z};
+}
+float lane_stall_at(int k) { return kStalls[static_cast<std::size_t>(k)].s; }
 bool lane_opens(const float *p) {
     for (int k = 0; k < 9; k += 3)
         if (std::fabs(p[k] - 12670.0f) > 2.0f || p[k + 2] < 10805.0f || p[k + 2] > 11307.0f) return false;

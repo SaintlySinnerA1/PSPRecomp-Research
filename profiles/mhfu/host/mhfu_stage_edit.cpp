@@ -2323,6 +2323,7 @@ std::uint32_t stage_edit_model() { return g_ours; }
 
 bool stage_edit_lane() { return g_layout.lane; }
 
+bool stage_edit_lane_up() { return g_lane_up && g_ours != 0u; }
 bool stage_edit_has_layout() { return !(g_file.path.empty() && g_layout.empty()); }
 
 std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups) {

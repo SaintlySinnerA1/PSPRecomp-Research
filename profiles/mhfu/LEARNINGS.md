@@ -5160,3 +5160,37 @@ MHFU 38/38 (sweep tag lane1).
 - Two villagers live up there and go to the rail, the bow, the gate or the
   yard. One who stops on the lane is in the way of the walking test, as any
   villager is; `village_upper` runs without people.
+
+## 2026-12-22: The hot spring
+
+- The owner: "isn't Pokke village known for their hotsprings? We should make
+  that. And it looking like a tourist spot with tourist shops?" The Monster
+  Hunter Wiki's page on Pokke says so too, and the game has a pool of its own
+  below the Guild Hall (x 7655..10105, z 9871..11223), with green water,
+  steam and a small fall. The lane's ledge is widened to the south at 4,200
+  along: a pool one wades into (66 deep), rocks, screens, an arch with a cloth,
+  a bathhouse; three stalls and two lines of flags on the lane (`bath`,
+  `stall`, `bunting` in `mhfu_lane.cpp`).
+- **The water moves because it is the game's own**: the village has a second
+  model (record 0x09D63B60, 20 meshes, 0x7330 bytes) with the pool: mesh 6 the
+  water, 8 the steam, 5 the fall. Groups added to those meshes
+  (`spring_groups`, swapped in by `map_look_vblank` while the lane is up)
+  are blended and moved by the game like its own.
+- **What stands south of the road hides the hunter**: the game's camera looks
+  north from there, and the first stalls' awnings covered the picture (run
+  hs_a). They stand on the uphill side now.
+- **The village's skirt goes over the lane too, not only under it**: at the
+  new ledge it is 210 higher, and with "the top floor counts" three people
+  floated (run hs_b, 227 samples each; 0 of all samples in hs_c and hs_d). The
+  lane's floor pieces are at most 663 long and the skirt's are longer than
+  1,000: `floor_height` takes only short ones there.
+- **The village's own views:** 27 of 29 the same to the pixel, as before
+  (gp_on, gp_off); the two at the bridge show the lane's rail.
+- Scene `village_bath`: into the pool, its far edge holds, out again; guests
+  come out, soak and shop. The bathers keep their winter clothes on: the game
+  has no others for villagers.
+- **Frame time** (run hs_ft, nothing else running, uncapped, villagers on, one
+  run): along the stalls 12.6 ms a frame (p99 27.3), at the pool 13.2 (27.8);
+  the plaza with the lane was 12.1 (30.2) on the build before.
+- A flag pole on the verge stopped the walk of `village_upper` (run
+  village_upper_hs): the poles stand 255 off the middle of the road now.
