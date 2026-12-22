@@ -89,6 +89,11 @@ are pictures of the game, so they stay on the machine.
   fault. To judge a drawing change, compare change-on against change-on as
   well as against change-off, and look only at pictures where on-vs-off
   differs and on-vs-on does not (MHFU LEARNINGS, "Testing GPU skinning").
+- **A picture can follow the build, not the change.** Some pictures
+  repeat exactly across runs of one build and still flip between builds
+  with no change in what the game runs (timing, most likely). Before calling such a change real,
+  rebuild with an inert change (a print that never runs) and see whether
+  it flips back (MHFU LEARNINGS, "a picture that follows the build").
 - **Counting hitches.** A slow picture next to a file read is loading;
   `ge_calls=0` is not (half of all vblanks draw nothing). The harness's
   screenshots cost about 50 ms each, two vblanks after every `ShotAt`

@@ -4690,3 +4690,34 @@ The village is the same within noise (one p99 apart, one equal); the hall's
 first picture is half. Kept, with the switch to undo it.
 
 MHFU 34/34 (sweep tag pool); the only stable picture that moved is quest1 27900, the known timing picture. Coded Arms boot, training, real save PASS.
+
+## 2026-12-21: Taking in the research branch; a picture that follows the build
+
+Opus reviewed and merged the research agent's fixes in three steps
+(8a66e41, 4a4b685, 6631146): the overlay dispatch fix, the TEXFLUSH texture
+fix, and the code generator's vsocp, vcrs.t, vdet.p and signed madd. MHFU
+main was regenerated with the new generator: unit 0000 (11 madd sites) and
+unit 0004 (vsocp in the atan helper the Boomerang's pitch uses) changed,
+nothing else. The previous generated main is kept outside the repository.
+
+**Speed.** The overlay fix moved the game thread's own time within noise.
+The texture fix, timed by alternating the exe from before and after on the
+same machine: village 16.9, 17.1 ms against 17.1, 17.4 ms. Reading whole
+textures instead of 16 samples of 64 bytes made no difference (village
+17.3, 17.6 against 17.1, 17.3 ms; a temporary switch, removed). A first
+comparison against earlier runs looked like 0.5 ms lost, but the machine
+was busier than earlier in the day: compare builds alternately, not against
+yesterday's numbers.
+
+**A picture that follows the build.** All 34 scenes passed; livingworld_save
+12090 had changed: a small flying creature above a tree was there in every
+run of the new build and in none of the old. Swapping the regenerated files
+back one at a time pinned it to unit 0000, the madd unit. But printing from
+every madd site showed none of them runs in that scene, and that printing
+build, whose game code does exactly the same, brought the old picture back.
+So the creature follows the build, not the madd code, most likely through
+timing (not measured): stable within one build, flipping between builds. A
+picture that repeats across runs of one build is not proof of a real change:
+the control is a build with an inert change.
+
+MHFU 34/34 on the merged build. Coded Arms boot, training, real save PASS.
