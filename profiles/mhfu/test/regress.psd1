@@ -422,6 +422,39 @@
             TimeoutMin = 20
         },
         @{
+            # The lower lane (host/mhfu_lane.cpp, LEARNINGS 2026-12-22 "The
+            # lower lane"): off the ledge beside the Farm Lift, over the
+            # bridge, down the lane to its end and all the way back, the camera
+            # following. Without the lane the same walk is stuck at the
+            # ledge's end (12622, 11057) (run lane1c).
+            Name     = 'village_lane'
+            Stop     = 9700
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14950,11640;15500,11930;16200,11930;16900,11660;17600,11460;18200,11480;16900,11660;15500,11930;14420,11285;13450,11055;12600,11055;12080,11060;11700,11150'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
+            ShotAt   = @(5500, 6600, 7300, 9600)
+            Expect   = @('the lower lane: 8 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..24\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'stuck at', 'camera eye \(11088, 138, 12611\)')
+            TimeoutMin = 15
+        },
+        @{
+            # The lane's people (host/mhfu_village.cpp, lane_people): the one in
+            # the family home goes to the yard and back in, the cottage's two
+            # hunters meet in the yard, cross the bridge, take a quest from the
+            # Elder and leave by the gate. The hunter stands on the lane.
+            Name     = 'village_lane_people'
+            Stop     = 14500
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8' }
+            ShotAt   = @(8000, 14400)
+            Expect   = @('two of the hunters and one more live on the lower lane', 'record 18 comes out of the family home', 'record 19 and 1 more leave the cottage', 'record 18 at the woodpile', 'record 18 at the ore bins', 'record 18 goes indoors', 'record 19 takes a quest from the Elder \(2 in the party\)', 'record 19 out on a quest', 'record 20 out on a quest')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'record (18|19|20) stuck')
+            TimeoutMin = 20
+        },
+        @{
             # New ground round Pokke (host/mhfu_ground.cpp, LEARNINGS 2026-12-19
             # "New ground round Pokke"): out past the old east edge, where the
             # same walk without the ground is stuck at 12089,11795 (runs ea0,

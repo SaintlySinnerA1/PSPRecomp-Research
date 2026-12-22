@@ -95,6 +95,10 @@ resolution, widescreen and a mouse camera. Since then the work is
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
   and an in-game editor on F6: move, turn, hide, pointer picking, undo,
   the ground's edges, doors for copied houses, and ground out to 50000.
+- **The lower lane** (2026-12-22): a street of eight homes with a work yard
+  south-east of the village, over a bridge from the ledge beside the Farm
+  Lift, with three people living there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`,
+  LEARNINGS "The lower lane").
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
@@ -132,8 +136,8 @@ not needed for a texture go back to sleep).
 The town maps have their missing sky, house wall and hall front for the
 free camera (2026-12-21, `host/mhfu_map_look.cpp`), and the village's houses
 and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
-pieces only, the owner's choice; they fade in as the camera turns). Next for the game: the owner's lower-lane
-plan, after a play test.
+pieces only, the owner's choice; they fade in as the camera turns). The lower lane is
+built (2026-12-22) and waits for the owner's play test.
 
 **Shared host tests (2026-12-22).** Four [standalone tests](docs/TESTING.md#shared-host-tests)
 cover adapters, navigation, collision and transforms (merged from the
@@ -150,10 +154,9 @@ or off. A deliberate stop at 16450 now fails. Semaphore 769 cleared
 normally across the stage load in both traces. See the
 [testing guide](docs/TESTING.md#running).
 
-Pushed to the public repository on 2026-12-20 up to the edge-hills camera
-(119e412, public main df9b1e2); the village camera orbit, the hunters'
-movement and the camera's weight are local only, waiting on a play test
-(see Standing decisions).
+Pushed to the public repository on 2026-12-22 up to 54ad082 (public main
+3552c59). The copied house's way out, Living World milestone 03 and the
+lower lane are local only.
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
@@ -163,18 +166,19 @@ change to shared code is checked against it.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.
-2. **The lower lane** (the owner's Pokke expansion, started 2026-12-22 on
-   their word, without waiting for a play test): homes, a work yard and a
-   bridge from the ledge beside the Farm Lift. The owner agreed to open the
-   one wall there; the rest of the village stays as it is.
-3. **Lively Pokke:**
+2. **The lower lane** (the owner's Pokke expansion): the lane, its first
+   block and six more homes are built (2026-12-22); play test open. The plan's
+   later pockets are not started: the smithy annex and homes on the shop
+   side, a bunkhouse on the Hall side, Felyne homes, a guesthouse.
+3. **Lively Pokke:** first the limit of 20 people in the village, which
+   already drops some of the plan's (LEARNINGS "The lower lane"); then
    busier crowds and the visible quest loop (parties forming, returns at the
    counter, stops at the smithy and the item box).
 4. **Living World milestone 04 (NPC hunter parties):** one party first
    (LIVING_WORLD.md "Next"); it feeds the village's quest loop.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
-5. **Ways of working** (review of DS-930, 2026-12-20): next a backup
+6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"
    line in commits, fresh-context review of shared-host changes.
 
@@ -184,6 +188,7 @@ change to shared code is checked against it.
   feel (mouse speed, key spots), and now the camera's weight (ease, trail,
   swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
+- Walk the lower lane: its look, the houses' spacing, and the people there.
 - Try the village editor (F6 with a layout file) by hand.
 - Decide on a backup remote for the local history (a private GitHub
   repository or another drive), and when to push the finished pieces.

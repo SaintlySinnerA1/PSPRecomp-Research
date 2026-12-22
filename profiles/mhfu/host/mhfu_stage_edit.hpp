@@ -48,6 +48,9 @@ std::uint32_t stage_edit_model();
 // A layout is set: the editor builds the village's model.
 bool stage_edit_has_layout();
 
+// The layout has the lower lane (mhfu_lane.cpp).
+bool stage_edit_lane();
+
 // A stage PMO with groups added to its meshes (empty with nothing to add).
 std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups);
 

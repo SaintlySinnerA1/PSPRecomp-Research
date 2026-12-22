@@ -1,0 +1,6 @@
+# The lower lane: a street of homes south-east of Pokke Village, on land of
+# its own, over a bridge from the ledge beside the Farm Lift.
+# Use: PSPRECOMP_MHFU_VILLAGE_LAYOUT=profiles/mhfu/layouts/pokke_lower_lane.txt
+# Format: README.md in this folder.
+
+lane

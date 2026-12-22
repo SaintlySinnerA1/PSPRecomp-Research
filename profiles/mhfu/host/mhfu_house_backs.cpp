@@ -516,6 +516,17 @@ private:
 
 } // namespace
 
+std::vector<ModelTriangle> model_triangles(const std::vector<std::uint8_t> &pmo, int mesh) {
+    std::vector<ModelTriangle> out;
+    for (const Triangle &t : read_mesh(pmo, mesh).triangles) {
+        ModelTriangle m{};
+        m.material = t.material;
+        for (std::size_t k = 0; k < 3u; ++k) m.corner[k] = {t.c[k].p.x, t.c[k].p.y, t.c[k].p.z, t.c[k].u, t.c[k].v, t.c[k].colour};
+        out.push_back(m);
+    }
+    return out;
+}
+
 void house_backs(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out) {
     Builder b(pmo);
     for (const House &h : houses()) b.mirror(h);

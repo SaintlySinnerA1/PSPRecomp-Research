@@ -23,6 +23,7 @@ One change a line; `#` starts a comment.
 
 ```
 ground [x0 z0 x1 z1 [step]]
+lane
 copy MESH DX DZ [DY|g [TURN]]
 hide MESH
 ```
@@ -43,6 +44,16 @@ hide MESH
   with new ground behind them open, and the
   camera follows the hunter over it. The cloud bank that rings the
   village is pushed out to stay beyond the new ground.
+- **`lane`**: the lower lane: a street of eight homes with a work yard, on
+  land of its own south-east of the village, over a bridge from the ledge
+  beside the Farm Lift. It takes no numbers, and does not go together with
+  `ground`. The village itself stays as it is, but for the one wall that
+  closes that ledge. The switch `PSPRECOMP_MHFU_VILLAGE_LANE=1` does the
+  same without a layout file. Keep to its rules when adding to it: new
+  buildings, collision and camera room stay outside the village (x over
+  13000); no `hide` and no `ground` to open other ways; roofs and timber
+  like the village's own; the path trodden, snow in the corners nobody
+  uses; the open side low, so the village and the mountains stay in view.
 - **`copy`**: a copy of village mesh `MESH` (0..21; 7 is the hunter's
   house), moved by `DX`, `DZ`. `DY` moves it up; `g` or nothing sets it on
   the ground where it lands. `TURN` turns it, in degrees, about its middle.
@@ -109,4 +120,4 @@ file by hand while the editor is open replaces unsaved changes.
 How it works, and what is still missing, is in `../LEARNINGS.md` ("A bigger
 Pokke", "New ground round Pokke" and "The in-game village editor").
 
-`pokke_bigger.txt` is an example.
+`pokke_bigger.txt` is an example. `pokke_lower_lane.txt` is the lower lane.

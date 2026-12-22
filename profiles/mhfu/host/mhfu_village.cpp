@@ -14,6 +14,8 @@
 // of lobby_task, before the scene's villagers are built.
 
 #include "mhfu_village.hpp"
+#include "mhfu_lane.hpp"
+#include "mhfu_stage_edit.hpp"
 
 #include "mhfu_overlays.hpp"
 #include "psprecomp/guest_memory.hpp"
@@ -514,12 +516,15 @@ float env_float(const char *name, float fallback) {
 // skirt out to the collision box), the one nearest the height given.
 bool floor_height(const GuestMemory &m, float x, float z, float near_y, float &out) {
     const std::uint32_t hits = m.load32(kFloorHitsPointer) - 8u;
-    if (hits < 0x08800000u || hits >= 0x0A000000u || m.load32(hits) != 0x53544948u) return false;
+    // A layout's own floor (mhfu_stage_edit.cpp) is in mod memory.
+    if (hits < 0x08800000u || (hits >= 0x0A000000u && (hits < 0x0B000000u || hits >= 0x0C000000u)) || m.load32(hits) != 0x53544948u) return false;
     const std::uint32_t mesh = m.load32(hits + 0x24u), end = hits + m.load32(hits + 4u);
     if (mesh <= hits || end <= mesh || (end - mesh) / kTriangleSize > 20000u) return false;
     bool found = false;
     for (std::uint32_t a = mesh; a + kTriangleSize <= end; a += kTriangleSize) {
         float v[9];
+        v[0] = loadf(m, a + 4u); v[3] = loadf(m, a + 16u); v[6] = loadf(m, a + 28u);
+        if ((v[0] < x - 1.0f && v[3] < x - 1.0f && v[6] < x - 1.0f) || (v[0] > x + 1.0f && v[3] > x + 1.0f && v[6] > x + 1.0f)) continue;   // most of them
         for (int k = 0; k < 9; ++k) v[k] = loadf(m, a + 4u + k * 4u);
         const float d0x = v[3] - v[0], d0z = v[5] - v[2], d1x = v[6] - v[0], d1z = v[8] - v[2];
         const float den = d0x * d1z - d1x * d0z;
@@ -620,6 +625,8 @@ struct Group {
 struct Actor {
     int key = -1;
     bool hunter = false;           // comes and goes by the gate or door
+    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage
+    bool out = false;              // home > 0 and hidden: by the gate, not indoors
     std::deque<Task> tasks;
     std::vector<Point> loop;       // an experiment's fixed loop (PSPRECOMP_MHFU_VILLAGE_PEOPLE)
     std::uint32_t npc = 0u;        // its villager object while one is live
@@ -773,6 +780,7 @@ struct Stage {
     std::vector<int> seat_by;     // actor key per seat, -1 free
     int away_min = 1200, away_max = 3600;
     int cooldown = 0;
+    bool lane = false;            // the lower lane is there, and people live on it
 };
 Stage g_stage[kScenes];
 
@@ -839,6 +847,7 @@ void talk(Actor &a, int group, Mood mood, int time, float cx, float cz, int face
     queue(a, t, note);
 }
 void leave(Actor &a) { Task t; t.what = Do::Leave; queue(a, t); }
+void go_indoors(Actor &a) { Task t; t.what = Do::Leave; t.time = 1; queue(a, t); }
 void enter(Actor &a, const Stage &s, int delay, const char *note = nullptr, int gate = -1) {
     if (gate < 0) gate = s.gate;
     Task t; t.what = Do::Enter; t.time = delay; t.x = s.graph->nodes[gate].x; t.z = s.graph->nodes[gate].z; queue(a, t, note);
@@ -1102,7 +1111,7 @@ void argue(Stage &s, int scene, int a, int b, GuestMemory &m, int place = -1) {
 // Whether an actor's tasks may be dropped for a chat: nothing with others,
 // no coming or going, no seat.
 bool free_to_talk(const Actor &a) {
-    if (a.hidden || a.npc == 0u || !a.loop.empty()) return false;
+    if (a.hidden || a.npc == 0u || a.home != 0 || !a.loop.empty()) return false;
     if (g_opening != 0 && std::find(g_opening_pair.begin(), g_opening_pair.end(), a.key) != g_opening_pair.end()) return false;
     for (const Task &t : a.tasks)
         if (t.group >= 0 || t.seat >= 0 || t.what == Do::Leave || t.what == Do::Enter || t.what == Do::Sync) return false;
@@ -1187,6 +1196,93 @@ void free_seat(int key) {
         for (int &k : s.seat_by) if (k == key) k = -1;
 }
 
+// ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
+// The village's graph with the way there and the lane added to it: from the
+// house path (10) over the ledge beside the Farm Lift and the bridge.
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end; };
+LaneNodes g_lane_nodes{};
+Graph lane_graph(const Graph &village) {
+    Graph g = village;
+    const auto add = [&g](float x, float z, int from) {
+        g.nodes.push_back(Node{x, z});
+        g.links.emplace_back();
+        const int n = static_cast<int>(g.nodes.size()) - 1;
+        g.links[static_cast<std::size_t>(n)].push_back(from);
+        g.links[static_cast<std::size_t>(from)].push_back(n);
+        return n;
+    };
+    const auto along = [&](float s, float off, int from) { const LanePlace p = lane_place(s, off); return add(p.x, p.z, from); };
+    const auto door = [&](int house, int from) { const LanePlace p = lane_door(house, 75.0f); return add(p.x, p.z, from); };
+    int n = 10;
+    for (const auto &p : {std::array{10400.0f, 10550.0f}, {10520.0f, 10880.0f}, {10380.0f, 11000.0f}, {10300.0f, 11150.0f}, {10700.0f, 11150.0f}, {11250.0f, 11130.0f},
+                          {11700.0f, 11150.0f}, {12080.0f, 11060.0f}, {12600.0f, 11055.0f}, {13450.0f, 11055.0f}})
+        n = add(p[0], p[1], n);
+    n = along(600.0f, 0.0f, n);
+    const int family = along(1180.0f, 0.0f, n);
+    g_lane_nodes.family_door = door(0, family);
+    n = along(1800.0f, 0.0f, family);
+    const int middle = along(2350.0f, 0.0f, n), in = along(2350.0f, -240.0f, middle);
+    g_lane_nodes.yard = along(2350.0f, -430.0f, in);
+    g_lane_nodes.wood = along(2210.0f, -430.0f, g_lane_nodes.yard);
+    g_lane_nodes.ore = along(2550.0f, -500.0f, g_lane_nodes.yard);
+    const int cottage = along(2600.0f, 0.0f, middle);
+    g_lane_nodes.cottage_door = door(1, cottage);
+    n = cottage;
+    for (const float s : {3300.0f, 4000.0f, 4700.0f}) n = along(s, 0.0f, n);
+    g_lane_nodes.end = n;
+    return g;
+}
+
+// Who lives there: one at the family home, who goes to the yard for wood and
+// ore and back in; two hunters in the cottage, who meet in the yard, take a
+// quest from the Elder, go out by the gate, and come home over the bridge.
+void lane_people(Stage &s, int scene) {
+    const Graph &g = *s.graph;
+    const auto face_place = [&](int node, float at, float off) { const LanePlace p = lane_place(at, off); return node_face(s, node, p.x, p.z); };
+    std::vector<int> cottage;
+    bool ready = true;
+    for (auto &[k, a] : g_actors) {
+        if (scene_of(k) != scene || a.home == 0 || a.npc == 0u) continue;
+        const bool now = a.hidden && a.tasks.empty() && g_vblank >= a.ready_at;
+        if (a.home == 2) { cottage.push_back(k); ready = ready && now; continue; }
+        if (!now) continue;
+        enter(a, s, 0, note("[village] scene %d: record %d comes out of the family home", scene, record_of(k)), g_lane_nodes.family_door);
+        const int roll = rand_in(0, 99);
+        if (roll < 75) {
+            walk_path(a, g, g_lane_nodes.wood);
+            stand(a, rand_in(kMinute / 3, kMinute), -1, face_place(g_lane_nodes.wood, 2050.0f, -590.0f), note("[village] scene %d: record %d at the woodpile", scene, record_of(k)));
+            stand(a, 62, kThink);
+        }
+        if (roll >= 40) {
+            walk_path(a, g, g_lane_nodes.ore);
+            stand(a, rand_in(kMinute / 3, kMinute), -1, face_place(g_lane_nodes.ore, 2680.0f, -490.0f), note("[village] scene %d: record %d at the ore bins", scene, record_of(k)));
+        }
+        if (roll >= 80) {   // along the lane to its end, for the view
+            walk_path(a, g, g_lane_nodes.end);
+            stand(a, rand_in(kMinute / 2, kMinute), -1, face_place(g_lane_nodes.end, 4700.0f, -600.0f));
+        }
+        walk_path(a, g, g_lane_nodes.family_door);
+        go_indoors(a);
+    }
+    if (!ready || cottage.empty()) return;
+    const int group = new_group(cottage), n = static_cast<int>(cottage.size());
+    auto as = actors_of(cottage);
+    const bool out = as.front()->out;
+    for (int i = 0; i < n; ++i)
+        enter(*as[static_cast<std::size_t>(i)], s, i * rand_in(60, 120),
+              i > 0 ? nullptr : note(out ? "[village] scene %d: record %d and %d more come home to the cottage" : "[village] scene %d: record %d and %d more leave the cottage", scene, record_of(cottage[0]), n - 1),
+              out ? s.gate : g_lane_nodes.cottage_door);
+    const Node &c = g.nodes[static_cast<std::size_t>(g_lane_nodes.yard)];
+    meet(s, as, group, g_lane_nodes.yard, ring(c.x, c.z, n));
+    for (Actor *a : as) talk(*a, group, Mood::Chat, rand_in(kMinute / 3, kMinute), c.x, c.z);
+    if (!out) { depart(s, scene, cottage, group); return; }
+    for (int i = 0; i < n; ++i) {
+        stand(*as[static_cast<std::size_t>(i)], 1 + i * 70);
+        walk_path(*as[static_cast<std::size_t>(i)], g, g_lane_nodes.cottage_door);
+        go_indoors(*as[static_cast<std::size_t>(i)]);
+    }
+}
+
 // ---- The director -----------------------------------------------------------
 
 void direct(GuestMemory &m, int scene) {
@@ -1213,10 +1309,11 @@ void direct(GuestMemory &m, int scene) {
         else chat(s, scene, g_opening_pair, m, g_meet_at);
         g_opening = 0;
     }
+    if (scene == kVillageScene && s.lane) lane_people(s, scene);
     std::vector<int> idle, ready, soon, idle_hunters;
     int hunters_here = 0;
     for (auto &[k, a] : g_actors) {
-        if (scene_of(k) != scene || a.npc == 0u || !a.loop.empty()) continue;
+        if (scene_of(k) != scene || a.npc == 0u || a.home != 0 || !a.loop.empty()) continue;
         if (g_opening != 0 && std::find(g_opening_pair.begin(), g_opening_pair.end(), k) != g_opening_pair.end()) continue;
         if (!a.hidden && a.hunter) ++hunters_here;
         if (!a.tasks.empty()) { a.idle_since = 0u; continue; }
@@ -1402,7 +1499,8 @@ void reset_actor(Actor &a) {
     a.idle_since = 0u;
     a.claimed = false;
     a.enter_wait = 0;
-    if (a.hunter && !a.hidden) { a.hidden = true; a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900)); }
+    a.out = false;
+    if ((a.hunter || a.home != 0) && !a.hidden) { a.hidden = true; a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900)); }
 }
 
 void run_actor(psprecomp::Runtime &rt, Actor &a) {
@@ -1662,7 +1760,8 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         return;
     }
     case Do::Leave:
-        std::fprintf(stderr, "[village] scene %d record %d out on a quest\n", scene_of(a.key), record_of(a.key));
+        a.out = t.time == 0;
+        std::fprintf(stderr, a.out ? "[village] scene %d record %d out on a quest\n" : "[village] scene %d record %d goes indoors\n", scene_of(a.key), record_of(a.key));
         a.hidden = true;
         a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(g_stage[scene_of(a.key)].away_min, g_stage[scene_of(a.key)].away_max));
         a.walking = false;
@@ -2323,7 +2422,9 @@ const std::vector<Seat> kSeats = {
 void setup_stages() {
     for (Stage &s : g_stage) s = Stage{};
     Stage &v = g_stage[kVillageScene];
-    v.graph = &kVillage;
+    static const Graph with_lane = lane_graph(kVillage);
+    v.lane = stage_edit_lane();
+    v.graph = v.lane ? &with_lane : &kVillage;
     v.spots = kVillageSpots;
     v.gate = kVillageGate;
     v.gates = {kVillageGate, kVillageSchool};
@@ -2472,11 +2573,25 @@ void apply_plan(GuestMemory &m) {
         const int group = new_group(pair);
         for (int k : pair) talk(g_actors[k], group, Mood::Chat, chat_length(), c.x, c.z);
     }
-    for (int k = 0; k < 3; ++k)
+    // With the lower lane: the game keeps 20 people in the village (its list at
+    // kNpcList) and the five hunters fill it (whoever is added after them never
+    // shows: run lr1). So one who lives in the family home has the place of the
+    // first of the three, and the other two live in the cottage.
+    if (s.lane) {
+        const int r = append_record(m, kVillageScene, kVillageScene, rand_in(0, 1) == 0 ? 10 : kRecordMan, kTypeChat, 9640.0f, -959.0f, 8300.0f);
+        if (r >= 0) {
+            Actor &a = add_actor(kVillageScene, r);
+            a.home = 1;
+            a.hidden = true;
+            a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900));
+        }
+    }
+    for (int k = s.lane ? 1 : 0; k < 3; ++k)
         if (Actor *a = add_hunter(m, kVillageScene, kTypeHunter, 9640.0f, -959.0f, 8300.0f)) {
             a->hidden = true;
             a->node = kVillageGate;
             a->ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 2000));
+            if (s.lane) { a->home = 2; a->ready_at = g_vblank + 300u; }
         }
     // One or two more people about the plaza: copies of the man (record 3)
     // or of the women (10, 11), with the women's talk.
@@ -2498,8 +2613,8 @@ void apply_plan(GuestMemory &m) {
         cat.push_back({n.x, -704.0f, n.z});
     }
     felyne_route(m, felyne, cat);
-    std::fprintf(stderr, "[village] plan: 5 hunters (2 in the plaza), %d more people; village has %d records\n", people,
-                 scene_count(m, kVillageScene));
+    std::fprintf(stderr, "[village] plan: %d hunters (2 in the plaza), %d more people; village has %d records%s\n", s.lane ? 4 : 5, people,
+                 scene_count(m, kVillageScene), s.lane ? "; two of the hunters and one more live on the lower lane" : "");
     apply_hall_plan(m);
 }
 

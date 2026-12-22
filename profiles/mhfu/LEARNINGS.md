@@ -4946,3 +4946,66 @@ Regression `village_door` now also checks where he comes out.
   new quest adds nothing.
 - **Letting an animal back in** is writing its area again: a Giadrome held at
   255 from the quest's start came in as the newcomer and roamed (lwt_on).
+
+## 2026-12-22: The lower lane
+
+A street of homes south-east of Pokke on land of its own
+(`host/mhfu_lane.cpp`; `PSPRECOMP_MHFU_VILLAGE_LANE=1` or `lane` in a
+layout). Made from numbers with the village's textures; 19,846 triangles in
+14 groups, 1478 floor triangles and 636 walls, built once per load in about
+40 ms offline.
+
+**Where it can join.** The village is closed: a flood over its floor from
+(10300, 11150), the hunter 15 to 60 wide, stays inside x 8350..12650,
+z 8300..12400. The ledge beside the Farm Lift ends at one wall of two
+triangles (x 12670, z 10810..11302). That wall is left out (the owner's
+decision) and a bridge starts there; nothing else of the village's is
+changed. Its invisible floor beyond x 13000 is cut (the part before the cut
+stays in the same plane), so the lane can lie lower.
+- lane1: over the bridge, to the lane's end and back. Control lane1c (no
+  lane): stuck at (12622, 11057).
+- le_edge: walked at every side of the lane (rail, yard, hill, houses, both
+  corners of the far end): stopped each time, never below y -260.
+- le_home: into the hunter's house and out again: the lane is back.
+
+**The village is the same.** Two runs without the lane give the same pictures
+to the pixel, so a difference means something. With it (cw_lane against
+cw_a): the same hunter positions throughout, and the same pictures but for the
+bridge and the land at the right edge from the ledge, and a far slope over a
+far mountain in one turned view by the Guild Hall (0.09%; the slope's edge has
+been moved east since, not measured again). In an earlier pair (cv) the hunter
+touched the opened wall, and his path differed by a unit from then on.
+
+**The camera's zone is not a plain box.** Widened to the lane's own corner
+(18467, 14310), the game still let go of the hunter at (16320, 11870): the edge
+from the village's corner to ours is a slant. It is taken 6500 past the lane
+both ways, and only while the hunter is past x 12900, so that in the
+village it is the game's own.
+
+**Below the lane.** The village draws nothing below its cliffs but sky colour,
+and its camera never looks there; the lane's does. Snowy slopes run from the
+height of the shelf under the village (y -2750) to the mountains' feet.
+
+**People** (`lane_people` in `host/mhfu_village.cpp`).
+- **The game keeps 20 people in the village** (the list at 0x09B23B3C). The
+  plan's five hunters already fill it, and records added after them never
+  show: in run lr1, with 23 records, the list held 20 and the added
+  townsperson had no object. So Lively Pokke's one or two "more people" and its
+  extra Felyne have not been showing in the village either. The lane's three
+  take the places of three of the hunters.
+- `floor_height` did not accept a floor block in mod memory, so with any
+  layout that changes the floor the villagers kept their old height. It does
+  now.
+- Seeds 5, 8 and 11, and a long one (lhome, 27,000 vblanks): the one in the
+  family home goes to the woodpile and the ore bins and back in; the two
+  hunters talk in the yard, take a quest from the Elder, leave by the gate, come
+  home over the bridge and go in. None got stuck.
+- Villager code: about 0.55 ms a vblank while they walk, against 0.28 to 0.41
+  without the lane (runs lr1 to lr3, three games at once).
+
+**Not covered:** the doors of the lane's homes do not open; people vanish and
+appear at them. The village's cliff, seen from the lane by the Farm Lift, ends
+in a straight edge against the sky. Running (rather than the walk script's
+pace) and the play test are the owner's.
+
+MHFU 38/38 (sweep tag lane1).

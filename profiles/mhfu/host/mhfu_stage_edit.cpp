@@ -32,6 +32,7 @@
 
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_ground.hpp"
+#include "mhfu_lane.hpp"
 #include "mhfu_map_look.hpp"
 #include "mhfu_controls.hpp"
 #include "mhfu_overlays.hpp"
@@ -451,6 +452,9 @@ struct HitsEdit {
     // floor must get the same counts: the game clamps both blocks' cell
     // ranges by the walls' counts (0x09C3B5C0).
     std::uint32_t cols = 0, rows = 0;
+    // Originals are cut off at this x (0: not): what lies before it stays as
+    // it was, in the same plane.
+    float cut_x = 0.0f;
 };
 // The game keeps cell numbers in bytes (0x09C3B5C0 stores them with sb).
 constexpr std::uint32_t kMaxCellsAcross = 255u;
@@ -502,13 +506,15 @@ std::vector<std::uint8_t> rebuild_hits(const std::vector<std::uint8_t> &src, std
     }
     const std::uint32_t all_cells = cols * rows;
     std::vector<std::uint8_t> triangles(src.begin() + (tris - h), src.begin() + (tris - h) + count * kTriangleSize);
-    // Originals left out.
-    if (edit.drop) {
+    // Originals left out, or cut.
+    std::vector<std::uint32_t> cut;
+    if (edit.drop || edit.cut_x > 0.0f) {
         std::vector<std::uint8_t> gone(count, 0);
         for (std::uint32_t i = 0; i < count; ++i) {
             float f[12];
             std::memcpy(f, triangles.data() + i * kTriangleSize + 4u, sizeof f);
-            if (edit.drop(f, f + 9)) { gone[i] = 1; ++dropped; }
+            if (edit.drop && edit.drop(f, f + 9)) { gone[i] = 1; ++dropped; }
+            else if (edit.cut_x > 0.0f && std::max({f[0], f[3], f[6]}) > edit.cut_x) { gone[i] = 1; ++dropped; cut.push_back(i); }
         }
         if (dropped != 0u)
             for (auto &l : lists) l.erase(std::remove_if(l.begin(), l.end(), [&](std::uint32_t i) { return gone[i] != 0; }), l.end());
@@ -537,6 +543,25 @@ std::vector<std::uint8_t> rebuild_hits(const std::vector<std::uint8_t> &src, std
         file(static_cast<std::uint32_t>(o / kTriangleSize), f);
         ++added;
     };
+    for (const std::uint32_t i : cut) {
+        float f[9];
+        std::uint32_t flags;
+        std::memcpy(&flags, triangles.data() + i * kTriangleSize, 4);
+        std::memcpy(f, triangles.data() + i * kTriangleSize + 4u, sizeof f);
+        std::vector<std::array<float, 3>> part;  // the corners before the cut, and where the edges cross it
+        for (int k = 0; k < 9; k += 3) {
+            const float *a = f + k, *b = f + (k + 3) % 9;
+            if (a[0] <= edit.cut_x) part.push_back({a[0], a[1], a[2]});
+            if ((a[0] <= edit.cut_x) != (b[0] <= edit.cut_x)) {
+                const float t = (edit.cut_x - a[0]) / (b[0] - a[0]);
+                part.push_back({edit.cut_x, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t});
+            }
+        }
+        for (std::size_t k = 1; k + 1u < part.size(); ++k) {
+            const float t[9] = {part[0][0], part[0][1], part[0][2], part[k][0], part[k][1], part[k][2], part[k + 1u][0], part[k + 1u][1], part[k + 1u][2]};
+            add(flags, t);
+        }
+    }
     if (edit.copies != nullptr) {
         for (const Placement &pl : *edit.copies) {
             constexpr float kMargin = 60.0f;
@@ -642,13 +667,16 @@ struct Layout {
     std::vector<Copy> copies;
     std::vector<int> hidden;       // village meshes not drawn (their copies still are)
     GroundSpec ground;
-    bool empty() const { return copies.empty() && hidden.empty() && !ground.on; }
+    bool lane = false;             // the lower lane (mhfu_lane.cpp)
+    bool empty() const { return copies.empty() && hidden.empty() && !ground.on && !lane; }
 };
 
 // A layout file, one change a line ('#' starts a comment):
 //   ground [x0 z0 x1 z1 [step]]      new ground over that area (default area if left out)
 //   copy MESH DX DZ [DY|g [TURN]]    a copy of village mesh MESH moved by DX, DZ
 //                                    (DY up, or g: set on the ground), turned TURN degrees
+//   lane                             the lower lane, over a bridge from the ledge
+//                                    beside the Farm Lift (not together with ground)
 //   hide MESH                        village mesh MESH not drawn (copies of it still are;
 //                                    its walls and floor stay)
 // See profiles/mhfu/layouts/README.md.
@@ -705,9 +733,13 @@ bool parse_layout(std::istream &in, Layout &out, std::string &error) {
             const int k = static_cast<int>(mesh);
             if (k < 0 || k >= kVillageMeshes || static_cast<float>(k) != mesh) return fail("hide: the village has meshes 0..21");
             out.hidden.push_back(k);
+        } else if (w[0] == "lane") {
+            if (w.size() != 1) return fail("lane takes no numbers");
+            out.lane = true;
         } else {
-            return fail("unknown word (ground, copy, hide)");
+            return fail("unknown word (ground, lane, copy, hide)");
         }
+        if (out.lane && out.ground.on) return fail("lane and ground cannot be used together");
     }
     return true;
 }
@@ -716,6 +748,8 @@ Layout layout_from_switches() {
     Layout l;
     l.copies = parse_copies();
     l.ground = parse_ground();
+    const char *lane = std::getenv("PSPRECOMP_MHFU_VILLAGE_LANE");
+    l.lane = lane != nullptr && lane[0] == '1' && !l.ground.on;
     return l;
 }
 
@@ -741,8 +775,8 @@ struct LayoutFile {
             std::fprintf(stderr, "[stage] layout %s not used: %s\n", path.c_str(), error.c_str());
             return false;
         }
-        std::fprintf(stderr, "[stage] layout %s: %zu copies, %zu hidden, %s\n", path.c_str(), next.copies.size(), next.hidden.size(),
-                     next.ground.on ? "new ground" : "no new ground");
+        std::fprintf(stderr, "[stage] layout %s: %zu copies, %zu hidden, %s%s\n", path.c_str(), next.copies.size(), next.hidden.size(),
+                     next.ground.on ? "new ground" : "no new ground", next.lane ? ", the lower lane" : "");
         out = std::move(next);
         return true;
     }
@@ -1177,6 +1211,32 @@ void restore_spots(GuestMemory &m, SpotTable &t) {
 // Applies the layout to the village (the game's own model at p, floor and
 // walls blocks at floor and walls), replacing what was applied before.
 std::vector<Placement> g_placed;  // the last build's copies, for the editor
+// The lane, made once a stage load, and whether the camera's zone reaches over
+// it now: only while the hunter is past the end of the ledge, so that in the
+// village it is the game's own.
+Lane g_lane;
+bool g_lane_up = false, g_lane_camera = false;
+
+void lane_camera(GuestMemory &m, const StageEditView &view) {
+    const bool there = g_lane_up && view.hunter && view.hunter_pos[0] > kLaneCameraFrom;
+    if (there == g_lane_camera) return;
+    g_lane_camera = there;
+    restore_camera_zone(m);
+    if (!there) return;
+    // Well past the lane: the zone's south-east edge is a slant, not the box's
+    // corner (with its corner at 18467, 14310 the camera let go at 16320,
+    // 11870; runs lane1, lz_x, lz_z, 2026-12-22).
+    constexpr float kRoom = 6500.0f;
+    GroundSpec box;
+    box.x0 = g_lane.lo[0];
+    box.z0 = g_lane.lo[2];
+    box.x1 = g_lane.hi[0] + kRoom;
+    box.z1 = g_lane.hi[2] + kRoom;
+    Ground heights;
+    heights.heights = {g_lane.lo[1], g_lane.hi[1]};
+    widen_camera_zone(m, g_original, box, heights);
+}
+
 std::uint32_t g_floor_block = 0;   // the village's own floor block (last apply)
 const Ground *g_ground_now = nullptr;  // the new ground the last apply used, if any
 unsigned g_last_build = 0;        // g_vblank of the last apply
@@ -1238,8 +1298,19 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         widen_camera_zone(m, p, spec, ground);
         widen_cloud_ring(m, spec);
     }
+    static std::uint32_t lane_for = 0;
+    static bool lane_ok = false;
+    if (layout.lane && lane_for != p) {
+        lane_ok = make_lane(src, g_lane);
+        lane_for = p;
+        if (lane_ok) std::fprintf(stderr, "[stage] the lower lane: %d houses, %d triangles in %zu groups, %zu floor triangles, %zu walls\n", g_lane.houses,
+                                  g_lane.triangles, g_lane.groups.size(), g_lane.floor.size(), g_lane.walls.size());
+    }
+    g_lane_up = layout.lane && lane_ok;
+    g_lane_camera = false;
     // The sky's other side and the house's open walls (mhfu_map_look.cpp).
     std::vector<ExtraGroup> groups = ground.groups;
+    if (g_lane_up) groups.insert(groups.end(), g_lane.groups.begin(), g_lane.groups.end());
     for (ExtraGroup &g : map_look_groups(src)) groups.push_back(std::move(g));
     // Copies land on the new ground where there is some, else on the village floor.
     Built built = build(src, layout.copies,
@@ -1312,6 +1383,10 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
             }
             return false;
         };
+    if (g_lane_up) {
+        wall_edit.extra = &g_lane.walls;
+        wall_edit.drop = [](const float *f, const float *) { return lane_opens(f); };
+    }
     swap_block(rt, kWallPointer, walls, wall_edit, g_wall_original, g_wall_ours, "walls");
     // The floor is the new ground's alone (copies stand on it, they add none).
     if (!(same_ground && g_floor_ours != 0u && m.load32(kFloorPointer) == g_floor_ours)) {
@@ -1320,6 +1395,10 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         floor_edit.rows = grid_rows;
         floor_edit.extra = &ground.floor;
         if (!ground.floor.empty()) floor_edit.drop = [](const float *f, const float *) { return is_skirt(f); };
+        if (g_lane_up) {
+            floor_edit.extra = &g_lane.floor;
+            floor_edit.cut_x = kLaneFrom;
+        }
         swap_block(rt, kFloorPointer, floor, floor_edit, g_floor_original, g_floor_ours, "floor");
     }
     // Doors and signs of copied (or hidden) pieces. The meshes'
@@ -1800,6 +1879,7 @@ std::string layout_text(const std::vector<std::string> &header) {
             out += "ground " + format_number(g.x0) + " " + format_number(g.z0) + " " + format_number(g.x1) + " " + format_number(g.z1) +
                    " " + format_number(g.step) + "\n";
     }
+    if (g_layout.lane) out += "lane\n";
     for (const int k : g_layout.hidden) out += "hide " + std::to_string(k) + "\n";
     for (const Copy &c : g_layout.copies) {
         out += "copy " + std::to_string(c.mesh) + " " + format_number(c.dx) + " " + format_number(c.dz);
@@ -2241,6 +2321,8 @@ unsigned stage_edit_model_generation() { return g_model_generation; }
 
 std::uint32_t stage_edit_model() { return g_ours; }
 
+bool stage_edit_lane() { return g_layout.lane; }
+
 bool stage_edit_has_layout() { return !(g_file.path.empty() && g_layout.empty()); }
 
 std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups) {
@@ -2301,6 +2383,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
             g_free_later.clear();  // all mod memory goes with the reset
             g_zone = 0;
             g_cloud = 0;
+            g_lane_up = g_lane_camera = false;
         });
     }
     for (std::size_t i = 0; i < g_free_later.size();) {
@@ -2318,6 +2401,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
     // The editor, in the village only (with a file to save to).
     const bool ours_up = g_ours != 0u && p == g_ours;
     follow_doors(m, view, g_placed, ours_up);
+    if (ours_up) lane_camera(m, view);
     if (!g_file.path.empty() && (ours_up || village_pmo(m, p))) {
         editor_vblank(m, ours_up ? g_original : p);
     } else if (g_edit.on) {
@@ -2347,6 +2431,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
         g_ours = 0;
         g_zone = 0;
         g_cloud = 0;
+        g_lane_up = g_lane_camera = false;
     }
     if (!village_pmo(m, p)) return;
     if (p == g_failed_for && !changed) return;

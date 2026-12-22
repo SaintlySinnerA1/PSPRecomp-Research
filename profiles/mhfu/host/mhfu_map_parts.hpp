@@ -88,6 +88,14 @@ inline ExtraGroup faced_group(int mesh, std::uint8_t material, const Bytes &vert
 
 namespace mhfu {
 
+// A triangle of one of a PMO's meshes: corners in the world, UVs in textures,
+// the light baked into it (RGBA4444).
+struct ModelTriangle {
+    struct { float x, y, z, u, v; std::uint16_t colour; } corner[3];
+    std::uint8_t material;
+};
+std::vector<ModelTriangle> model_triangles(const std::vector<std::uint8_t> &pmo, int mesh);
+
 // The backs of Pokke's houses (mhfu_house_backs.cpp).
 void house_backs(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
 
