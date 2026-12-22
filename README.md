@@ -37,6 +37,11 @@ and build of each](docs/evidence/README.md)):
 | ![The hot springs](docs/evidence/mhfu/pokke_hot_springs.jpg) | ![The lower lane](docs/evidence/mhfu/pokke_lower_lane.jpg) | ![A livelier village](docs/evidence/mhfu/pokke_crowd.jpg) |
 | Hot springs with a bathhouse, visitors and stalls | The lower lane, a new street beside the village: its upper street and gate | More villagers and hunters, who walk, talk, shop and take quests |
 
+| In motion (previews; click for the whole clip) | |
+|---|---|
+| [![A walk through the lower lane](docs/evidence/video/lane_tour.webp)](docs/evidence/video/lane_tour.mp4) | [![The Guild Hall with a turning camera](docs/evidence/video/hall_camera.webp)](docs/evidence/video/hall_camera.mp4) |
+| A walk through the whole lower lane: stalls, basins down the stairs, the upper street and the hot springs, with villagers and visitors about | The Guild Hall with the free camera (the original's view is fixed) and a livelier crowd |
+
 | Coded Arms | |
 |---|---|
 | ![Training briefing](docs/evidence/codedarms/training_2000_menu.png) | ![In the training level](docs/evidence/codedarms/training_6400_in_level.png) |

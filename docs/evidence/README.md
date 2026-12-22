@@ -12,9 +12,21 @@ captures (1280×720 JPEG), not scripted test frames, and the later JPEGs of
 Monster Hunter keep a larger size.
 
 Rules (enforced by `tools/publish_check.js`): only here, at most 300 KB each,
-each listed below. No video, no asset dumps, no full-size captures. Game
+each listed below. In `video/` at most four short clips of this project's own
+mods: silent, at most 9 MB each, with a moving preview of at most 4 MB. No
+other video, no asset dumps, no full-size captures. Game
 images belong to their publishers and are shown only to document what this
 project's code does.
+
+## Clips
+
+Scripted runs like the pictures, every second frame saved (30 a second), so
+they run at the game's own speed. No sound.
+
+| Clip | Run, vblanks | Shows |
+|---|---|---|
+| <a href="video/lane_tour.mp4"><img src="video/lane_tour.webp" alt="A walk through the lower lane" width="400"></a><br>[`video/lane_tour.mp4`](video/lane_tour.mp4) (preview: `video/lane_tour.webp`) | `film_lane`, 5,480 to 8,420 | The lower lane from the bridge to the hot springs, by the upper street (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, `PSPRECOMP_MHFU_VILLAGE=1`, seed 8) |
+| <a href="video/hall_camera.mp4"><img src="video/hall_camera.webp" alt="The Guild Hall with a turning camera" width="400"></a><br>[`video/hall_camera.mp4`](video/hall_camera.mp4) (preview: `video/hall_camera.webp`) | `film_hall`, 6,560 to 8,060 | The Guild Hall with the free camera turned a full circle, its crowd from `PSPRECOMP_MHFU_VILLAGE=1` (seed 1) |
 
 ## Monster Hunter Freedom Unite (ULUS-10391 v1.01)
 
@@ -43,6 +55,7 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | <a href="mhfu/pokke_lower_lane.jpg"><img src="mhfu/pokke_lower_lane.jpg" alt="Pokke lower lane" width="320"></a><br>`mhfu/pokke_lower_lane.jpg` | `village_upper`, 6,500 and 9,400 (build of 2026-12-22) | The lower lane, a street of our own beside the village: its upper street and its gate |
 | <a href="mhfu/pokke_hot_springs.jpg"><img src="mhfu/pokke_hot_springs.jpg" alt="Pokke hot springs" width="320"></a><br>`mhfu/pokke_hot_springs.jpg` | `village_bath`, 7,800 (build of 2026-12-22) | The lane's hot springs: three pools on two levels, the bathhouse, a guest under a parasol, a kept stall |
 | <a href="mhfu/pokke_hot_spring_pool.jpg"><img src="mhfu/pokke_hot_spring_pool.jpg" alt="Pokke hot spring pool" width="320"></a><br>`mhfu/pokke_hot_spring_pool.jpg` | `village_bath`, 7,290 (build of 2026-12-22) | The hunter and two bathers in the first pool. The water and steam are the game's own materials |
+| <a href="mhfu/pokke_stair_springs.jpg"><img src="mhfu/pokke_stair_springs.jpg" alt="Pokke stair springs" width="320"></a><br>`mhfu/pokke_stair_springs.jpg` | run `cc_a`, 7,050 (build of 2026-12-22) | Stone basins of hot water step down beside a staircase into a stream; two visitors sit in them, a keepsake stall stands above |
 | <a href="mhfu/gallery_movies.jpg"><img src="mhfu/gallery_movies.jpg" alt="gallery movies" width="320"></a><br>`mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
 | <a href="mhfu/gather_tools.jpg"><img src="mhfu/gather_tools.jpg" alt="gather tools" width="320"></a><br>`mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
 | <a href="mhfu/aim_bow.jpg"><img src="mhfu/aim_bow.jpg" alt="aim bow" width="320"></a><br>`mhfu/aim_bow.jpg` | `aim_bow_a` | The ranged aim bot: a bow (Hunter's Bow I) held on a Popo every frame by `aim_at`, arrows landing from one spot (`PSPRECOMP_HUNT_AIM`) |

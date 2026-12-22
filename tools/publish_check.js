@@ -36,6 +36,7 @@ const forbiddenPath = [
     [/(^|\/)(shots_[^/]*|golden|runs|captures|ram_dump[^/]*|frame_dump[^/]*)\//, "test output / captures"],
     [/\/re\/out\//, "RE database built from game bytes"],
     [/\.(erf|gff|mmh|msh|mdb|dds)$/i, "third-party game asset"],
+    [/^(?!docs\/evidence\/video\/[^/]+\.mp4$).*\.(mp4|mov|webm|mkv|avi)$/i, "video outside docs/evidence/video/"],
     [/(^|\/)(\.env(\..*)?|credentials[^/]*\.json|secrets[^/]*\.json|settings\.local\.json|local\.games\.psd1)$/, "credentials or machine-local settings"],
     [/\.(pem|key|pfx)$/i, "private key"],
 ];
@@ -44,6 +45,7 @@ const allowedBinary = [
     /^profiles\/vcs\/third_party\/ffmpeg\//, /^third_party\//,
     /\.spv$/,                                              // compiled shaders; the sources sit beside them
     /^profiles\/vcs\/data\/VCSProject2DFX_Lights\.bin$/,   // from Project2DFX (MIT): tools/import_project2dfx_lights.py
+    /^docs\/evidence\/video\/[^/]+\.(mp4|webp)$/,          // our own short clips of the mods, limits below
 ];
 const kMaxBytes = 2 * 1024 * 1024;
 
@@ -145,6 +147,16 @@ for (const [path, blob, where] of entries) {
         const listed = git("ls-files", "docs/evidence/README.md").toString().trim() !== "" &&
             git("show", ":docs/evidence/README.md").toString().includes(path.slice("docs/evidence/".length));
         if (!listed) problems.push(`${where} ${path}: evidence image not listed in docs/evidence/README.md`);
+    }
+    // Short silent clips of our own mods (the owner, 2026-12-22), and the
+    // moving previews that pages can show: few, small and listed.
+    if (/^docs\/evidence\/video\//.test(path) && where === "index") {
+        const size = Number(git("cat-file", "-s", blob).toString().trim());
+        const limit = /\.mp4$/i.test(path) ? 9 : /\.webp$/i.test(path) ? 4 : 0;   // MB
+        if (size > limit * 1024 * 1024) problems.push(`${where} ${path}: over ${limit} MB, or not an .mp4 or .webp`);
+        if (/\.mp4$/i.test(path) && git("cat-file", "blob", blob).includes("mp4a")) problems.push(`${where} ${path}: has a sound track (clips are silent)`);
+        if (!git("show", ":docs/evidence/README.md").toString().includes(path.slice("docs/evidence/".length))) problems.push(`${where} ${path}: clip not listed in docs/evidence/README.md`);
+        if (git("ls-files", "docs/evidence/video").toString().split("\n").filter((p) => /\.mp4$/i.test(p)).length > 4) problems.push(`${where} ${path}: more than 4 clips`);
     }
 }
 

@@ -173,9 +173,8 @@ or off. A deliberate stop at 16450 now fails. Semaphore 769 cleared
 normally across the stage load in both traces. See the
 [testing guide](docs/TESTING.md#running).
 
-Pushed to the public repository on 2026-12-22 up to 54ad082 (public main
-3552c59). The copied house's way out, Living World milestone 03 and the
-lower lane are local only.
+Pushed to the public repository on 2026-12-22, the lower lane and two short
+clips included (`docs/evidence/video/`).
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
