@@ -358,3 +358,34 @@ alone cannot establish a lost signal. No sound or scheduling changes.
 If the freeze returns, keep the failing run under its own tag. Capture
 the first stop, last advancing vblank and stage transitions. Compare
 pending waits and signals with these traces before changing the scheduler.
+
+### 11. Shared host tests (done 2026-12-22, cb63ffe and 1355ccf)
+
+**For Opus.** Review the [host tests](TESTING.md#shared-host-tests) on
+`codex/framework-research` from c9804ac. Rebuild both native games. No
+profile edits, guest regeneration or new dependencies. Enable both test
+options in a native profile build to include `host_psp`.
+
+- **cb63ffe** adds four game-independent tests for the adapter API,
+  transforms, navigation and collision. A failed empty rebuild left
+  links from the previous area. The new grid must have zero links.
+  A segment crossing the common edge of two triangles returned ten
+  hits. Sorting equal distances by triangle groups repeat visits
+  before deduplication. Both tests failed on the old code and passed
+  with the fixes.
+- **1355ccf** connects the shared PSP self-test to CTest before boot.
+  On both original builds the dormant test expected a VCS-specific
+  release address. The shared host releases after the exact submitter
+  thread and handoff PC dispatch. The replacement checks 16- and
+  272-byte reads against both wrong-thread and wrong-PC controls.
+  The legacy VCS profile is unchanged. A new semaphore case verifies
+  that one unit cannot wake a two-unit waiter, then checks preemption
+  and both return contexts on the second signal.
+
+A clean Debug build passed 4/4 standalone targets without Node or a
+profile. Default and production fast-path Release builds passed 13/13
+each, including the two renderer tests. The two profile builds passed
+12/12 each, including `host_psp`. All 34 MHFU and both Coded Arms
+scenarios passed with exact stops and 488,458 presentations in total.
+Saves were isolated, nine scripted scenarios used a private hidden
+window, and desktop input and audio output were off.
