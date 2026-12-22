@@ -20,6 +20,45 @@ script plus what it must see.
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
+## Shared host tests
+
+Four native CTest targets use synthetic inputs. They need no profile,
+game files, Node, display or GPU. From the repository root, with a C++20
+compiler on PATH, run
+
+```sh
+cmake -S . -B build/host-tests -G Ninja -DPSPRECOMP_BUILD_TESTS=ON
+cmake --build build/host-tests --target host_adapter host_navigation host_collision host_transforms
+ctest --test-dir build/host-tests -R "^host_" --output-on-failure
+```
+
+| Target | Checks |
+|---|---|
+| `host_adapter` | Profile selection, capability names, optional queries and the difference between callable and hookable addresses |
+| `host_navigation` | Routes around obstacles, clearance, overlapping floors, water, ledges, climbable strips and rebuilding an empty area |
+| `host_collision` | Two-sided segment hits, ordering and limits, shared edges, tangent spheres and clearing old geometry |
+| `host_transforms` | Model placement, local pitch, hierarchy order and interpolation between equivalent quaternion keys |
+
+### Shared PSP self-test
+
+In an existing native MHFU or Coded Arms build, enable both test options
+and rebuild the game target. The example uses MHFU. Substitute the local
+build path and `CodedArmsNative` as appropriate.
+
+```sh
+cmake -S . -B build/mhfu -DPSPRECOMP_BUILD_TESTS=ON -DPSPRECOMP_BUILD_PROFILE_TESTS=ON
+cmake --build build/mhfu --target MHFUNative
+ctest --test-dir build/mhfu -R "^host_psp$" --output-on-failure --no-tests=error
+```
+
+`host_psp` runs the linked host with `--host-self-test` before game startup.
+Building the profile still requires its generated sources. Running the
+test uses synthetic guest memory and virtual media, with desktop input,
+audio output and the window off. It exercises the scheduler, semaphore
+handoff, virtual disc reads, callbacks, graphics context and media HLE.
+The command-line switch is compiled only for native test-enabled profile
+builds. Run both games' full regressions after shared code changes.
+
 ## Setting up a machine
 
 1. Build the games (`build_all.sh` or CMake per profile, see the profile READMEs).

@@ -148,6 +148,14 @@ void validate_game_root(const std::filesystem::path &root) {
 } // namespace
 
 int main(int argc, char **argv) {
+#ifdef PSPRECOMP_HOST_SELF_TESTS
+    if (argc == 2 && std::string(argv[1]) == "--host-self-test") {
+        std::string error;
+        if (vcs::run_profile_self_tests(error)) return 0;
+        std::cerr << "Shared PSP host self-test failed: " << error << '\n';
+        return 1;
+    }
+#endif
 #ifdef _WIN32
     SetUnhandledExceptionFilter(&vcs_unhandled_exception_filter);
 #endif

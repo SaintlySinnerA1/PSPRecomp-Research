@@ -172,7 +172,11 @@ void CollisionWorld::segment_all(const Vec3 &a, const Vec3 &b, std::vector<Colli
             hits.push_back(hit);
         });
     }
-    std::sort(hits.begin(), hits.end(), [](const CollisionHit &x, const CollisionHit &y) { return x.t < y.t; });
+    // Different triangles can share a hit on an edge. Group repeated visits
+    // to the same triangle before unique, even when their distances tie.
+    std::sort(hits.begin(), hits.end(), [](const CollisionHit &x, const CollisionHit &y) {
+        return x.t == y.t ? x.triangle < y.triangle : x.t < y.t;
+    });
     hits.erase(std::unique(hits.begin(), hits.end(), [](const CollisionHit &x, const CollisionHit &y) { return x.triangle == y.triangle; }),
                hits.end());
     if (hits.size() > max) hits.resize(max);

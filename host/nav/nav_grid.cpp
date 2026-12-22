@@ -60,6 +60,7 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
     width_ = depth_ = 0;
     cells_.clear();
     layers_.clear();
+    links_.clear();
     float min_x = std::numeric_limits<float>::max(), min_z = min_x, max_x = -min_x, max_z = -min_x;
     for (const auto &t : triangles) {
         if (t.kind != CollisionTriangle::Kind::Solid || t.normal.y < settings_.floor_min_normal_y) continue;

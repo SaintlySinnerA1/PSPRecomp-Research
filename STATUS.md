@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-22*
 
 ---
 
@@ -128,6 +128,13 @@ and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
 pieces only, the owner's choice). Next for the game: the owner's lower-lane
 plan, after a play test.
 
+**Shared host tests (2026-12-22).** Four [standalone tests](docs/TESTING.md#shared-host-tests)
+cover adapters, navigation, collision and transforms (merged from the
+research branch). Empty navigation rebuilds now clear ledge links. Segment queries
+return each triangle once even when several hits share a distance.
+The shared PSP self-test now runs in both test-enabled game builds.
+All 36 game scenarios passed.
+
 **Regression stops.** A run keeps its first runtime stop, and a test
 checks the exact target vblank. Rebuild both games with the
 updated runner. The earlier abandon freeze near vblank 11500 remains
@@ -156,7 +163,7 @@ change to shared code is checked against it.
 4. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 5. **Ways of working** (review of DS-930, 2026-12-20): next a backup
-   remote, scratch tools moved into tools/, host unit tests, a "Tested:"
+   remote, scratch tools moved into tools/, a "Tested:"
    line in commits, fresh-context review of shared-host changes.
 
 ## Waiting on a person
@@ -174,7 +181,7 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-21. No issues or pull requests updated since
+- **Last checked:** 2026-12-22. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 
