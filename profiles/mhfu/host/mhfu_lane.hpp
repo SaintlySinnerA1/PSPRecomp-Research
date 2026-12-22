@@ -37,17 +37,23 @@ float lane_length();
 // Up the first (0) or second (1) stair to the upper street: 0 on the lane
 // before it, 1 on the street above.
 LanePlace lane_stair(int stair, float up);
-// A stall's counter (0 to 2), this far out from its middle, towards the lane.
-constexpr int kLaneStalls = 5;
-LanePlace lane_stall(int stall, float out);
-float lane_stall_at(int stall);   // along the lane
-float lane_stall_off(int stall);
+// The great steps, down from the road to the springs: so far down them, and to
+// their open side, where the pools are. A landing begins every 312.
+LanePlace lane_way(float down, float aside);
+constexpr int kLaneGreat = 4;
+constexpr float kLaneTier = 312.0f;
+// A stall's counter, this far out from its middle and aside: five by the lane,
+// then one on each of the great steps' landings.
+constexpr int kLaneStalls = 5 + kLaneGreat;
+LanePlace lane_stall(int stall, float out, float aside = 0.0f);
 // Whether a home's walls stand between two points.
 bool lane_house_between(float ax, float ay, float az, float bx, float by, float bz);
 // The hot springs: a pool's middle along the lane and off it, and half its size.
 struct LanePool { float at, off, along, across; };
-constexpr int kLanePools = 3;
-LanePool lane_pool(int pool);
+// Three old ones, then the great steps' four. A place in one, from its middle
+// (-1 to 1 each way; 1 across is the side one steps in from).
+constexpr int kLanePools = 3 + kLaneGreat;
+LanePlace lane_in_pool(int pool, float along, float across);
 // The basins that step down beside each stair: the lowest (0) by its front,
 // where one sits, the others by their middle.
 constexpr int kLaneCascades = 2;
@@ -57,7 +63,7 @@ float lane_cascade_floor(int cascade, int tier);   // what one sits on in it
 constexpr float kLaneFootBathAt = 5010.0f, kLaneFootBathOff = -215.0f;
 // The benches under the parasols, which look south.
 struct LaneSeat { float at, off; };
-constexpr LaneSeat kLaneSeats[] = {{3620.0f, -1010.0f}, {4900.0f, -1070.0f}};
+constexpr LaneSeat kLaneSeats[] = {{3640.0f, -1560.0f}, {4900.0f, -1070.0f}};
 // In front of a house's door (0 the family's, 1 the hunters' cottage, 9 the
 // bathhouse), out from its wall.
 LanePlace lane_door(int house, float out);

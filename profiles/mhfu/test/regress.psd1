@@ -476,9 +476,8 @@
             # The basins beside the stairs (LEARNINGS 2026-12-22 "Basins down
             # the stairs, and a stream"): past the egg stall and over the
             # planks, against the lowest basin, which holds, then up the stair
-            # beside it to the stall on the upper street. Four sit in the
-            # basins; at first they stood under their floors (150 samples
-            # each /sunk, run ca_a), then stood up in them (motion 659, cb_a).
+            # beside it to the stall on the upper street. Felynes bathe in
+            # the basins (people did until the great steps; see village_bath).
             Name     = 'village_springs'
             Stop     = 7600
             FromSave = 'save_trained'
@@ -486,25 +485,26 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14839,11512;15090,11675;15160,11501;15227,11199;15160,11501;15427,11635;15574,10798;15901,10827;15907,10752'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(6150, 6800, 7500)
-            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', ' 1\.45:[^ ]*/stand#609', ' 1\.48:[^ ]*/stand#609')
+            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', '= scene 1 record 12 \(type 0C[^\n]* at 15200,-165,11173', '= scene 1 record 12 \(type 0C[^\n]* at 16383,6,11057')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached 11 ', 'stuck at [^ ]* before ([1-9]|10|1[2-6]) ')
             TimeoutMin = 15
         },
         @{
-            # The lane's hot springs (LEARNINGS 2026-12-22 "The hot spring"):
-            # into the first pool, where one stands 92 lower, out, down the
-            # stones to the wide one on the shelf, whose far edge holds, and out.
-            # Bathers and visitors come and go, the stalls are kept, nobody
-            # stands in the ground or in the air (227 samples each did, run hs_b).
+            # The lane's hot springs (LEARNINGS 2026-12-22 "The great steps"):
+            # the rail over them holds; under the arch, into the top pool, whose
+            # far wall holds, down the four flights, past the shelf into the
+            # wide old pool, whose far edge holds, and out. Bathers and visitors
+            # come and go, the stalls are kept, nobody stands in the ground or
+            # in the air.
             Name     = 'village_bath'
-            Stop     = 9000
+            Stop     = 10000
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
-            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16532,11818;16862,11677;17140,11564;17333,11513;17377,11708;17413,11869;17436,11972;17490,12216;17430,11947;17694,11904;17807,11931;17811,12101;17813,12331;17677,12577;17624,12679;17652,12816;17764,13364;17624,12679'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16862,11677;17333,11513;17429,11943;17333,11513;16862,11677;16200,11960;16085,12100;16150,12450;16217,12500;16201,12566;16000,12850;15730,13260;16201,12566;16217,12500;16467,12688;16716,12875;16966,13062;17210,13220;17393,12830;17468,12599;17624,12679;17652,12816;17764,13364;17624,12679'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
-            ShotAt   = @(6700, 7290, 7800, 8950)
-            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ reached 19 \(17490,12216\)', '\[walk\] vblank=\d+ reached 27 \(17652,12816\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 28 \(17764,13364\)', '\[walk\] vblank=\d+ reached 29 \(17624,12679\)', 'record \d+ comes out of the bathhouse', 'record \d+ soaks in the hot spring', 'visitor \d+ at a stall', 'visitor \d+ rests at the foot bath', 'visitor \d+ sits under a parasol')
-            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached 28 ', 'stuck at [^ ]* before ([1-9]|1\d|2[0-7]|29) ')
+            ShotAt   = @(7000, 8000, 8600, 9100, 9900)
+            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(16000,12850\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15730,13260\)', '\[walk\] vblank=\d+ reached 29 \(17210,13220\)', '\[walk\] vblank=\d+ reached 33 \(17652,12816\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 34 \(17764,13364\)', '\[walk\] vblank=\d+ reached 35 \(17624,12679\)', 'record \d+ comes out of the bathhouse', 'record \d+ soaks in the hot spring', 'visitor \d+ at a stall', 'visitor \d+ rests at the foot bath', 'visitor \d+ sits under a parasol', ' 1\.49:[^ ]*/stand#609', ' 1\.53:[^ ]*/stand#609')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (14|23|34) ', 'stuck at [^ ]* before ([1-9]|1[0-35-9]|2[0-24-9]|3[0-35]) ')
             TimeoutMin = 15
         },
         @{

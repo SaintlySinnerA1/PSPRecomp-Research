@@ -5280,3 +5280,35 @@ MHFU 38/38 (sweep tag lane1).
   everybody): leave it off when timing.
 - Regression `village_springs`; the walk of `village_upper` goes up the moved
   stair.
+
+## 2026-12-22: The great steps
+
+- The owner, of the basins by the stairs: "I want them a lot bigger ... proper
+  stair stalls along the path downwards? Those existing pools near the stairs
+  could just be for the cats ... The proper ones ... heading downwards to the
+  already existing pool spot".
+- **The dell** (`dell`): the land south of the road now goes down 330 behind a
+  stone wall (`bank`, with a rail that holds), and the three old pools lie at
+  the bottom. The road, the yard and the village are as they were.
+- **The way** (`kHead`, `way`, `great_steps`) has directions of its own: u down
+  it, v to its open side. Four landings 312 apart, a flight of 82 down after
+  each. On one side of a landing a stall, on the other a pool of about 296 by
+  630, four times and more the size of a basin each way. The land is dug out
+  under the pools, landings and flights, as its coarse grid came up through
+  them.
+- **The stream** ends at 2,725 now and feeds the first great pool: this undoes
+  "it cannot run to the big pools", as these begin at the lane's lowest place.
+- **People:** all go to the springs by the steps. Nine stalls (`lane_stall`),
+  seven pools (`lane_in_pool`); five sit in the great pools all day.
+- **Felynes in the basins** are copies of record 12 with one step, its pause
+  (0x7B), and stay where they are put. Their basins' floors are 48 under the rim.
+- **Two faults found on the way.** Our record array held 60, the plan came to
+  exactly that, and the two Felynes that walk the plaza, added last, were
+  silently left out: it holds 90 now (0x900 bytes a scene). And the bathhouse's
+  roof covered the third stall: it moved 55 along and is smaller.
+- **Frame time** (one run each, a game frame is two vblanks): on the second
+  landing 19.7 ms (p99 25.2), on the old shelf 16.0 (20.4). The shelf was 26.7
+  before; its view has changed, so the two are not the same picture.
+- Regression: `village_bath` walks it all (the rail, the first pool and its far
+  wall, the four flights, the wide old pool). `village_springs` looks for the
+  Felynes.

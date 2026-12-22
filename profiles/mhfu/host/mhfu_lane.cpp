@@ -200,7 +200,7 @@ constexpr float kPathHalf = 150.0f;
 // how far under the lane it lies. (The lane bends, so out there a step along
 // is a third of one on the lane: hence 620 for a pool some 230 to each side.)
 struct Pool { float s, off, along, across, drop; };
-constexpr Pool kPools[] = {{4200, -700, 285, 215, 0}, {5015, -650, 195, 180, 0}, {4250, -1360, 620, 180, 75}};
+constexpr Pool kPools[] = {{4225, -700, 262, 215, 330}, {5015, -650, 195, 180, 330}, {4350, -1360, 520, 180, 405}};
 constexpr float kBathAt = kPools[0].s, kBathDeep = 92.0f;
 float pool_shape(float t) { return 1.0f + 0.07f * std::sin(3.0f * t + 0.5f) + 0.045f * std::sin(5.0f * t); }
 // How far out of a pool's middle: 1 at its edge.
@@ -225,7 +225,9 @@ Vec uphill(const Row &r) {
 Vec across(const Row &r, float off) { return off <= kPathHalf ? r.p + r.north * off : r.p + r.north * kPathHalf + uphill(r) * (off - kPathHalf); }
 // How far the land reaches either side, and how far one can walk.
 float ends(float s) { return smooth(-250.0f, 700.0f, s) * smooth(length() + 250.0f, length() - 700.0f, s); }
-float south(float s) { return 260.0f + 170.0f * ends(s) + 480.0f * smooth(750.0f, 350.0f, std::fabs(s - kYardAt)) + 690.0f * smooth(1240.0f, 940.0f, std::fabs(s - 4300.0f)) + 790.0f * smooth(1050.0f, 780.0f, std::fabs(s - 4300.0f)) + 40.0f * std::sin(s / 310.0f); }
+float south_of(float s) { return 260.0f + 170.0f * ends(s) + 480.0f * smooth(750.0f, 350.0f, std::fabs(s - kYardAt)) + 690.0f * smooth(1240.0f, 940.0f, std::fabs(s - 4300.0f)) + 790.0f * smooth(1050.0f, 780.0f, std::fabs(s - 4300.0f)) + 40.0f * std::sin(s / 310.0f); }
+// And wide enough for the great steps' pools, east of the yard.
+float south(float s) { return std::max(south_of(s), 430.0f + 1720.0f * smooth(2300.0f, 2850.0f, s) * smooth(3900.0f, 3300.0f, s)); }
 // To the north it stays wide to its east end, where the palisade closes it.
 float north(float s) { return 420.0f + 1780.0f * smooth(-250.0f, 700.0f, s) + 70.0f * std::sin(s / 420.0f); }
 float walk_south(float s) { return south(s) - 90.0f; }
@@ -280,8 +282,46 @@ constexpr House kHouses[] = {
     {4540, 1640, -6, 280, 205, 315, 600, 0, 0b0010, 150, 0, true},
     {5330, 1690, 3, 265, 200, 305, 580, 1, 0b0001, 0, 0, true},
     // The bathhouse, its door to the pool.
-    {3545, -570, 90, 200, 150, 262, 450, 0, 0b0010, 0, 0, true},
+    {3600, -542, 90, 168, 145, 250, 425, 0, 0b0010, 0, 0, true},
 };
+
+// The great steps (the owner, 2026-12-22, of the basins by the stairs: "I want
+// them a lot bigger ... The proper ones, I think should be heading downwards to
+// the already existing pool spot"): from the road down to the springs, which
+// lie in a dell 330 below it. A way of its own directions: u down it, v to its
+// open side. A tier is a landing, with a stall on the one side and a pool on
+// the other, and the flight down to the next.
+constexpr float kDown = 330.0f, kTierLong = 312.0f, kLanding = 180.0f, kWayHalf = 120.0f, kPadOut = -410.0f;
+constexpr int kGreat = 4;
+constexpr float kWayStallU = 84.0f, kWayStallV = -300.0f;   // a stall, from its landing's upper edge
+constexpr Vec kHead{16150, 0, 12450}, kAlongWay{0.8f, 0, 0.6f}, kOpenWay{-0.6f, 0, 0.8f};
+constexpr float kHeadAt = 2850.0f;   // where one leaves the road for them
+constexpr float kGreatU = 150.0f, kGreatV = 455.0f, kGreatHalfU = 148.0f, kGreatHalfV = 315.0f, kGreatDeep = 92.0f;
+std::pair<float, float> on_way(const Vec &p) { const Vec d{p.x - kHead.x, 0, p.z - kHead.z}; return {dot(d, kAlongWay), dot(d, kOpenWay)}; }
+float great_level(int tier) { static const float top = row_at(2900.0f).p.y; return top - kDown * static_cast<float>(tier) / kGreat; }
+Vec way(float u, float v, float y) { Vec p = kHead + kAlongWay * u + kOpenWay * v; p.y = y; return p; }
+// A pool's edge at an angle: 0 down the way, a quarter turn to the open side.
+Vec great_edge(int tier, float t, float out, float y) {
+    const float c = std::fabs(std::cos(t)), s = std::fabs(std::sin(t));
+    const float r = out * std::pow(c * c * c + s * s * s, -1.0f / 3.0f) * (1.0f + 0.025f * std::sin(5.0f * t + static_cast<float>(tier) * 1.7f));
+    return way(kTierLong * static_cast<float>(tier) + kGreatU + kGreatHalfU * r * std::cos(t), kGreatV + kGreatHalfV * r * std::sin(t), y);
+}
+// The wall that holds the road over the dell: how far out its top is.
+bool on_steps(const Vec &p, float more = 0.0f) {   // the way's own stone, pools and pads
+    const auto [u, v] = on_way(p);
+    return u > -12.0f - more && u < kTierLong * kGreat + 8.0f + more && v > kPadOut - 10.0f - more && v < kGreatV + kGreatHalfV * 1.07f + more;
+}
+float bank(float s) { return std::min(330.0f, 0.62f * south(s)); }
+float dell(float s, float off) {
+    const float past = std::clamp((-off - bank(s)) / kBatter, 0.0f, 1.0f) * smooth(5480.0f, 5280.0f, s) * smooth(2450.0f, 2600.0f, s);
+    if (past <= 0.0f) return 0.0f;
+    const auto [u, v] = on_way(across(row_at(s), off));
+    const float down = std::clamp(kDown * (u + 20.0f + 1.8f * std::max(0.0f, -v - 430.0f)) / (kTierLong * kGreat), 0.0f, kDown);
+    // Out of the way of the pools' beds.
+    const float under = 130.0f * smooth(-60.0f, 20.0f, u) * smooth(1330.0f, 1245.0f, u) * smooth(30.0f, 150.0f, v) * smooth(890.0f, 770.0f, v);
+    const float way_under = 60.0f * smooth(-40.0f, 30.0f, u) * smooth(kTierLong * kGreat + 5.0f, kTierLong * kGreat - 60.0f, u) * smooth(kPadOut - 60.0f, kPadOut + 20.0f, v) * smooth(150.0f, 90.0f, v);
+    return (down + std::max(under, way_under)) * past;
+}
 
 float ground_only(float s, float off) {
     const float lane = row_at(s).p.y, edge = std::fabs(off);
@@ -289,6 +329,7 @@ float ground_only(float s, float off) {
     y += rise(s) * std::clamp((off - foot(s)) / kBatter, 0.0f, 1.0f);                       // the terrace
     y -= smooth(220.0f, 520.0f, -off) * 25.0f * smooth(500.0f, 900.0f, std::fabs(s - kYardAt));  // falls away to the south
     y += smooth(kPathHalf, 420.0f, edge) * smooth(600.0f, 900.0f, std::fabs(s - kYardAt) + (off > 0.0f ? 600.0f : 0.0f)) * (12.0f * std::sin(s / 170.0f + off / 260.0f) + 8.0f * std::sin(off / 130.0f - s / 330.0f));
+    y -= dell(s, off);
     for (const Pool &q : kPools)
         if (const float out = bath_out(q, s, off); out < 2.0f) {   // level round the pool, and the pool itself
             y = std::lerp(row_at(q.s).p.y - 5.0f - q.drop, y, smooth(1.4f, 2.0f, out));
@@ -325,11 +366,16 @@ constexpr Cascade kCascades[] = {{1794, 100}, {3194, 97}};
 // front is the terrace's wall.
 constexpr float kTierFront[] = {370, 500, 620, 740, 855, 945}, kTierHigh[] = {52, 132, 216, 300, 372};
 constexpr int kTiers = 5;
+// The lowest is for people's feet; the others, since the great steps, are the Felynes'.
+float basin_deep(int tier) { return tier == 0 ? 87.0f : 48.0f; }
 float tier_rim(const Cascade &q, int k) { return place(q.s, kTierFront[0]).y + kTierHigh[k]; }
 // The stream it leads to: under the road, along its open side to the lowest
-// place on the lane, and there over the ledge. The lane rises towards the
-// pools, so it cannot run to them.
-constexpr float kStreamOff = -188.0f, kStreamEnd = 2850.0f, kStreamHalf = 25.0f;
+// place on the lane, and into the first of the great pools.
+constexpr float kStreamOff = -188.0f, kStreamEnd = 2725.0f, kStreamHalf = 25.0f;
+float stream_y(float s, float off) {   // near the first pool the land is dug out from under it
+    const float y = place(s, off).y;
+    return off < -520.0f ? std::max(y, great_level(0) - 6.0f) : y;
+}
 std::vector<Vec> stream_line(int k) {
     const float s = kCascades[k].s, way = k == 0 ? 1.0f : -1.0f;
     std::vector<Vec> out;   // x along, z off
@@ -338,8 +384,8 @@ std::vector<Vec> stream_line(int k) {
     for (float a = s + way * 50.0f; (kStreamEnd - a) * way > 40.0f; a += way * 55.0f) out.push_back({a, 0, kStreamOff + 9.0f * std::sin(a / 90.0f)});
     if (k == 0) {
         out.push_back({kStreamEnd - 14.0f, 0, kStreamOff - 14.0f});
-        for (float o = kStreamOff - 60.0f; o > -south(kStreamEnd); o -= 45.0f) out.push_back({kStreamEnd + 8.0f * std::sin(o / 50.0f), 0, o});
-        out.push_back({kStreamEnd, 0, -south(kStreamEnd) - 4.0f});
+        for (float o = kStreamOff - 60.0f; o > -700.0f; o -= 45.0f) out.push_back({kStreamEnd + (o - kStreamOff) * 0.055f + 7.0f * std::sin(o / 50.0f), 0, o});
+        out.push_back({kStreamEnd - 28.0f, 0, -706.0f});
     } else {
         out.push_back({kStreamEnd, 0, kStreamOff - 8.0f});
     }
@@ -368,6 +414,7 @@ public:
         for (const Cascade &q : kCascades) cascade(q);
         stream();
         for (const Stall &q : kStalls) stall(q);
+        for (int k = 0; k < kGreat; ++k) stall(way_stall(k), kWayWares[k]);
         for (const float s : {1640.0f, 4640.0f, 5420.0f}) bunting(s);
         growth(pmo);
         rail();
@@ -400,6 +447,7 @@ private:
     // Two walkable triangles, wound so that their normals point up.
     void floor(const Vec &a, const Vec &b, const Vec &c, const Vec &d) {
         for (auto t : {std::array{a, b, c}, std::array{a, c, d}}) {
+            if (std::fabs(cross(t[1] - t[0], t[2] - t[0]).y) < 1.0f) continue;
             if (cross(t[1] - t[0], t[2] - t[0]).y < 0.0f) std::swap(t[1], t[2]);
             out_.floor.push_back({0x10300u, {t[0].x, t[0].y, t[0].z, t[1].x, t[1].y, t[1].z, t[2].x, t[2].y, t[2].z}});
         }
@@ -424,11 +472,14 @@ private:
 
     void land() {
         const auto &rs = rows();
-        constexpr std::size_t kSouth = 16;   // rows of ground to the south
+        constexpr std::size_t kSouth = 18, kBankColumn = kSouth - 3u;   // rows of ground to the south
         const auto offsets = [](float s) {
             const float a = south(s), b = north(s);
             std::vector<float> o{-a};
-            for (std::size_t k = 1; k < kSouth; ++k) o.push_back(-std::lerp(a, kPathHalf, static_cast<float>(k) / static_cast<float>(kSouth)));
+            const float w = bank(s);
+            for (std::size_t k = 1; k <= kBankColumn; ++k) o.push_back(-std::lerp(a, w + kBatter, static_cast<float>(k) / static_cast<float>(kBankColumn)));
+            o.push_back(-w);
+            o.push_back(-(w + kPathHalf) * 0.5f);
             o.push_back(-kPathHalf);
             o.push_back(kPathHalf);
             const float f = stair_foot(s), e = foot(s), top = brink(s), left = b - top;
@@ -458,7 +509,9 @@ private:
                     continue;
                 }
                 if (c == kWallColumn && e.y - b.y > 30.0f) { retaining(a, b, e, d, rs[j].s, rs[j + 1u].s); continue; }
-                floor(a, b, e, d);
+                if (c == kBankColumn && std::max(d.y - a.y, e.y - b.y) > 30.0f) { retaining(a, b, e, d, rs[j].s, rs[j + 1u].s); continue; }
+                const auto covered = [](const Vec &p) { const auto [u, v] = on_way(p); return u > 5.0f && u < kTierLong * kGreat - 8.0f && v > kPadOut + 8.0f && v < kGreatV + 270.0f; };
+                if (!(c < kBankColumn && covered(a) && covered(b) && covered(d) && covered(e))) floor(a, b, e, d);
                 const float l = shade(a, b, d);
                 if (c == kPathColumn || (c == kUpperPath && rs[j].s > 480.0f && rs[j + 1u].s < length() - 200.0f)) {
                     const float u0 = rs[j].s / 300.0f, u1 = rs[j + 1u].s / 300.0f;
@@ -534,12 +587,11 @@ private:
     }
     // ---- The terrace ----
     // One row's width of a stair: the slope one walks, and the steps drawn on it.
-    void steps(const Vec &a, const Vec &b, const Vec &c, const Vec &d) {
+    void steps(const Vec &a, const Vec &b, const Vec &c, const Vec &d, int n = 19) {
         floor(a, b, c, d);
-        constexpr int n = 19;
         const auto at = [&](const Vec &from, const Vec &to, int k, int level) {
-            Vec p = from + (to - from) * (static_cast<float>(k) / n);
-            p.y = std::lerp(from.y, to.y, (static_cast<float>(level) + 0.35f) / n);
+            Vec p = from + (to - from) * (static_cast<float>(k) / static_cast<float>(n));
+            p.y = std::lerp(from.y, to.y, (static_cast<float>(level) + 0.35f) / static_cast<float>(n));
             return p;
         };
         const auto stone = [&](const Vec &p, const Vec &q, const Vec &r, const Vec &s, float v0, float v1, float light) {
@@ -763,6 +815,8 @@ private:
         const auto on = [&](int k, float r) { Vec p = at(6.2831853f * static_cast<float>(k % n) / static_cast<float>(n), r); p.y = on_ground(p) + lift; return p; };
         const int m = in > 0.0f ? 2 : 3;
         for (int k = 0; k < n; ++k) {
+            if (on_steps(at(6.2831853f * static_cast<float>(k) / static_cast<float>(n), full)) || on_steps(at(6.2831853f * static_cast<float>((k + 1) % n) / static_cast<float>(n), full)) ||
+                on_steps(at(6.2831853f * static_cast<float>(k) / static_cast<float>(n), out)) || on_steps(at(6.2831853f * static_cast<float>((k + 1) % n) / static_cast<float>(n), out))) continue;
             const float v0 = static_cast<float>(k) * 0.4f, v1 = static_cast<float>(k + 1) * 0.4f;
             m_.quad(kDirtEdge, {on(k, out), 0.02f, v0, c.light, c.blue, c.red}, {on(k + 1, out), 0.02f, v1, c.light, c.blue, c.red}, {on(k + 1, full), 0.6f, v1, c.light, c.blue, c.red}, {on(k, full), 0.6f, v0, c.light, c.blue, c.red});
             for (int j = 0; j < m; ++j) {
@@ -797,13 +851,15 @@ private:
                 const int seed = static_cast<int>(q.s) + 7000 + k * 19;
                 const float t = 6.2831853f * (static_cast<float>(k) + 0.5f * hash(seed)) / static_cast<float>(n);
                 const auto [s, o] = bath_edge(q, t, 1.0f + wide * (0.62f + 0.42f * hash(seed + 3)));
-                if (o < 40.0f - south(s)) continue;
+                if (o < 40.0f - south(s) || on_steps(place(s, o), 30.0f)) continue;
                 Vec p = place(s, o);
                 p.y = on_ground(p);
                 flag(p, 24.0f + 13.0f * hash(seed + 4), seed);
             }
         }
         trodden(kFootBathAt, kFootBathOff, 270.0f, 125.0f, kWet);
+        trodden(kHeadAt, -330.0f, 125.0f, 170.0f, kWorn);   // to the great steps, and from their foot
+        soil([&](float t, float r) { return way(kTierLong * kGreat + 105.0f + 90.0f * r * std::cos(t), -40.0f + 210.0f * r * std::sin(t), 0); }, 18, 0.0f, 0.66f, 1.0f, kWet);
         for (const Cascade &q : kCascades) {
             trodden(q.s, kTierFront[0] - 40.0f, 190.0f, 135.0f, kWet);
             for (int k = 0; k < 7; ++k) {
@@ -831,12 +887,12 @@ private:
             const auto bank = [&](std::size_t j, float out) {
                 const Vec d = unit(line[std::min(j + 1u, line.size() - 1u)] - line[j == 0u ? 0u : j - 1u]);
                 Vec p = place(line[j].x - d.z * out, line[j].z + d.x * out);
-                p.y = on_ground(p) + 2.4f + 0.3f * static_cast<float>(k);
+                p.y = std::max(on_ground(p), stream_y(line[j].x, line[j].z) - 2.0f) + 2.4f + 0.3f * static_cast<float>(k);
                 return p;
             };
             for (std::size_t j = 0; j + 1u < line.size(); ++j) {
                 const float o = (line[j].z + line[j + 1u].z) * 0.5f;
-                if (std::fabs(o) < kPathHalf - 25.0f) continue;
+                if (std::fabs(o) < kPathHalf - 25.0f || on_steps(bank(j + 1u, 0.0f)) || on_steps(bank(j + 1u, -kStreamHalf - 74.0f)) || on_steps(bank(j + 1u, kStreamHalf + 74.0f))) continue;
                 const float v0 = 0.45f * static_cast<float>(j), v1 = v0 + 0.45f;
                 for (const float side : {-1.0f, 1.0f}) {
                     const float in = side * (kStreamHalf - 8.0f), full = side * (kStreamHalf + 32.0f), out = side * (kStreamHalf + 74.0f);
@@ -879,11 +935,14 @@ private:
         // Woodpile, sled, ore bins.
         woodpile(kYardAt - 300.0f, kYardOff - 160.0f, 25.0f, 5, 230.0f);
         sled(kYardAt + 40.0f, kYardOff - 270.0f, -12.0f);
-        ore_bin(kYardAt + 330.0f, kYardOff - 60.0f, 12.0f);
-        ore_bin(kYardAt + 300.0f, kYardOff - 200.0f, -8.0f);
+        ore_bin(kYardAt + 215.0f, kYardOff - 60.0f, 12.0f);
+        ore_bin(kYardAt + 190.0f, kYardOff - 200.0f, -8.0f);
     }
 
     struct Spot { Vec o, x, z; Vec at(float a, float y, float b) const { return o + x * a + z * b + kUp * y; } };
+    // The stalls down the great steps, each on its landing, facing the way.
+    static constexpr int kWayWares[kGreat] = {3, 2, 4, 1};
+    static Spot way_stall(int tier) { return {way(kTierLong * static_cast<float>(tier) + kWayStallU, kWayStallV, great_level(tier)), kAlongWay * -1.0f, kOpenWay}; }
     // A place with its own directions: x along the lane, z towards it (south), turned.
     Spot spot(float s, float off, float turn) const {
         const Row r = row_at(s);
@@ -1079,7 +1138,7 @@ private:
         m_.box(kCloth, b.at(-40, 64, 0), b.x * 26.0f, kUp * 8.0f, b.z * 15.0f, kSheet, 0.95f);
         m_.log(b.at(10, 62, -8), b.at(78, 62, 6), 5, 0.7f);
         block(b.o, b.x * 100.0f, b.z * 30.0f, 140);
-        const Spot d = spot(2500.0f, -690.0f, 12.0f);   // on the yard's far side
+        const Spot d = spot(2390.0f, -700.0f, 12.0f);   // on the yard's far side
         for (const float x : {-120.0f, 120.0f}) {
             m_.log(d.at(x, -10, 0), d.at(x, 165, 0), 8, 0.9f);
             m_.log(d.at(x, 0, 45), d.at(x, 130, 0), 6, 0.8f);
@@ -1160,11 +1219,11 @@ private:
     }
     void bath() {
         // The way in: boards from the lane, under an arch with the bath's cloth.
-        for (float o = -172.0f; o > -455.0f; o -= 31.0f) {
-            const Spot p = spot(kBathAt, o, 0);
-            m_.box(kWood, p.at(0, 3, 0), p.x * (82.0f + 8.0f * hash(static_cast<int>(-o))), kUp * 4.0f, p.z * 14.0f, kPlanks, 0.85f + 0.12f * hash(static_cast<int>(-o) + 5));
+        for (float o = -164.0f; o > -225.0f; o -= 17.6f) {
+            const Spot p = spot(kHeadAt, o, 0);
+            m_.box(kWood, p.at(0, 9, 0), p.x * (82.0f + 8.0f * hash(static_cast<int>(-o))), kUp * 4.0f, p.z * 7.9f, kPlanks, 0.85f + 0.12f * hash(static_cast<int>(-o) + 5));
         }
-        const Spot g = spot(kBathAt, -205.0f, 0);
+        const Spot g = spot(kHeadAt, -265.0f, 0);
         for (const float e : {-1.0f, 1.0f}) {
             m_.log(g.at(e * 118, -20, 0), g.at(e * 112, 318, 0), 12, 0.95f);
             m_.box(kStone, g.at(e * 118, 4, 0), g.x * 24.0f, kUp * 12.0f, g.z * 24.0f, {0, 0, 0.4f, 0.2f}, 0.95f);
@@ -1180,11 +1239,8 @@ private:
             bath_mark(g.at(0, 236, e * 11.0f), g.x * e, 44);
         }
         for (const Pool &q : kPools) pool(q);
-        // Screens towards the road, and past the second pool: open to the south.
-        const auto on = [&](float s, float o) { return place(s, o); };
-        screen(on(kBathAt + 170, -335), on(5350, -335), 150);
-        screen(on(5350, -335), on(5350, -640), 150);
-        screen(on(kBathAt - 170, -335), on(kBathAt - 340, -335), 150);
+        great_steps();
+        bank_rail();
         // Steps of flat stones down to the shelf, between the two upper pools.
         for (int k = -12; k < 9; ++k) {
             const Spot p = spot(4668.0f - 40.0f * static_cast<float>(std::max(k, 0)) + 6.0f * std::sin(static_cast<float>(k) * 1.9f), -850.0f - 33.0f * static_cast<float>(k), 9.0f * std::sin(static_cast<float>(k) * 2.3f));
@@ -1194,11 +1250,11 @@ private:
         // Red cloths on benches, and a paper parasol, to sit by the view.
         for (const auto &[s, o] : {std::pair{kLaneSeats[0].at, kLaneSeats[0].off}, std::pair{kLaneSeats[1].at, kLaneSeats[1].off}}) seat_with_parasol(spot(s, o, 0));
         // Buckets and a bench by the way in.
-        for (const auto &[s, o, size] : {std::array{-225.0f, -440.0f, 1.0f}, std::array{-262.0f, -452.0f, 0.85f}, std::array{215.0f, -366.0f, 0.95f}}) {
+        for (const auto &[s, o, size] : {std::array{-225.0f, -452.0f, 1.0f}, std::array{-262.0f, -462.0f, 0.85f}, std::array{215.0f, -412.0f, 0.95f}}) {
             const Spot p = spot(kBathAt + s, o, 0);
             m_.log(p.at(0, 0, 0), p.at(0, 27.0f * size, 0), 17.0f * size, 1.0f);
         }
-        const Spot b = spot(kBathAt + 350.0f, -364.0f, 0);   // against the screen: one walks by it
+        const Spot b = spot(kBathAt + 350.0f, -398.0f, 0);   // against the screen: one walks by it
         m_.box(kWood, b.at(0, 40, 0), b.x * 85.0f, kUp * 5.0f, b.z * 22.0f, kPlanks, 1.0f);
         for (const float x : {-65.0f, 65.0f}) m_.box(kWood, b.at(x, 18, 0), b.x * 7.0f, kUp * 18.0f, b.z * 18.0f, kBark, 0.8f);
         for (int k = 0; k < 3; ++k) m_.box(kSnow, b.at(-40.0f + 24.0f * static_cast<float>(k), 50, 0), b.x * 10.0f, kUp * 5.0f, b.z * 14.0f, {0.1f, 0.1f, 0.3f, 0.3f}, 0.95f);   // towels
@@ -1279,7 +1335,7 @@ private:
             slab(s0, s0 + thick, o0 + thick, o1, low, y);
             slab(s1 - thick, s1, o0 + thick, o1, low, y);
             // What one sits on in it.
-            const auto in = [&](float s, float o) { Vec p = place(s, o); p.y = y - 87.0f; return p; };
+            const auto in = [&](float s, float o) { Vec p = place(s, o); p.y = y - basin_deep(k); return p; };
             if (k > 0) floor(in(s0, o0), in(s1, o0), in(s1, o1), in(s0, o1));
             // Rough stones on its corners.
             const int seed = static_cast<int>(q.s) + k * 23;
@@ -1310,7 +1366,7 @@ private:
         // Stones along both sides, but not on the road or where one crosses.
         const auto open = [](float s, float o) {
             if (std::fabs(o) < kPathHalf + 8.0f) return true;
-            return o < 0.0f && std::fabs(s - kYardAt) < 95.0f;
+            return o < 0.0f && (std::fabs(s - kYardAt) < 95.0f || (std::fabs(s - kHeadAt) < 100.0f && o > -260.0f));
         };
         for (int k = 0; k < 2; ++k) {
             const std::vector<Vec> line = stream_line(k);
@@ -1322,7 +1378,7 @@ private:
                     for (const float t : {0.2f, 0.7f}) {
                         const int seed = 1300 + k * 400 + n++;
                         const float out = side * (kStreamHalf + 7.0f + 7.0f * hash(seed)), s = a.x + d.x * t - d.z / run * out, o = a.z + d.z * t + d.x / run * out;
-                        if (open(s, o) || o > kTierFront[0] - 26.0f || o < 24.0f - south(s)) continue;
+                        if (open(s, o) || o > kTierFront[0] - 26.0f || o < -650.0f) continue;
                         Vec p = place(s, o);
                         p.y = on_ground(p);
                         rock(p, 13.0f + 9.0f * hash(seed + 9), 15.0f + 13.0f * hash(seed + 11), seed, seed % 9 == 0);
@@ -1356,10 +1412,91 @@ private:
         block(p.o, p.x * 92.0f, p.z * 38.0f, 120);
         block(foot_at, Vec{9, 0, 0}, Vec{0, 0, 9}, 230);
     }
+    // The great steps themselves: landings, flights, pools, and what holds them.
+    void great_steps() {
+        const auto stone_floor = [&](float u0, float u1, float v0, float v1, float y, int seed) {
+            const int n = std::max(1, static_cast<int>(std::lround((u1 - u0) / 90.0f))), m = std::max(1, static_cast<int>(std::lround((v1 - v0) / 90.0f)));
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < m; ++j) {
+                    const auto at = [&](int a, int b) { return way(std::lerp(u0, u1, static_cast<float>(a) / static_cast<float>(n)), std::lerp(v0, v1, static_cast<float>(b) / static_cast<float>(m)), y); };
+                    const float l = 0.86f + 0.12f * hash(seed + i * 7 + j * 31);
+                    const auto c = [&](const Vec &p) { const auto [u, v] = on_way(p); return Corner{p, u / 260.0f + 1.0f, v / 260.0f + 3.0f, l}; };
+                    m_.quad(kStone, c(at(i, j)), c(at(i + 1, j)), c(at(i + 1, j + 1)), c(at(i, j + 1)));
+                }
+            floor(way(u0, v0, y), way(u1, v0, y), way(u1, v1, y), way(u0, v1, y));
+        };
+        const auto face = [&](float ua, float va, float ub, float vb, float y, float low, float l) {   // a stone side under an edge
+            const float run = std::hypot(ub - ua, vb - va) / 260.0f, v = std::min(0.48f, (y - low) / 270.0f);
+            m_.quad(kStone, {way(ua, va, low), 0.1f, v + 0.02f, l * 0.85f}, {way(ub, vb, low), 0.1f + run, v + 0.02f, l * 0.85f}, {way(ub, vb, y), 0.1f + run, 0.02f, l}, {way(ua, va, y), 0.1f, 0.02f, l});
+        };
+        const auto rail_on = [&](const Vec &a, const Vec &b) {
+            const int n = std::max(1, static_cast<int>(std::lround(std::hypot(b.x - a.x, b.z - a.z) / 145.0f)));
+            for (int k = 0; k <= n; ++k) m_.box(kWood, a + (b - a) * (static_cast<float>(k) / static_cast<float>(n)) + kUp * 34.0f, Vec{6, 0, 0}, kUp * 42.0f, Vec{0, 0, 6}, kBark, 0.9f);
+            for (const float y : {36.0f, 68.0f}) m_.log(a + kUp * y, b + kUp * y, 5, 0.95f);
+            wall(a, b, -150.0f, 260.0f);
+        };
+        for (int k = 0; k < kGreat; ++k) {
+            const float u = kTierLong * static_cast<float>(k), y = great_level(k), next = great_level(k + 1), end = u + kLanding, low = next - 70.0f;
+            stone_floor(u, end, -kWayHalf, kGreatV - kGreatHalfV + 26.0f, y, k * 100);
+            stone_floor(u, end, kPadOut, -kWayHalf, y, k * 100 + 50);
+            steps(way(u + kTierLong, -kWayHalf, next), way(u + kTierLong, kWayHalf, next), way(end, kWayHalf, y), way(end, -kWayHalf, y), 7);
+            // The stall's side: its wall and its rail.
+            face(end, kPadOut, end, -kWayHalf, y, low, 0.8f);
+            face(u, kPadOut, end, kPadOut, y, low, 0.92f);
+            if (k > 0) face(u, kPadOut, u, -kWayHalf, y, low, 0.75f);
+            rail_on(way(end - 6.0f, kPadOut + 6.0f, y), way(end - 6.0f, -kWayHalf - 6.0f, y));
+            rail_on(way(u + 6.0f, kPadOut + 6.0f, y), way(end - 6.0f, kPadOut + 6.0f, y));
+            if (k > 0) wall(way(u, kPadOut, y), way(u, -kWayHalf, y), -150.0f, 260.0f);
+            // The flight's two sides.
+            for (const float v : {-kWayHalf, kWayHalf}) {
+                const Vec a = way(end, v, y), b = way(u + kTierLong, v, next);
+                m_.quad(kStone, {way(end, v, low), 0.1f, 0.45f, 0.7f}, {way(u + kTierLong, v, low), 0.6f, 0.45f, 0.7f}, {b + kUp * 7.0f, 0.6f, 0.2f, 0.88f}, {a + kUp * 7.0f, 0.1f, 0.05f, 0.88f});
+                rail_on(a, b);
+            }
+            for (const float v : {-kWayHalf - 26.0f, kWayHalf + 20.0f}) if (k > 0 || v < 0.0f) {   // a lantern on a post at each landing
+                const Vec foot_at = way(end - 22.0f, v, y);
+                m_.log(foot_at - kUp * 10.0f, foot_at + kUp * 168.0f, 6, 0.9f);
+                m_.log(foot_at + kUp * 160.0f, foot_at + kUp * 160.0f + kAlongWay * -30.0f, 4, 0.9f);
+                lantern(foot_at + kUp * 132.0f + kAlongWay * -28.0f);
+            }
+            great_pool(k, y, low);
+        }
+    }
+    void great_pool(int k, float y, float low) {
+        constexpr int n = 36;
+        const auto t_of = [](int j) { return 6.2831853f * static_cast<float>(j % n) / n; };
+        const float mid_u = kTierLong * static_cast<float>(k) + kGreatU;
+        // Where one steps in, from the landing; where the water goes over, down the way.
+        const auto way_in = [&](const Vec &p) { const auto [u, v] = on_way(p); return v < kGreatV - 0.8f * kGreatHalfV && std::fabs(u - mid_u + 40.0f) < 78.0f; };
+        const auto spills = [&](const Vec &p) { const auto [u, v] = on_way(p); return u > mid_u + 0.8f * kGreatHalfU && std::fabs(v - kGreatV) < 88.0f; };
+        const auto fed = [&](const Vec &p) { const auto [u, v] = on_way(p); return u < mid_u - 0.8f * kGreatHalfU && std::fabs(v - kGreatV) < 88.0f; };
+        for (int j = 0; j < n; ++j) {
+            const float t0 = t_of(j), t1 = 6.2831853f * static_cast<float>(j + 1) / n;
+            const Vec a = great_edge(k, t0, 1.0f, y), b = great_edge(k, t1, 1.0f, y), m = (a + b) * 0.5f;
+            const float top = spills(m) ? y - 13.0f : y + 3.0f;
+            const auto e = [&](float t, float out, float h) { return great_edge(k, t, out, h); };
+            const float u0 = 0.4f * static_cast<float>(j), u1 = u0 + 0.22f, l = 0.74f + 0.2f * std::max(0.0f, std::sin(t0) * 0.7f + std::cos(t0) * 0.4f);
+            m_.quad(kStone, {e(t0, 1.05f, low), u0, 0.48f, l * 0.8f}, {e(t1, 1.05f, low), u1, 0.48f, l * 0.8f}, {e(t1, 1.05f, top), u1, 0.02f, l}, {e(t0, 1.05f, top), u0, 0.02f, l});
+            m_.quad(kStone, {e(t0, 1.05f, top), u0, 0.1f, 0.95f}, {e(t1, 1.05f, top), u1, 0.1f, 0.95f}, {e(t1, 0.93f, top), u1, 0.02f, 0.92f}, {e(t0, 0.93f, top), u0, 0.02f, 0.92f});
+            m_.quad(kStone, {e(t0, 0.93f, top), u0, 0.02f, 0.7f}, {e(t1, 0.93f, top), u1, 0.02f, 0.7f}, {e(t1, 0.93f, y - 60.0f), u1, 0.2f, 0.5f}, {e(t0, 0.93f, y - 60.0f), u0, 0.2f, 0.5f});
+            floor(e(t0, 1.0f, y), e(t1, 1.0f, y), e(t1, 0.7f, y - kGreatDeep), e(t0, 0.7f, y - kGreatDeep));
+            if (!way_in(m)) wall(a, b, -120.0f, 260.0f);
+            for (const auto &[ra, rb, ya, yb] : {std::array{0.96f, 0.7f, y - 40.0f, y - kGreatDeep + 12.0f}, std::array{0.7f, 0.0f, y - kGreatDeep + 12.0f, y - kGreatDeep + 12.0f}}) {
+                const auto bed = [&](float t, float r, float h) { const Vec p = e(t, r, h); return Corner{p, p.x / 260.0f, p.z / 260.0f, 0.62f, 0.02f, 0.0f}; };
+                m_.quad(kStone, bed(t0, ra, ya), bed(t1, ra, ya), bed(t1, rb, yb), bed(t0, rb, yb));
+            }
+            if (j * 2 < n) floor(e(t0, 0.7f, y - kGreatDeep), e(t1, 0.7f, y - kGreatDeep), e(t_of(n - j - 1), 0.7f, y - kGreatDeep), e(t_of(n - j), 0.7f, y - kGreatDeep));
+            if (way_in(m) || spills(m) || fed(m)) continue;
+            const int seed = 4000 + k * 97 + j * 13;
+            if (hash(seed + 1) < 0.2f) continue;
+            const float big = hash(seed);
+            rock((e(t0, 1.0f, y) + e(t1, 1.0f, y)) * 0.5f, 24.0f + 17.0f * big, 22.0f + 38.0f * big * big, seed, j % 7 == 3);
+        }
+    }
     // A stall: a counter with wares under a striped cloth.
-    void stall(const Stall &q) {
-        const Spot p = spot(q.s, q.off, q.turn);
-        const Tint cloths[] = {{0.26f, 0.42f, -0.02f}, {0.28f, -0.06f, 0.2f}, {0.62f, 0.2f, -0.32f}, {0.42f, -0.16f, -0.12f}}, white{0.9f, 0.02f, -0.08f}, &colour = cloths[q.kind];
+    void stall(const Stall &q) { stall(spot(q.s, q.off, q.turn), q.kind); }
+    void stall(const Spot &p, int kind) {
+        const Tint cloths[] = {{0.26f, 0.42f, -0.02f}, {0.28f, -0.06f, 0.2f}, {0.62f, 0.2f, -0.32f}, {0.42f, -0.16f, -0.12f}, {0.5f, 0.0f, 0.3f}}, white{0.9f, 0.02f, -0.08f}, &colour = cloths[kind];
         for (const float x : {-1.0f, 1.0f}) {
             m_.log(p.at(x * 98, -15, 46), p.at(x * 98, 222, 46), 7, 0.95f);
             m_.log(p.at(x * 98, -15, -86), p.at(x * 98, 262, -86), 7, 0.85f);
@@ -1375,7 +1512,19 @@ private:
         m_.box(kWood, p.at(0, 38, 12), p.x * 96.0f, kUp * 38.0f, p.z * 30.0f, kPlanks, 0.92f);
         m_.box(kWood, p.at(0, 78, 12), p.x * 100.0f, kUp * 4.0f, p.z * 38.0f, kPlanks, 1.0f);
         m_.face(kWood, p.at(-98, 20, -88), p.at(98, 20, -88), p.at(98, 170, -88), p.at(-98, 170, -88), kPlanks, 0.6f, 0.75f);
-        if (q.kind == 3) {   // hot spring eggs, in baskets, at a price
+        if (kind == 4) {   // cold milk, for after the bath
+            const Tint lids[] = {{0.3f, 0.5f, -0.05f}, {0.35f, -0.1f, 0.4f}, {0.85f, 0.1f, -0.5f}};
+            for (int k = 0; k < 18; ++k) {
+                const Vec o = p.at(-80.0f + 20.0f * static_cast<float>(k % 9), k < 9 ? 82.0f : 94.0f, k < 9 ? 32.0f : 6.0f);
+                for (const auto &[a, b] : {std::pair{p.z, p.x}, std::pair{p.x, p.z * -1.0f}, std::pair{p.x * -1.0f, p.z}}) {
+                    tinted(o + a * 6.0f - b * 6.0f, o + a * 6.0f + b * 6.0f, o + a * 6.0f + b * 6.0f + kUp * 17.0f, o + a * 6.0f - b * 6.0f + kUp * 17.0f, white, 0.95f);
+                    tinted(o + a * 6.0f - b * 6.0f + kUp * 17.0f, o + a * 6.0f + b * 6.0f + kUp * 17.0f, o + a * 3.5f + b * 3.5f + kUp * 25.0f, o + a * 3.5f - b * 3.5f + kUp * 25.0f, lids[(k / 3) % 3], 0.95f);
+                }
+                tinted(o - p.x * 3.5f + p.z * 3.5f + kUp * 25.0f, o + p.x * 3.5f + p.z * 3.5f + kUp * 25.0f, o + p.x * 3.5f - p.z * 3.5f + kUp * 25.0f, o - p.x * 3.5f - p.z * 3.5f + kUp * 25.0f, lids[(k / 3) % 3]);
+            }
+            m_.box(kWood, p.at(0, 88, 6), p.x * 92.0f, kUp * 6.0f, p.z * 12.0f, kPlanks, 0.9f);
+            bath_mark(p.at(0, 206, 103), p.x, 13);
+        } else if (kind == 3) {   // hot spring eggs, in baskets, at a price
             const Tint shell{0.92f, 0.03f, -0.12f}, brown{0.72f, 0.12f, -0.16f};
             for (int k = 0; k < 4; ++k) {
                 const float x = -72.0f + 48.0f * static_cast<float>(k);
@@ -1390,11 +1539,11 @@ private:
                 }
             }
             bath_mark(p.at(0, 206, 103), p.x, 13);
-        } else if (q.kind != 1) {   // trays of food, tipped towards who buys
+        } else if (kind != 1) {   // trays of food, tipped towards who buys
             const Rect wares[] = {kOranges, kApples, kCabbages, kPeppers};
             for (int k = 0; k < 4; ++k) {
                 const float x = -72.0f + 48.0f * static_cast<float>(k), y0 = 90.0f, y1 = 112.0f;
-                m_.face(kGoods, p.at(x - 21, y0, 42), p.at(x + 21, y0, 42), p.at(x + 21, y1, -12), p.at(x - 21, y1, -12), wares[(k + q.kind) % 4], 1.0f, 0.95f);
+                m_.face(kGoods, p.at(x - 21, y0, 42), p.at(x + 21, y0, 42), p.at(x + 21, y1, -12), p.at(x - 21, y1, -12), wares[(k + kind) % 4], 1.0f, 0.95f);
                 m_.box(kWood, p.at(x, 84, 15), p.x * 23.0f, kUp * 6.0f, p.z * 30.0f, kPlanks, 0.8f);
                 m_.face(kWood, p.at(x - 23, 84, -14), p.at(x + 23, 84, -14), p.at(x + 23, 116, -14), p.at(x - 23, 116, -14), kPlanks, 0.6f, 0.8f);
                 for (const float e : {-23.0f, 23.0f}) m_.quad(kWood, {p.at(x + e, 84, 45), 0.55f, 0.1f, 0.8f}, {p.at(x + e, 84, -14), 0.7f, 0.1f, 0.8f}, {p.at(x + e, 116, -14), 0.7f, 0.02f, 0.9f}, {p.at(x + e, 94, 45), 0.55f, 0.05f, 0.9f});
@@ -1705,6 +1854,19 @@ private:
             m_.log(posts[k] + kUp * 62.0f, posts[k + 1u] + kUp * (58.0f + 8.0f * hash(static_cast<int>(k))), 7, 0.95f);
         }
     }
+    // And along the wall that holds the road over the springs.
+    void bank_rail() {
+        constexpr float step = 140.0f;
+        const auto drop = [](float s) { return place(s, -bank(s) + 4.0f).y - place(s, -bank(s) - kBatter - 25.0f).y; };
+        const auto at = [&](float s) { return place(s, -bank(s) + 12.0f); };
+        for (float s = 2700.0f; s < 5480.0f; s += step) {
+            if (std::fabs(s - kHeadAt) < 175.0f || std::max(drop(s), drop(s + step)) < 34.0f) continue;
+            const Vec a = at(s), b = at(s + step);
+            m_.box(kWood, a + kUp * 34.0f, Vec{7, 0, 0}, kUp * 44.0f, Vec{0, 0, 7}, kBark, 0.9f);
+            for (const float y : {36.0f, 68.0f}) m_.log(a + kUp * y, b + kUp * y, 6, 0.95f);
+            wall(a, b, -60.0f, 260.0f);
+        }
+    }
     void edge_walls() {
         const auto &r = rows();
         std::vector<Vec> line;
@@ -1761,12 +1923,9 @@ constexpr Material kWater{6, 0, 33}, kSteam{8, 0, 41}, kLowSteam{8, 2, 41}, kFal
 } // namespace
 
 // A sheet of steam standing at a place: thin below, above and at both ends.
-static void sheet(Maker &steam, const Material &m, float s, float off, float y, float turn, float half, float high, float thick) {
-    const Row r = row_at(s);
+static void sheet(Maker &steam, const Material &m, const Vec &o, const Vec &along, const Vec &north, float turn, float half, float high, float thick) {
     const float w = turn * 0.0174533f;
-    Vec o = place(s, off);
-    o.y = y;
-    const Vec x = r.along * std::cos(w) + r.north * std::sin(w), z = r.north * std::cos(w) - r.along * std::sin(w);
+    const Vec x = along * std::cos(w) + north * std::sin(w), z = north * std::cos(w) - along * std::sin(w);
     constexpr int across = 5, up = 5;
     static constexpr float thin[up + 1] = {0.0f, 0.55f, 1.0f, 0.8f, 0.4f, 0.0f};
     const auto corner = [&](int i, int j) {
@@ -1776,6 +1935,12 @@ static void sheet(Maker &steam, const Material &m, float s, float off, float y, 
     };
     for (int i = 0; i < across; ++i)
         for (int j = 0; j < up; ++j) steam.quad(m, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
+}
+static void sheet(Maker &steam, const Material &m, float s, float off, float y, float turn, float half, float high, float thick) {
+    const Row r = row_at(s);
+    Vec o = place(s, off);
+    o.y = y;
+    sheet(steam, m, o, r.along, r.north, turn, half, high, thick);
 }
 
 std::vector<ExtraGroup> spring_groups(const std::vector<std::uint8_t> &second) {
@@ -1802,6 +1967,29 @@ std::vector<ExtraGroup> spring_groups(const std::vector<std::uint8_t> &second) {
         const Vec in = unit(at(0.12f, 0.5f, 84) - lip);
         const auto drop = [&](float e, float h) { return Corner{lip + side * (e * 9.0f) + in * (16.0f * std::sqrt(h)) - kUp * (84.0f * h), (e + 1.0f) * 0.47f + 0.03f, 0.98f - 0.96f * h, 1.0f, 0.0f, 0.0f, 0.85f - 0.3f * h}; };
         for (int k = 0; k < 4; ++k) falls.quad(kFalls, drop(-1, 0.25f * static_cast<float>(k)), drop(1, 0.25f * static_cast<float>(k)), drop(1, 0.25f * static_cast<float>(k + 1)), drop(-1, 0.25f * static_cast<float>(k + 1)));
+    }
+    // The great pools: one after the other, what runs over the edge falls into the next.
+    for (int k = 0; k < kGreat; ++k) {
+        const float y = great_level(k) - 12.0f, mid_u = kTierLong * static_cast<float>(k) + kGreatU;
+        const auto wet = [&](const Vec &p) { return Corner{p, p.x / 520.0f, p.z / 520.0f, 0.6f, -0.2f, -0.2f}; };
+        constexpr int n = 36;
+        for (int j = 0; j < n; ++j) {
+            const float t0 = 6.2831853f * static_cast<float>(j) / n, t1 = 6.2831853f * static_cast<float>(j + 1) / n;
+            for (const auto &[a, b] : {std::pair{0.95f, 0.5f}, std::pair{0.5f, 0.0f}})
+                water.quad(kWater, wet(great_edge(k, t0, a, y)), wet(great_edge(k, t1, a, y)), wet(great_edge(k, t1, b, y)), wet(great_edge(k, t0, b, y)));
+        }
+        // Over the east edge, wide and thin; the last on to the ground by the old pools.
+        const float lip_u = mid_u + kGreatHalfU * 1.055f, under = great_level(k + 1) - (k + 1 < kGreat ? 12.0f : -6.0f), high = y - under;
+        water.quad(kWater, wet(way(lip_u - 22.0f, kGreatV - 80.0f, y)), wet(way(lip_u - 22.0f, kGreatV + 80.0f, y)), wet(way(lip_u, kGreatV + 80.0f, y)), wet(way(lip_u, kGreatV - 80.0f, y)));
+        for (const float side : {-53.0f, 0.0f, 53.0f}) {
+            const auto drop = [&](float e, float h) { return Corner{way(lip_u + 15.0f * std::sqrt(h), kGreatV + side + e * 26.5f, y - high * h), (e + 1.0f) * 0.47f + 0.03f, 0.98f - 0.96f * h, 1.0f, 0.0f, 0.0f, 0.9f - 0.25f * h}; };
+            for (int j = 0; j < 4; ++j) falls.quad(kFalls, drop(-1, 0.25f * static_cast<float>(j)), drop(1, 0.25f * static_cast<float>(j)), drop(1, 0.25f * static_cast<float>(j + 1)), drop(-1, 0.25f * static_cast<float>(j + 1)));
+        }
+        struct Sheet { float v, turn, half, high; const Material &m; float thick; };
+        // Turned to the game's own view, which looks north-west: edge-on, a sheet is a hard line.
+        for (const Sheet &c : {Sheet{-130, 58, 150, 250, kSteam, 0.7f}, {140, 88, 160, 280, kSteam, 0.7f}, {-20, 74, 170, 140, kLowSteam, 0.8f}, {200, 98, 130, 130, kLowSteam, 0.8f}}) {
+            sheet(steam, c.m, way(mid_u, kGreatV + c.v, y), kAlongWay, kOpenWay * -1.0f, c.turn, c.half, c.high, c.thick);
+        }
     }
     // The foot bath.
     {
@@ -1838,18 +2026,18 @@ std::vector<ExtraGroup> spring_groups(const std::vector<std::uint8_t> &second) {
         const auto edge = [&](std::size_t j, float side) {
             const Vec d = unit(line[std::min(j + 1u, line.size() - 1u)] - line[j == 0u ? 0u : j - 1u]);
             Vec p = place(line[j].x - d.z * side * kStreamHalf, line[j].z + d.x * side * kStreamHalf);
-            p.y = place(line[j].x, line[j].z).y + 6.0f;
+            p.y = stream_y(line[j].x, line[j].z) + 6.0f;
             return Corner{p, p.x / 240.0f, p.z / 240.0f, 0.74f, -0.12f, -0.2f};
         };
         for (std::size_t j = 0; j + 1u < line.size(); ++j) {
             water.quad(kWater, edge(j, -1), edge(j, 1), edge(j + 1u, 1), edge(j + 1u, -1));
-            if (j % 5u == 2u) sheet(steam, kLowSteam, line[j].x, line[j].z, place(line[j].x, line[j].z).y + 6.0f, 20.0f - 9.0f * static_cast<float>(j % 4u), 80.0f, 70.0f, 0.55f);
+            if (j % 5u == 2u) sheet(steam, kLowSteam, line[j].x, line[j].z, stream_y(line[j].x, line[j].z) + 6.0f, 20.0f - 9.0f * static_cast<float>(j % 4u), 80.0f, 70.0f, 0.55f);
         }
-        if (k == 0) {   // over the ledge, into the woods
+        if (k == 0) {   // over the wall's edge, into the first great pool
             const Vec lip = edge(line.size() - 1u, 0).p, side = row_at(kStreamEnd).along, out_to = row_at(kStreamEnd).north * -1.0f;
-            const auto drop = [&](float e, float h) { return Corner{lip + side * (e * (24.0f + 14.0f * h)) + out_to * (90.0f * std::sqrt(h)) - kUp * (560.0f * h), (e + 1.0f) * 0.47f + 0.03f, 0.98f - 0.96f * std::fmod(h * 3.999f, 1.0f), 1.0f, 0.0f, 0.0f, 0.9f - 0.8f * h}; };
-            for (int j = 0; j < 12; ++j) {
-                const float a = static_cast<float>(j) / 12.0f, b = static_cast<float>(j + 1) / 12.0f - 1e-4f;
+            const auto drop = [&](float e, float h) { return Corner{lip + side * (e * 24.0f) + out_to * (14.0f * std::sqrt(h)) - kUp * (13.0f * h), (e + 1.0f) * 0.47f + 0.03f, 0.98f - 0.96f * h, 1.0f, 0.0f, 0.0f, 0.9f - 0.3f * h}; };
+            for (int j = 0; j < 3; ++j) {
+                const float a = static_cast<float>(j) / 3.0f, b = static_cast<float>(j + 1) / 3.0f;
                 falls.quad(kFalls, drop(-1, a), drop(1, a), drop(1, b), drop(-1, b));
             }
         }
@@ -1868,15 +2056,29 @@ LanePlace lane_stair(int k, float up) {
     return {p.x, p.y, p.z};
 }
 LanePool lane_cascade(int k, int tier) { return {kCascades[k].s, tier == 0 ? kTierFront[0] : (kTierFront[tier] + kTierFront[tier + 1]) * 0.5f + 6.0f, kCascades[k].half, 0}; }
-float lane_cascade_floor(int k, int tier) { return tier_rim(kCascades[k], tier) - 87.0f; }
-LanePool lane_pool(int k) { const Pool &q = kPools[static_cast<std::size_t>(k)]; return {q.s, q.off, q.along, q.across}; }
-LanePlace lane_stall(int k, float out) {
-    const Stall &q = kStalls[static_cast<std::size_t>(k)];
-    const Vec p = place(q.s, q.off - out);
+float lane_cascade_floor(int k, int tier) { return tier_rim(kCascades[k], tier) - basin_deep(tier); }
+LanePlace lane_in_pool(int k, float a, float b) {
+    const int tier = k - static_cast<int>(std::size(kPools));
+    Vec p;
+    if (tier >= 0) p = way(kTierLong * static_cast<float>(tier) + kGreatU + a * kGreatHalfU, kGreatV - b * kGreatHalfV, great_level(tier) - kGreatDeep);
+    else { const Pool &q = kPools[k]; p = place(q.s + a * q.along, q.off + b * q.across); }
     return {p.x, p.y, p.z};
 }
-float lane_stall_off(int k) { return kStalls[static_cast<std::size_t>(k)].off; }
-float lane_stall_at(int k) { return kStalls[static_cast<std::size_t>(k)].s; }
+LanePlace lane_way(float down, float aside) {
+    const int tier = std::clamp(static_cast<int>(std::floor(down / kTierLong)), 0, kGreat);
+    const Vec p = way(down, aside, great_level(tier));
+    return {p.x, p.y, p.z};
+}
+LanePlace lane_stall(int k, float out, float aside) {
+    const int tier = k - static_cast<int>(std::size(kStalls));
+    if (tier >= 0) {
+        const Vec p = way(kTierLong * static_cast<float>(tier) + kWayStallU - aside, kWayStallV + out, great_level(tier));
+        return {p.x, p.y, p.z};
+    }
+    const Stall &q = kStalls[static_cast<std::size_t>(k)];
+    const Vec p = place(q.s + aside, q.off - out);
+    return {p.x, p.y, p.z};
+}
 bool lane_opens(const float *p) {
     for (int k = 0; k < 9; k += 3)
         if (std::fabs(p[k] - 12670.0f) > 2.0f || p[k + 2] < 10805.0f || p[k + 2] > 11307.0f) return false;
