@@ -9,9 +9,12 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <vector>
 
 // Run the real GE rasterizer and DX12 backend without a game, window or HUD.
 namespace vcs {
+bool ge_test_t8(const psprecomp::GuestMemory &, const std::array<std::uint32_t, 256> &,
+                std::uint32_t level, bool expect_table, bool checked_palette);
 VcsConfiguration config;
 const VcsConfiguration &vcs_configuration() { return config; }
 DisplaySurfaceDimensions resolve_display_surface_dimensions(const DisplayConfiguration &) noexcept { return {}; }
@@ -33,6 +36,54 @@ void project2dfx_observe_camera(const std::array<float, 12> &, const std::array<
 
 namespace {
 using namespace vcs;
+bool check_t8() {
+    psprecomp::GuestMemory mem;
+    constexpr unsigned ram = 0x08880000u, palette = 0x08810000u;
+    std::vector<std::uint8_t> indices(1024u * 2048u);
+    for (unsigned i = 0; i < indices.size(); ++i)
+        indices[i] = static_cast<std::uint8_t>(i * 73u ^ (i >> 5));
+    mem.copy_in(ram, indices);
+    mem.copy_in(0x04010000u, std::span(indices).first(32768));
+    mem.copy_in(0x041ff800u, std::span(indices).first(1024));
+    std::array<std::uint32_t, 256> regs{};
+    regs[0xc3] = 5; // T8
+    regs[0xb0] = palette & 0xffffff;
+    regs[0xb1] = (palette >> 8) & 0xf0000;
+    const auto check = [&](unsigned base, unsigned level, unsigned w, unsigned h, unsigned pitch,
+                           bool fast, bool checked = false) {
+        regs[0xa0 + level] = base & 0xffffff;
+        regs[0xa8 + level] = ((base >> 8) & 0xf0000) | pitch;
+        regs[0xb8 + level] = w | (h << 8);
+        if (!ge_test_t8(mem, regs, level, fast, checked)) {
+            std::fprintf(stderr, "T8 mismatch base=%08x mip=%u size=%ux%u pitch=%u swizzle=%u clut=%x checked=%d\n",
+                         base, level, 1u << w, 1u << h, pitch, regs[0xc2], regs[0xc5], checked);
+            return false;
+        }
+        return true;
+    };
+    for (unsigned pass : {0u, 1u}) {
+        // Reuse the same CLUT address with different contents.
+        for (unsigned i = 0; i < 1024; ++i)
+            mem.store8(palette + i, static_cast<std::uint8_t>((i * 137u ^ (i >> 4)) + pass));
+        for (unsigned swizzle : {0u, 1u}) {
+            regs[0xc2] = swizzle;
+            for (unsigned format = 0; format < 4; ++format) {
+                for (unsigned transform : {0xff00u, 0x21f04u, 0x1f0f0cu}) {
+                    regs[0xc5] = format | transform;
+                    if (!check(ram, 0, 7, 7, 145, true) ||       // padded rows
+                        !check(0x04010000u, 3, 3, 7, 24, true, true) || // partial block, checked CLUT
+                        !check(ram, 7, 4, 5, 16, false) ||      // below the cutoff
+                        !check(0x041ff800u, 1, 5, 5, 32, false) || // unresolved full span
+                        !check(ram, 2, 6, 6, 32, false))        // overlapping rows
+                        return false;
+                }
+            }
+        }
+    }
+    regs[0xc5] = 0xff03;
+    return check(ram, 0, 10, 11, 1024, true); // large enough for the worker path
+}
+
 constexpr unsigned fb = 0x04088000, vertices = 0x08800000;
 constexpr unsigned red = 0xff0000ff, blue = 0xffff0000;
 
@@ -103,8 +154,9 @@ bool check_pair(psprecomp::GuestMemory &mem, unsigned texture, bool change, bool
 }
 }
 
-int main(int argc, char **) try {
+int main(int argc, char **argv) try {
     using namespace vcs;
+    if (argc == 2 && std::strcmp(argv[1], "--t8") == 0) return check_t8() ? 0 : 1;
     const bool gpu = argc > 1;
     config.rendering.backend = gpu ? RenderingBackend::DirectX12 : RenderingBackend::Software;
     config.rendering.dx12_ge_color = gpu;

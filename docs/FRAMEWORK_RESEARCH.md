@@ -443,6 +443,89 @@ optimized T8 forced serial, creating 68 resources still took 12.5–13.4 ms.
 The first picture remained over budget. The prototype and per-frame
 instrumentation were private experiments. No production change was made.
 
+### Shared T8 decoder and DX12 creation
+
+On 2026-12-22 we repeated the fade-in test with the committed crowd
+changes (4dca462). The shared decoder now builds a 256-entry RGBA table
+for each eligible T8 level using the existing CLUT lookup. A level needs
+at least 1024 texels, a resolved source and a pitch at least as wide as
+the image. Otherwise the generic sampler handles it. The table is local
+to one decode. Updating a palette at the same address takes effect on
+the next decode. The [T8 tests](TESTING.md#indexed-texture-decoding)
+exercise both threading modes.
+
+**Threading.** On this PC a private prototype decoded a swizzled
+512 × 512 buffer in 0.29–0.32 ms on the calling thread and 4.52–4.68 ms
+with the existing worker policy. At 1024 × 1024 the times were
+1.98–2.20 and 4.77–4.83 ms. At 2048 × 2048 the workers won, 6.10–6.44 ms
+against 8.02–8.83 ms. These were medians of 29 decodes of synthetic
+buffers with resolved pointers. The largest pitch exceeds the 11-bit
+GE field. It was a scaling test only. We chose 2,097,152 texels as a
+provisional worker threshold for the optimized path. Other formats,
+the fallback and the global switch retain their existing policies.
+The crossover can vary by CPU.
+
+**Game comparison.** Use the same headless protocol as above, now with
+both `village_crowd` (seed 5) and `village` (seed 1, original crowd).
+Run the pre-change and new executables in old, new, new, old order.
+The first old-crowd baseline overlapped another game. We excluded it
+and ran a replacement at the end. Times in ms for the picture at the
+largest GE burst plus its following vblank, with no private probes.
+
+| Scenario | Before | With T8 table and threshold |
+| --- | ---: | ---: |
+| `village_crowd` | 60.3 / 59.3 | 50.4 / 50.1 |
+| `village` | 52.8 / 51.6 | 51.6 / 48.3 |
+
+The gain was about 9–10 ms with the new crowd in these runs. The older
+route has overlapping results. Both still exceed 33.3 ms. These short
+samples on one machine do not establish a general frame rate improvement.
+
+**Where creation time goes.** A separate private build timed the calls
+inside the 68-texture burst at 3695 or 3697. All three runs decoded
+613,376 texels, including 516,096 T8, without a row job. All 68
+placements succeeded. Two needed a second alignment query per run.
+Times in ms. The allocation total includes the query, block search
+and placed resource calls. Descriptor creation is separate.
+
+| Scenario | Decode | Allocation | Query | Block search | CreatePlacedResource | CreateShaderResourceView |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `village_crowd` A | 1.31 | 14.76 | 1.41 | 0.07 | 13.26 | 0.22 |
+| `village_crowd` B | 1.26 | 12.69 | 1.47 | 0.07 | 11.14 | 0.22 |
+| `village` | 1.35 | 34.46 | 1.32 | 0.09 | 33.04 | 0.18 |
+
+The slower legacy run shows how variable the API cost can be. With
+`PSPRECOMP_DX12_TEXTURE_HEAPS=0` in one crowd control, the 68
+`CreateCommittedResource` calls took 225.6 ms and the picture took
+301.8 ms. Keep placed resources. Searching for free space took under
+0.1 ms in every measured placement run. Increasing heap size or
+rewriting the search has little scope to improve this burst.
+
+**What could be prepared early.** In two additional runs we logged the
+resource dimensions and checked whether the cache already held each
+key. Both routes produced the same 68 new keys, all single-level RGBA
+textures. There were 40 at 64 × 64, 19 at 128 × 128, seven at 32 × 32
+and two at 256 × 256. The packed data had 65 distinct checksums on
+the crowd route and 67 on the older route. Deduplicating identical
+pixels alone could save at most three creations in those runs.
+
+A useful next experiment is to prepare a small number of empty
+64 × 64 and 128 × 128 placed resources during idle frames before the
+burst. These two sizes cover 59 of 68 calls. Measure whether that
+shifts a hitch to an earlier frame, count unused resources and bound
+memory use. Keep the normal allocation path on a miss. Only use
+matching descriptors, preserve the upload state and never recycle an
+in-flight image, descriptor or heap block. No DX12 change ships here.
+
+**Pixel verification.** In separate runs to 3900, the optimized output
+matched the original sampler for every eligible decode on each route,
+63 levels (1,007,616 pixels) with the crowd and 70 (1,036,288 pixels)
+with the older route. Both routes retained the generic path for twelve
+512 × 512 levels with a 480-byte pitch and six 16 × 8 levels. This
+pitch guard explains why fewer pixels use the table than in the earlier
+prototype. The comparison covers decoded bytes only. The whole-frame
+variations above remain unexplained.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

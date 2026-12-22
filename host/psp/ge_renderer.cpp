@@ -2754,6 +2754,13 @@ Color sample_texture(const psprecomp::GuestMemory &memory,
 }
 
 
+// T8 stores one palette index per texel. Only use direct reads when the
+// resolved span covers every row and the palette work can be amortized.
+bool use_t8_palette(const TextureSetup &texture) noexcept {
+    return texture.format == 5u && texture.pixels && texture.width <= texture.buffer_width &&
+           static_cast<std::uint64_t>(texture.width) * texture.height >= 1024u;
+}
+
 bool decode_texture_rgba_into(const psprecomp::GuestMemory &memory,
                               const TextureSetup &texture,
                               std::span<std::byte> rgba8) {
@@ -2785,7 +2792,35 @@ bool decode_texture_rgba_into(const psprecomp::GuestMemory &memory,
         }
     }
 
+    // Resolve CLUT shift, mask, start and format once per index. Keep the
+    // table local to this level so a palette change is immediately visible.
+    std::array<std::array<std::uint8_t, 4>, 256> t8_palette;
+    const bool fast_t8 = use_t8_palette(texture);
+    if (fast_t8) {
+        for (std::uint32_t i = 0; i < t8_palette.size(); ++i) {
+            const Color c = read_clut_fast(memory, texture, i);
+            t8_palette[i] = {c.r, c.g, c.b, c.a};
+        }
+    }
+
     auto decode_rows = [&](std::uint32_t first_row, std::uint32_t last_row) {
+        if (fast_t8) {
+            for (std::uint32_t y = first_row; y <= last_row; ++y) {
+                std::byte *dst = rgba8.data() + static_cast<std::size_t>(y) * texture.width * 4u;
+                // Swizzled rows are contiguous within a 16-byte block.
+                for (std::uint32_t x = 0; x < texture.width; x += 16u) {
+                    const auto offset = texture.swizzled ? swizzled_offset(x, y, texture.buffer_width)
+                                                         : y * texture.buffer_width + x;
+                    const auto *src = texture.pixels + offset;
+                    const auto count = std::min(16u, texture.width - x);
+                    for (std::uint32_t k = 0; k < count; ++k) {
+                        std::memcpy(dst, t8_palette[src[k]].data(), 4u);
+                        dst += 4;
+                    }
+                }
+            }
+            return;
+        }
         if (fast_t4) {
             const std::uint32_t row_bytes = (texture.buffer_width + 1u) >> 1u;
             const std::uint32_t blocks_per_row = (row_bytes + 15u) >> 4u;
@@ -2832,10 +2867,10 @@ bool decode_texture_rgba_into(const psprecomp::GuestMemory &memory,
         return text == nullptr || (*text != '\0' && std::strcmp(text, "0") != 0);
     }();
     RowWorkerPool &pool = RowWorkerPool::instance();
-    // T4 now does much less work per texel, so fan-out is worthwhile at a
-    // slightly larger size. Other formats retain the old crossover.
+    // For T8 the table makes row work cheaper than waking the pool on
+    // normal PSP textures. Keep parallelism for very large replacements.
     const std::uint64_t texels = static_cast<std::uint64_t>(texture.width) * texture.height;
-    const std::uint64_t threshold = fast_t4 ? 32768u : 16384u;
+    const std::uint64_t threshold = fast_t8 ? 2097152u : (fast_t4 ? 32768u : 16384u);
     if (!parallel_texture_decode || pool.worker_count() <= 1u ||
         texels < threshold || texture.height < 2u) {
         decode_rows(0u, texture.height - 1u);
@@ -5707,6 +5742,27 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
     advance_stream();
     return true;
 }
+
+#if defined(PSPRECOMP_GE_TEXTURE_TEST)
+// Test the actual mip setup and decoder against the generic sampler.
+bool ge_test_t8(const psprecomp::GuestMemory &memory, const std::array<std::uint32_t, 256> &commands,
+                std::uint32_t level, bool expect_table, bool checked_palette) {
+    auto setup = make_texture_setup_for_level(memory, commands, level);
+    if (checked_palette) setup.clut_pixels = nullptr;
+    if (use_t8_palette(setup) != expect_table) return false;
+    std::vector<std::byte> decoded;
+    if (!decode_texture_rgba(memory, setup, decoded)) return false;
+    for (std::uint32_t y = 0; y < setup.height; ++y) {
+        for (std::uint32_t x = 0; x < setup.width; ++x) {
+            const auto c = sample_texture_wrapped(memory, setup, x, y);
+            const std::uint8_t expected[]{c.r, c.g, c.b, c.a};
+            if (std::memcmp(decoded.data() + 4u * (y * setup.width + x), expected, 4u) != 0)
+                return false;
+        }
+    }
+    return true;
+}
+#endif
 
 GePhaseTotals ge_phase_totals() noexcept {
     return GePhaseTotals{
