@@ -23,6 +23,11 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Village fade-in (2026-12-22).** [Research measurements](docs/FRAMEWORK_RESEARCH.md#first-visible-village-picture-follow-up-on-2026-12-22)
+on cf40d49 found 68 new textures. A private T8 palette test reduced the
+picture from 57 ms to 42–46 ms in two runs. Still above budget. Keep
+the armour preload and renderer settings unchanged pending wider tests.
+
 **Compiled branch checks (2026-12-22).** [Two native tests](docs/TESTING.md#compiled-branch-and-delay-slot-tests)
 run 13 cases in RAM and VRAM on the research branch. They cover delay-slot
 ordering, skipped and duplicate stores, link values and cross-unit calls.

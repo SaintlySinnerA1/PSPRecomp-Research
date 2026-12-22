@@ -349,6 +349,100 @@ model assembly and upload separately before changing the game. The
 preceding CPU-heavy vblank still needs its own attribution. Keep the
 current heap policy for now and repeat on the latest game build.
 
+### First visible village picture, follow-up on 2026-12-22
+
+This is separate from the armour preload at 3512. Opus checked that
+the preload is under black. On cf40d49 (lower lane, before the later
+crowd work), the screenshot requested at 3692 is already dimly lit.
+Requests at 3696, 3700 and 3706 show increasing brightness. The largest
+RGB component in these four captures was 16, 48, 80 and 128 out of 255.
+A request is serviced by a later GPU frame, so use the captures to
+identify the transition and the timing log to locate the expensive work.
+
+**Protocol.** Run the first 3900 vblanks of the `village` scenario
+with its trained save copied to a scratch directory, seed 1, the normal
+button script and scenario environment, one game at a time. Disable
+window, host input and audio. Enable `PSPRECOMP_FRAME_TIME_DIAG=1`.
+Never time a screenshot run. Pick the largest `ge_us` in 3650–3789
+and add its `frame_us` to the next vblank's `frame_us`. This found the
+same burst at either 3695 or 3697. These are headless CPU timings,
+not direct measurements of display latency.
+
+**Unmodified executable.** With `PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE`
+set to 1, 0, 0, 1, picture times were 54.2, 44.7, 41.7 and 55.5 ms.
+The two serial runs saved about 10–14 ms each on this machine. Neither
+met the 33.3 ms budget. Keep the global setting unchanged until other
+scenes and hardware have been checked.
+
+**What was tested.** A private prototype in the research build keeps
+the existing decoder for small or unresolved textures. For format 5
+(T8, one byte per palette index), a resolved source of at least 1024
+texels gets a 256-entry RGBA table built once per mip level with the
+existing CLUT lookup. Walk 16 source bytes at a time and recompute the
+swizzled block offset at each boundary. Compare parallel row decoding
+against running the same loop on the caller. This changes no cache keys,
+texture lifetimes or in-game data.
+
+The first instrumented build kept timers per thread. The GE worker
+creates textures while a different thread finishes the frame, so those
+phase totals were invalid. The repeat used shared counters and timed
+the decode, allocation and finish steps separately. The table uses only
+these repeats with screenshots and pixel verification off. Exclude
+runs overlapping another game's log, including one serial control
+replaced here. Each measured burst created 68 textures (2,453,504 bytes),
+including 516,096 T8 texels out of 613,376 total. Times in ms, rounded.
+The phase columns are portions of the picture and do not sum to it.
+
+| Decoder | Parallel policy | Decode | Resource creation | Finish | Picture |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Current | Default | 15.0 / 15.3 | 14.1 / 11.7 | 4.2 / 4.3 | 57.3 / 56.6 |
+| Current | All serial | 6.7 / 5.7 | 12.0 / 10.2 | 3.9 / 2.5 | 47.5 / 39.3 |
+| Palette | Default | 11.1 / 11.8 | 19.2 / 12.5 | 4.1 / 3.8 | 59.0 / 51.6 |
+| Palette | All serial | 0.9 / 1.3 | 11.6 / 16.0 | 5.6 / 5.5 | 42.1 / 53.8 |
+| Palette | Only optimized T8 forced serial | 1.1 / 1.0 | 13.4 / 12.5 | 4.9 / 4.2 | 46.2 / 42.2 |
+
+A third default run after the paired series took 86.0 ms, with 23.3 ms
+in decode and 23.0 ms in resource creation. The four uninstrumented
+controls above are a separate comparison. In the earlier build with
+thread-local timers, whole pictures ranged from 53.3 to 78.4 ms for
+the default path and 40.1 to 42.5 ms for the all-serial prototype.
+Use the table for attribution. With this few samples and noisy costs
+outside the decoder, it cannot predict a fixed frame-time saving.
+
+The default policy dispatched 18 row jobs in this burst. Forcing only
+optimized T8 to run on the caller removed all 18. The prototype under
+the default policy still spent 10.7–11.4 ms inside the parallel calls,
+including work and synchronization. These timings do not isolate thread
+wake-up time. The paired results support avoiding those calls for this
+workload. They do not establish a universal texture-size threshold.
+Resource creation includes placement queries and allocation. Finish
+includes staging the uploads and recording and submitting the frame.
+
+**Correctness checks.** The prototype matched the existing sampler
+byte for byte in 288 synthetic cases per threading mode (576 total).
+These included four CLUT formats, linear and swizzled storage, three
+index transforms, six widths including a partial last block, padded
+pitch and direct versus checked CLUT access. In separate village runs,
+both modes verified 82 eligible T8 decodes, 4,182,016 pixels per run.
+The other six T8 decodes stayed on the original path.
+
+Capture separately at 3678, 3686, 3692, 3696, 3700, 3706, 3720 and
+3760. The serial prototype matched six of eight stock captures exactly.
+The two differences (65 pixels at 3706 and five at 3760) also occurred
+in original-decoder controls. A slower per-pixel verification run varied
+at 3696 and 3700 too (61 and 60 pixels). Those differences remain
+unexplained. The byte checks establish decoder agreement for these
+inputs, not deterministic whole-frame output.
+
+**Recommendation.** Leave the armour preload in place. If pursuing
+a renderer change, test the per-mip table and a higher parallel cutoff
+for resolved T8 on more workloads. Keep the checked fallback and add
+permanent swizzle, pitch, CLUT and mip tests before integration. Profile
+DX12 texture creation separately before changing heap sizes. With only
+optimized T8 forced serial, creating 68 resources still took 12.5–13.4 ms.
+The first picture remained over budget. The prototype and per-frame
+instrumentation were private experiments. No production change was made.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

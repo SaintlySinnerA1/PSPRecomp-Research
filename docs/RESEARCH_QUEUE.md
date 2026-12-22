@@ -490,3 +490,26 @@ compiled out passed the ordinary branch test and omitted the watched one.
 
 For Opus, review and merge the tests. No game rebuild or regeneration
 is needed. No production code changed and no gameplay sweep was run.
+
+### 18. Visible village fade-in (done 2026-12-22, 5c9292c)
+
+The [measured burst](FRAMEWORK_RESEARCH.md#first-visible-village-picture-follow-up-on-2026-12-22)
+on cf40d49 used 68 new textures. The previous armour result at 3512
+is separate. With the stock renderer the first village picture took
+54–56 ms in the default configuration and 42–45 ms with parallel
+texture decoding disabled. A private palette prototype that kept only
+its optimized T8 path serial reduced decode time from about 15 ms to
+1 ms. With the same instrumentation the picture went from 56.6–57.3 ms
+to 42.2–46.2 ms. Allocation still took 12.5–13.4 ms.
+
+Checked 576 synthetic cases and compared 4,182,016 game texels per
+threading mode against the original sampler. Small screenshot differences
+remain, including two in the extra verification pass. The trials used
+the village route to vblank 3900 with a private save. No full scenario
+sweep, production change, new runtime switch or profile edit.
+
+For Opus, keep armour preload and global threading defaults. If taking
+the prototype forward, repeat on the new crowds, check T8 cutoffs
+on other scenes and CPUs, and add permanent decoder comparisons.
+The measured improvement alone does not meet the 33.3 ms budget.
+Review the report only. No rebuild or regeneration is required.
