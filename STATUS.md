@@ -131,6 +131,8 @@ lower-lane plan, after a play test.
 cover adapters, navigation, collision and transforms on the research
 branch. Empty navigation rebuilds now clear ledge links. Segment queries
 return each triangle once even when several hits share a distance.
+The shared PSP self-test now runs in both test-enabled game builds.
+All 36 game scenarios passed. Rebuild both hosts after review.
 
 **Regression stops.** A run keeps its first runtime stop, and a test
 checks the exact target vblank. Rebuild both games with the

@@ -14060,11 +14060,54 @@ bool run_profile_self_tests(std::string &error) {
                     saved_caller->context.gpr[2] == 0u,
                 "preempted caller did not preserve its post-HLE return context");
 
-        // Host-backed UMD reads complete much faster than a physical PSP drive.
-        // The worker must remain blocked until the request submitter completes
-        // its translated return dispatch and stores the active request pointer.
-        // This barrier must work even when execution-driven virtual time is off.
+        // A wait for two units must not wake on the first signal. The second
+        // signal preempts the producer, preserving both post-import contexts.
         {
+            psprecomp::Runtime rt;
+            install_profile(rt, 0x08E00000u);
+            reset();
+            constexpr std::int32_t consumer = 1, producer = 2;
+            thread_table.threads[consumer].priority = 16;
+            thread_table.threads[consumer].state = ThreadState::Running;
+            thread_table.current_uid = consumer;
+            thread_table.threads[producer].priority = 32;
+            psprecomp::AllegrexContext ready{};
+            ready.pc = 0x08806000u;
+            enqueue_continuation(producer, ready);
+
+            psprecomp::AllegrexContext ctx{};
+            ctx.set_gpr(7, 2u); // initial count 0, maximum 2
+            rt.invoke_import("ThreadManForUser", 0xD6DA4BA1u, ctx); // sceKernelCreateSema
+            const auto uid = static_cast<std::int32_t>(ctx.gpr[2]);
+            require(semaphore_table.semaphores.contains(uid), "semaphore creation failed");
+            const auto &sem = semaphore_table.semaphores.at(uid);
+            ctx.set_gpr(4, uid);
+            ctx.set_gpr(5, 2u);
+            ctx.set_gpr(31, 0x08805000u);
+            rt.invoke_import("ThreadManForUser", 0x4E3A1105u, ctx); // sceKernelWaitSema
+            require(!rt.stopped() && thread_table.current_uid == producer && ctx.pc == ready.pc &&
+                        sem.waiters.size() == 1u, "semaphore wait did not switch to the producer");
+
+            ctx.set_gpr(4, uid);
+            ctx.set_gpr(5, 1u);
+            ctx.set_gpr(31, 0x08806010u);
+            rt.invoke_import("ThreadManForUser", 0x3F53E640u, ctx); // sceKernelSignalSema
+            require(!rt.stopped() && thread_table.current_uid == producer &&
+                        sem.count == 1 && sem.waiters.size() == 1u, "partial signal released a waiter");
+            ctx.set_gpr(31, 0x08806020u);
+            rt.invoke_import("ThreadManForUser", 0x3F53E640u, ctx);
+            require(!rt.stopped() && thread_table.current_uid == consumer &&
+                        ctx.pc == 0x08805000u && ctx.gpr[2] == 0u && sem.count == 0 && sem.waiters.empty(),
+                    "completed semaphore wait did not resume the consumer exactly once");
+            require(thread_table.continuations.size() == 1u &&
+                        thread_table.continuations.front().uid == producer &&
+                        thread_table.continuations.front().context.pc == 0x08806020u,
+                    "preempted producer lost its signal return address");
+        }
+
+        // The shared host releases a virtual disc read after the submitter's
+        // exact handoff dispatch. No game-specific commit PC or elapsed time.
+        for (const std::uint32_t byte_count : {16u, 272u}) {
             psprecomp::Runtime io_runtime;
             install_profile(io_runtime, 0x08E00000u);
             thread_table = ThreadTable{};
@@ -14077,14 +14120,8 @@ bool run_profile_self_tests(std::string &error) {
             constexpr std::int32_t worker_uid = 5;
             constexpr std::int32_t fd = 42;
             constexpr std::uint32_t destination = 0x08824000u;
-            constexpr std::uint32_t byte_count = 16u;
-            constexpr std::uint32_t submitter_pc = 0x08955E7Cu;
-            constexpr std::uint32_t submission_commit_pc = 0x08955EA4u;
-            constexpr std::uint32_t submitter_next_pc = 0x08955E90u;
+            constexpr std::uint32_t submitter_pc = 0x08825000u;
             constexpr std::uint32_t worker_return_pc = 0x08826000u;
-            constexpr std::uint32_t active_slot = 0x08827000u;
-            constexpr std::uint32_t event_pattern_slot = 0x08827004u;
-            constexpr std::uint32_t request_pointer = 0x08828000u;
 
             ThreadRecord submitter{};
             submitter.name = "threadmain";
@@ -14108,8 +14145,6 @@ bool run_profile_self_tests(std::string &error) {
             file_table.virtual_disc_handles.emplace(fd, VirtualDiscHandle{0u, byte_count, 0u});
             for (std::uint32_t offset = 0u; offset < byte_count; offset += 4u)
                 io_runtime.memory().store32(destination + offset, 0xA5A5A5A5u);
-            io_runtime.memory().store32(active_slot, 0u);
-            io_runtime.memory().store32(event_pattern_slot, 0x1u);
 
             psprecomp::AllegrexContext read_context{};
             read_context.set_gpr(4u, static_cast<std::uint32_t>(fd));
@@ -14130,165 +14165,31 @@ bool run_profile_self_tests(std::string &error) {
             require(deferred_io_resumes.contains(worker_uid) &&
                         deferred_io_resumes.at(worker_uid).handoff_uid == submitter_uid &&
                         deferred_io_resumes.at(worker_uid).handoff_pc == submitter_pc &&
-                        deferred_io_resumes.at(worker_uid).release_pc == submission_commit_pc,
-                    "virtual UMD read armed the barrier for the wrong atomic submission boundary");
-            require(io_handoff_release_pc(0x08956258u) == 0x08956280u,
-                    "batched world-stream submission did not map to its atomic commit boundary");
-            require(io_handoff_release_pc(0x08801234u) == 0x08801234u,
-                    "non-VCS I/O handoff unexpectedly changed its release PC");
+                        deferred_io_resumes.at(worker_uid).release_pc == submitter_pc,
+                    "virtual UMD read did not use the submitter's handoff PC");
             for (std::uint32_t offset = 0u; offset < byte_count; offset += 4u)
                 require(io_runtime.memory().load32(destination + offset) == 0u,
                         "virtual UMD gap read did not copy deterministic zero data");
 
-            // Returning from the read import and unrelated dispatches must not
-            // release the worker before the active request store executes.
-            vcs_post_dispatch_hook(io_runtime, read_context, 0x08B70000u, worker_uid);
+            // Neither a different thread at the right PC nor the submitter at
+            // another PC may release the worker.
+            vcs_post_dispatch_hook(io_runtime, read_context, submitter_pc, worker_uid);
             vcs_post_dispatch_hook(io_runtime, read_context, submitter_pc + 4u, submitter_uid);
-            require(thread_table.current_uid == submitter_uid &&
-                        thread_table.threads.at(worker_uid).state == ThreadState::IoDeferred &&
-                        io_runtime.memory().load32(active_slot) == 0u,
-                    "UMD worker escaped its barrier before the submitter return dispatch");
-
-            // Model the translated 0x08955E7C unit.  Storing manager+0x274 is
-            // not yet a safe release point: VCS still clears WorldStreamEventFlag
-            // and would erase a completion bit published by the fast host worker.
-            io_runtime.memory().store32(active_slot, request_pointer);
-            read_context.pc = submitter_next_pc;
-            vcs_post_dispatch_hook(io_runtime, read_context, submitter_pc, submitter_uid);
             require(deferred_io_resumes.contains(worker_uid) &&
                         thread_table.current_uid == submitter_uid &&
                         thread_table.threads.at(worker_uid).state == ThreadState::IoDeferred,
-                    "UMD worker resumed before the world-stream event reset/arm sequence");
+                    "unrelated dispatch released a deferred UMD worker");
 
-            // Model 0x08955E8C..0x08955EA4: clear stale completion state and
-            // publish submission bit 0x4.  Only after the translated 0x08955EA4
-            // dispatch has completed may the higher-priority worker run.
-            io_runtime.memory().store32(event_pattern_slot, 0u);
-            io_runtime.memory().store32(event_pattern_slot,
-                                        io_runtime.memory().load32(event_pattern_slot) | 0x4u);
-            vcs_post_dispatch_hook(io_runtime, read_context, submission_commit_pc, submitter_uid);
-            require(virtual_time_us == 0u,
-                    "UMD dispatch barrier unexpectedly depended on virtual-time advancement");
-            require(!deferred_io_resumes.contains(worker_uid),
-                    "completed UMD atomic-submission barrier was not removed");
+            read_context.pc = submitter_pc + 8u;
+            vcs_post_dispatch_hook(io_runtime, read_context, submitter_pc, submitter_uid);
+            require(virtual_time_us == 0u && !deferred_io_resumes.contains(worker_uid),
+                    "UMD handoff did not complete at the matching dispatch");
             require(thread_table.current_uid == worker_uid && read_context.pc == worker_return_pc &&
-                        read_context.gpr[2] == byte_count,
-                    "UMD worker did not resume with its preserved read result after submission commit");
-            require(io_runtime.memory().load32(active_slot) == request_pointer,
-                    "UMD worker resumed before the submitter's active request store was visible");
-            require(io_runtime.memory().load32(event_pattern_slot) == 0x4u,
-                    "UMD worker resumed before WorldStreamEventFlag submission bit was published");
-            io_runtime.memory().store32(event_pattern_slot,
-                                        io_runtime.memory().load32(event_pattern_slot) | 0x1u);
-            require(io_runtime.memory().load32(event_pattern_slot) == 0x5u,
-                    "worker completion bit was lost after the atomic submission boundary");
-            file_table = FileTable{};
-        }
-
-        // A tiny first read can complete before the world-stream allocator has
-        // unwound to the request-pointer store.  Reproduce the 272-byte Stage 9
-        // race where threadmain is still inside the allocator semaphore unlock
-        // at 0x08939C4C.  The request callback, rather than that intermediate PC,
-        // must hold the worker through the batched submission commit.
-        {
-            psprecomp::Runtime io_runtime;
-            install_profile(io_runtime, 0x08E00000u);
-            thread_table = ThreadTable{};
-            deferred_io_resumes.clear();
-            pending_guest_callbacks.clear();
-            async_return_frames.clear();
-            virtual_time_us = 0u;
-
-            constexpr std::int32_t submitter_uid = 3;
-            constexpr std::int32_t worker_uid = 5;
-            constexpr std::int32_t fd = 43;
-            constexpr std::uint32_t destination = 0x0882A000u;
-            constexpr std::uint32_t byte_count = 272u;
-            constexpr std::uint32_t allocator_unlock_pc = 0x08939C4Cu;
-            constexpr std::uint32_t batch_commit_pc = 0x08956280u;
-            constexpr std::uint32_t worker_return_pc = 0x0893A48Cu;
-            constexpr std::uint32_t umd_manager = 0x08E8F000u;
-            constexpr std::uint32_t request_pointer = 0x08E90C68u;
-            constexpr std::uint32_t world_stream_manager = 0x08E91200u;
-            constexpr std::uint32_t active_slot = world_stream_manager + 628u;
-            constexpr std::uint32_t event_pattern_slot = 0x0882B000u;
-
-            ThreadRecord submitter{};
-            submitter.name = "threadmain";
-            submitter.priority = 56u;
-            submitter.state = ThreadState::Ready;
-            thread_table.threads.emplace(submitter_uid, std::move(submitter));
-            psprecomp::AllegrexContext submitter_context{};
-            submitter_context.pc = allocator_unlock_pc;
-            enqueue_continuation(submitter_uid, submitter_context);
-
-            ThreadRecord worker{};
-            worker.name = "UmdStreamThread";
-            worker.priority = 32u;
-            worker.state = ThreadState::Running;
-            thread_table.threads.emplace(worker_uid, std::move(worker));
-            thread_table.current_uid = worker_uid;
-            psprecomp::set_runtime_thread_identity(worker_uid, "UmdStreamThread");
-
-            file_table.virtual_disc_handles.emplace(fd, VirtualDiscHandle{0u, byte_count, 0u});
-            io_runtime.memory().store32(umd_manager + 6916u, request_pointer);
-            io_runtime.memory().store32(request_pointer + 16u, 0x08E8F708u);
-            io_runtime.memory().store32(request_pointer + 20u, 997376u);
-            io_runtime.memory().store32(request_pointer + 24u, byte_count);
-            io_runtime.memory().store32(request_pointer + 28u, 0u);
-            io_runtime.memory().store32(request_pointer + 48u, 0x089539CCu);
-            io_runtime.memory().store32(active_slot, 0u);
-            io_runtime.memory().store32(event_pattern_slot, 0x1u);
-
-            require(uncommitted_world_stream_release_pc(io_runtime, request_pointer) == batch_commit_pc,
-                    "tiny batched request did not select the final world-stream commit");
-            io_runtime.memory().store32(request_pointer + 48u, 0x08953990u);
-            require(uncommitted_world_stream_release_pc(io_runtime, request_pointer) == 0x08955EA4u,
-                    "tiny single request did not select the final world-stream commit");
-            io_runtime.memory().store32(request_pointer + 48u, 0x089539CCu);
-            io_runtime.memory().store32(active_slot, request_pointer);
-            require(uncommitted_world_stream_release_pc(io_runtime, request_pointer) == 0u,
-                    "already-published world-stream request was treated as uncommitted");
-            io_runtime.memory().store32(active_slot, 0u);
-
-            psprecomp::AllegrexContext read_context{};
-            read_context.set_gpr(4u, static_cast<std::uint32_t>(fd));
-            read_context.set_gpr(5u, destination);
-            read_context.set_gpr(6u, byte_count);
-            read_context.set_gpr(22u, umd_manager);
-            read_context.set_gpr(31u, worker_return_pc);
-            io_runtime.invoke_import("IoFileMgrForUser", 0x6A638D83u, read_context);
-
-            require(!io_runtime.stopped(), "tiny virtual UMD read stopped the runtime");
-            require(thread_table.current_uid == submitter_uid && read_context.pc == allocator_unlock_pc,
-                    "tiny UMD read did not restore the allocator-side submitter");
-            require(deferred_io_resumes.contains(worker_uid) &&
-                        deferred_io_resumes.at(worker_uid).handoff_pc == allocator_unlock_pc &&
-                        deferred_io_resumes.at(worker_uid).release_pc == batch_commit_pc,
-                    "tiny UMD read used the allocator unlock as its release boundary");
-
-            // Neither the allocator unlock nor the eventual request-pointer store
-            // is sufficient; the completion bit would still be erased by the
-            // following event clear.
-            vcs_post_dispatch_hook(io_runtime, read_context, allocator_unlock_pc, submitter_uid);
-            io_runtime.memory().store32(active_slot, request_pointer);
-            vcs_post_dispatch_hook(io_runtime, read_context, 0x08956258u, submitter_uid);
-            require(deferred_io_resumes.contains(worker_uid) &&
-                        thread_table.threads.at(worker_uid).state == ThreadState::IoDeferred,
-                    "tiny UMD worker resumed before the batched event transaction committed");
-
-            io_runtime.memory().store32(event_pattern_slot, 0u);
-            io_runtime.memory().store32(event_pattern_slot, 0x4u);
-            vcs_post_dispatch_hook(io_runtime, read_context, batch_commit_pc, submitter_uid);
-            require(!deferred_io_resumes.contains(worker_uid) &&
-                        thread_table.current_uid == worker_uid &&
-                        read_context.pc == worker_return_pc &&
-                        read_context.gpr[2] == byte_count,
-                    "tiny UMD worker did not resume at the final batched commit");
-            io_runtime.memory().store32(event_pattern_slot,
-                                        io_runtime.memory().load32(event_pattern_slot) | 0x1u);
-            require(io_runtime.memory().load32(event_pattern_slot) == 0x5u,
-                    "tiny request completion bit was lost after the final commit");
+                        read_context.gpr[2] == byte_count, "UMD worker lost its preserved read result");
+            require(thread_table.continuations.size() == 1u &&
+                        thread_table.continuations.front().uid == submitter_uid &&
+                        thread_table.continuations.front().context.pc == submitter_pc + 8u,
+                    "UMD submitter lost its continuation");
             file_table = FileTable{};
         }
 

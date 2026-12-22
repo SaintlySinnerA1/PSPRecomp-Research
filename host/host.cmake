@@ -107,6 +107,14 @@ function(psprecomp_add_game)
         message(FATAL_ERROR "psprecomp_add_game needs TARGET and PROFILE_DIR")
     endif()
     add_executable(${GAME_TARGET} ${PSPRECOMP_HOST_SOURCES} ${GAME_SOURCES})
+    if(PSPRECOMP_BUILD_TESTS AND PSPRECOMP_BUILD_PROFILE_TESTS AND NOT CMAKE_CROSSCOMPILING)
+        # Use the profile's actual linked HLE, without booting the game.
+        set_property(SOURCE "${PSPRECOMP_HOST_DIR}/platform/main.cpp" APPEND
+            PROPERTY COMPILE_DEFINITIONS PSPRECOMP_HOST_SELF_TESTS=1)
+        add_test(NAME host_psp COMMAND ${GAME_TARGET} --host-self-test)
+        set_tests_properties(host_psp PROPERTIES TIMEOUT 60
+            ENVIRONMENT "PSPRECOMP_WINDOW=0;PSPRECOMP_HOST_INPUT=0;PSPRECOMP_AUDIO=0;PSPRECOMP_GE_ASYNC=0")
+    endif()
     target_include_directories(${GAME_TARGET} PRIVATE
         "${GAME_PROFILE_DIR}/host" ${GAME_INCLUDES} ${PSPRECOMP_HOST_INCLUDES})
     target_link_libraries(${GAME_TARGET} PRIVATE ${GAME_LIBRARIES} psprecomp_lua ${CMAKE_DL_LIBS})
