@@ -123,6 +123,18 @@ if(PSPRECOMP_BUILD_TESTS)
     target_compile_definitions(psprecomp_tests PRIVATE
         PSPRECOMP_CODEGEN_PATH="$<TARGET_FILE:psp_recomp>")
     add_test(NAME psprecomp_tests COMMAND psprecomp_tests)
+
+    # Platform-neutral host tests need no profile, game assets, display or Node.
+    function(psprecomp_host_test name)
+        add_executable(host_${name} tests/host_${name}.cpp ${ARGN})
+        target_include_directories(host_${name} PRIVATE host include)
+        add_test(NAME host_${name} COMMAND host_${name})
+    endfunction()
+    psprecomp_host_test(adapter host/game_adapter.cpp)
+    psprecomp_host_test(navigation host/nav/nav_grid.cpp)
+    psprecomp_host_test(collision host/mod/mod_collision.cpp)
+    psprecomp_host_test(transforms)
+
     if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
         option(PSPRECOMP_TEST_GE "Build the offscreen software and DX12 texture tests" OFF)
         if(PSPRECOMP_TEST_GE)

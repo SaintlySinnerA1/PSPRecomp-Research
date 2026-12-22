@@ -20,6 +20,25 @@ script plus what it must see.
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
+## Shared host tests
+
+Four native CTest targets use synthetic inputs. They need no profile,
+game files, Node, display or GPU. From the repository root, with a C++20
+compiler on PATH, run
+
+```sh
+cmake -S . -B build/host-tests -G Ninja -DPSPRECOMP_BUILD_TESTS=ON
+cmake --build build/host-tests --target host_adapter host_navigation host_collision host_transforms
+ctest --test-dir build/host-tests -R "^host_" --output-on-failure
+```
+
+| Target | Checks |
+|---|---|
+| `host_adapter` | Profile selection, capability names, optional queries and the difference between callable and hookable addresses |
+| `host_navigation` | Routes around obstacles, clearance, overlapping floors, water, ledges, climbable strips and rebuilding an empty area |
+| `host_collision` | Two-sided segment hits, ordering and limits, shared edges, tangent spheres and clearing old geometry |
+| `host_transforms` | Model placement, local pitch, hierarchy order and interpolation between equivalent quaternion keys |
+
 ## Setting up a machine
 
 1. Build the games (`build_all.sh` or CMake per profile, see the profile READMEs).
