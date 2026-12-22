@@ -7,8 +7,9 @@ at a fixed frame (vblank), then shrunk to the PSP's 480×272 with
 script reach the same frame, so each image can be reproduced with your own
 copy of the game.
 
-Exception: the Dragon Age crossover images at the end are development
-captures (1280×720 JPEG), not scripted test frames.
+Exceptions: the Dragon Age crossover images at the end are development
+captures (1280×720 JPEG), not scripted test frames, and the later JPEGs of
+Monster Hunter keep a larger size.
 
 Rules (enforced by `tools/publish_check.js`): only here, at most 300 KB each,
 each listed below. No video, no asset dumps, no full-size captures. Game
@@ -21,26 +22,30 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 
 | Image | Scenario, vblank | Shows |
 |---|---|---|
-| `mhfu/newgame_12400_village_opening.png` | `newgame`, 12,400 | After character creation and the first save: the opening scene in Pokke Village |
-| `mhfu/quest1_18270_carve.png` | `quest1`, 18,270 | First training quest: a Popo carved, "Raw Meat obtained." |
-| `mhfu/quest1_20700_objective_cleared.png` | `quest1`, 20,700 | Back at camp, the meat delivered: "Objective cleared!" |
-| `mhfu/questend1_24000_reward_noise_bug.png` | run `questend1`, 24,000 (build of 2026-12-09, before 98468e7) | The reward menu works, but **its background renders as noise: an open bug**. Shown at 240×136 because noise doesn't compress |
-| `mhfu/quest1_23600_results.png` | `quest1`, 23,600 | Quest Results: "Quest Cleared, Basic Training - Basics", reward 150z |
-| `mhfu/quest1_24800_save_prompt.png` | `quest1`, 24,800 | "Would you like to save?" after the quest (Yes is chosen next) |
-| `mhfu/quest1_25900_training_school.png` | `quest1`, 25,900 | After saving, back at the Training School: "You're back, huh?" |
-| `mhfu/kitchen_natural.jpg` | `gran_e`, `gran_kit2` | The Felyne Granny outside the house hires out chefs, then the Felyne Kitchen intro and its Order Food menu (no test pokes) |
-| `mhfu/farm_natural.jpg` | `farm_d`, `farm_e` | The farm man's Renovate menu, "Go to Pokke Farm", and the farm's intro (no test pokes) |
-| `mhfu/treasure.jpg` | `hn_d`, `tres_b`, `tres_c`, `tres_gath`, `tres_give` | Treshi in the Guild Hall, the treasure quest card, departure, gathering, and treasure handed in at camp for 13000 points |
-| `mhfu/treasure_end.jpg` | `tres_end` | The treasure quest at its time limit: rewards, score screens (13000 points, High Score Updated), back in the Guild Hall |
-| `mhfu/comrade.jpg` | `kit_kchg`, `kit_conv`, `kit_act`, `cm_ore`, `cmh_ore`, `kit_save` | Kitchen Board Change → chef becomes a comrade (cutscene), partner set on the Comrade Board, Tap on a Volcano quest and in the Shogun Ceanataur fight, bed save |
-| `mhfu/bowguns_gestures.jpg` | `bf_o`, `bh_fire`, `bl_hunt`, `gs_hunt`, `gest` | Light and heavy bowgun firing with ○, a light-bowgun shot killing a Popo, the Great Sword kill, the gesture list and Wave |
-| `mhfu/widescreen.jpg` | `ws_off`, `ws_on` | 21:9 window (1904x816): left without WidenProjection (3D stretched), right with it (proportions kept, more scene at the sides) |
-| `mhfu/mouse_camera.jpg` | `mlook2`, `mlook` | The camera turning around the hunter from a scripted mouse turn (`PSPRECOMP_LOOK_FILE`) |
-| `mhfu/house_backs.jpg` | `spot_mid`, 4,739; `spot_gate`, 4,701 | The hunter's house from behind with the free camera: above as the game built it (`PSPRECOMP_MHFU_MAP_LOOK=0`), below with the added backs |
-| `mhfu/house_backs_fade.jpg` | `nudge_square`, 5,321, 5,327, 5,333, 5,345 | A shop's back fading in as the camera turns from the game's own view (first picture: that view, unchanged) |
-| `mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
-| `mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
-| `mhfu/aim_bow.jpg` | `aim_bow_a` | The ranged aim bot: a bow (Hunter's Bow I) held on a Popo every frame by `aim_at`, arrows landing from one spot (`PSPRECOMP_HUNT_AIM`) |
+| <a href="mhfu/newgame_12400_village_opening.png"><img src="mhfu/newgame_12400_village_opening.png" alt="newgame 12400 village opening" width="320"></a><br>`mhfu/newgame_12400_village_opening.png` | `newgame`, 12,400 | After character creation and the first save: the opening scene in Pokke Village |
+| <a href="mhfu/quest1_18270_carve.png"><img src="mhfu/quest1_18270_carve.png" alt="quest1 18270 carve" width="320"></a><br>`mhfu/quest1_18270_carve.png` | `quest1`, 18,270 | First training quest: a Popo carved, "Raw Meat obtained." |
+| <a href="mhfu/quest1_20700_objective_cleared.png"><img src="mhfu/quest1_20700_objective_cleared.png" alt="quest1 20700 objective cleared" width="320"></a><br>`mhfu/quest1_20700_objective_cleared.png` | `quest1`, 20,700 | Back at camp, the meat delivered: "Objective cleared!" |
+| <a href="mhfu/questend1_24000_reward_noise_bug.png"><img src="mhfu/questend1_24000_reward_noise_bug.png" alt="questend1 24000 reward noise bug" width="320"></a><br>`mhfu/questend1_24000_reward_noise_bug.png` | run `questend1`, 24,000 (build of 2026-12-09, before 98468e7) | The reward menu works, but its background rendered as noise: a bug fixed on 2026-12-10. Shown at 240×136 because noise doesn't compress |
+| <a href="mhfu/quest1_23600_results.png"><img src="mhfu/quest1_23600_results.png" alt="quest1 23600 results" width="320"></a><br>`mhfu/quest1_23600_results.png` | `quest1`, 23,600 | Quest Results: "Quest Cleared, Basic Training - Basics", reward 150z |
+| <a href="mhfu/quest1_24800_save_prompt.png"><img src="mhfu/quest1_24800_save_prompt.png" alt="quest1 24800 save prompt" width="320"></a><br>`mhfu/quest1_24800_save_prompt.png` | `quest1`, 24,800 | "Would you like to save?" after the quest (Yes is chosen next) |
+| <a href="mhfu/quest1_25900_training_school.png"><img src="mhfu/quest1_25900_training_school.png" alt="quest1 25900 training school" width="320"></a><br>`mhfu/quest1_25900_training_school.png` | `quest1`, 25,900 | After saving, back at the Training School: "You're back, huh?" |
+| <a href="mhfu/kitchen_natural.jpg"><img src="mhfu/kitchen_natural.jpg" alt="kitchen natural" width="320"></a><br>`mhfu/kitchen_natural.jpg` | `gran_e`, `gran_kit2` | The Felyne Granny outside the house hires out chefs, then the Felyne Kitchen intro and its Order Food menu (no test pokes) |
+| <a href="mhfu/farm_natural.jpg"><img src="mhfu/farm_natural.jpg" alt="farm natural" width="320"></a><br>`mhfu/farm_natural.jpg` | `farm_d`, `farm_e` | The farm man's Renovate menu, "Go to Pokke Farm", and the farm's intro (no test pokes) |
+| <a href="mhfu/treasure.jpg"><img src="mhfu/treasure.jpg" alt="treasure" width="320"></a><br>`mhfu/treasure.jpg` | `hn_d`, `tres_b`, `tres_c`, `tres_gath`, `tres_give` | Treshi in the Guild Hall, the treasure quest card, departure, gathering, and treasure handed in at camp for 13000 points |
+| <a href="mhfu/treasure_end.jpg"><img src="mhfu/treasure_end.jpg" alt="treasure end" width="320"></a><br>`mhfu/treasure_end.jpg` | `tres_end` | The treasure quest at its time limit: rewards, score screens (13000 points, High Score Updated), back in the Guild Hall |
+| <a href="mhfu/comrade.jpg"><img src="mhfu/comrade.jpg" alt="comrade" width="320"></a><br>`mhfu/comrade.jpg` | `kit_kchg`, `kit_conv`, `kit_act`, `cm_ore`, `cmh_ore`, `kit_save` | Kitchen Board Change → chef becomes a comrade (cutscene), partner set on the Comrade Board, Tap on a Volcano quest and in the Shogun Ceanataur fight, bed save |
+| <a href="mhfu/bowguns_gestures.jpg"><img src="mhfu/bowguns_gestures.jpg" alt="bowguns gestures" width="320"></a><br>`mhfu/bowguns_gestures.jpg` | `bf_o`, `bh_fire`, `bl_hunt`, `gs_hunt`, `gest` | Light and heavy bowgun firing with ○, a light-bowgun shot killing a Popo, the Great Sword kill, the gesture list and Wave |
+| <a href="mhfu/widescreen.jpg"><img src="mhfu/widescreen.jpg" alt="widescreen" width="320"></a><br>`mhfu/widescreen.jpg` | `ws_off`, `ws_on` | 21:9 window (1904x816): left without WidenProjection (3D stretched), right with it (proportions kept, more scene at the sides) |
+| <a href="mhfu/mouse_camera.jpg"><img src="mhfu/mouse_camera.jpg" alt="mouse camera" width="320"></a><br>`mhfu/mouse_camera.jpg` | `mlook2`, `mlook` | The camera turning around the hunter from a scripted mouse turn (`PSPRECOMP_LOOK_FILE`) |
+| <a href="mhfu/house_backs.jpg"><img src="mhfu/house_backs.jpg" alt="house backs" width="320"></a><br>`mhfu/house_backs.jpg` | `spot_mid`, 4,739; `spot_gate`, 4,701 | The hunter's house from behind with the free camera: above as the game built it (`PSPRECOMP_MHFU_MAP_LOOK=0`), below with the added backs |
+| <a href="mhfu/house_backs_fade.jpg"><img src="mhfu/house_backs_fade.jpg" alt="house backs fade" width="320"></a><br>`mhfu/house_backs_fade.jpg` | `nudge_square`, 5,321, 5,327, 5,333, 5,345 | A shop's back fading in as the camera turns from the game's own view (first picture: that view, unchanged) |
+| <a href="mhfu/pokke_crowd.jpg"><img src="mhfu/pokke_crowd.jpg" alt="Pokke crowd" width="320"></a><br>`mhfu/pokke_crowd.jpg` | `village_crowd`, 9,400 (build of 2026-12-22) | The livelier Pokke Village: more people than the game's own limit of 20 |
+| <a href="mhfu/pokke_lower_lane.jpg"><img src="mhfu/pokke_lower_lane.jpg" alt="Pokke lower lane" width="320"></a><br>`mhfu/pokke_lower_lane.jpg` | `village_upper`, 6,500 and 9,400 (build of 2026-12-22) | The lower lane, a street of our own beside the village: its upper street and its gate |
+| <a href="mhfu/pokke_hot_springs.jpg"><img src="mhfu/pokke_hot_springs.jpg" alt="Pokke hot springs" width="320"></a><br>`mhfu/pokke_hot_springs.jpg` | `village_bath`, 7,800 (build of 2026-12-22) | The lane's hot springs: three pools on two levels, the bathhouse, a guest under a parasol, a kept stall |
+| <a href="mhfu/pokke_hot_spring_pool.jpg"><img src="mhfu/pokke_hot_spring_pool.jpg" alt="Pokke hot spring pool" width="320"></a><br>`mhfu/pokke_hot_spring_pool.jpg` | `village_bath`, 7,290 (build of 2026-12-22) | The hunter and two bathers in the first pool. The water and steam are the game's own materials |
+| <a href="mhfu/gallery_movies.jpg"><img src="mhfu/gallery_movies.jpg" alt="gallery movies" width="320"></a><br>`mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
+| <a href="mhfu/gather_tools.jpg"><img src="mhfu/gather_tools.jpg" alt="gather tools" width="320"></a><br>`mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
+| <a href="mhfu/aim_bow.jpg"><img src="mhfu/aim_bow.jpg" alt="aim bow" width="320"></a><br>`mhfu/aim_bow.jpg` | `aim_bow_a` | The ranged aim bot: a bow (Hunter's Bow I) held on a Popo every frame by `aim_at`, arrows landing from one spot (`PSPRECOMP_HUNT_AIM`) |
 
 ## Coded Arms (ULUS-10019)
 
@@ -48,8 +53,8 @@ Build: commit 98468e7. Scenarios: `profiles/codedarms/test/regress.psd1`.
 
 | Image | Scenario, vblank | Shows |
 |---|---|---|
-| `codedarms/training_2000_menu.png` | `training`, 2,000 | Save loaded; the Sector 00 Training briefing before the level loads |
-| `codedarms/training_6400_in_level.png` | `training`, 6,400 | In the training level after the Lua probe spawned enemies and the scripted walk |
+| <a href="codedarms/training_2000_menu.png"><img src="codedarms/training_2000_menu.png" alt="training 2000 menu" width="320"></a><br>`codedarms/training_2000_menu.png` | `training`, 2,000 | Save loaded; the Sector 00 Training briefing before the level loads |
+| <a href="codedarms/training_6400_in_level.png"><img src="codedarms/training_6400_in_level.png" alt="training 6400 in level" width="320"></a><br>`codedarms/training_6400_in_level.png` | `training`, 6,400 | In the training level after the Lua probe spawned enemies and the scripted walk |
 
 ## Coded Arms × Dragon Age: Origins (crossover mods)
 
@@ -61,9 +66,9 @@ repository. Dragon Age: Origins belongs to Electronic Arts / BioWare.
 
 | Image | Shows |
 |---|---|
-| `codedarms/dao_dragon_soldiers.jpg` | The High Dragon and Dragon Age soldiers fighting in a Dragon Age level, with the Coded Arms HUD and pistol |
-| `codedarms/dao_dragon_fire.jpg` | The dragon breathing fire (a mod sprite effect using Dragon Age's flame texture) |
-| `codedarms/dao_dragon_war.jpg` | "Dragon War" scenario: the dragon against an army of soldiers on the mountain |
-| `codedarms/dao_puppets_retarget.jpg` | Coded Arms soldier models playing retargeted Dragon Age animations (labels above each); a Dragon Age soldier on the left plays the original |
-| `codedarms/dao_darkspawn_horde.jpg` | Ferelden soldiers against a darkspawn horde (hurlocks and genlocks); unit counts at the top |
-| `codedarms/dao_archers.jpg` | Archers with Dragon Age bows and quivers; the horde in the distance |
+| <a href="codedarms/dao_dragon_soldiers.jpg"><img src="codedarms/dao_dragon_soldiers.jpg" alt="dao dragon soldiers" width="320"></a><br>`codedarms/dao_dragon_soldiers.jpg` | The High Dragon and Dragon Age soldiers fighting in a Dragon Age level, with the Coded Arms HUD and pistol |
+| <a href="codedarms/dao_dragon_fire.jpg"><img src="codedarms/dao_dragon_fire.jpg" alt="dao dragon fire" width="320"></a><br>`codedarms/dao_dragon_fire.jpg` | The dragon breathing fire (a mod sprite effect using Dragon Age's flame texture) |
+| <a href="codedarms/dao_dragon_war.jpg"><img src="codedarms/dao_dragon_war.jpg" alt="dao dragon war" width="320"></a><br>`codedarms/dao_dragon_war.jpg` | "Dragon War" scenario: the dragon against an army of soldiers on the mountain |
+| <a href="codedarms/dao_puppets_retarget.jpg"><img src="codedarms/dao_puppets_retarget.jpg" alt="dao puppets retarget" width="320"></a><br>`codedarms/dao_puppets_retarget.jpg` | Coded Arms soldier models playing retargeted Dragon Age animations (labels above each); a Dragon Age soldier on the left plays the original |
+| <a href="codedarms/dao_darkspawn_horde.jpg"><img src="codedarms/dao_darkspawn_horde.jpg" alt="dao darkspawn horde" width="320"></a><br>`codedarms/dao_darkspawn_horde.jpg` | Ferelden soldiers against a darkspawn horde (hurlocks and genlocks); unit counts at the top |
+| <a href="codedarms/dao_archers.jpg"><img src="codedarms/dao_archers.jpg" alt="dao archers" width="320"></a><br>`codedarms/dao_archers.jpg` | Archers with Dragon Age bows and quivers; the horde in the distance |

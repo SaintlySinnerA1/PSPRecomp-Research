@@ -5116,3 +5116,131 @@ MHFU 38/38 (sweep tag lane1).
   (`vcs_profile.cpp`); 900 of 900 are written now, enough for a film at 30
   pictures a second in one run. Two runs joined into one film make people jump
   at the join: film in one.
+
+## 2026-12-22: The upper street
+
+- The owner: "I think the new map should have a 2nd floor? Since this is a
+  mountain village? Then has walls to defend from monsters?" The land behind
+  the lane's first row is a terrace now, 380 higher, held by a stone wall:
+  a street, five homes, two stairs up, a palisade along the hill and across
+  the lane's end, a barred gate, a watchtower and a great bow. The south is a
+  cliff with a rail. All in `mhfu_lane.cpp` (`terrace`, `steps`, `palisade`,
+  `gate`, `tower`, `ballista`). The tower's ladder and the bow cannot be used.
+- **A stair is a slope to the game**: one sloped floor, with the steps drawn on
+  it, and the ground under it left out, so that no point has two floors.
+- **Land measured square to a bent lane folds over itself** on the inside of
+  the bend: from 1,250 up, places 500 apart along the lane lay on one another,
+  and two homes stood in one another (run us_h stopped at an unseen corner).
+  The hill now goes up nearly one way for the whole lane (`uphill`). Checked
+  offline: 2,999 floor points, none covered twice, and no two homes touching.
+- **Walls hold** (run ut_h, scene `village_upper`): from the street one cannot
+  step off the terrace or through the palisade.
+- **Woods and foothills** (the owner on the pictures: "sudden cliff and nothing
+  below", "we need more trees", "slopes and hills would also help"): the
+  hillside comes up to 250 under the lane, ten hills stand between it and the
+  mountains, and pines cover both. Near ones are the village's own trees (67
+  or 100 triangles); from 3,000 out they are a fir of 8 (`fir`), which looks
+  smudged from close by. Lower tops near the lane keep the view open. Trees by
+  the rail stood in the camera's way and are gone.
+- `hash(k)` gives like values for numbers in a row: a patch of the slope stayed
+  bare. Number the places with a multiplied index (`pick`).
+- **The village's own views:** 27 of 29 pictures the same to the pixel with and
+  without the lane (go_on, go_off); the two at the bridge show its rail.
+- **A red square on the ground is a sunk villager**: the game's red arrow over
+  the head of one the hunter can talk to. The village's floor has a skirt out
+  to its collision box, which runs on under the lane; since `floor_height`
+  takes long triangles (needed by the Guild Hall) it counted, and who came out
+  of an upper home stood 230 under the street (rd_on; gone with the villagers
+  off, rd_off). East of x 12700 the top floor counts now. The check this
+  brought, `/sunk` and `/above` in the villagers' log, found a second case:
+  the two who argue on the slope east of the plaza stood 68 and 102 deep,
+  being put at the plaza's height. Ours are set on the ground when first seen
+  (0 of 543 samples off the floor in sl_b and in sl_c; sk_a, before: 1,086
+  entries). `village_crowd` and `village_lane_people` forbid it.
+- Two villagers live up there and go to the rail, the bow, the gate or the
+  yard. One who stops on the lane is in the way of the walking test, as any
+  villager is; `village_upper` runs without people.
+
+## 2026-12-22: The hot spring
+
+- The owner: "isn't Pokke village known for their hotsprings? We should make
+  that. And it looking like a tourist spot with tourist shops?" The Monster
+  Hunter Wiki's page on Pokke says so too, and the game has a pool of its own
+  below the Guild Hall (x 7655..10105, z 9871..11223), with green water,
+  steam and a small fall. The lane's ledge is widened to the south at 4,200
+  along: a pool one wades into (66 deep), rocks, screens, an arch with a cloth,
+  a bathhouse; three stalls and two lines of flags on the lane (`bath`,
+  `stall`, `bunting` in `mhfu_lane.cpp`).
+- **The water moves because it is the game's own**: the village has a second
+  model (record 0x09D63B60, 20 meshes, 0x7330 bytes) with the pool: mesh 6 the
+  water, 8 the steam, 5 the fall. Groups added to those meshes
+  (`spring_groups`, swapped in by `map_look_vblank` while the lane is up)
+  are blended and moved by the game like its own.
+- **What stands south of the road hides the hunter**: the game's camera looks
+  north from there, and the first stalls' awnings covered the picture (run
+  hs_a). They stand on the uphill side now.
+- **The village's skirt goes over the lane too, not only under it**: at the
+  new ledge it is 210 higher, and with "the top floor counts" three people
+  floated (run hs_b, 227 samples each; 0 of all samples in hs_c and hs_d). The
+  lane's floor pieces are at most 663 long and the skirt's are longer than
+  1,000: `floor_height` takes only short ones there.
+- **The village's own views:** 27 of 29 the same to the pixel, as before
+  (gp_on, gp_off); the two at the bridge show the lane's rail.
+- Scene `village_bath`: into the pool, its far edge holds, out again; guests
+  come out, soak and shop. (Here they still bathed in their winter clothes;
+  see "More hot springs, visitors and clothes" below.)
+- **Frame time** (run hs_ft, nothing else running, uncapped, villagers on, one
+  run): along the stalls 12.6 ms a frame (p99 27.3), at the pool 13.2 (27.8);
+  the plaza with the lane was 12.1 (30.2) on the build before.
+- A flag pole on the verge stopped the walk of `village_upper` (run
+  village_upper_hs): the poles stand 255 off the middle of the road now.
+
+## 2026-12-22: More hot springs, visitors and clothes
+
+- The owner: "we need more hotsprings no? ... Proper tourist area with...
+  maybe a few tourists? With touristy... outfits? ... some of the stalls going
+  inside another object." Now three pools (`kPools`: two on the ledge, a wide
+  one on a shelf below, down a path of flat stones), a foot bath by the road,
+  benches under paper parasols. A pool is 92 deep: at 66 those who sat in it
+  had only their legs in the water.
+- **The lane's own measure shrinks on the south side**, inside its bend: at
+  1,340 off, a step along is about a third of one on the lane. Two pools set
+  side by side there stood in one another; the wide one is 620 "long" to be
+  some 230 to each side.
+- **Clothes for villagers:** the hunters' armour goes on anybody. A record
+  that copies record 8 and has an `outfit` (`kOutfits`, model numbers for
+  legs, head, chest, arms, waist) is dressed by the same code as the hunters.
+  Model 0 is what a hunter wears with nothing on (the game's own innerwear);
+  a head below 0 is another hair (the bare hair's file plus that number).
+  `PSPRECOMP_MHFU_VILLAGE_WARDROBE=1` prints every piece of armour with its
+  name and models (the game's own tables), `=2` also lines up all outfits on
+  the lane. Pieces that look like clothes: Hunter T-Shirt, Mafumofu,
+  Maiden's, Healer, Helper, Bistro. Mizuha, Melahoa and Obituary look like
+  armour from near.
+- **Who:** four bathers in innerwear (homes 5 to 8), five visitors in clothes
+  (homes 10 to 14) who go round the stalls, the foot bath, the benches and
+  the view, and a cook at the food stall. The table-sitting motion (609) fits
+  a bench 38 high and the foot bath's rim with the feet on the ground.
+- The village's list of people has room for 60 now (0x600 bytes a scene; 58
+  were up at once in run wd_a).
+- **What stands in what** can be found from the numbers: each part's
+  triangles kept apart, and an edge of one through a triangle of another
+  listed by pair. All three stalls stood in a roof, the first also in the
+  drying rail; now no stall, bench or flag pole meets anything. (Left: the
+  trees behind the upper street reach into its roofs.)
+- The hill south of the lane rose through the new shelf and buried the lower
+  pool; the hill dips under it now.
+- A sheet of steam that is nearly flat shows as a white line when seen along
+  its edge: they are curved now.
+- **Frame time is the people, not the scenery** (uncapped, nothing else
+  running, one run each; a game frame is two vblanks, 33 ms): with no
+  villagers 15 ms a frame anywhere on the lane (run tr_f0). With them, 34 at
+  the pools and 39 on the shelf (tr_ft): the camera's cone held half the
+  village from there, the plaza included. From the lane, people more than
+  6,000 off or wholly behind one of its homes (`lane_house_between`) are not
+  drawn now: 23 and 29 (tr_f1). Twelve pictures of that walk against
+  `PSPRECOMP_MHFU_VILLAGE_CULL=0` differ only in where people are in their
+  step (cu_on, cu_off).
+- **The village's own views:** 27 of 29 the same to the pixel, as before
+  (gq_on, gq_off), on the build before that change, which does nothing while
+  the camera is west of 12,800.

@@ -22,7 +22,7 @@ spanning several original game engines instead of being tied to one.
 | Game | What you can do | How we know |
 |---|---|---|
 | **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
-| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | Plays from boot to the ending and staff roll: village Elder quests, Guild Hall Low/High/G Rank up to Fatalis, Felyne Kitchen, Pokke Farm and treasure quests. A few checks are still open; see [STATUS.md](STATUS.md) and the [checklist](profiles/mhfu/COMPLETION.md) | scripted test runs (an autopilot plays the quests) |
+| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | Plays from boot to the ending and staff roll: village Elder quests, Guild Hall Low/High/G Rank up to Fatalis, Felyne Kitchen, Pokke Farm and treasure quests, in high resolution and widescreen with a mouse camera. Optional mods: modern controls, a livelier and bigger Pokke Village, a village editor, a living world. See [STATUS.md](STATUS.md) and the [checklist](profiles/mhfu/COMPLETION.md) | scripted test runs (an autopilot plays the quests) |
 
 Proof, taken automatically by the test runs ([all evidence, with the frame
 and build of each](docs/evidence/README.md)):
@@ -32,10 +32,15 @@ and build of each](docs/evidence/README.md)):
 | ![Raw Meat obtained](docs/evidence/mhfu/quest1_18270_carve.png) | ![Objective cleared](docs/evidence/mhfu/quest1_20700_objective_cleared.png) | ![Back at the Training School](docs/evidence/mhfu/quest1_25900_training_school.png) |
 | Carving the first Popo | "Objective cleared!" | After results and saving, back at the Training School |
 
-| Coded Arms | | MHFU open bug |
+| Modding Monster Hunter: a bigger Pokke Village (December 2026) | | |
 |---|---|---|
-| ![Training briefing](docs/evidence/codedarms/training_2000_menu.png) | ![In the training level](docs/evidence/codedarms/training_6400_in_level.png) | ![Reward screen background as noise](docs/evidence/mhfu/questend1_24000_reward_noise_bug.png) |
-| Save loaded, training briefing | In the level, native PC build | Reward screen: menu works, background is noise |
+| ![The hot springs](docs/evidence/mhfu/pokke_hot_springs.jpg) | ![The lower lane](docs/evidence/mhfu/pokke_lower_lane.jpg) | ![A livelier village](docs/evidence/mhfu/pokke_crowd.jpg) |
+| Hot springs with a bathhouse, visitors and stalls | The lower lane, a new street beside the village: its upper street and gate | More villagers and hunters, who walk, talk, shop and take quests |
+
+| Coded Arms | |
+|---|---|
+| ![Training briefing](docs/evidence/codedarms/training_2000_menu.png) | ![In the training level](docs/evidence/codedarms/training_6400_in_level.png) |
+| Save loaded, training briefing | In the level, native PC build |
 
 Crossover experiment: **Dragon Age: Origins** content running inside Coded Arms
 through the Lua mod layer (`profiles/codedarms/mods/`). Models, animations,
@@ -102,8 +107,9 @@ or new world-simulation systems added to older games.
 
 **What the creator wants, in order:**
 
-1. **Finish Monster Hunter Freedom Unite**: the whole game playable
-   natively, start to finish ([checklist](profiles/mhfu/COMPLETION.md)).
+1. **Finish Monster Hunter Freedom Unite**: done on 2026-12-15, the whole
+   game playable natively, start to finish
+   ([checklist](profiles/mhfu/COMPLETION.md)). Modding it is under way.
 2. **A shared mod interface** that both games answer to, designed against
    two complete games rather than one and a half.
 3. **A third PSP game**, likely GTA: Vice City Stories (upstream already

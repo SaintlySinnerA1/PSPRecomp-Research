@@ -47,6 +47,8 @@ std::uint32_t stage_edit_model();
 
 // A layout is set: the editor builds the village's model.
 bool stage_edit_has_layout();
+// The lower lane stands in the village now.
+bool stage_edit_lane_up();
 
 // The layout has the lower lane (mhfu_lane.cpp).
 bool stage_edit_lane();

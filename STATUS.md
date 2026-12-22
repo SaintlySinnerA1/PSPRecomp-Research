@@ -115,10 +115,14 @@ resolution, widescreen and a mouse camera. Since then the work is
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
   and an in-game editor on F6: move, turn, hide, pointer picking, undo,
   the ground's edges, doors for copied houses, and ground out to 50000.
-- **The lower lane** (2026-12-22): a street of eight homes with a work yard
+- **The lower lane** (2026-12-22): nine homes on two levels with a work yard,
+  three hot spring pools with a bathhouse and a foot bath, and three stalls,
   south-east of the village, over a bridge from the ledge beside the Farm
-  Lift, with three people living there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`,
-  LEARNINGS "The lower lane").
+  Lift. Stairs lead to the upper street; a palisade with a gate, a
+  watchtower and a great bow guard it; woods, hills and mountains lie all
+  round. Seventeen people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
+  "The lower lane", "The upper street", "The hot spring", "More hot springs,
+  visitors and clothes").
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
@@ -186,16 +190,24 @@ change to shared code is checked against it.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.
-2. **The lower lane** (the owner's Pokke expansion): the lane, its first
-   block and six more homes are built (2026-12-22); play test open. The plan's
+2. **The lower lane** (the owner's Pokke expansion): nine homes on two
+   levels, their defences, the country round them, three hot spring pools one
+   can wade into, visitors and three stalls are built (2026-12-22);
+   play test open. The plan's
    later pockets are not started: the smithy annex and homes on the shop
-   side, a bunkhouse on the Hall side, Felyne homes, a guesthouse.
+   side, a bunkhouse on the Hall side, Felyne homes, a guesthouse. The stalls
+   sell nothing yet.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
    than 20 people in the village"); play test open. Left: the same for the
    Guild Hall, and a stop at the item box.
-4. **Living World milestone 04 (NPC hunter parties):** one party first
-   (LIVING_WORLD.md "Next"); it feeds the village's quest loop.
+4. **Living World milestone 04 (NPC hunter parties):** the owner's design
+   (2026-12-22): hunters' choices and hunts run in the background, and Pokke
+   shows the results after a load (new armour, a cheer, someone missing). A
+   hunt goes from area to area as a real one does, for as long as the
+   hunters' experience, gear and the monster make it. First background quests
+   with results in Pokke, then meeting a party in the field, then fighting
+   beside it, with one state of the fight handed over both ways.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
