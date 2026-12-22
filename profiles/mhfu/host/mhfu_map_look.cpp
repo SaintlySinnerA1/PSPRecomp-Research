@@ -132,6 +132,7 @@ private:
 // (first row, 0.63) at about the game's own pace, changing rows at 0.578,
 // where the two differ least (8 levels of 255 at worst; 26 where the game
 // changes, out of its cameras' sight).
+constexpr float kFloorPast = 0.6f;   // radians
 void village_sky(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     const std::uint32_t mesh_hdr = r32(pmo, 0x20u), group_hdr = r32(pmo, 0x24u), data = r32(pmo, 0x34u);
     const float scale[3] = {rf(pmo, 0x10u), rf(pmo, 0x14u), rf(pmo, 0x18u)};
@@ -222,6 +223,31 @@ void village_sky(const Bytes &pmo, std::vector<ExtraGroup> &out) {
             mid.p = mid1.p = {apex.x, f0.p.y, apex.z};
             sky.quad({f0, f1, mid1, mid}, inside);
         }
+    // That floor goes on a way under the game's own part at both ends: from
+    // the rock before the bridge a black triangle showed there, beside the
+    // mountain (2026-12-22; the game has nothing under its sky).
+    std::vector<Vec> feet;   // the lowest point of each of the game's columns, by angle from the end of the gap
+    for (const Vec &p : rim) {
+        const float w = std::remainder(angle(p) - (from + gap), 2.0f * kPi);
+        const auto same = std::find_if(feet.begin(), feet.end(), [&](const Vec &q) { return std::fabs(std::remainder(angle(q) - (from + gap), 2.0f * kPi) - w) < 0.01f; });
+        if (same == feet.end()) feet.push_back(p);
+        else if (p.y < same->y) *same = p;
+    }
+    const auto past = [&](const Vec &p) { const float w = std::remainder(angle(p) - (from + gap), 2.0f * kPi); return w < -0.01f ? w + 2.0f * kPi : w; };
+    std::sort(feet.begin(), feet.end(), [&](const Vec &l, const Vec &r) { return past(l) < past(r); });
+    const float own = 2.0f * kPi - gap;
+    for (std::size_t k = 0; k + 1u < feet.size(); ++k) {
+        const bool first = past(feet[k]) < kFloorPast, last = past(feet[k + 1u]) > own - kFloorPast;
+        if (!first && !last) continue;
+        const float u = first ? legs[4].u1 : legs[0].u0, v = kV[3] + (first ? legs[4].row : legs[0].row);
+        const Vertex f0{feet[k], u, v, 1.0f}, f1{feet[k + 1u], u, v, 1.0f};
+        Vertex mid = f0, mid1 = f1;
+        mid.p = {apex.x, f0.p.y, apex.z};
+        mid1.p = {apex.x, f1.p.y, apex.z};
+        sky.quad({f0, f1, mid1, mid}, inside);
+    }
+    std::fprintf(stderr, "[map] the village sky: %.0f degrees added from %.0f, its floor at %.0f, %zu of the game's columns\n", static_cast<double>(gap * 180.0f / kPi),
+                 static_cast<double>(from * 180.0f / kPi), static_cast<double>(a[3].y), feet.size());
     sky.finish(out);
 }
 
@@ -440,9 +466,13 @@ void read_walls(const Bytes &model) {
     for (const std::uint32_t mark : find_pieces(model, 0u)) {
         if (r32(model, mark) != kMarkTurned) continue;
         const std::size_t block = mark - kStreamWords * 4u, iat = block + (r32(model, block + 8u) & 0xFFFFFFu), vat = block + (r32(model, block + 12u) & 0xFFFFFFu);
-        for (std::uint32_t k = 0; k < (r32(model, mark + 36u) & 0xFFFFu); ++k)
-            for (std::size_t q = 0; q < 3u; ++q)
-                g_walls.push_back(static_cast<std::int16_t>(r16(model, vat + r16(model, iat + 2u * k) * 12u + 6u + 2u * q)) / 32768.0f * scale[q]);
+        for (std::uint32_t k = 0; k + 2u < (r32(model, mark + 36u) & 0xFFFFu); k += 3u) {
+            float c[9];
+            for (std::uint32_t j = 0; j < 9u; ++j)
+                c[j] = static_cast<std::int16_t>(r16(model, vat + r16(model, iat + 2u * (k + j / 3u)) * 12u + 6u + 2u * (j % 3u))) / 32768.0f * scale[j % 3u];
+            // The country round the village is out of any camera's reach.
+            if (std::hypot(c[0] - 11000.0f, c[2] - 10500.0f) < 5000.0f && c[1] > -3000.0f) g_walls.insert(g_walls.end(), std::begin(c), std::end(c));
+        }
     }
 }
 
@@ -486,7 +516,7 @@ void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
     }
     static const bool log = std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr;
     if (log && drawn != r.drawn)
-        std::fprintf(stderr, "[map] %s: %d of %zu pieces drawn, eye (%.0f, %.0f, %.0f)\n", r.what, drawn, r.pieces.size(), eye[0], eye[1], eye[2]);
+        std::fprintf(stderr, "[map] %s: %d of %zu pieces drawn, eye (%.0f, %.0f, %.0f), %s view, backs shown %.2f\n", r.what, drawn, r.pieces.size(), eye[0], eye[1], eye[2], view == TownView::Game ? "game's" : view == TownView::Turned ? "turned" : "other", r.shown);
     r.drawn = drawn;
 }
 

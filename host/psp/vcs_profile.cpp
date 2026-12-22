@@ -1931,7 +1931,9 @@ void run_shot_schedule(psprecomp::GuestMemory &memory) {
                 }
             }
         }
-        return;
+        // The next one may be asked for in the same vblank: with a return here a
+        // film of every game frame (a shot each 2 vblanks) got every other one.
+        if (pending) return;
     }
     const bool listed = std::find(at.begin(), at.end(), vblank) != at.end() ||
                         std::find(g_extra_shots.begin(), g_extra_shots.end(), vblank) != g_extra_shots.end();

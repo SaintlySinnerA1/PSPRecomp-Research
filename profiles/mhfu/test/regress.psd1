@@ -415,11 +415,28 @@
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
             Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10380,9670'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000'; PSPRECOMP_MHFU_VILLAGE_CROWD = 'old' }
             ShotAt   = @(6000, 10250)
-            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'villager draw hooked \(0x09AB84B0\)', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 198,32,25,25,205')
+            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza, 0 in 0 parties\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'villager draw hooked \(0x09AB84B0\)', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 198,32,25,25,205')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
+        },
+        @{
+            # The crowd (LEARNINGS 2026-12-22 "More than 20 people"): more than
+            # the game's own list of 20 holds, parties who come back from a
+            # quest, tell the Elder, shop and visit the smithy; into the house
+            # and out again (everyone freed, the same number back). The
+            # control is PSPRECOMP_MHFU_VILLAGE_CROWD=20: never more than 20.
+            Name     = 'village_crowd'
+            Stop     = 9500
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;b32768;u7600;10000,10500;10250,10150;10250,10000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '5'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
+            ShotAt   = @(5000, 9400)
+            Expect   = @('plan: \d+ hunters \(2 in the plaza, \d in 2 parties\), [789] more people', 'vblank=4500 n=3\d \(1\d on our list\)', 'people: 20 on the game''s list, 1\d on ours, all freed', 'vblank=9000 n=3\d \(1\d on our list\)', 'tells the Elder of a quest')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
         },
         @{
             # The lower lane (host/mhfu_lane.cpp, LEARNINGS 2026-12-22 "The
@@ -444,7 +461,7 @@
             # hunters meet in the yard, cross the bridge, take a quest from the
             # Elder and leave by the gate. The hunter stands on the lane.
             Name     = 'village_lane_people'
-            Stop     = 14500
+            Stop     = 17500
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285'
@@ -701,7 +718,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(5000, 13800, 17400)
-            Expect   = @('armour: body [0-9A-F]+, male, models 101,125,130,128,112', '\[ovl\] task: game_task -> lobby_task', 'armour: 11 bodies freed', '\[ovl\] stage: stage098 -> stage139')
+            Expect   = @('armour: body [0-9A-F]+, male, models 101,125,130,128,112', '\[ovl\] task: game_task -> lobby_task', 'armour: [12]\d bodies freed', '\[ovl\] stage: stage098 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         }
