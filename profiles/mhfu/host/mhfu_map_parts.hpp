@@ -40,9 +40,14 @@ struct Plane { float x = 0, y = 0, z = 0, d = 0; };  // in front: x*ex + y*ey + 
 // each block says after its stream which way it faces, and face_pieces()
 // (mhfu_map_look.cpp) empties the PRIM of those the eye is behind, once per
 // vblank.
-constexpr std::uint32_t kStreamWords = 9u, kPrimWord = 6u, kMark = 0x4B4F4F4Cu;  // "LOOK"
+constexpr std::uint32_t kStreamWords = 15u, kPrimWord = 9u, kMark = 0x4B4F4F4Cu;  // "LOOK"
 constexpr std::uint32_t kMarkTurned = 0x4B434142u;  // "BACK": drawn only while the free camera is turned from the game's own view
 constexpr std::uint32_t kMarkWords = 10u;  // the mark, two planes, the PRIM
+// Three words before the PRIM and three after it are empty, or while a piece
+// fades: a blend by a constant (the game's own is by the texture's alpha, and
+// its alpha test drops what is more than half see-through), and the game's back.
+constexpr std::uint32_t kFadeOn = 6u, kFadeOff = 10u, kFadeWords = 3u;
+constexpr std::uint32_t kGameBlend[kFadeWords] = {0xDF000032u, 0xE0FFFFFFu, 0xE1FFFFFFu};  // as every town material has it
 
 // Triangles as a group: vertices of 12 bytes (u16 UV, RGBA4444, s16
 // position), u16 indexes, and the two planes the eye must be in front of (all
@@ -60,7 +65,9 @@ inline ExtraGroup faced_group(int mesh, std::uint8_t material, const Bytes &vert
     put32(g.block, 0x01000000u | vat);    // VADDR
     put32(g.block, 0x1200111Au);          // VTYPE: u16 UV, RGBA4444, s16 position, u16 indexes
     put32(g.block, 0x9B000000u);          // FACE
+    for (std::uint32_t k = 0; k < kFadeWords; ++k) put32(g.block, 0u);
     put32(g.block, prim);                 // PRIM: triangles
+    for (std::uint32_t k = 0; k < kFadeWords; ++k) put32(g.block, 0u);
     put32(g.block, 0x13000000u);          // OFFSET 0
     put32(g.block, 0x0B000000u);          // RET
     put32(g.block, mark);

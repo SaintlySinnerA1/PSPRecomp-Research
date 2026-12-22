@@ -363,6 +363,13 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
         out.vertices += moved;
         ++out.copies;
     }
+    // A group names its material by a signed byte from its mesh's first place
+    // in the material list (0x08861950), so it can have another mesh's.
+    const auto material_of = [&](const ExtraGroup &g) {
+        if (g.material_mesh < 0 || g.material_mesh >= meshes) return g.material;
+        const auto first = [&](int m) { return static_cast<int>(rd16(src, mesh_hdr + static_cast<std::size_t>(m) * kMeshHeaderSize + 0x12)); };
+        return static_cast<std::uint8_t>(static_cast<std::int8_t>(first(g.material_mesh) + g.material - first(g.mesh)));
+    };
     // Generated groups (new ground): their blocks as they are.
     for (const ExtraGroup &g : generated) {
         if (g.mesh < 0 || g.mesh >= meshes) continue;
@@ -370,7 +377,7 @@ Built build(const std::vector<std::uint8_t> &src, const std::vector<Copy> &copie
         const std::uint32_t start = static_cast<std::uint32_t>(b.size()) - mesh_data;
         b.insert(b.end(), g.block.begin(), g.block.end());
         std::vector<std::uint8_t> rec(kGroupSize, 0);
-        rec[0] = g.material;
+        rec[0] = material_of(g);
         const std::uint32_t offs[3] = {start, start + g.vertices_at, start + g.indices_at};
         std::memcpy(rec.data() + 4, offs, 12);
         extra.push_back({g.mesh, std::move(rec)});

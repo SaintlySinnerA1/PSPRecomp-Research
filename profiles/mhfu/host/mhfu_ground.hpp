@@ -41,6 +41,7 @@ struct ExtraGroup {
     std::uint8_t material;  // offset from the mesh's first material
     std::vector<std::uint8_t> block;
     std::uint32_t vertices_at, indices_at;
+    int material_mesh = -1;  // the mesh whose material it is, where that is not the mesh it is added to
 };
 
 struct Ground {

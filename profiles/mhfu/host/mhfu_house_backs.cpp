@@ -191,6 +191,12 @@ const std::vector<Panel> &panels() {
     return list;
 }
 
+// The pieces hang on this mesh, the last one the village shows (nothing hung
+// on 16, 17 or 18 came up there): a piece that fades in must be drawn over
+// what is behind it, and in its own house's mesh it would come before the
+// trees and the mountains and hide them.
+constexpr int kDrawnLast = 14;
+
 class Builder {
     struct Frame {
         Vec o, r, a;  // the ridge's end, along it, and towards the built side
@@ -212,6 +218,7 @@ class Builder {
 public:
     explicit Builder(const Bytes &pmo) {
         for (std::size_t k = 0; k < 3u; ++k) scale_[k] = rf(pmo, 0x10u + 4u * k);
+        for (std::size_t k = 0; k < 2u; ++k) uv_scale_[k] = rf(pmo, r32(pmo, 0x20u) + kDrawnLast * 0x18u + 4u * k);
         for (const int m : {1, 4, 6, 7, 9}) meshes_[m] = read_mesh(pmo, m);
     }
 
@@ -435,7 +442,7 @@ public:
         // The cliff, on round behind the house to the hill.
         struct Column { float along; Vec top, upper, lower, foot, deep; float light; };
         static constexpr Column columns[] = {
-            {0.0f, {9643, -211, 10915}, {9633, -326, 10910}, {9629, -503, 10799}, {9661, -855, 10667}, {9661, -2300, 10560}, 0.12f},
+            {0.0f, {9643, -211, 10915}, {9633, -326, 10910}, {9629, -503, 10799}, {9661, -855, 10667}, {9661, -2300, 10560}, 0.36f},
             {0.45f, {9480, -198, 10960}, {9462, -330, 10940}, {9440, -503, 10860}, {9430, -870, 10740}, {9420, -2300, 10620}, 0.45f},
             {0.95f, {9330, -185, 11080}, {9300, -325, 11050}, {9265, -510, 10985}, {9235, -880, 10880}, {9200, -2300, 10770}, 0.6f},
             {1.45f, {9215, -20, 11220}, {9165, -250, 11190}, {9120, -500, 11130}, {9070, -890, 11040}, {9020, -2300, 10930}, 0.55f},
@@ -449,6 +456,13 @@ public:
             cliff[4].push_back({c.deep, c.along, 0.95f, 0.05f});
         }
         sheet(9, 8, cliff, {9000, 0, 9500});
+        // The end of the cliff that is there is black: the same rock over it.
+        const auto lit = [](float x, float y, float z, float light) { return Point{{x - 4.0f, y, z - 7.0f}, x / 406.0f, std::clamp((-190.0f - y) / 350.0f, 0.02f, 1.98f), light}; };
+        sheet(9, 8, {{lit(9839, -191, 10835, 0.5f), lit(9741, -201, 10875, 0.5f), lit(9643, -211, 10915, 0.54f)},
+                     {lit(9825, -319, 10795, 0.36f), lit(9729, -322, 10852, 0.36f), lit(9633, -326, 10910, 0.36f)},
+                     {lit(9809, -519, 10693, 0.3f), lit(9719, -511, 10746, 0.3f), lit(9629, -503, 10799, 0.3f)},
+                     {lit(9841, -870, 10558, 0.16f), lit(9751, -862, 10612, 0.16f), lit(9661, -855, 10667, 0.16f)}}, {9500, -400, 9500});
+        sheet(9, 8, {{lit(10001, -537, 10662, 0.46f), lit(9809, -519, 10693, 0.3f)}, {lit(10032, -888, 10530, 0.16f), lit(9841, -870, 10558, 0.16f)}}, {9900, -500, 9500});
         // The cliff that is there stops at y -855: down to where the new one ends.
         const auto dark = [](float x, float y, float z) { return Point{{x, y, z}, x / 406.0f, y < -1000.0f ? 0.95f : 0.5f, 0.05f}; };
         sheet(9, 8, {{dark(10032, -880, 10530), dark(9841, -862, 10558), dark(9661, -850, 10667)}, {dark(10032, -2300, 10430), dark(9841, -2300, 10450), dark(9661, -2300, 10560)}}, {9900, -1000, 9500});
@@ -458,10 +472,16 @@ public:
                      {snow({9640, -199, 10960}), snow({9589, -196, 11121}), snow({9560, -180, 11250}), snow({9500, -112, 11364}), snow({9304, -107, 11305})}},
               {9500, 3000, 11100});
         sheet(1, 4, {{snow({9589, -196, 11121}), snow({9560, -180, 11250}), snow({9500, -112, 11364})}, {snow({9818, -164, 11007}), snow({9800, -170, 11350}), snow({9700, -142, 11425})}}, {9600, 3000, 11300});
+        // The corner between two of the Guild's houses has no ground.
+        const auto corner = [](float x, float z) { return Point{{x, -690, z}, (x - 8615.0f) / 492.0f + 1.0f, (z - 8618.0f) / 396.0f + 0.5f, 0.95f}; };
+        sheet(1, 4, {{corner(8480, 8618), corner(8861, 8618)}, {corner(8480, 8816), corner(8814, 8816)}}, {8700, 3000, 8700});
     }
 
     void finish(std::vector<ExtraGroup> &out) const {
-        for (const Part &p : parts_) out.push_back(faced_group(p.mesh, p.material, p.vertices, p.indexes, p.plane, {}, kMarkTurned));
+        for (const Part &p : parts_) {
+            out.push_back(faced_group(kDrawnLast, p.material, p.vertices, p.indexes, p.plane, {}, kMarkTurned));
+            out.back().material_mesh = p.mesh;
+        }
     }
 
 private:
@@ -477,20 +497,19 @@ private:
             return p.mesh == mesh && p.material == t.material && std::fabs(p.plane.x - plane.x) + std::fabs(p.plane.z - plane.z) < 1e-3f && std::fabs(p.plane.d - plane.d) < 0.5f;
         });
         if (part == parts_.end()) part = parts_.insert(parts_.end(), Part{mesh, t.material, plane, {}, {}});
-        const Mesh &m = meshes_[mesh];
         // Whole textures off the UVs, so they fit the format.
         const float du = std::floor(std::min({t.c[0].u, t.c[1].u, t.c[2].u}) + 1e-3f), dv = std::floor(std::min({t.c[0].v, t.c[1].v, t.c[2].v}) + 1e-3f);
         for (const Corner &c : t.c) {
             part->indexes.push_back(static_cast<std::uint16_t>(part->vertices.size() / 12u));
-            put16(part->vertices, static_cast<std::uint16_t>(std::clamp(std::lround((c.u - du) / m.uv_scale[0] * 32768.0f), 0l, 65535l)));
-            put16(part->vertices, static_cast<std::uint16_t>(std::clamp(std::lround((c.v - dv) / m.uv_scale[1] * 32768.0f), 0l, 65535l)));
+            put16(part->vertices, static_cast<std::uint16_t>(std::clamp(std::lround((c.u - du) / uv_scale_[0] * 32768.0f), 0l, 65535l)));
+            put16(part->vertices, static_cast<std::uint16_t>(std::clamp(std::lround((c.v - dv) / uv_scale_[1] * 32768.0f), 0l, 65535l)));
             put16(part->vertices, c.colour);
             const float q[3] = {c.p.x, c.p.y, c.p.z};
             for (std::size_t k = 0; k < 3u; ++k)
                 put16(part->vertices, static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp(std::lround(q[k] / scale_[k] * 32768.0f), -32768l, 32767l))));
         }
     }
-    float scale_[3]{};
+    float scale_[3]{}, uv_scale_[2]{};
     mutable std::map<int, Mesh> meshes_;
     std::vector<Part> parts_;
 };

@@ -389,7 +389,19 @@ struct Record {
     std::uint32_t ours = 0, original = 0, original_data = 0;
     std::vector<std::uint32_t> pieces{};  // the marks of its blocks (face_pieces)
     int drawn = -1;
+    float shown = 0.0f;  // of the houses' backs, 0..1
+    TownView view = TownView::Other;
 };
+
+// How much of the fade a vblank does: 0.4 s in all. PSPRECOMP_MHFU_BACKS_FADE=0
+// has the backs there at once, to compare.
+float fade_step() {
+    static const float step = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_BACKS_FADE");
+        return v != nullptr && std::atoi(v) == 0 ? 1.0f : 1.0f / 24.0f;
+    }();
+    return step;
+}
 Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, with these pieces in it
 unsigned g_editor_generation = 0;
 std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
@@ -437,18 +449,40 @@ void read_walls(const Bytes &model) {
 // Only what faces the eye, nothing with the eye outside the room, and no
 // backs of houses in the game's own view.
 void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
-    const bool turned = mouse_camera_turned(eye);
+    // The backs fade in as the player turns the camera from the game's view
+    // and out as it comes back; where the game cuts to or from another camera
+    // they are there or not at once.
+    const TownView view = town_view(eye);
+    if (view == TownView::Other) r.shown = 0.0f;
+    else if (r.view == TownView::Other) r.shown = view == TownView::Turned ? 1.0f : 0.0f;
+    else r.shown = std::clamp(r.shown + (view == TownView::Turned ? fade_step() : -fade_step()), 0.0f, 1.0f);
+    r.view = view;
+    const auto level = static_cast<std::uint32_t>(std::lround(r.shown * r.shown * (3.0f - 2.0f * r.shown) * 255.0f));
+    std::uint32_t on[kFadeWords] = {}, off[kFadeWords] = {};
+    if (level != 0u && level != 255u) {
+        on[0] = 0xDF0000AAu;                              // both factors constant
+        on[1] = 0xE0000000u | level * 0x010101u;          // the piece's
+        on[2] = 0xE1000000u | (255u - level) * 0x010101u; // what is behind it
+        std::copy(std::begin(kGameBlend), std::end(kGameBlend), off);
+    }
+    const auto put = [&m](std::uint32_t at, std::uint32_t v) { if (m.load32(at) != v) m.store32(at, v); };
     int drawn = 0;
     for (const std::uint32_t mark : r.pieces) {
-        bool seen = turned || m.load32(mark) != kMarkTurned;
+        const bool back = m.load32(mark) == kMarkTurned;
+        bool seen = !back || level != 0u;
         for (std::uint32_t s = 0; s < 2u; ++s) {
             float p[4];
             for (std::uint32_t k = 0; k < 4u; ++k) p[k] = std::bit_cast<float>(m.load32(mark + 4u + s * 16u + k * 4u));
             if (p[0] != 0.0f || p[1] != 0.0f || p[2] != 0.0f) seen = seen && p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] > p[3];
         }
         drawn += seen ? 1 : 0;
-        const std::uint32_t prim = seen ? m.load32(mark + 36u) : 0x04030000u, at = mark - (kStreamWords - kPrimWord) * 4u;
-        if (m.load32(at) != prim) m.store32(at, prim);
+        const std::uint32_t block = mark - kStreamWords * 4u;
+        put(block + kPrimWord * 4u, seen ? m.load32(mark + 36u) : 0x04030000u);
+        if (!back) continue;
+        for (std::uint32_t k = 0; k < kFadeWords; ++k) {
+            put(block + (kFadeOn + k) * 4u, on[k]);
+            put(block + (kFadeOff + k) * 4u, off[k]);
+        }
     }
     static const bool log = std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr;
     if (log && drawn != r.drawn)

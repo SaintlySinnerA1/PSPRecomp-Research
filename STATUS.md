@@ -125,7 +125,7 @@ not needed for a texture go back to sleep).
 The town maps have their missing sky, house wall and hall front for the
 free camera (2026-12-21, `host/mhfu_map_look.cpp`), and the village's houses
 and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
-pieces only, the owner's choice). Next for the game: the owner's lower-lane
+pieces only, the owner's choice; they fade in as the camera turns). Next for the game: the owner's lower-lane
 plan, after a play test.
 
 **Shared host tests (2026-12-22).** Four [standalone tests](docs/TESTING.md#shared-host-tests)

@@ -4810,10 +4810,10 @@ there. The shapes come from the game's own model at run time; the source has
 only ridge lines, corners and the cliff's outline.
 
 **When it is drawn.** Only while the free camera is turned, tilted or zoomed
-from the game's view (mark "BACK", `mouse_camera_turned`), and never from
+from the game's view (mark "BACK", `town_view`), and never from
 behind (the planes of the entry above). The camera stops at them too
-(`map_look_walls`). The price: at some spots by the shops a piece of roof
-comes into view as the turn starts.
+(`map_look_walls`). At some spots by the shops a piece of roof comes into
+view as the turn starts; it fades in (the next entry).
 
 **Mistakes on the way.**
 
@@ -4853,3 +4853,47 @@ comes into view as the turn starts.
 **Not covered:** an editor layout that hides one of these houses still leaves
 its back standing. Beyond the fences the village is open air, as the game
 has it.
+
+### Made to look natural (2026-12-22, later)
+
+**The fade.** A back came in at once as a turn started. Now it fades in over
+24 vblanks (0.4 s) and out again on the way back to the game's view; a cut to
+or from another camera still switches it at once. The vertices' alpha is no
+use for this: the alpha test drops everything under half. So each block has
+room before and after its PRIM for a blend by a constant (DF/E0/E1) and the
+game's own blend again, written once per vblank.
+
+**The order matters.** With the pieces in their own houses' meshes, the
+half-seen roof hid the tree and the mountain behind it, and a black sliver
+showed: those are drawn later, and the roof was already in the depth buffer.
+The pieces now hang on mesh 14, the last one the village shows. Meshes cannot
+be added (the table at +0xC), but a group names its material by a **signed**
+byte from its mesh's first material (0x08861950), so a group on mesh 14 can
+use mesh 4's. Groups hung on 16, 17 or 18 are never seen in the village; why
+was not looked into.
+
+**Also added.** Lit rock over the nearly black end of the cliff under the
+hunter's house (it stood out as a black rectangle next to the new cliff), and
+snow in the corner between two of the Guild's houses, where the ground had a
+hole. 43 groups, 1617 triangles.
+
+**Mistakes on the way.**
+
+- The first fade test compared two equal runs: the camera had swung in behind
+  the walking hunter, so the view was turned long before the nudge. With
+  `PSPRECOMP_MHFU_CAMERA_FOLLOW=0` it starts from the game's view.
+- Three runs were made after a failed build, with the old program. The runs
+  now wait for a build without errors.
+
+**Checks.** One nudge of the camera, then held, in the square: before it, the
+picture with the pieces is the same as without them, pixel for pixel; with the
+fade the change is spread over seven pictures, with
+`PSPRECOMP_MHFU_BACKS_FADE=0` it is there in the first. The eye's place in the
+game's own view is still the same at all 2174 places, and none of the 8131
+steps goes through an added wall. MHFU 34/34; `village_orbit` fails with
+`PSPRECOMP_MHFU_MAP_LOOK=0`. A full turn in the square, one run each: 7.44 ms
+a vblank with the pieces, 7.25 without (runs without them earlier the same day: 7.08 to 7.25).
+
+**Not covered:** one swaying branch behind a shop's roof still goes at once
+when the fade starts (it is drawn after the map). Posts can still fill the
+view when the hunter stands right against a house.

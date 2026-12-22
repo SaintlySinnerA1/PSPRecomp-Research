@@ -990,16 +990,17 @@ void mouse_camera_vblank() {
     // down); the modern controls turn mouse Y into those steps.
 }
 
-bool mouse_camera_turned(const float eye[3]) {
-    if (g_runtime == nullptr || !g_orbit_on) return false;
-    if (std::fabs(g_shown_yaw) < 0.01f && std::fabs(g_shown_pitch) < 0.01f && std::fabs(g_zoom - 1.0f) < 0.02f) return false;
+TownView town_view(const float eye[3]) {
+    if (g_runtime == nullptr || !g_orbit_on) return TownView::Other;
     psprecomp::GuestMemory &m = g_runtime->memory();
     const FollowCamera *c = active_follow(m);
     float at[3];
-    if (c == nullptr || !hunter_position(m, at)) return false;
+    if (c == nullptr || !hunter_position(m, at)) return TownView::Other;
     float off = 0.0f;
     for (int k = 0; k < 3; ++k) off += (at[k] + c->written[k] - eye[k]) * (at[k] + c->written[k] - eye[k]);
-    return off < 150.0f * 150.0f;
+    if (off >= 150.0f * 150.0f) return TownView::Other;
+    const bool turned = std::fabs(g_shown_yaw) >= 0.01f || std::fabs(g_shown_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f;
+    return turned ? TownView::Turned : TownView::Game;
 }
 
 }  // namespace mhfu

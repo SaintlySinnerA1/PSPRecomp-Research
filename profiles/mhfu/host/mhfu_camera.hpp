@@ -9,8 +9,9 @@ namespace mhfu {
 void install_mouse_camera(psprecomp::Runtime &runtime);
 // Once per displayed vblank, after input was read.
 void mouse_camera_vblank();
-// The eye is the free camera's, in the village, the house or the hall, and
-// turned, tilted or zoomed from the game's own view (false for that view and
-// for the game's other cameras: talks, scenes).
-bool mouse_camera_turned(const float eye[3]);
+// Whose view the eye has, in the village, the house or the hall: another
+// camera of the game's (talks, scenes), the follow camera as the game holds
+// it, or that camera turned, tilted or zoomed by the player.
+enum class TownView { Other, Game, Turned };
+TownView town_view(const float eye[3]);
 } // namespace mhfu
