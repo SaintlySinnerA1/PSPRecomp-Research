@@ -20,6 +20,37 @@ script plus what it must see.
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
+## Compiled branch and delay-slot tests
+
+The `branches` target needs a native C++20 build and Node on PATH at
+configure time. It builds a synthetic ELF with the real `psp_recomp --auto`
+generator, compiles two translation units and runs them through the
+runtime. No game files or profile are needed.
+
+```sh
+cmake -S . -B build/branch-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_BUILD_TESTS=ON
+cmake --build build/branch-tests --target branches
+ctest --test-dir build/branch-tests -R "^branches(_watched)?$" --output-on-failure --no-tests=error
+```
+
+Run the same commands in a second build directory with
+`-DPSPRECOMP_AOT_PRODUCTION_FASTPATHS=ON` to check the production path.
+
+Each run executes [13 cases](../tests/branches.cpp) against both RAM and
+VRAM. The cases check the exit PC, all 32 general registers, the data
+word and its two neighbours. They cover both branch outcomes, an annulled
+branch-likely slot, loads that overwrite a condition or a jump target,
+a backward countdown, local and cross-unit calls and a JALR with a
+nonstandard link register. The callee reads back the link written in
+the slot, so a store after the call also fails.
+
+- `branches` clears the write watch so RAM stores use their normal path.
+- `branches_watched` counts guest writes separately from setup. The
+  untaken BEQL must skip its store, a normal BEQ must store once even
+  on fallthrough, and the countdown must store three times, including
+  the final zero. Two identical stores leave the same data but fail the
+  count. This test is omitted with `PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH=ON`.
+
 ## Shared host tests
 
 Four native CTest targets use synthetic inputs. They need no profile,

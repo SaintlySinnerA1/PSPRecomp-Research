@@ -23,6 +23,11 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Compiled branch checks (2026-12-22).** [Two native tests](docs/TESTING.md#compiled-branch-and-delay-slot-tests)
+run 13 cases in RAM and VRAM on the research branch. They cover delay-slot
+ordering, skipped and duplicate stores, link values and cross-unit calls.
+No game rebuild or regeneration required.
+
 **Framework research (2026-12-22).** [Items 12–16](docs/RESEARCH_QUEUE.md)
 cover Coded Arms VSRT4, generated traps, screenshot comparisons, transition
 timings and the hell2k follow-up. Merged. The slow vblanks as the village
