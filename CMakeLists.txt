@@ -187,6 +187,30 @@ if(PSPRECOMP_BUILD_TESTS)
             target_link_libraries(madd PRIVATE psprecomp_core)
             add_test(NAME madd COMMAND madd)
 
+            # Exercise normal AOT dispatch within and across generated units.
+            set(branch_dir "${CMAKE_CURRENT_BINARY_DIR}/branches-$<CONFIG>")
+            set(branch_sources "${branch_dir}/generated_unit_0000.cpp"
+                               "${branch_dir}/generated_unit_0001.cpp"
+                               "${branch_dir}/generated_registry.cpp")
+            add_custom_command(OUTPUT ${branch_sources} "${branch_dir}/generated_units.hpp"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${branch_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E chdir "${branch_dir}"
+                        "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/branches.js"
+                COMMAND psp_recomp "${branch_dir}/branches.elf" --auto "${branch_dir}" 0x08804000 256
+                        --prefix branches --seeds "${branch_dir}/branches.seeds"
+                DEPENDS psp_recomp tests/branches.js
+                VERBATIM)
+            add_executable(branches tests/branches.cpp ${branch_sources})
+            target_link_libraries(branches PRIVATE psprecomp_core)
+            add_test(NAME branches COMMAND "${CMAKE_COMMAND}" -E env
+                --unset=PSPRECOMP_WATCH_WRITE "$<TARGET_FILE:branches>")
+            set_tests_properties(branches PROPERTIES TIMEOUT 30)
+            if(NOT PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH)
+                add_test(NAME branches_watched COMMAND branches --watched)
+                set_tests_properties(branches_watched PROPERTIES TIMEOUT 30 ENVIRONMENT
+                    "PSPRECOMP_WATCH_WRITE=0x04000000;PSPRECOMP_WATCH_WRITE_SIZE=0x05000000")
+            endif()
+
             # Exercise actual prefixed overlay registrations at a shared load address.
             set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/overlay-test-$<CONFIG>")
             set(overlay_sources)

@@ -459,3 +459,34 @@ after delay-slot memory accesses. Try a compiled RAM/VRAM pair with
 an untaken likely branch as the no-store control. Our existing overlap
 tests already cover image replacement. This was a source review only.
 No third-party implementation was used and no new runtime is needed.
+
+### 17. Compiled branch and delay-slot tests (done 2026-12-22, c4edfce)
+
+The [native branch tests](TESTING.md#compiled-branch-and-delay-slot-tests)
+run synthetic code through the automatic generator and runtime. Each
+pass runs 13 cases in RAM and again in VRAM. Both ordinary branch
+outcomes store once. An untaken BEQL leaves the word untouched. A
+backward loop stores three times. Other cases overwrite branch inputs
+or the jump target during the slot, or save a call's link in memory
+for the callee to read. All passed on 126a0f7 with the new tests.
+
+**Negative controls.** In disposable copies of unit zero, introduce
+one error at a time. Each change failed its intended case.
+
+| Fault | Case |
+| --- | --- |
+| Repeat the store of the same value | BEQ taken, watched only |
+| Move the store outside the condition | BEQL untaken |
+| Read the condition again after a load | BEQ load nonzero |
+| Resolve the target after a load | JR load target |
+| Make the slot store the old return address | JAL cross-unit |
+| Omit stores on taken iterations | BGTZ countdown |
+
+The duplicate passed with tracing off, confirming the value check alone
+cannot detect it. Default and production Release suites passed 16/16 each.
+The two existing game-profile CTest suites passed 15/15 each after
+building the new target. A clean production build with write watches
+compiled out passed the ordinary branch test and omitted the watched one.
+
+For Opus, review and merge the tests. No game rebuild or regeneration
+is needed. No production code changed and no gameplay sweep was run.
