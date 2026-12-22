@@ -123,9 +123,10 @@ entering the village fell from about 200 ms to about 90 ms, the Gathering
 Hall's first picture from 116 ms to 15-24 ms (texture heaps, and worker threads
 not needed for a texture go back to sleep).
 The town maps have their missing sky, house wall and hall front for the
-free camera (2026-12-21, `host/mhfu_map_look.cpp`); the unbuilt backs of the
-village's houses and cliffs are open. Next for the game: the owner's
-lower-lane plan, after a play test.
+free camera (2026-12-21, `host/mhfu_map_look.cpp`), and the village's houses
+and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
+pieces only, the owner's choice). Next for the game: the owner's lower-lane
+plan, after a play test.
 
 **Regression stops.** A run keeps its first runtime stop, and a test
 checks the exact target vblank. Rebuild both games with the

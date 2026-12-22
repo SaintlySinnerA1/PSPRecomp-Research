@@ -102,7 +102,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_DMAC_DIAG=1` *(MHFU)* | sceDmacMemcpy copies of 64 KB or more |
 | `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default) |
 | `PSPRECOMP_RTC_FIXED=<unix seconds>` | The PSP clock (sceRtcGetCurrentTick) starts at that time and advances 1/60 s per vblank instead of following the PC clock. Games that seed random numbers from the clock then repeat every roll, so a run can be replayed exactly (MHFU: quest start areas, fish bites) |
-| `PSPRECOMP_MHFU_MAP_LOOK=0` | MHFU: leaves the town maps as the game built them (no added sky, house wall or hall front): the control for `mhfu_map_look.cpp`. With `PSPRECOMP_MHFU_LOG_POS` set, `[map]` lines say how many pieces are drawn |
+| `PSPRECOMP_MHFU_MAP_LOOK=0` | MHFU: leaves the town maps as the game built them (no added sky, house wall, hall front or backs of houses): the control for `mhfu_map_look.cpp` and `mhfu_house_backs.cpp`. With `PSPRECOMP_MHFU_LOG_POS` set, `[map]` lines say how many pieces are drawn |
 | `PSPRECOMP_LOOK_FILE=<path>` | "yaw pitch" radians added to the mouse look every vblank, re-read every 6 vblanks: tests the mouse camera without a mouse (Coded Arms; MHFU: pitch steps the fixed camera tilts on hunts, and MHFU also reads "yaw pitch until from": only between those vblanks) |
 | `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks: the hunt camera's yaw and the village free camera's turn and tilt |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |

@@ -48,6 +48,7 @@
 // show gaps where it dropped objects behind its camera.
 
 #include "mhfu_camera.hpp"
+#include "mhfu_map_look.hpp"
 #include "mhfu_stage_edit.hpp"
 
 #include "mhfu_controls.hpp"
@@ -321,6 +322,7 @@ struct StageBlocks {
     std::uint32_t pmo = 0;
     std::uint32_t part = 0;   // the camera part it was read for: the hall's model loads where the village's was (0x096B26F0)
     unsigned generation = ~0u;
+    std::size_t walls = 0;    // of the houses' backs (map_look_walls), read with it
     unsigned retry = 0;       // camera updates until a failed read is tried again
     std::vector<float> tris;  // 9 floats a triangle
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells;
@@ -424,10 +426,12 @@ const StageBlocks &stage_blocks(psprecomp::GuestMemory &m) {
     StageBlocks &s = g_blocks;
     const std::uint32_t pmo = stage_model(m), part = m.aot_load32(kCameraZones + kCameraZonesPart);
     const unsigned generation = stage_edit_model_generation();
-    if (pmo == s.pmo && part == s.part && generation == s.generation && (s.retry == 0u || --s.retry != 0u)) return s;
+    const std::vector<float> &walls = map_look_walls();
+    if (pmo == s.pmo && part == s.part && generation == s.generation && walls.size() == s.walls && (s.retry == 0u || --s.retry != 0u)) return s;
     s.pmo = pmo;
     s.part = part;
     s.generation = generation;
+    s.walls = walls.size();
     s.tris.clear();
     s.cells.clear();
     s.wide.clear();
@@ -436,6 +440,7 @@ const StageBlocks &stage_blocks(psprecomp::GuestMemory &m) {
         s.retry = 30u;
         return s;
     }
+    s.tris.insert(s.tris.end(), walls.begin(), walls.end());
     s.retry = 0u;
     for (std::uint32_t i = 0; i < s.tris.size() / 9u; ++i) {
         const float *t = &s.tris[i * 9u];
@@ -983,6 +988,18 @@ void mouse_camera_vblank() {
     }
     // Vertical: MHFU's camera tilts only between fixed presets (D-pad up and
     // down); the modern controls turn mouse Y into those steps.
+}
+
+bool mouse_camera_turned(const float eye[3]) {
+    if (g_runtime == nullptr || !g_orbit_on) return false;
+    if (std::fabs(g_shown_yaw) < 0.01f && std::fabs(g_shown_pitch) < 0.01f && std::fabs(g_zoom - 1.0f) < 0.02f) return false;
+    psprecomp::GuestMemory &m = g_runtime->memory();
+    const FollowCamera *c = active_follow(m);
+    float at[3];
+    if (c == nullptr || !hunter_position(m, at)) return false;
+    float off = 0.0f;
+    for (int k = 0; k < 3; ++k) off += (at[k] + c->written[k] - eye[k]) * (at[k] + c->written[k] - eye[k]);
+    return off < 150.0f * 150.0f;
 }
 
 }  // namespace mhfu

@@ -7,6 +7,8 @@
 // is part of the village's model, drawn from a record of its own.
 
 #include "mhfu_map_look.hpp"
+#include "mhfu_camera.hpp"
+#include "mhfu_map_parts.hpp"
 #include "mhfu_stage_edit.hpp"
 
 #include "lua/console_lua.hpp"
@@ -27,7 +29,7 @@ namespace mhfu {
 namespace {
 
 using psprecomp::GuestMemory;
-using Bytes = std::vector<std::uint8_t>;
+using namespace map;
 
 constexpr std::uint32_t kPmoMagic = 0x006F6D70u, kPmoVersion = 0x00302E31u;
 constexpr std::uint32_t kVillageSize = 0x45BE0u, kHallSize = 0x3DA60u;
@@ -42,33 +44,7 @@ bool enabled() {
     return on;
 }
 
-std::uint32_t r32(const Bytes &b, std::size_t at) {
-    std::uint32_t v = 0;
-    if (at + 4u <= b.size()) std::memcpy(&v, b.data() + at, 4);
-    return v;
-}
-std::uint16_t r16(const Bytes &b, std::size_t at) {
-    std::uint16_t v = 0;
-    if (at + 2u <= b.size()) std::memcpy(&v, b.data() + at, 2);
-    return v;
-}
-float rf(const Bytes &b, std::size_t at) { return std::bit_cast<float>(r32(b, at)); }
-void put32(Bytes &b, std::uint32_t v) { for (int k = 0; k < 4; ++k) b.push_back(static_cast<std::uint8_t>(v >> (8 * k))); }
-void put16(Bytes &b, std::uint16_t v) { b.push_back(static_cast<std::uint8_t>(v)); b.push_back(static_cast<std::uint8_t>(v >> 8)); }
-
-struct Vec { float x, y, z; };
 struct Vertex { Vec p; float u, v; float light; };  // light 0..1, grey
-
-// The front of a piece: it is drawn only while the eye is in front of it.
-struct Plane { float x = 0, y = 0, z = 0, d = 0; };  // in front: x*ex + y*ey + z*ez > d
-
-// The game draws its maps without back-face culling (and the GPU path of the
-// renderer has none, ge_renderer.cpp gpu_hardware_cull_enabled), and its own
-// cameras stand outside these rooms: a wall there would hide the room. So
-// each block says after its stream which way it faces, and face_pieces()
-// empties the PRIM of those the eye is behind, once per vblank.
-constexpr std::uint32_t kStreamWords = 9u, kPrimWord = 6u, kMark = 0x4B4F4F4Cu;  // "LOOK"
-constexpr std::uint32_t kMarkWords = 10u;  // the mark, two planes, the PRIM
 
 // Triangles in one of a mesh's materials, one group for each plane they lie in.
 class Group {
@@ -118,35 +94,7 @@ public:
     }
 
     void finish(std::vector<ExtraGroup> &out) const {
-        for (const Part &p : parts_) {
-            ExtraGroup g;
-            g.mesh = mesh_;
-            g.material = material_;
-            const std::uint32_t vat = ((kStreamWords + kMarkWords) * 4u + 15u) & ~15u;
-            const std::uint32_t iat = (vat + static_cast<std::uint32_t>(p.v.size()) + 3u) & ~3u;
-            const std::uint32_t prim = 0x04030000u | static_cast<std::uint32_t>(p.i.size());
-            put32(g.block, 0x14000000u);          // ORIGIN
-            put32(g.block, 0x10000000u);          // BASE 0
-            put32(g.block, 0x02000000u | iat);    // IADDR
-            put32(g.block, 0x01000000u | vat);    // VADDR
-            put32(g.block, 0x1200111Au);          // VTYPE: u16 UV, RGBA4444, s16 position, u16 indexes
-            put32(g.block, 0x9B000000u);          // FACE
-            put32(g.block, prim);                 // PRIM: triangles
-            put32(g.block, 0x13000000u);          // OFFSET 0
-            put32(g.block, 0x0B000000u);          // RET
-            put32(g.block, kMark);
-            for (const Plane &s : {p.plane, room_})
-                for (const float f : {s.x, s.y, s.z, s.d}) put32(g.block, std::bit_cast<std::uint32_t>(f));
-            put32(g.block, prim);
-            g.block.resize(vat);
-            g.block.insert(g.block.end(), p.v.begin(), p.v.end());
-            g.block.resize(iat);
-            for (const std::uint16_t k : p.i) put16(g.block, k);
-            while (g.block.size() % 16u != 0u) g.block.push_back(0);
-            g.vertices_at = vat;
-            g.indices_at = iat;
-            out.push_back(std::move(g));
-        }
+        for (const Part &p : parts_) out.push_back(faced_group(mesh_, material_, p.v, p.i, p.plane, room_));
     }
 
 private:
@@ -439,9 +387,12 @@ struct Record {
     std::uint32_t at;
     const char *what;
     std::uint32_t ours = 0, original = 0, original_data = 0;
-    std::vector<std::uint32_t> pieces;  // the marks of its blocks (face_pieces)
+    std::vector<std::uint32_t> pieces{};  // the marks of its blocks (face_pieces)
     int drawn = -1;
 };
+Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, with these pieces in it
+unsigned g_editor_generation = 0;
+std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
 Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}};
 std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;  // display lists may still CALL into these
 unsigned g_vblank = 0;
@@ -465,16 +416,31 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
 std::vector<std::uint32_t> find_pieces(const Bytes &model, std::uint32_t at) {
     std::vector<std::uint32_t> out;
     for (std::size_t p = kStreamWords * 4u; p + kMarkWords * 4u <= model.size(); p += 4u)
-        if (r32(model, p) == kMark && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
+        if ((r32(model, p) == kMark || r32(model, p) == kMarkTurned) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
             out.push_back(at + static_cast<std::uint32_t>(p));
     return out;
 }
 
-// Only what faces the eye, and nothing with the eye outside the room.
+// The triangles of the backs, for the free camera to stop at.
+void read_walls(const Bytes &model) {
+    g_walls.clear();
+    const float scale[3] = {rf(model, 0x10u), rf(model, 0x14u), rf(model, 0x18u)};
+    for (const std::uint32_t mark : find_pieces(model, 0u)) {
+        if (r32(model, mark) != kMarkTurned) continue;
+        const std::size_t block = mark - kStreamWords * 4u, iat = block + (r32(model, block + 8u) & 0xFFFFFFu), vat = block + (r32(model, block + 12u) & 0xFFFFFFu);
+        for (std::uint32_t k = 0; k < (r32(model, mark + 36u) & 0xFFFFu); ++k)
+            for (std::size_t q = 0; q < 3u; ++q)
+                g_walls.push_back(static_cast<std::int16_t>(r16(model, vat + r16(model, iat + 2u * k) * 12u + 6u + 2u * q)) / 32768.0f * scale[q]);
+    }
+}
+
+// Only what faces the eye, nothing with the eye outside the room, and no
+// backs of houses in the game's own view.
 void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
+    const bool turned = mouse_camera_turned(eye);
     int drawn = 0;
     for (const std::uint32_t mark : r.pieces) {
-        bool seen = true;
+        bool seen = turned || m.load32(mark) != kMarkTurned;
         for (std::uint32_t s = 0; s < 2u; ++s) {
             float p[4];
             for (std::uint32_t k = 0; k < 4u; ++k) p[k] = std::bit_cast<float>(m.load32(mark + 4u + s * 16u + k * 4u));
@@ -499,6 +465,7 @@ std::vector<ExtraGroup> map_look_groups(const std::vector<std::uint8_t> &pmo, bo
     if (size == kVillageSize && r16(pmo, 0x1Cu) == kVillageMeshes) {
         village_sky(pmo, out);
         if (house) house_walls(pmo, out);
+        else house_backs(pmo, out);
     } else if (size == kHallSize && r16(pmo, 0x1Cu) == kHallMeshes) {
         hall_front(pmo, out);
     }
@@ -522,6 +489,8 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
                 }
                 r.ours = 0;
             }
+            g_editor.ours = 0;
+            g_walls.clear();
             g_free_later.clear();
         });
     }
@@ -538,9 +507,28 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
             }
             g_free_later.emplace_back(r.ours, g_vblank + kFreeAfter);  // the stage went
             r.ours = 0;
+            if (&r == &g_records[0]) g_walls.clear();
         }
         // The village editor builds its own model, with these groups in it.
-        if (&r == &g_records[0] && stage_edit_has_layout()) continue;
+        if (&r == &g_records[0] && stage_edit_has_layout()) {
+            const std::uint32_t theirs = stage_edit_model();
+            if (theirs == 0u || m.load32(r.at) != theirs) {
+                if (g_editor.ours != 0u) g_walls.clear();
+                g_editor.ours = 0;
+                continue;
+            }
+            if (g_editor.ours != theirs || g_editor_generation != stage_edit_model_generation()) {
+                Bytes model(m.load32(theirs + 8u));
+                m.copy_out(theirs, model);
+                g_editor.ours = theirs;
+                g_editor_generation = stage_edit_model_generation();
+                g_editor.pieces = find_pieces(model, theirs);
+                g_editor.drawn = -1;
+                read_walls(model);
+            }
+            if (eye != nullptr) face_pieces(m, g_editor, eye);
+            continue;
+        }
         const std::uint32_t p = known_map(m, r.at);
         if (p == 0u) continue;
         const auto started = std::chrono::steady_clock::now();
@@ -560,6 +548,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
         r.original_data = m.load32(r.at + 4u);
         r.ours = at;
         r.pieces = find_pieces(built, at);
+        if (&r == &g_records[0]) read_walls(built);
         r.drawn = -1;
         if (eye != nullptr) face_pieces(m, r, eye);
         m.store32(r.at + 4u, at + r32(built, 0x34u));
@@ -568,5 +557,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
     }
 }
+
+const std::vector<float> &map_look_walls() { return g_walls; }
 
 } // namespace mhfu

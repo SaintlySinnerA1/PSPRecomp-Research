@@ -4783,15 +4783,73 @@ the spread of single runs.
 walls go at once and black shows where the roof ends, as in the game's own
 view. Creatures can still stand in front of the lens (the eye only avoids the
 map). In the village a full turn was photographed at three spots: the
-hunter's start, his door, and beside his house. By the house the turn shows
-backs that were never built, with sky through them where it was black: the
-house's far side, and the cliff between it and the steps. The rest of the
-village was not photographed all round.
+hunter's start, his door, and beside his house. By the house the turn
+showed backs that were never built, with sky through them where it was black
+(closed on 2026-12-22, see "The backs of Pokke's houses").
 
-**How common the unbuilt backs are** (computed from the model, no game run):
-from 43 grid spots on the village's ground, some perhaps not reachable, with
-the orbit eye at 16 angles each, 6.8% of the picture on average shows the
-inside of a shell. Most are the houses (meshes 3, 4, 6, 7) and a cliff mesh
-(11). Worst: by the hunter's house 31%, by (12000, 10000) 27%. Closing them
-adds to the village's own buildings and terrain, which the owner has locked:
-the owner decides.
+**How common the unbuilt backs were:** a first count from 43 grid spots said
+6.8% of the picture; the better one is in the next entry (4.0%, from places
+the hunter can really stand).
+
+## The backs of Pokke's houses (2026-12-22)
+
+The owner said to close them. Only added pieces: nothing of the game's own is
+moved, hidden or removed.
+
+**What was there.** Each house is one roof slope, the long wall under it and
+one gable; the cliff under the hunter's house stops at a cut edge, and the
+rock by the steps has no west face.
+
+**What is added** (`host/mhfu_house_backs.cpp`, 43 groups, 1601 triangles,
+about 25 ms once as the village loads): the built side of each house mirrored
+over its ridge (hunter's house and its dormer, both shops, four Guild houses,
+porch, tower), the hunter's house's gable wall stretched over its missing
+sides, a wall in its doorway, the cliff carried on round to the hill, the
+rock's face, and the snow between. In the materials and textures that are
+there. The shapes come from the game's own model at run time; the source has
+only ridge lines, corners and the cliff's outline.
+
+**When it is drawn.** Only while the free camera is turned, tilted or zoomed
+from the game's view (mark "BACK", `mouse_camera_turned`), and never from
+behind (the planes of the entry above). The camera stops at them too
+(`map_look_walls`). The price: at some spots by the shops a piece of roof
+comes into view as the turn starts.
+
+**Mistakes on the way.**
+
+- "Is this triangle there already?" was asked of its centre only. A long snow
+  strip on an eave plank crossed the new roof just there, and left a
+  triangular hole. Now the material and all three corners must agree.
+- The game's slopes reach a little past the ridge. Mirrored, those bits came
+  out on the good side, as a loose plate at the shop's eaves. They are left out.
+- Two shops have planks where the new slope goes, so it is raised over them,
+  and sky showed under its front edge until a strip closed that.
+- The gable wall that is copied stops 30 units short at each side, behind its
+  corner posts, so each copy left a strip of sky at the corner. It is pulled
+  out to the corners, and a board joins the hunter's house's leaning post.
+  Only turns at three spots showed it; the count from the model did not.
+- Looking for overlaps against every triangle took 195 ms of the load; a box
+  test first made it 25.
+
+**Checks.**
+
+- The game's own view, on against off: at the start spot, nine pictures each:
+  one run matched to within 24 levels everywhere, the others differ in
+  0.02-0.18% of the pixels, all inside the box where a villager moves (off
+  against off: 0.01-0.21%, the same box).
+- From the model, at all 2174 places the hunter can stand: the eye's place in
+  the game's own view is the same with and without the new walls, and none of
+  the 8131 steps between them goes through one.
+- Over 267 of those places at 24 angles, the insides of shells fill 2.2% of
+  the picture instead of 4.0%, and views more than a fifth full of them fall
+  from 232 to 107 of 6408. Most of what is left is the eye held close to a
+  wall, porch or doorway the hunter stands against, not a missing back.
+- `village_orbit` checks the pieces and fails with
+  `PSPRECOMP_MHFU_MAP_LOOK=0`. MHFU 34/34 on the final build; CTest 9/9. No shared code changed, so Coded Arms was not run.
+- Speed: a full turn in the square, alternating on and off, one game at a time
+  (average `frame_us` a vblank): 7.29, 7.14, 7.24 ms against 7.25, 7.24,
+  7.08. Within the spread of single runs.
+
+**Not covered:** an editor layout that hides one of these houses still leaves
+its back standing. Beyond the fences the village is open air, as the game
+has it.

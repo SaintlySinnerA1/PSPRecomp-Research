@@ -449,7 +449,12 @@
             Files    = @{ '{runs}\village_orbit.look' = '0.01 0 4300 4200' }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '4400:w:200'; PSPRECOMP_LOOK_FILE = '{runs}\village_orbit.look' }
             ShotAt   = @(4320, 4630)
-            Expect   = @('\[camera\] vblank \d+: field, village orbit', '\[map\] village: 1 groups added', 'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
+            Expect   = @('\[camera\] vblank \d+: field, village orbit', 
+                           # The houses' backs (mhfu_house_backs.cpp): only the sky's piece in the
+                           # game's own view, the backs once the view is turned (control
+                           # PSPRECOMP_MHFU_MAP_LOOK=0: no [map] line).
+                           '\[map\] village: 44 groups added', '\[map\] village: 1 of 44 pieces drawn', '\[map\] village: [12]\d of 44 pieces drawn',
+                           'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 4320 [^\n]* camera eye \(11355, 376, 12499\)')
             TimeoutMin = 10
         },
