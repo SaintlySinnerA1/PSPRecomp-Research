@@ -5009,3 +5009,110 @@ in a straight edge against the sky. Running (rather than the walk script's
 pace) and the play test are the owner's.
 
 MHFU 38/38 (sweep tag lane1).
+
+## 2026-12-22: More than 20 people in the village
+
+- **The limit is one list.** lobby_task keeps a scene's people at 0x09B23B3C
+  (owner 0x09B23B30, count +0x5C), room for 20. The function that adds one
+  (0x09ADB450) does nothing when it is full, but the caller has made the person
+  and put it in object group 7 already, so it is stepped and drawn; it is only
+  lost: found by no lookup, not freed when the scene changes, and not steered by
+  the mod, which read the same list. Ten functions in one block of code
+  (0x09ADB3C8 to 0x09ADCA08) are all that touch it.
+- **People past 20 crash the game** on the way out of the village: with
+  `PSPRECOMP_MHFU_VILLAGE_CROWD=20` and 34 records, going into the house ends in
+  a read of 0x250 in the spawner (0x09ADB96C; scene `village_crowd`, run
+  vc20). Never add records past 20 without the second list.
+- **`host/mhfu_people.cpp`** keeps whoever is past 20 on a second list and
+  hooks five of them (add, step, clear, freeze, mark). The clear runs the
+  game's own function over our list first, 20 at a time. The game looks for
+  someone to talk to by index 0 to 19, so people the mod added change places
+  between the lists: the ones nearest the hunter are on the game's.
+- **Checked:** same seed and walk, 32 people against 20 with
+  `PSPRECOMP_MHFU_VILLAGE_CROWD=20` and 20 with `=old` (cr_new, cr_20, cr_old).
+  Into the house and out: 20 + 13 freed, 33 back (cr_home).
+- **The quest loop:** two parties of two to four hunters who stay together.
+  They come in by the gate, tell the Elder (done four times in five, then a
+  cheer), meet, go to the store or the new smithy stop, stand about, and after
+  1.5 to 4 minutes set off again for the Elder and the gate.
+- **The owner on the first picture: people inside each other, one talking to no
+  one.** Measured from the log (every 20 to 60 vblanks): three townsfolk
+  started on one spot (0 apart); a pair 57 from the women; parties at the Elder
+  stood 550 from him (now 240, where the hunter stands to talk to him); the two
+  women chatted 180 apart (now 116); the last of a party at one stop kept
+  talking to the others already at the next (same group, other place:
+  `talks_here`); idle people kept the talking pose they are made with.
+- **Keeping apart is a rule now** (`keep_apart`, after everyone moved): no two
+  nearer than 56 (Felynes 42, moved aside as the game walks them). A walker
+  gives way and slides round; two share it; never into a wall or off the floor.
+  Same script, seed 21: 7 of 566 samples have two nearer than 40 with
+  `PSPRECOMP_MHFU_VILLAGE_APART=0` (ap_off); with it 1 of 1,932 (aq_a, aq_b). Without the slide, walkers met head-on stood walking on the spot
+  until they gave up (ap_a, record 19); with it none was stuck.
+- **A circle met where someone stood alone** (aq_b, vblank 22480): one of the
+  three found its spot taken, stopped in the middle and talked with its back to
+  the others. A meeting place now counts as taken when anyone stands within 130
+  of it, and a circle turns so that no spot of it is another person's
+  (`place_taken`, `circle`).
+- **The sides first** (the owner: "wouldn't most people hang around the sides
+  and not the middle street unless it's already packed?"). Nearly every spot
+  was 130 to 500 from the nearest wall. Five meeting places and ten spots for
+  one, 60 to 170 from a wall, are taken first (nodes 31 to 45, each the end of
+  a link, so no one's way leads through a conversation); the old ones only when
+  no side is free. People standing more than 230 from a wall, the game's two
+  women left out: 55% and 73% before (aq_a, aq_b), 15% and 0% after with the same
+  seeds (sd_a, sd_b), and only while every side place was taken.
+- What is left of "talks to no one" in the log are single samples of people
+  still turning as they arrive.
+- Two of a party came in at the gate in the same vblank and walked as one for
+  160 vblanks (sd_b, 22730): whoever comes in now counts as standing there at
+  once. A Felyne sat so that a walker was wedged between it and a talker (sd_a,
+  11400): Felynes give way to villagers, sitting too.
+- **Cost**, one game alone, uncapped, seed 21, vblanks 5000 to 6800: 12.6 ms a
+  vblank against 10.2 with `=old` (drawing 10.0 against 8.3, the hooks 0.9
+  against 0.4), 99th percentile 30 against 25 (ft_new, ft_old).
+- **More villagers than hunters, each in their place** (the owner: "more
+  villagers should be roaming and less hunters? And most hunters being near the
+  shops and guild? ... I want it to be... authentic"). Nodes 46 to 55 are places
+  by the Guild Hall and the school road; hunters use their own places 85 times
+  in 100, take a quest as often in the Guild Hall as from the Elder, and
+  villagers go from place to place on their own. Same seeds, before (sd_a,
+  sd_c) and after (rp_a, rp_c): villagers walking 2 to 5% of the time, then 38
+  to 39%; hunters standing by the shops 1 to 24%, then 50 to 60%; by the Guild
+  0%, then 25 to 28%. About 10 villagers and 6 hunters are about at once.
+- **36 people filled the game's own heap** (block heap, alloc 0x08859B44): it
+  returned null and the village crashed as it loaded, the same read of 0x250 at
+  0x09ADB96C as with the full list. The model instances (0x09ADB804) and bones
+  (0x09ADB850) of people now come from mod memory and are freed through the
+  heap's free hook.
+- **`floor_height` found no floor by the Guild Hall and the school**: the ground
+  there is strips 9400 long, and triangles over 3000 were skipped. Two
+  villagers stood 17 apart, and `keep_apart` could move neither (ro_b, 23 of 743
+  samples). With the limit at 12000 none stand nearer than 40 in 1,486 samples
+  (rp_a, rp_c). The other half was `roam` planning three places ahead: two
+  picked one place, each not yet on the way there. It plans one.
+
+## 2026-12-22: A country round the lane
+
+- The owner on the lane's film: "make the background look natural and not
+  obviously just a map". The village's backdrop is only to the north. South,
+  east and west there was bare sky and a floor of one texture.
+- `mhfu_lane.cpp` now makes a valley all round (`country`), with a hillside
+  under the lane, pines in clumps, and a low ridge far out, and stands four
+  copies of the village's own mountains (mesh 8) round it, turned and mirrored
+  so that their cut ends stand behind one another, with three bigger, paler
+  ones behind. Looked at through 360 degrees from the yard, the lane's end, the
+  bridge and the plaza (bh0 to bh5).
+- **The model holds nothing past x 58,921** (16-bit positions by its scale).
+  What is farther than 24,000 is drawn in towards the lane and made smaller by
+  as much (`drawn_in`), so that it looks the same from there.
+- **The village's own views stay as they were**: pieces before the game's sky
+  are drawn when the eye is east of x 13300, or when the player has turned the
+  camera. The walking test's follow camera counts as turned; to compare the
+  game's own views, set `PSPRECOMP_MHFU_MOUSE_CAMERA=0` and
+  `PSPRECOMP_MHFU_VILLAGE_ORBIT=0`. That way 27 of 29 pictures were the same to
+  the pixel, and the other two (at the bridge) are why the line moved from
+  12900 to 13300.
+- `PSPRECOMP_SHOT_AT` dropped pictures asked for every second vblank
+  (`vcs_profile.cpp`); 900 of 900 are written now, enough for a film at 30
+  pictures a second in one run. Two runs joined into one film make people jump
+  at the join: film in one.

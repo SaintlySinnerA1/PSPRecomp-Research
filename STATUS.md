@@ -94,7 +94,11 @@ resolution, widescreen and a mouse camera. Since then the work is
   different routes and blend their motions, the plain hunter no longer
   shows inside the armour, and hunters face the way they walk; since the
   second play test they take their time, finish their gestures, face who
-  they talk to, and shop at the store's counter.
+  they talk to, and shop at the store's counter. Since 2026-12-22 the
+  village holds more than the game's 20 people, two parties go out on
+  quests and come back together, no one can stand in or walk through
+  another, and people keep to the sides of the plaza, using the middle only
+  when the sides are full (play test open).
 - **A bigger Pokke and a village editor** (2026-12-19/20): copies of the
   village's buildings, new walkable ground round the village, live layout
   files (`PSPRECOMP_MHFU_VILLAGE_LAYOUT`, [layouts](profiles/mhfu/layouts/README.md)),
@@ -175,10 +179,10 @@ change to shared code is checked against it.
    block and six more homes are built (2026-12-22); play test open. The plan's
    later pockets are not started: the smithy annex and homes on the shop
    side, a bunkhouse on the Hall side, Felyne homes, a guesthouse.
-3. **Lively Pokke:** first the limit of 20 people in the village, which
-   already drops some of the plan's (LEARNINGS "The lower lane"); then
-   busier crowds and the visible quest loop (parties forming, returns at the
-   counter, stops at the smithy and the item box).
+3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
+   and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
+   than 20 people in the village"); play test open. Left: the same for the
+   Guild Hall, and a stop at the item box.
 4. **Living World milestone 04 (NPC hunter parties):** one party first
    (LIVING_WORLD.md "Next"); it feeds the village's quest loop.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
