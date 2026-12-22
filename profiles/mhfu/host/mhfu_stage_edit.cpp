@@ -32,6 +32,7 @@
 
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_ground.hpp"
+#include "mhfu_map_look.hpp"
 #include "mhfu_controls.hpp"
 #include "mod_render.hpp"
 #include "display_window.hpp"
@@ -1144,12 +1145,15 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
         widen_camera_zone(m, p, spec, ground);
         widen_cloud_ring(m, spec);
     }
+    // The sky's other side and the house's open walls (mhfu_map_look.cpp).
+    std::vector<ExtraGroup> groups = ground.groups;
+    for (ExtraGroup &g : map_look_groups(src)) groups.push_back(std::move(g));
     // Copies land on the new ground where there is some, else on the village floor.
     Built built = build(src, layout.copies,
                         [&m, floor, &ground](float x, float z, float &y) {
                             return ground.height(x, z, y) || floor_height(m, floor, x, z, y);
                         },
-                        ground.groups, layout.hidden);
+                        groups, layout.hidden);
     g_placed = built.placements;
     g_floor_block = floor;
     g_ground_now = ground_on ? &cached : nullptr;
@@ -2144,6 +2148,12 @@ void editor_vblank(GuestMemory &m, std::uint32_t pmo) {
 unsigned stage_edit_model_generation() { return g_model_generation; }
 
 std::uint32_t stage_edit_model() { return g_ours; }
+
+bool stage_edit_has_layout() { return !(g_file.path.empty() && g_layout.empty()); }
+
+std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups) {
+    return build(pmo, {}, [](float, float, float &) { return false; }, groups, {}).bytes;
+}
 
 bool stage_edit_take_mouse(float yaw, float pitch) {
     if (!g_edit.on) return false;

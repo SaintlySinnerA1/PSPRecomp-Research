@@ -55,6 +55,7 @@ psprecomp_add_game(
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village
+        host/mhfu_map_look.cpp   # the town maps' unbuilt sides, for the free camera
     LIBRARIES mhfu_generated_main mhfu_generated_ovl
     INCLUDES "${MHFU_GENERATED_DIR}"
     RE_DIR "${MHFU_RE_DIR}"

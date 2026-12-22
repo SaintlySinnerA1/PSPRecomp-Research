@@ -122,8 +122,10 @@ monster hunt 10.0 ms. Textures are placed in shared heaps: the worst picture
 entering the village fell from about 200 ms to about 90 ms, the Gathering
 Hall's first picture from 116 ms to 15-24 ms (texture heaps, and worker threads
 not needed for a texture go back to sleep).
-Next for the game: the town maps' look from the free camera (empty sides,
-the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
+The town maps have their missing sky, house wall and hall front for the
+free camera (2026-12-21, `host/mhfu_map_look.cpp`); the unbuilt backs of the
+village's houses and cliffs are open. Next for the game: the owner's
+lower-lane plan, after a play test. Known, not from this work: the abandon test froze once in
   three runs today (stopped at vblank ~11500 of 16500, right after the
   quest's stage loaded, all threads waiting on semaphore 769). Every run
   ends with a "scheduler deadlock" line, so only an early stop marks the

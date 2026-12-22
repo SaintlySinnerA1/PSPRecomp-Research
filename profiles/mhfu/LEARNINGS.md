@@ -4721,3 +4721,66 @@ picture that repeats across runs of one build is not proof of a real change:
 the control is a build with an inert change.
 
 MHFU 34/34 on the merged build. Coded Arms boot, training, real save PASS.
+
+## 2026-12-21: The town maps all the way round
+
+The free camera turns to sides of the town maps the game's fixed cameras
+never faced, and those were never built. A full turn on the spot in each
+(the look file, nine pictures) showed:
+
+- **Village:** the sky (mesh 0) is a cone over the village with an apex and
+  rim columns, but only over 159 degrees. On the rest the cloud ring (pack
+  part 2, all the way round) was blended over plain black: a dark storm with
+  a hard vertical edge.
+- **Hunter's house** (meshes 18-21 of the village model, drawn from a record
+  of its own at 0x09D63960): no wall on the camera's side (+x), and the walls
+  beside it stop short.
+- **Guild Hall** (record 0x09D63AE0): no front (+z), no roof over the last
+  400 units, side walls that stop early.
+
+**The fix** (`host/mhfu_map_look.cpp`, on by default,
+`PSPRECOMP_MHFU_MAP_LOOK=0` turns it off). As a stage loads, its record is
+pointed at a bigger copy of the model with groups added, all in the maps' own
+materials: the rest of the sky between its two end columns; a wall with a
+door in the house; a front with the doorway the carpet runs out of, the
+landscape behind it, the roof's last strip and the side walls' ends in the
+hall. Nothing of the game's is moved or removed. With a village layout set,
+the editor's rebuild takes the sky groups in instead.
+
+**What went wrong on the way:**
+
+- **Culling does nothing.** The game draws these maps with culling off, and
+  the renderer's GPU path ignores the CULL command anyway
+  (`gpu_hardware_cull_enabled`). The game's camera stands outside both rooms,
+  so one-sided walls still covered its view. Now each block carries its own
+  plane and the room's, and `face_pieces` empties the PRIM of those the eye
+  is behind, once per vblank. Only the free camera sees them.
+- **Positions end at the model's scale.** They are s16 times the scale: the
+  landscape meant for z 6264 was clamped to 6057, in front of the hall's
+  camera, and filled the screen. A position out of range is now logged, which
+  at once caught the sky's far side too (69083 against 58921).
+- **Only the normal view showed it.** The full turn looked nearly right while
+  the hall's ordinary picture was covered completely. Check the view everyone
+  has, not only the one being fixed.
+- **Counting drawn pieces found a bug pictures hid**: "11 of 12" was a door
+  post turned edge-on.
+- The sky texture is a panorama in two rows; where the path changes rows
+  matters. The best column (0.578 in both) differs by 8 levels at worst, the
+  place first copied from the game by 26, a visible line.
+
+**Checks.** The game's own views, two runs on against two off, counting only
+pixels steady within each pair: village 0, house 0 in nine pictures each. The
+hall differs by 6-495 pixels, in the area of its fires and people, and by a
+brightness step in the one picture taken during the fade-in. `village_orbit`
+and `hall_orbit` check the pieces (0 of 8 from the game's eye, 8 of 8
+inside); `hall_orbit` fails with the switch off. MHFU 34/34. No shared code
+changed, so Coded Arms was not run. Speed was not measured.
+
+**Still there:** as the eye swings out through the hall's front, the new
+walls go at once and black shows where the roof ends, as in the game's own
+view. Creatures can still stand in front of the lens (the eye only avoids the
+map). In the village a full turn was photographed at three spots: the
+hunter's start, his door, and beside his house. By the house the turn shows
+backs that were never built, with sky through them where it was black: the
+house's far side, and the cliff between it and the steps. The rest of the
+village was not photographed all round.

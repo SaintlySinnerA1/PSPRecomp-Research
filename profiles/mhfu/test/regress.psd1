@@ -449,7 +449,7 @@
             Files    = @{ '{runs}\village_orbit.look' = '0.01 0 4300 4200' }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '4400:w:200'; PSPRECOMP_LOOK_FILE = '{runs}\village_orbit.look' }
             ShotAt   = @(4320, 4630)
-            Expect   = @('\[camera\] vblank \d+: field, village orbit', 'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
+            Expect   = @('\[camera\] vblank \d+: field, village orbit', '\[map\] village: 1 groups added', 'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 4320 [^\n]* camera eye \(11355, 376, 12499\)')
             TimeoutMin = 10
         },
@@ -494,7 +494,9 @@
             ShotAt   = @(5000, 6195)
             Expect   = @('stage: stage066 -> stage085', 'pos frame 5000 area 66 \(2300, -0, 1200\) camera eye \(2523, 170, 1428\)',
                          '\[camera\] stage model 0x[0-9A-F]+: 118\d\d triangles',
-                         'pos frame 6190 area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)')
+                         'pos frame 6190 area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)',
+                         # The walls the maps lack (mhfu_map_look.cpp): the hall's only with the eye inside.
+                         '\[map\] house: 5 of 5 pieces drawn', '\[map\] hall: 0 of 8 pieces drawn, eye \(4421, \d+, 6159\)', '\[map\] hall: 8 of 8 pieces drawn')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'camera eye \(2484, 170, 1461\)')
             TimeoutMin = 15
         },

@@ -11,6 +11,7 @@
 #include "mhfu_overlays.hpp"
 #include "mhfu_village.hpp"
 #include "mhfu_stage_edit.hpp"
+#include "mhfu_map_look.hpp"
 #include "mhfu_world.hpp"
 #include "mod_render.hpp"
 #include "psp_host_shared.hpp"
@@ -1254,6 +1255,7 @@ public:
             view.view_turn = mhfu::modern_controls_view_turn();
             mhfu::SlowHookTimer timer("stage edit");
             mhfu::stage_edit_vblank(*runtime_, view);
+            mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr);
         }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {

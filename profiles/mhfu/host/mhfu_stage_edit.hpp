@@ -4,7 +4,10 @@
 // PSPRECOMP_MHFU_VILLAGE_LAYOUT, _BUILD or _GROUND is set (LEARNINGS
 // 2026-12-19, "A bigger Pokke" and after).
 
+#include "mhfu_ground.hpp"
+
 #include <cstdint>
+#include <vector>
 
 namespace psprecomp { class Runtime; }
 
@@ -35,5 +38,11 @@ unsigned stage_edit_model_generation();
 // The editor's own village model while it is in the stage record (0: the
 // game's own).
 std::uint32_t stage_edit_model();
+
+// A layout is set: the editor builds the village's model.
+bool stage_edit_has_layout();
+
+// A stage PMO with groups added to its meshes (empty with nothing to add).
+std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups);
 
 } // namespace mhfu
