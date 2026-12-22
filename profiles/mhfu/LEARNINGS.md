@@ -4774,7 +4774,10 @@ hall differs by 6-495 pixels, in the area of its fires and people, and by a
 brightness step in the one picture taken during the fade-in. `village_orbit`
 and `hall_orbit` check the pieces (0 of 8 from the game's eye, 8 of 8
 inside); `hall_orbit` fails with the switch off. MHFU 34/34. No shared code
-changed, so Coded Arms was not run. Speed was not measured.
+changed, so Coded Arms was not run. Speed over a full turn, alternating on
+and off, one game at a time (average `frame_us` a vblank): village 6.42, 6.58,
+6.49 ms against 6.27, 6.55, 6.62; hall 9.05, 9.37 against 9.16, 8.71. Within
+the spread of single runs.
 
 **Still there:** as the eye swings out through the hall's front, the new
 walls go at once and black shows where the roof ends, as in the game's own
