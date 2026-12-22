@@ -256,6 +256,139 @@ After regenerating main, the framework matched the prototype on all
 The standard auditor removed exactly the 11 MADD sites. All 44 MHFU
 BREAK guards and all 153 Coded Arms candidates retained their addresses.
 
+## Coded Arms sorting helpers, 2026-12-22
+
+The four remaining non-BREAK decoder candidates are two pairs of
+`vsrt4.q` at 0x088690A0, 0x088690A8, 0x088690D8 and 0x088690E0. They
+belong to short vector routines at 0x08869098 and 0x088690CC. Both load
+four components, do two compare-exchanges, test a component against zero,
+select a scale factor and store the result. The second routine limits the
+final scaling to three lanes. The names in the local symbol list are
+hypotheses. The [VFPU manual](https://pspdev.github.io/vfpu-docs/#vsrt4q)
+describes a single sorting pass on the outer and inner pairs. Repeating
+that pass on ordinary finite inputs does not by itself find a global maximum.
+
+**Reachability.** The prior function returns through a delay slot ending
+immediately before the first routine. The first routine also returns before
+the second. Neither range has a label in the local generated units. The
+next label is at 0x08869104. The boot and training probes in queue item 8
+therefore could not directly observe any of the four instructions.
+
+To check for other entrances, use the framework ELF loader on the local
+decrypted executable at its default base. All 76,253 relocations succeeded.
+Over the file-backed load segment, check the half-open target interval
+[0x08869098, 0x08869104) for the following references.
+
+- Scan every byte offset for a little-endian absolute pointer.
+- At word boundaries check direct J/JAL and PC-relative branch targets,
+  including likely and coprocessor branches.
+- For each candidate LUI check the next 64 instructions for a matching
+  base register in ORI or ADDI/ADDIU. This is a heuristic.
+
+No references matched. The same checks on the adjacent 512 bytes on
+each side found 10 jumps, 15 branches and five pointer matches in total.
+These are detector controls, not a call graph. Two apparent relative
+pointers in the raw file were unaligned and neither survived as an
+absolute pointer after relocation.
+
+**Decision.** Leave the decoder explicit about this gap. No execution
+path was established. Computed targets, runtime data and other images
+remain possible. The second helper sets a source prefix. The manual marks
+source prefixes unsupported for this operation while the
+[PPSSPP interpreter](https://github.com/hrydgard/ppsspp/blob/28d1d9324dd308b129b740177f122b528236e3b4/Core/MIPS/InterpreterVFPU.cpp#L1392)
+models prefix effects. Before lowering, obtain a real caller or another
+profile that needs it, then check prefixed and in-place cases against a
+hardware trace. No reference implementation was copied.
+
+## Where village entry stalls, 2026-12-22
+
+Measured on the research worktree at b7d22a7, before the new house
+backs on the game branch. A private DX12 build timed resource creation
+from the allocation-info query through placement or commitment. It
+counted successful creations, placement, decoded cache bytes, heap space
+and evictions at the end of frames with new textures. The temporary
+probe stayed out of the renderer. No heap or game setting was changed.
+
+Run `hall` and `village` with isolated saves and one game at a time.
+Set `PSPRECOMP_FRAME_TIME_DIAG=1`, clear `PSPRECOMP_SHOT_VBLANKS`,
+disable audio, host input and the window, then run each scenario with
+`PSPRECOMP_DX12_TEXTURE_HEAPS` set to 1, 0, 0, 1 in that order.
+All eight runs passed and reached 7,000 or 11,500 vblanks respectively.
+Each picture below sums the indicated vblank and its successor.
+Times are local milliseconds, rounded to one decimal place.
+
+| Window and new textures | Creation, heaps | Creation, committed | Picture, heaps | Picture, committed |
+| --- | ---: | ---: | ---: | ---: |
+| Hall route, village at 3695, 54 | 15.2 / 11.7 | 85.6 / 98.7 | 52.8 / 49.8 | 123.7 / 146.5 |
+| Hall at 6091, 31 | 4.3 / 4.6 | 61.1 / 52.4 | 20.5 / 24.2 | 85.9 / 71.9 |
+| Village route at 3695, 68 | 13.7 / 15.7 | 105.8 / 99.6 | 66.0 / 73.6 | 154.6 / 143.0 |
+
+Each heap run used one 64 MiB heap. Placement accounted for all
+133 hall-route or 128 village-route textures. Peak sampled block usage
+was 17.72 or 16.99 MiB respectively. Peak decoded cache size was 17.69
+or 16.97 MiB. No evictions or committed fallbacks appeared. At most
+44 KiB of sampled free space lay outside the largest free block.
+These are allocator and cache figures. They do not measure total VRAM
+residency or establish a safe smaller heap for other maps.
+
+**Earlier stall.** With heaps on, the slowest complete village picture
+was at 3511–3512 (97.4 and 104.3 ms), before the burst at 3695.
+No textures were created in that pair. To isolate the second vblank,
+repeat the village input through vblank 3800 with heaps on and
+`PSPRECOMP_MHFU_VILLAGE_ARMOUR` set to 1, 0, 0, 1. All four reached
+the diagnostic stop. These short controls omit the full scenario's
+later assertions, including the requirement for armour to be present.
+
+| Control | Body log entries | Frame at 3511 | Host hooks at 3512 | Frame at 3512 |
+| --- | ---: | ---: | ---: | ---: |
+| Armour on | 11 / 11 | 47.0 / 50.7 | 40.2 / 44.2 | 40.9 / 45.5 |
+| Armour off | 0 / 0 | 56.3 / 50.8 | 0.15 / 0.08 | 0.95 / 0.76 |
+
+The switch covers several operations. Profile first-use asset reads,
+model assembly and upload separately before changing the game. The
+preceding CPU-heavy vblank still needs its own attribution. Keep the
+current heap policy for now and repeat on the latest game build.
+
+## Follow-up on 2026-12-22
+
+The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)
+covered 19 commits and 37 changed files. The most useful changes for our
+static recompiler are the tests for resuming execution after a slow path.
+This was a source review. We did not run their builds or verify platform
+performance claims.
+
+1. **Check the complete result of a delay slot.** Their
+   [Wasm execution test](https://github.com/VFansss/hell2k/blob/4d254f3499ed65252de10e967e22373e1a421185/tests/test_jit_wasm.py)
+   distinguishes a slow memory access on its own from one in a branch's
+   delay slot. The [block builder](https://github.com/VFansss/hell2k/blob/4d254f3499ed65252de10e967e22373e1a421185/src/jit/jit_block.cpp)
+   also treats link operations specially. In our AOT path, extend the
+   source-order checks in `tests/test_main.cpp` with compiled fixtures.
+   Run a taken branch, an untaken likely branch and a linking call with
+   a store in the slot. Alternate RAM and VRAM. Check the final PC, link
+   register, number of writes and stored value. The untaken likely branch
+   must leave the destination untouched. Our AOT memory path does not
+   require their interpreter restart convention.
+2. **Keep dispatch tied to the loaded image.** Their
+   [engine](https://github.com/VFansss/hell2k/blob/4d254f3499ed65252de10e967e22373e1a421185/src/jit/jit_engine.cpp)
+   associates cached blocks with an overlay tag. Our overlap tests already
+   exercise a replacement at the same PC. For a future dispatch cache,
+   repeat A → B → A with identical entry bytes and different later blocks,
+   including a transfer to a registered host hook. A stale entry or skipped
+   hook must fail the test. Retain the framework's existing range ownership
+   and unload checks.
+3. **Keep unsupported operations observable.** Their
+   [host tests](https://github.com/VFansss/hell2k/blob/4d254f3499ed65252de10e967e22373e1a421185/tests/test_host.cpp)
+   exercise an interpreter fallback. For static recompilation, a comparable
+   check is to pair a known decoded but rejected control-register access
+   with a legal register access. The new [generated scan](COMPATIBILITY_AUDIT.md#generated-traps)
+   records the emitted reason even when a decoder-only scan is clean.
+   A trap in generated output still needs execution evidence.
+
+The [current licence inventory](https://github.com/VFansss/hell2k/blob/4d254f3499ed65252de10e967e22373e1a421185/THIRD_PARTY_LICENSES.md)
+declares AGPL-3.0-only for the project. The linked Wasm test, block
+builder and engine individually declare MIT. No code, fixtures or assets
+were imported.
+
 ## Source use
 
 hell2k [declares AGPL-3.0-only](https://github.com/VFansss/hell2k/blob/6c7f0409e4a7121b83943fa39de0f6d75351de18/THIRD_PARTY_LICENSES.md)

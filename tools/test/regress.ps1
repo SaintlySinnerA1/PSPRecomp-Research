@@ -66,16 +66,19 @@ foreach ($s in $defs.Scenarios) {
     foreach ($f in $s.Forbid) { if ($log -match $f) { $fail += "forbidden: $f" } }
     # Golden screenshots (local only).
     $golden = Join-Path (Split-Path $r.Err) "golden\$($s.Name)"
-    $diffs = 0
     if ($MakeGolden -and $fail.Count -eq 0) {
-        Remove-Item -Recurse -Force $golden -ErrorAction SilentlyContinue
-        Copy-Item -Recurse $r.ShotDir $golden
-    } elseif (-not $MakeGolden -and (Test-Path $golden)) {
-        foreach ($png in Get-ChildItem $r.ShotDir -Filter *.png) {
-            $g = Join-Path $golden $png.Name
-            if ((Test-Path $g) -and ((Get-FileHash $g).Hash -ne (Get-FileHash $png.FullName).Hash)) { $diffs++ }
+        # Validate every capture and the requested vblanks before replacing a good set.
+        $expected = @()
+        if ($s.ShotAt) { $expected = @('--expected', ($s.ShotAt -join ',')) }
+        $check = & node "$PSScriptRoot/compare_shots.js" $r.ShotDir $r.ShotDir @expected 2>&1
+        if ($LASTEXITCODE) { $fail += "invalid golden captures: $check" }
+        else {
+            Remove-Item -Recurse -Force $golden -ErrorAction SilentlyContinue
+            Copy-Item -Recurse $r.ShotDir $golden
         }
-        if ($diffs -gt 0) { $fail += "$diffs screenshot(s) differ from golden" }
+    } elseif (-not $MakeGolden -and (Test-Path $golden)) {
+        $check = & node "$PSScriptRoot/compare_shots.js" $golden $r.ShotDir 2>&1
+        if ($LASTEXITCODE) { $fail += "golden check: $($check -join ' ')" }
     }
     $results += [pscustomobject]@{
         Scenario = $s.Name; Result = if ($fail.Count -eq 0) { "PASS" } else { "FAIL" }

@@ -53,6 +53,38 @@ registration order. Inspect the source location before claiming support.
 the same missing and unknown rows as TSV and keeps its existing exit policy.
 Pass both host directories now that the games share a host.
 
+### Generated traps
+
+Add `--codegen` to the generated-import command to inspect calls to
+`rt.unsupported` in the emitted C++. Use `--sites` with `--generated`
+to include each address, word, reason and copy count. Only use a clean
+tree from a single generation. No game or compiler is needed.
+
+```sh
+node tools/compatibility_audit.js --generated path/to/generated --host host --host profiles/mhfu/host --sites --json
+```
+
+- `codegen.calls` counts fixed-address calls. `codegen.pcs` counts each
+  address once in each image. Images are named relative to the supplied
+  directory. Two overlays may own the same address.
+- `codegen.reasons` counts each reason once per address and image.
+  One address can trap for different reasons in different contexts.
+  For example, a control transfer reached in a delay slot gets its own
+  diagnostic. An unsupported CFC1 or CTC1 register can pass decoding.
+- `codegen.guards` counts dynamic checks on entry to a generated unit.
+  They have no fixed guest instruction and do not fail `--strict`.
+  Any fixed trap fails strict mode when the generated scan is enabled.
+- The parser targets the current generator's literal call format.
+  It checks named units against their registry and accepts explicitly
+  empty overlays. Review stale or conflicting inputs before retrying.
+  An imports-only scan still needs no units.
+
+Generated traps can include embedded data and unreachable paths.
+Conversely an instruction missing from generated control flow has no
+trap to count. Compare with an ELF scan and use a runtime probe to
+establish which traps execute. The generated JSON uses `codegen.images`
+and cannot replace the ELF input to the decoder probe.
+
 ### Decoder findings
 
 - `--elf` scans allocated executable sections, excluding `.sceStub.text`.
@@ -83,7 +115,7 @@ Pass both host directories now that the games share a host.
 Use `--json` for all imports, evidence locations and per-image results.
 An import-only report has `instructions: null`. A completed scan exits 0.
 With `--strict`, any explicit stub, missing or unknown import, decoder gap,
-syscall or warning sets exit 1. Bad arguments, unreadable inputs, an empty
+fixed generated trap (when requested), syscall or warning sets exit 1. Bad arguments, unreadable inputs, an empty
 registry set or a failed image scan exit 2 without a partial report.
 
 ### Separating likely text from other candidates
@@ -120,7 +152,10 @@ shared with an entry path and a word containing a nonprintable byte.
 Build all targets with Node on PATH at configure time, then run
 `ctest --test-dir build -C Release --output-on-failure`. The
 [synthetic tests](../tests/compatibility_audit.js) use temporary files
-and require no game data. For a control, remove only the binding loop from
+and require no game data. They invoke both `psp_audit_image` and
+`psp_recomp` on a small ELF. CFC1 reads of FCR0 and FCR31 both pass the
+decoder. Only the FCR0 case should produce a generated trap.
+For an import control, remove only the binding loop from
 a fixture while retaining its name table. The affected rows should change
 from `stub` to `missing`.
 

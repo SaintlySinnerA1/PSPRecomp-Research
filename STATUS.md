@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Framework research (2026-12-22).** [Items 12–16](docs/RESEARCH_QUEUE.md)
+cover Coded Arms VSRT4, generated traps, screenshot comparisons, transition
+timings and the hell2k follow-up. The village armour control isolated
+40–44 ms of hook time on the research build. Recheck on the game branch.
+No profile edits, host rebuild or code regeneration required.
+
 **Shared handoff (2026-12-21).** Opus and Codex check the local
 `C:/dev/recomp/PSPRecomp-HANDOFF.md` at startup and on resume.
 Record new assignments, acknowledgements and integration decisions
