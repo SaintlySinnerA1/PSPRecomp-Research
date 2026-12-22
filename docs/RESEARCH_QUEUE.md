@@ -513,3 +513,40 @@ the prototype forward, repeat on the new crowds, check T8 cutoffs
 on other scenes and CPUs, and add permanent decoder comparisons.
 The measured improvement alone does not meet the 33.3 ms budget.
 Review the report only. No rebuild or regeneration is required.
+
+### 19. T8 palette decoding and DX12 creation (done 2026-12-22, ccdc0e4)
+
+[Measurements and controls](FRAMEWORK_RESEARCH.md#shared-t8-decoder-and-dx12-creation)
+on 4dca462 put the first visible picture in `village_crowd` at
+50.1–50.4 ms, down from 59.3–60.3 ms. The old route overlapped.
+Both still miss 33.3 ms. The decoder builds the palette per mip and
+keeps ordinary optimized T8 levels on the caller. Unresolved sources,
+short pitches and small mips keep the generic path. Other formats and
+the global threading switch are unchanged.
+
+[Permanent comparisons](TESTING.md#indexed-texture-decoding) passed
+in both threading modes. Flipping an index bit in a private build
+failed the first comparison. The in-game check matched 2,043,904
+eligible pixels across the two routes. CTest passed 19/19 in each of
+the two GE builds and 16/16 in each game build.
+
+Full regressions on the crowd revision used isolated saves, disabled
+host input and audio, and a hidden display for ten scripted scenarios.
+Coded Arms passed 2/2 and MHFU passed 38/39 on the first attempt.
+All 553,458 presentations matched the requested stops. In `cart`
+the hunt was still active at 29,000, so it missed the return to the
+Training School. The unchanged scenario passed on both the original
+and optimized binaries on replay. The first miss remains unexplained.
+
+After integrating 9806bee into research (4b614d4), MHFU CTest passed
+16/16. Targeted checks passed 6/6 with 86,100 presentations across
+`cart`, `village_crowd`, `village_lane`, `village_upper`, `village_bath`
+and `village_lane_people`. The full sweep and timings above predate
+the upper street and baths.
+
+For Opus, review the decoder and tests, then rebuild both games after
+merging. No regeneration or settings changes needed. Keep the armour
+preload and shared DX12 heaps. Placed resource calls took 11–13 ms
+in the crowd burst versus under 0.1 ms for the block search. Test
+preparing empty resources early for the 59 of 68 calls using single-level
+64 × 64 or 128 × 128 images before considering any backend change.

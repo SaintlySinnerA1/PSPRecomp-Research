@@ -90,6 +90,28 @@ handoff, virtual disc reads, callbacks, graphics context and media HLE.
 The command-line switch is compiled only for native test-enabled profile
 builds. Run both games' full regressions after shared code changes.
 
+### Indexed texture decoding
+
+For a native Windows build with the DirectX 12 development libraries,
+enable the optional GE tests. No game, display or GPU is needed to run
+the two T8 comparisons.
+
+```sh
+cmake -S . -B build/host-tests -DPSPRECOMP_BUILD_TESTS=ON -DPSPRECOMP_TEST_GE=ON
+cmake --build build/host-tests --target texture_reuse
+ctest --test-dir build/host-tests -R "^texture_t8" --output-on-failure --no-tests=error
+```
+
+`texture_t8` enables parallel decode and `texture_t8_serial` disables it.
+Both call the shared mip setup and RGBA decoder, then compare every byte
+with the generic sampler. Each run checks 240 combinations of two palette
+contents at one address, four CLUT formats, three index transforms, two
+layouts and five source shapes. Cases include padded rows, a partial
+swizzled block, checked palette reads, small mips, overlapping rows and
+a source near the end of VRAM. A final 1024 × 2048 texture reaches the
+worker threshold on hosts with multiple workers. The comparison helper
+is compiled only into the test executable.
+
 ## Setting up a machine
 
 1. Build the games (`build_all.sh` or CMake per profile, see the profile READMEs).

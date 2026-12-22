@@ -23,6 +23,14 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Shared T8 decoder (2026-12-22).** [Village measurements](docs/FRAMEWORK_RESEARCH.md#shared-t8-decoder-and-dx12-creation)
+on 4dca462 put the first crowd picture at 50 ms versus 59–60 ms.
+The original route varied. Both still miss 33.3 ms. Most allocation
+time is in DX12 resource creation. Keep shared heaps enabled. Rebuild
+both games after merging the decoder. No regeneration needed.
+[Verification](docs/RESEARCH_QUEUE.md) includes the six follow-up
+scenarios on 9806bee. The initial cart miss passed on replay.
+
 **Village fade-in (2026-12-22).** [Research measurements](docs/FRAMEWORK_RESEARCH.md#first-visible-village-picture-follow-up-on-2026-12-22)
 on cf40d49 found 68 new textures. A private T8 palette test reduced the
 picture from 57 ms to 42–46 ms in two runs. Still above budget. Keep
