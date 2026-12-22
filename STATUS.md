@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Framework research (2026-12-22).** [Items 12–16](docs/RESEARCH_QUEUE.md)
+cover Coded Arms VSRT4, generated traps, screenshot comparisons, transition
+timings and the hell2k follow-up. Merged. The slow vblanks as the village
+loads (armour built for every hunter at once, 40-48 ms) fall on a black
+screen, so they stay as they are.
+
 **Shared handoff (2026-12-21).** Opus and Codex check the local
 `C:/dev/recomp/PSPRecomp-HANDOFF.md` at startup and on resume.
 Record new assignments, acknowledgements and integration decisions

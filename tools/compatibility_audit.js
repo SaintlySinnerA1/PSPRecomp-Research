@@ -4,11 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { parseArgs } = require("node:util");
-const { classify, generatedImports, key } = require("./audit_hle");
+const { classify, clean, generatedImports, key, walk } = require("./audit_hle");
 
 const usage = [
   "node tools/compatibility_audit.js --host DIR [--host DIR ...] [--json] [--strict] [--sites]",
-  "  --generated DIR                         generated registries (imports only)",
+  "  --generated DIR                         generated registries (imports by default)",
+  "  --codegen                               inspect generated traps (--sites implies this for --generated)",
   "  --elf FILE [--segments | --range LO:HI ...]  decrypted ELF/PRX",
   "  --jobs FILE [--root DIR]                jobs.tsv with per-image addresses",
   "  --scanner FILE                          path to psp_audit_image for ELF/jobs",
@@ -75,10 +76,65 @@ function scan(scanner, job, imports, sites) {
   return image;
 }
 
+// The generator can reject an otherwise decodable instruction, including
+// one in a branch's delay slot. Audit the output independently of the ELF.
+function generatedTraps(dir, sites) {
+  const images = [];
+  const totals = { calls: 0, pcs: 0, guards: 0 };
+  const reasons = new Map();
+  for (const registry of [...walk(dir, /^generated_registry\.cpp$/)].sort()) {
+    const folder = path.dirname(registry);
+    const name = path.relative(dir, folder).split(path.sep).join("/") || ".";
+    const units = fs.readdirSync(folder, { withFileTypes: true })
+      .filter(f => f.isFile() && /^generated_unit_\d+\.cpp$/.test(f.name));
+    const table = clean(fs.readFileSync(registry, "utf8"));
+    const expected = new Set([...table.matchAll(/\bregister_generated_unit_(\d+)\(runtime\)/g)]
+      .map(m => "generated_unit_" + m[1].padStart(4, "0") + ".cpp"));
+    const empty = /\bvoid register_\w+\(Runtime &runtime\)\s*\{\s*\}/.test(table);
+    const mismatch = units.length !== expected.size || units.some(u => !expected.has(u.name));
+    if ((expected.size || empty) ? mismatch : !units.length)
+      throw Error("Missing or stale generated units beside " + registry);
+    const byPc = new Map();
+    let calls = 0, guards = 0;
+    for (const unit of units) {
+      const file = path.join(folder, unit.name);
+      const source = clean(fs.readFileSync(file, "utf8"), /^"[^"()\\\n]+"$/);
+      for (const match of source.matchAll(/\brt\.unsupported\s*\(([^;]*)\)\s*;/g)) {
+        const args = match[1];
+        if (/^ctx\.pc,\s*0u,\s*"invalid internal function entry"$/.test(args)) {
+          guards++;
+          continue;
+        }
+        const fixed = /^(0x[\da-f]{8})u,\s*(0x[\da-f]{8})u,\s*"([^"]+)"$/i.exec(args);
+        if (!fixed) throw Error("Unrecognized unsupported call in " + file);
+        const pc = "0x" + fixed[1].slice(2).toUpperCase();
+        const word = "0x" + fixed[2].slice(2).toUpperCase();
+        const reason = fixed[3];
+        const group = byPc.get(pc) || [];
+        if (group.some(s => s.word !== word)) throw Error("Conflicting instructions at " + name + " " + pc);
+        let site = group.find(s => s.reason === reason);
+        if (!site) {
+          site = { pc, word, reason, copies: 0 };
+          group.push(site);
+          byPc.set(pc, group);
+          reasons.set(reason, (reasons.get(reason) || 0) + 1);
+        }
+        site.copies++;
+        calls++;
+      }
+    }
+    const image = { name, units: units.length, calls, pcs: byPc.size, guards };
+    if (sites) image.sites = [...byPc.keys()].sort().flatMap(pc => byPc.get(pc));
+    images.push(image);
+    for (const field of Object.keys(totals)) totals[field] += image[field];
+  }
+  return { ...totals, reasons: Object.fromEntries([...reasons].sort()), images };
+}
+
 function audit(opts) {
   if (!opts.host?.length || [opts.generated, opts.jobs, opts.elf].filter(Boolean).length !== 1 ||
       (opts.range && !opts.elf) || (opts.segments && (!opts.elf || opts.range)) ||
-      (opts.root && !opts.jobs) || (opts.generated && (opts.scanner || opts.sites)))
+      (opts.root && !opts.jobs) || (opts.generated && opts.scanner) || (opts.codegen && !opts.generated))
     throw Error(usage);
   const ids = opts.generated ? generatedImports(opts.generated) : new Set();
   const images = [];
@@ -100,7 +156,9 @@ function audit(opts) {
     syscalls: images.reduce((n, i) => n + i.syscalls, 0)
   } : null;
   if (instructions) instructions.review = instructions.gaps - instructions.likelyText;
-  return { counts, imports, instructions, images, warnings };
+  const report = { counts, imports, instructions, images, warnings };
+  if (opts.generated && (opts.codegen || opts.sites)) report.codegen = generatedTraps(opts.generated, opts.sites);
+  return report;
 }
 
 function printReport(report) {
@@ -124,6 +182,14 @@ function printReport(report) {
           "first review " + (gap.firstReview || "-")].join("\t"));
     }
   }
+  if (report.codegen) {
+    const { calls, pcs, guards, reasons, images } = report.codegen;
+    console.log(images.length + " images | " + calls + " fixed trap calls | " + pcs + " distinct PCs | " +
+      guards + " internal entry guards");
+    for (const [reason, count] of Object.entries(reasons)) console.log(count + "\t" + reason);
+    for (const image of images) for (const s of image.sites || [])
+      console.log([image.name, s.pc, s.word, s.reason, s.copies].join("\t"));
+  }
   for (const warning of warnings) console.log("Warning: " + warning);
   console.log("Static evidence only. Registrations may be partial. Scanned words may include data.");
 }
@@ -132,7 +198,7 @@ try {
   const string = { type: "string" }, multiple = { ...string, multiple: true };
   const flag = { type: "boolean" };
   const { values } = parseArgs({ options: {
-    generated: string, elf: string, jobs: string, root: string, scanner: string,
+    generated: string, codegen: flag, elf: string, jobs: string, root: string, scanner: string,
     range: multiple, segments: flag, host: multiple, sites: flag, json: flag, strict: flag, help: flag
   } });
   if (values.help) console.log(usage);
@@ -141,7 +207,7 @@ try {
     if (values.json) console.log(JSON.stringify(report, null, 2));
     else printReport(report);
     if (values.strict && (report.counts.missing || report.counts.unknown || report.counts.stub ||
-        report.instructions?.gaps || report.instructions?.syscalls || report.warnings.length))
+        report.codegen?.pcs || report.instructions?.gaps || report.instructions?.syscalls || report.warnings.length))
       process.exitCode = 1;
   }
 } catch (error) {

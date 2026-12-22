@@ -96,6 +96,32 @@ without game files when PowerShell is installed.
 good build in `<Runs>\golden\`; later runs report pictures that changed. They
 are pictures of the game, so they stay on the machine.
 
+### Comparing local captures
+
+```sh
+node tools/test/compare_shots.js baseline/shots_hall candidate/shots_hall
+node tools/test/compare_shots.js baseline/mhfu candidate/mhfu --repeat second-baseline/mhfu --json
+```
+
+Use a pair of scenario folders or two clean runs directories containing
+`shots_*` folders. Match the same scenario names and vblanks. A tagged
+run has a different folder name, so compare its scenario folder directly.
+A baseline repeat should use the same build, inputs and display settings.
+The checker reports both comparisons independently. A moving baseline
+needs investigation even if the new build matches one of its captures.
+
+The checker accepts the RGB PNGs emitted by `ppm2png.js`. It checks
+dimensions and every pixel. A changed row reports the number of pixels
+affected, total pixels, peak absolute channel difference (0 to 255) and
+the smallest inclusive rectangle [left, top, right, bottom] from the
+top left. A missing or extra shot fails too. Exit 0 means exact agreement,
+1 means differences in either comparison, and 2 means bad input, an empty
+reference, or a missing requested vblank under `--expected 100,200`.
+The golden workflow checks requested vblanks before replacing a baseline.
+A picture that cannot be read fails its own scenario, and the sweep goes on.
+Keep captures and reports private. Use the command directly for full
+details if the scenario summary truncates a difference.
+
 ## Claiming a result
 
 - **Control run.** A change to game behaviour counts as working only when

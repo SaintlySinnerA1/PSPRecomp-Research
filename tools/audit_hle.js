@@ -18,9 +18,9 @@ function key(lib, nid) {
 
 // Keep simple string arguments. Mask comments, character literals and strings
 // containing example code. Preserve line breaks for diagnostic locations.
-function clean(text) {
+function clean(text, keep = /^"[\w.:-]+"$/) {
   return text.replace(/R"([^()\s\\]{0,16})\([\s\S]*?\)\1"|"(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
-    s => /^"[\w.:-]+"$/.test(s) ? s : s.replace(/[^\n]/g, " "));
+    s => keep.test(s) ? s : s.replace(/[^\n]/g, " "));
 }
 
 function generatedImports(dir) {
@@ -100,4 +100,4 @@ function classify(imports, dirs) {
   });
 }
 
-module.exports = { classify, generatedImports, key };
+module.exports = { classify, clean, generatedImports, key, walk };

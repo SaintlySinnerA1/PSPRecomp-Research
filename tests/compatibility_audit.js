@@ -197,7 +197,32 @@ try {
   run(summary, 2, tool);
   write("gen/generated_unit_0000.cpp", unit.replace("0x66830182", "0x67008000"));
   run([...prep.slice(0, 3), "wrong"], 2, tool);
-  run([...generated, "--sites"], 2);
+  run([...generated, "--sites"], 2); // nested registry without units
+  run([...elf, "--codegen"], 2);
+  write("gen/nested/generated_registry.cpp", "void register_overlay_blank(Runtime &runtime) {\n}");
+  assert.equal(json([...generated, "--codegen"]).codegen.images[1].units, 0);
+  write("gen/nested/generated_registry.cpp", "register_generated_unit_3(runtime);");
+  run([...generated, "--codegen"], 2);
+  write("gen/nested/generated_registry.cpp", registry(ids.slice(0, 1)));
+  const guard = 'if (!entry) rt.unsupported(ctx.pc, 0u, "invalid internal function entry");';
+  const slot = 'rt.unsupported(0x08804000u, 0x08000000u, "control flow in delay slot");';
+  const cop = 'rt.unsupported(0x08804004u, 0x44420000u, "unsupported CFC1 control register");';
+  write("gen/generated_unit_0000.cpp", guard + "\n// " + slot + "\n/* " + cop + " */");
+  write("gen/nested/generated_unit_0000.cpp", guard);
+  assert.deepEqual(json([...generated, "--codegen", "--strict"]).codegen.reasons, {});
+  write("gen/generated_unit_0001.cpp", slot + "\n" + cop + "\n" + slot.replace("0x", "0X"));
+  write("gen/nested/generated_unit_0001.cpp", unit.replace('"test"', '"special? not lowered yet"'));
+  const traps = json([...generated, "--sites", "--strict"], 1).codegen;
+  assert.deepEqual([traps.calls, traps.pcs, traps.guards], [4, 3, 2]);
+  assert.equal(traps.reasons["control flow in delay slot"], 1);
+  assert.equal(traps.images[0].sites[0].copies, 2);
+  assert.equal(traps.images[1].name, "nested");
+  assert.match(run([...generated, "--codegen"]), /unsupported CFC1/);
+  assert.equal(json([...generated, "--strict"]).codegen, undefined);
+  write("gen/generated_unit_0002.cpp", unit);
+  run([...generated, "--codegen"], 2); // conflicting words within the same image
+  write("gen/generated_unit_0002.cpp", "rt.unsupported(x, y, z);");
+  run([...generated, "--codegen"], 2);
   const range = ["--range", "08804008:08804010"];
   assert.equal(json([...elf, ...range, "--strict"]).instructions.gaps, 0);
   for (const bad of ["08804000:08804005", "1:5", "08804100:08804104", "0:0", "z:1", "1"])
@@ -229,6 +254,23 @@ try {
   const fallback = json([...elf, "--strict"], 1);
   assert.equal(fallback.images[0].ranges, "segments");
   assert.equal(fallback.warnings.length, 2);
+  // The decoder accepts both control registers. Only FCR31 has a lowering.
+  for (const rd of [0, 31]) {
+    const code = fixture();
+    code.fill(0, 0x100, 0x118);
+    code.writeUInt32LE(0x44420000 | (rd << 11), 0x100); // cfc1 v0, rd
+    code.writeUInt32LE(0x03E00008, 0x104); // jr ra
+    write("test.elf", code);
+    assert.equal(json(elf).instructions.gaps, 0);
+    const dir = "generated_" + rd;
+    const result = spawnSync(process.argv[3], ["test.elf", "--auto", dir, "--code-range", "08804000:0880400C"],
+      { cwd: tmp, encoding: "utf8", windowsHide: true });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, result.stderr);
+    const report = json([...host, "--generated", dir, "--sites", "--strict"], rd === 31 ? 0 : 1);
+    assert.equal(report.codegen.pcs, rd === 31 ? 0 : 1);
+    if (!rd) assert.equal(report.codegen.images[0].sites[0].reason, "unsupported CFC1 control register");
+  }
   write("test.elf", Buffer.from("~PSP"));
   run(elf, 2);
   write("test.elf", Buffer.alloc(10));
