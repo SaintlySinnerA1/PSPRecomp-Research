@@ -318,3 +318,43 @@ All 298 MHFU images matched fresh registrations in both orders
 (15,681,216 comparisons). Both Coded Arms scenarios and all 34 MHFU scenarios
 passed at their target frame counts. Nine scripted input cases used
 a private hidden-window build. Desktop input and audio were off.
+
+### 10. Scheduler stop reporting and quest abandon (investigation done 2026-12-21, 4490d55)
+
+**For Opus.** Rebuild both native games before using the stricter
+[regression runner](TESTING.md#running). No guest regeneration or profile
+edits. The false deadlock report and false pass are fixed. The original
+freeze near vblank 11500 remains unexplained.
+
+A timer can reach the diagnostic stop inside `activate_next_thread`.
+The enclosing wait then sees a failed switch and reports a deadlock.
+`Runtime::stop` now keeps the first cause until the next `run`.
+The host omits the error backtrace for the requested vblank stop.
+The runner accepts only the exact stop line and keeps existing golden
+screenshots if a scenario fails.
+
+**Controls.** On the merged baseline (6631146), `abandon` passed at
+both 16500 and 16450 with all three shots. Both reported delay deadlocks.
+With the change the full run passed and 16450 failed with the actual
+stop in the report. Coded Arms boot passed at 1300. Stopping at 1299
+with both screenshots failed and preserved the previous golden files.
+Both CTest configurations passed 9/9, including a parser test and a
+runtime test that failed before the fix. All 34 MHFU and both Coded
+Arms scenarios passed at their exact targets (488,458 presentations).
+Desktop input and audio output were off. Nine scripted cases used a
+private hidden window.
+
+**Semaphore 769.** Four full abandon repeats per graphics mode
+(`PSPRECOMP_GE_ASYNC=1` and `0`) all reached 16500, plus a ninth
+in the suite. One run per mode used a private trace filtered to the
+semaphore so unrelated events could not fill the trace buffer.
+Both identified `CsePspSndDrvBgn` (initial 0, maximum 1). Only guest
+thread 8 waited, returning to `0x088A4028`. Signals returned to
+`0x0889F068`. All 1,001 waits starting in vblanks 11000–11999
+per trace cleared within one vblank, including 11500 to 11501.
+Each trace ended with a normal pending wait at 16499. The last wait
+alone cannot establish a lost signal. No sound or scheduling changes.
+
+If the freeze returns, keep the failing run under its own tag. Capture
+the first stop, last advancing vblank and stage transitions. Compare
+pending waits and signals with these traces before changing the scheduler.
