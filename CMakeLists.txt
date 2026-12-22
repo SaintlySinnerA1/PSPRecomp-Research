@@ -135,6 +135,12 @@ if(PSPRECOMP_BUILD_TESTS)
             add_test(NAME texture_dx12 COMMAND texture_reuse --dx12)
         endif()
     endif()
+    find_program(PSPRECOMP_PWSH NAMES pwsh powershell)
+    if(PSPRECOMP_PWSH)
+        # Windows by default runs no script files; this allows local ones, for this process only.
+        add_test(NAME regression_stop COMMAND "${PSPRECOMP_PWSH}" -NoProfile -NonInteractive
+            -ExecutionPolicy RemoteSigned -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/regression_stop.ps1")
+    endif()
     find_program(PSPRECOMP_NODE node)
     if(PSPRECOMP_NODE)
         if(NOT CMAKE_CROSSCOMPILING)

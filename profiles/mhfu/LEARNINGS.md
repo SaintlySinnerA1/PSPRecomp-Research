@@ -4784,3 +4784,11 @@ hunter's start, his door, and beside his house. By the house the turn shows
 backs that were never built, with sky through them where it was black: the
 house's far side, and the cliff between it and the steps. The rest of the
 village was not photographed all round.
+
+**How common the unbuilt backs are** (computed from the model, no game run):
+from 43 grid spots on the village's ground, some perhaps not reachable, with
+the orbit eye at 16 angles each, 6.8% of the picture on average shows the
+inside of a shell. Most are the houses (meshes 3, 4, 6, 7) and a cliff mesh
+(11). Worst: by the hunter's house 31%, by (12000, 10000) 27%. Closing them
+adds to the village's own buildings and terrain, which the owner has locked:
+the owner decides.

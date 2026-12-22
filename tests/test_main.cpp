@@ -969,6 +969,18 @@ int main() {
         require(mem.load16(0x08800010u) == 0xA55Au, "Halfword memory access failed");
 
         {
+            psprecomp::Runtime runtime;
+            runtime.stop("VBlank diagnostic stop at 10");
+            runtime.stop("PSP scheduler deadlock while delaying thread");
+            require(runtime.stop_reason() == "VBlank diagnostic stop at 10", "Scheduler hid a diagnostic stop");
+            runtime.register_function(0x08804000u, &post_dispatch_stop, "stop_test");
+            runtime.run(0x08804000u, 2u);
+            require(runtime.stop_reason() == "post-dispatch hook complete", "New run retained a previous stop");
+            runtime.stop("VBlank diagnostic stop at 10");
+            require(runtime.stop_reason() == "post-dispatch hook complete", "Diagnostic stop hid an earlier failure");
+        }
+
+        {
             psprecomp::Runtime redispatch_runtime;
             same_pc_redispatch_count = 0;
             redispatch_runtime.register_function(0x08804000u, &same_pc_redispatch_test, "same_pc_redispatch_test");

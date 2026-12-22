@@ -60,17 +60,17 @@ foreach ($s in $defs.Scenarios) {
         -ShotAt ($s.ShotAt -join ',') -FromSave ($s.FromSave) -Env $envs -Exe $Exe -TimeoutMin $(if ($s.TimeoutMin) { $s.TimeoutMin } else { 25 })
     $log = (Get-Content $r.Err -Raw) + (Get-Content $r.Out -Raw)
     $fail = @()
-    if (-not $r.Stopped) { $fail += "did not reach vblank $($s.Stop)" }
+    if (-not $r.Stopped) { $fail += "expected vblank $($s.Stop), got $($r.StopReason)" }
     if ($r.GuestError) { $fail += "guest error" }
     foreach ($e in $s.Expect) { if ($log -notmatch $e) { $fail += "missing: $e" } }
     foreach ($f in $s.Forbid) { if ($log -match $f) { $fail += "forbidden: $f" } }
     # Golden screenshots (local only).
     $golden = Join-Path (Split-Path $r.Err) "golden\$($s.Name)"
     $diffs = 0
-    if ($MakeGolden) {
+    if ($MakeGolden -and $fail.Count -eq 0) {
         Remove-Item -Recurse -Force $golden -ErrorAction SilentlyContinue
         Copy-Item -Recurse $r.ShotDir $golden
-    } elseif (Test-Path $golden) {
+    } elseif (-not $MakeGolden -and (Test-Path $golden)) {
         foreach ($png in Get-ChildItem $r.ShotDir -Filter *.png) {
             $g = Join-Path $golden $png.Name
             if ((Test-Path $g) -and ((Get-FileHash $g).Hash -ne (Get-FileHash $png.FullName).Hash)) { $diffs++ }

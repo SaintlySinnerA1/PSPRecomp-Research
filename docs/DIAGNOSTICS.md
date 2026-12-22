@@ -14,7 +14,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 
 | Switch | What it does |
 |---|---|
-| `PSPRECOMP_STOP_VBLANK=N` | Stop after N vblanks (60 per second of game time). The stop message reads "PSP scheduler deadlock while delaying thread"; that is normal |
+| `PSPRECOMP_STOP_VBLANK=N` | Stop after N vblanks (60 per second of game time). A completed run reports `Runtime stopped: VBlank diagnostic stop at N`. A scheduler deadlock fails the regression |
 | `PSPRECOMP_CTRL_SCRIPT="v:buttons[:frames[:lx:ly]];..."` | Press PSP buttons at given vblanks (mask values in [PORTING_PLAYBOOK.md §10](PORTING_PLAYBOOK.md#10-input-and-testing)); `lx:ly` (0..255, 128 centre) holds the stick for the same frames |
 | `PSPRECOMP_WALK="start@x,z;x,z;u<vblank>"` + `PSPRECOMP_WALK_CAMERA=ptr` *(MHFU)* | Walk the player through world waypoints: the stick is recomputed every vblank from a camera block (eye at +0x20, target at +0x30). `u<vblank>` waits. `gX,Z` walks there by navmesh route (games with the `worldmesh` capability; ends early if the area changes). Logs `[walk]` reached / stuck |
 | `PSPRECOMP_NAV_FLOOR_NY`, `_STEP`, `_CLIMB`, `_DROP` | Navmesh overrides: the least floor normal y (0.7), the step height (45), ledge climbs and drops (the game adapter's `movement_limits()` sets the defaults; MHFU: drop 1500, no climb) |
