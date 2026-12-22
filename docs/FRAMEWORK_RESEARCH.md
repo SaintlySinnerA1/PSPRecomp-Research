@@ -401,6 +401,14 @@ The phase columns are portions of the picture and do not sum to it.
 | Palette | All serial | 0.9 / 1.3 | 11.6 / 16.0 | 5.6 / 5.5 | 42.1 / 53.8 |
 | Palette | Only optimized T8 forced serial | 1.1 / 1.0 | 13.4 / 12.5 | 4.9 / 4.2 | 46.2 / 42.2 |
 
+A third default run after the paired series took 86.0 ms, with 23.3 ms
+in decode and 23.0 ms in resource creation. The four uninstrumented
+controls above are a separate comparison. In the earlier build with
+thread-local timers, whole pictures ranged from 53.3 to 78.4 ms for
+the default path and 40.1 to 42.5 ms for the all-serial prototype.
+Use the table for attribution. With this few samples and noisy costs
+outside the decoder, it cannot predict a fixed frame-time saving.
+
 The default policy dispatched 18 row jobs in this burst. Forcing only
 optimized T8 to run on the caller removed all 18. The prototype under
 the default policy still spent 10.7–11.4 ms inside the parallel calls,
