@@ -5187,8 +5187,8 @@ MHFU 38/38 (sweep tag lane1).
 - **The village's own views:** 27 of 29 the same to the pixel, as before
   (gp_on, gp_off); the two at the bridge show the lane's rail.
 - Scene `village_bath`: into the pool, its far edge holds, out again; guests
-  come out, soak and shop. The bathers keep their winter clothes on: the game
-  has no others for villagers.
+  come out, soak and shop. The bathers keep their winter clothes on: no other
+  look for them has been tried.
 - **Frame time** (run hs_ft, nothing else running, uncapped, villagers on, one
   run): along the stalls 12.6 ms a frame (p99 27.3), at the pool 13.2 (27.8);
   the plaza with the lane was 12.1 (30.2) on the build before.
