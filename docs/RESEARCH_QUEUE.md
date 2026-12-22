@@ -389,3 +389,65 @@ each, including the two renderer tests. The two profile builds passed
 scenarios passed with exact stops and 488,458 presentations in total.
 Saves were isolated, nine scripted scenarios used a private hidden
 window, and desktop input and audio output were off.
+
+### 12. Coded Arms VSRT4 reachability (done 2026-12-22, 1dd50c1)
+
+The four sites are in two small routines with no generated labels.
+The [relocated image check](FRAMEWORK_RESEARCH.md#coded-arms-sorting-helpers-2026-12-22)
+found no direct entrances or absolute pointers, against 30 matches
+in the adjacent windows. No live execution was established. The
+references disagree on source prefix handling. Leave the four sites
+visible until we have a real caller and a prefix test. No game change.
+
+### 13. Audit code generation (done 2026-12-22, 1dd50c1)
+
+Use [the generated scan](COMPATIBILITY_AUDIT.md#generated-traps) after
+regeneration. In the synthetic control, FCR0 and FCR31 both decode.
+Only FCR0 emits a trap. Import-only mode stays unchanged.
+
+- MHFU main plus 298 overlays yielded 44 fixed PCs, all BREAK 7 in main.
+  The 331 internal entry guards are separate.
+- Coded Arms yielded 6,430 calls at 6,271 PCs and 21 entry guards.
+  Delay-slot diagnostics covered 1,698 PCs and CFC1 checks covered 74.
+  One PC had two reasons (syscall and delay slot). Only 149 PCs fell in
+  the executable sections, all BREAK 7. Treat the remainder as leads
+  outside those sections. None of these counts measures execution.
+
+### 14. Visual checks (done 2026-12-22, 1dd50c1)
+
+[Compare local shots](TESTING.md#comparing-local-captures) before
+accepting a golden set. The checker caught a one-pixel change, missing,
+extra, resized and corrupt shots, and flagged an unstable repeat.
+Both Release configurations passed 14/14 and both profiles passed 13/13.
+
+Compared archived captures from the stop-reporting and shared-host
+sweeps. All six Coded Arms shots matched. Of 78 common MHFU shots,
+14 matched and 64 changed. The older directory also had 33 shots from
+tagged experiments with no counterpart. Keep comparison roots clean.
+
+Three fresh hall runs on the same build stopped at 7000. Golden creation
+passed. Both shots differed on repeat, and deliberately requesting just
+the first shot flagged the missing second shot. Those two visual failures
+are expected controls. Keep unstable shots out of mandatory visual gates.
+No production change or full game sweep in this batch.
+
+### 15. Texture and memory measurements (done 2026-12-22, 1dd50c1)
+
+See [the timing table and reproduction steps](FRAMEWORK_RESEARCH.md#where-village-entry-stalls-2026-12-22).
+Eight full hall/village runs passed. The current 64 MiB heap showed
+no pressure on those routes. Four shorter armour controls isolated
+40–44 ms in hooks on vblank 3512, under 0.2 ms with armour off.
+
+For Opus, repeat on the latest game branch. Time the first eleven body
+builds separately and investigate the independent CPU cost at 3511.
+The measurements predate the new house backs. Keep armour enabled for
+play. No tuning or game edits were made.
+
+### 16. Review hell2k updates (done 2026-12-22, 1dd50c1)
+
+[Reviewed 19 commits](FRAMEWORK_RESEARCH.md#follow-up-on-2026-12-22)
+through 4d254f3. The transferable idea is checking execution state
+after delay-slot memory accesses. Try a compiled RAM/VRAM pair with
+an untaken likely branch as the no-store control. Our existing overlap
+tests already cover image replacement. This was a source review only.
+No third-party implementation was used and no new runtime is needed.
