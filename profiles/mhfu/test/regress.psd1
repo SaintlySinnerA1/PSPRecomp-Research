@@ -237,6 +237,41 @@
             TimeoutMin = 20
         }
         @{
+            # Living World milestone 03, time passing (host/mhfu_ecology.cpp):
+            # save_lwdead again, 40 minutes of expedition time at once in camp.
+            # A newcomer (#5) takes the dead Giadrome's place in North and
+            # South's is healed. Control PSPRECOMP_MHFU_WORLD_ECOLOGY=0: North
+            # stays empty, South's has 150 HP (runs lwt_on, lwt_off).
+            Name     = 'livingworld_time'
+            Stop     = 12300
+            FromSave = 'save_lwdead'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11900:T:6;11940:Enter:6'; PSPRECOMP_MHFU_WORLD_TEST = '11850:pass=2400' }
+            ShotAt   = @(12290)
+            Expect   = @('Giadrome of Snowy Mountains North is dead: none in the field here[\s\S]*Giadrome #5 has moved into Snowy Mountains North, where #1 died[\s\S]*in the game now: Giadrome #5: HP 240[\s\S]*in the game now: Giadrome #2: HP 240')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'Giadrome #6')
+            TimeoutMin = 20
+        }
+        @{
+            # Living World milestone 03, a herd growing back: livingworld_pop
+            # with 20 minutes passing after the two kills, while the hunter is
+            # in camp. All five Popos are there again on his return (there,
+            # without the time, 3 live and 2 are kept out).
+            Name     = 'livingworld_regrow'
+            Stop     = 16000
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@area99_return_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_WORLD_TEST = '13200:kill=70;13300:kill=70;14200:pass=1200'; PSPRECOMP_MHFU_WORLD_LOG = '15950' }
+            ShotAt   = @(15990)
+            Expect   = @('test: 1200 s pass[\s\S]*took the exit to area 99', '(world\] monster [0-9A-F]+ kind 70 hp [1-9]\d* area 99[\s\S]*?){5}')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'kept out of the field', 'kind 70 hp [1-9]\d* area 255')
+            TimeoutMin = 20
+        }
+        @{
             # Using an item: 5 Potions (test pouch, id 7) in the Elder quest;
             # in camp L+circle (8448) on the item bar, then square (32768)
             # drinks one (green aura; the count drops to 0 here).

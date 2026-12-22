@@ -134,6 +134,10 @@ if(PSPRECOMP_BUILD_TESTS)
     psprecomp_host_test(navigation host/nav/nav_grid.cpp)
     psprecomp_host_test(collision host/mod/mod_collision.cpp)
     psprecomp_host_test(transforms)
+    # A profile's own logic that needs neither its game nor the runtime.
+    add_executable(mhfu_ecology profiles/mhfu/tests/ecology_test.cpp profiles/mhfu/host/mhfu_ecology.cpp)
+    target_include_directories(mhfu_ecology PRIVATE profiles/mhfu/host)
+    add_test(NAME mhfu_ecology COMMAND mhfu_ecology)
 
     if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
         option(PSPRECOMP_TEST_GE "Build the offscreen software and DX12 texture tests" OFF)

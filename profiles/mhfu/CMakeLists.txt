@@ -52,6 +52,7 @@ psprecomp_add_game(
         host/mhfu_camera.cpp     # mouse camera
         host/mhfu_controls.cpp   # modern keyboard and mouse layout
         host/mhfu_world.cpp      # Living World mode (regions, travel)
+        host/mhfu_ecology.cpp    # what changes in its regions meanwhile
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village

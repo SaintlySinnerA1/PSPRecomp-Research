@@ -72,8 +72,48 @@ draws nor lets anyone hit.
 - An animal first met after an area's count (a late spawn) is free until the
   next visit counts it.
 
-**Next (milestone 03, ecosystem).** Time-driven change in the regions the
-hunter is not in (the Three Banners model: the region in view runs in the
-game, the others by a simple model with the same results): large monsters
-heal and move, small populations recover slowly toward a cap, newcomers
-replace the dead after a while; all on expedition time.
+## Milestone 03: ecosystem (2026-12-22)
+
+**Behaviour.** The regions the hunter is not in go on living on expedition
+time (the quest clock, added up over all quests; nothing happens in town or
+with the game off). Rules in `host/mhfu_ecology.cpp`, numbers in its header:
+
+- a wounded large monster heals 5% a minute, from two minutes after the
+  hunter left;
+- it moves to another area every 3 to 7 minutes, only to places where its own
+  kind has been seen standing (learned from the game while playing);
+- two in one area fight until one is down to 40% and leaves;
+- each takes one animal from a herd in its area every ten minutes, never the
+  last;
+- a herd gets one back every 5 minutes, up to what the game puts there; an
+  emptied area is found again after 15;
+- a dead large monster is followed by a newcomer (a new individual) after 30.
+
+The large monsters of the hunter's own region and the herd in his own area
+are the game's. Herds elsewhere in his region, and newcomers, are not.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Time changes the regions, and only it | lwt_on against lwt_off (`PSPRECOMP_MHFU_WORLD_ECOLOGY=0`), same script, 40 minutes at once: North's dead Giadrome followed by #5, South's 150 HP healed to 240; without it North empty, 150 HP; regression `livingworld_time` |
+| Herds grow back | lwt_pop: 2 of 5 Popos killed, 20 minutes, all 5 there on return; without it 3 live and 2 are kept out; regression `livingworld_regrow` |
+| Places come from the game | lwt_roam: a Giadrome left alone taught nine places in areas 96, 97 and 100 |
+| A moved monster goes on in the game | lwm_100, lwm_96: put into areas 100 and 96 on arrival, then back on the game's own rounds with its HP |
+| The same time gives the same world, however it is cut | CTest `mhfu_ecology`, with every rule and its limits |
+| Older world saves | save_lwdead and save_lwpersist (milestone 02) load; the file keeps version 1 with lines an older build skips |
+
+**Limits.**
+- For 5 to 12 seconds after a trip, a monster moved to another area walks the
+  route of the area it was in before (the game's route state is not located).
+  The hunter is in camp then, more than one area away.
+- A kind moves only once the game has shown it in more than one area.
+- Newcomers are of the kind that died; no kind arrives that a quest never
+  brought. Fights and feeding between large monsters need two in one region,
+  which the training quests used so far do not have: tested by rule only.
+- What happens unseen goes to the log, not to the journal, except newcomers
+  and returning herds. How the hunter hears of it is a later question.
+
+**Next (milestone 04, NPC hunter parties).** One party first: hunters as
+their own objects (never party slots), with a region of their own to hunt in
+off screen by the same rules, and news of it in the village.

@@ -78,9 +78,10 @@ resolution, widescreen and a mouse camera. Since then the work is
   the camera has weight: eased turns, a trail, a swing in behind a running
   hunter, wheel zoom in town, and the view stays on the hunter after a
   turn (`host/mhfu_camera.cpp`).
-- **Living World** (milestones 01 and 02, 2026-12-19): four regions on the
-  Snowy Mountains with camp travel, persistent large monsters, small-monster
-  populations, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
+- **Living World** (milestones 01 and 02, 2026-12-19; 03, 2026-12-22): four
+  regions on the Snowy Mountains with camp travel, persistent large monsters,
+  small-monster populations, regions that change on the quest clock while
+  the hunter is elsewhere, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
   [LIVING_WORLD.md](profiles/mhfu/LIVING_WORLD.md)).
 - **Lively Pokke** (2026-12-19): villagers and NPC hunters in the game's real
   armour sets act out scenes in the village and the Guild Hall
@@ -162,11 +163,16 @@ change to shared code is checked against it.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.
-2. **Living World milestone 03 (ecosystem):** time-driven change in the
-   regions (LIVING_WORLD.md "Next").
-3. **Lively Pokke:** busier crowds and the visible quest loop (parties
-   forming, returns at the counter); kept for later by the owner.
-4. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
+2. **The lower lane** (the owner's Pokke expansion, started 2026-12-22 on
+   their word, without waiting for a play test): homes, a work yard and a
+   bridge from the ledge beside the Farm Lift. The owner agreed to open the
+   one wall there; the rest of the village stays as it is.
+3. **Lively Pokke:**
+   busier crowds and the visible quest loop (parties forming, returns at the
+   counter, stops at the smithy and the item box).
+4. **Living World milestone 04 (NPC hunter parties):** one party first
+   (LIVING_WORLD.md "Next"); it feeds the village's quest loop.
+5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 5. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"

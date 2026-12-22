@@ -4924,7 +4924,25 @@ Runs (same script, copy of mesh 7 at +4500, +2000):
   original.
 - doorturn_90d, doorturn_180d: copies turned 90 and 180 degrees: at their
   doors, heading 13653 turned to 30037 and 46421, his back to the house.
-- Not tried: in by a copy, on to the Guild Hall, and back from there; and a
-  quest taken in between.
+- The Guild Hall in between (door_hall): from the hall he comes out at the
+  hall's own village entrance (9126, 9130), the same with and without this.
+- A quest in between (door_quest): back at the village's usual start
+  (11088, 12121). Its control run took another path and never left on the
+  quest, so that one has no valid control.
 
 Regression `village_door` now also checks where he comes out.
+
+## 2026-12-22: Living World, milestone 03 (time in the regions)
+
+- **A large monster's place off screen comes from a route.** Left alone, the
+  training Giadrome goes 97, 96, 100, 97, each a fixed set of points
+  (run lwt_roam, 48,000 vblanks). Writing its area and position moves it, but
+  the route goes on: put into area 100 it stood on area 97's points,
+  (8548, 9977) and (6859, 10449), for about 750 vblanks before the game took
+  it to 96 (lwm_100; 300 vblanks in lwm_96). Milestone 01's trips do the same.
+  The route's own state in the object is not located.
+- **The quest clock** ([0x08A62D9C] + 0x10, 30 a second) is what the regions
+  run on, by the difference from vblank to vblank, so a trip, a pause or a
+  new quest adds nothing.
+- **Letting an animal back in** is writing its area again: a Giadrome held at
+  255 from the quest's start came in as the newcomer and roamed (lwt_on).
