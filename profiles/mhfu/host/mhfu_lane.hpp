@@ -34,6 +34,9 @@ bool lane_opens(const float *corners);
 struct LanePlace { float x, y, z; };
 LanePlace lane_place(float along, float off);
 float lane_length();
+// Up the first (0) or second (1) stair to the upper street: 0 on the lane
+// before it, 1 on the street above.
+LanePlace lane_stair(int stair, float up);
 // In front of a house's door (0 the family's, 1 the hunters' cottage), out
 // from its wall.
 LanePlace lane_door(int house, float out);

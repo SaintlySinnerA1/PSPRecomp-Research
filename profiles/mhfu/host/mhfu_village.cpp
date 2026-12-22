@@ -517,6 +517,11 @@ bool floor_height(const GuestMemory &m, float x, float z, float near_y, float &o
     if (hits < 0x08800000u || (hits >= 0x0A000000u && (hits < 0x0B000000u || hits >= 0x0C000000u)) || m.load32(hits) != 0x53544948u) return false;
     const std::uint32_t mesh = m.load32(hits + 0x24u), end = hits + m.load32(hits + 4u);
     if (mesh <= hits || end <= mesh || (end - mesh) / kTriangleSize > 20000u) return false;
+    // East of the village's wall is only the lower lane, where the village's
+    // skirt runs on underneath: the top floor there is the lane's. (The
+    // nearest to a height given was the skirt: two from the upper street
+    // stood 230 under it, only the game's red arrow showing, run rd_on.)
+    if (x > 12700.0f) near_y = 1e6f;
     bool found = false;
     for (std::uint32_t a = mesh; a + kTriangleSize <= end; a += kTriangleSize) {
         float v[9];
@@ -624,7 +629,7 @@ struct Group {
 struct Actor {
     int key = -1;
     bool hunter = false;           // comes and goes by the gate or door
-    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage
+    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage, 3 and 4 on its upper street
     bool out = false;              // home > 0 and hidden: by the gate, not indoors
     int party = -1;                // hunters who go out and come back together (-1: on its own)
     bool quest = false;            // took a quest from the Elder: reports to him on its return
@@ -1418,7 +1423,7 @@ void free_seat(int key) {
 // ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
 // The village's graph with the way there and the lane added to it: from the
 // house path (10) over the ledge beside the Farm Lift and the bridge.
-struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end; };
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate; };
 LaneNodes g_lane_nodes{};
 Graph lane_graph(const Graph &village) {
     Graph g = village;
@@ -1440,6 +1445,7 @@ Graph lane_graph(const Graph &village) {
     const int family = along(1180.0f, 0.0f, n);
     g_lane_nodes.family_door = door(0, family);
     n = along(1800.0f, 0.0f, family);
+    const int below = n;
     const int middle = along(2350.0f, 0.0f, n), in = along(2350.0f, -240.0f, middle);
     g_lane_nodes.yard = along(2350.0f, -430.0f, in);
     g_lane_nodes.wood = along(2210.0f, -430.0f, g_lane_nodes.yard);
@@ -1447,8 +1453,26 @@ Graph lane_graph(const Graph &village) {
     const int cottage = along(2600.0f, 0.0f, middle);
     g_lane_nodes.cottage_door = door(1, cottage);
     n = cottage;
-    for (const float s : {3300.0f, 4000.0f, 4700.0f}) n = along(s, 0.0f, n);
+    n = along(3300.0f, 0.0f, n);
+    const int below_east = n;
+    for (const float s : {4000.0f, 4700.0f}) n = along(s, 0.0f, n);
     g_lane_nodes.end = n;
+    g_lane_nodes.gate = along(5560.0f, 30.0f, along(5200.0f, 0.0f, n));
+    // The upper street, from the first stair past the second.
+    const auto climb = [&](int stair, float up, int from) { const LanePlace p = lane_stair(stair, up); return add(p.x, p.z, from); };
+    const auto join = [&g](int a, int b) { g.links[static_cast<std::size_t>(a)].push_back(b); g.links[static_cast<std::size_t>(b)].push_back(a); };
+    n = climb(0, 1.0f, climb(0, 0.0f, below));
+    g_lane_nodes.upper_door[0] = door(5, n);
+    n = along(2500.0f, 1155.0f, n);
+    g_lane_nodes.view = along(2750.0f, 1050.0f, n);
+    n = along(3000.0f, 1155.0f, n);
+    const int foot = climb(1, 0.0f, below_east), head = climb(1, 1.0f, foot);
+    join(n, head);
+    n = head;
+    for (const float s : {3950.0f, 4420.0f}) n = along(s, 1155.0f, n);
+    g_lane_nodes.upper_door[1] = door(7, n);
+    n = along(4800.0f, 1155.0f, n);
+    g_lane_nodes.bow = along(5180.0f, 1190.0f, n);
     return g;
 }
 
@@ -1465,6 +1489,24 @@ void lane_people(Stage &s, int scene) {
         const bool now = a.hidden && a.tasks.empty() && g_vblank >= a.ready_at;
         if (a.home == 2) { cottage.push_back(k); ready = ready && now; continue; }
         if (!now) continue;
+        if (a.home >= 3) {   // from the upper street: to the rail, the bow, or down the stairs
+            const int own = g_lane_nodes.upper_door[a.home - 3];
+            enter(a, s, 0, note("[village] scene %d: record %d comes out of a home on the upper street", scene, record_of(k)), own);
+            struct Stop { int node; float at, off; const char *what; };
+            const Stop stops[] = {{g_lane_nodes.view, 2750.0f, -600.0f, "[village] scene %d: record %d looks out from the upper street"},
+                                  {g_lane_nodes.bow, 5420.0f, 1150.0f, "[village] scene %d: record %d at the great bow"},
+                                  {g_lane_nodes.gate, 5800.0f, 0.0f, "[village] scene %d: record %d at the lane's gate"},
+                                  {g_lane_nodes.wood, 2050.0f, -590.0f, "[village] scene %d: record %d at the woodpile"}};
+            const int first = rand_in(0, 3);
+            for (int i = 0; i < 2; ++i) {
+                const Stop &p = stops[(first + i * rand_in(1, 3)) % 4];
+                walk_path(a, g, p.node);
+                stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_place(p.node, p.at, p.off), note(p.what, scene, record_of(k)));
+            }
+            walk_path(a, g, own);
+            go_indoors(a);
+            continue;
+        }
         enter(a, s, 0, note("[village] scene %d: record %d comes out of the family home", scene, record_of(k)), g_lane_nodes.family_door);
         const int roll = rand_in(0, 99);
         if (roll < 75) {
@@ -1745,6 +1787,17 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
     if (!a.pose_known) {
         a.pose = m.load16(npc + kNpcMotion);
         a.pose_known = true;
+        // Up onto the ground: ours are put at the plaza's height, and the two
+        // who argue on the slope east of it stood 68 and 102 deep in it (run
+        // sk_a). Only ours, and only while it stands in the village.
+        if (scene_of(a.key) == kVillageScene && !a.hidden) {
+            const float x = loadf(m, npc + kNpcPosition), y = loadf(m, npc + kNpcPosition + 4u), z = loadf(m, npc + kNpcPosition + 8u);
+            float floor = y;
+            if (std::fabs(y + 704.0f) < 0.5f && floor_height(m, x, z, y, floor) && std::fabs(floor - y) > 2.0f && std::fabs(floor - y) < 300.0f) {
+                put_villager(m, npc, x, floor, z);
+                std::fprintf(stderr, "[village] scene %d record %d: set on the ground, %.0f from %.0f\n", scene_of(a.key), record_of(a.key), floor, y);
+            }
+        }
         std::fprintf(stderr, "[village] scene %d record %d%s: own pose %d\n", scene_of(a.key), record_of(a.key), a.hunter ? " (hunter)" : "", a.pose);
         // The own poses are not still: the people's (656, 657) are talking
         // loops with an arm out, so anyone standing alone or waiting talked
@@ -3093,7 +3146,14 @@ void apply_plan(GuestMemory &m) {
         }
         const Node &n = kVillage.nodes[static_cast<std::size_t>(start)];
         const int r = append_record(m, kVillageScene, kVillageScene, look, kTypeChat, n.x, -704.0f, n.z);
-        if (r >= 0) add_actor(kVillageScene, r).node = start;
+        if (r < 0) continue;
+        Actor &a = add_actor(kVillageScene, r);
+        a.node = start;
+        if (s.lane && k < 2 && people > 4) {   // two of them live on the lane's upper street
+            a.home = 3 + k;
+            a.hidden = true;
+            a.ready_at = g_vblank + (k == 0 ? 240u : 900u);
+        }
     }
     // More Felynes, walked by the game round three random plaza spots each.
     for (int f = 0; f < (crowd() ? 2 : 1); ++f) {
@@ -3300,6 +3360,13 @@ void village_vblank(psprecomp::Runtime &runtime) {
         // the motions playing on its two channels (a hunter's body copies them)
         std::snprintf(buf, sizeof buf, "#%u.%u", memory.load16(a.npc + kNpcMotion), memory.load16(a.npc + kNpcMotion + 2u));
         line += buf;
+        // How far it is from the floor, when it is: "sunk" or "above".
+        const float ax = loadf(memory, a.npc + kNpcPosition), ay = loadf(memory, a.npc + kNpcPosition + 4u), az = loadf(memory, a.npc + kNpcPosition + 8u);
+        float top = ay;
+        if (floor_height(memory, ax, az, ay, top) && std::fabs(top - ay) > 25.0f) {
+            std::snprintf(buf, sizeof buf, "/%s%.0f", ay < top ? "sunk" : "above", std::fabs(top - ay));
+            line += buf;
+        }
     }
     std::fprintf(stderr, "[village] actors vblank=%llu%s\n", static_cast<unsigned long long>(g_vblank), line.c_str());
 }

@@ -116,4 +116,18 @@ are the game's. Herds elsewhere in his region, and newcomers, are not.
 
 **Next (milestone 04, NPC hunter parties).** One party first: hunters as
 their own objects (never party slots), with a region of their own to hunt in
-off screen by the same rules, and news of it in the village.
+off screen by the same rules, and news of it in the village. The owner's
+design (2026-12-22):
+- What hunters decide (armour, quests) happens in the background, and the
+  village shows it after the next load. Walking about stays live.
+- A party's quest is a real one, in a real area. The background moves the
+  fight from area to area as a hunt goes, for as long as the hunters'
+  experience, weapons, armour and the monster make it last.
+- When the player comes to that area, the background only watches: whether the
+  player helps or not, and whether the hunters win or lose. When the player
+  goes, it takes over again from there.
+- Pokke shows how it went: a cheer, sad hunters, someone missing.
+
+In order: background quests with their results in Pokke; meeting a party in
+the field; fighting beside it. One state of the fight (the monster's health
+and area, the hunters' wounds) is handed over both ways.

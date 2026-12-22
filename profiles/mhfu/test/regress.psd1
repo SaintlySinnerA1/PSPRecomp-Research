@@ -435,7 +435,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '5'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
             ShotAt   = @(5000, 9400)
             Expect   = @('plan: \d+ hunters \(2 in the plaza, \d in 2 parties\), [789] more people', 'vblank=4500 n=3\d \(1\d on our list\)', 'people: 20 on the game''s list, 1\d on ours, all freed', 'vblank=9000 n=3\d \(1\d on our list\)', 'tells the Elder of a quest')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{
@@ -451,8 +451,25 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14950,11640;15500,11930;16200,11930;16900,11660;17600,11460;18200,11480;16900,11660;15500,11930;14420,11285;13450,11055;12600,11055;12080,11060;11700,11150'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(5500, 6600, 7300, 9600)
-            Expect   = @('the lower lane: 8 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..24\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
+            Expect   = @('the lower lane: 9 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'stuck at', 'camera eye \(11088, 138, 12611\)')
+            TimeoutMin = 15
+        },
+        @{
+            # The lane's upper street (LEARNINGS 2026-12-22 "The upper
+            # street"): up the first stair, along the street to the great bow,
+            # back and down the second, to the gate. Then what must hold: the
+            # terrace's edge from above, and the palisade. No villagers: one
+            # standing on the lane stopped this walk (run village_upper_up).
+            Name     = 'village_upper'
+            Stop     = 11400
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15406,11147;15491,10700;15840,10823;16183,10769;16563,10636;17040,10433;17665,10311;18272,10334;17040,10433;16563,10636;16570,11091;16577,11541;17828,11450;18677,11583;18814,11611;18677,11583;17828,11450;16577,11541;16570,11091;16563,10636;16183,10769;15912,10827;15884,11180;15912,10827;15872,10530;15940,9400'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
+            ShotAt   = @(6500, 7300, 9400)
+            Expect   = @('the lower lane: 9 houses', '\[walk\] vblank=\d+ reached 17 \(18272,10334\)', '\[walk\] vblank=\d+ reached 24 \(18814,11611\)', '\[walk\] vblank=\d+ stuck at 158\d\d[^ ]* before 32 \(15884,11180\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 35 \(15940,9400\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (32|35) ', 'stuck at [^ ]* before ([1-9]|1\d|2\d|3[01]) ')
             TimeoutMin = 15
         },
         @{
@@ -465,10 +482,10 @@
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(8000, 14400)
-            Expect   = @('two of the hunters and one more live on the lower lane', 'record 18 comes out of the family home', 'record 19 and 1 more leave the cottage', 'record 18 at the woodpile', 'record 18 at the ore bins', 'record 18 goes indoors', 'record 19 takes a quest from the Elder \(2 in the party\)', 'record 19 out on a quest', 'record 20 out on a quest')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'record (18|19|20) stuck')
+            Expect   = @('two of the hunters and one more live on the lower lane', 'record 18 comes out of the family home', 'record 19 and 1 more leave the cottage', 'record 18 at the woodpile', 'record 18 at the ore bins', 'record 18 goes indoors', 'comes out of a home on the upper street', 'looks out from the upper street|at the great bow|at the lane''s gate', 'record 19 takes a quest from the Elder \(2 in the party\)', 'record 19 out on a quest', 'record 20 out on a quest')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'record (18|19|20) stuck')
             TimeoutMin = 20
         },
         @{

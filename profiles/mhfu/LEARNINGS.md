@@ -5116,3 +5116,47 @@ MHFU 38/38 (sweep tag lane1).
   (`vcs_profile.cpp`); 900 of 900 are written now, enough for a film at 30
   pictures a second in one run. Two runs joined into one film make people jump
   at the join: film in one.
+
+## 2026-12-22: The upper street
+
+- The owner: "I think the new map should have a 2nd floor? Since this is a
+  mountain village? Then has walls to defend from monsters?" The land behind
+  the lane's first row is a terrace now, 380 higher, held by a stone wall:
+  a street, five homes, two stairs up, a palisade along the hill and across
+  the lane's end, a barred gate, a watchtower and a great bow. The south is a
+  cliff with a rail. All in `mhfu_lane.cpp` (`terrace`, `steps`, `palisade`,
+  `gate`, `tower`, `ballista`). The tower's ladder and the bow cannot be used.
+- **A stair is a slope to the game**: one sloped floor, with the steps drawn on
+  it, and the ground under it left out, so that no point has two floors.
+- **Land measured square to a bent lane folds over itself** on the inside of
+  the bend: from 1,250 up, places 500 apart along the lane lay on one another,
+  and two homes stood in one another (run us_h stopped at an unseen corner).
+  The hill now goes up nearly one way for the whole lane (`uphill`). Checked
+  offline: 2,999 floor points, none covered twice, and no two homes touching.
+- **Walls hold** (run ut_h, scene `village_upper`): from the street one cannot
+  step off the terrace or through the palisade.
+- **Woods and foothills** (the owner on the pictures: "sudden cliff and nothing
+  below", "we need more trees", "slopes and hills would also help"): the
+  hillside comes up to 250 under the lane, ten hills stand between it and the
+  mountains, and pines cover both. Near ones are the village's own trees (67
+  or 100 triangles); from 3,000 out they are a fir of 8 (`fir`), which looks
+  smudged from close by. Lower tops near the lane keep the view open. Trees by
+  the rail stood in the camera's way and are gone.
+- `hash(k)` gives like values for numbers in a row: a patch of the slope stayed
+  bare. Number the places with a multiplied index (`pick`).
+- **The village's own views:** 27 of 29 pictures the same to the pixel with and
+  without the lane (go_on, go_off); the two at the bridge show its rail.
+- **A red square on the ground is a sunk villager**: the game's red arrow over
+  the head of one the hunter can talk to. The village's floor has a skirt out
+  to its collision box, which runs on under the lane; since `floor_height`
+  takes long triangles (needed by the Guild Hall) it counted, and who came out
+  of an upper home stood 230 under the street (rd_on; gone with the villagers
+  off, rd_off). East of x 12700 the top floor counts now. The check this
+  brought, `/sunk` and `/above` in the villagers' log, found a second case:
+  the two who argue on the slope east of the plaza stood 68 and 102 deep,
+  being put at the plaza's height. Ours are set on the ground when first seen
+  (0 of 543 samples off the floor in sl_b and in sl_c; sk_a, before: 1,086
+  entries). `village_crowd` and `village_lane_people` forbid it.
+- Two villagers live up there and go to the rail, the bow, the gate or the
+  yard. One who stops on the lane is in the way of the walking test, as any
+  villager is; `village_upper` runs without people.
