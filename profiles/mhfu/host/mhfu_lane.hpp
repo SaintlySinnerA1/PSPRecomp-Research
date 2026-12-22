@@ -38,7 +38,7 @@ float lane_length();
 // before it, 1 on the street above.
 LanePlace lane_stair(int stair, float up);
 // A stall's counter (0 to 2), this far out from its middle, towards the lane.
-constexpr int kLaneStalls = 3;
+constexpr int kLaneStalls = 5;
 LanePlace lane_stall(int stall, float out);
 float lane_stall_at(int stall);   // along the lane
 float lane_stall_off(int stall);
@@ -48,6 +48,11 @@ bool lane_house_between(float ax, float ay, float az, float bx, float by, float 
 struct LanePool { float at, off, along, across; };
 constexpr int kLanePools = 3;
 LanePool lane_pool(int pool);
+// The basins that step down beside each stair: the lowest (0) by its front,
+// where one sits, the others by their middle.
+constexpr int kLaneCascades = 2;
+LanePool lane_cascade(int cascade, int tier);
+float lane_cascade_floor(int cascade, int tier);   // what one sits on in it
 // Where one sits at the foot bath, its feet in it: along the lane, off it.
 constexpr float kLaneFootBathAt = 5010.0f, kLaneFootBathOff = -215.0f;
 // The benches under the parasols, which look south.

@@ -465,11 +465,29 @@
             Stop     = 11400
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
-            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15406,11147;15491,10700;15840,10823;16183,10769;16563,10636;17040,10433;17665,10311;18272,10334;17040,10433;16563,10636;16570,11091;16577,11541;17828,11450;18677,11583;18814,11611;18677,11583;17828,11450;16577,11541;16570,11091;16563,10636;16183,10769;15912,10827;15884,11180;15912,10827;15872,10530;15940,9400'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15440,11560;15574,10798;15901,10827;16183,10769;16563,10636;17040,10433;17665,10311;18272,10334;17040,10433;16563,10636;16570,11091;16577,11541;17828,11450;18677,11583;18814,11611;18677,11583;17828,11450;16577,11541;16570,11091;16563,10636;16183,10769;15912,10827;15884,11180;15912,10827;15872,10530;15940,9400'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6500, 7300, 9400)
             Expect   = @('the lower lane: 10 houses', '\[walk\] vblank=\d+ reached 17 \(18272,10334\)', '\[walk\] vblank=\d+ reached 24 \(18814,11611\)', '\[walk\] vblank=\d+ stuck at 158\d\d[^ ]* before 32 \(15884,11180\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 35 \(15940,9400\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (32|35) ', 'stuck at [^ ]* before ([1-9]|1\d|2\d|3[01]) ')
+            TimeoutMin = 15
+        },
+        @{
+            # The basins beside the stairs (LEARNINGS 2026-12-22 "Basins down
+            # the stairs, and a stream"): past the egg stall and over the
+            # planks, against the lowest basin, which holds, then up the stair
+            # beside it to the stall on the upper street. Four sit in the
+            # basins; at first they stood under their floors (150 samples
+            # each /sunk, run ca_a), then stood up in them (motion 659, cb_a).
+            Name     = 'village_springs'
+            Stop     = 7600
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14839,11512;15090,11675;15160,11501;15227,11199;15160,11501;15427,11635;15574,10798;15901,10827;15907,10752'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
+            ShotAt   = @(6150, 6800, 7500)
+            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', ' 1\.45:[^ ]*/stand#609', ' 1\.48:[^ ]*/stand#609')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached 11 ', 'stuck at [^ ]* before ([1-9]|10|1[2-6]) ')
             TimeoutMin = 15
         },
         @{

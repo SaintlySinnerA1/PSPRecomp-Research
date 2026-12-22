@@ -110,13 +110,14 @@ resolution, widescreen and a mouse camera. Since then the work is
   and an in-game editor on F6: move, turn, hide, pointer picking, undo,
   the ground's edges, doors for copied houses, and ground out to 50000.
 - **The lower lane** (2026-12-22): nine homes on two levels with a work yard,
-  three hot spring pools with a bathhouse and a foot bath, and three stalls,
+  three hot spring pools with a bathhouse and a foot bath, stone basins
+  stepping down beside both stairs into a stream, and five stalls,
   south-east of the village, over a bridge from the ledge beside the Farm
   Lift. Stairs lead to the upper street; a palisade with a gate, a
   watchtower and a great bow guard it; woods, hills and mountains lie all
-  round. Seventeen people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
+  round. Some twenty people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
   "The lower lane", "The upper street", "The hot spring", "More hot springs,
-  visitors and clothes").
+  visitors and clothes", "Basins down the stairs, and a stream").
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
@@ -186,7 +187,7 @@ change to shared code is checked against it.
    nothing else is open here.
 2. **The lower lane** (the owner's Pokke expansion): nine homes on two
    levels, their defences, the country round them, three hot spring pools one
-   can wade into, visitors and three stalls are built (2026-12-22);
+   can wade into, basins and a stream, visitors and five stalls are built (2026-12-22);
    play test open. The plan's
    later pockets are not started: the smithy annex and homes on the shop
    side, a bunkhouse on the Hall side, Felyne homes, a guesthouse. The stalls

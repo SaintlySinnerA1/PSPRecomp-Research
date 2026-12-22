@@ -5244,3 +5244,39 @@ MHFU 38/38 (sweep tag lane1).
 - **The village's own views:** 27 of 29 the same to the pixel, as before
   (gq_on, gq_off), on the build before that change, which does nothing while
   the camera is west of 12,800.
+
+## 2026-12-22: Basins down the stairs, and a stream
+
+- The owner: "each stairs having spring pool going downwards and it leading to
+  the stream? ... While there are food stalls or other stalls around?", and
+  "different ground for hotspring areas".
+- **Basins** (`kCascades`, five stone ones beside each stair): the water comes
+  out of a trunk in the terrace's wall and falls from one to the next. For
+  the room, the first stair moved 125 east and the cottage 95 west and 80
+  back.
+- **The stream** (`stream_line`) crosses the road under planks and runs along
+  the open side to 2,850, the lowest place on the lane, then over the ledge.
+  It cannot run to the big pools: the lane rises towards them.
+- **Five stalls:** the new ones sell hot spring eggs (by the first basins) and
+  keepsakes (upper street). The numbers check of the section above finds no
+  stall in a roof (one triangle's edge touches the red one).
+- **Ground** (`grounds`): the village's own dirt laid 3 to 6 over the land,
+  tinted by vertex colour (grey and wet round the springs, dark by the
+  stream, as it is before stalls, doors and stairs), with the village's
+  dirt-to-grass strip round each. Two sheets that meet differ in height by
+  0.35 or more. A sheet laid over a stair's foot let the lowest steps
+  through: it ends before them.
+- **Four people sit in the basins all day.** Two faults on the way: they were
+  put at the land's height, up to 215 under a basin's floor (run ca_a: 150
+  samples each `/sunk`; now `lane_cascade_floor`), and they stood up again,
+  because their clothes load after the sitting motion starts and set the
+  standing one (cb_a: `stand#659`). `Do::Stand` now starts a post's motion
+  again when it finds another.
+- **Frame time** (uncapped, nothing else running, one run each, a game frame
+  is two vblanks): past the stairs 18.1 ms (p99 24.2) against 19.7 (26.1)
+  before; on the shelf 26.7 (35.7) against 29.1 (42.9). So no slower; one run
+  each cannot show that it is faster. `PSPRECOMP_MHFU_VILLAGE_LOG=30` puts a
+  spike of about 20 ms on every 30th vblank (it looks for the floor under
+  everybody): leave it off when timing.
+- Regression `village_springs`; the walk of `village_upper` goes up the moved
+  stair.
