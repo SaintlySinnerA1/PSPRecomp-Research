@@ -1278,7 +1278,13 @@ void Runtime::run(std::uint32_t entry, std::uint64_t max_dispatches) {
     }
 }
 
-void Runtime::stop(std::string reason) { stopped_ = true; stop_reason_ = std::move(reason); }
+void Runtime::stop(std::string reason) {
+    // A timer can stop the guest inside a scheduler wait. Preserve that cause
+    // when the enclosing wait also reports failure while unwinding.
+    if (stopped_) return;
+    stopped_ = true;
+    stop_reason_ = std::move(reason);
+}
 bool Runtime::stopped() const noexcept { return stopped_; }
 const std::string &Runtime::stop_reason() const noexcept { return stop_reason_; }
 

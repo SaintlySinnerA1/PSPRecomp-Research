@@ -38,8 +38,20 @@ Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 .\tools\test\run_game.ps1 -Game mhfu -Name look -Stop 4000 -FromSave save_village -ShotEvery 200
 ```
 
-A scenario passes when the run reached its stop vblank (no hang, no guest
-error), every `Expect` pattern is in the log and no `Forbid` pattern is.
+A scenario requires exactly one `Runtime stopped: VBlank diagnostic stop at N`
+line in stdout, where N equals the scenario's `Stop`. Every `Expect` pattern
+must appear, with no guest error or `Forbid` match. `run_game.ps1` reports
+this exact target check in `Stopped` and returns the reason in `StopReason`.
+Missing, duplicate and early stops fail even if all expected events and
+screenshots are present. A failed scenario cannot replace its golden shots.
+
+Rebuild the game executables when updating the runner. Older hosts can
+report a scheduler deadlock after reaching the target and will fail the
+strict check. For a negative control, run the MHFU `abandon` scenario
+with `-Tag early -Env @{ PSPRECOMP_STOP_VBLANK = '16450' }`. Its declared
+target is 16500, so the runner must report a mismatch even though the last
+screenshot is at 16400. The `regression_stop` CTest covers log parsing
+without game files when PowerShell is installed.
 
 **Golden screenshots.** `regress.ps1 -MakeGolden` stores the shots of a known
 good build in `<Runs>\golden\`; later runs report pictures that changed. They

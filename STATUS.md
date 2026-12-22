@@ -123,12 +123,17 @@ entering the village fell from about 200 ms to about 90 ms, the Gathering
 Hall's first picture from 116 ms to 15-24 ms (texture heaps, and worker threads
 not needed for a texture go back to sleep).
 Next for the game: the town maps' look from the free camera (empty sides,
-the sky's edge), then the owner's lower-lane plan. Known, not from this work: the abandon test froze once in
-  three runs today (stopped at vblank ~11500 of 16500, right after the
-  quest's stage loaded, all threads waiting on semaphore 769). Every run
-  ends with a "scheduler deadlock" line, so only an early stop marks the
-  freeze; to look into after this commit. Pushed
-to the public repository on 2026-12-20 up to the edge-hills camera
+the sky's edge), then the owner's lower-lane plan.
+
+**Regression stops.** The research branch preserves the first runtime
+stop and checks the exact target vblank. Rebuild both games with the
+updated runner. The earlier abandon freeze near vblank 11500 remains
+unexplained. Eight full repeats reached 16500 with async graphics on
+or off. A deliberate stop at 16450 now fails. Semaphore 769 cleared
+normally across the stage load in both traces. See the
+[testing guide](docs/TESTING.md#running).
+
+Pushed to the public repository on 2026-12-20 up to the edge-hills camera
 (119e412, public main df9b1e2); the village camera orbit, the hunters'
 movement and the camera's weight are local only, waiting on a play test
 (see Standing decisions).

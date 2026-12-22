@@ -332,6 +332,7 @@ int main(int argc, char **argv) {
             const std::string &reason = runtime.stop_reason();
             const bool normal = reason.empty() || reason.rfind("Dispatch limit", 0) == 0 ||
                                 reason.rfind("Dispatch profile window", 0) == 0 ||
+                                reason.rfind("VBlank diagnostic stop at ", 0) == 0 ||
                                 reason == "game called sceKernelExitGame" || reason == "All PSP threads completed";
             if (!normal) vcs::guest_report_state(std::cerr, runtime);
         }

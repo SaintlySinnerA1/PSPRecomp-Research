@@ -104,7 +104,7 @@ if (-not $p) { $p = $shell }  # the game never started (or ended at once): wait 
 try { $p.PriorityClass = 'BelowNormal' } catch {}
 $deadline = (Get-Date).AddMinutes($TimeoutMin)
 while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
-    if ((Select-String -Path $out -Pattern 'Runtime stopped' -Quiet) -or
+    if ((Select-String -LiteralPath $out -Pattern '^Runtime stopped: ' -CaseSensitive -Quiet) -or
         (Select-String -Path $err -Pattern 'guest error' -Quiet)) { break }
     Start-Sleep -Seconds 2
 }
@@ -117,9 +117,11 @@ $ppms = Get-ChildItem $shots -Filter *.ppm | Sort-Object { [int]($_.BaseName -re
 if ($ppms.Count -gt 0) { node "$PSScriptRoot\montage.js" (Join-Path $runs "montage_$Name.png") ($ppms | ForEach-Object { $_.FullName }) | Out-Null }
 foreach ($f in $ppms) { node "$PSScriptRoot\ppm2png.js" $f.FullName | Out-Null; Remove-Item $f.FullName }
 
+$result = & "$PSScriptRoot\stop_result.ps1" -Log (Get-Content -LiteralPath $out -Raw) -Stop $Stop
 [pscustomobject]@{
     Game = $Game; Name = $Name; Seconds = $seconds
-    Stopped = [bool](Select-String -Path $out -Pattern 'Runtime stopped' -Quiet)
+    Stopped = $result.ReachedTarget
+    StopReason = $result.Reason
     GuestError = [bool](Select-String -Path $err -Pattern 'guest error' -Quiet)
     Shots = (Get-ChildItem $shots -Filter *.png).Count
     Err = $err; Out = $out; ShotDir = $shots
