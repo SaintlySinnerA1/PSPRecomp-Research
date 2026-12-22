@@ -1244,6 +1244,7 @@ public:
                 view.hunter_pos[0] = at.x;
                 view.hunter_pos[1] = at.y;
                 view.hunter_pos[2] = at.z;
+                if (std::int32_t area = -1; area_id(area)) view.area = area;
             }
             if (const std::uint32_t cam = m.aot_load32(kActiveCamera); in_ram(cam)) {
                 view.camera = true;
@@ -1255,6 +1256,16 @@ public:
             view.view_turn = mhfu::modern_controls_view_turn();
             mhfu::SlowHookTimer timer("stage edit");
             mhfu::stage_edit_vblank(*runtime_, view);
+            // Out of a copied house's door: at the copy, turned as it is (the
+            // heading is in the camera's followed hunter, not in the object
+            // with the position; both fields, as in aim_at).
+            if (float back[3], turn = 0.0f; mhfu::stage_edit_take_return(back, turn) && teleport({back[0], back[1], back[2]})) {
+                const auto by = static_cast<std::int32_t>(std::lround(turn * (65536.0f / 6.28318530718f)));
+                if (const std::uint32_t hunter = followed_hunter(m); hunter != 0u && by != 0) {
+                    for (const std::uint32_t field : {kFacing, kAimHeading})
+                        m.aot_store16(hunter + field, static_cast<std::uint16_t>(m.aot_load16(hunter + field) + by));
+                }
+            }
             mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr);
         }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).

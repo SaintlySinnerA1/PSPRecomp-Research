@@ -34,6 +34,7 @@
 #include "mhfu_ground.hpp"
 #include "mhfu_map_look.hpp"
 #include "mhfu_controls.hpp"
+#include "mhfu_overlays.hpp"
 #include "mod_render.hpp"
 #include "display_window.hpp"
 #include "ge_gpu_backend.hpp"
@@ -969,6 +970,7 @@ struct SpotTable {
     std::vector<std::uint8_t> bytes;  // ours as written
 };
 SpotTable g_spots{kSpotPointer, kSpotSize, 4u, "doors and signs"};
+std::vector<std::array<float, 4>> g_boxes;  // the village meshes' x/z boxes (the last apply)
 
 bool spot_end(GuestMemory &m, const SpotTable &, std::uint32_t r) { return m.load16(r + 2u) == 0u; }
 
@@ -1080,6 +1082,90 @@ void apply_spots(psprecomp::Runtime &rt, SpotTable &t, const std::vector<std::ar
     m.store32(t.pointer, at);
     if (!g_quiet) std::fprintf(stderr, "[stage] %s at 0x%08X: %d added (%s), %d left out with hidden meshes (game's 0x%08X)\n", t.what, at, added,
                  where.c_str(), dropped, t.original);
+}
+
+// ---- Coming back out of a copy's door ----
+// The game puts the hunter back at its own door's spot (LEARNINGS
+// 2026-12-20, 2026-12-22), whichever door he went in by. The copy's spot he
+// last stood in is remembered through the house, and when he appears at the
+// spot it was copied from he is moved as the copy was.
+constexpr int kVillageArea = 139;
+constexpr float kReturnNear = 60.0f;  // the game puts him on the spot itself
+struct DoorUsed {
+    int index = -1, mesh = -1;           // the copy's place in the layout
+    float x = 0.0f, y = 0.0f, z = 0.0f;  // the game's spot it was copied from
+};
+DoorUsed g_door_used;
+bool g_in_village = false;  // the hunter was in the village at the last look
+bool g_return_ready = false;
+float g_return_to[3]{}, g_return_turn = 0.0f;
+
+// Each vblank with a layout set. placed: the copies standing now.
+void follow_doors(GuestMemory &m, const StageEditView &view, const std::vector<Placement> &placed, bool village_up) {
+    static const bool off = [] {
+        // PSPRECOMP_MHFU_VILLAGE_DOOR_BACK=0: out of a copied house the hunter comes back at the game's own door (a control).
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_DOOR_BACK");
+        return v != nullptr && std::strcmp(v, "0") == 0;
+    }();
+    if (off) return;
+    // A quest or the title in between: he comes back some other way.
+    if (std::strstr(resident_overlay(0), "lobby_task") == nullptr) {
+        g_door_used = {};
+        g_in_village = false;
+        return;
+    }
+    if (!view.hunter) return;
+    if (view.area != kVillageArea) {
+        g_in_village = false;
+        return;
+    }
+    if (!village_up) return;
+    const float x = view.hunter_pos[0], y = view.hunter_pos[1], z = view.hunter_pos[2];
+    if (!g_in_village) {
+        g_in_village = true;
+        const DoorUsed used = g_door_used;
+        if (used.index >= 0 && std::hypot(x - used.x, z - used.z) < kReturnNear) {
+            for (const Placement &pl : placed) {
+                if (pl.index != used.index || pl.mesh != used.mesh) continue;
+                float to[3] = {x, y, z};
+                pl.apply(to[0], to[1], to[2]);
+                std::memcpy(g_return_to, to, sizeof to);
+                g_return_turn = std::atan2(pl.sn, pl.cs);
+                g_return_ready = true;
+                std::fprintf(stderr, "[stage] back out of copy %d's door: (%.0f, %.0f) -> (%.0f, %.0f)\n", used.index, x, z, to[0], to[2]);
+                break;
+            }
+        }
+        g_door_used = {};
+        return;
+    }
+    // The copy's spot he stands in, if any (the last one before he leaves:
+    // on the way out the next stage's overlay takes the table away while the
+    // village's model is still up, which is no news about doors).
+    if (g_spots.ours == 0u || m.load32(g_spots.pointer) != g_spots.ours) return;
+    std::vector<std::uint8_t> game;
+    if (!game_spots(m, g_spots, game)) return;
+    g_door_used = {};
+    float best = 1e30f;
+    for (std::size_t o = 0; o < game.size(); o += g_spots.size) {
+        const std::size_t at = o + g_spots.position;
+        const float gx = rdf(game, at), gy = rdf(game, at + 4u), gz = rdf(game, at + 8u), radius = rdf(game, at + 12u);
+        if (const float d = std::hypot(x - gx, z - gz); d <= radius && d < best) {  // the game's own spot is nearer
+            best = d;
+            g_door_used = {};
+        }
+        const int mesh = spot_mesh(g_boxes, gx, gz);
+        if (mesh < 0) continue;
+        for (const Placement &pl : placed) {
+            if (pl.mesh != mesh) continue;
+            float cx = gx, cy = gy, cz = gz;
+            pl.apply(cx, cy, cz);
+            if (const float d = std::hypot(x - cx, z - cz); d <= radius && d < best) {
+                best = d;
+                g_door_used = {pl.index, pl.mesh, gx, gy, gz};
+            }
+        }
+    }
 }
 
 void restore_spots(GuestMemory &m, SpotTable &t) {
@@ -1238,13 +1324,12 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
     }
     // Doors and signs of copied (or hidden) pieces. The meshes'
     // boxes are found once a stage load.
-    static std::vector<std::array<float, 4>> boxes;
     static std::uint32_t boxes_for = 0;
     if (boxes_for != p) {
-        boxes = mesh_boxes(src);
+        g_boxes = mesh_boxes(src);
         boxes_for = p;
     }
-    apply_spots(rt, g_spots, boxes, built.placements, layout.hidden);
+    apply_spots(rt, g_spots, g_boxes, built.placements, layout.hidden);
     std::fprintf(stderr, "[stage] applied: %d copies, %d hidden, %s, %.0f ms\n", built.copies, built.hidden,
                  ground_on ? (same_ground ? "new ground (kept)" : "new ground") : "no new ground",
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
@@ -2174,6 +2259,14 @@ bool stage_edit_take_mouse(float yaw, float pitch) {
     return left || right;
 }
 
+bool stage_edit_take_return(float to[3], float &turn) {
+    if (!g_return_ready) return false;
+    g_return_ready = false;
+    std::memcpy(to, g_return_to, sizeof g_return_to);
+    turn = g_return_turn;
+    return true;
+}
+
 void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
     static const bool init = [] {
         if (const char *path = std::getenv("PSPRECOMP_MHFU_VILLAGE_LAYOUT"); path != nullptr) g_file.path = path;
@@ -2224,6 +2317,7 @@ void stage_edit_vblank(psprecomp::Runtime &rt, const StageEditView &view) {
     const std::uint32_t p = m.load32(kStageModel);
     // The editor, in the village only (with a file to save to).
     const bool ours_up = g_ours != 0u && p == g_ours;
+    follow_doors(m, view, g_placed, ours_up);
     if (!g_file.path.empty() && (ours_up || village_pmo(m, p))) {
         editor_vblank(m, ours_up ? g_original : p);
     } else if (g_edit.on) {

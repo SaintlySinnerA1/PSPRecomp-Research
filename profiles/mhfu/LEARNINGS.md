@@ -4897,3 +4897,34 @@ a vblank with the pieces, 7.25 without (runs without them earlier the same day: 
 **Not covered:** one swaying branch behind a shop's roof still goes at once
 when the fade starts (it is drawn after the map). Posts can still fill the
 view when the hunter stands right against a house.
+
+## 2026-12-22: Out of a copied house at its own door
+
+The game puts the hunter back exactly on its own door's spot, (10270, 11420),
+whichever door he went in by. The editor now remembers the copy's spot he
+last stood in, and when he appears within 60 of the spot it was copied from,
+moves him as the copy was moved and turned (`follow_doors`,
+`stage_edit_take_return`). A quest or the title in between forgets it.
+
+- **Two objects.** The position is in the object at [0x08A62D7C] (+0x80); the
+  heading (+0x1F4, and +0x320 beside it) is in the camera's followed hunter
+  ([0x089CBD04] + 2692). The same offset in the first object is something
+  else: writing the heading there did nothing visible.
+- **On the way out the table goes first.** The next stage's overlay replaces
+  the spot table while the village's model is still up, so "no table" must
+  not clear the remembered door (the first try did, and never moved him).
+- He appears at vblank 7573 and is moved in the same vblank, under the black
+  of the fade; the game's camera follows a vblank later.
+
+Runs (same script, copy of mesh 7 at +4500, +2000):
+- doorback_new: out at (14783, 13420), walks off, goes in again and comes out
+  there again. doorback_ctl (`PSPRECOMP_MHFU_VILLAGE_DOOR_BACK=0`): out at
+  (10270, 11420).
+- doorback_orig: in by the original door with the copy standing: out at the
+  original.
+- doorturn_90d, doorturn_180d: copies turned 90 and 180 degrees: at their
+  doors, heading 13653 turned to 30037 and 46421, his back to the house.
+- Not tried: in by a copy, on to the Guild Hall, and back from there; and a
+  quest taken in between.
+
+Regression `village_door` now also checks where he comes out.

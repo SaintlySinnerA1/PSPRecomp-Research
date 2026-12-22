@@ -160,8 +160,8 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
-1. **Village editor:** coming out of a copied house still puts the hunter
-   at the original house.
+1. **Village editor:** a copied house's door works both ways (2026-12-22);
+   nothing else is open here.
 2. **Living World milestone 03 (ecosystem):** time-driven change in the
    regions (LIVING_WORLD.md "Next").
 3. **Lively Pokke:** busier crowds and the visible quest loop (parties

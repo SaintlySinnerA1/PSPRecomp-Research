@@ -48,7 +48,7 @@ hide MESH
   the ground where it lands. `TURN` turns it, in degrees, about its middle.
   The copy is solid (a box of walls round its footprint). A copy of a
   piece with a door or sign has it too: □ at a copy of the hunter's house
-  enters the house (you come back out at the original's door).
+  enters the house (you come back out there too, 2026-12-22).
 - **`hide`**: village mesh `MESH` is not drawn. Copies of it still are,
   and its walls and floor stay, so a hidden piece is still solid. Its door
   or sign goes with it.

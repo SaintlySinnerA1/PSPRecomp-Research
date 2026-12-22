@@ -17,6 +17,7 @@ namespace mhfu {
 struct StageEditView {
     bool hunter = false;
     float hunter_pos[3]{};
+    int area = -1;           // the area the hunter is in (139 the village)
     bool camera = false;
     float eye[3]{}, target[3]{};
     float view_turn = 0.0f;  // the free camera's turn away from the game's view (radians)
@@ -25,6 +26,11 @@ struct StageEditView {
 // Once per vblank: puts the edited village model in place when the village
 // stage is up, and lets go of it when the stage goes; runs the editor (F6).
 void stage_edit_vblank(psprecomp::Runtime &runtime, const StageEditView &view);
+
+// The hunter just came out into the village by the game's own door, having gone
+// in by a copy's: where to put him instead, and how far to turn him (radians).
+// Once per return; false otherwise.
+bool stage_edit_take_return(float to[3], float &turn);
 
 // The mouse camera's motion this vblank (take_look radians): while the
 // editor is open and a mouse button is held it drags the piece instead, and
