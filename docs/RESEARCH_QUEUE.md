@@ -581,3 +581,31 @@ hardware before assuming a stable 33.3 ms transition. The next
 measurement should cover the cost of refilling after the burst,
 especially around 3703, and how much of the reserve gets used in
 longer sessions.
+
+### 21. Frame pacing and reserve use (done 2026-12-23, efe8d18)
+
+[Long traces and controls](FRAMEWORK_RESEARCH.md#frame-pacing-and-reserve-use)
+on c8cd0e8 include Opus's c2dea31. Use the new
+[offline analyzer](TESTING.md#frame-pacing-and-texture-reserve-logs)
+to group consecutive vblanks at the observed cadence. It keeps GE
+worker time separate from host wall time.
+
+Keep #20's immediate refill and 48 / 24 targets. In 48 crowd pictures,
+46 refills took 6.26 ms total, at most 0.25 ms each. None of the 11
+overruns could be explained by that cost alone. The 69.6 ms outlier at
+3703 did not recur. Pausing refill left less stock and the timing
+sample was inconclusive. Choosing targets from the first request
+covered three extra large images in training, with no demonstrated
+speedup. Neither experiment entered the runtime.
+
+Both GE suites passed 25/25 and both profile suites passed 19/19.
+Targeted runs covered village, village_crowd, field_ledge and training.
+The ledge regression passed at 14,000 with three hunters climbing
+and jumping. No full scenario sweep for this tooling change.
+
+For Opus, review the results alongside #20. No additional game rebuild
+or regeneration for #21 alone. If village stalls persist, measure draw
+setup and list processing around the first busy pictures. Separately,
+Coded Arms loads the `dao_ogre` model on startup. With that mod alone,
+vblank 47 took 297–319 ms. Consider measuring deferred loading through
+first use. The isolated 27-second stall remains unexplained.
