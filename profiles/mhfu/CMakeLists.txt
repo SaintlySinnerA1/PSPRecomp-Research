@@ -59,6 +59,7 @@ psprecomp_add_game(
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
         host/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field
         host/mhfu_field.cpp      # the village's hunters, met on a quest
+        host/mhfu_moves.cpp      # what they learn of the monsters' moves
         host/mhfu_people.cpp     # room for more than 20 people in the village
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village

@@ -126,8 +126,6 @@ struct Pass {
             m.along = false;
             m.last = {h.target, won, minutes, m.fell, g.time, player};
             ++(won ? m.won : m.lost);
-            m.met.resize(guild_targets().size());
-            ++m.met[static_cast<std::size_t>(h.target)];
             m.money += won ? 22 + 5 * level : 5;
             m.skill = std::min(100, m.skill + (won && level + 3 >= (m.weapon + m.armour) / 2 ? 1 : 0));
             const bool down = m.back_at > g.time || m.health < kFull / 4;
@@ -191,7 +189,7 @@ struct Pass {
                 if (h.health <= 0) { over = true; return; }
             }
             // As on screen (mhfu_field.cpp): one that reads the monster is hit a third as often as one that cannot.
-            if (between(g, 0, 999) < static_cast<int>(215.0 * (1.38 - 0.0105 * guild_eye(m, h.target))) && struck(h, m, 100) && h.carts >= kCarts) over = true;
+            if (between(g, 0, 999) < static_cast<int>(215.0 * (1.5 - 0.011 * m.skill)) && struck(h, m, 100) && h.carts >= kCarts) over = true;
         });
         if (h.health <= 0) { h.health = 0; finish(p, true, "slain"); }
         else if (h.carts >= kCarts) finish(p, false, "carted three times");
@@ -283,11 +281,6 @@ bool guild_set_off(Guild &g, int party, const GuildNote &note) {
     return false;
 }
 
-int guild_eye(const GuildHunter &h, int target) {
-    const int met = target >= 0 && target < static_cast<int>(h.met.size()) ? h.met[static_cast<std::size_t>(target)] : 0;
-    return std::clamp(h.skill * 7 / 10 + std::min(30, 4 * met), 0, 100);
-}
-
 double guild_might(const GuildHunter &m, const GuildHunt &h) {
     const GuildTarget &t = guild_targets()[static_cast<std::size_t>(h.target)];
     return kFull / (60.0 * t.work) * by_level(m.weapon - level_of(h)) * (0.6 + 0.008 * m.skill);
@@ -352,12 +345,6 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters)   // a line of its own: saves without it are read too
         out << "memory " << h.id << ' ' << h.fell << ' ' << h.last.target << ' ' << (h.last.won ? 1 : 0) << ' ' << h.last.minutes << ' ' << h.last.fell << ' ' << h.last.at << ' '
             << h.set_at << ' ' << h.set_price << ' ' << h.weapon_at << ' ' << h.weapon_price << '\n';
-    for (const GuildHunter &h : g.hunters) {
-        if (h.met.empty()) continue;
-        out << "knows " << h.id;
-        for (const int n : h.met) out << ' ' << n;
-        out << '\n';
-    }
     for (const GuildParty &p : g.parties) if (p.hunt.beside > 0 || p.hunt.helped > 0) out << "company " << p.id << ' ' << p.hunt.beside << ' ' << p.hunt.helped << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     return out.str();
@@ -410,13 +397,6 @@ bool guild_read(const std::string &text, Guild &g) {
                     o.weapon_at = h.weapon_at;
                     o.weapon_price = h.weapon_price;
                 }
-        } else if (tag == "knows") {
-            int id = 0;
-            if (!(in >> id)) return false;
-            std::vector<int> met;
-            for (int n = 0; met.size() < guild_targets().size() && in >> n;) met.push_back(std::max(0, n));
-            met.resize(guild_targets().size());
-            for (GuildHunter &h : read.hunters) if (h.id == id) h.met = met;
         } else if (tag == "company") {
             int id = 0, beside = 0, helped = 0;
             if (!(in >> id >> beside >> helped)) return false;
@@ -428,9 +408,6 @@ bool guild_read(const std::string &text, Guild &g) {
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
-    // A save from before they kept count: their hunts, spread over all of them.
-    for (GuildHunter &h : read.hunters)
-        if (h.met.empty() && h.won + h.lost > 0) h.met.assign(guild_targets().size(), (h.won + h.lost) / static_cast<int>(guild_targets().size()));
     g = read;
     return true;
 }

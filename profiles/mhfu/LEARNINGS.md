@@ -5629,5 +5629,55 @@ for each attack of the monster (table in LIVING_WORLD.md).
 place on a ring round the monster, often 10 s away. Now it shoots from wherever
 the shot is good: 24 shots in `field_ranged` instead of 10.
 
-**To add a monster:** record it with `FIELD_MOVES=1`, add its attacks to
-`kReads`, and compare `FIELD_SKILL=10` and `95` with `FIELD_READ=0`.
+**Every monster is such a clock,** so nobody has to write tables (the owner did
+not want to work on each of them). `host/mhfu_moves.cpp` learns, for each move of
+each monster, when its first blow comes, which move it came out of, and for 72
+places round the monster (12 ways, 6 distances, seen from where the move began)
+the first vblank an attack is there. One sighting is enough. Left to itself with
+an empty book (`PSPRECOMP_MHFU_FIELD_BOOK=0`) it found the four attacks of the
+Giadrome in the table above, with the same vblanks. The start book
+(`host/mhfu_moves.inc`) is what test runs learnt, packed by
+`profiles/mhfu/tools/moves_to_inc.js`; what the player's hunts add is in
+`LivingWorld/moves.txt`.
+
+- **The shape of a live attack** is a list at +0x34 of its entry, in the format
+  of a monster's body: 0x28 bytes, bone (u16), form (u16 at +2: 0 a ball, 1 a
+  thick line between the two points), radius +0xC, points +0x10 and +0x1C, ends
+  at bone 0xFFFF. Bone 0x7D joins two entries; 0x7E and 0x7F are no bone but the
+  attack's own spot (+0x40), or the monster's when that is 0.
+- **In a rage** a Khezu's moves all come at 0.77 of their time (68 to 52, 86 to 66,
+  118 to 90 vblanks). The slowest is what is written; the first blow of a move
+  tells how fast the monster is now, and the next ones are read by that.
+- What a monster spits or throws has no place on its bones. Those are learnt from
+  where they hit somebody.
+- Going by which parts of the body moved, instead of the shapes, made masters roll
+  4 to 16 vblanks early: 19 hits in 56 attacks against 6 in 29.
+
+## 2026-12-23: Weapon out, weapon away
+
+The owner saw that the hunters in the field had their weapons in the hand or on
+the back from one vblank to the next. The game's own way, recorded of the player
+with each class (runs dr_c0 to dr_c10, `PSPRECOMP_MHFU_FIELD_SHOTS=1`): out is
+motion 1002, away 1003, away on the run a motion that depends on the weapon. The
+drawn bit (0x8 at +0x410) changes on the first vblank of either; the motion
+itself carries the weapon from the hand to the back.
+
+| class | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| out, 1002 | 48 | 126 | 82 | 90 | 24 | 44 | 34 | 74 | 92 | 94 | 78 |
+| away, 1003 | 62 | 122 | 76 | 94 | 48 | 68 | 54 | 68 | 80 | 94 | 86 |
+| away running | 1017: 78 | 1009: 110 | 1009: 80 | 1009: 102 | 1009: 62 | 1009: 62 | 1009: 62 | 1005: 78 | 1003: 74 | 1009: 102 | 1005: 112 |
+
+- The player goes on 60 to 80 units during 1002 and 1003, about 190 during the
+  running ones.
+- From a sprint (42) most weapons come out with a blow (1010, 1012, 1413, 1415,
+  1431); not used by the hunters yet.
+- **The bit is a state, not the motion's.** The first version set it whenever the
+  motion was 1000 or more, so a hunter who was hit (201, 208, 216) had the weapon
+  jump to its back and into its hand again as it got up.
+
+**Two more faults of the reading, found against the Hermitaur** (masters were hit
+as often as beginners): a hunter looked at a move only as it began, so one who
+walked into it later did nothing; now it looks again every 5 vblanks. And
+`village_talk` and `hall_talk` no longer name one hunt: the first checks that
+what is said is a hunt that was lost, so a change of the odds does not break it.

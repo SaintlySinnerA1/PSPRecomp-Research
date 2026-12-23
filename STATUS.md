@@ -228,9 +228,10 @@ change to shared code is checked against it.
    they remember in Pokke whether the player helped, watched or left. All
    six of their monsters tried, by day and night. Archers and gunners shoot
    the game's own arrows and bullets (`field_ranged`). They read the
-   Giadrome's moves and roll or guard, each as well as its skill and its
-   hunts after that monster allow (`field_read`; masters are hit 22 times
-   for 100 attacks, beginners 78). Next: the other five monsters' moves,
+   monster's moves, any monster's, and roll or guard, each as well as its
+   skill allows (`field_read`; learnt by the program itself, LEARNINGS
+   2026-12-23). They take the weapon out and put it away as the player does.
+   Next: shop armour for most hunters, by map, monster sets earned;
    then captures that count as a win.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.

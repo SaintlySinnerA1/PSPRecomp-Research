@@ -220,7 +220,8 @@ for the row on the other five):
 | The other five, each in a village quest of its own | blows given / taken: Hermitaur 38 / 14, Blangonga 5 / 12, Khezu 96 / 61, Monoblos 25 / 50, Tigrex 43 / 30; the Hermitaur and the Blangonga brought in by `PSPRECOMP_MHFU_SUMMON`, the others met where they live. `field_monoblos`: 5 / 16; control without the fix of the hit list: 0 / 19 |
 | Archers and gunners shoot the game's own arrows and bullets | `field_ranged` (bow, light and heavy bowgun): 62 of 66 shots hit, and a Monoblos too (fm_monoblos2_rh); control with the arrow's owner looked up as the player: the bow hits 2 of 10 (ar_a) |
 | They take a ledge as the player does: by the hands and a pull up, down with a jump | `field_ledge`: 12 up, 11 down; control `PSPRECOMP_MHFU_FIELD_LEDGE=0` (le_f): none, they slide |
-| They read the monster's moves: masters roll out of most, new ones guard, freeze or roll late or the wrong way | `field_read`. Hits taken for 100 attacks of the Giadrome, three hunters with sword and shield, great sword and dual blades, 85 to 102 s a fight: masters (95 of 100) 22 (five fights, 129 attacks), beginners (10) 78 (five, 131), control `PSPRECOMP_MHFU_FIELD_READ=0` 110 (four, 108). One fight alone says little: 3 to 9 and 8 to 28 hits |
+| They read the monster's moves, any monster's: masters roll out of most, new ones guard, freeze or roll late or the wrong way | `field_read`. Hits taken for 100 attacks, three hunters with sword and shield, great sword and long sword, skill 10 against 95 (one or two fights each; single fights differ a lot): Giadrome 90 / 18, Khezu 31 / 17, Daimyo Hermitaur 77 / 53, Tigrex 42 / 24, Monoblos 33 / 26, Blangonga 20 / 12. Giadrome with `PSPRECOMP_MHFU_FIELD_READ=0`, the control: 130 |
+| They take the weapon out near the monster and put it away before they run far, climb, drink, cheer or leave, with the player's motions | `field_party`; the control, `PSPRECOMP_MHFU_FIELD_HANDS=0`, has it in the hand or on the back at once |
 | They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
@@ -231,8 +232,6 @@ for the row on the other five):
   coatings. They wear any armour, not only a gunner's.
 - An archer steps back from a monster only between volleys: some arrows are
   let go at its very skin.
-- They read only the Giadrome's moves so far. Against the other five a good
-  hunter takes more glancing blows instead, as before.
 - How soon a hunter sees a move, and how often it errs, are our figures, not
   the game's.
 - Captures count for nothing to them: the background goes on.
@@ -255,10 +254,13 @@ buttons, they read the monster's moves (the owner's idea). Each attack hits at
 the same moment after it begins, so there is something to learn. A hunter sees
 it after a delay, then rolls so that the harmless part of the roll meets the
 blow, or guards if the weapon can (great sword, lance, gunlance, sword and
-shield), or stands there. What it is good at comes from its skill and from how
-often it has hunted that kind of monster, which the guild counts and saves; a
-badly hurt hunter is worse at it. A good one also waits with its own blow while
-the monster is about to strike. Hunts out of sight use the same figure: there a
+shield), or stands there. How good it is comes from its own skill, the same
+against every monster (the owner's decision); a badly hurt hunter is worse at it.
+When and where each move hits, nobody writes down: the game keeps a list of the
+attacks that are live, with their shapes, and the program learns from it as it
+watches (`host/mhfu_moves.cpp`), any monster, small ones too. It comes with
+what test runs have learnt and goes on learning in the player's own hunts. A good one also waits with its own blow while the
+monster is about to strike. Hunts out of sight use the same figure: there a
 master is hit a third as often as a beginner, as on screen.
 
 **What the player did.** Whoever took a tenth of the monster's health has
