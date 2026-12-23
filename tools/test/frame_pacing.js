@@ -72,7 +72,33 @@ function reserveSummary(rows, keys, start, end) {
   } : null };
 }
 
-function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6 / 60), top = 5, reserveOnly = false } = {}) {
+// The host computes list_us by subtraction. It includes untimed work
+// inside render_ge_primitive as well as display-list interpretation.
+function geSummary(pictures) {
+  const fields = ["ge_us", "ge_commands", "draws", "verts", "setup_us",
+    "texupload_us", "vdecode_us", "stage_us", "triprep_us", "accum_us",
+    "pixel_us", "list_us"];
+  const complete = pictures.filter(p => fields.every(k => Number.isSafeInteger(p[k])));
+  if (!complete.length) throw Error("No complete GE phase groups in range");
+  const sum = key => complete.reduce((total, p) => total + p[key], 0);
+  const draws = sum("draws");
+  const gpu = complete.filter(p => Number.isSafeInteger(p.tex_uploads));
+  const perPicture = {};
+  for (const field of fields) {
+    const name = field === "list_us" ? "unaccounted_us" : field;
+    perPicture[name] = distribution(complete.map(p => p[field]));
+  }
+  return {
+    groups: complete.length, incomplete_groups: pictures.length - complete.length,
+    draws, verts: sum("verts"), ge_commands: sum("ge_commands"),
+    vertices_per_draw: draws ? sum("verts") / draws : null,
+    groups_with_upload_counts: gpu.length,
+    groups_without_uploads: gpu.filter(p => p.tex_uploads === 0).length,
+    per_picture: perPicture
+  };
+}
+
+function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6 / 60), top = 5, ge = false, reserveOnly = false } = {}) {
   const rows = parse(log);
   const keys = [...rows.keys()].sort((x, y) => x - y);
   end ??= keys.at(-1);
@@ -83,6 +109,7 @@ function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6
   const { events, reserve } = reserveSummary(rows, keys, start, end);
   const pictures = [];
   if (reserveOnly) {
+    if (ge) throw Error("--ge requires frame timing, incompatible with --reserve-only");
     if (!reserve) throw Error("No reserve events in range");
     return { summary: { start, end, reserve }, pictures, events };
   }
@@ -95,7 +122,8 @@ function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6
     // Never treat a missing diagnostic as a measured zero.
     for (const [kind, fields] of Object.entries({
       "frame-time": ["frame_us", "ge_us", "ge_async_wait_us", "present_us", "io_us", "hooks_us", "ge_calls"],
-      "ge-phase": ["draws", "texupload_us", "setup_us", "accum_us", "list_us"],
+      "ge-phase": ["draws", "texupload_us", "setup_us", "accum_us", "list_us",
+        "verts", "ge_commands", "vdecode_us", "stage_us", "triprep_us", "pixel_us"],
       "gpu-time": ["tex_uploads", "tex_evictions", "fence_us"]
     })) {
       for (const field of fields) {
@@ -124,6 +152,7 @@ function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6
     reserve,
     worst: pictures.slice().sort((a, b) => b.frame_us - a.frame_us).slice(0, top)
   };
+  if (ge) summary.ge = geSummary(pictures);
   return { summary, pictures, events };
 }
 
@@ -133,6 +162,7 @@ if (require.main === module) {
     const { values, positionals } = parseArgs({
       options: {
         "reserve-only": { type: "boolean" },
+        ge: { type: "boolean" },
         ...Object.fromEntries(["span", "start", "end", "budget", "top"].map(k => [k, { type: "string" }]))
       },
       allowPositionals: true
@@ -140,6 +170,7 @@ if (require.main === module) {
     if (!positionals.length) throw Error("Expected one or more .err files");
     const options = Object.fromEntries(Object.entries(values).map(([k, v]) => {
       if (k === "reserve-only") return ["reserveOnly", v];
+      if (k === "ge") return [k, v];
       if (!/^\d+$/.test(v)) throw Error("Invalid --" + k);
       return [k, Number(v)];
     }));

@@ -743,6 +743,150 @@ repeat. The controls cannot establish its full cause. A separate profile
 experiment could defer the model until a command needs it, measuring
 both startup and first use. The profile and user settings were left intact.
 
+### GE draws and display lists
+
+Measured 2026-12-23 on bd80510, including c2dea31. The village spent
+about 90% of GE time inside the renderer. Thousands of tiny strips
+reached it even when the final GPU submission was small. Keep DX12
+batch merging on. Focus further work on the data prepared per strip.
+
+**Where the time went.** In the crowd picture at 3703–3704, GE time
+was 17.722 ms. Setup took 4.035 ms, vertex decode 1.296 ms and
+accumulation 5.265 ms. There were no uploads. The host reported
+7.124 ms of `list_us`, the residual after subtracting those counters
+and the other named phases. A timer around the whole renderer measured
+16.006 ms. That leaves 1.716 ms outside the renderer, including command
+dispatch, other list work and timing overhead. The other 5.408 ms of
+the residual was inside draws. For example, the existing accumulation
+timer starts after gathering sparse vertices, building the skin record
+and expanding strip indices. Optimizing command dispatch alone cannot
+recover the entire residual.
+
+Use the [GE summary](TESTING.md#frame-pacing-and-texture-reserve-logs)
+to inspect normal phase logs. For the additional measurements, a private
+build timed `render_ge_primitive` from function entry through all returns
+with a separate `PhaseTimer`. Sum nanoseconds per vblank before converting
+to microseconds. Count the primitive type, vertex count, draw descriptor
+cache hits and accepted GPU skin calls at their respective branches.
+Read the change in `ge_gpu_backend_report().gpu_batches` once per
+vblank and group it with the draw vblank and following presentation.
+The ordinary log has only the whole-run batch count in stdout. The
+extra counters stayed in the research build.
+
+**Same scripts, different workloads.** Use scratch saves, no screenshots,
+no live input, window, audio or limiter. Enable frame, GE phase and GPU
+timing. Stop both village scripts at 3850 and training at 4900. Compare
+72 pictures of two vblanks from 3701 through 3844 in each village run
+and 133 of three from 4500 through 4898 in training. Compute time shares
+from sums. Some traces overlapped other games, so these are workload
+descriptions only. Diagnostic timers add overhead.
+
+| Route | Renderer calls | Vertices per call | Command words | DX12 batches | Pictures with zero uploads | GE time in renderer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Village | 862,467 | 4.9 | 3,053,244 | 11,699 | 71 | 90.5% |
+| Village crowd | 1,019,843 | 5.0 | 3,989,444 | 12,755 | 72 | 90.1% |
+| Coded Arms training | 49,675 | 60.0 | 3,186,588 | 24,943 | 133 | 76.3% |
+
+Training used no GPU skin calls in this interval. Its median picture
+spent 1.842 ms on vertex decode. It also illustrates why renderer
+calls and logical draws differ. Consecutive triangle lists can fold
+before rendering. The two village routes predominantly used indexed
+strips. The crowd had 1,009,224 strips and 821,555 calls with at most
+six vertices. The descriptor cache already hit 951,876 times.
+
+**Merge control.** At 3703, 14,687 of 14,847 crowd calls were strips.
+The skin path expands each strip separately with alternating winding,
+then passes triangle lists to the backend. With merging enabled,
+14,847 calls produced 183 batches. With
+`PSPRECOMP_DX12_BATCH_MERGE=0`, they produced 14,847. Both had 44,729
+triangles. Across the window the split run produced 1,019,843 batches
+and the original village produced 862,467. The command, draw, vertex
+and triangle totals matched their merged controls. Concatenating the
+raw strips would introduce triangles between them.
+
+With only frame timing enabled on the normal executable, a crowd run
+with merging and a second without gave median wall times of 18.679 and
+28.019 ms in that window. Median presentation time went from 1.500 to
+9.145 ms and pictures above 33.3 ms went from zero to seven. Exclude
+the reverse pair because another game started during its second run.
+A single pair gives only a preliminary estimate.
+
+**What repeats.** Compare the length and all bytes of each accepted
+skin draw record to the previous accepted record in the same vblank.
+These records contain shader inputs including world and bone matrices,
+material and lighting. Vertex bytes and indices are separate.
+
+| Route | Accepted records | Exact repeats | Repeated bytes | Different despite same draw revision |
+| --- | ---: | ---: | ---: | ---: |
+| Village | 861,376 | 799,008 | 170,585,472 | 18,892 |
+| Village crowd | 1,018,752 | 929,616 | 211,688,832 | 26,292 |
+
+The draw revision alone is unsafe as a reuse key. In particular,
+transform data can change without invalidating the draw descriptor.
+
+**Private reuse experiment.** A second test executable kept the same
+rendering path and selected reuse with a switch. On a successful skin
+draw remember the record length. For the next draw, fetch the last
+record's offset from the previous pair of references in the current
+skin buffer. Require a nonempty reference array, matching length,
+an in-bounds range and a byte-for-byte match before reusing that
+offset. Always append fresh vertex data and references. Leave indices,
+stream advancement, strip winding, state checks and batch boundaries
+alone. This still builds the record and does not remove draw calls.
+The experiment changes the amount of data appended to `skin_data`
+and copied into the upload buffer at frame submission.
+
+**Transfer and image checks.** In runs through 3850 with the same
+burst at 3695, compare the backend's whole-run `transfer_bytes`.
+This cumulative counter measures bytes the host reports transferring.
+It cannot establish peak VRAM or physical bus traffic. The reductions matched the omitted record
+bytes exactly. Each pair had equal vertex, triangle, draw and batch
+totals. Repeating with `PSPRECOMP_GE_ASYNC=0` yielded the same record
+counts and bytes omitted.
+
+| Route | Reused / accepted | Transfer bytes off | Transfer bytes on |
+| --- | ---: | ---: | ---: |
+| Village | 1,328,623 / 1,441,362 | 732,952,128 | 404,343,952 |
+| Village crowd | 1,470,723 / 1,612,478 | 832,333,888 | 459,030,688 |
+
+Capture 3696, 3704, 3718, 3800 and 3844 in both modes. The first
+pairs differed across most of the image at fade-in. One run per pair
+hit the burst at 3697. In a fresh control, capture the neighboring
+pictures too. All five shots from the delayed village run matched
+the control two vblanks earlier. Use runs with the same burst and
+draw counts for direct comparisons.
+
+In those matched asynchronous runs, two of five village images and
+four of five crowd images differed. The changed images differed at
+6–64 pixels out of 1,175,040. Synchronous comparison still found
+differences in four village and two crowd images, up to 69 pixels.
+Repeated controls varied around the same two small areas near
+(430, 314) and (985, 414), but did not reproduce every difference
+at the same vblank. Pixel equivalence remains unverified.
+
+**Timing control.** Run the crowd script through 3850 in the same
+private binary in order off, on, on, off. Frame timing only, without
+screenshots, phase timers or overlapping games. All four hit the burst
+at 3695 and recorded the same draw and batch counts. For the 72
+pictures from 3701 through 3844, nearest-rank times in milliseconds
+were as follows.
+
+| Pair | Median off / on | p95 off / on | Window total off / on |
+| --- | ---: | ---: | ---: |
+| Off first | 20.085 / 13.846 | 26.060 / 17.536 | 1440 / 1029 |
+| On first | 18.077 / 14.145 | 22.177 / 21.750 | 1293 / 1114 |
+
+All four windows stayed under 33.3 ms per picture. This measures a
+steady stretch after the initial uploads. Two pairs on one machine
+cannot establish a general speedup or explain a rare stall.
+
+Keep the experiment private for now. Next, replay fixed skin inputs
+offscreen and compare the record and vertex bytes each reference
+resolves to, including changed matrices, buffer resets, rejected
+draws, sparse indices and frame replay. Require identical readback
+on those inputs before considering a runtime change. The first ten
+game captures alone would have given a misleading result.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

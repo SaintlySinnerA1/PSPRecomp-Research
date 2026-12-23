@@ -50,3 +50,28 @@ const trace = log.split("\r\n").filter(l => l.startsWith("[texture-reserve]")).j
 assert.equal(analyze(trace, { reserveOnly: true }).summary.reserve.taken, 2);
 assert.throws(() => analyze(trace), /No complete/);
 assert.throws(() => analyze(log, { start: 9, reserveOnly: true }), /No reserve/);
+
+// Work on entire pictures. A missing phase or GPU line cannot turn
+// into a cheap picture or a zero-upload observation.
+const diagnostics = [1, 2, 3, 4, 5, 6].map(n => [
+  `[frame-time] vblank=${n} frame_us=200 ge_us=100`,
+  n === 4 ? "" : `[ge-phase] vblank=${n} draws=${n} verts=${n * 4} ge_commands=20` +
+    " setup_us=10 texupload_us=0 accum_us=25 vdecode_us=5 stage_us=0 triprep_us=0 pixel_us=0 list_us=60",
+  n === 6 ? "" : `[gpu-time] vblank=${n} tex_uploads=0`
+].join("\n")).join("\n");
+const detail = analyze(diagnostics, { span: 2, ge: true }).summary;
+assert.equal(detail.ge.groups, 2);
+assert.equal(detail.ge.incomplete_groups, 1);
+assert.equal(detail.ge.draws, 14);
+assert.equal(detail.ge.ge_commands, 80);
+assert.equal(detail.ge.verts, 56);
+assert.equal(detail.ge.vertices_per_draw, 4);
+assert.equal(detail.ge.per_picture.draws.max, 11);
+assert.equal(detail.ge.per_picture.unaccounted_us.p50, 120);
+assert.equal(detail.ge.groups_with_upload_counts, 1);
+assert.equal(detail.ge.groups_without_uploads, 1);
+assert.equal(detail.frame_us.max, 400);
+assert.equal(analyze(diagnostics.replace(/draws=\d+/g, "draws=0"), { ge: true })
+  .summary.ge.vertices_per_draw, null);
+assert.throws(() => analyze(log, { ge: true }), /No complete GE/);
+assert.throws(() => analyze(trace, { ge: true, reserveOnly: true }), /incompatible/);

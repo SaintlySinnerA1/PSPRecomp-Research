@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**GE draws (2026-12-23).** [Village profiling](docs/FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists)
+places about 90% of GE time inside the renderer. The reported
+`list_us` includes work inside draws. Keep DX12 batch merging on.
+Use `tools/test/frame_pacing.js --ge` with frame and phase logs.
+Skin record reuse remains experimental. No runtime changes.
+
 **Frame pacing (2026-12-23).** [Frame pacing](docs/FRAMEWORK_RESEARCH.md#frame-pacing-and-reserve-use)
 covers longer runs in both games and the new ledge regression.
 Keep the DX12 reserve settings. The 69.6 ms spike did not recur.

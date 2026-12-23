@@ -264,6 +264,7 @@ scenario expectations independently before accepting a run.
 node tools/test/frame_pacing.js --span 2 --start 3651 --end 3790 village.err
 node tools/test/frame_pacing.js --span 3 --start 4500 --end 11999 --budget 33333 training.err
 node tools/test/frame_pacing.js --reserve-only field_ledge.err
+node tools/test/frame_pacing.js --ge --span 2 --start 3701 --end 3844 village.err
 ```
 
 The JSON report gives microseconds. `--span` is the observed number
@@ -285,6 +286,21 @@ last observed event. A missing trace yields `null` and cannot establish
 that the reserve was disabled. `within_budget_if_subtracted` counts
 overruns no larger than the measured preparation time, a screening
 test only. Use a control run to establish an effect.
+
+Add `--ge` to summarize draw counts, vertex counts, command words and
+phase timings across complete pictures. Enable frame timing and GE
+phase diagnostics together. The tool excludes pictures with missing
+phase data from the GE summary and reports their count. Only complete
+GPU timing records establish that a picture had zero uploads. The
+`draws` counter counts renderer calls with nonempty primitives, after
+any list folding. For the number of actual DX12 batches, check
+`gpu_batches` on the final `GE GPU backend` line in stdout. That line
+covers the entire run, even when the analyzer selects a smaller window.
+
+The host derives `list_us` by subtracting the named phases from GE
+time. The GE summary calls this `unaccounted_us` because it includes
+work inside draws, for example skin record construction. See the
+[draw timing experiment](FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists).
 
 ## Running several things at once
 
