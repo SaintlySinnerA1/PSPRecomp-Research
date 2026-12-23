@@ -178,53 +178,72 @@ use or host them.
 
 ## About the creator
 
-This is a personal hobby project. I'm building it for my own enjoyment,
-experimentation and curiosity, with AI doing the technical implementation. I
-don't have much programming knowledge myself; part of what makes this
-interesting is finding out what an ordinary person can do with AI-assisted
-development.
+I'm the project's creator and research lead. I set its vision, define the
+features and gameplay systems, and direct the research and experiments. I
+review the results, playtest the builds, identify what's wrong or missing,
+and decide what happens next. Claude, an AI agent by Anthropic, handles the
+technical implementation and the documentation under my direction: the code,
+the reverse engineering and the tests are its work.
 
-I'm publishing the work because others might find the discoveries, tools
-and documentation useful. It isn't commercial, and it isn't an attempt to
-outdo existing projects. What gets worked on follows my own interests, not
-public demand.
+That division of labour is part of the research. One question here is how
+far human direction and AI implementation can go together on a problem as
+demanding as bringing old games to a new platform and building new systems
+inside them. The living version of Pokke Village shows how it works in
+practice: the design (villagers with lives of their own, hunters whose
+quests play out in the background, a hot-spring street built into the
+mountain) is mine, refined over rounds of review and playtesting; the code
+that makes it run is Claude's.
 
-I'm not committing to maintaining every supported game, fulfilling feature
-requests or providing support. You're welcome to fix, expand, fork or build
-on the work yourself, under the licences below.
+This is an independent, non-commercial project. I publish the work because
+the discoveries, tools and documentation may be useful to others, not to
+compete with existing projects. Its priorities follow the project's own
+goals. I'm not committing to maintaining every supported game, fulfilling
+feature requests or providing support, but you're welcome to fix, expand,
+fork or build on the work yourself, under the licences below.
 
-It's an experiment that others are welcome to benefit from, and that might
-one day grow into a larger, interoperable modding ecosystem.
+The long-term aim is a larger, interoperable modding ecosystem that others
+can build on.
 
 ### How this project is run (AI involvement)
 
 The code, the documentation and this repository are written and maintained by
-an AI agent (Claude, by Anthropic) working for me. At the start of each work
+Claude, working under my direction. I decide the goals, the design and what
+gets accepted; I have not written the code by hand. At the start of each work
 session the agent checks new issues, discussions and pull requests and
-summarizes them for me, with how feasible each one looks. I decide what, if
-anything, happens next. Submissions are suggestions I'll consider, not
-commitments: what gets worked on still follows my own interests, so a
-request may wait a long time or never be picked up, and replies may not
-come. Everything you need should be in the docs; if it isn't, that's a bug
-in the docs. Forks are always welcome.
+summarizes them for me, with how feasible each one looks, and I decide what,
+if anything, happens next. Submissions are suggestions I'll consider, not
+commitments: a request may wait a long time or never be picked up, and
+replies may not come. Everything you need should be in the docs; if it isn't,
+that's a bug in the docs. Forks are always welcome.
 
 ---
 
 ## AI development workflow
 
-How the project is actually developed. The workflow is part of the
-experiment, and other people developing with AI may find it useful, or a
+How the project is actually developed: a person leads, an AI agent
+implements, and evidence decides what counts as done. The workflow is part of
+the research, and other people developing with AI may find it useful, or a
 useful warning.
+
+| The creator (project and research lead) | Claude (implementation) |
+|---|---|
+| Sets the vision, goals and priorities | Plans and writes the code |
+| Defines features and gameplay systems | Reverse-engineers the games |
+| Directs research and experiments | Runs the experiments and measures |
+| Reviews results and playtests builds | Builds and runs the automated tests |
+| Identifies problems; decides what is accepted | Finds causes and fixes them |
+| Makes the project decisions, including what is published | Writes the documentation and journals |
 
 **The rule underneath everything:** AI-written code is not assumed to be
 correct. Something counts as working only when a test or an observable
 result in the running game shows it (a screenshot, a log line, a value read
 from game memory), and the docs say which kind of evidence there is.
 
-1. **The creator sets the direction.** Goals, priorities and what the
-   gameplay should feel like come from a person. The creator also plays the
-   builds, and relays outside feedback (including other AI assistants'
-   reviews of this repository).
+1. **Human direction.** I set the goals and priorities, define the features
+   and how the gameplay should feel, and choose which questions to research.
+   I playtest the builds, review the results, report what looks or plays
+   wrong, and bring in outside feedback (including other AI assistants'
+   reviews of this repository). The next round starts from those findings.
 2. **AI research and reverse engineering.** The agent reads the game's code
    with its own tools (disassembly, call graphs, string and memory searches),
    and the [technical reference library](docs/REFERENCES.md) for how the PSP
