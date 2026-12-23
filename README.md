@@ -40,7 +40,7 @@ and build of each](docs/evidence/README.md)):
 | In motion (previews; click, then "View raw", to download the whole clip) | |
 |---|---|
 | [![A walk through the lower lane](docs/evidence/video/lane_tour.webp)](docs/evidence/video/lane_tour.mp4) | [![The Guild Hall with a turning camera](docs/evidence/video/hall_camera.webp)](docs/evidence/video/hall_camera.mp4) |
-| A walk through the whole lower lane: stalls, basins down the stairs, the upper street and the hot springs, with villagers and visitors about | The Guild Hall with the free camera (the original's view is fixed) and a livelier crowd |
+| A walk through the whole lower lane: stalls, basins down the stairs, the upper street and the hot springs, with villagers and visitors about (filmed before the springs were enlarged) | The Guild Hall with the free camera (the original's view is fixed) and a livelier crowd |
 
 | Coded Arms | |
 |---|---|

@@ -183,10 +183,11 @@ or off. A deliberate stop at 16450 now fails. Semaphore 769 cleared
 normally across the stage load in both traces. See the
 [testing guide](docs/TESTING.md#running).
 
-Pushed to the public repository on 2026-12-22 up to c952316, the lower lane
-and two short clips included (`docs/evidence/video/`). The great steps and
-their wider second layout came after that push. GitHub's page for an mp4 does not play it ("too big", at 4.5
-MB too): the moving previews do play, the clips download.
+Pushed to the public repository on 2026-12-22 up to "Room at the springs"
+(b718e99 here) and this note. The two short clips (`docs/evidence/video/`) are
+older: the lane's shows the springs before the great steps. GitHub's page for
+an mp4 does not play it ("too big", at 4.5 MB too): the moving previews do
+play, the clips download.
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua
 mods, Dragon Age content imports. Not being worked on right now; every
