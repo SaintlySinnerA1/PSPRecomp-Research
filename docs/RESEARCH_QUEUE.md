@@ -609,3 +609,28 @@ setup and list processing around the first busy pictures. Separately,
 Coded Arms loads the `dao_ogre` model on startup. With that mod alone,
 vblank 47 took 297–319 ms. Consider measuring deferred loading through
 first use. The isolated 27-second stall remains unexplained.
+
+### 22. GE draws and display lists (done 2026-12-23, a30cde7)
+
+[Measurements, controls and reproduction](FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists)
+on bd80510, before the field changes in 6c69f2f. Use
+`tools/test/frame_pacing.js --ge` with frame and GE phase diagnostics.
+The crowd at 3703 spent 16.0 of 17.7 ms of GE time inside the renderer.
+The residual called `list_us` includes 5.4 ms of work inside draws.
+Keep DX12 batch merging on. It turned 14,847 calls into 183 batches
+with the same triangle count as the disabled control.
+
+In a private test, reusing identical skin records reduced reported
+transfer bytes by about 45% across both village routes. Two pairs
+saved 3.9–6.2 ms on the median crowd picture after the burst. Using
+the draw revision alone would have missed 26,292 record changes in
+72 pictures. A two-vblank shift affected the first capture comparison.
+After matching draw counts, small pixel differences remained even
+with synchronous rendering. Unchanged controls varied too.
+
+For Opus, the prototype stays out of the runtime. Verify identical
+shader inputs and fixed offscreen readback before integrating any
+reuse. Coded Arms training used no skin calls in the measured window.
+Both GE suites passed 25/25 and both profile suites passed 19/19.
+The game runs were targeted profiling segments, without a full
+scenario sweep. No game rebuild or regeneration needed for #22.
