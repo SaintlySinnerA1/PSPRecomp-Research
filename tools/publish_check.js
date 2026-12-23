@@ -2,7 +2,7 @@
 // Publish check: run before every push (and before anything becomes public).
 //   node tools/publish_check.js            # files in the index (what a commit would hold)
 //   node tools/publish_check.js --staged   # only the files the next commit adds or changes
-//                                          # (the pre-commit hook: seconds instead of a minute)
+//                                          # (the pre-commit hook: a moment instead of seconds)
 //   node tools/publish_check.js --history  # every file in every commit of HEAD
 //   node tools/publish_check.js --history <rev>  # ... of <rev>
 //   node tools/publish_check.js --history <sha> --not --remotes
@@ -26,6 +26,25 @@ const staged = !history && process.argv.includes("--staged");
 const historyArgs = history ? process.argv.slice(process.argv.indexOf("--history") + 1) : [];
 if (history && !historyArgs.length) historyArgs.push("HEAD");
 const git = (...args) => execFileSync("git", args, { maxBuffer: 1 << 30 });
+
+// Many objects from one git process: starting git once per file or per commit
+// took minutes over the whole history. Calls each(id, bytes) for every id.
+function readObjects(ids, each) {
+    const kAtOnce = 200;
+    for (let i = 0; i < ids.length; i += kAtOnce) {
+        const part = ids.slice(i, i + kAtOnce);
+        const out = execFileSync("git", ["cat-file", "--batch"], { input: part.join("\n") + "\n", maxBuffer: 1 << 30 });
+        let at = 0;
+        for (const id of part) {
+            const eol = out.indexOf(10, at);
+            const head = out.subarray(at, eol).toString().split(" ");   // <id> <type> <size>
+            if (eol < 0 || head[0] !== id || head.length !== 3) throw new Error(`git cat-file: no object ${id}`);
+            const size = Number(head[2]);
+            each(id, out.subarray(eol + 1, eol + 1 + size));
+            at = eol + 1 + size + 1;
+        }
+    }
+}
 
 // Paths that are game data, recompiled code, dumps, credentials.
 const forbiddenPath = [
@@ -118,26 +137,28 @@ if (history) {
         problems.push("git user.email is not a GitHub no-reply address: new commits would carry it (git config user.email <id>+<user>@users.noreply.github.com)");
 }
 
+// What is wrong with a file's contents. Only the size and the kind of file
+// depend on where it is, so they are judged per path below.
 const blobsDone = new Map();
+readObjects([...new Set(entries.map((e) => e[1]))], (blob, data) => {
+    const binary = data.subarray(0, 8000).includes(0);
+    const found = [];
+    if (!binary) {
+        const text = data.toString("utf8");
+        for (const [re, why] of secretContent) if (re.test(text)) found.push(why);
+        const lower = text.toLowerCase();
+        for (const p of personal) if (lower.includes(p)) found.push("personal string (see private list)");
+    }
+    blobsDone.set(blob, { size: data.length, binary, found });
+});
 for (const [path, blob, where] of entries) {
     for (const [re, why] of forbiddenPath) if (re.test(path)) problems.push(`${where} ${path}: ${why}`);
-    let result = blobsDone.get(blob);
-    if (result === undefined) {
-        result = [];
-        const data = git("cat-file", "blob", blob);
-        const binary = data.subarray(0, 8000).includes(0);
-        if (data.length > kMaxBytes && !allowedBinary.some((re) => re.test(path)))
-            result.push(`large file (${(data.length / 1048576).toFixed(1)} MB)`);
-        if (binary && !allowedBinary.some((re) => re.test(path)) && !/\.(png|jpg|ico|ttf|otf)$/i.test(path))
-            result.push("binary file not on the allow list");
-        if (!binary) {
-            const text = data.toString("utf8");
-            for (const [re, why] of secretContent) if (re.test(text)) result.push(why);
-            const lower = text.toLowerCase();
-            for (const p of personal) if (lower.includes(p)) result.push("personal string (see private list)");
-        }
-        blobsDone.set(blob, result);
-    }
+    const { size: bytes, binary, found } = blobsDone.get(blob);
+    const result = [...found];
+    if (bytes > kMaxBytes && !allowedBinary.some((re) => re.test(path)))
+        result.push(`large file (${(bytes / 1048576).toFixed(1)} MB)`);
+    if (binary && !allowedBinary.some((re) => re.test(path)) && !/\.(png|jpg|ico|ttf|otf)$/i.test(path))
+        result.push("binary file not on the allow list");
     for (const r of result) problems.push(`${where} ${path}: ${r}`);
     // Game screenshots are allowed only as evidence: in docs/evidence/, small
     // (PSP resolution), and each one listed in docs/evidence/README.md.

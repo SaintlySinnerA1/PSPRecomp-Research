@@ -54,7 +54,7 @@ FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --prune-empty \
     --index-filter "git rm -r -q --cached --ignore-unmatch $strip" -- "$@"
 rm -rf .git/refs/original
 git reflog expire --expire=now --all
-git gc -q --prune=now --aggressive
+git gc -q --prune=now
 
 for b in "$@"; do
     git checkout -q "$b"
