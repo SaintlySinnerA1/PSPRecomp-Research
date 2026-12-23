@@ -62,6 +62,7 @@ void maps_hold() {
             for (const int to : guild_links(t.map, area)) {
                 check(to != 98, "no monster goes to the camp");
                 check(!guild_links(t.map, to).empty(), "every area leads on");
+                check(to != 98 && to != 140, "no monster in the camp");
             }
     Guild g;
     guild_found(g, 9u, kSizes);

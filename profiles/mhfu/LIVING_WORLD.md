@@ -207,7 +207,8 @@ that are out there are there too (`host/mhfu_field.cpp`):
 They are never in a party slot: the quest, the screen and the multiplayer code
 do not know them.
 
-**Acceptance criteria, with evidence** (all with the training quest's Giadrome):
+**Acceptance criteria, with evidence** (with the training quest's Giadrome, but
+for the row on the other five):
 
 | Criterion | Evidence |
 |---|---|
@@ -216,6 +217,8 @@ do not know them.
 | One state, both ways | `field_left`: 74 at vblank 2400, 51 at 4200, the player goes back to camp at 4555, the party slays it without them on the same health; killed out of sight, the quest is cleared too (pf_f) |
 | Their blows are the game's | pm_g, pm_w: the monster flinches (motion 1030) each time their blows add up to 80: 166 to 82, 82 to 2, 218 to 138 |
 | They remember the player | `field_party` watched, `field_help` helped (the hunt autopilot fights too; control without it: not), `field_left` left; CTest `mhfu_guild`, `mhfu_talk` |
+| The other five, each in a village quest of its own | blows given / taken: Hermitaur 38 / 14, Blangonga 5 / 12, Khezu 96 / 61, Monoblos 25 / 50, Tigrex 43 / 30; the Hermitaur and the Blangonga brought in by `PSPRECOMP_MHFU_SUMMON`, the others met where they live. `field_monoblos`: 5 / 16; control without the fix of the hit list: 0 / 19 |
+| They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
 
@@ -226,8 +229,13 @@ do not know them.
 - Captures count for nothing to them: the background goes on.
 - Travelling between the four regions in one quest changes the individual, and
   with it the health a party finds; not tested together.
-- Tried with the Giadrome only. Where the others can be hit is read from the
-  game's own list, but no fight with them has been seen yet.
+- The Khezu and Tigrex fights were watched for two to three minutes, not to the
+  end; the Monoblos carted its party three times (gear level 9), and a Khezu the
+  background had nearly finished died to their blows (fm_khezu2_end).
+- In the field a party is slower than in the background: it is thrown, runs and
+  drinks (Tigrex, fm_tigrex: 1.6 of its health a second, 2.2 out of sight).
+- Where the way in ends below a cliff (the snowy peak), they are at the top a
+  few seconds later: the climb itself is not shown.
 - Under a fifth of its health the game gives a monster 15% back as it picks its
   next move. With a party at it that is taken away again: at their pace it
   would never fall.
@@ -239,4 +247,4 @@ went before the end. The hunters say so for an hour of play: thanks, a "did you
 like the show?", or "you left us alone with that Giadrome". Pokke hears of the
 help too. Kept in the save.
 
-**Next.** The same with the other five monsters, and gunners.
+**Next.** Gunners and bows.

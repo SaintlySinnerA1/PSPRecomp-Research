@@ -1208,7 +1208,12 @@ public:
             std::int32_t here = -1;
             const std::uint32_t hunter = hunter_object(m);
             static const char *summon_in = std::getenv("PSPRECOMP_MHFU_SUMMON_IN");   // =area: only there
-            if (hunter != 0u && area_id(here) && here != 139 && (summon_in == nullptr || std::atoi(summon_in) == here))
+            static const int summon_after = [] { const char *v = std::getenv("PSPRECOMP_MHFU_SUMMON_AFTER"); return v != nullptr ? std::atoi(v) : 0; }();   // =vblanks in this area first
+            static std::int32_t been_in = -1;
+            static int been_for = 0;
+            if (hunter == 0u || !area_id(here)) here = -1;
+            if (here != been_in) { been_in = here; been_for = 0; } else ++been_for;
+            if (hunter != 0u && area_id(here) && here != 139 && been_for >= summon_after && (summon_in == nullptr || std::atoi(summon_in) == here))
                 for (const std::uint32_t monster : monster_objects(m)) {
                     const int kind = m.aot_load8(monster + kMonsterKind);
                     if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) continue;

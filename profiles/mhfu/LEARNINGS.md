@@ -5503,3 +5503,32 @@ MHFU 38/38 (sweep tag lane1).
   differ in 24 of 29 pictures by a villager or an animal some frames on in its
   motion (chance, two sets of outcomes). Make three runs, one with the lane and
   two without, and take the better match: 27 of 29, as before.
+
+## 2026-12-23: The other five monsters
+
+- **Each big monster has its own overlay,** above 0x09D00000, and its list of
+  places to be hit is in there (Khezu 0x09D2F970, Monoblos 0x09D2B698, Tigrex
+  0x09D58DD0). Hermitaur, Blangonga and Giadrome have theirs in the quest
+  overlay (0x09BC....). A limit at 0x09D00000 in `body_of` left the first three
+  without a body: the hunters stood ready, were hit, and never swung.
+- **The Desert by night** is the day's areas minus 94 (47 to 56 for 141 to 150),
+  the camp 45 for 140: the exits are the same to the unit. **140 is the camp:**
+  the guild had it as a hunting ground.
+- **`PSPRECOMP_MHFU_SUMMON` can freeze a monster.** The game puts it at its own
+  entry place of that area and it stays there: the Khezu in the lake of 99
+  (y -236), the Monoblos under the sand of 141 (y -1000). Hermitaur and
+  Blangonga come round. For the others lead the player to where they live:
+  `PSPRECOMP_HUNT` with `_WARP=1 _ATTACK=0 _RANGE=900`. `_SUMMON_AFTER=N`
+  waits until the player has been in the area for N vblanks.
+- **Quests used** (saves): Khezu save_cleared19, Blangonga 34, Hermitaur 25 card
+  8, Monoblos 36 card 6 (Battle of the Blos, night), Tigrex 50 (Absolute Power,
+  night; it is met in 106 at about vblank 34,000 after the game's own entrance).
+- Regression `field_monoblos`; control with the old limit: 0 blows given.
+- **No way up the peak.** The exits of 97 / 106 are at y -230 and -640, the
+  peak at 300: no walkable link. Hunters back from the camp stood below for good
+  (fm_tigrex: health still at 1472 for 5,000 vblanks, which first looked like
+  a slow fight). They now go to the nearest ground from where the monster can be
+  walked to. Without a way they also looked for one at every vblank: now three
+  times a second.
+- `elderquest` can fail by chance: the hunt bot follows a wandering Popo past
+  the scene's end (failed once in the sweep of 02:45, passed again after).

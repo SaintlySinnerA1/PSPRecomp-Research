@@ -214,11 +214,11 @@ const std::vector<GuildTarget> &guild_targets() {
 const char *guild_map_name(int map) { return map == 0 ? "Snowy Mountains" : "Desert"; }
 
 // As the game's own exit lists have them (logged by the hunt autopilot, runs
-// khezu4 and on; Desert in LEARNINGS 2026-12-13). The camp is left out.
+// khezu4 and on; Desert in LEARNINGS 2026-12-13). The camps, 98 and 140, are left out.
 const std::vector<int> &guild_links(int map, int area) {
     static const std::map<int, std::vector<int>> links[2] = {
         {{92, {93, 99}}, {93, {92, 94, 100}}, {94, {93, 95}}, {95, {94, 96, 99}}, {96, {95, 97, 100}}, {97, {96, 100}}, {99, {92, 95}}, {100, {93, 96, 97}}},
-        {{140, {141, 144}}, {141, {140, 147}}, {142, {143, 144, 150}}, {143, {141, 142}}, {144, {142, 145, 147}}, {145, {144, 150}}, {147, {141, 144}}, {150, {145, 142}}}};
+        {{141, {147}}, {142, {143, 144, 150}}, {143, {141, 142}}, {144, {142, 145, 147}}, {145, {144, 150}}, {147, {141, 144}}, {150, {145, 142}}}};
     const auto &m = links[map == 0 ? 0 : 1];
     const auto it = m.find(area);
     return it != m.end() ? it->second : m.begin()->second;

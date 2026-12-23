@@ -862,6 +862,24 @@
             TimeoutMin = 20
         },
         @{
+            # A big monster, in the Desert by night: its areas have other
+            # numbers than by day, and where it can be hit is listed in its own
+            # overlay (above 0x09D00000). The hunt autopilot only leads the
+            # player there (no attack).
+            Name     = 'field_monoblos'
+            Stop     = 28000
+            FromSave = 'save_cleared36'
+            Script   = '@monoblos_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(27000)
+            Expect   = @('monster is party 0''s: health \d+ of 2400', 'party 0 in area 48, 3 of them, fighting', 'hunter \d is hit', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
             # The player watches for a while and goes back to camp: the
             # background finishes the hunt on the same health, the quest's
             # monster falls with it, and the hunters remember who left.

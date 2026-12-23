@@ -90,15 +90,15 @@ float girth(int kind) {
 }
 
 struct Place { float x, y, z, r; int bone, part; };
-// The body of a monster as it stands now.
-void body_of(const GuestMemory &m, std::uint32_t monster, std::vector<Place> &out) {
-    out.clear();
+// The body of a monster as it stands now. The list of a big one is in its own
+// overlay (Khezu 0x09D2F970, Tigrex 0x09D58DD0). Without a list: one ball.
+void places_of(const GuestMemory &m, std::uint32_t monster, std::vector<Place> &out) {
     const std::uint32_t bones = m.load32(monster + kObjBones);
     std::uint32_t at = m.load32(kPlaces + m.load8(monster + kObjKind) * kPlacesPerKind + 0x50u);
-    if (at < 0x09A00000u || at >= 0x09D00000u || bones < 0x08800000u || bones >= 0x0C000000u) return;
+    if (at < 0x09A00000u || at >= 0x0A000000u || bones < 0x08800000u || bones >= 0x0C000000u) return;
     for (int n = 0; n < 40 && static_cast<std::int16_t>(m.load16(at)) >= 0; ++n, at += kPlaceSize) {
         const int bone = m.load16(at);
-        if (bone >= 0x7D || m.load16(at + 2u) != 0u) continue;
+        if (bone >= 0x7D || m.load16(at + 2u) != 0u || !(loadf(m, at + 0xCu) > 0.0f)) continue;
         const std::uint32_t mat = bones + static_cast<std::uint32_t>(bone) * kBoneSize + kBoneMatrix;
         for (std::uint32_t p = 0x10u; p <= 0x1Cu; p += 0xCu) {
             const float px = loadf(m, at + p), py = loadf(m, at + p + 4u), pz = loadf(m, at + p + 8u);
@@ -107,6 +107,13 @@ void body_of(const GuestMemory &m, std::uint32_t monster, std::vector<Place> &ou
             out.push_back({on(0u), on(4u), on(8u), loadf(m, at + 0xCu), bone, m.load16(at + 6u) & 7});
         }
     }
+}
+void body_of(const GuestMemory &m, std::uint32_t monster, std::vector<Place> &out) {
+    out.clear();
+    places_of(m, monster, out);
+    if (!out.empty()) return;
+    const float r = girth(m.load8(monster + kObjKind)) * 0.5f;
+    out.push_back({loadf(m, monster + kObjAt), loadf(m, monster + kObjAt + 4u) + r, loadf(m, monster + kObjAt + 8u), r, 0, 0});
 }
 // The place nearest to a point, and how far off its skin is.
 const Place *nearest(const std::vector<Place> &body, float x, float y, float z, float &gap) {
@@ -149,6 +156,7 @@ struct FieldHunter {
     std::vector<host::Vec3> path;
     std::size_t step = 0;
     int path_age = 1000, lost = 0;
+    int no_way = 0;               // tries in a row that found no way
     int play_every = 0;           // Pose: the next motion every so many vblanks
 };
 
@@ -186,9 +194,10 @@ int between(int least, int most) {
     return least + static_cast<int>((g_dice >> 8) % static_cast<std::uint32_t>(most - least + 1));
 }
 
-// The guild counts the Snowy Mountains by day; the night's areas lie nine on.
-int by_day(int area) { return area >= 101 && area <= 109 ? area - 9 : area; }
-int map_of(int area) { return by_day(area) >= 92 && by_day(area) <= 100 ? 0 : area >= 140 && area <= 150 ? 1 : -1; }
+// The guild counts areas by day. The Snowy Mountains' night areas lie nine on;
+// the Desert's 94 back, its camp 45 for 140 (the exits are the same to the unit).
+int by_day(int area) { return area >= 101 && area <= 109 ? area - 9 : area == 45 ? 140 : area >= 47 && area <= 56 ? area + 94 : area; }
+int map_of(int area) { return by_day(area) >= 92 && by_day(area) <= 100 ? 0 : by_day(area) >= 140 && by_day(area) <= 150 ? 1 : -1; }
 
 // The area the player is in: its floor, to stand on, and a grid of where one
 // can walk (the test autopilot's own).
@@ -295,11 +304,13 @@ bool go(FieldHunter &h, float x, float y, float z, float near, bool drawn) {
     const float dx = x - h.x, dz = z - h.z, d = std::hypot(dx, dz);
     if (d <= near) return true;
     const int moving = drawn ? kRunDrawn : kRun;
-    if (++h.path_age > 40 || h.step >= h.path.size()) {
+    // Without a way, look again three times a second, not at every vblank.
+    if (++h.path_age > 40 || (h.step >= h.path.size() && (!h.path.empty() || h.path_age > 20))) {
         h.path_age = between(0, 10);
         h.step = 0;
         if (!g_ground.grid.find_path({h.x, h.y, h.z}, {x, y, z}, h.path)) h.path.clear();
         h.lost = h.path.empty() ? h.lost + 1 : 0;
+        h.no_way = h.path.empty() ? h.no_way + 1 : 0;
     }
     while (h.step < h.path.size() && std::hypot(h.path[h.step].x - h.x, h.path[h.step].z - h.z) < 30.0f) ++h.step;
     if (h.step >= h.path.size()) { h.motion = drawn ? kReady : kIdle; return false; }
@@ -310,6 +321,26 @@ bool go(FieldHunter &h, float x, float y, float z, float near, bool drawn) {
     h.z += pz / pd * std::min(speed, pd);
     h.motion = moving;
     return false;
+}
+
+// Up a cliff (or down): to the ground nearest to the hunter from where one can
+// walk to (x, y, z). The way in can end below the monster's ground: the snowy
+// peak (97, 106) is climbed to from both sides. They are not seen climbing.
+void climb(FieldHunter &h, float x, float y, float z) {
+    h.no_way = 0;
+    host::Vec3 goal{};
+    if (!g_ground.grid.snap({x, y, z}, 600.0f, goal)) return;
+    for (int k = 20; k >= 1; --k) {
+        const float s = static_cast<float>(k) / 20.0f;
+        host::Vec3 on{};
+        std::vector<host::Vec3> path;
+        if (!g_ground.grid.snap({goal.x + (h.x - goal.x) * s, goal.y, goal.z + (h.z - goal.z) * s}, 150.0f, on) || !g_ground.grid.find_path(on, goal, path)) continue;
+        std::fprintf(stderr, "[field] vblank %lld: hunter %d climbs from (%.0f, %.0f, %.0f) to (%.0f, %.0f, %.0f)\n", g_vblank, h.guild, h.x, h.y, h.z, on.x, on.y, on.z);
+        h.x = on.x; h.y = on.y; h.z = on.z;
+        h.angle = std::atan2(h.x - x, h.z - z);
+        h.path_age = 1000;
+        return;
+    }
 }
 
 // Not into one another, the player or the monster.
@@ -615,7 +646,8 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
         case Do::Come: {
             const float d = std::hypot(sx - h.x, sz - h.z);
             if (!go(h, sx, my, sz, 35.0f, d < 500.0f)) {
-                if (h.lost > 2) { h.angle += 1.3f; h.lost = 0; h.path_age = 1000; }   // no way to that side
+                if (h.no_way >= 6) climb(h, mx, my, mz);
+                else if (h.lost > 1) { h.angle += 1.3f; h.lost = 0; }   // no way to that side
                 break;
             }
             start(h, Do::Ready);
@@ -690,10 +722,10 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             break;
         case Do::Cheer:
             h.motion = h.t < h.wait ? kReady : h.t < h.wait + 192 ? kCheers : kIdle;
-            if (h.t > h.wait + 700) leave(f, h, 98);   // to the camp
+            if (h.t > h.wait + 700) leave(f, h, map_of(f.area) == 1 ? 140 : 98);   // to the camp
             break;
         case Do::Leave:
-            if (h.t > 1800 || h.lost > 20 || go(h, h.to_x, h.to_y, h.to_z, 80.0f, false)) away(m, h);
+            if (h.t > 1800 || h.lost > 5 || go(h, h.to_x, h.to_y, h.to_z, 80.0f, false)) away(m, h);
             break;
     }
     if (h.doing == Do::Away) return;
@@ -741,7 +773,8 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
             host::Vec3 door{}, out{};
             const std::vector<int> &links = guild_links(map_of(f.area), hunt.area);
             const int next = links[static_cast<std::size_t>(between(0, static_cast<int>(links.size()) - 1))];
-            const bool walked_in = g_area_for > 600 || here.crossing;   // the player was here first
+            static const bool by_door = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_DOOR"); return v != nullptr && *v == '1'; }();   // test
+            const bool walked_in = by_door || g_area_for > 600 || here.crossing;   // the player was here first
             const bool has_door = exit_to(f, -1, door);
             if (here.crossing) here.area = next;
             each([&](FieldHunter &h, const GuildHunter &o) {
