@@ -1,0 +1,117 @@
+#pragma once
+// Living World, milestone 04, first part (the owner's design, 2026-12-22):
+// the village's hunters live in the background. They take quests, hunt, win
+// or lose, earn, buy gear and get hurt whether or not anyone looks; Pokke
+// shows what came of it after the next load. Plain records and rules, no
+// game memory, so all of it runs in a test (profiles/mhfu/tests/guild_test.cpp).
+//
+// Time is play time: seconds in the village, the Guild Hall or on a quest.
+// Nothing happens while the game is off. Everything runs on a fixed 10 s
+// tick, so the same time in one step or in a thousand gives the same guild.
+//
+// A hunt is played out as one goes: the party walks to the monster, fights
+// it, loses it when it moves to a neighbouring area (the maps' own links),
+// follows; whoever goes down is carted to camp, the third cart or the fiftieth
+// minute ends it. How long it takes and how it ends come out of the hunters'
+// skill, weapons and armour against the monster.
+//
+// The monsters, their species numbers and the maps are the game's. How strong
+// each is here (level, work) is this mod's own measure, not the game's HP.
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace mhfu {
+
+namespace guild {
+constexpr int kTick = 10;
+constexpr int kFull = 1000;               // a hunter's health, a monster's
+constexpr int kTimeLimit = 50 * 60;
+constexpr int kCarts = 3;
+constexpr int kPotions = 10;
+constexpr int kRestLeast = 120, kRestMost = 360;   // at home between quests
+constexpr int kNewsFor = 600;             // back, unseen: this long the Elder has not heard yet
+constexpr int kLaidUp = 900;              // hurt badly: not seen for this long
+constexpr int kRankLevels = 10;           // gear levels to a rank: 0-9 low, 10-19 high, 20-29 G
+constexpr int kTopLevel = 3 * kRankLevels - 1;
+}  // namespace guild
+
+struct GuildHunter {
+    int id{0};
+    int party{0};
+    bool female{false};
+    std::uint32_t look{0};   // which of the sets of its level it wears
+    int skill{20};           // 0 to 100
+    int weapon{0}, armour{0};  // gear levels, 0 to kTopLevel
+    int money{0};
+    int health{guild::kFull};
+    int potions{guild::kPotions};
+    long long back_at{0};    // in a hunt: carted, in the fight again from then on
+    long long hurt_until{0}; // laid up at home until then
+    bool along{false};       // went on the party's hunt (hurt ones stay behind)
+    int won{0}, lost{0}, carts{0};
+};
+
+enum class PartyState { Home, Out, Back };   // Back: returned, the news not told yet
+
+struct GuildHunt {
+    int target{-1};          // in guild_targets()
+    int rank{0};             // 0 low, 1 high, 2 G
+    int area{-1};            // stage number, where the monster is
+    int health{0};           // the monster's, of kFull
+    int left{0};             // what a tick's work left over (thousandths)
+    long long started{0};
+    long long found_at{0};   // the party is with it from then on
+    long long moves_at{0};
+    int carts{0};
+};
+
+struct GuildParty {
+    int id{0};
+    PartyState state{PartyState::Home};
+    long long due{0};        // Home: sets off; Back: the news is old
+    GuildHunt hunt;          // Out: the one going on; else the last one
+    bool won{false};         // of the last one
+};
+
+struct Guild {
+    long long time{0};
+    std::uint32_t dice{0x4755494Cu};
+    std::vector<GuildHunter> hunters;
+    std::vector<GuildParty> parties;
+};
+
+struct GuildTarget {
+    const char *name;
+    int kind;        // the game's species number
+    int map;         // 0 Snowy Mountains, 1 Desert
+    int level;       // within a rank
+    int work;        // minutes for one even hunter
+};
+const std::vector<GuildTarget> &guild_targets();
+const char *guild_map_name(int map);
+// The areas a map's area leads to (not the camp). Snowy Mountains by day.
+const std::vector<int> &guild_links(int map, int area);
+
+using GuildNote = std::function<void(const std::string &text)>;
+
+// The first guild: a party for each size.
+void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes);
+// Lets `seconds` pass. watched: the village is on screen, so parties leave
+// and tell their news there (guild_set_off, guild_told), not by themselves.
+void guild_pass(Guild &g, int seconds, bool watched, const GuildNote &note);
+// A party at home goes out on a quest now. False if it cannot.
+bool guild_set_off(Guild &g, int party, const GuildNote &note);
+// A party that is back has told the Elder.
+void guild_told(Guild &g, int party);
+bool guild_fit(const Guild &g, const GuildHunter &h);
+int guild_rank(const GuildHunter &h);   // by its armour
+std::string guild_hunt_text(const GuildHunt &h);   // "a high rank Khezu in the Snowy Mountains"
+
+// The save, one record a line.
+std::string guild_write(const Guild &g);
+bool guild_read(const std::string &text, Guild &g);
+
+}  // namespace mhfu

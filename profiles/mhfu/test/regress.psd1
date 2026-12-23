@@ -761,6 +761,38 @@
             TimeoutMin = 20
         },
         @{
+            # The background hunters (host/mhfu_guild.cpp, LEARNINGS 2026-12-22
+            # "Hunts nobody sees"): 43 minutes passed before the village is made
+            # up. Party 0 lost and one of its three is laid up: two come in and
+            # tell the Elder; the cottage's two won theirs. Control
+            # PSPRECOMP_MHFU_WORLD_GUILD=0: none of these lines.
+            Name     = 'village_guild'
+            Stop     = 7600
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
+            ShotAt   = @(7500)
+            Expect   = @('party 0: back, lost, 2 of 3 fit', 'party 2: back, won, 2 of 2 fit', 'tells the Elder of a quest failed \(2 in the party\)', 'tells the Elder of a quest done \(2 in the party\)')
+            Forbid   = @('/(sunk|above)\d+', 'tells the Elder of a quest failed \(3', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The same with a load in it: two hours pass while the player is in
+            # the house. Outside again, hunters wear what they bought meanwhile.
+            Name     = 'village_guild_gear'
+            Stop     = 8600
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;b32768;u7600;10000,10500;10250,10150;10250,10000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '3'; PSPRECOMP_MHFU_GUILD_TEST = '2600:7200' }
+            ShotAt   = @(8500)
+            Expect   = @('stage: stage139 -> stage066[\s\S]*test: 7200 s pass[\s\S]*buys armour, level \d+[\s\S]*stage: stage066 -> stage139[\s\S]*wears new armour: level \d+, was \d+')
+            Forbid   = @('wears new armour[\s\S]*stage: stage139 -> stage066', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # 'abandon' with PSPRECOMP_MHFU_VILLAGE=1: the armoured hunters'
             # bodies leave the object groups before the game frees them on the
             # way out to the quest (it freed one into its own heap and crashed,

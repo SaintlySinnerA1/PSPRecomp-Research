@@ -1,0 +1,163 @@
+// The village's hunters in the background (host/mhfu_guild.hpp), without the game.
+
+#include "../../../tests/host_check.hpp"
+#include "mhfu_guild.hpp"
+
+#include <algorithm>
+
+using namespace mhfu;
+using namespace mhfu::guild;
+
+namespace {
+
+const GuildNote kQuiet = [](const std::string &) {};
+const std::vector<int> kSizes = {3, 2, 2, 2};
+
+// One party of `size` with this gear, sent out until `hunts` are done.
+struct Tally { int won = 0, lost = 0; long long minutes = 0; };
+Tally send(std::uint32_t seed, int size, int gear, int skill, int target, int rank, int hunts) {
+    Tally out;
+    for (int k = 0; k < hunts; ++k) {
+        Guild g;
+        guild_found(g, seed + static_cast<std::uint32_t>(k) * 7919u, {size});
+        for (GuildHunter &h : g.hunters) { h.weapon = h.armour = gear; h.skill = skill; }
+        check(guild_set_off(g, 0, kQuiet), "a party at home sets off");
+        g.parties[0].hunt.target = target;
+        g.parties[0].hunt.rank = rank;
+        const long long from = g.time;
+        while (g.parties[0].state == PartyState::Out) {
+            guild_pass(g, kTick, true, kQuiet);
+            check(g.time - from <= kTimeLimit + kTick, "no hunt goes on past the time limit");
+        }
+        ++(g.parties[0].won ? out.won : out.lost);
+        out.minutes += (g.time - from) / 60;
+    }
+    return out;
+}
+
+void same_however_cut() {
+    Guild a, b;
+    guild_found(a, 5u, kSizes);
+    guild_found(b, 5u, kSizes);
+    guild_pass(a, 36000, false, kQuiet);
+    for (int left = 36000, step = 1; left > 0; left -= step, step = step % 97 + 3) guild_pass(b, std::min(step, left), false, kQuiet);
+    check(guild_write(a) == guild_write(b), "the same time in small steps gives the same guild");
+    Guild c;
+    guild_found(c, 6u, kSizes);
+    guild_pass(c, 36000, false, kQuiet);
+    check(guild_write(a) != guild_write(c), "another seed gives another");
+}
+
+void strength_counts() {
+    const Tally even = send(1u, 2, 4, 40, 2, 0, 200), better = send(1u, 2, 9, 40, 2, 0, 200), worse = send(1u, 2, 0, 10, 5, 0, 200), three = send(1u, 3, 4, 40, 2, 0, 200),
+                old_hand = send(1u, 2, 4, 95, 2, 0, 200);
+    check(better.won > even.won && even.won > worse.won, "better gear wins more often");
+    check(better.minutes < even.minutes && three.minutes < even.minutes && old_hand.minutes < even.minutes, "gear, company and skill make it shorter");
+    check(even.won > 100 && worse.lost > 100, "an even party mostly wins, one far too weak mostly loses");
+}
+
+void maps_hold() {
+    for (const GuildTarget &t : guild_targets())
+        for (int area = 0; area < 200; ++area)
+            for (const int to : guild_links(t.map, area)) {
+                check(to != 98, "no monster goes to the camp");
+                check(!guild_links(t.map, to).empty(), "every area leads on");
+            }
+    Guild g;
+    guild_found(g, 9u, kSizes);
+    std::vector<int> area(4, -1);
+    int moves = 0;
+    for (int k = 0; k < 20000; ++k) {
+        guild_pass(g, kTick, false, kQuiet);
+        for (std::size_t p = 0; p < 4u; ++p) {
+            const GuildParty &party = g.parties[p];
+            if (party.state != PartyState::Out) { area[p] = -1; continue; }
+            if (area[p] >= 0 && area[p] != party.hunt.area) {
+                const auto &links = guild_links(guild_targets()[static_cast<std::size_t>(party.hunt.target)].map, area[p]);
+                check(std::find(links.begin(), links.end(), party.hunt.area) != links.end(), "a monster goes only where the map leads");
+                ++moves;
+            }
+            area[p] = party.hunt.area;
+        }
+    }
+    check(moves > 100, "monsters move about");
+}
+
+void seen_and_unseen() {
+    Guild g;
+    guild_found(g, 3u, kSizes);
+    guild_pass(g, 7200, true, kQuiet);
+    for (const GuildParty &p : g.parties) check(p.state == PartyState::Home, "on screen no party leaves by itself");
+    check(guild_set_off(g, 1, kQuiet) && !guild_set_off(g, 1, kQuiet), "it leaves once");
+    while (g.parties[1].state == PartyState::Out) guild_pass(g, kTick, true, kQuiet);
+    guild_pass(g, 7200, true, kQuiet);
+    check(g.parties[1].state == PartyState::Back, "on screen the news waits to be told");
+    const int before = g.hunters[3].money;
+    guild_told(g, 1);
+    check(g.parties[1].state == PartyState::Home && g.parties[1].due > g.time, "told: home, with a rest");
+    check(g.hunters[3].money <= before, "and the money is spent at home, not on the way");
+    guild_pass(g, 3600, false, kQuiet);
+    int hunts = 0;
+    for (const GuildHunter &h : g.hunters) hunts += h.won + h.lost;
+    check(hunts > 4, "unseen they come and go by themselves");
+}
+
+void hurt_stay_behind() {
+    Guild g;
+    guild_found(g, 4u, {3});
+    g.hunters[1].hurt_until = 100;
+    check(guild_set_off(g, 0, kQuiet) && g.hunters[0].along && !g.hunters[1].along, "one laid up stays behind");
+    while (g.parties[0].state == PartyState::Out) guild_pass(g, kTick, true, kQuiet);
+    check(g.hunters[1].won + g.hunters[1].lost == 0 && g.hunters[0].won + g.hunters[0].lost == 1, "and has no part in it, well again or not");
+    Guild two;
+    guild_found(two, 4u, {2});
+    two.hunters[0].hurt_until = 100000;
+    check(!guild_set_off(two, 0, kQuiet), "of two, the other waits");
+}
+
+void long_run() {
+    int won = 0, lost = 0;
+    for (std::uint32_t seed = 1; seed <= 10u; ++seed) {
+        Guild g;
+        guild_found(g, seed, kSizes);
+        std::vector<int> worn;
+        for (const GuildHunter &h : g.hunters) worn.push_back(h.armour);
+        guild_pass(g, 72000, false, kQuiet);
+        bool grew = false;
+        for (std::size_t k = 0; k < g.hunters.size(); ++k) {
+            const GuildHunter &h = g.hunters[k];
+            check(h.armour >= worn[k] && h.armour <= kTopLevel && h.money >= 0 && h.skill <= 100, "gear only gets better, within its bounds");
+            grew = grew || h.armour > worn[k];
+            won += h.won;
+            lost += h.lost;
+        }
+        check(grew, "in 20 hours someone has new armour");
+    }
+    check(won > 2 * lost && lost * 12 > won, "over a long time most hunts are won, not all");
+}
+
+void save() {
+    Guild g, back;
+    guild_found(g, 11u, kSizes);
+    guild_pass(g, 5000, false, kQuiet);
+    check(guild_read(guild_write(g), back) && guild_write(back) == guild_write(g), "a save reads back the same");
+    guild_pass(g, 5000, false, kQuiet);
+    guild_pass(back, 5000, false, kQuiet);
+    check(guild_write(back) == guild_write(g), "and goes on the same");
+    const std::string kept = guild_write(g);
+    check(!guild_read("mhfu-guild 2\ntime 0 1\n", g) && !guild_read("", g) && !guild_read("mhfu-guild 1\ntime 5 1\nparty 0 1 0 0 99 0 94 5 0 0 0 0 0\n", g), "another version or a broken save is refused");
+    check(guild_write(g) == kept, "and leaves the guild as it was");
+}
+
+}  // namespace
+
+int main() {
+    same_however_cut();
+    strength_counts();
+    maps_hold();
+    seen_and_unseen();
+    hurt_stay_behind();
+    long_run();
+    save();
+    return 0;
+}

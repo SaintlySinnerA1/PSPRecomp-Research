@@ -12,6 +12,7 @@
 #include "psprecomp/guest_memory.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <vector>
 
 namespace mhfu {
@@ -29,6 +30,8 @@ struct WorldFrame {
 };
 
 bool world_enabled();
+// Where the mode keeps its own saves (SAVEDATA/LivingWorld, beside the game's).
+std::filesystem::path world_save_folder();
 // Once per vblank, after the adapter's own work. Draws the world's on-screen
 // parts (region banner, travel menu, inspector) into the mod HUD.
 void world_vblank(const WorldFrame &frame);

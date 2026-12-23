@@ -52,6 +52,8 @@ psprecomp_add_game(
         host/mhfu_camera.cpp     # mouse camera
         host/mhfu_controls.cpp   # modern keyboard and mouse layout
         host/mhfu_world.cpp      # Living World mode (regions, travel)
+        host/mhfu_guild.cpp      # the village's hunters and their quests, unseen
+        host/mhfu_guild_host.cpp # the same, run by the game's clock and saved
         host/mhfu_ecology.cpp    # what changes in its regions meanwhile
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
         host/mhfu_people.cpp     # room for more than 20 people in the village

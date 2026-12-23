@@ -96,10 +96,13 @@ resolution, widescreen and a mouse camera. Since then the work is
   the camera has weight: eased turns, a trail, a swing in behind a running
   hunter, wheel zoom in town, and the view stays on the hunter after a
   turn (`host/mhfu_camera.cpp`).
-- **Living World** (milestones 01 and 02, 2026-12-19; 03, 2026-12-22): four
+- **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
+  04, 2026-12-22): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
   small-monster populations, regions that change on the quest clock while
-  the hunter is elsewhere, its own world save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
+  the hunter is elsewhere, nine hunters who hunt, win, lose, buy armour and
+  get hurt in the background, with the outcome shown in Pokke, its own world
+  save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
   [LIVING_WORLD.md](profiles/mhfu/LIVING_WORLD.md)).
 - **Lively Pokke** (2026-12-19): villagers and NPC hunters in the game's real
   armour sets act out scenes in the village and the Guild Hall
@@ -212,9 +215,12 @@ change to shared code is checked against it.
    (2026-12-22): hunters' choices and hunts run in the background, and Pokke
    shows the results after a load (new armour, a cheer, someone missing). A
    hunt goes from area to area as a real one does, for as long as the
-   hunters' experience, gear and the monster make it. First background quests
-   with results in Pokke, then meeting a party in the field, then fighting
-   beside it, with one state of the fight handed over both ways.
+   hunters' experience, gear and the monster make it. Background quests with
+   results in Pokke are done (2026-12-22, LEARNINGS "Hunts nobody sees";
+   play test open). Next, the owner's idea of the same night: people talk
+   about what happened to them (new armour, a hunt, food, places). Then
+   meeting a party in the field, then fighting beside it, with one state of
+   the fight handed over both ways.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

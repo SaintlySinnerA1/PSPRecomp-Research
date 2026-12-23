@@ -17,6 +17,7 @@
 #include "mhfu_lane.hpp"
 #include "mhfu_people.hpp"
 #include "mhfu_stage_edit.hpp"
+#include "mhfu_guild_host.hpp"
 
 #include "mhfu_overlays.hpp"
 #include "psprecomp/guest_memory.hpp"
@@ -727,6 +728,13 @@ struct Actor {
     int body = -1;                 // in g_bodies; -1 none yet, -2 none to be had
     int tier = 0;                  // 0 low, 1 high, 2 G rank
     bool female = false;
+    // One of the background hunters (mhfu_guild.hpp): what it wore when the
+    // scene was loaded, which is what it wears until the next load.
+    int guild = 0;                 // its id there, 0 none
+    int guild_party = -1;
+    int gear = 0;                  // its armour's level
+    std::uint32_t look = 0u;
+    bool redress = false;          // the scene was built again: new clothes, if it bought any
 };
 std::map<int, Actor> g_actors;     // by plan_key(scene, record)
 std::map<int, Group> g_groups;
@@ -1158,15 +1166,34 @@ bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int 
     return true;
 }
 
+// ---- The background hunters (mhfu_guild.hpp) ------------------------------------
+const GuildHunter *guild_hunter(const Actor &a) {
+    const Guild *g = a.guild > 0 ? guild_live() : nullptr;
+    if (g != nullptr) for (const GuildHunter &h : g->hunters) if (h.id == a.guild) return &h;
+    return nullptr;
+}
+const GuildParty *guild_party(const Actor &a) {
+    const Guild *g = a.guild > 0 ? guild_live() : nullptr;
+    if (g != nullptr) for (const GuildParty &p : g->parties) if (p.id == a.guild_party) return &p;
+    return nullptr;
+}
+bool laid_up(const Actor &a) {
+    const GuildHunter *h = guild_hunter(a);
+    return h != nullptr && !guild_fit(*guild_live(), *h);
+}
+// When a party at home sets off, on the village's clock.
+std::uint64_t guild_due(const GuildParty &p) { return g_vblank + 60u * static_cast<std::uint64_t>(std::max(0ll, p.due - guild_live()->time)); }
+
 // When each party is to set off again (set when it comes in).
 std::map<int, std::uint64_t> g_party_due;
 
 // Back from a quest: to the Elder with the news, then a cheer, or not.
-void report(Stage &s, int scene, const std::vector<int> &keys, int group) {
+// how: 1 done, 0 failed, -1 by dice (no one's hunt behind it).
+void report(Stage &s, int scene, const std::vector<int> &keys, int group, int how = -1) {
     auto as = actors_of(keys);
     const Node &n = s.graph->nodes[static_cast<std::size_t>(s.quest)];
     const int face = node_face(s, s.quest, s.quest_x, s.quest_z), size = static_cast<int>(as.size());
-    const bool won = rand_in(0, 99) < 80;
+    const bool won = how < 0 ? rand_in(0, 99) < 80 : how == 1;
     const int time = rand_in(kMinute / 5, kMinute / 3);
     meet(s, as, group, s.quest, row(n.x, n.z, face, size));
     for (std::size_t i = 0; i < as.size(); ++i) {
@@ -1212,12 +1239,19 @@ void arrival(Stage &s, int scene, std::vector<int> keys) {
                      : nullptr,
               gate);
     const int roll = rand_in(0, 99);
-    bool back = false;
+    bool back = false, won = true;
     if (crowd() && scene == kVillageScene) {
         if (as.front()->party >= 0) g_party_due[as.front()->party] = g_vblank + static_cast<std::uint64_t>(rand_in(3 * kMinute / 2, 4 * kMinute));
+        if (const GuildParty *p = guild_party(*as.front()); p != nullptr) {   // back from its own hunt: that is the news
+            back = p->state == PartyState::Back;
+            won = p->won;
+            if (back) report(s, scene, keys, group, won ? 1 : 0);
+            guild_told(*guild_live(), p->id);
+            for (Actor *a : as) a->quest = false;
+        }
         for (Actor *a : as) { back = back || a->quest; a->quest = false; }
         const Node &e = s.graph->nodes[static_cast<std::size_t>(s.quest)];
-        if (back && !place_busy(scene, e.x, e.z)) report(s, scene, keys, group);
+        if (back && as.front()->guild == 0 && !place_busy(scene, e.x, e.z)) report(s, scene, keys, group);
     }
     if (scene == kVillageScene) {
         if (n > 1) {
@@ -1236,8 +1270,8 @@ void arrival(Stage &s, int scene, std::vector<int> keys) {
             for (Actor *a : as) talk(*a, group, Mood::Chat, crowd() ? time : rand_in(kMinute / 2, 2 * kMinute), c.x, c.z);
         }
         if (crowd()) {   // to spend it, or to get ready
-            if (roll < 65) visit(s, scene, keys, group);
-            if (roll >= 80 && !back) depart(s, scene, keys, group);
+            if (roll < 65 && won) visit(s, scene, keys, group);   // (nothing to spend after a loss)
+            if (roll >= 80 && !back && as.front()->guild == 0) depart(s, scene, keys, group);
             return;
         }
         if (roll < 45 && s.counter_node >= 0) {   // at the counter, in front of the shopkeeper
@@ -1382,13 +1416,13 @@ void parties_due(Stage &s, int scene, GuestMemory &m) {
         std::vector<int> keys;
         bool free = true;
         for (const auto &[k, o] : g_actors) {
-            if (scene_of(k) != scene || o.party != party) continue;
+            if (scene_of(k) != scene || o.party != party || laid_up(o)) continue;
             keys.push_back(k);
             const bool chatting = !o.hidden && o.npc != 0u && !o.tasks.empty() && o.tasks.front().what == Do::Talk && o.tasks.front().mood == Mood::Chat &&
                 std::none_of(o.tasks.begin(), o.tasks.end(), [](const Task &t) { return t.what == Do::Leave || t.what == Do::Walk || t.mood == Mood::Argue; });
             free = free && (chatting || free_to_talk(o));
         }
-        if (!free || keys.empty()) continue;
+        if (!free || keys.empty() || (g_actors[keys[0]].guild > 0 && keys.size() < 2u)) continue;   // (of two with one laid up, the other waits)
         set_off(s, scene, keys, m);
         return;   // g_party_due changed; the next one next vblank
     }
@@ -1442,7 +1476,10 @@ void solo(Stage &s, int scene, Actor &a, int hunters_here, GuestMemory &m) {
         leave(a);
         return;
     }
-    if (a.hunter && a.party >= 0) {
+    if (a.guild > 0) {
+        // Out on a quest when their time has come (parties_due), not by dice.
+        if (roll >= 58 && roll < 70 && visit(s, scene, {a.key}, new_group({a.key}))) return;
+    } else if (a.hunter && a.party >= 0) {
         // Out again only all together, when none of them is busy.
         if (roll >= 40 && roll < 58) {
             std::vector<int> keys;
@@ -1455,7 +1492,7 @@ void solo(Stage &s, int scene, Actor &a, int hunters_here, GuestMemory &m) {
     } else if (a.hunter && roll >= 40 && roll < 52 && hunters_here > 2) { depart(s, scene, {a.key}, new_group({a.key})); return; }
     // Now and then a hunter goes off another way (the Training School) and
     // comes back later, by any way in (g_style, so a seed's scenes stay).
-    if (a.hunter && s.gates.size() > 1 && rand_style(0, 99) < 10) {
+    if (a.hunter && a.guild == 0 && s.gates.size() > 1 && rand_style(0, 99) < 10) {
         stand(a, 1, -1, -1, note("[village] scene %d: record %d heads for the Training School", scene, record_of(a.key)));
         walk_path(a, *s.graph, s.gates[static_cast<std::size_t>(rand_style(1, static_cast<int>(s.gates.size()) - 1))]);
         leave(a);
@@ -1614,7 +1651,12 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
             }
             continue;
         }
-        if (a.home == 2) { cottage.push_back(k); ready = ready && now; continue; }
+        if (a.home == 2) {
+            if (laid_up(a)) continue;   // in bed
+            cottage.push_back(k);
+            ready = ready && now;
+            continue;
+        }
         if (!now) continue;
         if (a.home >= 20) continue;   // in pairs, below
         if (a.home >= 10) {   // a visitor: three things to see, and back to the bathhouse
@@ -1770,6 +1812,10 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
         enter(*as[static_cast<std::size_t>(i)], s, i * rand_in(60, 120),
               i > 0 ? nullptr : note(out ? "[village] scene %d: record %d and %d more come home to the cottage" : "[village] scene %d: record %d and %d more leave the cottage", scene, record_of(cottage[0]), n - 1),
               out ? s.gate : g_lane_nodes.cottage_door);
+    if (const GuildParty *p = guild_party(*as.front()); p != nullptr && p->state == PartyState::Back) {
+        report(s, scene, cottage, group, p->won ? 1 : 0);
+        guild_told(*guild_live(), p->id);
+    }
     const Node &c = g.nodes[static_cast<std::size_t>(g_lane_nodes.yard)];
     meet(s, as, group, g_lane_nodes.yard, ring(c.x, c.z, n));
     for (Actor *a : as) talk(*a, group, Mood::Chat, rand_in(kMinute / 3, kMinute), c.x, c.z);
@@ -1778,6 +1824,50 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
         stand(*as[static_cast<std::size_t>(i)], 1 + i * 70);
         walk_path(*as[static_cast<std::size_t>(i)], g, g_lane_nodes.cottage_door);
         go_indoors(*as[static_cast<std::size_t>(i)]);
+    }
+}
+
+// ---- The background hunters come and go ----------------------------------------
+// The guild says who is out and for how long; the village's hunters follow it:
+// one out hunting stays away until the hunt is over, a party that is back
+// comes in by the gate with its news, one laid up is not seen, and when the
+// last of a party has left by the gate its hunt begins.
+void follow_guild(Stage &s, int scene) {
+    Guild *g = guild_live();
+    if (g == nullptr) return;
+    constexpr std::uint64_t kNotYet = 1u << 30;
+    const Node &elder = s.graph->nodes[static_cast<std::size_t>(s.quest)];
+    for (const GuildParty &p : g->parties) {
+        std::vector<Actor *> fit;
+        for (auto &[k, a] : g_actors) {
+            if (scene_of(k) != scene || a.guild == 0 || a.guild_party != p.id || a.npc == 0u) continue;
+            guild_watched();
+            if (!laid_up(a)) fit.push_back(&a);
+            else if (a.hidden) a.ready_at = g_vblank + kNotYet;
+        }
+        if (fit.empty()) continue;
+        if (p.state == PartyState::Home && fit.front()->party >= 0) g_party_due[fit.front()->party] = guild_due(p);
+        const bool gone = std::all_of(fit.begin(), fit.end(), [](const Actor *a) { return a->hidden && a->tasks.empty(); });
+        if (p.state == PartyState::Home && gone && std::all_of(fit.begin(), fit.end(), [](const Actor *a) { return a->out; })) {
+            if (!guild_set_off(*g, p.id, guild_note())) for (Actor *a : fit) a->out = false;   // back in, then
+        }
+        // The scene was built again: they come in together, not one by one.
+        if (p.state == PartyState::Home && gone && fit.front()->home != 2 && std::none_of(fit.begin(), fit.end(), [](const Actor *a) { return a->out; }))
+            for (Actor *a : fit) a->ready_at = fit.front()->ready_at;
+        for (Actor *a : fit) {
+            if (!a->hidden) continue;
+            if (p.state == PartyState::Out) {
+                a->ready_at = g_vblank + kNotYet;
+                a->out = true;
+            } else if (p.state == PartyState::Back) {
+                a->ready_at = place_busy(scene, elder.x, elder.z) ? g_vblank + 60u : g_vblank;
+                a->out = a->quest = true;
+            } else if (a->home == 2) {
+                if (!a->out) a->ready_at = guild_due(p);   // indoors until then
+            } else if (a->ready_at > g_vblank + 3600u) {
+                a->ready_at = g_vblank + 200u;
+            }
+        }
     }
 }
 
@@ -1807,6 +1897,7 @@ void direct(GuestMemory &m, int scene) {
         else chat(s, scene, g_opening_pair, m, g_meet_at);
         g_opening = 0;
     }
+    if (scene == kVillageScene) follow_guild(s, scene);
     if (scene == kVillageScene && s.lane) lane_people(m, s, scene);
     if (scene == kVillageScene) parties_due(s, scene, m);
     std::vector<int> idle, ready, soon, idle_hunters;
@@ -2015,6 +2106,7 @@ void reset_actor(Actor &a) {
     a.claimed = false;
     a.enter_wait = 0;
     a.out = false;
+    a.redress = a.guild > 0;
     if ((a.hunter || a.home != 0) && a.home != 9 && !a.hidden) { a.hidden = true; a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900)); }
 }
 
@@ -2353,7 +2445,7 @@ constexpr std::uint32_t kHunterCore = 0x089BAF48u;     // method table: steps wi
 constexpr std::uint32_t kHunterPreview = 0x089BB0D8u;  // method table: its set-up (+0x10) works, the core's crashes
 constexpr std::uint32_t kNpcModels = 0x1A0u;           // u16: the villager's model count (0: its bones are not posed; still drawn)
 constexpr std::uint32_t kObjectSize = 0x6000u;
-constexpr std::size_t kMaxBodies = 32u;                // a visit; about 190 KB each in mod memory (of 15 MB)
+constexpr std::size_t kMaxBodies = 40u;                // a visit; about 190 KB each in mod memory (of 15 MB)
 
 // The armour tables: 40-byte records, +0 male model, +2 female model, +4 who
 // (bit 0 male, 1 female, 2 blademaster, 3 gunner), +5 rarity (0 = Rare 1),
@@ -2779,7 +2871,11 @@ int take_body(psprecomp::Runtime &rt, const Actor &a) {
     struct Done { std::chrono::steady_clock::time_point t0; ~Done() { g_cost_body.add(t0); } } done{t0};
     const auto &sets = g_sets[female ? 1 : 0][a.tier];
     if (g_bodies.size() >= kMaxBodies || sets.empty() || g_heap_alloc == nullptr) return -2;
-    const ArmourSet &set = own != nullptr ? own->set : sets[look_pick(a.key) % sets.size()];
+    // A background hunter's set goes by its armour's level (the sets are in
+    // order of rarity), and its own taste among those of about that level.
+    const std::size_t n = sets.size(), step = static_cast<std::size_t>(a.gear % guild::kRankLevels);
+    const std::size_t pick = a.guild > 0 ? std::min(n - 1u, step * n / guild::kRankLevels + a.look % std::max<std::size_t>(1u, n / guild::kRankLevels)) : look_pick(a.key) % n;
+    const ArmourSet &set = own != nullptr ? own->set : sets[pick];
     g_body_memory.clear();
     const std::uint32_t obj = build_body(rt, set, female);
     if (obj == 0u) {
@@ -2791,6 +2887,39 @@ int take_body(psprecomp::Runtime &rt, const Actor &a) {
     b.memory = g_body_memory;
     g_bodies.push_back(std::move(b));
     return static_cast<int>(g_bodies.size()) - 1;
+}
+
+// What a background hunter wears from now on: as the guild has it at a load.
+bool wear(Actor &a) {
+    static std::map<int, std::pair<int, std::uint32_t>> seen;   // hunter -> the armour it was last seen in
+    const GuildHunter *h = guild_hunter(a);
+    if (h == nullptr) return false;
+    const bool changed = a.gear != h->armour || a.look != h->look;
+    a.gear = h->armour;
+    a.look = h->look;
+    a.tier = guild_rank(*h);
+    a.female = h->female;
+    if (const auto it = seen.find(h->id); it == seen.end() || it->second != std::pair(h->armour, h->look)) {
+        if (it == seen.end()) std::fprintf(stderr, "[village] hunter %d (record %d) wears armour of level %d\n", h->id, record_of(a.key), h->armour);
+        else std::fprintf(stderr, "[village] hunter %d (record %d) wears new armour: level %d, was %d\n", h->id, record_of(a.key), h->armour, it->second.first);
+        seen[h->id] = {h->armour, h->look};
+    }
+    return changed;
+}
+
+// One body gone; the last takes its place in the list.
+void drop_body(GuestMemory &m, Actor &a) {
+    if (a.body < 0) return;
+    Body &b = g_bodies[static_cast<std::size_t>(a.body)];
+    unlink_body(m, b.obj);
+    for (const std::uint32_t at : b.memory) vcs::mod::mod_free(at);
+    const int last = static_cast<int>(g_bodies.size()) - 1;
+    if (a.body != last) {
+        for (auto &[k, o] : g_actors) if (o.body == last) o.body = a.body;
+        b = std::move(g_bodies.back());
+    }
+    g_bodies.pop_back();
+    a.body = -1;
 }
 
 // Out of the group, and (unless mod memory was wiped already) freed.
@@ -2820,6 +2949,13 @@ void dress_hunters(psprecomp::Runtime &rt) {
     }
     for (auto &[k, a] : g_actors) {
         if (!a.hunter && a.outfit < 0) continue;
+        if (a.redress && a.npc != 0u && a.hidden) {   // the scene was built again
+            a.redress = false;
+            if (wear(a)) {
+                drop_body(m, a);
+                a.body = take_body(rt, a);
+            }
+        }
         if (a.npc == 0u || a.hidden) {
             if (a.body >= 0) {
                 Body &b = g_bodies[static_cast<std::size_t>(a.body)];
@@ -3327,6 +3463,51 @@ void apply_hall_plan(GuestMemory &m) {
                  static_cast<int>(table.size()), reading, coming, scene_count(m, kHallScene));
 }
 
+// The background hunters as the guild has them now: a party at home stands
+// about the plaza (the cottage's is indoors), one out hunting is away, one that
+// is back comes in with its news, and who is laid up is not to be seen.
+void guild_plan(GuestMemory &m, Stage &s, const Guild &g, std::vector<std::array<float, 2>> &taken) {
+    for (const GuildParty &p : g.parties) {
+        const bool cottage = s.lane && p.id == 2;
+        std::vector<const GuildHunter *> members;
+        for (const GuildHunter &h : g.hunters) if (h.party == p.id) members.push_back(&h);
+        const int fit = static_cast<int>(std::count_if(members.begin(), members.end(), [&](const GuildHunter *h) { return guild_fit(g, *h); }));
+        int at = -1;
+        if (p.state == PartyState::Home && !cottage && fit > 0)
+            for (int tries = 0; tries < 60 && at < 0; ++tries) {
+                const std::vector<int> &from = !s.side_gather.empty() && tries >= 30 ? s.side_gather : s.hunter_gather;
+                const int node = from[static_cast<std::size_t>(rand_in(0, static_cast<int>(from.size()) - 1))];
+                const Node &n = kVillage.nodes[static_cast<std::size_t>(node)];
+                if (std::none_of(taken.begin(), taken.end(), [&](const auto &q) { return std::hypot(q[0] - n.x, q[1] - n.z) < 290.0f; })) at = node;
+            }
+        const Node *c = at >= 0 ? &kVillage.nodes[static_cast<std::size_t>(at)] : nullptr;
+        const Spots places = c != nullptr ? ring(c->x, c->z, fit) : Spots{};
+        if (c != nullptr) taken.push_back({c->x, c->z});
+        std::vector<int> here;
+        for (const GuildHunter *h : members) {
+            const bool stands = c != nullptr && guild_fit(g, *h);
+            const auto spot = stands ? places[here.size()] : Spots::value_type{9640.0f, 8300.0f};
+            Actor *a = add_hunter(m, kVillageScene, kTypeHunter, spot[0], stands ? -704.0f : -959.0f, spot[1]);
+            if (a == nullptr) continue;
+            a->guild = h->id;
+            a->guild_party = p.id;
+            wear(*a);
+            if (cottage) a->home = 2;
+            else a->party = p.id;
+            a->node = stands ? at : kVillageGate;
+            a->hidden = !stands;
+            a->ready_at = g_vblank + 200u;
+            a->out = p.state != PartyState::Home;
+            if (stands) here.push_back(a->key);
+        }
+        if (!here.empty()) {
+            const int group = new_group(here);
+            for (int k : here) talk(g_actors[k], group, Mood::Chat, chat_length(), c->x, c->z);
+        }
+        std::fprintf(stderr, "[village] party %d: %s, %d of %zu fit\n", p.id, p.state == PartyState::Home ? "home" : p.state == PartyState::Out ? "out hunting" : p.won ? "back, won" : "back, lost", fit, members.size());
+    }
+}
+
 void apply_plan(GuestMemory &m) {
     if (!plan_enabled()) return;
     std::uint32_t seed = 0u;
@@ -3379,7 +3560,9 @@ void apply_plan(GuestMemory &m) {
     const Node &c = kVillage.nodes[static_cast<std::size_t>(at)];
     const Spots places = ring(c.x, c.z, 2);
     std::vector<int> pair;
-    for (const auto &p : places)
+    Guild *g = crowd() ? guild_live() : nullptr;
+    if (g != nullptr) guild_plan(m, s, *g, taken);
+    else for (const auto &p : places)
         if (Actor *a = add_hunter(m, kVillageScene, kTypeHunter, p[0], -704.0f, p[1])) { a->node = at; pair.push_back(a->key); }
     // PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two
     // start, where, and not before which vblank (a test switch: an argument
@@ -3390,7 +3573,7 @@ void apply_plan(GuestMemory &m) {
         if (const char *when = std::strchr(opening, '/')) g_opening_at = std::strtoull(when + 1, nullptr, 10);
         g_opening = std::strncmp(opening, "argue", 5) == 0 ? 2 : std::strncmp(opening, "shop", 4) == 0 ? 3 : 1;
         g_opening_pair = pair;
-    } else {
+    } else if (!pair.empty()) {
         const int group = new_group(pair);
         for (int k : pair) talk(g_actors[k], group, Mood::Chat, chat_length(), c.x, c.z);
     }
@@ -3407,7 +3590,7 @@ void apply_plan(GuestMemory &m) {
             a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900));
         }
     }
-    for (int k = s.lane ? 1 : crowd() ? 2 : 0; k < 3; ++k)
+    for (int k = g != nullptr ? 3 : s.lane ? 1 : crowd() ? 2 : 0; k < 3; ++k)
         if (Actor *a = add_hunter(m, kVillageScene, kTypeHunter, 9640.0f, -959.0f, 8300.0f)) {
             a->hidden = true;
             a->node = kVillageGate;
@@ -3417,7 +3600,7 @@ void apply_plan(GuestMemory &m) {
     // Two parties besides, of two or three and of two, out on quests
     // that end one after the other: they stay together from quest to quest.
     int parties = 0, in_parties = 0;
-    if (crowd()) {
+    if (crowd() && g == nullptr) {
         std::uint64_t back = g_vblank + static_cast<std::uint64_t>(rand_in(200, 900));
         for (const int size : {rand_in(2, 3), 2}) {
             for (int k = 0; k < size; ++k)

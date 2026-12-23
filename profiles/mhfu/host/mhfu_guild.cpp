@@ -1,0 +1,328 @@
+// The village's hunters in the background. See mhfu_guild.hpp.
+
+#include "mhfu_guild.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <sstream>
+
+namespace mhfu {
+namespace {
+
+using namespace guild;
+
+constexpr const char *kMagic = "mhfu-guild";
+constexpr int kVersion = 1;
+
+std::uint32_t roll(Guild &g) {
+    std::uint32_t x = g.dice != 0u ? g.dice : 1u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return g.dice = x;
+}
+int between(Guild &g, int least, int most) { return least + static_cast<int>((roll(g) >> 8) % static_cast<std::uint32_t>(most - least + 1)); }
+
+std::string who(const GuildHunter &h) { return "hunter " + std::to_string(h.id); }
+std::string who(const GuildParty &p) { return "party " + std::to_string(p.id); }
+
+int level_of(const GuildHunt &h) { return h.rank * kRankLevels + guild_targets()[static_cast<std::size_t>(h.target)].level; }
+
+// How much better (or worse) a gear level makes it: a tenth a level.
+double by_level(int levels) { return std::pow(1.1, std::clamp(levels, -15, 15)); }
+
+struct Pass {
+    Guild &g;
+    const GuildNote &note;
+
+    template <class F> void members(const GuildParty &p, F f) {
+        for (GuildHunter &h : g.hunters) if (h.party == p.id) f(h);
+    }
+    int fit(const GuildParty &p) {
+        int n = 0;
+        members(p, [&](const GuildHunter &h) { n += guild_fit(g, h) ? 1 : 0; });
+        return n;
+    }
+    int size(const GuildParty &p) {
+        int n = 0;
+        members(p, [&](const GuildHunter &) { ++n; });
+        return n;
+    }
+
+    // At home: the next step of gear, whichever lags, as long as there is
+    // money. One with the best of both buys another set for the look of it.
+    void shop(GuildHunter &h) {
+        for (;;) {
+            int &step = h.weapon < h.armour ? h.weapon : h.armour;
+            const int price = 40 + 10 * step;
+            if (h.money < price) return;
+            if (step >= kTopLevel) {
+                h.money -= price;
+                h.look = roll(g);
+                note(who(h) + " buys another set of armour, level " + std::to_string(step));
+                return;
+            }
+            h.money -= price;
+            ++step;
+            const bool rank = &step == &h.armour && step % kRankLevels == 0;
+            note(who(h) + (&step == &h.armour ? " buys armour, level " : " buys a weapon, level ") + std::to_string(step) + (rank ? (step >= 2 * kRankLevels ? ": G rank now" : ": high rank now") : ""));
+        }
+    }
+
+    bool set_off(GuildParty &p) {
+        const int n = fit(p);
+        if (p.state != PartyState::Home || n == 0 || (n == 1 && size(p) > 1)) return false;
+        int gear = 0;
+        members(p, [&](const GuildHunter &h) { if (guild_fit(g, h)) gear += h.weapon + h.armour; });
+        const int level = gear / (2 * n);
+        // Something of about their own level; now and then too much for them.
+        const auto &targets = guild_targets();
+        const int most = level + (between(g, 0, 99) < 15 ? 5 : 2);
+        std::vector<std::pair<int, int>> open;   // target, rank
+        int nearest = 1000;
+        std::pair<int, int> easiest{0, 0};
+        for (int rank = 0; rank < 3; ++rank)
+            for (std::size_t t = 0; t < targets.size(); ++t) {
+                const int at = rank * kRankLevels + targets[t].level;
+                if (at <= most && at >= level - 3) open.push_back({static_cast<int>(t), rank});
+                if (std::abs(at - level) < nearest) { nearest = std::abs(at - level); easiest = {static_cast<int>(t), rank}; }
+            }
+        const auto pick = open.empty() ? easiest : open[static_cast<std::size_t>(between(g, 0, static_cast<int>(open.size()) - 1))];
+        GuildHunt h;
+        h.target = pick.first;
+        h.rank = pick.second;
+        h.health = kFull;
+        h.started = g.time;
+        const int map = targets[static_cast<std::size_t>(h.target)].map;
+        static constexpr int starts[2][4] = {{94, 96, 97, 100}, {142, 144, 145, 150}};
+        h.area = starts[map][between(g, 0, 3)];
+        h.found_at = g.time + between(g, 60, 210);
+        h.moves_at = h.found_at + between(g, 150, 420);
+        members(p, [&](GuildHunter &m) {
+            m.along = guild_fit(g, m);
+            m.health = kFull;
+            m.potions = kPotions;
+            m.back_at = 0;
+        });
+        p.hunt = h;
+        p.state = PartyState::Out;
+        p.due = 0;
+        note(who(p) + " (" + std::to_string(n) + ") sets off after " + guild_hunt_text(h));
+        return true;
+    }
+
+    void finish(GuildParty &p, bool won, const char *how) {
+        const GuildHunt &h = p.hunt;
+        const int level = level_of(h), minutes = static_cast<int>((g.time - h.started) / 60);
+        members(p, [&](GuildHunter &m) {
+            if (!m.along) return;   // stayed at home
+            m.along = false;
+            ++(won ? m.won : m.lost);
+            m.money += won ? 22 + 5 * level : 5;
+            m.skill = std::min(100, m.skill + (won && level + 3 >= (m.weapon + m.armour) / 2 ? 1 : 0));
+            const bool down = m.back_at > g.time || m.health < kFull / 4;
+            if (!won && down && between(g, 0, 99) < 60) {
+                m.hurt_until = g.time + kLaidUp;
+                note(who(m) + " is laid up");
+            }
+            m.health = kFull;
+            m.back_at = 0;
+        });
+        p.won = won;
+        p.state = PartyState::Back;
+        p.due = g.time + kNewsFor;
+        note(who(p) + (won ? " has slain " : " has lost to ") + guild_hunt_text(h) + ": " + how + ", " + std::to_string(minutes) + " min, " + std::to_string(h.carts) + " carts");
+    }
+
+    void hunt(GuildParty &p) {
+        GuildHunt &h = p.hunt;
+        const GuildTarget &t = guild_targets()[static_cast<std::size_t>(h.target)];
+        if (g.time - h.started >= kTimeLimit) { finish(p, false, "out of time"); return; }
+        const int level = level_of(h);
+        if (g.time < h.found_at) {   // on the way: they see to their wounds
+            members(p, [&](GuildHunter &m) { if (m.back_at <= g.time) m.health = std::min(kFull, m.health + 40); });
+            return;
+        }
+        if (g.time >= h.moves_at) {
+            const std::vector<int> &to = guild_links(t.map, h.area);
+            const int from = h.area;
+            h.area = to[static_cast<std::size_t>(between(g, 0, static_cast<int>(to.size()) - 1))];
+            h.found_at = g.time + between(g, 20, 70);
+            h.moves_at = h.found_at + between(g, 150, 420);
+            h.health = std::min(kFull, h.health + 10);
+            note(who(p) + ": the " + t.name + " goes from area " + std::to_string(from) + " to " + std::to_string(h.area) + ", " + std::to_string(h.health / 10) + "% left");
+            return;
+        }
+        bool over = false;
+        members(p, [&](GuildHunter &m) {
+            if (over || !m.along || m.back_at > g.time) return;
+            if (m.health < kFull * 2 / 5 && m.potions > 0) {   // a tick to drink
+                --m.potions;
+                m.health = std::min(kFull, m.health + 350);
+            } else {
+                const double even = 1000.0 * kFull * kTick / (60.0 * t.work);   // thousandths of its health
+                h.left += static_cast<int>(even * by_level(m.weapon - level) * (0.6 + 0.008 * m.skill) * between(g, 50, 150) / 100.0);
+                h.health -= h.left / 1000;
+                h.left %= 1000;
+                if (h.health <= 0) { over = true; return; }
+            }
+            const double danger = by_level(level - m.armour);
+            if (between(g, 0, 999) < static_cast<int>(215.0 * (1.35 - 0.007 * m.skill))) m.health -= static_cast<int>(between(g, 100, 420) * danger);
+            if (m.health > 0) return;
+            ++h.carts;
+            ++m.carts;
+            m.health = kFull;
+            m.potions = std::max(m.potions, 3);
+            m.back_at = g.time + between(g, 60, 120);
+            if (h.carts >= kCarts) over = true;
+        });
+        if (h.health <= 0) { h.health = 0; finish(p, true, "slain"); }
+        else if (h.carts >= kCarts) finish(p, false, "carted three times");
+    }
+
+    void home(GuildParty &p) {
+        p.state = PartyState::Home;
+        p.due = g.time + between(g, kRestLeast, kRestMost);
+        members(p, [&](GuildHunter &h) { shop(h); });
+    }
+};
+
+}  // namespace
+
+const std::vector<GuildTarget> &guild_targets() {
+    static const std::vector<GuildTarget> all = {
+        {"Giadrome", 77, 0, 0, 16}, {"Daimyo Hermitaur", 48, 1, 2, 24}, {"Blangonga", 51, 0, 4, 28},
+        {"Khezu", 15, 0, 5, 28},    {"Monoblos", 26, 1, 7, 34},         {"Tigrex", 75, 0, 9, 38},
+    };
+    return all;
+}
+
+const char *guild_map_name(int map) { return map == 0 ? "Snowy Mountains" : "Desert"; }
+
+// As the game's own exit lists have them (logged by the hunt autopilot, runs
+// khezu4 and on; Desert in LEARNINGS 2026-12-13). The camp is left out.
+const std::vector<int> &guild_links(int map, int area) {
+    static const std::map<int, std::vector<int>> links[2] = {
+        {{92, {93, 99}}, {93, {92, 94, 100}}, {94, {93, 95}}, {95, {94, 96, 99}}, {96, {95, 97, 100}}, {97, {96, 100}}, {99, {92, 95}}, {100, {93, 96, 97}}},
+        {{140, {141, 144}}, {141, {140, 147}}, {142, {143, 144, 150}}, {143, {141, 142}}, {144, {142, 145, 147}}, {145, {144, 150}}, {147, {141, 144}}, {150, {145, 142}}}};
+    const auto &m = links[map == 0 ? 0 : 1];
+    const auto it = m.find(area);
+    return it != m.end() ? it->second : m.begin()->second;
+}
+
+bool guild_fit(const Guild &g, const GuildHunter &h) { return h.hurt_until <= g.time; }
+int guild_rank(const GuildHunter &h) { return std::min(2, h.armour / kRankLevels); }
+
+std::string guild_hunt_text(const GuildHunt &h) {
+    if (h.target < 0) return "nothing";
+    const GuildTarget &t = guild_targets()[static_cast<std::size_t>(h.target)];
+    return std::string(h.rank == 0 ? "a low rank " : h.rank == 1 ? "a high rank " : "a G rank ") + t.name + " in the " + guild_map_name(t.map);
+}
+
+void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
+    g = Guild{};
+    g.dice = seed != 0u ? seed : 1u;
+    for (int k = 0; k < 8; ++k) roll(g);
+    for (std::size_t s = 0; s < sizes.size(); ++s) {
+        GuildParty p;
+        p.id = static_cast<int>(s);
+        p.due = between(g, 30, kRestMost);
+        g.parties.push_back(p);
+        // Most in low rank gear, a party in high rank now and then, G rank rarely.
+        const int r = between(g, 0, 99), base = r < 70 ? between(g, 0, 6) : r < 94 ? between(g, 10, 16) : between(g, 20, 24);
+        for (int k = 0; k < sizes[s]; ++k) {
+            GuildHunter h;
+            h.id = static_cast<int>(g.hunters.size()) + 1;
+            h.party = p.id;
+            h.female = between(g, 0, 99) < 35;
+            h.look = roll(g);
+            h.weapon = base + between(g, 0, 2);
+            h.armour = base + between(g, 0, 2);
+            h.skill = std::clamp(15 + 2 * base + between(g, 0, 20), 0, 100);
+            h.money = between(g, 0, 40);
+            g.hunters.push_back(h);
+        }
+    }
+}
+
+void guild_pass(Guild &g, int seconds, bool watched, const GuildNote &note) {
+    // Seconds that do not fill a tick wait in the clock itself.
+    Pass pass{g, note};
+    for (const long long end = g.time + std::max(0, seconds); g.time < end;) {
+        ++g.time;
+        if (g.time % kTick != 0) continue;
+        for (GuildParty &p : g.parties) {
+            if (p.state == PartyState::Out) pass.hunt(p);
+            else if (!watched && p.state == PartyState::Back && g.time >= p.due) pass.home(p);
+            else if (!watched && p.state == PartyState::Home && g.time >= p.due) pass.set_off(p);
+        }
+    }
+}
+
+bool guild_set_off(Guild &g, int party, const GuildNote &note) {
+    Pass pass{g, note};
+    for (GuildParty &p : g.parties) if (p.id == party) return pass.set_off(p);
+    return false;
+}
+
+void guild_told(Guild &g, int party) {
+    const GuildNote quiet = [](const std::string &) {};
+    Pass pass{g, quiet};
+    for (GuildParty &p : g.parties) if (p.id == party && p.state == PartyState::Back) pass.home(p);
+}
+
+std::string guild_write(const Guild &g) {
+    std::ostringstream out;
+    out << kMagic << ' ' << kVersion << '\n' << "time " << g.time << ' ' << g.dice << '\n';
+    for (const GuildParty &p : g.parties) {
+        const GuildHunt &h = p.hunt;
+        out << "party " << p.id << ' ' << static_cast<int>(p.state) << ' ' << p.due << ' ' << (p.won ? 1 : 0) << ' ' << h.target << ' ' << h.rank << ' ' << h.area << ' ' << h.health << ' '
+            << h.left << ' ' << h.started << ' ' << h.found_at << ' ' << h.moves_at << ' ' << h.carts << '\n';
+    }
+    for (const GuildHunter &h : g.hunters)
+        out << "hunter " << h.id << ' ' << h.party << ' ' << (h.female ? 1 : 0) << ' ' << h.look << ' ' << h.skill << ' ' << h.weapon << ' ' << h.armour << ' ' << h.money << ' ' << h.health << ' '
+            << h.potions << ' ' << h.back_at << ' ' << h.hurt_until << ' ' << (h.along ? 1 : 0) << ' ' << h.won << ' ' << h.lost << ' ' << h.carts << '\n';
+    return out.str();
+}
+
+bool guild_read(const std::string &text, Guild &g) {
+    std::istringstream file(text);
+    std::string line, tag;
+    int version = 0;
+    if (!(file >> tag >> version) || tag != kMagic || version != kVersion) return false;
+    std::getline(file, line);
+    Guild read;
+    while (std::getline(file, line)) {
+        std::istringstream in(line);
+        in >> tag;
+        if (!in) continue;
+        if (tag == "time") {
+            if (!(in >> read.time >> read.dice)) return false;
+        } else if (tag == "party") {
+            GuildParty p;
+            GuildHunt &h = p.hunt;
+            int state = 0, won = 0;
+            if (!(in >> p.id >> state >> p.due >> won >> h.target >> h.rank >> h.area >> h.health >> h.left >> h.started >> h.found_at >> h.moves_at >> h.carts)) return false;
+            if (state < 0 || state > 2 || h.rank < 0 || h.rank > 2 || h.target < -1 || h.target >= static_cast<int>(guild_targets().size()) || (state != 0 && h.target < 0)) return false;
+            p.state = static_cast<PartyState>(state);
+            p.won = won != 0;
+            read.parties.push_back(p);
+        } else if (tag == "hunter") {
+            GuildHunter h;
+            int female = 0, along = 0;
+            if (!(in >> h.id >> h.party >> female >> h.look >> h.skill >> h.weapon >> h.armour >> h.money >> h.health >> h.potions >> h.back_at >> h.hurt_until >> along >> h.won >> h.lost >> h.carts)) return false;
+            h.female = female != 0;
+            h.along = along != 0;
+            h.skill = std::clamp(h.skill, 0, 100);
+            h.weapon = std::clamp(h.weapon, 0, kTopLevel);
+            h.armour = std::clamp(h.armour, 0, kTopLevel);
+            read.hunters.push_back(h);
+        }
+    }
+    if (read.parties.empty() || read.hunters.empty()) return false;
+    g = read;
+    return true;
+}
+
+}  // namespace mhfu

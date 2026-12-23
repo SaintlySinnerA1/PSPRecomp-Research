@@ -16,7 +16,7 @@
 // matched to the game's monster of that kind and its wounds are put back.
 // What changes in a region while the hunter is elsewhere is in mhfu_ecology.cpp
 // (milestone 03), run here on the quest clock.
-// Not yet (later milestones): NPC hunters.
+// The village's hunters and their quests (milestone 04) are in mhfu_guild.cpp.
 
 #include "mhfu_world.hpp"
 
@@ -198,17 +198,7 @@ void write_object(GuestMemory &m, std::uint32_t object, const Individual &i) {
 constexpr int kSaveVersion = 1;
 constexpr const char *kSaveMagic = "mhfu-living-world";
 
-std::filesystem::path save_path() {
-    std::filesystem::path root;
-    if (const char *dir = std::getenv("PSPRECOMP_SAVEDATA_DIR"); dir != nullptr && *dir != '\0') {
-        root = dir;
-    } else {
-        wchar_t exe[MAX_PATH]{};
-        GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        root = std::filesystem::path(exe).parent_path() / "SAVEDATA";
-    }
-    return root / "LivingWorld" / "world.txt";
-}
+std::filesystem::path save_path() { return world_save_folder() / "world.txt"; }
 
 void save_world() {
     World &w = world();
@@ -822,6 +812,18 @@ bool world_enabled() {
         return v != nullptr && *v == '1';
     }();
     return on;
+}
+
+std::filesystem::path world_save_folder() {
+    std::filesystem::path root;
+    if (const char *dir = std::getenv("PSPRECOMP_SAVEDATA_DIR"); dir != nullptr && *dir != '\0') {
+        root = dir;
+    } else {
+        wchar_t exe[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        root = std::filesystem::path(exe).parent_path() / "SAVEDATA";
+    }
+    return root / "LivingWorld";
 }
 
 void world_vblank(const WorldFrame &f) {

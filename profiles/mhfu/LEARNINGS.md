@@ -5364,3 +5364,29 @@ MHFU 38/38 (sweep tag lane1).
   stalls to the wide old pool, and wants 60 cloud points, a keeper who gets up
   and one who sits, and a pair that talks. It has its own button list: the
   shared one presses on from 9800, which opened a talk with whoever was near.
+
+## 2026-12-22: Hunts nobody sees
+
+- The owner's design: hunters' choices and hunts run in the background, and
+  Pokke shows them after a load. Rules, evidence and limits are in
+  [LIVING_WORLD.md](LIVING_WORLD.md), milestone 04.
+- **The village already acted it out** (leaving by the gate, the Elder, a
+  cheer), with dice for the times and the outcome. `follow_guild` puts the
+  guild behind it: `ready_at` far off while a party is out, now when it is
+  back, and the hunt starts when the last one has left.
+- **Balance is found by simulating, not by feel.** 40 guilds over 200 hours
+  take under two seconds. The first numbers looked right overall (71% won),
+  but the test of two even hunters against an even monster gave 24 wins of
+  200: armour counted twice, in how often and in how hard one is hit. Counted
+  once: 119 of 200, three hunters 186, all together 72%.
+- **Faults found on the way:** a hurt hunter left behind got well in the
+  middle of the hunt and had a share in it (`along`); the time to leave was
+  read once, at the load; after a door a pair came back one by one; at the
+  first prices no one bought armour in two hours, so nothing would have
+  shown.
+- The village held 32 armoured bodies and reached that; 40 now (190 KB each
+  of 15 MB).
+- The sets of a rank are in order of rarity, so a hunter's level picks the
+  part of the list and its own taste the set within it.
+- **Area links:** the exits of all nine Snowy Mountains areas and of the
+  Desert, from the hunt autopilot's "exits to" log lines of earlier quests.

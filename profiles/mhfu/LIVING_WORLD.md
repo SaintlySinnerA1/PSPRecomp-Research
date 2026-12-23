@@ -114,10 +114,8 @@ are the game's. Herds elsewhere in his region, and newcomers, are not.
 - What happens unseen goes to the log, not to the journal, except newcomers
   and returning herds. How the hunter hears of it is a later question.
 
-**Next (milestone 04, NPC hunter parties).** One party first: hunters as
-their own objects (never party slots), with a region of their own to hunt in
-off screen by the same rules, and news of it in the village. The owner's
-design (2026-12-22):
+**Milestone 04, the owner's design (2026-12-22)**, hunters as their own
+objects, never party slots:
 - What hunters decide (armour, quests) happens in the background, and the
   village shows it after the next load. Walking about stays live.
 - A party's quest is a real one, in a real area. The background moves the
@@ -131,3 +129,45 @@ design (2026-12-22):
 In order: background quests with their results in Pokke; meeting a party in
 the field; fighting beside it. One state of the fight (the monster's health
 and area, the hunters' wounds) is handed over both ways.
+
+## Milestone 04, first part: hunts in the background (2026-12-22)
+
+**Behaviour.** Nine hunters in four parties (three, two, two, two; one pair
+lives in the lower lane's cottage). Rules in `host/mhfu_guild.cpp`, the
+clock, save and F7 list in `host/mhfu_guild_host.cpp`:
+
+- time is play time (village, hall, quests), in 10 s ticks; nothing happens
+  while the game is off;
+- a party picks a monster of about its gear's level, now and then one too
+  strong: Giadrome, Blangonga, Khezu, Tigrex in the Snowy Mountains, Daimyo
+  Hermitaur, Monoblos in the Desert;
+- it finds the monster, fights, loses it when it moves along the map's own
+  links between areas, and follows. Potions, carts (the third ends it) and 50
+  minutes as in a quest. A hunt takes 3 to 34 minutes, 17 on average;
+- a win pays, a loss hardly does; money goes into the next step of weapon or
+  armour; skill grows with wins. After a loss, one who went down may be laid
+  up for 15 minutes;
+- in Pokke a party sets off when its last member is out of the gate and comes
+  back when the hunt is over. What they wear changes only at a load.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| The outcome is the hunt's, not dice at the Elder | `village_guild`: a lost hunt is told as lost by the two of three who are fit, a won one as won; control `PSPRECOMP_MHFU_WORLD_GUILD=0` has no such lines (gl_c) |
+| New gear shows after a load, not before | `village_guild_gear`: two hours pass in the house, new armour outside again; gu_b2: the same over a quest |
+| A hunt begins when they have left | gu_a2: each "sets off" follows the last "out on a quest" of its party |
+| The hunters outlast the program | gs_a: a new run reads them from the save, two parties still out |
+| Strength counts; the same time gives the same guild | CTest `mhfu_guild`: better gear, more people and skill win more and sooner; one step or thousands, same result |
+
+**Limits.**
+- How strong a monster is here is the mod's measure, not the game's HP. What
+  is left of it is kept as a share, to be handed to the game's own monster.
+- The parties' monsters are their own: they are not the ones in the four
+  regions, so no one takes the player's quest target.
+- After some 80 hours of play all nine have the best gear; from then on they
+  only buy other sets. No one retires, no one new comes.
+- The Guild Hall's hunters are not among them yet.
+
+**Next.** What people say (the owner, 2026-12-22): lines about what really
+happened to them. Then meeting a party in the field.

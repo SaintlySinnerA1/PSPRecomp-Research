@@ -13,6 +13,7 @@
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_map_look.hpp"
 #include "mhfu_world.hpp"
+#include "mhfu_guild_host.hpp"
 #include "mod_render.hpp"
 #include "psp_host_shared.hpp"
 
@@ -1283,6 +1284,7 @@ public:
             frame.teleport = [](float x, float y, float z) { return self != nullptr && self->teleport(host::Vec3{x, y, z}); };
             mhfu::SlowHookTimer timer("living world");
             mhfu::world_vblank(frame);
+            mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);
         }
     }
 
