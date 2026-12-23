@@ -253,6 +253,10 @@ change to shared code is checked against it.
    2026-12-23). They take the weapon out and put it away as the player does.
    Most wear plain armour, chosen by map; a monster's set is earned.
    The player's captures count as their win too, and they hold back as the monster falls asleep (2026-12-23, `field_capture`).
+   They have names and lives: a few die, some move on, beginners come, never
+   more than nine; the list of them is on the Guild Hall's board, names show
+   near by in the hall (`village_newcomer`, `hall_list`; play test open).
+   Next: the hall's south side opened into a dining room (the owner's idea).
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

@@ -45,6 +45,8 @@ void save() {
 }
 
 void load() {
+    // PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
+    if (const char *lives = std::getenv("PSPRECOMP_MHFU_GUILD_LIVES"); lives != nullptr && *lives == '0') g_guild.lives = false;
     const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
     std::string from = "founded";
     std::ifstream in(file(), std::ios::binary);
@@ -63,14 +65,17 @@ void load() {
     if (g_guild.hunters.empty()) {
         // PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).
         const char *seed = std::getenv("PSPRECOMP_MHFU_GUILD_SEED");
+        const bool lives = g_guild.lives;
         guild_found(g_guild, seed != nullptr ? static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 0)) : std::random_device{}(), {3, 2, 2, 2});
+        g_guild.lives = lives;
         g_changed = true;
     }
     std::fprintf(stderr, "[guild] %s: %zu hunters in %zu parties, %lld s played\n", from.c_str(), g_guild.hunters.size(), g_guild.parties.size(), g_guild.time);
 }
 
 // PSPRECOMP_MHFU_GUILD_TEST="V:N;V:N": at vblank V of play, N seconds pass at
-// once; at 0, before the village is first made up.
+// once; at 0, before the village is first made up. "V:-N": hunter N dies in a
+// hunt that is lost.
 void test_time(std::uint64_t vblank) {
     static const char *text = std::getenv("PSPRECOMP_MHFU_GUILD_TEST");
     for (const char *p = text; p != nullptr && *p != '\0';) {
@@ -78,8 +83,9 @@ void test_time(std::uint64_t vblank) {
         int seconds = 0, used = 0;
         if (std::sscanf(p, "%llu:%d%n", &when, &seconds, &used) != 2) return;
         if (when == vblank) {
-            std::fprintf(stderr, "[guild] test: %d s pass\n", seconds);
-            guild_pass(g_guild, seconds, g_watched > 0, guild_note());
+            std::fprintf(stderr, seconds < 0 ? "[guild] test: hunter %d does not come back\n" : "[guild] test: %d s pass\n", std::abs(seconds));
+            if (seconds < 0) guild_lose(g_guild, -seconds, Fate::Died, guild_note());
+            else guild_pass(g_guild, seconds, g_watched > 0, guild_note());
         }
         p += used;
         if (*p == ';') ++p;
@@ -108,8 +114,8 @@ void panel() {
         line(text, gold);
         for (const GuildHunter &h : g_guild.hunters)
             if (h.party == p.id)
-                line("    hunter " + std::to_string(h.id) + "  weapon " + std::to_string(h.weapon) + "  armour " + std::to_string(h.armour) + "  skill " + std::to_string(h.skill) + "  won " +
-                     std::to_string(h.won) + " lost " + std::to_string(h.lost) + (guild_fit(g_guild, h) ? "" : "  (laid up)"), white);
+                line("    " + h.name + "  weapon " + std::to_string(h.weapon) + "  armour " + std::to_string(h.armour) + "  skill " + std::to_string(h.skill) + "  won " +
+                     std::to_string(h.won) + " lost " + std::to_string(h.lost) + (h.fate != Fate::None ? "  (gone soon)" : guild_fit(g_guild, h) ? "" : "  (laid up)"), white);
     }
 }
 

@@ -13,6 +13,7 @@
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_map_look.hpp"
 #include "mhfu_world.hpp"
+#include "mhfu_guild_board.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_field.hpp"
 #include "mod_render.hpp"
@@ -1296,6 +1297,12 @@ public:
             mhfu::SlowHookTimer timer("living world");
             mhfu::world_vblank(frame);
             if (runtime_ != nullptr) mhfu::field_vblank(*runtime_, frame);
+            if (runtime_ != nullptr) {
+                host::Vec3 at;
+                const bool there = frame.hunter != 0u && player_position(at);
+                const float where[3] = {at.x, at.y, at.z};
+                mhfu::guild_board_vblank(*runtime_, frame.area, there ? where : nullptr);
+            }
             mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);
         }
     }

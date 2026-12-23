@@ -5734,3 +5734,26 @@ what is said is a hunt that was lost, so a change of the odds does not break it.
 - A fight plays out differently each run: wait for the trap's byte, not a vblank.
 - Regression `field_capture`; `PSPRECOMP_MHFU_CAPTURES=0` is its control;
   `PSPRECOMP_MHFU_FIELD_LOG=0` logs trap, drug and condition.
+
+## 2026-12-23: Names over heads, and the paper of the quest pages
+
+- **The sheet of signs**: 256 x 256, 8 bit, swizzled, at 0x09156BA0, colours (32
+  bit) at 0x09166BB0. The same in the village, the house and the hall. The quest
+  paper is at (88, 96), 131 x 128; button signs in the top row; the green band of
+  the hints at (224, 138). The host reads it from memory as the game runs.
+- **The camera's angle** is at +0x0C of the camera block (0x089CBD04 points to
+  it): the whole vertical angle in radians, 1.011 in the village, 0.930 in the
+  hall. The 30.0 at +0 is not it: with that everything stood 2.05 times too far
+  from the middle. Checked against the matrix of the village's own draw
+  (`ge_gpu_backend_watch_model`): 245.7 up, 247.5 across, centre (240, 136).
+  `camera_to_picture` (mhfu_camera.cpp) has it, with the mouse camera's turn.
+- The board on the hall's wall does nothing in the game when one plays alone
+  (run qb3), so square is free there. With someone standing near, square talks to
+  them; the list waits 14 vblanks for 0x09B100C8 before it opens.
+- **Test shots do not show what the host draws over the picture.** Take the
+  window (PrintWindow, flag 3), and call SetProcessDPIAware first, or the right
+  and bottom fifth are cut off.
+- A change to the guild's dice changes what every seed gives. The scenes' seeds
+  were found again by running mhfu_guild.cpp alone over thousands of seeds (seconds)
+  instead of the game. `field_party` failed with seed 7 only because all three
+  dodged every blow; seeds 8, 11 and 21 passed.

@@ -84,12 +84,32 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         else if (last.minutes * 60 >= kTimeLimit - 60) out.push_back("Fifty minutes, and that " + name + " still got away. I don't want to talk about it.");
         else out.push_back(one_of(h, {"We lost to a " + name + " in the " + where + ". I should have watched my friends' backs.", "We had to leave the " + name + " in the " + where + ". Next time we'll bring traps."}));
     }
+    // Who is no more among them, and who is new.
     for (const GuildHunter &o : g.hunters)
-        if (o.party == h.party && o.id != h.id && !guild_fit(g, o) && o.last.target >= 0) {
-            out.push_back("My friend is still in bed. That " + monster(o.last.target) + " hit hard. I bring soup every day.");
+        if (o.party == h.party && o.id != h.id && (o.fate == Fate::Died || o.fate == Fate::Invalid))
+            out.push_back(o.fate == Fate::Died ? o.name + " didn't make it back. I... The Elder has to hear it from us." : o.name + " is hurt badly. The doctor says no more hunting. Ever.");
+    if (h.fate == Fate::Moved) out.push_back("I'm leaving Pokke soon. A bigger town, bigger monsters! I'll miss the snow, though.");
+    for (auto it = g.gone.rbegin(); it != g.gone.rend(); ++it) {
+        if (it->party != h.party || g.time - it->at > kMourned || (h.came >= 0 && h.came > it->at)) continue;
+        if (it->how == Fate::Died) out.push_back(one_of(h, {"I keep a seat free for " + it->name + ". Silly, isn't it?", "If only I had been faster, " + it->name + " would still be here.", it->name + " would want us to go on hunting. So we do."}));
+        else if (it->how == Fate::Invalid) out.push_back(it->name + " can't hunt any more. We still talk about the old hunts every night.");
+        else out.push_back(it->name + " left for a bigger town. I hope there will be letters.");
+        break;
+    }
+    if (h.came >= 0 && g.time - h.came < kMourned) {
+        out.push_back(one_of(h, {"I'm " + h.name + ". I'm new here! Fame and fortune are up in those mountains, they say.", "I only just came to Pokke. Is it always this cold?", "My first village as a hunter! The name's " + h.name + ". Remember it!"}));
+    } else
+        for (const GuildHunter &o : g.hunters)
+            if (o.party == h.party && o.id != h.id && o.came >= 0 && g.time - o.came < kMourned && o.came > h.came) {
+                out.push_back("We have a new one with us, " + o.name + ". Reminds me of my own first hunt.");
+                break;
+            }
+    for (const GuildHunter &o : g.hunters)
+        if (o.party == h.party && o.id != h.id && guild_laid_up(g, o) && o.last.target >= 0) {
+            out.push_back(o.name + " is still in bed. That " + monster(o.last.target) + " hit hard. I bring soup every day.");
             break;
         }
-    if (guild_fit(g, h) && h.hurt_until > 0 && g.time - h.hurt_until < 1800) out.push_back("I'm finally out of bed! No more lying around. Let's hunt something!");
+    if (guild_fit(g, h) && !guild_laid_up(g, h) && h.hurt_until > 0 && g.time - h.hurt_until < 1800) out.push_back("I'm finally out of bed! No more lying around. Let's hunt something!");
     // What it bought. New armour is only shown, and spoken of so, after a load.
     if (h.set_at >= 0 && g.time - h.set_at < 7200) {
         const bool on = t.gear == h.armour && t.look == h.look;
@@ -119,6 +139,18 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
 // What the village has heard of the hunters. Only what is true, and only
 // what the Elder has been told.
 void rumours(std::vector<std::string> &out, const Guild &g) {
+    if (!g.gone.empty() && g.time - g.gone.back().at <= kMourned) {
+        const GuildGone &o = g.gone.back();
+        const std::string beast = o.target >= 0 ? monster(o.target) : "monster";
+        if (o.how == Fate::Died) out.push_back("Have you heard? " + o.name + " is dead. A " + beast + ". The whole village is so quiet.");
+        else if (o.how == Fate::Invalid) out.push_back(o.name + " will never hunt again. Our old village hunter knows how that feels.");
+        else out.push_back(o.name + " has left us for a bigger town. They all start small here, you know.");
+    }
+    for (const GuildHunter &h : g.hunters)
+        if (h.came >= 0 && g.time - h.came < kMourned) {
+            out.push_back("There's a new hunter in the village, " + h.name + ". Be kind, will you?");
+            break;
+        }
     for (const GuildParty &p : g.parties) {
         const int size = party_size(g, p.id);
         if (p.hunt.target < 0 || size == 0) continue;
@@ -135,8 +167,8 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
         }
     }
     for (const GuildHunter &h : g.hunters)
-        if (!guild_fit(g, h) && h.last.target >= 0) {
-            out.push_back("One of the hunters is laid up in bed. A " + monster(h.last.target) + ", they say. Poor thing.");
+        if (guild_laid_up(g, h) && h.last.target >= 0) {
+            out.push_back(h.name + " the hunter is laid up in bed. A " + monster(h.last.target) + ", they say.");
             break;
         }
 }

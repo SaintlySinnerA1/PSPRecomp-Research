@@ -2,6 +2,8 @@
 // Lively Pokke: villagers that walk, more people in the village.
 // See mhfu_village.cpp and LEARNINGS (2026-12-19, "Pokke villagers").
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace psprecomp { class GuestMemory; class Runtime; }
 
@@ -16,5 +18,10 @@ void village_vblank(psprecomp::Runtime &runtime);
 // need (game heap allocations into mod memory while a body is built; bodies
 // out of the object groups before the game frees them).
 void install_village_hooks(psprecomp::Runtime &runtime);
+
+// The hunters to be seen in the Guild Hall: their names, their feet, and how
+// far above those the head is (less for one who sits).
+struct HallName { std::string name; float x, y, z, tall; };
+std::vector<HallName> village_hall_names(const psprecomp::GuestMemory &m);
 
 } // namespace mhfu

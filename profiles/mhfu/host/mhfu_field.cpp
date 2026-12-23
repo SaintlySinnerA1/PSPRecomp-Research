@@ -1537,7 +1537,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
     for (PartyHere &here : g_parties) {
         GuildParty *p = guild_party(g, here.party);
         if (p == nullptr) continue;
-        const auto each = [&](auto what) { for (FieldHunter &h : g_here) if (h.party == here.party) what(h, *guild_hunter(g, h.guild)); };
+        const auto each = [&](auto what) { for (FieldHunter &h : g_here) if (h.party == here.party) if (GuildHunter *o = guild_hunter(g, h.guild); o != nullptr) what(h, *o); };   // (null: gone for good since)
         if (p->state != PartyState::Out) { here.on_screen = false; continue; }
         GuildHunt &hunt = p->hunt;
         if (here.crossing) {

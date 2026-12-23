@@ -25,12 +25,36 @@ std::uint32_t roll(Guild &g) {
 int between(Guild &g, int least, int most) { return least + static_cast<int>((roll(g) >> 8) % static_cast<std::uint32_t>(most - least + 1)); }
 
 std::string who(const GuildHunter &h) { return "hunter " + std::to_string(h.id); }
+
+// Its name, by its look, so a save from before there were any gives the same
+// ones each time; the next free one if someone has it.
+const char *const kWomen[] = {"Alva", "Brenna", "Calla", "Dagny", "Edda", "Fenna", "Greta", "Hilde", "Isa", "Jorun", "Katla", "Liv", "Maren", "Nessa", "Oda", "Petra", "Runa", "Signe", "Thora", "Una",
+                              "Vigdis", "Wenna", "Ylva", "Astrid", "Birgit", "Elke", "Freya", "Gudrun", "Inga", "Kirsa", "Linnea", "Mila", "Noor", "Ragna", "Solveig", "Tilda", "Ursa", "Vesna", "Yrsa", "Zofia"};
+const char *const kMen[] = {"Arn", "Bjarke", "Colm", "Dag", "Egil", "Finn", "Gunnar", "Halvor", "Ivar", "Joss", "Kettil", "Leif", "Magnus", "Njal", "Orm", "Piers", "Ragnar", "Sten", "Torvald", "Ulf",
+                            "Viggo", "Wystan", "Yngve", "Aksel", "Bram", "Corin", "Dorn", "Erik", "Frode", "Garrick", "Hakon", "Jarl", "Knut", "Lars", "Mikkel", "Osric", "Rolf", "Sigurd", "Tarn", "Varg"};
+std::string name_for(const Guild &g, bool female, std::uint32_t look) {
+    constexpr std::size_t n = std::size(kWomen);
+    static_assert(n == std::size(kMen));
+    for (const bool gone_too : {true, false})   // rather one nobody ever had
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::string name = (female ? kWomen : kMen)[(look / 31u + k) % n];
+            if (std::any_of(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return h.name == name; })) continue;
+            if (gone_too && std::any_of(g.gone.begin(), g.gone.end(), [&](const GuildGone &o) { return o.name == name; })) continue;
+            return name;
+        }
+    return "Nameless";
+}
 std::string who(const GuildParty &p) { return "party " + std::to_string(p.id); }
 
 int level_of(const GuildHunt &h) { return h.rank * kRankLevels + guild_targets()[static_cast<std::size_t>(h.target)].level; }
 
 // How much better (or worse) a gear level makes it: a tenth a level.
 double by_level(int levels) { return std::pow(1.1, std::clamp(levels, -15, 15)); }
+
+// In thousandths, each time it went down in a lost hunt; more for each level
+// the monster is above its armour.
+constexpr int kLastHunt = 3, kLastHuntLevel = 1;
+constexpr int kMadeIt = 2 * kRankLevels, kLongHere = 250, kMoveOn = 12;   // G rank, or that many hunts won: thousandths a hunt
 
 constexpr int kPartsForSet = 3;   // kills of a monster that make its armour
 int set_level(int set) { return set < 0 ? -1 : set % 3 * kRankLevels + guild_targets()[static_cast<std::size_t>(set / 3)].level; }
@@ -100,10 +124,11 @@ struct Pass {
 
     bool set_off(GuildParty &p) {
         const int n = fit(p);
-        if (p.state != PartyState::Home || n == 0 || (n == 1 && size(p) > 1)) return false;
-        int gear = 0;
-        members(p, [&](const GuildHunter &h) { if (guild_fit(g, h)) gear += h.weapon + h.armour; });
-        const int level = gear / (2 * n);
+        if (p.state != PartyState::Home || n == 0 || (n == 1 && (size(p) > 1 || p.opening != 0))) return false;
+        int gear = 0, least = 2 * kTopLevel;
+        members(p, [&](const GuildHunter &h) { if (guild_fit(g, h)) { gear += h.weapon + h.armour; least = std::min(least, h.weapon + h.armour); } });
+        // With a beginner along they take what it can bear.
+        const int level = std::min(gear / (2 * n), least / 2 + 4);
         // Something of about their own level; now and then too much for them.
         const auto &targets = guild_targets();
         const int most = level + (between(g, 0, 99) < 15 ? 5 : 2);
@@ -141,6 +166,56 @@ struct Pass {
         return true;
     }
 
+    // Gone down in a hunt that was lost: the more it was out of its depth, the
+    // likelier that was its last. One of a party at a time, and none while a
+    // place in it is free.
+    void down_for_good(GuildParty &p, GuildHunter &m, int level) {
+        if (!g.lives || p.opening != 0) return;
+        bool one = false;
+        members(p, [&](const GuildHunter &o) { one = one || o.fate != Fate::None; });
+        const int depth = std::max(0, level - m.armour);
+        if (one || between(g, 0, 999) >= (kLastHunt + kLastHuntLevel * depth) * m.fell) return;
+        m.fate = between(g, 0, 99) < 50 ? Fate::Died : Fate::Invalid;
+        note(who(m) + (m.fate == Fate::Died ? " did not live through it" : " will never hunt again"));
+    }
+
+    void gone(GuildParty &p, int id) {
+        const auto it = std::find_if(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return h.id == id; });
+        if (it == g.hunters.end()) return;
+        g.gone.push_back({it->id, it->party, it->name, it->female, it->fate, g.time, it->last.target, it->won, it->armour, it->slain, it->best});
+        if (g.gone.size() > kGoneKept) g.gone.erase(g.gone.begin());
+        ++g.ended[static_cast<std::size_t>(it->fate)];
+        note(who(*it) + ", " + it->name + "," + (it->fate == Fate::Died ? " is dead" : it->fate == Fate::Invalid ? " has given up hunting" : " has left Pokke") + ", after " + std::to_string(it->won + it->lost) + " hunts");
+        g.hunters.erase(it);
+        p.opening = g.time + between(g, kGapLeast, kGapMost);
+    }
+
+    // At home and out of the player's sight: who has packed goes, who has come
+    // takes the free place.
+    void come_and_go(GuildParty &p) {
+        int leaves = 0;
+        members(p, [&](const GuildHunter &h) { if (h.fate == Fate::Moved && g.time >= h.hurt_until) leaves = h.id; });
+        if (leaves != 0) gone(p, leaves);
+        if (p.opening == 0 || g.time < p.opening) return;
+        p.opening = 0;
+        GuildHunter h;
+        for (const GuildHunter &o : g.hunters) h.id = std::max(h.id, o.id);
+        for (const GuildGone &o : g.gone) h.id = std::max(h.id, o.id);
+        ++h.id;
+        h.party = p.id;
+        h.female = between(g, 0, 99) < 35;
+        h.look = roll(g);
+        h.weapon = between(g, 0, 2);
+        h.armour = between(g, 0, 2);
+        h.skill = between(g, 5, 25);
+        h.money = between(g, 0, 40);
+        h.came = g.time;
+        h.name = name_for(g, h.female, h.look);
+        note(who(h) + ", " + h.name + ", has come to Pokke, a beginner, and joins " + who(p));
+        g.hunters.push_back(h);
+        p.due = std::max(p.due, g.time + between(g, kRestLeast, kRestMost));
+    }
+
     void finish(GuildParty &p, bool won, const char *how, bool caught = false) {
         const GuildHunt &h = p.hunt;
         const int level = level_of(h), minutes = static_cast<int>((g.time - h.started) / 60);
@@ -151,13 +226,19 @@ struct Pass {
             m.last = {h.target, won, minutes, m.fell, g.time, player, caught};
             ++(won ? m.won : m.lost);
             if (won) ++m.parts[static_cast<std::size_t>(h.target * 3 + h.rank)];
+            if (won && !caught) {
+                ++m.slain;
+                if (set_level(h.target * 3 + h.rank) > set_level(m.best)) m.best = h.target * 3 + h.rank;
+            }
             m.money += won ? 22 + 5 * level : 5;
-            m.skill = std::min(100, m.skill + (won && level + 3 >= (m.weapon + m.armour) / 2 ? 1 : 0));
+            if (won && level + 3 >= (m.weapon + m.armour) / 2 && between(g, 0, 99) < std::max(4, 60 - m.skill)) m.skill = std::min(100, m.skill + 1);   // the more it knows, the slower
             const bool down = m.back_at > g.time || m.health < kFull / 4;
             if (!won && down && between(g, 0, 99) < 60) {
                 m.hurt_until = g.time + kLaidUp;
                 note(who(m) + " is laid up");
             }
+            // With the player's help everyone comes home.
+            if (!won && m.fell > 0 && player != Company::Helped) down_for_good(p, m, level);
             m.health = kFull;
             m.back_at = 0;
         });
@@ -224,7 +305,23 @@ struct Pass {
     void home(GuildParty &p) {
         p.state = PartyState::Home;
         p.due = g.time + between(g, kRestLeast, kRestMost);
-        members(p, [&](GuildHunter &h) { shop(h); });
+        int lost = 0;
+        bool going = p.opening != 0;
+        members(p, [&](GuildHunter &h) {
+            if (h.fate == Fate::Died || h.fate == Fate::Invalid) lost = h.id;
+            going = going || h.fate != Fate::None;
+        });
+        if (lost != 0) gone(p, lost);
+        members(p, [&](GuildHunter &h) {
+            if (h.fate != Fate::None) return;
+            shop(h);
+            // It has made its name here: on to somewhere bigger, one at a time.
+            if (going || !g.lives || !p.won || (h.armour < kMadeIt && h.won < kLongHere) || between(g, 0, 999) >= kMoveOn) return;
+            going = true;
+            h.fate = Fate::Moved;
+            h.hurt_until = g.time + kPacking;
+            note(who(h) + " will leave Pokke");
+        });
     }
 };
 
@@ -251,8 +348,27 @@ const std::vector<int> &guild_links(int map, int area) {
     return it != m.end() ? it->second : m.begin()->second;
 }
 
-bool guild_fit(const Guild &g, const GuildHunter &h) { return h.hurt_until <= g.time; }
-int guild_price(const GuildHunter &h) { return 40 + 10 * std::min(h.weapon, h.armour); }
+bool guild_fit(const Guild &g, const GuildHunter &h) { return h.fate == Fate::None && h.hurt_until <= g.time; }
+bool guild_laid_up(const Guild &g, const GuildHunter &h) { return h.fate == Fate::None && h.hurt_until > g.time; }
+// The first steps are cheap, a master's cost a fortune.
+int guild_price(const GuildHunter &h) {
+    const int level = std::min(h.weapon, h.armour);
+    return 60 + 40 * level + 5 * level * level;
+}
+bool guild_lose(Guild &g, int hunter, Fate how, const GuildNote &note) {
+    Pass pass{g, note};
+    for (GuildParty &p : g.parties)
+        for (GuildHunter &h : g.hunters) {
+            if (h.id != hunter || h.party != p.id) continue;
+            if (p.state == PartyState::Home && !pass.set_off(p)) return false;
+            if (p.state != PartyState::Out) return false;
+            pass.finish(p, false, "carted three times");
+            for (GuildHunter &o : g.hunters) if (o.party == p.id) { o.fate = o.id == hunter ? how : Fate::None; o.hurt_until = 0; }
+            note(who(h) + (how == Fate::Died ? " did not live through it" : " will never hunt again"));
+            return true;
+        }
+    return false;
+}
 int guild_weapon(const GuildHunter &h) {
     static const int classes[] = {0, 2, 3, 4, 6, 7, 8, 9, 10, 1, 5};
     return classes[(h.look >> 7) % std::size(classes)];
@@ -322,6 +438,7 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
             h.skill = std::clamp(15 + 2 * base + between(g, 0, 20), 0, 100);
             h.money = between(g, 0, 40);
             old_set(h);
+            h.name = name_for(g, h.female, h.look);
             g.hunters.push_back(h);
         }
     }
@@ -336,7 +453,10 @@ void guild_pass(Guild &g, int seconds, bool watched, const GuildNote &note) {
         for (GuildParty &p : g.parties) {
             if (p.state == PartyState::Out) pass.hunt(p);
             else if (!watched && p.state == PartyState::Back && g.time >= p.due) pass.home(p);
-            else if (!watched && p.state == PartyState::Home && g.time >= p.due) pass.set_off(p);
+            else if (!watched && p.state == PartyState::Home) {
+                pass.come_and_go(p);
+                if (g.time >= p.due) pass.set_off(p);
+            }
         }
     }
 }
@@ -399,6 +519,25 @@ Company guild_company(const GuildHunt &hunt) {
     return hunt.player_here ? Company::Watched : Company::Left;
 }
 
+std::string guild_visitor_name(std::uint32_t look, bool female) {
+    static const char *const women[] = {"Berit", "Cilla", "Dorte", "Embla", "Gerda", "Hanne", "Jytte", "Lova", "Moa", "Rika"}, *const men[] = {"Anders", "Bo", "Casper", "Eskil", "Folke", "Gorm", "Henrik", "Ingvar", "Olaf", "Troels"};
+    return (female ? women : men)[look / 97u % 10u];
+}
+
+std::vector<GuildEntry> guild_list(const Guild &g) {
+    std::vector<GuildEntry> out;
+    for (const GuildHunter &h : g.hunters) {
+        GuildEntry e{h.name, guild_rank(h), h.slain, h.best, Fate::None, GuildEntry::Now::Here, h.last.target};
+        for (const GuildParty &p : g.parties)
+            if (p.id == h.party && ((p.state == PartyState::Out && h.along) || (p.state == PartyState::Back && h.last.target >= 0 && h.last.at >= p.hunt.started))) e.now = GuildEntry::Now::Hunting;   // not heard of yet
+        if (e.now == GuildEntry::Now::Here && guild_laid_up(g, h)) e.now = GuildEntry::Now::LaidUp;
+        out.push_back(e);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const GuildEntry &a, const GuildEntry &b) { return a.rank != b.rank ? a.rank > b.rank : a.slain > b.slain; });
+    for (auto it = g.gone.rbegin(); it != g.gone.rend(); ++it) out.push_back({it->name, std::min(2, it->armour / kRankLevels), it->slain, it->best, it->how, GuildEntry::Now::Gone, it->target});
+    return out;
+}
+
 std::string guild_write(const Guild &g) {
     std::ostringstream out;
     out << kMagic << ' ' << kVersion << '\n' << "time " << g.time << ' ' << g.dice << '\n';
@@ -419,6 +558,11 @@ std::string guild_write(const Guild &g) {
         out << '\n';
     }
     for (const GuildParty &p : g.parties) if (p.hunt.beside > 0 || p.hunt.helped > 0) out << "company " << p.id << ' ' << p.hunt.beside << ' ' << p.hunt.helped << '\n';
+    for (const GuildParty &p : g.parties) if (p.opening != 0) out << "opening " << p.id << ' ' << p.opening << '\n';
+    for (const GuildHunter &h : g.hunters) if (h.fate != Fate::None || h.came >= 0) out << "life " << h.id << ' ' << static_cast<int>(h.fate) << ' ' << h.came << '\n';
+    for (const GuildHunter &h : g.hunters) out << "name " << h.id << ' ' << h.slain << ' ' << h.best << ' ' << h.name << '\n';
+    for (const GuildGone &o : g.gone) out << "gone " << o.id << ' ' << o.party << ' ' << (o.female ? 1 : 0) << ' ' << static_cast<int>(o.how) << ' ' << o.at << ' ' << o.target << ' ' << o.won << ' ' << o.armour << ' ' << o.slain << ' ' << o.best << ' ' << o.name << '\n';
+    out << "ended " << g.ended[1] << ' ' << g.ended[2] << ' ' << g.ended[3] << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     return out.str();
 }
@@ -483,6 +627,29 @@ bool guild_read(const std::string &text, Guild &g) {
             int id = 0, beside = 0, helped = 0;
             if (!(in >> id >> beside >> helped)) return false;
             for (GuildParty &p : read.parties) if (p.id == id) { p.hunt.beside = beside; p.hunt.helped = helped; }
+        } else if (tag == "opening") {
+            int id = 0;
+            long long at = 0;
+            if (!(in >> id >> at)) return false;
+            for (GuildParty &p : read.parties) if (p.id == id) p.opening = at;
+        } else if (tag == "life") {
+            int id = 0, fate = 0;
+            long long came = -1;
+            if (!(in >> id >> fate >> came) || fate < 0 || fate > 3) return false;
+            for (GuildHunter &h : read.hunters) if (h.id == id) { h.fate = static_cast<Fate>(fate); h.came = came; }
+        } else if (tag == "name") {
+            GuildHunter h;
+            if (!(in >> h.id >> h.slain >> h.best >> h.name) || h.best < -1 || h.best >= static_cast<int>(h.parts.size())) return false;
+            for (GuildHunter &o : read.hunters) if (o.id == h.id) { o.slain = h.slain; o.best = h.best; o.name = h.name; }
+        } else if (tag == "gone") {
+            GuildGone o;
+            int female = 0, how = 0;
+            if (!(in >> o.id >> o.party >> female >> how >> o.at >> o.target >> o.won >> o.armour >> o.slain >> o.best >> o.name) || o.best < -1 || o.best >= 18 || how < 1 || how > 3 || o.target < -1 || o.target >= static_cast<int>(guild_targets().size())) return false;
+            o.female = female != 0;
+            o.how = static_cast<Fate>(how);
+            read.gone.push_back(o);
+        } else if (tag == "ended") {
+            if (!(in >> read.ended[1] >> read.ended[2] >> read.ended[3])) return false;
         } else if (tag == "met") {
             int id = 0, how = 0;
             if (!(in >> id >> how) || how < 0 || how > 3) return false;
@@ -491,6 +658,9 @@ bool guild_read(const std::string &text, Guild &g) {
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
     if (!sets) for (GuildHunter &h : read.hunters) old_set(h);   // a save from before there were any
+    for (GuildHunter &h : read.hunters)   // a save from before they had names
+        if (h.name.empty()) { h.name = name_for(read, h.female, h.look); h.slain = h.won; }
+    read.lives = g.lives;
     g = read;
     return true;
 }

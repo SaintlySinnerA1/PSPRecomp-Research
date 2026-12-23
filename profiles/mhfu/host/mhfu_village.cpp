@@ -712,6 +712,8 @@ struct Actor {
     // One of the background hunters (mhfu_guild.hpp): what it wore when the
     // scene was loaded, which is what it wears until the next load.
     int guild = 0;                 // its id there, 0 none
+    int hall_slot = -1;            // in the Guild Hall: which of those at home it may be
+    int member = 0;                // and who that is, 0 a visitor
     int guild_party = -1;
     int gear = 0;                  // its armour's level
     std::uint32_t look = 0u;
@@ -1153,8 +1155,9 @@ bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int 
 
 // ---- The background hunters (mhfu_guild.hpp) ------------------------------------
 const GuildHunter *guild_hunter(const Actor &a) {
-    const Guild *g = a.guild > 0 ? guild_live() : nullptr;
-    if (g != nullptr) for (const GuildHunter &h : g->hunters) if (h.id == a.guild) return &h;
+    const int id = a.guild > 0 ? a.guild : a.member;
+    const Guild *g = id > 0 ? guild_live() : nullptr;
+    if (g != nullptr) for (const GuildHunter &h : g->hunters) if (h.id == id) return &h;
     return nullptr;
 }
 const GuildParty *guild_party(const Actor &a) {
@@ -1162,9 +1165,11 @@ const GuildParty *guild_party(const Actor &a) {
     if (g != nullptr) for (const GuildParty &p : g->parties) if (p.id == a.guild_party) return &p;
     return nullptr;
 }
+// In bed, or no more among them.
 bool laid_up(const Actor &a) {
+    if (a.guild <= 0 || guild_live() == nullptr) return false;
     const GuildHunter *h = guild_hunter(a);
-    return h != nullptr && !guild_fit(*guild_live(), *h);
+    return h == nullptr || !guild_fit(*guild_live(), *h);
 }
 // When a party at home sets off, on the village's clock.
 std::uint64_t guild_due(const GuildParty &p) { return g_vblank + 60u * static_cast<std::uint64_t>(std::max(0ll, p.due - guild_live()->time)); }
@@ -2091,7 +2096,7 @@ void reset_actor(Actor &a) {
     a.claimed = false;
     a.enter_wait = 0;
     a.out = false;
-    a.redress = a.guild > 0;
+    a.redress = a.guild > 0 || a.hall_slot >= 0;
     if ((a.hunter || a.home != 0) && a.home != 9 && !a.hidden) { a.hidden = true; a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900)); }
 }
 
@@ -2580,11 +2585,12 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     struct Done { std::chrono::steady_clock::time_point t0; ~Done() { g_cost_body.add(t0); } } done{t0};
     const auto &sets = armour_sets(female, a.tier);
     if (g_bodies.size() >= kMaxBodies || sets.empty() || !bodies_ready()) return -2;
-    const ArmourSet *called = a.guild > 0 ? set_called(female, a.clothes.name, a.clothes.rank, a.clothes.gunner) : nullptr;
+    const bool known = a.guild > 0 || a.member > 0;
+    const ArmourSet *called = known ? set_called(female, a.clothes.name, a.clothes.rank, a.clothes.gunner) : nullptr;
     ArmourSet set = own != nullptr ? own->set : called != nullptr ? *called : sets[look_pick(a.key) % sets.size()];
-    const std::uint32_t look = a.guild > 0 ? a.look : look_pick(a.key);
+    const std::uint32_t look = known ? a.look : look_pick(a.key);
     if (own == nullptr)
-        set = with_head(set, female, a.guild > 0 ? a.clothes.head : guild_head(look, a.tier * 10 + 3, a.tier > 0, true, true), a.guild > 0 ? a.clothes.rank : a.tier, a.clothes.gunner, look);
+        set = with_head(set, female, known ? a.clothes.head : guild_head(look, a.tier * 10 + 3, a.tier > 0, true, true), known ? a.clothes.rank : a.tier, a.clothes.gunner, look);
     if (a.try_hair >= 0) set.model[2] = -a.try_hair;
     a.wears = own != nullptr ? std::string() : talk_set_name(armour_name(rt.memory(), 3, set.chest));
     Body b;
@@ -2592,7 +2598,7 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     Arms arms;
     if (armed && own == nullptr) {
         static const int classes[] = {0, 2, 3, 4, 6, 7, 8, 9, 10, 1, 5};
-        arms = arms_of(rt.memory(), a.guild > 0 ? a.weapon : classes[(look >> 7) % std::size(classes)], a.guild > 0 ? a.weapon_level : a.tier * 10 + 3, look);
+        arms = arms_of(rt.memory(), known ? a.weapon : classes[(look >> 7) % std::size(classes)], known ? a.weapon_level : a.tier * 10 + 3, look);
         arms.carried = true;
         std::fprintf(stderr, "[village] record %d carries a weapon of class %d, model %d\n", record_of(a.key), arms.kind, arms.model);
     }
@@ -2601,10 +2607,42 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     return static_cast<int>(g_bodies.size()) - 1;
 }
 
+// Who of Pokke's own sits in the Guild Hall: a party at home, another every
+// half hour. The places left over are for hunters passing through.
+void hall_member(Actor &a) {
+    const Guild *g = guild_live();
+    a.member = 0;
+    if (g == nullptr || a.hall_slot < 0) return;
+    std::vector<int> home;
+    const std::size_t n = g->parties.size(), first = static_cast<std::size_t>(g->time / 1800);
+    for (std::size_t k = 0; k < n; ++k) {
+        const GuildParty &p = g->parties[(first + k) % n];
+        if (p.state == PartyState::Home)
+            for (const GuildHunter &h : g->hunters) if (h.party == p.id && guild_fit(*g, h)) home.push_back(h.id);
+    }
+    if (a.hall_slot < static_cast<int>(home.size())) a.member = home[static_cast<std::size_t>(a.hall_slot)];
+}
+
 // What a background hunter wears from now on: as the guild has it at a load.
 bool wear(Actor &a) {
+    if (a.hall_slot >= 0) {
+        const int before = a.member;
+        hall_member(a);
+        if (a.member == 0) {
+            if (before != 0) a.gear = 0;
+            return before != 0;
+        }
+    }
     static std::map<int, std::pair<int, std::uint32_t>> seen;   // hunter -> the armour it was last seen in
     const GuildHunter *h = guild_hunter(a);
+    if (h == nullptr && a.guild > 0 && guild_live() != nullptr)   // gone: whoever has taken its place, if someone has
+        for (const GuildHunter &o : guild_live()->hunters) {
+            if (o.party != a.guild_party || std::any_of(g_actors.begin(), g_actors.end(), [&](const auto &e) { return e.second.guild == o.id; })) continue;
+            std::fprintf(stderr, "[village] record %d is hunter %d now, %s, in the place of hunter %d\n", record_of(a.key), o.id, o.name.c_str(), a.guild);
+            a.guild = o.id;
+            h = &o;
+            break;
+        }
     if (h == nullptr) return false;
     const bool changed = a.gear != h->armour || a.look != h->look || a.weapon != guild_weapon(*h) || a.weapon_level / 3 != h->weapon / 3;
     a.weapon = guild_weapon(*h);
@@ -2614,6 +2652,10 @@ bool wear(Actor &a) {
     a.clothes = guild_outfit(*h, true, true);
     a.tier = guild_rank(*h);
     a.female = h->female;
+    if (a.hall_slot >= 0) {
+        if (changed) std::fprintf(stderr, "[village] record %d in the hall is hunter %d, %s\n", record_of(a.key), h->id, h->name.c_str());
+        return changed;
+    }
     if (const auto it = seen.find(h->id); it == seen.end() || it->second != std::pair(h->armour, h->look)) {
         if (it == seen.end()) std::fprintf(stderr, "[village] hunter %d (record %d) wears armour of level %d, %s\n", h->id, record_of(a.key), h->armour, a.clothes.name.c_str());
         else std::fprintf(stderr, "[village] hunter %d (record %d) wears new armour: level %d, was %d, %s\n", h->id, record_of(a.key), h->armour, it->second.first, a.clothes.name.c_str());
@@ -3139,6 +3181,8 @@ void apply_hall_plan(GuestMemory &m) {
         const Seat &seat = s.seats[static_cast<std::size_t>(seats[static_cast<std::size_t>(k)])];
         if (Actor *a = add_hunter(m, kHallScene, kTypeRival, seat.x, 4.0f, seat.z)) {
             s.seat_by[static_cast<std::size_t>(seats[static_cast<std::size_t>(k)])] = a->key;
+            a->hall_slot = k;
+            wear(*a);
             table.push_back(a->key);
         }
     }
@@ -3515,6 +3559,18 @@ void parse_people() {
 
 } // namespace
 
+std::vector<HallName> village_hall_names(const GuestMemory &m) {
+    std::vector<HallName> out;
+    for (const auto &[key, a] : g_actors) {
+        if (scene_of(key) != kHallScene || !a.hunter || a.npc == 0u || a.hidden) continue;
+        const GuildHunter *h = guild_hunter(a);
+        const auto &seats = g_stage[kHallScene].seat_by;
+        const bool sits = !a.walking && std::find(seats.begin(), seats.end(), key) != seats.end();
+        out.push_back({h != nullptr ? h->name : guild_visitor_name(look_pick(key), a.female), loadf(m, a.npc + kNpcPosition), loadf(m, a.npc + kNpcPosition + 4u), loadf(m, a.npc + kNpcPosition + 8u), sits ? 130.0f : 190.0f});
+    }
+    return out;
+}
+
 void hook_line_kind(psprecomp::Runtime &rt);   // the talk's, below
 void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
     if (base != kTaskBase || !lobby_resident()) return;
@@ -3691,7 +3747,7 @@ Talker talker(const Actor &a) {
     using Role = Talker::Role;
     Talker t;
     t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home >= 10 ? Role::Guest : Role::Resident;
-    t.hunter = a.guild;
+    t.hunter = a.guild > 0 ? a.guild : a.member;
     t.armour = a.wears;
     t.gear = a.gear;
     t.look = a.look;

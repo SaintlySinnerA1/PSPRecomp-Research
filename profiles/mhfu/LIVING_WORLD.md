@@ -165,9 +165,31 @@ clock, save and F7 list in `host/mhfu_guild_host.cpp`:
   is left of it is kept as a share, to be handed to the game's own monster.
 - The parties' monsters are their own, not the individuals of the four regions
   (what happens when a quest has one of the same kind: next part).
-- After some 80 hours of play all nine have the best gear; from then on they
-  only buy other sets. No one retires, no one new comes.
-- The Guild Hall's hunters are not among them yet.
+- They come and go since 2026-12-23: next.
+
+**Lives** (2026-12-23, the owner's design: hunters may die, progress is slower,
+and their number stays what a small mining village has). Each has a name and a
+record: monsters slain, and the hardest of them. On a hunt that is lost, one who
+went down may die or be hurt for good; never when the player helped, never two of
+a party, never while a place is free. A seasoned hunter may move on to a bigger
+town. The place stays empty for a few hours; then a beginner in plain gear comes,
+seen in Pokke after the next load. There are never more than nine. Pokke speaks
+of all of it: the mates mourn, the newcomer says so.
+
+| Criterion | Evidence |
+|---|---|
+| Few die, the village stays small | CTest `mhfu_guild`, 20 worlds of 500 hours: about 8 dead, 10 hurt for good, 13 moved on in each; never more than nine |
+| Progress is slow | the same: after 300 to 500 hours about half are high rank, 1 to 2% G rank |
+| A beginner takes the place, after a load | `village_newcomer`; without the death no one is in hunter 1's place |
+| The guild keeps a list | `hall_list`; with `PSPRECOMP_MHFU_GUILD_LIVES=0` both other pages are empty |
+
+**The list and the names.** Square before the board on the Guild Hall's wall
+opens the guild's record, on the game's own quest paper: who is here (rank,
+slain, where they are now), who hung up the weapon and why, who died and to what.
+To read only; left and right turn the pages. In the hall a hunter's name shows
+when one is near. Those at the table are the village's own, when a party of
+theirs is home; the others are visitors with names of their own.
+`host/mhfu_guild_board.cpp`; `PSPRECOMP_MHFU_GUILD_BOARD=0` turns both off.
 
 **What people say** (2026-12-22, the owner's idea). Talk to anyone of ours in
 Pokke or the Guild Hall and they speak of what is true: the set they wear and
@@ -274,8 +296,8 @@ In a new world, in the snow: 60% Mafumofu, 10% other plain, 13% forged, 17% a
 monster's (600 worlds). In town a hunter has the weapon it hunts with on its back. Each keeps its own
 way with helmets for life (`guild_head`): about a third go bareheaded in town and
 put the helmet on for a hunt, some wear another plain helmet, the rest their
-set's; twenty hairs in ten colours. They all get richer: after 20 hours of play 38, 6, 22 and
-33. Archers and gunners have the gunner's cut. Kept in the save.
+set's; twenty hairs in ten colours. They get richer, slowly; after
+500 hours 60 to 70% still wear plain armour. Archers and gunners have the gunner's cut. Kept in the save.
 
 **What the player did.** Whoever took a tenth of the monster's health has
 helped; who was there for 20 seconds without that has watched, or left if they

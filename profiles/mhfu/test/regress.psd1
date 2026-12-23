@@ -771,7 +771,7 @@
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '911'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '823'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
             ShotAt   = @(7500)
             Expect   = @('party 0: back, lost, 2 of 3 fit', 'party 2: back, won, 2 of 2 fit', 'tells the Elder of a quest failed \(2 in the party\)', 'tells the Elder of a quest done \(2 in the party\)')
             Forbid   = @('/(sunk|above)\d+', 'tells the Elder of a quest failed \(3', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -790,9 +790,9 @@
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820;b16384;u6900;b16384;u7050;b16384;u7200;b16384;u7350;b16384;u7500;b16384;u7700;b16384;u7850;b16384'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '734'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
             ShotAt   = @(7100)
-            Expect   = @('record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 stops to talk[\s\S]*record \1 says: ', 'has lost to a \w+ rank ([\w ]+) in the ([\w ]+): [\s\S]*says: The hunters came back from the \2 without the \1\.')
+            Expect   = @('record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 stops to talk[\s\S]*record \1 says: ', 'has (?:lost to|slain) a \w+ rank ([\w ]+) in the ([\w ]+): [\s\S]*says: (?:The hunters came back from the \2 without the \1\.|Did you hear\? Our hunters brought down a \1 in the \2!)')
             Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
@@ -811,6 +811,38 @@
             TimeoutMin = 15
         },
         @{
+            # The guild's list on the hall's wall after 100 hours: square opens
+            # it, right turns to those who left and those who died, cross closes
+            # it. Control: PSPRECOMP_MHFU_GUILD_LIVES=0, where nobody goes.
+            Name     = 'hall_list'
+            Stop     = 8000
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4650,5000;4500,4720;b32768;u7300;b32;u7450;b32;u7600;b32;u7750;b16384'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:360000' }
+            ShotAt   = @(7900)
+            Expect   = @('in the hall is hunter \d+, \w+', 'the list is open: 3 pages, 9 hunters', 'page 2 of 3, Hung up the Weapon, [1-9]\d* names', 'page 3 of 3, In Memory, [1-9]\d* names', 'page 1 of 3, Hunters of Pokke, 9 names', 'the list is closed')
+            Forbid   = @('the list is open[\s\S]*the list is open', 'paper is not where it was', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # A hunter dies while the player is in the house, and the hours of
+            # mourning pass. Outside again a beginner has the place. Control:
+            # PSPRECOMP_MHFU_GUILD_TEST=2600:43200, the same without the death.
+            Name     = 'village_newcomer'
+            Stop     = 8300
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;b32768;u7600;10000,10500;10250,10150;10250,10000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '3'; PSPRECOMP_MHFU_GUILD_TEST = '2600:-1;2601:43200' }
+            ShotAt   = @(8200)
+            Expect   = @('stage: stage139 -> stage066[\s\S]*hunter 1 does not come back[\s\S]*stage: stage066 -> stage139[\s\S]*record \d+ is hunter \d+ now, \w+, in the place of hunter 1')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # The same with a load in it: two hours pass while the player is in
             # the house. Outside again, hunters wear what they bought meanwhile.
             Name     = 'village_guild_gear'
@@ -819,7 +851,7 @@
             Script   = '@village_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;b32768;u7600;10000,10500;10250,10150;10250,10000'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '3'; PSPRECOMP_MHFU_GUILD_TEST = '2600:7200' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '53803'; PSPRECOMP_MHFU_GUILD_TEST = '2600:7200' }
             ShotAt   = @(8500)
             Expect   = @('carries a weapon of class \d+', 'stage: stage139 -> stage066[\s\S]*test: 7200 s pass[\s\S]*buys armour, level \d+[\s\S]*stage: stage066 -> stage139[\s\S]*wears new armour: level \d+, was \d+')
             Forbid   = @('wears new armour[\s\S]*stage: stage139 -> stage066', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -838,7 +870,7 @@
             Script   = '@giadrome_buttons.txt'
             Walk     = '@field_party_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,220,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,220,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13500, 15500)
             Expect   = @("this quest's monster is party 0's: health 52 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+ at part \d', 'is hit \(attack [0-9A-F]{4}\)',
                          'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there.*the player watched',

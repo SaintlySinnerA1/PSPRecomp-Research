@@ -58,6 +58,11 @@ int main(int argc, char **) {
         Guild g;
         guild_found(g, seed, {3, 2, 2, 2});
         for (int step = 0; step < 150; ++step) {
+            // More of them go than would by themselves.
+            if (step % 25 == 24 && !g.hunters.empty()) guild_lose(g, g.hunters[static_cast<std::size_t>(step) % g.hunters.size()].id, step % 2 == 0 ? Fate::Died : Fate::Invalid, quiet);
+            if (step % 40 == 39)
+                for (GuildHunter &h : g.hunters)
+                    if (h.fate == Fate::None && g.parties[static_cast<std::size_t>(h.party)].state == PartyState::Home && g.parties[static_cast<std::size_t>(h.party)].opening == 0) { h.fate = Fate::Moved; h.hurt_until = g.time + guild::kPacking; break; }
             // Now and then the player is there on a hunt: helps, watches or goes.
             for (GuildParty &p : g.parties)
                 if (p.state == PartyState::Out && (seed + static_cast<std::uint32_t>(step)) % 3u == 0u) {
@@ -87,6 +92,10 @@ int main(int argc, char **) {
                 if (fresh && h.last.caught) check(!has(on, "brought down") && !has(on, "We took down") && !has(on, "is done for") && !has(on, "wouldn't go down"), "and not as slain");
                 check(has(on, "I owe you one") + has(on, "Thank you!") + has(on, "Hunt with us again") <= (fresh && h.last.won && h.last.player == Company::Helped ? 1 : 0), "thanks only for help");
                 check(!has(on, "You left us") || (fresh && !h.last.won && h.last.player == Company::Left), "only who was left says so");
+                check(has(on, "I'm leaving Pokke") == (h.fate == Fate::Moved), "only who goes says so");
+                const auto lost = std::find_if(g.gone.rbegin(), g.gone.rend(), [&](const GuildGone &o) { return o.party == h.party; });
+                const bool mourns = has(on, "I keep a seat free") || has(on, "would still be here") || has(on, "would want us");
+                check(!mourns || (lost != g.gone.rend() && lost->how == Fate::Died && g.time - lost->at <= guild::kMourned), "only a dead friend is mourned");
                 if (h.last.target >= 0) check(h.last.fell <= 3 && h.last.minutes <= 51, "what it remembers makes sense");
             }
             for (const Role r : {Role::Resident, Role::Family, Role::Keeper, Role::Bather, Role::Guest})
@@ -98,8 +107,9 @@ int main(int argc, char **) {
                     t.lane = w != 1;
                     const std::vector<std::string> lines = talk_lines(t, &g);
                     for (const std::string &l : lines) said.insert(l);
-                    const bool hurt = std::any_of(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return !guild_fit(g, h); });
-                    check(has(lines, "laid up in bed") == hurt, "they speak of a hurt hunter when there is one");
+                    check(has(lines, "is dead") == (!g.gone.empty() && g.gone.back().how == Fate::Died && g.time - g.gone.back().at <= guild::kMourned), "the village speaks of its dead");
+                    const bool hurt = std::any_of(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return guild_laid_up(g, h); });
+                    check(has(lines, "is laid up in bed") == hurt, "they speak of a hurt hunter when there is one");
                     for (const GuildParty &p : g.parties)
                         if (p.state == PartyState::Back)
                             check(!has(lines, std::string("a ") + guild_targets()[static_cast<std::size_t>(p.hunt.target)].name + " in the") ||
