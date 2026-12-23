@@ -2730,8 +2730,9 @@ Limits, for the next milestones:
   this quest's HP if the quest's monster is stronger or weaker), and its last
   area and position too if they are on this map (day 92..100 and night
   101..109 use different numbers).
-- A monster that leaves the game's list with HP left (the quest ending, a
-  capture) stays alive in the record. A kill is seen first, as HP 0.
+- A monster that leaves the game's list with HP left (the quest ending) stays
+  alive in the record. A kill is seen first, as HP 0; a capture by its count
+  (2026-12-23, "How a capture works").
 - Runs: lwsA (fresh, left South 150 and East 200; the menu offers the next
   region, so the trips went North, South, East, West) wrote the save. lwsB
   (a new quest from lwsA's save folder) found #2 at 150 and #3 at 200, no new
@@ -5710,3 +5711,26 @@ what is said is a hunt that was lost, so a change of the odds does not break it.
 - Take the back view: from the front a bowgun was "seen" that was not there.
 - Switches: `PSPRECOMP_MHFU_VILLAGE_ARMS=0` (control of `village_guild_gear`),
   `PSPRECOMP_MHFU_VILLAGE_WARDROBE=3,N` lines up hunters with hairs from N on.
+
+## 2026-12-23: How a capture works
+
+- **Counted** a halfword per kind from 0x09A06250, right behind the 90 of the
+  kills (0x09A0619C). Kind 77 went 0 to 1 in both captures dumped, and stayed 0
+  for one trapped but not caught (runs cap_j, cap_k, cap_f). The monster keeps its
+  health and stays in the list; its action (+0x324) is 0x414.
+- **The rule** (0x09AC7A08, 0x09AC85F8, 0x09AD8458): a Tranq Bomb adds 80 to
+  +0x44C; at the limit (+0x450, a Giadrome's 100) bit 1 of +0x522 is set. Then, if
+  it is trapped (+0x5F2 a Shock Trap, 5 while it holds; +0x5F0 is read as the pit)
+  and its health is at most (its kind's ratio + 0.1) of the full (a Giadrome's:
+  30%; less in some states), +0x521 turns to 1 and it is caught seconds later. If
+  not, the bit is cleared and the drug is lost.
+- **A guild hunter's blow in between woke it**, two to forty vblanks after
+  +0x521 turned (cap_b1 to b3): with a party there the player could catch nothing.
+  They now hold back from then on.
+- Items: 74 Tranq Bomb, 78 Pitfall Trap, 79 Shock Trap, 42 Tranquilizer. The item
+  bar moves with L held first, then circle: `PSPRECOMP_CTRL_STEPS` takes "A>B" for
+  that. Bombs fly far: the hunt autopilot with square as its attack hits, a walk
+  to a fixed spot does not.
+- A fight plays out differently each run: wait for the trap's byte, not a vblank.
+- Regression `field_capture`; `PSPRECOMP_MHFU_CAPTURES=0` is its control;
+  `PSPRECOMP_MHFU_FIELD_LOG=0` logs trap, drug and condition.

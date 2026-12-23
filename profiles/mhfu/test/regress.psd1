@@ -847,6 +847,28 @@
             TimeoutMin = 15
         },
         @{
+            # The same monster caught by the player with a party there: the hunt
+            # autopilot lays Shock Traps by it, the bar goes to the Tranq Bombs
+            # once it is trapped (a byte of the monster), and two of them put it
+            # to sleep. The hunters hold back then, the game counts a capture,
+            # and that is the party's win. Control: PSPRECOMP_MHFU_CAPTURES=0,
+            # a hunter's next blow wakes it and nothing is caught.
+            Name     = 'field_capture'
+            Stop     = 17500
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,250,0'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
+                          PSPRECOMP_MHFU_POUCH = '79:3,74:9'; PSPRECOMP_CTRL_STEPS = '0x090BDCA2.8=5:0x100>0x2000:50'; PSPRECOMP_MHFU_FIELD_LOG = '0'
+                          PSPRECOMP_HUNT = '12620'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_RANGE = '260'; PSPRECOMP_HUNT_ATTACK = '0x8000'; PSPRECOMP_HUNT_CARVE = '0x2000'; PSPRECOMP_HUNT_SHEATHE = '0' }
+            ShotAt   = @(14000, 15500, 17000)
+            Expect   = @('trap 5, hit by \d+, drugged \d+ of 100, state 1', 'monster [0-9A-F]+ \(kind 77\) is captured, health [1-9]', 'Giadrome #\d+ was captured in Snowy Mountains',
+                         'party 0 has captured a low rank Giadrome in the Snowy Mountains: caught by the player, with them there.*the player helped')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'has slain a low rank Giadrome')
+            TimeoutMin = 15
+        },
+        @{
             # The same party with a bow, a light and a heavy bowgun: the game's
             # own arrows and bullets, from the hunters and into the monster.
             # The bow's twelve hits are the point: with the arrow's owner

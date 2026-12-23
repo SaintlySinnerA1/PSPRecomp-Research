@@ -53,6 +53,7 @@ struct GuildMemory {
     int fell{0};             // how often it was carted itself
     long long at{0};         // when it was over
     Company player{Company::None};
+    bool caught{false};      // won, and the player caught it: not slain
 };
 
 struct GuildHunter {
@@ -117,6 +118,7 @@ struct GuildParty {
     long long due{0};        // Home: sets off; Back: the news is old
     GuildHunt hunt;          // Out: the one going on; else the last one
     bool won{false};         // of the last one
+    bool caught{false};      // and by a capture, the player's
 };
 
 struct Guild {
@@ -153,7 +155,8 @@ double guild_might(const GuildHunter &h, const GuildHunt &hunt);
 // down for good (carted; the third cart ends the hunt).
 bool guild_hurt(Guild &g, int hunter, int force, const GuildNote &note);
 // The hunt ends here and now: the game says so, not the dice.
-void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note);
+// `caught`: a win by the player's capture, which is help whatever it took off.
+void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note, bool caught = false);
 // The game no longer has the hunt: the background goes on from here.
 void guild_release(Guild &g, int party);
 // A party that is back has told the Elder.

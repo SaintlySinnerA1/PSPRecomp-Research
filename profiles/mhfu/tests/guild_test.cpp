@@ -240,6 +240,15 @@ void shared_with_the_game() {
     won.parties[0].hunt.by = GuildHunt::By::Field;
     guild_end(won, 0, true, "slain", kQuiet);
     check(won.parties[0].won && won.parties[0].hunt.by == GuildHunt::By::Guild && won.hunters[0].won == 1, "slain with the player there is a hunt won");
+    // Caught by the player: a win, and the player's help, whatever it took off.
+    Guild caught = out(13u);
+    caught.parties[0].hunt.by = GuildHunt::By::Field;
+    guild_end(caught, 0, true, "caught", kQuiet, true);
+    check(caught.parties[0].won && caught.parties[0].caught && caught.hunters[0].won == 1 && caught.hunters[0].parts == won.hunters[0].parts, "a capture is a hunt won");
+    check(caught.hunters[0].last.caught && caught.hunters[0].last.player == Company::Helped && !won.hunters[0].last.caught, "and remembered as the player's");
+    Guild next_day;
+    check(guild_read(guild_write(caught), next_day) && next_day.parties[0].won && next_day.parties[0].caught && next_day.hunters[0].last.won && next_day.hunters[0].last.caught, "the day after too");
+    check(guild_read(guild_write(won), next_day) && next_day.parties[0].won && !next_day.parties[0].caught && !next_day.hunters[0].last.caught, "a slain one stays slain");
     // Saved in the middle, it is the background's again when read.
     Guild read;
     check(guild_read(guild_write(both), read) && read.parties[0].hunt.by == GuildHunt::By::Guild, "a save leaves it to the background");

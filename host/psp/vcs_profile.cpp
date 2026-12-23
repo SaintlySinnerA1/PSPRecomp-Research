@@ -4042,6 +4042,8 @@ const std::vector<ScriptedPress> &controller_script() {
 // "N|cond:buttons" repeats instead: press buttons every N vblanks until cond
 // holds, then go on without pressing (e.g. "300|0x08A8C995.8=1:0x4000" pages
 // through dialogue until a menu opens, however long the text takes).
+// "A>B" for the buttons holds A and taps B in the middle of it (a menu that is
+// open while A is held); the hunt autopilot presses nothing meanwhile.
 // Buttons may be 0 (a wait only). A step waiting 3000 vblanks logs once.
 // Each firing logs "[steps] k/n vblank=V". The walk can wait for step k
 // with "sK" (PSPRECOMP_WALK).
@@ -4059,6 +4061,7 @@ struct StepCondition {
 struct Step {
     std::vector<StepCondition> conditions;
     std::uint32_t buttons{};
+    std::uint32_t inner{};         // "A>B": B, tapped while A is held
     std::uint32_t frames{6u};
     std::uint64_t repeat_every{};  // "N|cond": press every N vblanks until cond holds
     std::string text;
@@ -4069,6 +4072,9 @@ struct StepRun {
     std::uint64_t fired_at{};     // vblank the last step fired (or the steps began)
     std::uint64_t press_end{};
     std::uint32_t buttons{};
+    std::uint32_t inner{};
+    std::uint64_t inner_at{};
+    bool alone() const { return inner != 0u && buttons != 0u; }
     std::uint64_t waiting_since{};
     bool warned{};
     bool started{};
@@ -4093,7 +4099,9 @@ StepRun g_steps = [] {
             cond = cond.substr(bar + 1u);
         }
         const std::size_t colon2 = rest.find(':');
-        step.buttons = static_cast<std::uint32_t>(std::strtoul(rest.substr(0, colon2).c_str(), nullptr, 0));
+        const std::string pressed = rest.substr(0, colon2);
+        step.buttons = static_cast<std::uint32_t>(std::strtoul(pressed.c_str(), nullptr, 0));
+        if (const std::size_t in = pressed.find('>'); in != std::string::npos) step.inner = static_cast<std::uint32_t>(std::strtoul(pressed.c_str() + in + 1u, nullptr, 0));
         if (colon2 != std::string::npos) step.frames = static_cast<std::uint32_t>(std::strtoul(rest.substr(colon2 + 1u).c_str(), nullptr, 0));
         std::size_t at = 0;
         while (at <= cond.size()) {
@@ -4159,7 +4167,9 @@ std::size_t steps_fired() { return g_steps.next; }
 void run_steps(psprecomp::GuestMemory &memory) {
     StepRun &run = g_steps;
     const std::uint64_t now = display_vblank_index;
-    run.buttons = now < run.press_end ? run.buttons : 0u;
+    run.buttons = now < run.press_end ? run.buttons & ~run.inner : 0u;
+    if (run.buttons == 0u) run.inner = 0u;
+    else if (now >= run.inner_at && now < run.inner_at + 6u) run.buttons |= run.inner;
     if (run.steps.empty() || run.next >= run.steps.size()) return;
     if (!run.started) { run.started = true; run.fired_at = now; run.waiting_since = now; }
     Step &step = run.steps[run.next];
@@ -4209,6 +4219,8 @@ void run_steps(psprecomp::GuestMemory &memory) {
     }
     std::cerr << "[steps] " << run.next + 1u << "/" << run.steps.size() << " vblank=" << now << " " << step.text << "\n";
     run.buttons = step.buttons;
+    run.inner = step.inner;
+    run.inner_at = now + step.frames / 2u;
     run.press_end = now + step.frames;
     run.fired_at = now;
     run.waiting_since = now;
@@ -4252,7 +4264,7 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | g_steps.buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons |
+                            live_control().buttons | g_steps.buttons | click_nav_buttons | (g_steps.alone() ? 0u : hunt_buttons) | gather_buttons | g_walk.buttons |
                             (g_route_buttons_at == display_vblank_index ? g_route_buttons : 0u);
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;

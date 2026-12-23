@@ -1289,6 +1289,7 @@ public:
             frame.area = area_id(area) ? static_cast<int>(area) : -1;
             frame.hunter = hunter_object(m);
             frame.monsters = monster_objects(m);
+            frame.captured = mhfu::captured_monsters(m, frame.monsters);
             frame.teleport = [](float x, float y, float z) { return self != nullptr && self->teleport(host::Vec3{x, y, z}); };
             frame.collision = [](std::vector<host::CollisionTriangle> &out, std::uint64_t &revision) { return self != nullptr && self->collision_mesh(out, revision); };
             frame.landmarks = [](std::vector<host::Landmark> &out) { return self != nullptr && self->landmarks(out); };

@@ -64,6 +64,7 @@ int main(int argc, char **) {
                     p.hunt.beside = 60;
                     p.hunt.helped = seed % 2u == 0u ? 300 : 0;
                     p.hunt.player_here = seed % 4u == 1u;
+                    if (seed % 5u == 0u && step % 4 == 0) guild_end(g, p.id, true, "caught", quiet, true);
                 }
             guild_pass(g, 300, false, quiet);
             Guild again;
@@ -81,6 +82,9 @@ int main(int argc, char **) {
                 const bool fresh = h.last.target >= 0 && g.time - h.last.at < 3600;
                 if (fresh && !h.last.won) check(!has(on, "We took down") && !has(on, "We won") && !has(on, "is done for") && !has(on, "never had a chance"), "a lost hunt is not told as won");
                 if (fresh && h.last.won) check(!has(on, "We lost") && !has(on, "too much for me") && !has(on, "We had to leave") && !has(on, "been carted"), "a won hunt is not told as lost");
+                const bool live = has(on, "alive") || has(on, "snor") || has(on, "A capture!") || has(on, "you caught it") || has(on, "captured instead");
+                check(live == (fresh && h.last.caught), "caught alive is told by those who were there, and only then");
+                if (fresh && h.last.caught) check(!has(on, "brought down") && !has(on, "We took down") && !has(on, "is done for") && !has(on, "wouldn't go down"), "and not as slain");
                 check(has(on, "I owe you one") + has(on, "Thank you!") + has(on, "Hunt with us again") <= (fresh && h.last.won && h.last.player == Company::Helped ? 1 : 0), "thanks only for help");
                 check(!has(on, "You left us") || (fresh && !h.last.won && h.last.player == Company::Left), "only who was left says so");
                 if (h.last.target >= 0) check(h.last.fell <= 3 && h.last.minutes <= 51, "what it remembers makes sense");

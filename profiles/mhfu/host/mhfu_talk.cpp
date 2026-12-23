@@ -58,7 +58,9 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         out.push_back(p->won ? one_of(h, {"We're just back, and with good news! The Elder should hear it first, though.", "Phew, home at last! Let us see the Elder first, then I'll tell you everything."})
                              : one_of(h, {"We're just back. It... didn't go well. The Elder should hear it first.", "Not now, please. We have to tell the Elder that we failed."}));
     // The player was there.
-    if (fresh && last.player == Company::Helped)
+    if (fresh && last.caught)
+        out.push_back(one_of(h, {"You caught that " + name + " alive! We softened it up for you, eh?", "A whiff of that bomb and the " + name + " was snoring! Teach me that some time.", "A capture! And I was ready to swing again. That was your " + name + ", friend."}));
+    else if (fresh && last.player == Company::Helped)
         out.push_back(last.won ? one_of(h, {"It's you! You fought beside us against that " + name + ". Thank you!", "That " + name + " had its eyes on me, and there you were. I owe you one!", "You hit that " + name + " hard! Hunt with us again, okay?"})
                                : one_of(h, {"You did what you could against that " + name + ". So did we. Next time!", "Even with your help that " + name + " was too strong. Thanks all the same."}));
     else if (fresh && last.player == Company::Watched)
@@ -68,7 +70,10 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         out.push_back(last.won ? one_of(h, {"Where did you run off to? You missed how that " + name + " fell!", "One moment you were there, then you were gone. We got the " + name + " anyway."})
                                : one_of(h, {"You left us alone with that " + name + ". I had hoped you'd stay.", "I saw you leave. That " + name + " was still standing, and we weren't."}));
     // The hunt it came home from.
-    if (fresh && last.won) {
+    if (fresh && last.caught) {
+        if (last.fell > 0) out.push_back("The " + name + " sent me back to camp before you caught it. Sleep tight, you brute!");
+        else out.push_back(one_of(h, {"They took the " + name + " from the " + where + " alive. It snored the whole way, I bet.", "We went to the " + where + " to slay a " + name + ", and it was captured instead. Fine by me!"}));
+    } else if (fresh && last.won) {
         if (last.fell > 1) out.push_back("That " + name + " sent me back to camp " + number(last.fell) + " times. But who's standing here now? Me!");
         else if (last.fell == 1) out.push_back("The " + name + " got me once. I woke up in camp and ran all the way back. We won!");
         else if (last.minutes <= 10) out.push_back(one_of(h, {capital(number(last.minutes)) + " minutes! That's all the " + name + " lasted. You should have seen it!", "Was that really a " + name + "? It was over so fast, I hardly broke a sweat."}));
@@ -123,7 +128,8 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
             for (const GuildHunter &h : g.hunters) went += h.party == p.id && h.along ? 1 : 0;
             out.push_back((went == 1 ? "One hunter" : capital(number(went)) + " hunters") + " went to the " + where + " after a " + name + ". I hope they come back.");
         } else if (p.state == PartyState::Home && g.time - p.hunt.started < 5400) {
-            if (p.won && guild_company(p.hunt) == Company::Helped) out.push_back("The hunters say you helped them with that " + name + ". Pokke is lucky to have you!");
+            if (p.caught) out.push_back("A live " + name + "! They say you caught it in the " + where + " with our hunters. Is that true?");
+            else if (p.won && guild_company(p.hunt) == Company::Helped) out.push_back("The hunters say you helped them with that " + name + ". Pokke is lucky to have you!");
             else if (p.won) out.push_back("Did you hear? Our hunters brought down a " + name + " in the " + where + "!");
             else out.push_back("The hunters came back from the " + where + " without the " + name + ". Be nice to them.");
         }

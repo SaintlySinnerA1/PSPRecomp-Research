@@ -141,14 +141,14 @@ struct Pass {
         return true;
     }
 
-    void finish(GuildParty &p, bool won, const char *how) {
+    void finish(GuildParty &p, bool won, const char *how, bool caught = false) {
         const GuildHunt &h = p.hunt;
         const int level = level_of(h), minutes = static_cast<int>((g.time - h.started) / 60);
         const Company player = guild_company(h);
         members(p, [&](GuildHunter &m) {
             if (!m.along) return;   // stayed at home
             m.along = false;
-            m.last = {h.target, won, minutes, m.fell, g.time, player};
+            m.last = {h.target, won, minutes, m.fell, g.time, player, caught};
             ++(won ? m.won : m.lost);
             if (won) ++m.parts[static_cast<std::size_t>(h.target * 3 + h.rank)];
             m.money += won ? 22 + 5 * level : 5;
@@ -162,10 +162,11 @@ struct Pass {
             m.back_at = 0;
         });
         p.won = won;
+        p.caught = caught;
         p.hunt.by = GuildHunt::By::Guild;
         p.state = PartyState::Back;
         p.due = g.time + kNewsFor;
-        note(who(p) + (won ? " has slain " : " has lost to ") + guild_hunt_text(h) + ": " + how + ", " + std::to_string(minutes) + " min, " + std::to_string(h.carts) + " carts" +
+        note(who(p) + (caught ? " has captured " : won ? " has slain " : " has lost to ") + guild_hunt_text(h) + ": " + how + ", " + std::to_string(minutes) + " min, " + std::to_string(h.carts) + " carts" +
              (player == Company::Helped ? ", the player helped" : player == Company::Watched ? ", the player watched" : player == Company::Left ? ", the player left them" : ""));
     }
 
@@ -364,12 +365,14 @@ bool guild_hurt(Guild &g, int hunter, int force, const GuildNote &note) {
     return false;
 }
 
-void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note) {
+void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note, bool caught) {
     Pass pass{g, note};
     for (GuildParty &p : g.parties)
         if (p.id == party && p.state == PartyState::Out) {
             if (won) p.hunt.health = 0;
-            pass.finish(p, won, how);
+            caught = caught && won;
+            if (caught) p.hunt.helped = std::max(p.hunt.helped, kHelp);
+            pass.finish(p, won, how, caught);
         }
 }
 
@@ -401,14 +404,14 @@ std::string guild_write(const Guild &g) {
     out << kMagic << ' ' << kVersion << '\n' << "time " << g.time << ' ' << g.dice << '\n';
     for (const GuildParty &p : g.parties) {
         const GuildHunt &h = p.hunt;
-        out << "party " << p.id << ' ' << static_cast<int>(p.state) << ' ' << p.due << ' ' << (p.won ? 1 : 0) << ' ' << h.target << ' ' << h.rank << ' ' << h.area << ' ' << h.health << ' '
+        out << "party " << p.id << ' ' << static_cast<int>(p.state) << ' ' << p.due << ' ' << (p.caught ? 2 : p.won ? 1 : 0) << ' ' << h.target << ' ' << h.rank << ' ' << h.area << ' ' << h.health << ' '
             << h.left << ' ' << h.started << ' ' << h.found_at << ' ' << h.moves_at << ' ' << h.carts << '\n';
     }
     for (const GuildHunter &h : g.hunters)
         out << "hunter " << h.id << ' ' << h.party << ' ' << (h.female ? 1 : 0) << ' ' << h.look << ' ' << h.skill << ' ' << h.weapon << ' ' << h.armour << ' ' << h.money << ' ' << h.health << ' '
             << h.potions << ' ' << h.back_at << ' ' << h.hurt_until << ' ' << (h.along ? 1 : 0) << ' ' << h.won << ' ' << h.lost << ' ' << h.carts << '\n';
     for (const GuildHunter &h : g.hunters)   // a line of its own: saves without it are read too
-        out << "memory " << h.id << ' ' << h.fell << ' ' << h.last.target << ' ' << (h.last.won ? 1 : 0) << ' ' << h.last.minutes << ' ' << h.last.fell << ' ' << h.last.at << ' '
+        out << "memory " << h.id << ' ' << h.fell << ' ' << h.last.target << ' ' << (h.last.caught ? 2 : h.last.won ? 1 : 0) << ' ' << h.last.minutes << ' ' << h.last.fell << ' ' << h.last.at << ' '
             << h.set_at << ' ' << h.set_price << ' ' << h.weapon_at << ' ' << h.weapon_price << '\n';
     for (const GuildHunter &h : g.hunters) {
         out << "sets " << h.id << ' ' << h.set;
@@ -442,6 +445,7 @@ bool guild_read(const std::string &text, Guild &g) {
             if (state < 0 || state > 2 || h.rank < 0 || h.rank > 2 || h.target < -1 || h.target >= static_cast<int>(guild_targets().size()) || (state != 0 && h.target < 0)) return false;
             p.state = static_cast<PartyState>(state);
             p.won = won != 0;
+            p.caught = won == 2;
             read.parties.push_back(p);
         } else if (tag == "hunter") {
             GuildHunter h;
@@ -463,6 +467,7 @@ bool guild_read(const std::string &text, Guild &g) {
                     o.fell = h.fell;
                     o.last = h.last;
                     o.last.won = won != 0;
+                    o.last.caught = won == 2;
                     o.set_at = h.set_at;
                     o.set_price = h.set_price;
                     o.weapon_at = h.weapon_at;

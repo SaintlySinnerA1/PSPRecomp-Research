@@ -224,6 +224,7 @@ for the row on the other five):
 | They take the weapon out near the monster and put it away before they run far, climb, drink, cheer or leave, with the player's motions | `field_party`; the control, `PSPRECOMP_MHFU_FIELD_HANDS=0`, has it in the hand or on the back at once |
 | They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
+| The player's capture is their win too | `field_capture`, three of three: they hold back as it falls asleep, "party 0 has captured", the player helped; with `PSPRECOMP_MHFU_CAPTURES=0` (cap_d3) a hunter strikes it two vblanks later and nothing is caught |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
 
 **Limits.**
@@ -234,7 +235,8 @@ for the row on the other five):
   let go at its very skin.
 - How soon a hunter sees a move, and how often it errs, are our figures, not
   the game's.
-- Captures count for nothing to them: the background goes on.
+- Captures were tested with a Giadrome in a Shock Trap; a Pitfall Trap and other
+  monsters are not. An arrow already in the air may still wake one.
 - Travelling between the four regions in one quest changes the individual, and
   with it the health a party finds; not tested together.
 - The Khezu and Tigrex fights were watched for two to three minutes, not to the
@@ -281,4 +283,6 @@ went before the end. The hunters say so for an hour of play: thanks, a "did you
 like the show?", or "you left us alone with that Giadrome". Pokke hears of the
 help too. Kept in the save.
 
-**Next.** Captures that count as a win.
+**Captures.** A monster the player catches is a hunt won for the party after it,
+and counts as the player's help. They and Pokke tell it as a capture, not a kill.
+In the region's record the animal is gone, as a slain one is.

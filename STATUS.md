@@ -252,7 +252,7 @@ change to shared code is checked against it.
    skill allows (`field_read`; learnt by the program itself, LEARNINGS
    2026-12-23). They take the weapon out and put it away as the player does.
    Most wear plain armour, chosen by map; a monster's set is earned.
-   Next: captures that count as a win.
+   The player's captures count as their win too, and they hold back as the monster falls asleep (2026-12-23, `field_capture`).
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
