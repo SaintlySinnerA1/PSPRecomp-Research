@@ -41,28 +41,29 @@ PSPRECOMP_DEFLATE_DIAG	host/psp/vcs_profile.cpp:102	profiles/vcs/host/vcs_profil
 PSPRECOMP_DISC_READ_DIAG	host/psp/vcs_profile.cpp:596	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_DISPLAY_DIAG	host/psp/vcs_profile.cpp:10702	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_DMAC_DIAG	profiles/mhfu/host/mhfu_hle.cpp:308		PSPRECOMP_DMAC_DIAG=1: log copies of 64 KB or more (frame-sized blocks).
-PSPRECOMP_DX12_BATCH_MERGE	host/psp/ge_gpu_backend_dx12.cpp:1131	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
-PSPRECOMP_DX12_CLEAR_DISPLAY	host/psp/ge_gpu_backend_dx12.cpp:5082		
+PSPRECOMP_DX12_BATCH_MERGE	host/psp/ge_gpu_backend_dx12.cpp:1133	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_CLEAR_DISPLAY	host/psp/ge_gpu_backend_dx12.cpp:5103		
 PSPRECOMP_DX12_DEBUG	host/platform/dx12_presenter.cpp:497	profiles/vcs/host/dx12_presenter.cpp	
-PSPRECOMP_DX12_FRAME_TRACE	host/psp/ge_gpu_backend_dx12.cpp:4713		
-PSPRECOMP_DX12_FRAME_TRACE_FILE	host/psp/ge_gpu_backend_dx12.cpp:4719		PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the next frame (the file is deleted), for live sessions.
-PSPRECOMP_DX12_GE_READBACK	host/psp/ge_gpu_backend_dx12.cpp:3568	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
-PSPRECOMP_DX12_GE_STRICT	host/psp/ge_gpu_backend_dx12.cpp:3849	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
-PSPRECOMP_DX12_LEGACY_ALPHA_WRITE	host/psp/ge_gpu_backend_dx12.cpp:1011		
-PSPRECOMP_DX12_NATIVE_INDEXED_DRAW	host/psp/ge_gpu_backend_dx12.cpp:746	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_FRAME_TRACE	host/psp/ge_gpu_backend_dx12.cpp:4734		
+PSPRECOMP_DX12_FRAME_TRACE_FILE	host/psp/ge_gpu_backend_dx12.cpp:4740		PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the next frame (the file is deleted), for live sessions.
+PSPRECOMP_DX12_GE_READBACK	host/psp/ge_gpu_backend_dx12.cpp:3571	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
+PSPRECOMP_DX12_GE_STRICT	host/psp/ge_gpu_backend_dx12.cpp:3860	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
+PSPRECOMP_DX12_LEGACY_ALPHA_WRITE	host/psp/ge_gpu_backend_dx12.cpp:1013		
+PSPRECOMP_DX12_NATIVE_INDEXED_DRAW	host/psp/ge_gpu_backend_dx12.cpp:748	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
 PSPRECOMP_DX12_PACKED_0115	host/psp/ge_renderer.cpp:312	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_DX12_SKIP_BATCHES	host/psp/ge_gpu_backend_dx12.cpp:5046		
-PSPRECOMP_DX12_SKIP_FEEDBACK	host/psp/ge_gpu_backend_dx12.cpp:5060		
-PSPRECOMP_DX12_TEXTURE_HEAPS	host/psp/ge_gpu_backend_dx12.cpp:584		
-PSPRECOMP_DX12_TEXTURE_RESERVE	host/psp/ge_gpu_backend_dx12.cpp:3010		0 off, 1 on, 2 trace
-PSPRECOMP_DX12_TEXTURE_UPLOAD_RING	host/psp/ge_gpu_backend_dx12.cpp:3570	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_SKIN_REUSE	host/psp/ge_gpu_backend_dx12.cpp:3671		0 stores one record per skin draw
+PSPRECOMP_DX12_SKIP_BATCHES	host/psp/ge_gpu_backend_dx12.cpp:5067		
+PSPRECOMP_DX12_SKIP_FEEDBACK	host/psp/ge_gpu_backend_dx12.cpp:5081		
+PSPRECOMP_DX12_TEXTURE_HEAPS	host/psp/ge_gpu_backend_dx12.cpp:586		
+PSPRECOMP_DX12_TEXTURE_RESERVE	host/psp/ge_gpu_backend_dx12.cpp:3012		0 off, 1 on, 2 trace
+PSPRECOMP_DX12_TEXTURE_UPLOAD_RING	host/psp/ge_gpu_backend_dx12.cpp:3573	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
 PSPRECOMP_EVENT_DIAG	host/psp/vcs_profile.cpp:8695	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_EVENT_DIAG_FILTER	host/psp/vcs_profile.cpp:8696	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_EVENT_DIAG_STOP_POLLS	host/psp/vcs_profile.cpp:9029	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_EXIT_AFTER_SAVE	host/psp/vcs_profile.cpp:5107		
 PSPRECOMP_FILE_OBJECT_DIAG	host/psp/vcs_profile.cpp:13307	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
 PSPRECOMP_FILE_OBJECT_STOP_ON_NULL	src/runtime.cpp:740		
-PSPRECOMP_FLIP_PRESENT	host/psp/ge_gpu_backend_dx12.cpp:4637		
+PSPRECOMP_FLIP_PRESENT	host/psp/ge_gpu_backend_dx12.cpp:4658		
 PSPRECOMP_FONT_DIAG	profiles/mhfu/host/mhfu_font.cpp:125		
 PSPRECOMP_FPS_DIAG	profiles/codedarms/host/codedarms_adapter_moved.inc:196		
 PSPRECOMP_FPS_LOG	profiles/codedarms/host/codedarms_adapter_moved.inc:143		PSPRECOMP_FPS_LOG=1: every ~2 s print game frames per real second (Main_IncFrameCounter's u16 at 0x09BB4384) and the frame interval.
@@ -120,15 +121,15 @@ PSPRECOMP_GE_RENDER_TRACE_MIN_PIXELS	host/psp/vcs_profile.cpp:7878	profiles/vcs/
 PSPRECOMP_GE_RENDER_TRACE_START_VBLANK	host/psp/vcs_profile.cpp:7874	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_RENDER_TRACE_SUSPICIOUS_ONLY	host/psp/vcs_profile.cpp:7893	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_SKIP_PCS	host/psp/vcs_profile.cpp:7729		
-PSPRECOMP_GE_TARGET_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3928		
+PSPRECOMP_GE_TARGET_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3939		
 PSPRECOMP_GE_TEX_WATCH	host/psp/vcs_profile.cpp:7747		
 PSPRECOMP_GE_TEX_WATCH_FROM	host/psp/vcs_profile.cpp:7743		
-PSPRECOMP_GE_TRANSFER_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5366	host/psp/vcs_profile.cpp	
+PSPRECOMP_GE_TRANSFER_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5387	host/psp/vcs_profile.cpp	
 PSPRECOMP_GE_TRANSFER_READBACK	host/psp/vcs_profile.cpp:6571		
-PSPRECOMP_GPU_DRAIN_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5426		PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it (serializes CPU and GPU; diagnostics only).
+PSPRECOMP_GPU_DRAIN_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5447		PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it (serializes CPU and GPU; diagnostics only).
 PSPRECOMP_GPU_SKIN	host/mod/mod_render_dx12.inl:803		
 PSPRECOMP_GPU_TIMING_DIAG	host/psp/legacy_vcs/vcs_project2dfx.cpp:590	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_profile.cpp profiles/vcs/host/vcs_project2dfx.cpp	
-PSPRECOMP_GPU_WAIT_DIAG	host/psp/ge_gpu_backend_dx12.cpp:829		
+PSPRECOMP_GPU_WAIT_DIAG	host/psp/ge_gpu_backend_dx12.cpp:831		
 PSPRECOMP_GUEST_PROFILE	host/psp/guest_profiler.cpp:339		
 PSPRECOMP_GUEST_PROFILE_FILE	host/psp/guest_profiler.cpp:342		
 PSPRECOMP_GUEST_PROFILE_THREAD	host/psp/guest_profiler.cpp:343		
@@ -160,7 +161,7 @@ PSPRECOMP_HUNT_WARP	host/psp/vcs_profile.cpp:3122		PSPRECOMP_HUNT_WARP=1 (test b
 PSPRECOMP_INPUT_DIAG	host/psp/vcs_profile.cpp:1648	profiles/codedarms/host/codedarms_adapter_moved.inc	
 PSPRECOMP_INTERNAL_HEIGHT	host/platform/vcs_config.cpp:798	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_INTERNAL_WIDTH	host/platform/vcs_config.cpp:796	profiles/vcs/host/vcs_config.cpp	
-PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3399	profiles/codedarms/host/codedarms_adapter_moved.inc	
+PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3401	profiles/codedarms/host/codedarms_adapter_moved.inc	
 PSPRECOMP_IO_DIAG	host/psp/vcs_profile.cpp:12867	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1476		PSPRECOMP_KEY_FILE=<path>: a file naming keys ("f2", "f3 f5") is taken as those presses and deleted -- for testing without a real keyboard.
 PSPRECOMP_LOOK_FILE	profiles/codedarms/host/codedarms_adapter_moved.inc:511	profiles/mhfu/host/mhfu_camera.cpp	PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for testing the aiming path without a real mouse. Re-read every 6 vblanks.

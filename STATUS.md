@@ -23,11 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
-**GE draws (2026-12-23).** [Village profiling](docs/FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists)
-places about 90% of GE time inside the renderer. The reported
-`list_us` includes work inside draws. Keep DX12 batch merging on.
-Use `tools/test/frame_pacing.js --ge` with frame and phase logs.
-Skin record reuse remains experimental. No runtime changes.
+**DX12 skin record reuse (2026-12-23).** [Validation](docs/FRAMEWORK_RESEARCH.md#dx12-skin-record-reuse)
+covers both index paths, frame reset and camera replay. The backend
+now shares byte-identical records within a frame by default. Set
+`PSPRECOMP_DX12_SKIN_REUSE=0` to compare. Rebuild both games after
+merging. No regeneration needed. The village [draw measurements](docs/FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists)
+also explain the `list_us` residual and why batch merging stays on.
 
 **Frame pacing (2026-12-23).** [Frame pacing](docs/FRAMEWORK_RESEARCH.md#frame-pacing-and-reserve-use)
 covers longer runs in both games and the new ledge regression.

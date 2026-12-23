@@ -299,6 +299,8 @@ struct Dx12GeState {
     // record and of its raw PSP record), and the records and raw bytes.
     std::vector<std::uint32_t> skin_refs;
     std::vector<std::byte> skin_data;
+    std::size_t last_skin_record_bytes{};
+    bool reuse_skin_records{};
     std::vector<std::uint32_t> indices;
     std::vector<Dx12Batch> batches;
     std::vector<CloudCameraCandidate> cloud_cameras;
@@ -3439,6 +3441,7 @@ void clear_accumulation(Dx12GeState &s) noexcept {
     s.packed_0115_vertices.clear();
     s.skin_refs.clear();
     s.skin_data.clear();
+    s.last_skin_record_bytes = 0u;
     s.indices.clear();
     s.batches.clear();
     s.cloud_cameras.clear();
@@ -3665,6 +3668,8 @@ bool create_backend(Dx12GeState &s, std::string &error) noexcept {
     s.packed_0115_vertices.reserve(2621440u);
     s.skin_refs.reserve(524288u);
     s.skin_data.reserve(4u << 20u);
+    const char *reuse = std::getenv("PSPRECOMP_DX12_SKIN_REUSE"); // 0 stores one record per skin draw
+    s.reuse_skin_records = !reuse || *reuse != '0';
     s.indices.reserve(524288u);
     s.batches.reserve(4096u);
     // Stage 45.2: reserve hot node maps up front. City streaming otherwise can
@@ -3781,6 +3786,12 @@ void destroy_backend(Dx12GeState &s) noexcept {
 } // namespace
 
 #if defined(PSPRECOMP_GE_TEXTURE_TEST)
+// The offscreen fixture checks the two offsets the vertex shader reads.
+std::span<const std::byte> ge_test_skin_data() { return state().skin_data; }
+std::span<const std::uint32_t> ge_test_skin_refs() { return state().skin_refs; }
+std::span<const std::uint32_t> ge_test_indices() { return state().indices; }
+void ge_test_disable_skin_reuse() { state().reuse_skin_records = false; }
+
 std::size_t ge_test_reserve_count(unsigned side) {
     const auto &r = state().reserve;
     return side == 64 ? r.side64.size() : r.side128.size();
@@ -4481,7 +4492,16 @@ bool ge_gpu_backend_accumulate_hardware_skin(
     const std::size_t first_data_byte = s.skin_data.size();  // always a multiple of 4
     const std::size_t ref_count = indexed || triangle_indices.empty()
         ? static_cast<std::size_t>(vertex_count) : emitted_count;
-    const std::size_t raw_offset = first_data_byte + record.size() * sizeof(std::uint32_t);
+    // Small independent strips often share every shader input except the
+    // vertex stream. Matrix writes need not change the draw revision, so
+    // compare the entire encoded record. The last vertex names the record
+    // even for expanded indices. Keep an offset across vector growth.
+    const std::size_t previous = first_ref_word >= 2u ? s.skin_refs[first_ref_word - 2u] : 0u;
+    const bool reuse = s.reuse_skin_records && first_ref_word >= 2u &&
+        s.last_skin_record_bytes == record.size_bytes() && previous <= first_data_byte &&
+        record.size_bytes() <= first_data_byte - previous &&
+        std::memcmp(s.skin_data.data() + previous, record.data(), record.size_bytes()) == 0;
+    const std::size_t raw_offset = first_data_byte + (reuse ? 0u : record.size_bytes());
     const std::size_t data_end = raw_offset + ((raw_vertices.size() + 3u) & ~std::size_t{3u});
     const std::size_t index_append_count = indexed ? triangle_indices.size() : 0u;
     const std::size_t required = s.vertices.size() * sizeof(Dx12UploadVertex) + s.packed_0115_vertices.size() +
@@ -4503,9 +4523,9 @@ bool ge_gpu_backend_accumulate_hardware_skin(
     };
     try {
         s.skin_data.resize(data_end);
-        std::memcpy(s.skin_data.data() + first_data_byte, record.data(), record.size() * sizeof(std::uint32_t));
+        if (!reuse) std::memcpy(s.skin_data.data() + first_data_byte, record.data(), record.size_bytes());
         std::memcpy(s.skin_data.data() + raw_offset, raw_vertices.data(), raw_vertices.size());
-        const auto record_at = static_cast<std::uint32_t>(first_data_byte);
+        const auto record_at = static_cast<std::uint32_t>(reuse ? previous : first_data_byte);
         const auto raw_at = static_cast<std::uint32_t>(raw_offset);
         s.skin_refs.resize(first_ref_word + ref_count * 2u);
         std::uint32_t *out = s.skin_refs.data() + first_ref_word;
@@ -4560,6 +4580,7 @@ bool ge_gpu_backend_accumulate_hardware_skin(
             s.report.textured_game_draw_calls += logical;
         else if (draw.texture_enabled)
             s.report.game_textured_draws_without_texture += logical;
+        s.last_skin_record_bytes = record.size_bytes();
         return true;
     } catch (...) {
         roll_back();

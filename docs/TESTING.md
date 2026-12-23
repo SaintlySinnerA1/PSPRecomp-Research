@@ -112,6 +112,25 @@ a source near the end of VRAM. A final 1024 × 2048 texture reaches the
 worker threshold on hosts with multiple workers. The comparison helper
 is compiled only into the test executable.
 
+### DX12 skin record reuse
+
+Use the Windows GE build above and run
+`ctest --test-dir build/host-tests -R "^skin_dx12" --output-on-failure --no-tests=error`.
+The tests run offscreen on the real DX12 shader with synthetic data.
+
+- `skin_dx12` expands indices and exercises default reuse.
+  `skin_dx12_indexed` enables native indices. Both check each vertex's
+  record offset and raw data offset against known bytes. Fresh vertices
+  must follow every draw, including a run of three identical records.
+- Change a bone translation, material, record length and light. Reject
+  an invalid final index and require the previous record to stay usable.
+  Follow the indexed geometry with direct triangles.
+- Check known colors and the entire 480 × 272 readback after frame
+  reset, identity reprojection and a repeat with sharing disabled.
+  `skin_dx12_off` requires independent storage for every draw. Reversing
+  either expected setting must fail the storage checks even when the
+  pictures match.
+
 ### DX12 texture reserve
 
 Use the Windows GE build above and run

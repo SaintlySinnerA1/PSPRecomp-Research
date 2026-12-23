@@ -16,6 +16,7 @@ namespace vcs {
 bool ge_test_t8(const psprecomp::GuestMemory &, const std::array<std::uint32_t, 256> &,
                 std::uint32_t level, bool expect_table, bool checked_palette);
 bool ge_test_texture_reserve(bool enabled);
+void check_dx12_skin(bool reuse, bool indexed);
 std::size_t ge_test_reserve_count(unsigned side);
 VcsConfiguration config;
 const VcsConfiguration &vcs_configuration() { return config; }
@@ -166,6 +167,11 @@ int main(int argc, char **argv) try {
     std::string error;
     if (!initialize_ge_gpu_backend(error) || ge_gpu_backend_active() != gpu)
         throw std::runtime_error("GE initialization failed: " + error);
+    if (gpu && (std::strcmp(argv[1], "--skin") == 0 || std::strcmp(argv[1], "--skin-off") == 0)) {
+        check_dx12_skin(std::strcmp(argv[1], "--skin") == 0, argc > 2 && std::strcmp(argv[2], "--indexed") == 0);
+        shutdown_ge_gpu_backend();
+        return 0;
+    }
     psprecomp::GuestMemory memory;
     bool ok = true;
     unsigned frame = 0;

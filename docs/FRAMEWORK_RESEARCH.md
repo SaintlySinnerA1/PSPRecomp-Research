@@ -887,6 +887,80 @@ draws, sparse indices and frame replay. Require identical readback
 on those inputs before considering a runtime change. The first ten
 game captures alone would have given a misleading result.
 
+### DX12 skin record reuse
+
+Implemented on 2026-12-23 after the [private experiment](#ge-draws-and-display-lists).
+The shared backend now stores one copy of a run of identical skin
+records. Each vertex still has its own byte offset into the raw PSP
+vertex stream. No change to the shader, index expansion, draw order,
+batch merging or replay format. Set `PSPRECOMP_DX12_SKIN_REUSE=0`
+before startup to restore one copy per draw.
+
+**Lifetime.** The previous record's offset comes from the last pair
+of vertex references in the current buffer. Require equal sizes and
+a valid range before comparing all encoded bytes. A matching matrix
+revision or material alone would be insufficient. Save an offset
+across vector growth. Update the length only after a successful
+submission and clear it with the frame. A rejected draw rolls back
+without changing the previous record. Saved frames contain the
+references and data together, and replay does not append new records.
+
+**Fixed input validation.** The [offscreen tests](TESTING.md#dx12-skin-record-reuse)
+ran the actual vertex shader with expanded indices, native indices
+and a disabled control. They checked the record and vertex bytes
+addressed by each reference and compared the full 480 × 272 output.
+Cases include a sparse quad, a run of three identical records, a bad
+index, a longer record with the same prefix, bone and material changes,
+and direct triangles differing at a late light component. Reuse and
+independent storage produced identical pixels, also after resetting
+the frame and replaying with an identity camera. Intentionally
+reversing the expected modes failed both storage checks.
+
+**Rebuilt MHFU.** Use the same executable with reuse at its default,
+disabled, then back at default. Run the original village and crowd
+scripts to 3850 with private saves, no window, limiter, audio or live
+input. Take 15 captures per run, at the even vblanks immediately
+before, at and after 3696, 3704, 3718, 3800 and 3844. These are
+separate from timing. Draw, triangle and batch counts matched within
+each route. The backend reported these whole-run totals.
+
+| Route | Draws | Triangles | Batches | Transfer bytes off | Transfer bytes on |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Village | 1,557,554 | 4,902,744 | 40,313 | 732,952,128 | 404,343,952 |
+| Village crowd | 1,728,670 | 5,500,591 | 41,471 | 832,333,888 | 459,030,688 |
+
+Both enabled runs agreed on the totals. The roughly 45% reduction
+measures cumulative bytes reported by the backend. The live game
+is not pixel deterministic. Comparing enabled to disabled changed
+6 of 15 village captures and 8 of 15 crowd captures, at most 65 of
+1,175,040 pixels, all inside x=421–439 and y=311–319. Comparing enabled
+to enabled changed 7 and 5 respectively. The same area varied, plus
+a second small area in two crowd shots. The repeat did not reproduce
+every difference at the same vblank. The evidence for identical output
+with fixed inputs comes from the offscreen tests.
+
+**Timing.** Two crowd pairs ran without captures and with frame timing
+only. Exclude the first pair due to other games running. In the second
+pair the heavy entry picture began at 3697 with reuse and 3695 without.
+Align 72 two-vblank pictures starting six vblanks after each burst.
+Median host time was 18.582 ms enabled and 22.609 ms disabled, with
+p95 of 24.454 and 33.003 ms. Different entry timing changed the
+whole-run draw count. Treat this single aligned pair as preliminary.
+It does not measure a speedup during the burst itself.
+
+**Regression.** Built on 4095ea3 including the field tests from
+6c69f2f. The two GE configurations passed 28/28 each and both game
+configurations passed 19/19 each. Coded Arms passed 2/2. MHFU passed
+52/53 initially. All 55 runs reached their targets, with 756,158
+presentations and all 119 requested screenshots. Ten scenarios used
+a hidden test display. The harness used scratch saves and no live input.
+
+In `field_party` the party killed the Giadrome without the expected
+hunter-hit message. The same expectation failed on a separate run
+with reuse disabled. With the original settings restored the scenario
+passed, with hunter 3 hit at 4581. That event varies across runs.
+No scenario or expectation was changed.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)
