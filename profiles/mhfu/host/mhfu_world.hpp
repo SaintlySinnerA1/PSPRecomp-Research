@@ -9,6 +9,7 @@
 // the hunter is in runs in the game itself; the others are records that the
 // world module keeps and puts back into the game on arrival.
 
+#include "game_adapter.hpp"
 #include "psprecomp/guest_memory.hpp"
 
 #include <cstdint>
@@ -27,6 +28,10 @@ struct WorldFrame {
     std::vector<std::uint32_t> monsters;  // live monster objects
     // Moves the hunter (all three position copies); false if it could not.
     bool (*teleport)(float x, float y, float z){nullptr};
+    // The area's collision; `revision` changes with the mesh. False if none.
+    bool (*collision)(std::vector<host::CollisionTriangle> &out, std::uint64_t &revision){nullptr};
+    // Its exits and spots, as the adapter reads them.
+    bool (*landmarks)(std::vector<host::Landmark> &out){nullptr};
 };
 
 bool world_enabled();

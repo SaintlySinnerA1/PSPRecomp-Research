@@ -136,21 +136,35 @@ struct Pass {
             m.back_at = 0;
         });
         p.won = won;
+        p.hunt.by = GuildHunt::By::Guild;
         p.state = PartyState::Back;
         p.due = g.time + kNewsFor;
         note(who(p) + (won ? " has slain " : " has lost to ") + guild_hunt_text(h) + ": " + how + ", " + std::to_string(minutes) + " min, " + std::to_string(h.carts) + " carts");
+    }
+
+    // A blow lands on m. True if it is carted off for it.
+    bool struck(GuildHunt &h, GuildHunter &m, int force) {
+        m.health -= static_cast<int>(between(g, 100, 420) * by_level(level_of(h) - m.armour) * force / 100.0);
+        if (m.health > 0) return false;
+        ++h.carts;
+        ++m.carts;
+        ++m.fell;
+        m.health = kFull;
+        m.potions = std::max(m.potions, 3);
+        m.back_at = g.time + between(g, 60, 120);
+        return true;
     }
 
     void hunt(GuildParty &p) {
         GuildHunt &h = p.hunt;
         const GuildTarget &t = guild_targets()[static_cast<std::size_t>(h.target)];
         if (g.time - h.started >= kTimeLimit) { finish(p, false, "out of time"); return; }
-        const int level = level_of(h);
+        if (h.by == GuildHunt::By::Field) return;
         if (g.time < h.found_at) {   // on the way: they see to their wounds
             members(p, [&](GuildHunter &m) { if (m.back_at <= g.time) m.health = std::min(kFull, m.health + 40); });
             return;
         }
-        if (g.time >= h.moves_at) {
+        if (h.by == GuildHunt::By::Guild && g.time >= h.moves_at) {
             const std::vector<int> &to = guild_links(t.map, h.area);
             const int from = h.area;
             h.area = to[static_cast<std::size_t>(between(g, 0, static_cast<int>(to.size()) - 1))];
@@ -167,22 +181,12 @@ struct Pass {
                 --m.potions;
                 m.health = std::min(kFull, m.health + 350);
             } else {
-                const double even = 1000.0 * kFull * kTick / (60.0 * t.work);   // thousandths of its health
-                h.left += static_cast<int>(even * by_level(m.weapon - level) * (0.6 + 0.008 * m.skill) * between(g, 50, 150) / 100.0);
+                h.left += static_cast<int>(1000.0 * kTick * guild_might(m, h) * between(g, 50, 150) / 100.0);   // thousandths of its health
                 h.health -= h.left / 1000;
                 h.left %= 1000;
                 if (h.health <= 0) { over = true; return; }
             }
-            const double danger = by_level(level - m.armour);
-            if (between(g, 0, 999) < static_cast<int>(215.0 * (1.35 - 0.007 * m.skill))) m.health -= static_cast<int>(between(g, 100, 420) * danger);
-            if (m.health > 0) return;
-            ++h.carts;
-            ++m.carts;
-            ++m.fell;
-            m.health = kFull;
-            m.potions = std::max(m.potions, 3);
-            m.back_at = g.time + between(g, 60, 120);
-            if (h.carts >= kCarts) over = true;
+            if (between(g, 0, 999) < static_cast<int>(215.0 * (1.35 - 0.007 * m.skill)) && struck(h, m, 100) && h.carts >= kCarts) over = true;
         });
         if (h.health <= 0) { h.health = 0; finish(p, true, "slain"); }
         else if (h.carts >= kCarts) finish(p, false, "carted three times");
@@ -272,6 +276,43 @@ bool guild_set_off(Guild &g, int party, const GuildNote &note) {
     Pass pass{g, note};
     for (GuildParty &p : g.parties) if (p.id == party) return pass.set_off(p);
     return false;
+}
+
+double guild_might(const GuildHunter &m, const GuildHunt &h) {
+    const GuildTarget &t = guild_targets()[static_cast<std::size_t>(h.target)];
+    return kFull / (60.0 * t.work) * by_level(m.weapon - level_of(h)) * (0.6 + 0.008 * m.skill);
+}
+
+bool guild_hurt(Guild &g, int hunter, int force, const GuildNote &note) {
+    Pass pass{g, note};
+    for (GuildHunter &m : g.hunters)
+        for (GuildParty &p : g.parties) {
+            if (m.id != hunter || p.id != m.party || p.state != PartyState::Out || !m.along) continue;
+            if (!pass.struck(p.hunt, m, force)) return false;
+            note(who(m) + " is carted off, " + std::to_string(p.hunt.carts) + " for " + who(p));
+            if (p.hunt.carts >= kCarts) pass.finish(p, false, "carted three times");
+            return true;
+        }
+    return false;
+}
+
+void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note) {
+    Pass pass{g, note};
+    for (GuildParty &p : g.parties)
+        if (p.id == party && p.state == PartyState::Out) {
+            if (won) p.hunt.health = 0;
+            pass.finish(p, won, how);
+        }
+}
+
+void guild_release(Guild &g, int party) {
+    for (GuildParty &p : g.parties) {
+        if (p.id != party || p.state != PartyState::Out || p.hunt.by == GuildHunt::By::Guild) continue;
+        p.hunt.by = GuildHunt::By::Guild;
+        p.hunt.health = std::clamp(p.hunt.health, 1, kFull);
+        p.hunt.found_at = std::max(p.hunt.found_at, g.time + between(g, 20, 70));
+        p.hunt.moves_at = p.hunt.found_at + between(g, 150, 420);
+    }
 }
 
 void guild_told(Guild &g, int party) {

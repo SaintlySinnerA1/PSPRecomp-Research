@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*
 
 ---
 
@@ -97,7 +97,7 @@ resolution, widescreen and a mouse camera. Since then the work is
   hunter, wheel zoom in town, and the view stays on the hunter after a
   turn (`host/mhfu_camera.cpp`).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
-  04, 2026-12-22): four
+  04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
   small-monster populations, regions that change on the quest clock while
   the hunter is elsewhere, nine hunters who hunt, win, lose, buy armour and
@@ -220,9 +220,12 @@ change to shared code is checked against it.
    results in Pokke are done (2026-12-22, LEARNINGS "Hunts nobody sees";
    play test open). The owner's idea of the same night is done too: people
    talk about what happened to them (new armour, a hunt, food, places;
-   LEARNINGS "They talk about their lives"). Next: meeting a party in the
-   field, then fighting beside it, with one state of the fight handed over
-   both ways.
+   LEARNINGS "They talk about their lives"). Meeting a party in the
+   field and fighting beside it, with one state of the fight handed over both
+   ways, is built (2026-12-23, `host/mhfu_field.cpp`, LEARNINGS "A hunter in
+   the field"; tried with the Giadrome, play test open). Next: the other five
+   monsters, flinches and sparks from their blows, and hunters who remember
+   in Pokke whether the player helped.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

@@ -163,8 +163,8 @@ clock, save and F7 list in `host/mhfu_guild_host.cpp`:
 **Limits.**
 - How strong a monster is here is the mod's measure, not the game's HP. What
   is left of it is kept as a share, to be handed to the game's own monster.
-- The parties' monsters are their own: they are not the ones in the four
-  regions, so no one takes the player's quest target.
+- The parties' monsters are their own, not the individuals of the four regions
+  (what happens when a quest has one of the same kind: next part).
 - After some 80 hours of play all nine have the best gear; from then on they
   only buy other sets. No one retires, no one new comes.
 - The Guild Hall's hunters are not among them yet.
@@ -176,4 +176,56 @@ up, what a monster cannot stand, what the stall sells, the springs. Two things
 to a talk; the next talk goes on from there. The game's own villagers keep
 their words. `host/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` turns it off.
 
-**Next.** Meeting a party in the field.
+## Milestone 04, second part: a party in the field (2026-12-23)
+
+**Behaviour.** On a quest in the Snowy Mountains or the Desert, the parties
+that are out there are there too (`host/mhfu_field.cpp`):
+
+- **Their monster is on your quest** when it is of the same kind. There is one
+  state of the fight then: its health starts at what they left of it, and where
+  the game says it is, there they are. In your area they fight before your
+  eyes; elsewhere the background takes its share off the same health.
+- **On screen** each hunter walks to a side of the monster, faces it, swings one
+  to three times with its own weapon's motions, moves to another side. A swing
+  counts at the moment it lands, if the monster is still within reach. What it
+  takes off is what the background would have given for that time.
+- **The monster fights back** by the game's own rules: it notices the three
+  nearest of them, turns to them, charges them, and its attacks are tested
+  against them as against the player. They stagger, or are thrown and get up,
+  drink when badly hurt, away from it, and are carted; the third cart ends
+  their hunt and they leave.
+- **When it moves on** they run after it to the exit it took. When you go to
+  another area the background goes on; when you come back they are at it, with
+  the health it has by then. When your quest ends, so does the sharing.
+- **Whoever kills it,** the objective is cleared, and you carve as ever. The party
+  cheers, then leaves for the camp, and tells the Elder of a hunt won.
+- **Their monster is not on your quest:** they pass through your area looking
+  for it.
+
+They are never in a party slot: the quest, the screen and the multiplayer code
+do not know them.
+
+**Acceptance criteria, with evidence** (all with the training quest's Giadrome):
+
+| Criterion | Evidence |
+|---|---|
+| A party hunts the quest's own monster beside the player | `field_party` (three hunters, monster at 36 of 240): slain, objective cleared; control `PSPRECOMP_MHFU_WORLD_FIELD=0`, same script (ph_d): no party, not slain |
+| The monster fights them, not only the player | pi_v: 19 blows on them in 2,600 vblanks; control `PSPRECOMP_MHFU_FIELD_SEEN=0` (pi_s): none |
+| One state, both ways | ph_a: 240 at the start, the player leaves for the camp and returns, 206 at vblank 3000, 186 at 6000, 52 at 16500; killed out of sight, the quest is cleared too (pf_f) |
+| They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
+| Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
+
+**Limits.**
+- Monsters do not flinch at their blows, and there is no spark or blood: only
+  the health goes.
+- Only the melee classes. Gunners and bows would need their shots.
+- They do not guard or roll; a good hunter takes more glancing blows instead.
+- Captures count for nothing to them: the background goes on.
+- Travelling between the four regions in one quest changes the individual, and
+  with it the health a party finds; not tested together.
+- Tried with the Giadrome only. How far each monster's body reaches is a guess
+  for the other five kinds.
+- The cart is not shown: who is carted lies there for five seconds and is gone.
+
+**Next.** What the player did there, and how the hunters take it: they remember
+who helped, who watched and who left, and say so in Pokke.

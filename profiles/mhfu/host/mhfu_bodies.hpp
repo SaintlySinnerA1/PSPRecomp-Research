@@ -46,8 +46,14 @@ struct HunterBody {
     std::uint32_t motion[2] = {0u, 0u};      // the ids it plays (0: to be set)
     std::vector<std::uint32_t> memory;       // mod memory it holds
 };
-// About 190 KB of mod memory each. False if it cannot be built.
-bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body);
+// A weapon in its hand or on its back: its class (the game's, 0 to 10: 4 sword
+// and shield, 10 bow) and its model, with the class's own motions (from 1000).
+struct Arms { int kind = -1; int model = 0; };
+// About 190 KB of mod memory each, 130 KB more with a weapon. False if it
+// cannot be built.
+bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body, const Arms &arms = {});
+// The weapons of a class by rarity (0 = Rare 1): their models.
+const std::vector<int> &weapons_of(const psprecomp::GuestMemory &m, int kind, int rarity);
 // In the game's list of hunters: updated and drawn.
 void link_body(psprecomp::GuestMemory &m, std::uint32_t obj);
 void unlink_body(psprecomp::GuestMemory &m, std::uint32_t obj);

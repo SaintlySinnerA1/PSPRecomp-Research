@@ -24,6 +24,22 @@ using psprecomp::GuestMemory;
 constexpr std::uint32_t kGuestStack = 0x09B58000u;
 constexpr std::uint32_t kGp = 0x089D3BA0u;
 constexpr std::uint32_t kReturnSentinel = 0xFFFFFFF0u;
+// Weapons (LEARNINGS, 2026-12-22, "A hunter in the field"): the field's own
+// hunter maker (0x088DB778) builds the armour, then the weapon, and points the
+// hunter at its class's motions.
+constexpr std::uint32_t kBuildWeapon = 0x08868234u;    // (block, object, hunter): part buffer 6
+constexpr std::uint32_t kReadGear = 0x088D66F4u;       // (hunter)
+constexpr std::uint32_t kCoreSetUp = 0x088DCFCCu;      // (hunter), the core class's
+constexpr std::uint32_t kClearModel = 0x088626E4u;    // (object)
+constexpr std::uint32_t kSetUpStart = 0x27BDFFD0u;     // the preview class's set-up begins so (0x09AB53B0, in lobby_task)
+constexpr std::uint32_t kWeaponFiles = 0xD50u;         // + model (0x08866F6C)
+constexpr std::uint32_t kWeaponMotions = 0xD45u;       // + class
+constexpr std::uint32_t kObjMotions = 0x1ACu;          // the class's motions, ids from 1000 (0x08865254)
+constexpr std::uint32_t kObjWeaponModel = 0x534u;      // u16
+constexpr std::uint32_t kObjWeaponClass = 0x1E8u;      // byte
+constexpr std::uint32_t kWeaponClasses = 0x089785A8u;  // byte a model (0x0885CCD0)
+constexpr std::uint32_t kBlades = 0x0895A0ECu, kBladesEnd = 0x08960CBCu;   // 24 bytes: u16 model, u8 rarity
+constexpr std::uint32_t kGuns = 0x08960CBCu, kGunsEnd = 0x08963374u;       // 28 bytes, the same start (then the head armour)
 
 constexpr std::uint32_t kGameBlock = 0x08A62D7Cu;      // *: object groups, part buffers, its heap at +0x80000
 constexpr std::uint32_t kHeapAlloc = 0x08859B44u;      // (heap, size, align)
@@ -174,7 +190,7 @@ bool in_group(const GuestMemory &m, std::uint32_t block, std::uint32_t obj) {
 // alone): its part buffers point at ours for the call, and its VRAM flags
 // are cleared so each body keeps its textures in its own files (hunter 1's
 // one VRAM area, shared, hung the GE with two different sets).
-std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female) {
+std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female, const Arms &arms) {
     GuestMemory &m = rt.memory();
     const std::uint32_t block = m.load32(kGameBlock), sex = female ? 1u : 0u;
     std::uint32_t file[8];
@@ -183,7 +199,7 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female) {
         const std::uint32_t bare = m.load16(kBareBases + (sex * 6u + p) * 2u);
         file[p] = model <= 0 && bare != 0xFFFFu && p == 2u ? bare + static_cast<std::uint32_t>(-model) : m.load16(kPartBases + (sex * 6u + p) * 2u) + static_cast<std::uint32_t>(model);
     }
-    file[6] = 0u;   // the weapon
+    file[6] = arms.kind >= 0 ? kWeaponFiles + static_cast<std::uint32_t>(arms.model) : 0u;
     file[7] = m.load16(kSkinFiles + sex * 2u);
     std::uint32_t buf[8] = {};
     for (std::uint32_t s = 0; s < 8u; ++s) {
@@ -194,6 +210,14 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female) {
         if (buf[s] == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
         m.copy_in(buf[s], data);
     }
+    std::uint32_t motions = 0u;
+    if (arms.kind >= 0) {
+        std::vector<std::uint8_t> data;
+        if (!read_data_bin(rt, kWeaponMotions + static_cast<std::uint32_t>(arms.kind), data)) return 0u;
+        motions = body_alloc(rt, (static_cast<std::uint32_t>(data.size()) + 63u) & ~63u);
+        if (motions == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
+        m.copy_in(motions, data);
+    }
     const std::uint32_t mem = body_alloc(rt, kObjectSize);
     if (mem == 0u) { std::fprintf(stderr, "[village] armour: mod memory full\n"); return 0u; }
     g_building_body = true;
@@ -202,7 +226,17 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female) {
     call_guest(rt, 0x08864544u, {0x1110u, mem}, &obj);     // object header
     call_guest(rt, 0x088CE05Cu, {obj});                    // hunter constructor
     m.store32(obj, kHunterPreview);
-    call_game(rt, m.load32(kHunterPreview + 0x10u), {obj});
+    if (const std::uint32_t set_up = m.load32(kHunterPreview + 0x10u); rt.function_at(set_up) != nullptr && m.load32(set_up) == kSetUpStart) {
+        call_game(rt, set_up, {obj});
+    } else {   // on a quest lobby_task is not there: the same writes
+        call_game(rt, kClearModel, {obj});
+        for (std::uint32_t at = 0x1F0u; at < 0x220u; at += 4u) m.store32(obj + at, 0u);
+        for (const std::uint32_t at : {0x220u, 0x224u, 0x228u}) m.store32(obj + at, 0x3F800000u);   // its size
+        m.store32(obj + 0x324u, 0u);
+        m.store32(obj + 0x328u, 0u);
+        for (const std::uint32_t at : {0x2ACu, 0x2B0u, 0x2B4u}) m.store32(obj + at, 0xFFFFFFFFu);
+        m.store8(obj + 0x230u, 0xFFu);   // seen, not faded
+    }
     std::uint32_t saved[8];
     std::uint8_t flag[8];
     for (std::uint32_t s = 0; s < 8u; ++s) {
@@ -212,6 +246,12 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female) {
         m.store8(block + kPartFlags + (8u + s) * 8u, 0u);
     }
     for (std::uint32_t part = 0; part < 6u; ++part) call_game(rt, kBuildPart, {block, obj, 1u, part});
+    if (arms.kind >= 0) {
+        call_game(rt, kBuildWeapon, {block, obj, 1u});
+        m.store32(obj + kObjMotions, motions);
+        m.store8(obj + kObjWeaponClass, static_cast<std::uint8_t>(arms.kind));
+        m.store16(obj + kObjWeaponModel, static_cast<std::uint16_t>(arms.model));
+    }
     for (std::uint32_t s = 0; s < 8u; ++s) {
         m.store32(block + kPartBuffers + (8u + s) * 4u, saved[s]);
         m.store8(block + kPartFlags + (8u + s) * 8u, flag[s]);
@@ -345,9 +385,27 @@ std::size_t guild_set_index(std::size_t n, int level, std::uint32_t look) {
     return std::min(n - 1u, step * n / guild::kRankLevels + look % std::max<std::size_t>(1u, n / guild::kRankLevels));
 }
 
-bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body) {
+const std::vector<int> &weapons_of(const GuestMemory &m, int kind, int rarity) {
+    static std::map<std::pair<int, int>, std::vector<int>> all;
+    if (all.empty()) {
+        const auto add = [&](std::uint32_t at, std::uint32_t size, std::uint32_t end) {
+            for (at += size; at + size <= end; at += size) {   // the first is none
+                const int model = m.load16(at);
+                all[{m.load8(kWeaponClasses + static_cast<std::uint32_t>(model)), m.load8(at + 2u)}].push_back(model);
+            }
+        };
+        add(kBlades, 24u, kBladesEnd);
+        add(kGuns, 28u, kGunsEnd);
+        all[{-1, 0}];
+    }
+    static const std::vector<int> none;
+    const auto it = all.find({kind, rarity});
+    return it != all.end() ? it->second : none;
+}
+
+bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body, const Arms &arms) {
     g_body_memory.clear();
-    const std::uint32_t obj = build(rt, set, female);
+    const std::uint32_t obj = build(rt, set, female, arms);
     if (obj == 0u) {
         for (const std::uint32_t at : g_body_memory) vcs::mod::mod_free(at);
         return false;
@@ -375,6 +433,31 @@ bool install_body_hooks(psprecomp::Runtime &rt) {
     rt.set_guest_hook(kFreeGroups, true);
     rt.register_function(kHeapFree, &body_heap_free, "mhfu_body_heap_free");
     rt.set_guest_hook(kHeapFree, true);
+    // The player's gear, read again into every hunter object: not into ours.
+    // It gave a great sword the player's class, sword and shield, and the draw
+    // then looked for the shield (guest error, runs fh_e, mo_b).
+    // The core class's set-up does the same once, as a quest begins.
+    static const psprecomp::Runtime::RecompiledFunction read_gear = rt.function_at(kReadGear), core_set_up = rt.function_at(kCoreSetUp);
+    if (read_gear != nullptr && core_set_up != nullptr) {
+        rt.register_function(kReadGear, [](psprecomp::Runtime &r, psprecomp::AllegrexContext &ctx) {
+            if (ctx.gpr[4] < 0x0B000000u) read_gear(r, ctx);
+            else ctx.pc = ctx.gpr[31];
+        }, "mhfu_body_read_gear");
+        rt.set_guest_hook(kReadGear, true);
+        rt.register_function(kCoreSetUp, [](psprecomp::Runtime &r, psprecomp::AllegrexContext &ctx) {
+            // (It has to run: without it they lie in the ground, run mo_d.)
+            GuestMemory &m = r.memory();
+            const std::uint32_t obj = ctx.gpr[4];
+            const bool ours = obj >= 0x0B000000u && m.load32(obj + kObjMotions) != 0u;
+            const std::uint16_t model = ours ? m.load16(obj + kObjWeaponModel) : std::uint16_t{0};
+            const std::uint8_t kind = ours ? m.load8(obj + kObjWeaponClass) : std::uint8_t{0};
+            core_set_up(r, ctx);
+            if (!ours) return;
+            m.store16(obj + kObjWeaponModel, model);
+            m.store8(obj + kObjWeaponClass, kind);
+        }, "mhfu_body_core_set_up");
+        rt.set_guest_hook(kCoreSetUp, true);
+    }
     return true;
 }
 bool bodies_ready() { return g_heap_alloc != nullptr; }

@@ -14,6 +14,7 @@
 #include "mhfu_map_look.hpp"
 #include "mhfu_world.hpp"
 #include "mhfu_guild_host.hpp"
+#include "mhfu_field.hpp"
 #include "mod_render.hpp"
 #include "psp_host_shared.hpp"
 
@@ -781,6 +782,7 @@ public:
         mhfu::install_hle(runtime);
         mhfu::install_mouse_camera(runtime);
         mhfu::install_village_hooks(runtime);
+        mhfu::install_field_hooks(runtime);
         mhfu::install_modern_controls();
     }
 
@@ -1205,7 +1207,8 @@ public:
             }();
             std::int32_t here = -1;
             const std::uint32_t hunter = hunter_object(m);
-            if (hunter != 0u && area_id(here) && here != 139)
+            static const char *summon_in = std::getenv("PSPRECOMP_MHFU_SUMMON_IN");   // =area: only there
+            if (hunter != 0u && area_id(here) && here != 139 && (summon_in == nullptr || std::atoi(summon_in) == here))
                 for (const std::uint32_t monster : monster_objects(m)) {
                     const int kind = m.aot_load8(monster + kMonsterKind);
                     if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) continue;
@@ -1282,8 +1285,11 @@ public:
             frame.hunter = hunter_object(m);
             frame.monsters = monster_objects(m);
             frame.teleport = [](float x, float y, float z) { return self != nullptr && self->teleport(host::Vec3{x, y, z}); };
+            frame.collision = [](std::vector<host::CollisionTriangle> &out, std::uint64_t &revision) { return self != nullptr && self->collision_mesh(out, revision); };
+            frame.landmarks = [](std::vector<host::Landmark> &out) { return self != nullptr && self->landmarks(out); };
             mhfu::SlowHookTimer timer("living world");
             mhfu::world_vblank(frame);
+            if (runtime_ != nullptr) mhfu::field_vblank(*runtime_, frame);
             mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);
         }
     }

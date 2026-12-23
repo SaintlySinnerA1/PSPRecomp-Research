@@ -79,6 +79,10 @@ struct GuildHunt {
     long long found_at{0};   // the party is with it from then on
     long long moves_at{0};
     int carts{0};
+    // Who runs it. Not saved: a game closed in between leaves the hunt to the
+    // background, from where it stood.
+    enum class By { Guild, Both, Field };   // Both: the game has the monster (its health and area), the party is out of sight
+    By by{By::Guild};                       // Field: the party is before the player (mhfu_field.cpp)
 };
 
 struct GuildParty {
@@ -117,6 +121,15 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes);
 void guild_pass(Guild &g, int seconds, bool watched, const GuildNote &note);
 // A party at home goes out on a quest now. False if it cannot.
 bool guild_set_off(Guild &g, int party, const GuildNote &note);
+// What a hunter does to its party's monster in a second, of kFull, on average.
+double guild_might(const GuildHunter &h, const GuildHunt &hunt);
+// A blow from the monster, `force` in percent of a usual one. True if it went
+// down for good (carted; the third cart ends the hunt).
+bool guild_hurt(Guild &g, int hunter, int force, const GuildNote &note);
+// The hunt ends here and now: the game says so, not the dice.
+void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note);
+// The game no longer has the hunt: the background goes on from here.
+void guild_release(Guild &g, int party);
 // A party that is back has told the Elder.
 void guild_told(Guild &g, int party);
 bool guild_fit(const Guild &g, const GuildHunter &h);

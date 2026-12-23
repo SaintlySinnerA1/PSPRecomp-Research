@@ -151,7 +151,50 @@ void save() {
 
 }  // namespace
 
+// A hunt the game itself has part of (mhfu_field.cpp).
+void shared_with_the_game() {
+    const auto out = [](std::uint32_t seed) {
+        Guild g;
+        guild_found(g, seed, {3});
+        check(guild_set_off(g, 0, kQuiet), "sets off");
+        g.parties[0].hunt.found_at = g.time;
+        return g;
+    };
+    // The game has the monster: it goes nowhere by itself, but its health still goes.
+    Guild both = out(11u);
+    both.parties[0].hunt.by = GuildHunt::By::Both;
+    const int area = both.parties[0].hunt.area;
+    guild_pass(both, 60, false, kQuiet);
+    check(both.parties[0].hunt.health < kFull && both.parties[0].hunt.area == area, "out of sight they go on where the monster is");
+    // Before the player: nothing by dice, but the time runs out all the same.
+    Guild field = out(11u);
+    field.parties[0].hunt.by = GuildHunt::By::Field;
+    guild_pass(field, 1200, false, kQuiet);
+    check(field.parties[0].hunt.health == kFull && field.parties[0].state == PartyState::Out, "on screen only blows that land count");
+    check(guild_might(field.hunters[0], field.parties[0].hunt) > 0.0, "they do hurt it");
+    // Released, the dice take it from there.
+    field.parties[0].hunt.health = 700;
+    guild_release(field, 0);
+    check(field.parties[0].hunt.by == GuildHunt::By::Guild && field.parties[0].hunt.found_at > field.time && field.parties[0].hunt.health == 700, "the background goes on from there");
+    // Three carts end it, whoever they were.
+    Guild lost = out(12u);
+    lost.parties[0].hunt.by = GuildHunt::By::Field;
+    int blows = 0, carted = 0;
+    while (lost.parties[0].state == PartyState::Out && ++blows < 1000) carted += guild_hurt(lost, 1 + blows % 3, 100, kQuiet) ? 1 : 0;
+    check(carted == kCarts && !lost.parties[0].won && lost.parties[0].state == PartyState::Back, "three carts end the hunt");
+    check(!guild_hurt(lost, 1, 1000, kQuiet), "no one is hurt in a hunt that is over");
+    // The game says it is slain.
+    Guild won = out(13u);
+    won.parties[0].hunt.by = GuildHunt::By::Field;
+    guild_end(won, 0, true, "slain", kQuiet);
+    check(won.parties[0].won && won.parties[0].hunt.by == GuildHunt::By::Guild && won.hunters[0].won == 1, "slain with the player there is a hunt won");
+    // Saved in the middle, it is the background's again when read.
+    Guild read;
+    check(guild_read(guild_write(both), read) && read.parties[0].hunt.by == GuildHunt::By::Guild, "a save leaves it to the background");
+}
+
 int main() {
+    shared_with_the_game();
     same_however_cut();
     strength_counts();
     maps_hold();

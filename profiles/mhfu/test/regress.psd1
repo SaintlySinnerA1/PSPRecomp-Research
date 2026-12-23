@@ -173,7 +173,7 @@
             FromSave = 'save_trained'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@village_gate_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6;12100:T:6;12140:Enter:6;12300:T:6;12340:Enter:6;12500:T:6;12540:Enter:6;12700:T:6;12740:Enter:6;12900:T:6;12940:Enter:6;13100:T:6;13140:Enter:6;13300:T:6;13340:Enter:6;13500:T:6;13540:Enter:6;13650:F7:6'
                           PSPRECOMP_MHFU_WORLD_TEST = '11850:hp=150;12050:hp=120;12250:hp=90' }
             ShotAt   = @(13700)
@@ -193,7 +193,7 @@
             FromSave = 'save_lwpersist'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@village_gate_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6' }
             ShotAt   = @(12090)
             Expect   = @('\[world\] world save loaded \(4 monsters\)', 'Giadrome #1 is back in Snowy Mountains North',
@@ -212,7 +212,7 @@
             FromSave = 'save_lwdead'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@village_gate_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6;12100:T:6;12140:Enter:6;12300:T:6;12340:Enter:6' }
             ShotAt   = @(12590)
             Expect   = @('Giadrome of Snowy Mountains North is dead: none in the field here[\s\S]*in the game now: Giadrome #2: HP 150[\s\S]*in the game now: Giadrome #3: HP 200[\s\S]*Giadrome of Snowy Mountains North is dead: none in the field here')
@@ -229,7 +229,7 @@
             FromSave = 'save_trained'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@area99_return_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_WORLD_TEST = '13200:kill=70;13300:kill=70' }
             ShotAt   = @(15990)
             Expect   = @('took the exit to area 98', 'Popo in area 99 of Snowy Mountains North: 3 live here, 2 kept out of the field')
@@ -247,7 +247,7 @@
             FromSave = 'save_lwdead'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@village_gate_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '11900:T:6;11940:Enter:6'; PSPRECOMP_MHFU_WORLD_TEST = '11850:pass=2400' }
             ShotAt   = @(12290)
             Expect   = @('Giadrome of Snowy Mountains North is dead: none in the field here[\s\S]*Giadrome #5 has moved into Snowy Mountains North, where #1 died[\s\S]*in the game now: Giadrome #5: HP 240[\s\S]*in the game now: Giadrome #2: HP 240')
@@ -264,7 +264,7 @@
             FromSave = 'save_trained'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@area99_return_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_WORLD_TEST = '13200:kill=70;13300:kill=70;14200:pass=1200'; PSPRECOMP_MHFU_WORLD_LOG = '15950' }
             ShotAt   = @(15990)
             Expect   = @('test: 1200 s pass[\s\S]*took the exit to area 99', '(world\] monster [0-9A-F]+ kind 70 hp [1-9]\d* area 99[\s\S]*?){5}')
@@ -823,6 +823,26 @@
             ShotAt   = @(8500)
             Expect   = @('stage: stage139 -> stage066[\s\S]*test: 7200 s pass[\s\S]*buys armour, level \d+[\s\S]*stage: stage066 -> stage139[\s\S]*wears new armour: level \d+, was \d+')
             Forbid   = @('wears new armour[\s\S]*stage: stage139 -> stage066', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # A party of the guild (three hunters) after the same Giadrome as
+            # the quest, which has 15% of its health left: they come after it
+            # into the hunter's area (99), swing at it, are hit by it, slay it,
+            # and that clears the quest's objective. Control:
+            # PSPRECOMP_MHFU_WORLD_FIELD=0, no party and no kill;
+            # PSPRECOMP_MHFU_FIELD_SEEN=0, the monster never hits them.
+            Name     = 'field_party'
+            Stop     = 15600
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,150,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+            ShotAt   = @(13500, 15500)
+            Expect   = @("this quest's monster is party 0's: health 36 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+', 'is hit \(attack [0-9A-F]{4}\)',
+                         'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{

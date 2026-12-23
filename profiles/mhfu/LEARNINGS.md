@@ -5423,3 +5423,47 @@ MHFU 38/38 (sweep tag lane1).
   held. The numbering is mended all the same.
 - Regressions `village_talk` (a keeper on the lane, two talks) and `hall_talk`;
   control `PSPRECOMP_MHFU_VILLAGE_TALK=0`: the game's own story.
+
+## 2026-12-22/23: A hunter in the field
+
+- **Building one on a quest.** The hunter builder is the main program's, so the
+  village's bodies can be made there too; only lobby_task's own set-up
+  (0x09AB53B0) is missing and is written by the host. A weapon:
+  0x08868234(block, object, hunter), file 0xD50 + model, pieces at +0xF60. Its
+  class is byte +0x1E8, its model +0x534; the class of a model is a byte at
+  0x089785A8 + model. Motions of class N are file 0xD45 + N, ids from 1000,
+  pointer at +0x1AC. Weapon tables: blades 0x0895A0EC (24 bytes), guns
+  0x08960CBC (28 bytes); +0 model, +2 rarity.
+- **Two routines write the player's weapon into every hunter object:** the gear
+  refresh 0x088D66F4 (skipped for ours) and the set-up of the core class,
+  0x088DCFCC. The second has to run: without it bodies lie flat in the ground. So
+  it runs and the weapon is put back. A great sword that had become a sword and
+  shield made the draw look for a shield (guest error at 0x00000150).
+- **Common motions, by filming them** (id and id + 100 are the two halves of a
+  body): 1 idle, 3 run, 201 stagger, 208 thrown on the back, 216 up again, 402
+  drink, 620/622 cheer. With the weapon: 1001 ready, 1004 run, 1400s attacks.
+  Bit 0x8 of +0x410 is "drawn". The player runs at 8.0 a vblank.
+- **How a monster sees hunters.** It asks 0x088DCEBC(list, number) for four of them
+  each step and keeps distance, angle and seen at +0x658, +0x698, +0x6D8.
+  Answering for numbers 1 to 3 when the caller is the monsters' code is all it
+  takes: it turns to our hunters and charges them (sn_a, control sn_b).
+- **How a blow lands.** 0x09C41F58 goes through the live attacks
+  ([0x09C19090]+0x502C, next at +4) and four hunters; 0x09C42750 tests the
+  shape against two balls of the victim (+0x4A0 x y z, +0x4B0 radius 40, and
+  0x20 on); a hit goes to 0x09C43000 (books it: attack number into 16 slots at
+  +0x33E, next slot +0x398; the damage) and 0x09C2C370 (what the victim does).
+  Our bodies keep the balls up to date, and those two are answered by the host
+  for them. +0x35E not 0 means nothing hits it.
+- One wrong constant cost three runs: the hook compared the caller with the address
+  of the call; the return address is 8 further. A count of zero blows in a
+  long fight was the sign, a trace of the loop showed it.
+- **HP 0 written by the host kills** the Giadrome, in the player's area or another:
+  it falls, can be carved, and the quest is cleared (Fatalis stays the
+  exception).
+- **Ledges.** The party came in by an exit on a ledge 550 up and had no way down: the
+  path grid needs the adapter's climb and drop. The grid (10 to 100 ms) is
+  made on another thread.
+- Regression `field_party`; switches `PSPRECOMP_MHFU_WORLD_FIELD` (0: off),
+  `_FIELD_SEEN` (0: monsters do not see them), `_FIELD_PARTY`, `_FIELD_TEST`
+  (stands a hunter somewhere and plays its motions), `_FIELD_LOG`,
+  `PSPRECOMP_MHFU_SUMMON_IN`.
