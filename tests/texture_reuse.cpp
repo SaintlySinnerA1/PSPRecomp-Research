@@ -15,6 +15,8 @@
 namespace vcs {
 bool ge_test_t8(const psprecomp::GuestMemory &, const std::array<std::uint32_t, 256> &,
                 std::uint32_t level, bool expect_table, bool checked_palette);
+bool ge_test_texture_reserve(bool enabled);
+std::size_t ge_test_reserve_count(unsigned side);
 VcsConfiguration config;
 const VcsConfiguration &vcs_configuration() { return config; }
 DisplaySurfaceDimensions resolve_display_surface_dimensions(const DisplayConfiguration &) noexcept { return {}; }
@@ -87,7 +89,7 @@ bool check_t8() {
 constexpr unsigned fb = 0x04088000, vertices = 0x08800000;
 constexpr unsigned red = 0xff0000ff, blue = 0xffff0000;
 
-bool check_pair(psprecomp::GuestMemory &mem, unsigned texture, bool change, bool flush, unsigned frame, bool patch = false) {
+bool check_pair(psprecomp::GuestMemory &mem, unsigned texture, bool change, bool flush, unsigned frame, bool patch = false, unsigned side = 8) {
     std::array<std::uint32_t, 256> regs{};
     GeTransformState transform{};
     reset_ge_transform_state(transform);
@@ -98,9 +100,8 @@ bool check_pair(psprecomp::GuestMemory &mem, unsigned texture, bool change, bool
     regs[0xd5] = 479 | (271 << 10);
     regs[0x1e] = 1;
     regs[0xa0] = texture & 0xffffff;
-    const unsigned side = patch ? 64 : 8;
     regs[0xa8] = ((texture >> 8) & 0xf0000) | side;
-    regs[0xb8] = patch ? 0x606 : 0x303;
+    regs[0xb8] = side == 128 ? 0x707 : side == 64 ? 0x606 : 0x303;
     regs[0xc3] = 3; // RGBA8888 texture
     regs[0xc9] = 0x103; // replace
     auto draw = [&](float x, bool issue_flush) {
@@ -168,11 +169,23 @@ int main(int argc, char **argv) try {
     psprecomp::GuestMemory memory;
     bool ok = true;
     unsigned frame = 0;
+    if (gpu && (std::strcmp(argv[1], "--reserve") == 0 || std::strcmp(argv[1], "--no-reserve") == 0)) {
+        const bool enabled = std::strcmp(argv[1], "--reserve") == 0;
+        if (!ge_test_texture_reserve(enabled)) throw std::runtime_error("DX12 reserve capacity or pressure check failed");
+        for (unsigned side : {64u, 128u}) {
+            const auto before = ge_test_reserve_count(side);
+            ok &= check_pair(memory, 0x08900000u, true, true, ++frame, false, side);
+            const auto after = ge_test_reserve_count(side);
+            if (enabled ? after >= before : after != 0) throw std::runtime_error("Unexpected DX12 reserve use");
+        }
+        shutdown_ge_gpu_backend();
+        return ok && !ge_test_reserve_count(64) && !ge_test_reserve_count(128) ? 0 : 1;
+    }
     for (unsigned texture : {0x08900000u, 0x04180000u}) {
         for (bool change : {false, true})
             for (bool flush : {false, true})
                 ok &= check_pair(memory, texture, change, flush, ++frame);
-        ok &= check_pair(memory, texture, true, true, ++frame, true);
+        ok &= check_pair(memory, texture, true, true, ++frame, true, 64);
     }
     shutdown_ge_gpu_backend();
     return ok ? 0 : 1;

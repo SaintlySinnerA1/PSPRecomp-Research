@@ -526,6 +526,61 @@ pitch guard explains why fewer pixels use the table than in the earlier
 prototype. The comparison covers decoded bytes only. The whole-frame
 variations above remain unexplained.
 
+### DX12 texture reserve
+
+The DX12 backend prepares at most one unused image after a real frame
+with no pending texture uploads and less than 4 ms spent finishing the
+frame so far. The time check covers submission and presentation work,
+not the full guest frame. It cannot guarantee a frame deadline. The
+reserve holds up to 48 images at 64 × 64 and 24 at 128 × 128. With
+a maximum block size of 64 KiB this bounds the reserved heap space at
+4.5 MiB. No heap is created to fill it.
+
+Only square, single-level RGBA8 uploads of the matching size can take
+an image. Each image starts in COPY_DEST. It has never been submitted,
+has no descriptor and holds no valid pixels. Taking it transfers the
+heap block and resource to the normal upload path, including the
+aliasing barrier, copy, transition, descriptor and fence retirement.
+Nothing returns from the texture cache to the reserve. A required
+allocation that cannot fit drops the unused images, retries and only
+then may grow the heaps. Pressure or a failed preparation stops further
+preparation for that backend lifetime. A miss still uses normal placed
+allocation with committed fallback.
+
+**Method.** Repeat the headless 3900-vblank village protocol above.
+Use `PSPRECOMP_DX12_TEXTURE_RESERVE=0` as the same-binary control,
+1 to enable and 2 for separate traces. Measure the slower picture at
+3695 or 3697 (each includes the next vblank) and also retain the picture
+with the highest GE time in 3650–3789. Those can now be different.
+Use identical scripts, private saves, no screenshots, no host input
+or audio and one game at a time. These are CPU-side timings on one PC.
+
+**Initial series on c952316, 2026-12-22.** Times in ms. The baseline
+was built before editing the backend. In order, the crowd runs used
+baseline, on, on, off, off, on, on, baseline. The old route used
+baseline, on, on, baseline. Both ended with a separate trace.
+
+| Route | Baseline burst | Reserve off | Reserve on |
+| --- | ---: | ---: | ---: |
+| Crowd | 36.5 / 31.1 | 31.0 / 34.5 | 20.2 / 24.1 / 26.4 / 35.0 |
+| Original | 35.6 / 25.1 | — | 25.4 / 35.7 |
+
+On the crowd route the median burst was 25.3 ms with the reserve
+and 32.7 ms with it disabled. The largest GE time shifted to 3723 in
+one enabled run (23.3 ms picture). The original route showed no clear
+gain and a 69.6 ms picture at 3703 in one enabled run. That run had
+no trace, so the cause is unknown. Earlier pictures through 3649 had
+2–3 misses of 33.3 ms per enabled crowd run against three per disabled
+run. The original route had 3–5 against 2–4 in its baseline.
+
+Both traces used 59 prepared images at 3695. By 3900 the crowd run
+had prepared 139 and used 67. The old route prepared 146 and used
+74. Each retained 72. Total preparation was 7.77 and 9.66 ms across
+the runs, with individual maxima of 0.201 and 0.233 ms. The only
+measurable preparation picture over budget was 36.9 ms at vblank 13
+on the old route. The frame log starts at 2, so the first preparation
+has no full picture timing.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

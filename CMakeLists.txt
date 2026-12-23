@@ -160,6 +160,15 @@ if(PSPRECOMP_BUILD_TESTS)
             set_tests_properties(texture_t8_serial PROPERTIES ENVIRONMENT "PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE=0")
             add_test(NAME texture_software COMMAND texture_reuse)
             add_test(NAME texture_dx12 COMMAND texture_reuse --dx12)
+            add_test(NAME texture_dx12_reserve COMMAND texture_reuse --reserve)
+            add_test(NAME texture_dx12_reserve_off COMMAND texture_reuse --no-reserve)
+            add_test(NAME texture_dx12_committed COMMAND texture_reuse --no-reserve)
+            set_tests_properties(texture_dx12_reserve PROPERTIES
+                ENVIRONMENT "PSPRECOMP_DX12_TEXTURE_HEAPS=1;PSPRECOMP_DX12_TEXTURE_RESERVE=1")
+            set_tests_properties(texture_dx12_reserve_off PROPERTIES
+                ENVIRONMENT "PSPRECOMP_DX12_TEXTURE_HEAPS=1;PSPRECOMP_DX12_TEXTURE_RESERVE=0")
+            set_tests_properties(texture_dx12_committed PROPERTIES
+                ENVIRONMENT "PSPRECOMP_DX12_TEXTURE_HEAPS=0;PSPRECOMP_DX12_TEXTURE_RESERVE=1")
         endif()
     endif()
     find_program(PSPRECOMP_PWSH NAMES pwsh powershell)

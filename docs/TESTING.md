@@ -112,6 +112,24 @@ a source near the end of VRAM. A final 1024 × 2048 texture reaches the
 worker threshold on hosts with multiple workers. The comparison helper
 is compiled only into the test executable.
 
+### DX12 texture reserve
+
+Use the Windows GE build above and run
+`ctest --test-dir build/host-tests -R "^texture_dx12" --output-on-failure --no-tests=error`.
+These cases need a working DX12 adapter but no game or visible window.
+
+- `texture_dx12_reserve` fills both sizes to their limits and rejects
+  a rectangle, a mip chain and a different square size. It withholds
+  the remaining free ranges to simulate pressure. Speculation must
+  fail while a required allocation can reclaim space without adding
+  a heap. Returning all ranges must restore the original free map.
+- The test then refills, draws from each size, changes the source and
+  checks four pixels in GPU readback. Both lists must shrink and shutdown
+  must release unused images.
+- `texture_dx12_reserve_off` repeats the pixel checks with ordinary
+  placed allocations. `texture_dx12_committed` disables shared heaps.
+  Neither control may prepare any spare images.
+
 ## Setting up a machine
 
 1. Build the games (`build_all.sh` or CMake per profile, see the profile READMEs).

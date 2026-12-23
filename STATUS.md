@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**DX12 texture reserve (2026-12-23).** [Research and timings](docs/FRAMEWORK_RESEARCH.md#dx12-texture-reserve)
+show 59 of 68 village textures used prepared images. Initial crowd
+timings improved, with mixed results on the older route. Coded Arms
+passed 2/2 and MHFU 50/50 on b3ce3d3 with the change. Rebuild both after
+merging. Use `PSPRECOMP_DX12_TEXTURE_RESERVE=0` for a control.
+
 **Shared T8 decoder (2026-12-22).** [Village measurements](docs/FRAMEWORK_RESEARCH.md#shared-t8-decoder-and-dx12-creation)
 on 4dca462 put the first crowd picture at 50 ms versus 59–60 ms.
 The original route varied. Both still miss 33.3 ms. Most allocation
@@ -249,7 +255,7 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-22. No issues or pull requests updated since
+- **Last checked:** 2026-12-23. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 
