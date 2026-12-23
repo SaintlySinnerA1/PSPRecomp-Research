@@ -56,6 +56,48 @@ void strength_counts() {
     check(even.won > 100 && worse.lost > 100, "an even party mostly wins, one far too weak mostly loses");
 }
 
+// What a hunter knows of a monster comes from hunting that one, and is worth
+// something; a save keeps it, and one from before it existed is read too.
+void knows_its_monster() {
+    GuildHunter h;
+    h.skill = 40;
+    h.met.assign(guild_targets().size(), 0);
+    const int stranger = guild_eye(h, 2);
+    h.met[2] = 5;
+    check(guild_eye(h, 2) > stranger && guild_eye(h, 5) == stranger, "it knows the one it hunted, not the others");
+    h.met[2] = 10000;
+    h.skill = 100;
+    check(guild_eye(h, 2) <= 100 && guild_eye(h, 2) > guild_eye(h, 5) && guild_eye(h, -1) >= 0, "within bounds");
+    int hurt[2] = {0, 0};
+    for (int known = 0; known < 2; ++known)
+        for (std::uint32_t seed = 0; seed < 200u; ++seed) {
+            Guild g;
+            guild_found(g, 31u + seed * 7919u, {2});
+            for (GuildHunter &o : g.hunters) { o.weapon = o.armour = 4; o.skill = 40; if (known) o.met.assign(guild_targets().size(), 10); }
+            check(guild_set_off(g, 0, kQuiet), "sets off");
+            g.parties[0].hunt.target = 2;
+            g.parties[0].hunt.rank = 0;
+            while (g.parties[0].state == PartyState::Out) guild_pass(g, kTick, true, kQuiet);
+            for (const GuildHunter &o : g.hunters) hurt[known] += o.carts;
+        }
+    check(hurt[1] < hurt[0], "who knows it is carted less");
+    Guild g, back;
+    guild_found(g, 11u, kSizes);
+    guild_pass(g, 20000, false, kQuiet);
+    const std::string all = guild_write(g);
+    check(all.find("\nknows ") != std::string::npos && guild_read(all, back) && back.hunters[0].met == g.hunters[0].met, "a save keeps it");
+    int hunts = 0;
+    for (const int n : g.hunters[0].met) hunts += n;
+    check(hunts == g.hunters[0].won + g.hunters[0].lost, "each hunt counts once");
+    std::string old;
+    for (std::size_t at = 0; at < all.size();) {
+        const std::size_t end = all.find('\n', at) + 1;
+        if (all.compare(at, 6, "knows ") != 0) old += all.substr(at, end - at);
+        at = end;
+    }
+    check(guild_read(old, back) && back.hunters.size() == g.hunters.size() && back.hunters[0].won == g.hunters[0].won, "one from before is read too");
+}
+
 void maps_hold() {
     for (const GuildTarget &t : guild_targets())
         for (int area = 0; area < 200; ++area)
@@ -232,6 +274,7 @@ int main() {
     shared_with_the_game();
     same_however_cut();
     strength_counts();
+    knows_its_monster();
     maps_hold();
     seen_and_unseen();
     hurt_stay_behind();

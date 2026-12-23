@@ -771,7 +771,7 @@
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '329'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
             ShotAt   = @(7500)
             Expect   = @('party 0: back, lost, 2 of 3 fit', 'party 2: back, won, 2 of 2 fit', 'tells the Elder of a quest failed \(2 in the party\)', 'tells the Elder of a quest done \(2 in the party\)')
             Forbid   = @('/(sunk|above)\d+', 'tells the Elder of a quest failed \(3', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -792,7 +792,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '734'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
             ShotAt   = @(7100)
-            Expect   = @('record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 stops to talk[\s\S]*record \1 says: ', 'says: Did you hear\? Our hunters brought down a Blangonga in the Snowy Mountains!')
+            Expect   = @('record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 stops to talk[\s\S]*record \1 says: ', 'party 0 has lost to a low rank Monoblos in the Desert[\s\S]*says: The hunters came back from the Desert without the Monoblos\.')
             Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
@@ -804,7 +804,7 @@
             Script   = '@hall_lively_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4640,5260;4740,5260;b16384;u7400;b16384;u7550;b16384;u7700;b16384;u7850;b16384'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '734'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
             ShotAt   = @(7600)
             Expect   = @('scene 4 record (\d+) stops to talk[\s\S]*record \1 says: Admiring my Conga set\?[\s\S]*record \1 says: ')
             Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -862,6 +862,24 @@
             ShotAt   = @(13000, 14000)
             Expect   = @('hunter 1 of party 0 is on this map: .*weapon class 10', "(?s)(hunter 1's shot hits for .*?){12}", "(?s)(hunter 2's shot hits for .*?){6}", "(?s)(hunter 3's shot hits for .*?){6}")
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'strikes for')
+            TimeoutMin = 15
+        },
+        @{
+            # Three masters (they read the monster at 95 of 100) against the
+            # Giadrome: they roll from its attacks and are hit fewer than ten
+            # times. In the same 85 seconds beginners (FIELD_SKILL=10) are hit
+            # 19 times, and with PSPRECOMP_MHFU_FIELD_READ=0, the control, 27.
+            Name     = 'field_read'
+            Stop     = 17500
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,1000,8'; PSPRECOMP_MHFU_FIELD_CLASS = '4,0,7'
+                          PSPRECOMP_MHFU_FIELD_SKILL = '95'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+            ShotAt   = @(13500, 15500)
+            Expect   = @('party 0 in area 99, 3 of them, fighting', "(?s)(hunter \d rolls from the .*?){12}")
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', "(?s)(hunter \d is hit \(attack.*?){10}")
             TimeoutMin = 15
         },
         @{

@@ -5589,3 +5589,45 @@ on top of the ledge without doing the animation". They slid up it.
   `PSPRECOMP_MHFU_FIELD_RUN`): 12 times up, 11 down; control
   `PSPRECOMP_MHFU_FIELD_LEDGE=0` (le_f): none. A cliff that no climb leads up is
   still skipped (`climb`).
+
+## 2026-12-23: Reading the monster's moves
+
+Hunters in the field roll and guard (mhfu_field.cpp: `kReads`, `read_monster`,
+`react`, `risky`).
+
+**The Giadrome is a clock** (kind 77; `PSPRECOMP_MHFU_FIELD_MOVES=1`, runs mv_a
+and mv_b). Its motion is the u16 at +0x324. Each attack can hit from the same
+vblank after its motion begins:
+
+| Motion | What it looks like | Hits from, to | Where |
+|---|---|---|---|
+| 1020 | rears up and leaps | 36 to 58 (hits seen at 50 to 54) | in front, up to 850 |
+| 1022 | rears up and lunges | 34 to 100 | in front, up to 660, the body on the way |
+| 1025 | a quick bite | 12 to 32 | 135 to 325, wide (1.2 rad to either side) |
+| 1026 | head down, then up: a spit, by the white puff (not verified) | 68 to 92-100 | in front, 390 |
+
+All but one of 131 attacks came out of the idle motion 1001, within 30 vblanks
+of its start. That is the sign to wait for: a good hunter begins no blow then.
+
+**The player's ways out** (`FIELD_SHOTS=1` logs the motion and +0x35E):
+
+- Roll: motion 28 with every weapon but the lances, drawn or not, 62 vblanks,
+  480 units (14 a vblank for 12, then about 6). Lance and gunlance: a hop back,
+  1016, 44 vblanks, 233 units. +0x35E is 6 at its start and 0 after 12 vblanks:
+  nothing hits in between.
+- Guard: great sword 1412 (held in the same motion) and 1414 down; lance,
+  gunlance and sword and shield 1005 up, 1006 held, 1007 down.
+- The training quest dresses the player itself: `PSPRECOMP_MHFU_GEAR` does
+  nothing there. Other weapons were recorded in the elder's quest (wp_gs, wp_la,
+  wp_gl).
+
+**Measuring.** One fight of 85 seconds proves nothing: with the same script
+beginners were hit 19 times, then 8; masters 3, then 6. Pool several, and count
+for each attack of the monster (table in LIVING_WORLD.md).
+
+**An archer walked instead of shooting.** After each roll it went back to its
+place on a ring round the monster, often 10 s away. Now it shoots from wherever
+the shot is good: 24 shots in `field_ranged` instead of 10.
+
+**To add a monster:** record it with `FIELD_MOVES=1`, add its attacks to
+`kReads`, and compare `FIELD_SKILL=10` and `95` with `FIELD_READ=0`.
