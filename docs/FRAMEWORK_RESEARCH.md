@@ -613,6 +613,136 @@ an idle frame. Watch total work and later frames when comparing on
 other GPUs. The [offscreen tests](TESTING.md#dx12-texture-reserve)
 cover the reserve, pressure cleanup and fallback paths.
 
+### Frame pacing and reserve use
+
+Follow-up on 2026-12-23. Commit c8cd0e8 combines the reserve from
+eb7d527 with the ledge work from c2dea31. Use the
+[frame pacing analyzer](TESTING.md#frame-pacing-and-texture-reserve-logs)
+on the stderr logs. Timings below are host wall time on one PC. Keep
+the reserve on and off measurements separate from the more expensive
+phase diagnostics. Only use runs without overlapping games for timing
+comparisons.
+
+**Longer routes.** We ran the normal scripts with private saves and
+reserve trace mode 2. We disabled host input, frame limiting, audio
+and the visible window. The village and training runs also had frame,
+GE phase and GPU diagnostics and no screenshots. We extended training
+to 12,000 vblanks without changing its script. The ledge regression retained its normal
+screenshot. Other games ran during parts of village, ledge and
+the tail of training. Use these traces for counts and locating spikes.
+Exclude overlapping runs from speed comparisons. The last three columns count
+images at 64 × 64 / 128 × 128.
+
+| Scenario | Stop | Prepared | Taken | Lowest stock after first fill |
+| --- | ---: | ---: | ---: | ---: |
+| MHFU village | 11,500 | 120 / 45 | 72 / 21 | 8 / 5 |
+| MHFU village_crowd | 9,500 | 134 / 44 | 86 / 20 | 8 / 5 |
+| MHFU field_ledge | 14,000 | 133 / 74 | 85 / 50 | 22 / 5 |
+| Coded Arms training | 12,000 | 50 / 58 | 2 / 34 | 46 / 0 |
+
+Every run ended with 48 small and 24 larger images at the last event.
+Those are the images still available at that point. The minima are
+independent per size. Coded Arms took only two small images but
+emptied the large bucket at 2395, three
+vblanks after taking 15 large images. Its last preparation was at 2497.
+The crowd took 59 images at 3695 and last drew from the reserve at
+8301. Smaller caps could lose coverage.
+The trace counts actual hits. It does not measure unmet demand.
+
+**The 69.6 ms picture.** In the archived log the pair at 3703–3704
+took 69,591 µs. It included 46,666 µs of GE work, 3,860 µs of present
+time and no recorded file I/O or async visibility wait. GE work
+overlaps the host. There was no reserve or phase trace for that run,
+so those counters cannot identify the cause. The preceding pair at
+3701 was already slow at 34.1 ms. Of 28 uninstrumented or reserve-trace
+runs from the two #20 series (including noisy controls), only this
+sample exceeded 35 ms at 3703.
+
+In the new original village trace with the reserve off, the picture
+at 3703 took 16.1 ms, with 12,423 draws and zero texture uploads.
+In the crowd trace it took 27.8 ms, with 14,847 draws, zero uploads,
+and one 116 µs preparation. The crowd's GE work included 5.5 ms in
+setup, 6.5 ms accumulating draws and 9.8 ms in the remaining list
+work. At 3695 that same run had 68 uploads and 59 reserve hits.
+The earlier peak around 3512 is a different event under black.
+Investigate the repeated draw and list processing if the later
+pictures stay slow. More measurements are needed to explain the
+original outlier.
+
+**Refill cost.** In the crowd trace, 46 preparations during the 48
+two-vblank pictures from 3695 through 3790 took 6.263 ms in total.
+The median was 129 µs and the maximum was 250 µs. Eleven pictures
+exceeded 33.3 ms. Nine included preparation, but even subtracting its
+entire duration would have brought none within budget. In training,
+36 refills from 2320 through 2497 took 4.991 ms in total with a median
+of 133 µs and a maximum of 227 µs. These are instrumented measurements.
+Preparation can overlap host work.
+
+**Private adaptive tests.** We tried two policies in separate test
+builds. Neither changes the shared backend.
+
+1. After at least eight hits in a frame, skip the next eight eligible
+   preparations unless either size has fewer than four images left.
+   Run the original village script to 3900 in two blocks, each ordered
+   current / pause / pause / current. Exclude three runs that overlapped
+   other games. With phase and reserve logging off, the sums across
+   3695–3790 were 788, 1034 and 847 ms with immediate refill and 832
+   and 950 ms with the pause. Only one intact pair remained (1034 vs
+   832 ms, including 30.6 vs 17.9 ms at 3703). The ranges overlap.
+   Separate traces through 4100 showed the pause moved the first refill
+   from 3697 to 3713. Both prepared 147 images and used 75. At 3717
+   the pause left three small images available versus eight normally.
+   Both policies missed two large requests at 2395 and one at 2398
+   in Coded Arms. Only the private builds counted these empty buckets.
+   Normal allocation handled all three.
+2. Start with targets of 36 small and 24 large images. If the first
+   eligible request is small, switch to the usual 48 / 24. Otherwise
+   use 36 / 27. Both final targets represent 2.25 MiB of pixels before
+   allocation alignment. In training through 3200, the same executable
+   recorded 36 hits and three misses with fixed targets versus 39 hits
+   and zero misses with this policy. Both MHFU routes through 4150
+   selected 48 / 24, with 59 hits in the burst at 3697 (original) or
+   3695 (crowd) and no empty buckets on request. A large first request
+   would have left at most 36 of the 40 small images the village needed.
+
+Keep the current targets and immediate refill. The three extra hits
+have no demonstrated timing benefit. More routes would be needed to
+trust the first request as a predictor of later demand.
+
+**Coded Arms.** Nonzero GE calls in training from 4500 through
+12,000 occurred every three vblanks in both runs. Compare 2,500
+complete pictures from 4500 to 11999 using span 3. The natural
+50 ms interval and the requested 33.3 ms CPU budget are different
+tests. With reserve tracing, median / p99 were 10.1 / 22.0 ms, with
+two pictures above 33.3 ms and one above 50 ms. The disabled control
+gave 9.4 / 18.5 ms and no overruns. The last traced reserve event
+preceded the window. The largest picture in the traced run was
+234.4 ms at 5811. GE time was 3.1 ms including 0.33 ms in texture
+upload work. The control took 10.3 ms at 5811. These runs do not
+isolate the source of the spike or establish a reserve penalty.
+
+**Startup control.** The first traced training run spent 27.234 s in
+vblank 47, including 0.604 ms of GE work. The preceding console lines
+showed mod initialization. In separate 90-vblank controls use the same
+training script, reserve mode 1, frame timing only and the same Lua
+probe. Point `PSPRECOMP_MODS_DIR` at scratch copies of the four mod
+scripts and change only their local `disabled.txt`. Confirm loaded
+names in stderr. Run the three subsets in the order below and then
+in reverse. A separate empty-directory control took 10 and 6 ms.
+
+| Loaded subset | Vblank 47 (ms) |
+| --- | ---: |
+| Everything except `dao_ogre` | 55 / 16 |
+| Only `dao_ogre` | 319 / 297 |
+| All four | 325 / 347 |
+
+On this installation `profiles/codedarms/mods/dao_ogre/mod.lua` loads a
+model and creates an instance as soon as the script runs. This accounts
+for most of the repeatable startup delay. The 27-second outlier did not
+repeat. The controls cannot establish its full cause. A separate profile
+experiment could defer the model until a command needs it, measuring
+both startup and first use. The profile and user settings were left intact.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

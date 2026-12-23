@@ -250,6 +250,8 @@ if(PSPRECOMP_BUILD_TESTS)
             add_test(NAME overlay_identity COMMAND overlay_identity WORKING_DIRECTORY "${overlay_dir}")
             add_test(NAME overlay_overlap COMMAND overlay_identity --overlap WORKING_DIRECTORY "${overlay_dir}")
         endif()
+        add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_pacing.js")
         add_test(NAME compare_shots COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_shots.js")
         add_test(NAME compatibility_audit COMMAND "${PSPRECOMP_NODE}"

@@ -250,6 +250,42 @@ details if the scenario summary truncates a difference.
 - **Other games running change the times.** Compare runs made side by side
   in one session, never runs from different hours.
 
+### Frame pacing and texture reserve logs
+
+Run a scenario with `PSPRECOMP_FRAME_TIME_DIAG=1` passed through
+`run_game.ps1 -Env`. Omit screenshots. For attribution add
+`PSPRECOMP_GE_PHASE_DIAG=1`, `PSPRECOMP_GPU_TIMING_DIAG=1` and
+`PSPRECOMP_DX12_TEXTURE_RESERVE=2` in a separate run. Leave phase
+timers off for performance comparisons. Compare the same executable,
+route and save with the reserve set to 0 and 1. Check the stop and
+scenario expectations independently before accepting a run.
+
+```sh
+node tools/test/frame_pacing.js --span 2 --start 3651 --end 3790 village.err
+node tools/test/frame_pacing.js --span 3 --start 4500 --end 11999 --budget 33333 training.err
+node tools/test/frame_pacing.js --reserve-only field_ledge.err
+```
+
+The JSON report gives microseconds. `--span` is the observed number
+of vblanks per picture (1, 2 or 3). Check the spacing of nonzero
+`ge_calls` in the chosen window. Cadence can change during loading.
+The default span is one. Groups start at `--start` (default 1) and
+must fit inside the inclusive end. Missing vblanks invalidate that
+group without shifting the next. The default budget is the span times
+one sixtieth of a second, rounded down to whole microseconds.
+Percentiles use nearest rank. Use `--top N` to change the number of
+slowest groups shown per file (default five).
+
+Wall time is the sum of `frame_us` in each group. Other counters
+overlap, especially with asynchronous GE work. Reserve counts refer to
+events in the selected range. Pass the complete log so the tool can
+infer consumption by size from the previous inventory. It suppresses
+that split if counts do not reconcile. Remaining counts are from the
+last observed event. A missing trace yields `null` and cannot establish
+that the reserve was disabled. `within_budget_if_subtracted` counts
+overruns no larger than the measured preparation time, a screening
+test only. Use a control run to establish an effect.
+
 ## Running several things at once
 
 - Up to three game instances may run at once for **independent** tests

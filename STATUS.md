@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Frame pacing (2026-12-23).** [Frame pacing](docs/FRAMEWORK_RESEARCH.md#frame-pacing-and-reserve-use)
+covers longer runs in both games and the new ledge regression.
+Keep the DX12 reserve settings. The 69.6 ms spike did not recur.
+Refills peaked at 0.25 ms in the measured crowd window. Use
+`tools/test/frame_pacing.js` on existing logs. No runtime changes.
+
 **DX12 texture reserve (2026-12-23).** [Research and timings](docs/FRAMEWORK_RESEARCH.md#dx12-texture-reserve)
 show 59 of 68 village textures used prepared images. Four later pairs
 saved 8–13 ms, one still over budget. Coded Arms passed 2/2 and MHFU
