@@ -417,8 +417,57 @@ struct Record {
     std::vector<std::uint32_t> pieces{};  // the marks of its blocks (face_pieces)
     int drawn = -1;
     float shown = 0.0f;  // of the houses' backs, 0..1
+    std::vector<float> screens{};  // of each piece that is a screen fence
     TownView view = TownView::Other;
 };
+
+// ---- The clouds round the village ----
+// The game's second model has a ring of cloud (mesh 1) that turns about world
+// (6017, 0, -15508). Its wall has ten corners 31047 out, so between them it
+// comes in to 29530, and one end of the lane's springs is 31600 out: the
+// camera stood in the cloud, which hid the people and the water behind its
+// depth (run sp_c, 2026-12-22; LEARNINGS 2026-12-19 for the first time). The
+// model is our copy while the lane is up, with the lane's water in it, so not
+// its scale but the wall's own points move out, as far as the camera needs.
+// In the village and on the lane's road they are where the game has them.
+constexpr float kCloudX = 6017.0f, kCloudZ = -15508.0f, kCloudIn = 29530.0f, kCloudRoom = 700.0f, kCloudWallTo = 40000.0f;
+struct CloudPoint { std::uint32_t at; std::int16_t x, z; };
+std::vector<CloudPoint> g_cloud_wall;
+float g_cloud_out = 1.0f;
+void read_clouds(const Bytes &model, std::uint32_t at) {
+    g_cloud_wall.clear();
+    g_cloud_out = 1.0f;
+    const std::uint32_t mesh = r32(model, 0x20u) + 24u, group = r32(model, 0x24u) + r16(model, mesh + 22u) * 16u;
+    const std::uint32_t base = r32(model, 0x34u) + r32(model, group + 4u);
+    const float sx = rf(model, 0x10u), sz = rf(model, 0x18u);
+    std::uint32_t vertices = 0, indices = 0, wide = 2;   // an index of one byte or two
+    std::vector<std::uint32_t> seen;
+    for (std::uint32_t p = base; p + 4u <= model.size(); p += 4u) {
+        const std::uint32_t w = r32(model, p), arg = w & 0xFFFFFFu;
+        if (w >> 24u == 0x0Bu) break;
+        if (w >> 24u == 1u) vertices = arg;
+        if (w >> 24u == 2u) indices = arg;
+        if (w >> 24u == 0x12u) wide = (arg >> 11u & 3u) == 1u ? 1u : 2u;
+        if (w >> 24u != 4u) continue;
+        for (std::uint32_t k = 0; k < (arg & 0xFFFFu); ++k, indices += wide) seen.push_back(base + vertices + (wide == 1u ? model[base + indices] : r16(model, base + indices)) * 12u + 6u);
+    }
+    std::sort(seen.begin(), seen.end());
+    seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
+    for (const std::uint32_t v : seen) {
+        const auto x = static_cast<std::int16_t>(r16(model, v)), z = static_cast<std::int16_t>(r16(model, v + 4u));
+        const float out = std::hypot(static_cast<float>(x) / 32768.0f * sx, static_cast<float>(z) / 32768.0f * sz);
+        if (out > 30000.0f && out < kCloudWallTo) g_cloud_wall.push_back({at + v, x, z});
+    }
+}
+void push_clouds(GuestMemory &m, const float eye[3]) {
+    const float k = std::clamp((std::hypot(eye[0] - kCloudX, eye[2] - kCloudZ) + kCloudRoom) / kCloudIn, 1.0f, 1.2f);
+    if (std::fabs(k - g_cloud_out) < 2e-4f && (k > 1.0f || g_cloud_out == 1.0f)) return;
+    g_cloud_out = k;
+    for (const CloudPoint &c : g_cloud_wall) {
+        m.store16(c.at, static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lround(static_cast<float>(c.x) * k))));
+        m.store16(c.at + 4u, static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lround(static_cast<float>(c.z) * k))));
+    }
+}
 
 // How much of the fade a vblank does: 0.4 s in all. PSPRECOMP_MHFU_BACKS_FADE=0
 // has the backs there at once, to compare.
@@ -429,6 +478,8 @@ float fade_step() {
     }();
     return step;
 }
+bool g_hunter_known = false;
+float g_hunter[3]{};
 Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, with these pieces in it
 unsigned g_editor_generation = 0;
 std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
@@ -457,7 +508,7 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
 std::vector<std::uint32_t> find_pieces(const Bytes &model, std::uint32_t at) {
     std::vector<std::uint32_t> out;
     for (std::size_t p = kStreamWords * 4u; p + kMarkWords * 4u <= model.size(); p += 4u)
-        if ((r32(model, p) == kMark || r32(model, p) == kMarkTurned) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
+        if ((r32(model, p) == kMark || r32(model, p) == kMarkTurned || r32(model, p) == kMarkScreen) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
             out.push_back(at + static_cast<std::uint32_t>(p));
     return out;
 }
@@ -481,6 +532,18 @@ void read_walls(const Bytes &model) {
 
 // Only what faces the eye, nothing with the eye outside the room, and no
 // backs of houses in the game's own view.
+// Does the fence from (p0, p1) to (p2, p3), this high, hide any of the hunter from the eye?
+bool screen_between(const float p[4], float top, const float eye[3], const float hunter[3]) {
+    constexpr float kPast = 45.0f;   // beyond its ends, for his width
+    const float dx = p[2] - p[0], dz = p[3] - p[1], len = std::max(1.0f, std::hypot(dx, dz));
+    const auto side = [&](const float *q) { return (dx * (q[2] - p[1]) - dz * (q[0] - p[0])) / len; };
+    const float a = side(eye), b = side(hunter);
+    if (a * b >= 0.0f) return false;
+    const float t = a / (a - b), x = eye[0] + (hunter[0] - eye[0]) * t, z = eye[2] + (hunter[2] - eye[2]) * t;
+    const float along = (dx * (x - p[0]) + dz * (z - p[1])) / len;
+    return along > -kPast && along < len + kPast && eye[1] + (hunter[1] - eye[1]) * t < top;
+}
+
 void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
     // The backs fade in as the player turns the camera from the game's view
     // and out as it comes back; where the game cuts to or from another camera
@@ -491,16 +554,37 @@ void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
     else r.shown = std::clamp(r.shown + (view == TownView::Turned ? fade_step() : -fade_step()), 0.0f, 1.0f);
     r.view = view;
     const auto level = static_cast<std::uint32_t>(std::lround(r.shown * r.shown * (3.0f - 2.0f * r.shown) * 255.0f));
-    std::uint32_t on[kFadeWords] = {}, off[kFadeWords] = {};
-    if (level != 0u && level != 255u) {
-        on[0] = 0xDF0000AAu;                              // both factors constant
-        on[1] = 0xE0000000u | level * 0x010101u;          // the piece's
-        on[2] = 0xE1000000u | (255u - level) * 0x010101u; // what is behind it
+    const auto fade = [](std::uint32_t of, std::uint32_t on[kFadeWords], std::uint32_t off[kFadeWords]) {
+        if (of == 0u || of == 255u) return;
+        on[0] = 0xDF0000AAu;                           // both factors constant
+        on[1] = 0xE0000000u | of * 0x010101u;          // the piece's
+        on[2] = 0xE1000000u | (255u - of) * 0x010101u; // what is behind it
         std::copy(std::begin(kGameBlend), std::end(kGameBlend), off);
-    }
+    };
+    std::uint32_t on[kFadeWords] = {}, off[kFadeWords] = {};
+    fade(level, on, off);
+    if (r.screens.size() != r.pieces.size()) r.screens.assign(r.pieces.size(), 1.0f);
     const auto put = [&m](std::uint32_t at, std::uint32_t v) { if (m.load32(at) != v) m.store32(at, v); };
     int drawn = 0;
-    for (const std::uint32_t mark : r.pieces) {
+    for (std::size_t piece = 0; piece < r.pieces.size(); ++piece) {
+        const std::uint32_t mark = r.pieces[piece];
+        if (m.load32(mark) == kMarkScreen) {
+            float p[5];
+            for (std::uint32_t k = 0; k < 5u; ++k) p[k] = std::bit_cast<float>(m.load32(mark + 4u + k * 4u));
+            float &shown = r.screens[piece];
+            shown = std::clamp(shown + (g_hunter_known && screen_between(p, p[4], eye, g_hunter) ? -fade_step() : fade_step()), 0.0f, 1.0f);
+            const auto now = static_cast<std::uint32_t>(std::lround(shown * shown * (3.0f - 2.0f * shown) * 255.0f));
+            std::uint32_t with[kFadeWords] = {}, after[kFadeWords] = {};
+            fade(now, with, after);
+            const std::uint32_t block = mark - kStreamWords * 4u;
+            put(block + kPrimWord * 4u, now != 0u ? m.load32(mark + 36u) : 0x04030000u);
+            for (std::uint32_t k = 0; k < kFadeWords; ++k) {
+                put(block + (kFadeOn + k) * 4u, with[k]);
+                put(block + (kFadeOff + k) * 4u, after[k]);
+            }
+            drawn += now != 0u ? 1 : 0;
+            continue;
+        }
         const bool back = m.load32(mark) == kMarkTurned;
         bool seen = !back || level != 0u;
         for (std::uint32_t s = 0; s < 2u; ++s) {
@@ -539,8 +623,10 @@ std::vector<ExtraGroup> map_look_groups(const std::vector<std::uint8_t> &pmo, bo
     return out;
 }
 
-void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
+void map_look_vblank(psprecomp::Runtime &rt, const float eye[3], const float hunter[3]) {
     if (!enabled()) return;
+    g_hunter_known = hunter != nullptr;
+    if (g_hunter_known) std::copy_n(hunter, 3, g_hunter);
     GuestMemory &m = rt.memory();
     ++g_vblank;
     if (g_rt == nullptr) {
@@ -575,6 +661,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
         if (r.ours != 0u) {
             if (m.load32(r.at) == r.ours) {
                 if (eye != nullptr) face_pieces(m, r, eye);
+                if (eye != nullptr && spring) push_clouds(m, eye);
                 continue;
             }
             g_free_later.emplace_back(r.ours, g_vblank + kFreeAfter);  // the stage went
@@ -596,6 +683,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
                 g_editor_generation = stage_edit_model_generation();
                 g_editor.pieces = find_pieces(model, theirs);
                 g_editor.drawn = -1;
+                g_editor.screens.clear();
                 read_walls(model);
             }
             if (eye != nullptr) face_pieces(m, g_editor, eye);
@@ -622,6 +710,10 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3]) {
         r.ours = at;
         r.pieces = spring ? std::vector<std::uint32_t>{} : find_pieces(built, at);
         if (&r == &g_records[0]) read_walls(built);
+        if (spring) {
+            read_clouds(built, at);
+            std::fprintf(stderr, "[map] the cloud wall: %zu points\n", g_cloud_wall.size());
+        }
         r.drawn = -1;
         if (eye != nullptr) face_pieces(m, r, eye);
         m.store32(r.at + 4u, at + r32(built, 0x34u));

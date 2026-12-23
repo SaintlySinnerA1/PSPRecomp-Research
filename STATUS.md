@@ -118,15 +118,16 @@ resolution, widescreen and a mouse camera. Since then the work is
   and an in-game editor on F6: move, turn, hide, pointer picking, undo,
   the ground's edges, doors for copied houses, and ground out to 50000.
 - **The lower lane** (2026-12-22): nine homes on two levels with a work yard,
-  the great steps (four big hot pools beside a stone stairway with a stall on
-  each landing) down to three old pools with a bathhouse, basins for Felynes
-  beside both stairs, a stream, a foot bath and nine stalls in all,
+  the great steps (three big hot pools, each on a terrace of its own, beside a
+  wide stone stairway with a stall and a bench on each landing) down to three
+  old pools with a bathhouse, all behind a tall fence with one gate; basins for
+  Felynes beside both stairs, a stream, a foot bath and eight stalls in all,
   south-east of the village, over a bridge from the ledge beside the Farm
   Lift. Stairs lead to the upper street; a palisade with a gate, a
   watchtower and a great bow guard it; woods, hills and mountains lie all
-  round. Some thirty people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
+  round. Some forty people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
   "The lower lane", "The upper street", "The hot spring", "More hot springs,
-  visitors and clothes", "Basins down the stairs, and a stream", "The great steps").
+  visitors and clothes", "Basins down the stairs, and a stream", "The great steps", "Room at the springs").
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
@@ -183,8 +184,8 @@ normally across the stage load in both traces. See the
 [testing guide](docs/TESTING.md#running).
 
 Pushed to the public repository on 2026-12-22 up to c952316, the lower lane
-and two short clips included (`docs/evidence/video/`). The great steps came
-after that push. GitHub's page for an mp4 does not play it ("too big", at 4.5
+and two short clips included (`docs/evidence/video/`). The great steps and
+their wider second layout came after that push. GitHub's page for an mp4 does not play it ("too big", at 4.5
 MB too): the moving previews do play, the clips download.
 
 **Coded Arms.** Playable natively with mouse and keyboard, console, Lua

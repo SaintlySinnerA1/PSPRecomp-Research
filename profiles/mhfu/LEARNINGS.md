@@ -5312,3 +5312,55 @@ MHFU 38/38 (sweep tag lane1).
 - Regression: `village_bath` walks it all (the rail, the first pool and its far
   wall, the four flights, the wide old pool). `village_springs` looks for the
   Felynes.
+
+## 2026-12-22: Room at the springs
+
+- The owner, of the great steps: "too cramped no? Vendors are too close to each
+  other. Same with the hot springs. We need them far apart where people could
+  walk and talk and a few could stand. And the vendors... chair?", and then
+  "the hot springs area should have a wall separating the street? Kinda awkward
+  to have villagers see them, no?".
+- **Three tiers of 560** in place of four of 312, turned to run out from the
+  lane (`kAlongWay`), not along it, and the land widened for them (`south`).
+  Each has a pool with a terrace one can walk all round (`terrace`), a stall
+  560 from the next with some 280 of open floor before it, and a bench. What
+  runs out of a pool goes along a channel, over the edge and into the next. The
+  three old pools and the bathhouse stand farther apart too.
+- **Keepers** have a stool behind the counter and sit; they get up when the
+  player or a customer stands at the stall and sit down when they have gone.
+  Two more visitors, and four pairs who walk about and stop to talk.
+- **The fence** (`spring_fence`): boards 232 high from the arch along the
+  first terrace and along the wall that holds up the road; the arch, with its
+  cloth, is the only way in. No one looks down at the bathers from the road
+  now. From the upper street one still sees over it.
+- **A fence in the camera's way.** The game's camera stands on the springs'
+  side of the street. A piece marked `kMarkScreen` fades (0.4 s) while the
+  line from the eye to the hunter's feet goes through it (`screen_between`);
+  the bathhouse is one too.
+- **The cloud bank again** (first met 2026-12-19). The way's foot is 31600 from
+  the middle of the turning cloud ring, and the camera there stood in its wall:
+  the picture hazed over, and people and water were gone (sp_c). The 31047
+  written then is the wall's ten corners: between them it comes in to 29530.
+  Scaling the model would move the lane's water, which is in our copy of it, so
+  `push_clouds` moves the wall's own 30 corners (60 points) out with the
+  camera, and only once it is within 700 of the wall. Same walk: hazed for 7400
+  to 7530 before, clear after (sp_e).
+  **Mistakes:** the first try did nothing, since the model's size no longer
+  matched the check for the game's own; the second moved 9 points, as that
+  mesh's index list is bytes, not words. Neither said so by itself: the log
+  line with the count did.
+- **Villager code: 5 ms less a game frame.** `floor_height` and
+  `wall_distance` read the whole collision list from the game's memory on each
+  call. `TriangleGrid` reads it once and keeps it in cells of 256. With and
+  without the cells (`PSPRECOMP_MHFU_VILLAGE_GRID=0`), 170 of 170 lines of
+  everybody's places, turns and poses are the same (gd_on, gd_off).
+- **Frame time** (one run each, uncapped, a game frame is two vblanks), before
+  and after that: on the second landing 26.7 ms (p99 39.2) and 21.6 (28.3), on
+  the road 25.2 (36.4) and 15.6 (21.6) (tm_a, tm_b). The smaller springs were
+  19.7 on their second landing: the rest is more people in the picture.
+- **A route left over:** visitors still had a way from the road straight down
+  the wall to the bathhouse's door. It is gone.
+- Regression: `village_bath` walks round the first terrace, down, behind the
+  stalls to the wide old pool, and wants 60 cloud points, a keeper who gets up
+  and one who sits, and a pair that talks. It has its own button list: the
+  shared one presses on from 9800, which opened a talk with whoever was near.

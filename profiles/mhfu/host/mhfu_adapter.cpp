@@ -1266,7 +1266,7 @@ public:
                         m.aot_store16(hunter + field, static_cast<std::uint16_t>(m.aot_load16(hunter + field) + by));
                 }
             }
-            mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr);
+            mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr, view.hunter ? view.hunter_pos : nullptr);
         }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {

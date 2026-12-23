@@ -38,10 +38,11 @@ float lane_length();
 // before it, 1 on the street above.
 LanePlace lane_stair(int stair, float up);
 // The great steps, down from the road to the springs: so far down them, and to
-// their open side, where the pools are. A landing begins every 312.
+// their open side, where the pools are. A landing begins every 560.
 LanePlace lane_way(float down, float aside);
-constexpr int kLaneGreat = 4;
-constexpr float kLaneTier = 312.0f;
+constexpr int kLaneGreat = 3;
+constexpr float kLaneTier = 560.0f;
+LanePlace lane_way_bench(int tier, float along);   // where one sits by its stall, looking up the way
 // A stall's counter, this far out from its middle and aside: five by the lane,
 // then one on each of the great steps' landings.
 constexpr int kLaneStalls = 5 + kLaneGreat;
@@ -50,7 +51,7 @@ LanePlace lane_stall(int stall, float out, float aside = 0.0f);
 bool lane_house_between(float ax, float ay, float az, float bx, float by, float bz);
 // The hot springs: a pool's middle along the lane and off it, and half its size.
 struct LanePool { float at, off, along, across; };
-// Three old ones, then the great steps' four. A place in one, from its middle
+// Three old ones, then the great steps' three. A place in one, from its middle
 // (-1 to 1 each way; 1 across is the side one steps in from).
 constexpr int kLanePools = 3 + kLaneGreat;
 LanePlace lane_in_pool(int pool, float along, float across);
@@ -60,10 +61,10 @@ constexpr int kLaneCascades = 2;
 LanePool lane_cascade(int cascade, int tier);
 float lane_cascade_floor(int cascade, int tier);   // what one sits on in it
 // Where one sits at the foot bath, its feet in it: along the lane, off it.
-constexpr float kLaneFootBathAt = 5010.0f, kLaneFootBathOff = -215.0f;
+constexpr float kLaneFootBathAt = 5010.0f, kLaneFootBathOff = -195.0f;
 // The benches under the parasols, which look south.
 struct LaneSeat { float at, off; };
-constexpr LaneSeat kLaneSeats[] = {{3640.0f, -1560.0f}, {4900.0f, -1070.0f}};
+constexpr LaneSeat kLaneSeats[] = {{3480.0f, -2330.0f}, {4900.0f, -1070.0f}};
 // In front of a house's door (0 the family's, 1 the hunters' cottage, 9 the
 // bathhouse), out from its wall.
 LanePlace lane_door(int house, float out);

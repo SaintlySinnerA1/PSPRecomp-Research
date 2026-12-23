@@ -490,21 +490,23 @@
             TimeoutMin = 15
         },
         @{
-            # The lane's hot springs (LEARNINGS 2026-12-22 "The great steps"):
+            # The lane's hot springs (LEARNINGS 2026-12-22 "Room at the springs"):
             # the rail over them holds; under the arch, into the top pool, whose
-            # far wall holds, down the four flights, past the shelf into the
-            # wide old pool, whose far edge holds, and out. Bathers and visitors
-            # come and go, the stalls are kept, nobody stands in the ground or
-            # in the air.
+            # far wall holds, all the way round it on its terrace, down the
+            # three flights, round behind the stalls into the wide old pool,
+            # whose far edge holds, and out. Bathers, visitors and pairs come
+            # and go, keepers sit and get up, nobody stands in the ground or
+            # in the air. The shot at 9700 is clear of the cloud wall.
             Name     = 'village_bath'
-            Stop     = 10000
+            Stop     = 11400
             FromSave = 'save_trained'
-            Script   = '@village_buttons.txt'
-            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16862,11677;17333,11513;17429,11943;17333,11513;16862,11677;16200,11960;16085,12100;16150,12450;16217,12500;16201,12566;16000,12850;15730,13260;16201,12566;16217,12500;16467,12688;16716,12875;16966,13062;17210,13220;17393,12830;17468,12599;17624,12679;17652,12816;17764,13364;17624,12679'
+            # Not the file: its presses from 9800 on open a talk with whoever is by.
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16862,11677;17333,11513;17429,11943;17333,11513;16862,11677;16200,11960;16085,12100;16230,12565;16305,12695;16112,12889;15865,13052;15415,13312;15865,13052;16112,12889;15980,12732;15244,13157;15464,13538;16200,13113;16112,12889;16305,12695;16585,13180;16865,13664;17125,14034;17444,13827;17651,13546;17354,13071;17421,12524;17540,12574;17647,12643;17682,12830;17735,13115;17647,12643'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
-            ShotAt   = @(7000, 8000, 8600, 9100, 9900)
-            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(16000,12850\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15730,13260\)', '\[walk\] vblank=\d+ reached 29 \(17210,13220\)', '\[walk\] vblank=\d+ reached 33 \(17652,12816\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 34 \(17764,13364\)', '\[walk\] vblank=\d+ reached 35 \(17624,12679\)', 'record \d+ comes out of the bathhouse', 'record \d+ soaks in the hot spring', 'visitor \d+ at a stall', 'visitor \d+ rests at the foot bath', 'visitor \d+ sits under a parasol', ' 1\.49:[^ ]*/stand#609', ' 1\.53:[^ ]*/stand#609')
-            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (14|23|34) ', 'stuck at [^ ]* before ([1-9]|1[0-35-9]|2[0-24-9]|3[0-35]) ')
+            ShotAt   = @(7500, 8400, 9200, 9700, 10900)
+            Expect   = @('the lower lane: 10 houses', '\[map\] hot spring: 4 groups added', '\[map\] the cloud wall: 60 points', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(15865,13052\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15415,13312\)', '\[walk\] vblank=\d+ reached 28 \(15464,13538\)', '\[walk\] vblank=\d+ reached 34 \(17125,14034\)', '\[walk\] vblank=\d+ reached 41 \(17682,12830\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 42 \(17735,13115\)', '\[walk\] vblank=\d+ reached 43 \(17647,12643\)', 'keeper \d+ gets up for a customer', 'keeper \d+ sits down', 'stop to talk by the springs')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (14|23|42) ', 'stuck at [^ ]* before ([1-9]|1[0-35-9]|2[0-24-9]|3[0-9]|4[013]) ')
             TimeoutMin = 15
         },
         @{
