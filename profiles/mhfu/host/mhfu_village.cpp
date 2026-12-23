@@ -669,6 +669,7 @@ struct Actor {
     int stall = -1;                // home 9: which stall it keeps
     bool seated = false;
     int post_pose = -1;            // home 9: the motion it stands (or sits) there with
+    int try_hair = -1;             // the line-up of hair (a test)
     int outfit = -1;               // clothes from the wardrobe (kOutfits) over the villager's own look
     bool out = false;              // home > 0 and hidden: by the gate, not indoors
     bool been = false;             // a bather: has soaked once this visit
@@ -715,6 +716,7 @@ struct Actor {
     int gear = 0;                  // its armour's level
     std::uint32_t look = 0u;
     GuildOutfit clothes;           // as the guild has it
+    int weapon = -1, weapon_level = 0;   // its class and level, the same way
     bool redress = false;          // the scene was built again: new clothes, if it bought any
     std::string wears;             // the name of its armour set
     std::string told;              // what it last said to the hunter
@@ -2398,8 +2400,8 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
 // ---- Armoured hunters ---------------------------------------------------------
 // Every NPC hunter is a villager (a copy of record 8: the director steers it,
 // the hunter can talk to it) wearing a hunter body of our own in one of the
-// game's armour sets (no weapon: in the village and the hall the player
-// carries none either, its weapon slot is empty). The villager's own model is
+// game's armour sets, with its weapon on its back as the player has it there
+// (PSPRECOMP_MHFU_VILLAGE_ARMS=0, a control: none). The villager's own model is
 // hidden (its model count, +0x1A0, at 0) and each vblank the body takes the
 // villager's matrix (where, facing, size) and its two motion ids. Bodies are
 // built in mod memory when their hunter first appears and freed when
@@ -2579,10 +2581,22 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     const auto &sets = armour_sets(female, a.tier);
     if (g_bodies.size() >= kMaxBodies || sets.empty() || !bodies_ready()) return -2;
     const ArmourSet *called = a.guild > 0 ? set_called(female, a.clothes.name, a.clothes.rank, a.clothes.gunner) : nullptr;
-    const ArmourSet &set = own != nullptr ? own->set : called != nullptr ? *called : sets[look_pick(a.key) % sets.size()];
+    ArmourSet set = own != nullptr ? own->set : called != nullptr ? *called : sets[look_pick(a.key) % sets.size()];
+    const std::uint32_t look = a.guild > 0 ? a.look : look_pick(a.key);
+    if (own == nullptr)
+        set = with_head(set, female, a.guild > 0 ? a.clothes.head : guild_head(look, a.tier * 10 + 3, a.tier > 0, true, true), a.guild > 0 ? a.clothes.rank : a.tier, a.clothes.gunner, look);
+    if (a.try_hair >= 0) set.model[2] = -a.try_hair;
     a.wears = own != nullptr ? std::string() : talk_set_name(armour_name(rt.memory(), 3, set.chest));
     Body b;
-    if (!build_body(rt, set, female, b)) return -2;
+    static const bool armed = [] { const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_ARMS"); return v == nullptr || *v != '0'; }();
+    Arms arms;
+    if (armed && own == nullptr) {
+        static const int classes[] = {0, 2, 3, 4, 6, 7, 8, 9, 10, 1, 5};
+        arms = arms_of(rt.memory(), a.guild > 0 ? a.weapon : classes[(look >> 7) % std::size(classes)], a.guild > 0 ? a.weapon_level : a.tier * 10 + 3, look);
+        arms.carried = true;
+        std::fprintf(stderr, "[village] record %d carries a weapon of class %d, model %d\n", record_of(a.key), arms.kind, arms.model);
+    }
+    if (!build_body(rt, set, female, b, arms)) return -2;
     g_bodies.push_back(std::move(b));
     return static_cast<int>(g_bodies.size()) - 1;
 }
@@ -2592,10 +2606,12 @@ bool wear(Actor &a) {
     static std::map<int, std::pair<int, std::uint32_t>> seen;   // hunter -> the armour it was last seen in
     const GuildHunter *h = guild_hunter(a);
     if (h == nullptr) return false;
-    const bool changed = a.gear != h->armour || a.look != h->look;
+    const bool changed = a.gear != h->armour || a.look != h->look || a.weapon != guild_weapon(*h) || a.weapon_level / 3 != h->weapon / 3;
+    a.weapon = guild_weapon(*h);
+    a.weapon_level = h->weapon;
     a.gear = h->armour;
     a.look = h->look;
-    a.clothes = guild_outfit(*h, true);
+    a.clothes = guild_outfit(*h, true, true);
     a.tier = guild_rank(*h);
     a.female = h->female;
     if (const auto it = seen.find(h->id); it == seen.end() || it->second != std::pair(h->armour, h->look)) {
@@ -3360,6 +3376,22 @@ void apply_plan(GuestMemory &m) {
             a.outfit = k;
             a.post = p;
             a.post_look = lane_place(at, off - 200.0f);
+        }
+    // "=3" and "=3,20": hunters with their weapons and the hairs from that
+    // number on, the men in front and the women behind them.
+    if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_WARDROBE"); s.lane && v != nullptr && *v == '3')
+        for (int k = 0; k < 20; ++k) {
+            const float at = 1880.0f + 95.0f * static_cast<float>(k % 10), off = k < 10 ? 20.0f : 160.0f;
+            const LanePlace p = lane_place(at, off);
+            const int r = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeChat, p.x, p.y, p.z);
+            if (r < 0) continue;
+            Actor &a = add_actor(kVillageScene, r);
+            a.home = 9;
+            a.hunter = true;
+            a.female = k >= 10;
+            a.try_hair = (v[1] == ',' ? std::atoi(v + 2) : 0) + k % 10;
+            a.post = p;
+            a.post_look = lane_place(at, k % 2 == 0 ? off - 200.0f : off + 200.0f);
         }
     // Two more bathers, and five who came to see the place (the owner: "a
     // proper tourist area", its tourists in the hunters' pieces that look like

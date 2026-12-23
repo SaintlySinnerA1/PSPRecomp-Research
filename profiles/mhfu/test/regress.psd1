@@ -821,7 +821,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '3'; PSPRECOMP_MHFU_GUILD_TEST = '2600:7200' }
             ShotAt   = @(8500)
-            Expect   = @('stage: stage139 -> stage066[\s\S]*test: 7200 s pass[\s\S]*buys armour, level \d+[\s\S]*stage: stage066 -> stage139[\s\S]*wears new armour: level \d+, was \d+')
+            Expect   = @('carries a weapon of class \d+', 'stage: stage139 -> stage066[\s\S]*test: 7200 s pass[\s\S]*buys armour, level \d+[\s\S]*stage: stage066 -> stage139[\s\S]*wears new armour: level \d+, was \d+')
             Forbid   = @('wears new armour[\s\S]*stage: stage139 -> stage066', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },

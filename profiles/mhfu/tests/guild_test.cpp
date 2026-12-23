@@ -159,7 +159,7 @@ void long_run() {
 // The owner's design: plain clothes for most, by the place; a monster's armour
 // is made of that monster.
 void clothes() {
-    int plain = 0, warm = 0, all = 0, made = 0;
+    int heads[3] = {}, plain = 0, warm = 0, all = 0, made = 0;
     for (std::uint32_t seed = 1; seed <= 60u; ++seed) {
         Guild g;
         guild_found(g, seed, kSizes);
@@ -170,6 +170,11 @@ void clothes() {
             warm += snow.name == "Mafumofu" ? 1 : 0;
             check(sand.name != "Mafumofu", "nobody wears Pokke's furs in the desert");
             check(h.set < 0 || snow.name == sand.name, "a monster's set goes anywhere");
+            const std::string town = guild_outfit(h, true, true).head;
+            ++heads[town == "-" ? 0 : town.empty() ? 1 : 2];
+            check(snow.head != "-" && sand.head != "-", "nobody hunts bareheaded");
+            check(sand.head != "Mafumofu", "no fur hat in the desert");
+            check(town == "-" || town == snow.head, "a hunter keeps to its own way");
         }
         std::vector<int> had;
         for (const GuildHunter &h : g.hunters) had.push_back(h.set);
@@ -179,6 +184,7 @@ void clothes() {
     }
     check(plain * 10 > all * 7, "most start in plain armour");
     check(warm * 2 > all, "and most of all in Mafumofu, in the snow");
+    for (const int n : heads) check(n * 5 > all, "bareheaded, its set's helmet and another are all common");
     check(made > 0, "in time some have a monster's set made");
 }
 

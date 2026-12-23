@@ -176,21 +176,21 @@ PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/host/mhfu_camera.cpp:903
 PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_controls.cpp:575		
 PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_controls.cpp:441		PSPRECOMP_MHFU_CONTROLS_LOG=1: what the keys press, on each change.
 PSPRECOMP_MHFU_EDIT_LOG	profiles/mhfu/host/mhfu_stage_edit.cpp:2001		PSPRECOMP_MHFU_EDIT_LOG=N: every N vblanks, where the hunter and the selected piece are on the picture (480 x 272), and each pointer press's ray, to check the projection against a shot.
-PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/host/mhfu_field.cpp:1061		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
-PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/host/mhfu_field.cpp:676		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
-PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/host/mhfu_field.cpp:1537		test
+PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/host/mhfu_field.cpp:1063		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
+PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/host/mhfu_field.cpp:678		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
+PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/host/mhfu_field.cpp:1539		test
 PSPRECOMP_MHFU_FIELD_HANDS	profiles/mhfu/host/mhfu_field.cpp:441		
 PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/host/mhfu_field.cpp:505		
-PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/host/mhfu_field.cpp:967		
-PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/host/mhfu_field.cpp:1766		
-PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/host/mhfu_field.cpp:1573		
-PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/host/mhfu_field.cpp:848		
-PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/host/mhfu_field.cpp:1003		
-PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/host/mhfu_field.cpp:1973		0: a control
-PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/host/mhfu_field.cpp:1806		
-PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/host/mhfu_field.cpp:1032		
-PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/host/mhfu_field.cpp:1600		
-PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/host/mhfu_field.cpp:1712		
+PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/host/mhfu_field.cpp:969		
+PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/host/mhfu_field.cpp:1768		
+PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/host/mhfu_field.cpp:1575		
+PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/host/mhfu_field.cpp:850		
+PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/host/mhfu_field.cpp:1005		
+PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/host/mhfu_field.cpp:1975		0: a control
+PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/host/mhfu_field.cpp:1808		
+PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/host/mhfu_field.cpp:1034		
+PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/host/mhfu_field.cpp:1602		
+PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/host/mhfu_field.cpp:1714		
 PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:821		
 PSPRECOMP_MHFU_GRID_GROW	profiles/mhfu/host/mhfu_stage_edit.cpp:1361		
 PSPRECOMP_MHFU_GROUND_DUMP	profiles/mhfu/host/mhfu_ground.cpp:505		Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
@@ -217,38 +217,39 @@ PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17
 PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1195		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
 PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1211		=vblanks in this area first
 PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1210		=area: only there
-PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_village.cpp:3007		
+PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_village.cpp:3025		
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/host/mhfu_village.cpp:225		
-PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/host/mhfu_village.cpp:2751		
-PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/host/mhfu_village.cpp:2439		
+PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/host/mhfu_village.cpp:2769		
+PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/host/mhfu_village.cpp:2442		
+PSPRECOMP_MHFU_VILLAGE_ARMS	profiles/mhfu/host/mhfu_village.cpp:2591		
 PSPRECOMP_MHFU_VILLAGE_BLEND	profiles/mhfu/host/mhfu_village.cpp:273		
 PSPRECOMP_MHFU_VILLAGE_BUILD	profiles/mhfu/host/mhfu_stage_edit.cpp:88		
 PSPRECOMP_MHFU_VILLAGE_CROWD	profiles/mhfu/host/mhfu_people.cpp:162	profiles/mhfu/host/mhfu_village.cpp	
-PSPRECOMP_MHFU_VILLAGE_CULL	profiles/mhfu/host/mhfu_village.cpp:2478		
+PSPRECOMP_MHFU_VILLAGE_CULL	profiles/mhfu/host/mhfu_village.cpp:2481		
 PSPRECOMP_MHFU_VILLAGE_DOOR_BACK	profiles/mhfu/host/mhfu_stage_edit.cpp:1141		PSPRECOMP_MHFU_VILLAGE_DOOR_BACK=0: out of a copied house the hunter comes back at the game's own door (a control).
 PSPRECOMP_MHFU_VILLAGE_FACE	profiles/mhfu/host/mhfu_village.cpp:592		
 PSPRECOMP_MHFU_VILLAGE_GRID	profiles/mhfu/host/mhfu_village.cpp:510		
 PSPRECOMP_MHFU_VILLAGE_GROUND	profiles/mhfu/host/mhfu_stage_edit.cpp:651		
-PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2532		
+PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2535		
 PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_stage_edit.cpp:751		
 PSPRECOMP_MHFU_VILLAGE_LAYOUT	profiles/mhfu/host/mhfu_stage_edit.cpp:2355		
-PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3601		
-PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3270		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
+PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3635		
+PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3288		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
 PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/host/mhfu_camera.cpp:165		
-PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:3452		
-PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:3531		
+PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:3486		
+PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:3565		
 PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/host/mhfu_village.cpp:122		
-PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/host/mhfu_village.cpp:3214		
+PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/host/mhfu_village.cpp:3232		
 PSPRECOMP_MHFU_VILLAGE_SPOTS	profiles/mhfu/host/mhfu_stage_edit.cpp:1061		PSPRECOMP_MHFU_VILLAGE_SPOTS=0: copies get no doors and hidden pieces keep theirs (the game's own spot table; a control).
 PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/host/mhfu_village.cpp:334		
-PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/host/mhfu_village.cpp:3703		
+PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/host/mhfu_village.cpp:3737		
 PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/host/mhfu_village.cpp:78		
-PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/host/mhfu_village.cpp:3556		
-PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_bodies.cpp:370	profiles/mhfu/host/mhfu_village.cpp	PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
+PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/host/mhfu_village.cpp:3590		
+PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_bodies.cpp:398	profiles/mhfu/host/mhfu_village.cpp	PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:707		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:272		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/host/mhfu_world.cpp:648		
-PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/host/mhfu_field.cpp:1848		
+PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/host/mhfu_field.cpp:1850		
 PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_guild_host.cpp:48	profiles/mhfu/host/mhfu_world.cpp	
 PSPRECOMP_MHFU_WORLD_GUILD	profiles/mhfu/host/mhfu_guild_host.cpp:128		
 PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/host/mhfu_world.cpp:689		

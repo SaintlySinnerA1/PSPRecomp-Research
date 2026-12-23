@@ -252,17 +252,45 @@ const std::vector<int> &guild_links(int map, int area) {
 
 bool guild_fit(const Guild &g, const GuildHunter &h) { return h.hurt_until <= g.time; }
 int guild_price(const GuildHunter &h) { return 40 + 10 * std::min(h.weapon, h.armour); }
-int guild_weapon(const GuildHunter &h) { return static_cast<int>((h.look >> 7) % 11u); }
-GuildOutfit guild_outfit(const GuildHunter &h, bool snow) {
+int guild_weapon(const GuildHunter &h) {
+    static const int classes[] = {0, 2, 3, 4, 6, 7, 8, 9, 10, 1, 5};
+    return classes[(h.look >> 7) % std::size(classes)];
+}
+namespace {
+std::uint32_t taste(std::uint32_t look, std::uint32_t of) {   // apart from what else goes by the look
+    std::uint32_t t = (look ^ of) * 0x9E3779B1u;
+    t ^= t >> 15; t *= 0x85EBCA77u; t ^= t >> 13;
+    return t;
+}
+GuildOutfit body_outfit(const GuildHunter &h, bool snow);
+}  // namespace
+int guild_hair(std::uint32_t look, int hairs) { return static_cast<int>(taste(look, 0x48u) % static_cast<std::uint32_t>(std::max(1, hairs))); }
+std::string guild_head(std::uint32_t look, int level, bool monster_set, bool snow, bool town) {
+    static const char *const plain[] = {"Leather", "Chain", "Hunter's", "Mafumofu", "Bone", "Battle", "Vespoid", "Hi-Metal"};
+    const std::uint32_t way = taste(look, 0x11u) % 100u;
+    if (way < 35u) return town ? "-" : "";
+    if (way >= 65u || monster_set) return "";   // a monster's set is worn whole
+    const std::string other = plain[taste(look, 0x22u) % (level >= 5 ? 8u : 4u)];
+    return other == "Mafumofu" && !snow ? "" : other;
+}
+GuildOutfit guild_outfit(const GuildHunter &h, bool snow, bool town) {
+    GuildOutfit o = body_outfit(h, snow);
+    o.head = guild_head(h.look, h.armour, h.set >= 0, snow, town);
+    return o;
+}
+namespace {
+GuildOutfit body_outfit(const GuildHunter &h, bool snow) {
     static const char *const monsters[] = {"Giaprey", "Hermitaur", "Blango", "Khezu", "Monoblos", "Tigrex"};   // as guild_targets()
     static const char *const forged[] = {"Bone", "Battle", "Vespoid", "Hi-Metal"}, *const plain[] = {"Leather", "Chain", "Hunter's"};
-    const bool gunner = guild_weapon(h) >= 8;
+    const int weapon = guild_weapon(h);
+    const bool gunner = weapon == 10 || weapon == 1 || weapon == 5;
     if (h.set >= 0) return {monsters[h.set / 3], h.set % 3, gunner};
     const int rank = guild_rank(h);
     if ((h.look >> 3) % 100u < (rank > 0 ? 40u : h.armour >= 5 ? 20u : 0u)) return {forged[(h.look >> 11) % 4u], rank, gunner};
     if (snow && h.look / 7919u % 100u < 85u) return {"Mafumofu", rank, gunner};
     return {plain[(h.look >> 15) % 3u], rank, gunner};
 }
+}  // namespace
 int guild_rank(const GuildHunter &h) { return std::min(2, h.armour / kRankLevels); }
 
 std::string guild_hunt_text(const GuildHunt &h) {

@@ -672,17 +672,16 @@ void build_bodies(psprecomp::Runtime &rt, Guild &g, int map) {
             FieldHunter h;
             h.guild = o.id;
             h.party = p.id;
-            static_assert(std::size(kWeapons) == 11u);   // guild_weapon()
-            h.weapon = &kWeapons[static_cast<std::size_t>(guild_weapon(o))];
+            h.weapon = &kWeapons[0];
+            for (const Weapon &w : kWeapons) if (w.kind == guild_weapon(o)) h.weapon = &w;
             // PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
             if (static const char *classes = std::getenv("PSPRECOMP_MHFU_FIELD_CLASS"); classes != nullptr) {
                 std::vector<int> each;
                 for (const char *c = classes; *c != '\0'; c += *c == ',') each.push_back(static_cast<int>(std::strtol(c, const_cast<char **>(&c), 10)));
                 for (const Weapon &w : kWeapons) if (!each.empty() && w.kind == each[g_here.size() % each.size()]) h.weapon = &w;
             }
-            const std::vector<int> &w = weapons_of(m, h.weapon->kind, std::clamp(o.weapon / 3, 0, 9));
-            const Arms arms = w.empty() ? Arms{} : Arms{h.weapon->kind, w[(o.look >> 13) % w.size()]};
-            if (!build_body(rt, *set, o.female, h.body, arms)) continue;
+            const Arms arms = arms_of(m, h.weapon->kind, o.weapon, o.look);
+            if (!build_body(rt, with_head(*set, o.female, outfit.head, outfit.rank, outfit.gunner, o.look), o.female, h.body, arms)) continue;
             std::fprintf(stderr, "[field] hunter %d wears %s (%s rank)\n", o.id, armour_name(m, 3, set->chest).c_str(), outfit.rank == 0 ? "low" : outfit.rank == 1 ? "high" : "G");
             h.angle = kTurn * static_cast<float>(g_here.size()) * 0.382f;
             h.play_every = 0;

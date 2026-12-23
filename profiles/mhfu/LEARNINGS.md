@@ -3085,7 +3085,8 @@ What is known so far (runs arm1, prev1, dyeA/dyeC/dyeO, boxeq, armprev):
   blade records (0x0895A0EC, 24 bytes) or gun records (0x08960CBC, 28 bytes).
   Built on a body (vArm1) the weapon lay flat at its feet; in the village
   the player's own weapon slot (+0x8D0) is empty (vArmD dump): hunters in
-  town carry no weapon, so the NPC hunters carry none either.
+  town carry no weapon, so the NPC hunters carry none either. (Wrong: see
+  2026-12-23, "Weapons, hair and helmets in town".)
 - **In the director (vArm1 against vArm0, hArm1 against hArm0):** each NPC
   hunter stays a villager (the director's steering, the talk, the game's
   walk and gesture motions) and wears a body of our own: the villager's
@@ -5692,3 +5693,20 @@ what is said is a hunt that was lost, so a change of the odds does not break it.
   "Vest" a gunner's cut; Leather, Chain and Mafumofu serve both.
 - The tables have unfinished sets called "dummy" (chest 240, 241, 295 to 298).
   They are complete, so hunters could be given one until now.
+
+## 2026-12-23: Weapons, hair and helmets in town
+
+- **A weapon is drawn only with bit 0x400 of +0x614 set.** The hunter's draw
+  (0x088DD26C) leaves out method +0x78 without it. The core's set-up sets it on a
+  quest; a body built in the village never runs that. The host sets it, after
+  0x088DAD58(object, model), how it hangs (+0x7F4), and 0x088CF210(object, byte
+  +0x612), which of its parts show. In town the class's motions are not needed.
+- 0x088D3F68, that method, places the weapon *and draws it*. Called from
+  the host outside the draw it stopped the game with a bow (null read, runs
+  hair_0; heavy bowguns got through).
+- **Hair files are grey;** the colour is laid on: 0x088CEAB8(object) puts the
+  one at +0x4E4 (0xBBGGRR) on the head's first material. Hairs 0 to 19 exist for
+  both sexes (looked at, runs hair_0 and hair_10).
+- Take the back view: from the front a bowgun was "seen" that was not there.
+- Switches: `PSPRECOMP_MHFU_VILLAGE_ARMS=0` (control of `village_guild_gear`),
+  `PSPRECOMP_MHFU_VILLAGE_WARDROBE=3,N` lines up hunters with hairs from N on.

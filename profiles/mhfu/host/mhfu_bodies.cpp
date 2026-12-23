@@ -31,6 +31,9 @@ constexpr std::uint32_t kReturnSentinel = 0xFFFFFFF0u;
 // hunter maker (0x088DB778) builds the armour, then the weapon, and points the
 // hunter at its class's motions.
 constexpr std::uint32_t kBuildWeapon = 0x08868234u;    // (block, object, hunter): part buffer 6
+constexpr std::uint32_t kWeaponRest = 0x088DAD58u;     // (object, model): how it hangs (+0x7F4)
+constexpr std::uint32_t kWeaponShown = 0x088CF210u;    // (object, state): which of its parts show; the state is byte +0x612
+constexpr std::uint32_t kTintHair = 0x088CEAB8u;       // (object): the head's first material in the colour at +0x4E4
 constexpr std::uint32_t kReadGear = 0x088D66F4u;       // (hunter)
 constexpr std::uint32_t kCoreSetUp = 0x088DCFCCu;      // (hunter), the core class's
 constexpr std::uint32_t kClearModel = 0x088626E4u;    // (object)
@@ -215,7 +218,7 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female, c
         m.copy_in(buf[s], data);
     }
     std::uint32_t motions = 0u;
-    if (arms.kind >= 0) {
+    if (arms.kind >= 0 && !arms.carried) {
         std::vector<std::uint8_t> data;
         if (!read_data_bin(rt, kWeaponMotions + static_cast<std::uint32_t>(arms.kind), data)) return 0u;
         motions = body_alloc(rt, (static_cast<std::uint32_t>(data.size()) + 63u) & ~63u);
@@ -252,7 +255,7 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female, c
     for (std::uint32_t part = 0; part < 6u; ++part) call_game(rt, kBuildPart, {block, obj, 1u, part});
     if (arms.kind >= 0) {
         call_game(rt, kBuildWeapon, {block, obj, 1u});
-        m.store32(obj + kObjMotions, motions);
+        if (motions != 0u) m.store32(obj + kObjMotions, motions);
         m.store8(obj + kObjWeaponClass, static_cast<std::uint8_t>(arms.kind));
         m.store16(obj + kObjWeaponModel, static_cast<std::uint16_t>(arms.model));
     }
@@ -262,6 +265,15 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female, c
     }
     g_building_body = false;
     m.store32(obj, kHunterCore);
+    if (set.hair != 0u) {
+        m.store32(obj + 0x4E4u, set.hair);
+        call_game(rt, kTintHair, {obj});
+    }
+    if (arms.kind >= 0 && arms.carried) {
+        call_game(rt, kWeaponRest, {obj, static_cast<std::uint32_t>(arms.model)});
+        call_game(rt, kWeaponShown, {obj, m.load8(obj + 0x612u)});
+        m.store32(obj + 0x614u, m.load32(obj + 0x614u) | 0x400u);   // the draw (0x088DD26C) leaves the weapon out without it; on a quest the core's set-up sets it
+    }
     std::fprintf(stderr, "[village] armour: body %08X, %s, models %d,%d,%d,%d,%d; mod memory %u KB\n", obj, female ? "female" : "male",
                  set.model[0], set.model[2], set.model[3], set.model[4], set.model[5], vcs::mod::mod_memory_used() / 1024u);
     return obj;
@@ -421,6 +433,21 @@ const std::vector<int> &weapons_of(const GuestMemory &m, int kind, int rarity) {
     static const std::vector<int> none;
     const auto it = all.find({kind, rarity});
     return it != all.end() ? it->second : none;
+}
+
+ArmourSet with_head(const ArmourSet &set, bool female, const std::string &head, int rank, bool gunner, std::uint32_t look) {
+    ArmourSet s = set;
+    // Mostly dark and brown, some fair, red or grey.
+    static constexpr std::uint32_t colours[] = {0x1C2024u, 0x24303Cu, 0x203450u, 0x284468u, 0x305880u, 0x24405Cu, 0x4078A0u, 0x68B0D8u, 0x2C48A8u, 0x9CA0A4u};
+    s.hair = colours[static_cast<std::size_t>(guild_hair(look ^ 0x5C0Au, static_cast<int>(std::size(colours))))];
+    if (head == "-") s.model[2] = -guild_hair(look, kHairs);
+    else if (const ArmourSet *other = head.empty() ? nullptr : set_called(female, head, rank, gunner); other != nullptr) s.model[2] = other->model[2];
+    return s;
+}
+
+Arms arms_of(const GuestMemory &m, int kind, int level, std::uint32_t look) {
+    const std::vector<int> &w = weapons_of(m, kind, std::clamp(level / 3, 0, 9));
+    return w.empty() ? Arms{} : Arms{kind, w[(look >> 13) % w.size()]};
 }
 
 bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body, const Arms &arms) {

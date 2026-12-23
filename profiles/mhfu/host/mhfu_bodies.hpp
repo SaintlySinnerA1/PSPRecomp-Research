@@ -24,7 +24,7 @@ std::uint32_t call_game(psprecomp::Runtime &rt, std::uint32_t pc, std::initializ
 std::uint32_t call_game_f(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs);
 
 // ---- The armour ----------------------------------------------------------
-struct ArmourSet { std::array<int, 6> model{}; int chest = 0; };   // chest: that piece's place in its table
+struct ArmourSet { std::array<int, 6> model{}; int chest = 0; std::uint32_t hair = 0u; };   // chest: that piece's place in its table; hair: its colour, 0xBBGGRR (0: as the file has it, grey)
 // Finds the game's sets in its armour tables, once.
 void scan_armour(const psprecomp::GuestMemory &m);
 // The complete sets of a sex and rank (0 low, 1 high, 2 G), by rarity.
@@ -32,6 +32,9 @@ const std::vector<ArmourSet> &armour_sets(bool female, int tier);
 // The set of that name ("Khezu", "Hunter's") made for that rank, or the nearest
 // there is below; for a gunner the lighter cut. Null: no such set.
 const ArmourSet *set_called(bool female, const std::string &name, int rank, bool gunner);
+// That set with the hunter's own head on it (guild_head).
+constexpr int kHairs = 20;
+ArmourSet with_head(const ArmourSet &set, bool female, const std::string &head, int rank, bool gunner, std::uint32_t look);
 // The name of an armour piece (part 0 legs, 2 head, 3 chest, 4 arms, 5 waist).
 std::string armour_name(const psprecomp::GuestMemory &m, int part, int index);
 
@@ -48,12 +51,15 @@ struct HunterBody {
 };
 // A weapon in its hand or on its back: its class (the game's, 0 to 10: 4 sword
 // and shield, 10 bow) and its model, with the class's own motions (from 1000).
-struct Arms { int kind = -1; int model = 0; };
+// `carried`: only ever on its back (in the village), so without those motions.
+struct Arms { int kind = -1; int model = 0; bool carried = false; };
 // About 190 KB of mod memory each, 130 KB more with a weapon. False if it
 // cannot be built.
 bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body, const Arms &arms = {});
 // The weapons of a class by rarity (0 = Rare 1): their models.
 const std::vector<int> &weapons_of(const psprecomp::GuestMemory &m, int kind, int rarity);
+// One of that class for a weapon of that level (mhfu_guild.hpp), by the hunter's taste.
+Arms arms_of(const psprecomp::GuestMemory &m, int kind, int level, std::uint32_t look);
 // In the game's list of hunters: updated and drawn.
 void link_body(psprecomp::GuestMemory &m, std::uint32_t obj);
 void unlink_body(psprecomp::GuestMemory &m, std::uint32_t obj);

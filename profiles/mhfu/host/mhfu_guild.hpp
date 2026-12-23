@@ -82,7 +82,13 @@ struct GuildHunter {
 
 // What a hunter has on: the set's name as the game's chest pieces have it
 // ("Mafumofu", "Hunter's", "Khezu"), its rank, and whether it is cut for a gunner.
-struct GuildOutfit { std::string name; int rank{0}; bool gunner{false}; };
+// `head`: whose helmet ("" the set's own, "-" none: the hair shows).
+struct GuildOutfit { std::string name; int rank{0}; bool gunner{false}; std::string head; };
+// Its own way with helmets, for as long as it lives (the owner, 2026-12-23:
+// "something that would give them personalities"): its set's, another plain
+// one, or none in town; out on a hunt that one wears its set's.
+std::string guild_head(std::uint32_t look, int level, bool monster_set, bool snow, bool town);
+int guild_hair(std::uint32_t look, int hairs);   // which hair, 0 to hairs - 1
 
 enum class PartyState { Home, Out, Back };   // Back: returned, the news not told yet
 
@@ -156,10 +162,10 @@ Company guild_company(const GuildHunt &hunt);   // as it stands now
 bool guild_fit(const Guild &g, const GuildHunter &h);
 int guild_rank(const GuildHunter &h);   // by its armour
 int guild_price(const GuildHunter &h);  // of what it buys next
-int guild_weapon(const GuildHunter &h);  // which of the eleven kinds, in the order of mhfu_field.cpp; from 8 on they shoot
+int guild_weapon(const GuildHunter &h);  // its class, the game's number (10 a bow, 1 and 5 bowguns)
 // By where it goes: most wear Pokke's own Mafumofu in the snow; in the desert
 // Leather, Chain or Hunter's. Who has a monster's set wears that anywhere.
-GuildOutfit guild_outfit(const GuildHunter &h, bool snow);
+GuildOutfit guild_outfit(const GuildHunter &h, bool snow, bool town = false);
 std::string guild_hunt_text(const GuildHunt &h);   // "a high rank Khezu in the Snowy Mountains"
 
 // The save, one record a line.

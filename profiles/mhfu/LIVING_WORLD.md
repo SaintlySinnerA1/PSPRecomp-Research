@@ -269,7 +269,10 @@ Mafumofu, in the desert Leather, Chain or Hunter's. Some who are better off have
 forged armour (Bone, Battle, Vespoid, Hi-Metal). A monster's armour takes three
 kills of that monster and twice the money, and only a third of them care for one.
 In a new world, in the snow: 60% Mafumofu, 10% other plain, 13% forged, 17% a
-monster's (600 worlds). They all get richer: after 20 hours of play 38, 6, 22 and
+monster's (600 worlds). In town a hunter has the weapon it hunts with on its back. Each keeps its own
+way with helmets for life (`guild_head`): about a third go bareheaded in town and
+put the helmet on for a hunt, some wear another plain helmet, the rest their
+set's; twenty hairs in ten colours. They all get richer: after 20 hours of play 38, 6, 22 and
 33. Archers and gunners have the gunner's cut. Kept in the save.
 
 **What the player did.** Whoever took a tenth of the monster's health has
