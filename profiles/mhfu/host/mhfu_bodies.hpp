@@ -1,0 +1,67 @@
+#pragma once
+// Hunter bodies of our own: an armoured hunter built by the game's own code
+// from its own files, any number of them, beside the player's and never in a
+// party slot. The village's hunters wear them (mhfu_village.cpp), and hunters
+// met on a quest are such bodies (mhfu_field.cpp). How they are built:
+// LEARNINGS.md, 2026-12-19, "NPC hunters in real armour".
+
+#include <array>
+#include <cstdint>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+namespace psprecomp { class GuestMemory; class Runtime; }
+
+namespace mhfu {
+
+// ---- Calls into the game -------------------------------------------------
+// Runs one compiled body, and stops at a call into another unit.
+bool call_guest(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args, std::uint32_t *v0 = nullptr);
+// Through the dispatcher: the function may call any other. Gives v0.
+std::uint32_t call_game(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args);
+// The same with float arguments (f12 onwards).
+std::uint32_t call_game_f(psprecomp::Runtime &rt, std::uint32_t pc, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs);
+
+// ---- The armour ----------------------------------------------------------
+struct ArmourSet { std::array<int, 6> model{}; int chest = 0; };   // chest: that piece's place in its table
+// Finds the game's sets in its armour tables, once.
+void scan_armour(const psprecomp::GuestMemory &m);
+// The complete sets of a sex and rank (0 low, 1 high, 2 G), by rarity.
+const std::vector<ArmourSet> &armour_sets(bool female, int tier);
+// Which of n sets a hunter of the guild wears: by its armour's level, and its
+// own taste among those of about that level.
+std::size_t guild_set_index(std::size_t n, int level, std::uint32_t look);
+// The name of an armour piece (part 0 legs, 2 head, 3 chest, 4 arms, 5 waist).
+std::string armour_name(const psprecomp::GuestMemory &m, int part, int index);
+
+// ---- Bodies --------------------------------------------------------------
+constexpr std::uint32_t kMotionData = 0x088D6108u;     // (object, id): the motion
+constexpr std::uint32_t kPlayChannel = 0x0886574Cu;    // (object, id, motion, channel)
+constexpr std::uint32_t kBlendChannel = 0x08865810u;   // the same, cross-faded over f12 frames
+constexpr std::uint32_t kComposeBones = 0x088640F8u;   // (motion block, matrix; f12-f14 scale)
+
+struct HunterBody {
+    std::uint32_t obj = 0u;
+    std::uint32_t motion[2] = {0u, 0u};      // the ids it plays (0: to be set)
+    std::vector<std::uint32_t> memory;       // mod memory it holds
+};
+// About 190 KB of mod memory each. False if it cannot be built.
+bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, HunterBody &body);
+// In the game's list of hunters: updated and drawn.
+void link_body(psprecomp::GuestMemory &m, std::uint32_t obj);
+void unlink_body(psprecomp::GuestMemory &m, std::uint32_t obj);
+
+// The hooks bodies need: the game's allocations go into mod memory while one is
+// built, and nothing of mod memory goes back to the game's heap. At start-up;
+// calling it again is harmless.
+bool install_body_hooks(psprecomp::Runtime &rt);
+bool bodies_ready();
+// Called right before the game frees every object (leaving the lobby or a
+// quest): bodies leave the lists then.
+void before_objects_are_freed(void (*what)(psprecomp::GuestMemory &));
+// While `when` says so, the village people's own parts come from mod memory too.
+void people_from_mod_memory(bool (*when)());
+std::size_t free_people_memory();   // how many blocks were left
+
+}  // namespace mhfu

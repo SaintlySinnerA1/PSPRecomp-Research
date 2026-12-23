@@ -57,6 +57,7 @@ psprecomp_add_game(
         host/mhfu_guild_host.cpp # the same, run by the game's clock and saved
         host/mhfu_ecology.cpp    # what changes in its regions meanwhile
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
+        host/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field
         host/mhfu_people.cpp     # room for more than 20 people in the village
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village
