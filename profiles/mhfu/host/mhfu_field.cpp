@@ -160,6 +160,15 @@ float extent(const std::vector<Place> &body, float x, float z, float angle, floa
 
 enum class Do { Away, Come, Ready, Draw, Swing, Reload, Stagger, Thrown, GetUp, Retreat, Drink, Fallen, Cheer, Leave, Pose };
 
+// On a ledge: up it (a hop onto a low one; a leap, the hands on its edge, and
+// the pull up) or down (the jump and the landing).
+struct Ledge {
+    enum class Move { None, Hop, Leap, Hang, Pull, Jump, Land } move = Move::None;
+    int t = 0;
+    float in_x = 0, in_z = 0;     // the way on
+    float from = 0, to = 0, fall = 0;
+    float at_x = 0, at_z = 0;     // the edge
+};
 struct FieldHunter {
     HunterBody body;
     int guild = 0, party = -1;    // its number in the guild
@@ -181,6 +190,7 @@ struct FieldHunter {
     std::vector<host::Vec3> path;
     std::size_t step = 0;
     int path_age = 1000, lost = 0;
+    Ledge ledge;
     int no_way = 0;               // tries in a row that found no way
     int play_every = 0;           // Pose: the next motion every so many vblanks
 };
@@ -346,7 +356,7 @@ void play(FieldHunter &h, int motion) {
     h.motion = motion;
     h.body.motion[0] = h.body.motion[1] = 1u;
 }
-void start(FieldHunter &h, Do what) { h.doing = what; h.t = 0; h.path_age = 1000; }
+void start(FieldHunter &h, Do what) { h.doing = what; h.t = 0; h.path_age = 1000; h.ledge.move = Ledge::Move::None; }
 
 // ---- Getting about -------------------------------------------------------
 // One vblank toward (x, z), round what is in the way. True once within `near`.
@@ -371,6 +381,108 @@ bool go(FieldHunter &h, float x, float y, float z, float near, bool drawn) {
     h.z += pz / pd * std::min(speed, pd);
     h.motion = moving;
     return false;
+}
+
+// ---- Ledges ---------------------------------------------------------------
+// As the player takes them (runs led_a, led_b): the hands on the edge (motion
+// 17: the hunter's place is on top at once, the body hangs 200 below it), the
+// pull up (18, 130 vblanks, 30 units on at its end); down, a jump (15) that
+// falls 5.5 a vblank and 0.17 more each, and a landing (62; 13 from high up).
+constexpr int kHang = 17, kPull = 18, kJump = 15, kFalling = 12, kLand = 62, kLandHard = 13;
+constexpr float kLedge = 60.0f, kLow = 140.0f, kHangs = 200.0f;
+
+void ledge_move(FieldHunter &h, Ledge::Move what, int motion) {
+    h.ledge.move = what;
+    h.ledge.t = 0;
+    play(h, motion);
+    // At once, not eased into: the body is 200 lower in it than in a run.
+    if (motion == kHang) h.body.motion[0] = h.body.motion[1] = 0u;
+}
+
+// PSPRECOMP_MHFU_FIELD_LEDGE=0 (the control): they slide up and down.
+// The hunter has come to where the floor is `floor`, more than a step away.
+void to_ledge(FieldHunter &h, float floor) {
+    static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_LEDGE"); return v != nullptr && *v == '0'; }();
+    const float rise = floor - h.y;
+    if (off) { h.y += std::clamp(rise, -30.0f, 16.0f); return; }
+    // One at a time at one place: the next waits below until it is free.
+    if (rise > 0.0f)
+        for (const FieldHunter &o : g_here)
+            if (&o != &h && o.doing != Do::Away && o.ledge.move != Ledge::Move::None && std::hypot(o.x - h.x, o.z - h.z) < 80.0f) {
+                h.x -= std::sin(h.facing) * 8.0f;
+                h.z -= std::cos(h.facing) * 8.0f;
+                h.motion = kIdle;
+                return;
+            }
+    Ledge &l = h.ledge;
+    l = {};
+    l.in_x = std::sin(h.facing);
+    l.in_z = std::cos(h.facing);
+    l.from = h.y;
+    l.to = floor;
+    std::fprintf(stderr, "[field] vblank %lld: hunter %d %s a ledge of %.0f at (%.0f, %.0f)\n", g_vblank, h.guild, rise > 0.0f ? "climbs" : "jumps down", std::fabs(rise), h.x, h.z);
+    if (rise < 0.0f) {
+        l.fall = 5.5f;
+        ledge_move(h, Ledge::Move::Jump, kJump);
+        return;
+    }
+    // Straight at it: the way on is where the top is, all round.
+    const auto top = [&](float x, float z) { float y = floor; return g_ground.height(x, z, floor, y) && std::fabs(y - floor) < kLedge; };
+    float sx = 0, sz = 0;
+    for (int k = 0; k < 16; ++k) {
+        const float a = kTurn * static_cast<float>(k) / 16.0f;
+        if (top(h.x + std::sin(a) * 40.0f, h.z + std::cos(a) * 40.0f)) { sx += std::sin(a); sz += std::cos(a); }
+    }
+    if (const float d = std::hypot(sx, sz); d > 0.5f && (sx * l.in_x + sz * l.in_z) > 0.0f) { l.in_x = sx / d; l.in_z = sz / d; }
+    l.at_x = h.x;
+    l.at_z = h.z;
+    for (float s = 2.0f; s < 80.0f && top(h.x - l.in_x * s, h.z - l.in_z * s); s += 2.0f) { l.at_x = h.x - l.in_x * s; l.at_z = h.z - l.in_z * s; }
+    if (rise < kLow) ledge_move(h, Ledge::Move::Hop, kJump);
+    else if (rise > kHangs + 20.0f) ledge_move(h, Ledge::Move::Leap, kJump);
+    else { h.x = l.at_x; h.z = l.at_z; h.y = floor; ledge_move(h, Ledge::Move::Hang, kHang); }
+}
+
+void on_ledge(FieldHunter &h) {
+    Ledge &l = h.ledge;
+    ++l.t;
+    h.facing = turned(h.facing, std::atan2(l.in_x, l.in_z), 0.25f);
+    const auto done = [&] { l.move = Ledge::Move::None; h.path_age = 1000; };
+    switch (l.move) {
+        case Ledge::Move::None: break;
+        case Ledge::Move::Hop: {   // an arc onto it
+            const float k = std::min(1.0f, static_cast<float>(l.t) / 20.0f);
+            h.y = l.from + (l.to - l.from) * k + 40.0f * std::sin(k * kTurn * 0.5f);
+            h.x += l.in_x * 2.0f;
+            h.z += l.in_z * 2.0f;
+            if (k >= 1.0f) { h.y = l.to; ledge_move(h, Ledge::Move::Land, kLand); }
+            break;
+        }
+        case Ledge::Move::Leap:    // until the hands reach it
+            h.y = l.from + (l.to - kHangs - l.from) * static_cast<float>(l.t) / 10.0f;
+            if (l.t >= 10) { h.x = l.at_x; h.z = l.at_z; h.y = l.to; ledge_move(h, Ledge::Move::Hang, kHang); }
+            break;
+        case Ledge::Move::Hang:
+            if (l.t >= 24) ledge_move(h, Ledge::Move::Pull, kPull);
+            break;
+        case Ledge::Move::Pull:
+            if (l.t > 98 && l.t <= 128) { h.x += l.in_x; h.z += l.in_z; }
+            if (l.t >= 130) done();
+            break;
+        case Ledge::Move::Jump: {
+            const float x = h.x + l.in_x * 5.0f, z = h.z + l.in_z * 5.0f;
+            float y = 0;
+            if (g_ground.height(x, z, l.to, y) && y <= h.y + 10.0f && !g_ground.blocked({h.x, h.y + 60.0f, h.z}, {x + l.in_x * 30.0f, h.y + 60.0f, z + l.in_z * 30.0f})) { h.x = x; h.z = z; }
+            if (g_ground.height(h.x, h.z, h.y, y) && y <= h.y + 10.0f) l.to = y;   // the floor under it now
+            h.y -= l.fall;
+            l.fall += 0.17f;
+            if (l.t == 40) play(h, kFalling);
+            if (h.y <= l.to) { h.y = l.to; ledge_move(h, Ledge::Move::Land, l.from - l.to > 300.0f ? kLandHard : kLand); }
+            break;
+        }
+        case Ledge::Move::Land:
+            if (l.t >= (h.motion == kLandHard ? 26 : 20)) done();
+            break;
+    }
 }
 
 // Up a cliff (or down): to the ground nearest to the hunter from where one can
@@ -406,7 +518,7 @@ void keep_apart(const GuestMemory &m, std::uint32_t player) {
         h.z = to.z;
     };
     for (FieldHunter &h : g_here) {
-        if (h.doing == Do::Away || h.doing == Do::Fallen || h.doing == Do::Pose) continue;
+        if (h.doing == Do::Away || h.doing == Do::Fallen || h.doing == Do::Pose || h.ledge.move != Ledge::Move::None) continue;
         for (const FieldHunter &o : g_here)
             if (&o != &h && o.doing != Do::Away && std::fabs(o.y - h.y) < 200.0f) off(h, o.x, o.z, 75.0f);
         off(h, loadf(m, player + 0x80u), loadf(m, player + 0x88u), 70.0f);
@@ -750,10 +862,48 @@ void strike(psprecomp::Runtime &rt, FieldHunter &h, PartyHere &here, const Guild
     call_game_f(rt, kBloodAt, {here.monster, where, 2u, 2u, 1u, 1u}, {0.8f});
 }
 
+// PSPRECOMP_MHFU_FIELD_RUN="x,y,z;x,y,z" (test): instead of fighting they run
+// from one place to the next and round again (over a ledge, say).
+const std::vector<host::Vec3> &run_between() {
+    static const std::vector<host::Vec3> points = [] {
+        std::vector<host::Vec3> out;
+        const char *p = std::getenv("PSPRECOMP_MHFU_FIELD_RUN");
+        host::Vec3 at{};
+        for (int used = 0; p != nullptr && std::sscanf(p, "%f,%f,%f%n", &at.x, &at.y, &at.z, &used) == 3; used = 0) {
+            out.push_back(at);
+            p += used;
+            if (*p == ';') ++p;
+        }
+        return out;
+    }();
+    return points;
+}
+
+// The hunter on the floor under it, by a ledge move if that is far up or down.
+void on_floor(FieldHunter &h) {
+    float floor = h.y;
+    if (!g_ground.height(h.x, h.z, h.y, floor)) return;
+    if (std::fabs(floor - h.y) > kLedge && (h.doing == Do::Come || h.doing == Do::Retreat || h.doing == Do::Leave)) to_ledge(h, floor);
+    else h.y += std::clamp(floor - h.y, -30.0f, 16.0f);
+}
+
 void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) {
     GuestMemory &m = rt.memory();
     ++h.t;
     if (h.safe > 0) --h.safe;
+    if (h.ledge.move != Ledge::Move::None) { on_ledge(h); return; }
+    if (const std::vector<host::Vec3> &points = run_between(); !points.empty() && (h.doing == Do::Come || h.doing == Do::Ready)) {
+        h.doing = Do::Come;
+        host::Vec3 to = points[static_cast<std::size_t>(h.swings) % points.size()];
+        // Side by side, 130 apart.
+        const float wx = points.back().x - points.front().x, wz = points.back().z - points.front().z, w = std::max(1.0f, std::hypot(wx, wz));
+        const float side = 130.0f * static_cast<float>(&h - g_here.data());
+        to.x += wz / w * side;
+        to.z -= wx / w * side;
+        if (go(h, to.x, to.y, to.z, 60.0f, false)) { ++h.swings; h.path_age = 1000; }
+        on_floor(h);
+        return;
+    }
     GuildHunter *o = guild_hunter(g, h.guild);
     const GuildParty *p = guild_party(g, h.party);
     PartyHere *here = nullptr;
@@ -894,8 +1044,7 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             break;
     }
     if (h.doing == Do::Away) return;
-    float floor = h.y;
-    if (g_ground.height(h.x, h.z, h.y, floor)) h.y += std::clamp(floor - h.y, -30.0f, 16.0f);   // off a ledge, or up one
+    on_floor(h);
 }
 
 // The background goes on with it from here.
@@ -1117,6 +1266,15 @@ void watch_hunter(GuestMemory &m) {
     for (const PartyHere &p : g_parties) if (h != nullptr && p.party == h->party && p.monster != 0u) here = &p;
     g_watching = h != nullptr && here != nullptr && h->doing != Do::Away && h->doing != Do::Pose;
     if (!g_watching) return;
+    const std::vector<host::Vec3> &points = run_between();
+    if (!points.empty()) {   // from beside where they start, at the middle of the way
+        const host::Vec3 &a = points.front(), &b = points.back();
+        const float w = std::max(1.0f, std::hypot(b.x - a.x, b.z - a.z)), dx = (b.x - a.x) / w, dz = (b.z - a.z) / w;
+        const float px = a.x - dx * 60.0f - dz * 170.0f, pz = a.z - dz * 60.0f + dx * 170.0f;
+        for (const std::uint32_t at : {kObjAt, 0x200u, 0x210u}) { storef(m, g_player + at, px); storef(m, g_player + at + 4u, a.y); storef(m, g_player + at + 8u, pz); }
+        g_watch_yaw = std::atan2((a.x + b.x) * 0.5f + dz * 130.0f - px, (a.z + b.z) * 0.5f - dx * 130.0f - pz);
+        return;
+    }
     const float mx = loadf(m, here->monster + kObjAt), mz = loadf(m, here->monster + kObjAt + 8u);
     float x = loadf(m, g_player + kObjAt), z = loadf(m, g_player + kObjAt + 8u);
     static long long moved = -1000;

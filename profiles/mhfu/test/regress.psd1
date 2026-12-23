@@ -865,6 +865,23 @@
             TimeoutMin = 15
         },
         @{
+            # They run up a ledge of 200 units and down again: up by the hands,
+            # down with a jump (PSPRECOMP_MHFU_FIELD_LEDGE=0, the control, has
+            # neither: they slide).
+            Name     = 'field_ledge'
+            Stop     = 14000
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,600,8'; PSPRECOMP_MHFU_FIELD_RUN = '15330,0,8180;15760,200,7660'
+                          PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+            ShotAt   = @(13500)
+            Expect   = @('hunter 1 climbs a ledge of 200', 'hunter 2 climbs a ledge of 200', 'hunter 3 climbs a ledge of 200', "(?s)(hunter \d jumps down a ledge of 200.*?){3}")
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # The same party with the monster at 60%, and the hunt autopilot
             # fights it too: the hunters remember that the player helped.
             Name     = 'field_help'

@@ -219,6 +219,7 @@ for the row on the other five):
 | They remember the player | `field_party` watched, `field_help` helped (the hunt autopilot fights too; control without it: not), `field_left` left; CTest `mhfu_guild`, `mhfu_talk` |
 | The other five, each in a village quest of its own | blows given / taken: Hermitaur 38 / 14, Blangonga 5 / 12, Khezu 96 / 61, Monoblos 25 / 50, Tigrex 43 / 30; the Hermitaur and the Blangonga brought in by `PSPRECOMP_MHFU_SUMMON`, the others met where they live. `field_monoblos`: 5 / 16; control without the fix of the hit list: 0 / 19 |
 | Archers and gunners shoot the game's own arrows and bullets | `field_ranged` (bow, light and heavy bowgun): 62 of 66 shots hit, and a Monoblos too (fm_monoblos2_rh); control with the arrow's owner looked up as the player: the bow hits 2 of 10 (ar_a) |
+| They take a ledge as the player does: by the hands and a pull up, down with a jump | `field_ledge`: 12 up, 11 down; control `PSPRECOMP_MHFU_FIELD_LEDGE=0` (le_f): none, they slide |
 | They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
@@ -239,7 +240,7 @@ for the row on the other five):
 - In the field a party is slower than in the background: it is thrown, runs and
   drinks (Tigrex, fm_tigrex: 1.6 of its health a second, 2.2 out of sight).
 - Where the way in ends below a cliff (the snowy peak), they are at the top a
-  few seconds later: the climb itself is not shown.
+  few seconds later: that climb is not shown (a ledge of up to 320 is).
 - Under a fifth of its health the game gives a monster 15% back as it picks its
   next move. With a party at it that is taken away again: at their pace it
   would never fall.
