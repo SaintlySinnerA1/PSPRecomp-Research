@@ -416,6 +416,7 @@ std::vector<Vec> stream_line(int k) {
 // game's own camera (south of the hunter) and the hunter (run hs_a).
 struct Stall { float s, off, turn; int kind; };
 constexpr Stall kStalls[] = {{2925, 222, -4, 0}, {560, 262, 0, 1}, {4505, 262, 0, 2}, {1490, 250, 4, 3}, {2600, 1350, 0, 1}};
+constexpr int kWayWares[] = {3, 4, 2};   // of the stalls down the great steps
 
 class Builder {
 public:
@@ -966,7 +967,6 @@ private:
 
     struct Spot { Vec o, x, z; Vec at(float a, float y, float b) const { return o + x * a + z * b + kUp * y; } };
     // The stalls down the great steps, each on its landing, facing the way.
-    static constexpr int kWayWares[kGreat] = {3, 4, 2};
     static Spot way_stall(int tier) { return {way(kTierLong * static_cast<float>(tier) + kWayStallU, kWayStallV, great_level(tier)), kAlongWay * -1.0f, kOpenWay}; }
     // A place with its own directions: x along the lane, z towards it (south), turned.
     Spot spot(float s, float off, float turn) const {
@@ -2215,6 +2215,10 @@ LanePlace lane_way(float down, float aside) {
     const int tier = std::clamp(static_cast<int>(std::floor(down / kTierLong)), 0, kGreat);
     const Vec p = way(down, aside, great_level(tier));
     return {p.x, p.y, p.z};
+}
+int lane_wares(int k) {
+    const int tier = k - static_cast<int>(std::size(kStalls));
+    return tier >= 0 ? kWayWares[tier] : kStalls[static_cast<std::size_t>(k)].kind;
 }
 LanePlace lane_stall(int k, float out, float aside) {
     const int tier = k - static_cast<int>(std::size(kStalls));

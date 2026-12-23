@@ -1,0 +1,106 @@
+// What people say (host/mhfu_talk.hpp), without the game: every line fits the
+// box, and what is said is what the guild has on record.
+
+#include "../../../tests/host_check.hpp"
+#include "mhfu_talk.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <sstream>
+
+using namespace mhfu;
+using Role = Talker::Role;
+
+namespace {
+
+bool has(const std::vector<std::string> &lines, const std::string &part) {
+    return std::any_of(lines.begin(), lines.end(), [&](const std::string &l) { return l.find(part) != std::string::npos; });
+}
+std::string flat(std::string s) {
+    std::replace(s.begin(), s.end(), '\n', ' ');
+    return s;
+}
+// Nothing cut off, no row too long.
+void fits(const std::string &text) {
+    const std::string rows = talk_rows(text);
+    std::string row;
+    int n = 0;
+    bool narrow = true;
+    for (std::istringstream in(rows); std::getline(in, row); ++n) narrow = narrow && row.size() <= static_cast<std::size_t>(talk::kLetters);
+    std::string joined = flat(rows), plain;
+    joined.erase(std::remove(joined.begin(), joined.end(), ' '), joined.end());
+    for (const char c : text) if (c != ' ') plain += c;
+    if (joined != plain || !narrow || n > talk::kRows) std::fprintf(stderr, "does not fit: %s\n", text.c_str());
+    check(joined == plain && narrow && n <= talk::kRows, "a line fits the talk box");
+}
+
+Talker hunter(const GuildHunter &h, bool newest) {
+    Talker t;
+    t.role = Role::Hunter;
+    t.hunter = h.id;
+    t.armour = "Extravagant Kushala";   // longer than any set's name
+    t.gear = newest ? h.armour : h.armour - 1;
+    t.look = h.look;
+    t.lane = true;
+    return t;
+}
+
+}  // namespace
+
+int main(int argc, char **) {
+    check(talk_set_name("Kut-Ku Vest") == "Kut-Ku" && talk_set_name("Hunter's Mail S") == "Hunter's S" && talk_set_name("Shinobi Suit (Sun)") == "Shinobi" && talk_set_name("MelahoaFlowerJacket").empty(), "a set's name");
+    check(talk_rows("one two") == "one two", "a short line stays one row");
+
+    std::set<std::string> said;
+    const GuildNote quiet = [](const std::string &) {};
+    for (std::uint32_t seed = 1; seed <= 60; ++seed) {
+        Guild g;
+        guild_found(g, seed, {3, 2, 2, 2});
+        for (int step = 0; step < 150; ++step) {
+            guild_pass(g, 300, false, quiet);
+            Guild again;
+            check(guild_read(guild_write(g), again), "the save is read");
+            for (std::size_t k = 0; k < g.hunters.size(); ++k) {
+                const GuildHunter &h = g.hunters[k];
+                const std::vector<std::string> on = talk_lines(hunter(h, true), &g), off = talk_lines(hunter(h, false), &g);
+                check(talk_lines(hunter(h, true), &again) == on, "memories outlast the program");
+                check(!on.empty(), "a hunter always has something to say");
+                for (const auto *lines : {&on, &off}) for (const std::string &l : *lines) said.insert(l);
+                const bool bought = h.set_at >= 0 && g.time - h.set_at < 7200;
+                check(has(on, "I love this") == bought && !has(off, "I love"), "only who bought armour and has it on loves it");
+                check(has(off, "I've ordered new armor") == bought && !has(on, "I've ordered"), "bought, not yet seen on it: ordered");
+                if (bought) check(has(on, std::to_string(h.set_price * 100) + "z"), "the price is the one it paid");
+                const bool fresh = h.last.target >= 0 && g.time - h.last.at < 3600;
+                if (fresh && !h.last.won) check(!has(on, "We took down") && !has(on, "We won") && !has(on, "is done for") && !has(on, "never had a chance"), "a lost hunt is not told as won");
+                if (fresh && h.last.won) check(!has(on, "We lost") && !has(on, "too much for me") && !has(on, "We had to leave") && !has(on, "been carted"), "a won hunt is not told as lost");
+                if (h.last.target >= 0) check(h.last.fell <= 3 && h.last.minutes <= 51, "what it remembers makes sense");
+            }
+            for (const Role r : {Role::Resident, Role::Family, Role::Keeper, Role::Bather, Role::Guest})
+                for (int w = 0; w < 5; ++w) {
+                    Talker t;
+                    t.role = r;
+                    t.wares = w;
+                    t.soaked = w % 2 == 0;
+                    t.lane = w != 1;
+                    const std::vector<std::string> lines = talk_lines(t, &g);
+                    for (const std::string &l : lines) said.insert(l);
+                    const bool hurt = std::any_of(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return !guild_fit(g, h); });
+                    check(has(lines, "laid up in bed") == hurt, "they speak of a hurt hunter when there is one");
+                    for (const GuildParty &p : g.parties)
+                        if (p.state == PartyState::Back)
+                            check(!has(lines, std::string("a ") + guild_targets()[static_cast<std::size_t>(p.hunt.target)].name + " in the") ||
+                                      std::any_of(g.parties.begin(), g.parties.end(), [&](const GuildParty &q) { return q.id != p.id && q.hunt.target == p.hunt.target; }),
+                                  "no one knows before the Elder");
+                }
+        }
+    }
+    Talker lone;
+    lone.role = Role::Hunter;
+    lone.armour = "Kut-Ku";
+    for (const std::string &l : talk_lines(lone, nullptr)) said.insert(l);
+    for (const std::string &l : said) fits(l);
+    if (argc > 1) for (const std::string &l : said) std::printf("%s\n", l.c_str());
+    std::printf("%zu different lines\n", said.size());
+    return 0;
+}

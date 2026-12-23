@@ -200,33 +200,34 @@ PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:897
 PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1147		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
 PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17		
 PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1193		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
-PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_village.cpp:3307		
-PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/host/mhfu_village.cpp:223		
-PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/host/mhfu_village.cpp:3054		
-PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/host/mhfu_village.cpp:2536		
-PSPRECOMP_MHFU_VILLAGE_BLEND	profiles/mhfu/host/mhfu_village.cpp:274		
+PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_village.cpp:3331		
+PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/host/mhfu_village.cpp:224		
+PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/host/mhfu_village.cpp:3075		
+PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/host/mhfu_village.cpp:2556		
+PSPRECOMP_MHFU_VILLAGE_BLEND	profiles/mhfu/host/mhfu_village.cpp:275		
 PSPRECOMP_MHFU_VILLAGE_BUILD	profiles/mhfu/host/mhfu_stage_edit.cpp:88		
 PSPRECOMP_MHFU_VILLAGE_CROWD	profiles/mhfu/host/mhfu_people.cpp:162	profiles/mhfu/host/mhfu_village.cpp	
-PSPRECOMP_MHFU_VILLAGE_CULL	profiles/mhfu/host/mhfu_village.cpp:2772		
+PSPRECOMP_MHFU_VILLAGE_CULL	profiles/mhfu/host/mhfu_village.cpp:2792		
 PSPRECOMP_MHFU_VILLAGE_DOOR_BACK	profiles/mhfu/host/mhfu_stage_edit.cpp:1141		PSPRECOMP_MHFU_VILLAGE_DOOR_BACK=0: out of a copied house the hunter comes back at the game's own door (a control).
-PSPRECOMP_MHFU_VILLAGE_FACE	profiles/mhfu/host/mhfu_village.cpp:624		
-PSPRECOMP_MHFU_VILLAGE_GRID	profiles/mhfu/host/mhfu_village.cpp:542		
+PSPRECOMP_MHFU_VILLAGE_FACE	profiles/mhfu/host/mhfu_village.cpp:629		
+PSPRECOMP_MHFU_VILLAGE_GRID	profiles/mhfu/host/mhfu_village.cpp:547		
 PSPRECOMP_MHFU_VILLAGE_GROUND	profiles/mhfu/host/mhfu_stage_edit.cpp:651		
-PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2826		
+PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2846		
 PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_stage_edit.cpp:751		
 PSPRECOMP_MHFU_VILLAGE_LAYOUT	profiles/mhfu/host/mhfu_stage_edit.cpp:2355		
-PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3902		
-PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3570		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
+PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3928		
+PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3594		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
 PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/host/mhfu_camera.cpp:164		
-PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:3752		
-PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:3832		
-PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/host/mhfu_village.cpp:120		
-PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/host/mhfu_village.cpp:3514		
+PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:3776		
+PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:3858		
+PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/host/mhfu_village.cpp:121		
+PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/host/mhfu_village.cpp:3538		
 PSPRECOMP_MHFU_VILLAGE_SPOTS	profiles/mhfu/host/mhfu_stage_edit.cpp:1061		PSPRECOMP_MHFU_VILLAGE_SPOTS=0: copies get no doors and hidden pieces keep theirs (the game's own spot table; a control).
-PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/host/mhfu_village.cpp:370		
-PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/host/mhfu_village.cpp:76		
-PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/host/mhfu_village.cpp:3857		
-PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_village.cpp:2497		PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
+PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/host/mhfu_village.cpp:371		
+PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/host/mhfu_village.cpp:4030		
+PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/host/mhfu_village.cpp:77		
+PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/host/mhfu_village.cpp:3883		
+PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_village.cpp:2517		PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:706		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:272		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/host/mhfu_world.cpp:648		

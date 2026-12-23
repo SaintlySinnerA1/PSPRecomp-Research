@@ -169,5 +169,11 @@ clock, save and F7 list in `host/mhfu_guild_host.cpp`:
   only buy other sets. No one retires, no one new comes.
 - The Guild Hall's hunters are not among them yet.
 
-**Next.** What people say (the owner, 2026-12-22): lines about what really
-happened to them. Then meeting a party in the field.
+**What people say** (2026-12-22, the owner's idea). Talk to anyone of ours in
+Pokke or the Guild Hall and they speak of what is true: the set they wear and
+what it cost, the hunt they won or lost and who was carried home, who is laid
+up, what a monster cannot stand, what the stall sells, the springs. Two things
+to a talk; the next talk goes on from there. The game's own villagers keep
+their words. `host/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` turns it off.
+
+**Next.** Meeting a party in the field.

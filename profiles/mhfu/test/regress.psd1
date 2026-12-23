@@ -778,6 +778,39 @@
             TimeoutMin = 15
         },
         @{
+            # What our own people say (host/mhfu_talk.cpp, LEARNINGS 2026-12-22
+            # "They talk about their lives"): at a stall of the lane, two lines
+            # true of the world to a talk, and the next talk goes on from there.
+            # A cat splashes in a basin near by: its sound's owner was once taken
+            # for the one talked to, and the keeper kept the game's own story.
+            # Control PSPRECOMP_MHFU_VILLAGE_TALK=0: that story, no "says".
+            Name     = 'village_talk'
+            Stop     = 8400
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820;b16384;u6900;b16384;u7050;b16384;u7200;b16384;u7350;b16384;u7500;b16384;u7700;b16384;u7850;b16384'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '734'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+            ShotAt   = @(7100)
+            Expect   = @('record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 stops to talk[\s\S]*record \1 says: ', 'says: Did you hear\? Our hunters brought down a Blangonga in the Snowy Mountains!')
+            Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The same in the Guild Hall, with a hunter at the table.
+            Name     = 'hall_talk'
+            Stop     = 8200
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4640,5260;4740,5260;b16384;u7400;b16384;u7550;b16384;u7700;b16384;u7850;b16384'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '734'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+            ShotAt   = @(7600)
+            Expect   = @('scene 4 record (\d+) stops to talk[\s\S]*record \1 says: Admiring my Conga set\?[\s\S]*record \1 says: ')
+            Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # The same with a load in it: two hours pass while the player is in
             # the house. Outside again, hunters wear what they bought meanwhile.
             Name     = 'village_guild_gear'

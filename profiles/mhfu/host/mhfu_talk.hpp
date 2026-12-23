@@ -1,0 +1,40 @@
+#pragma once
+// What people say (the owner's idea, 2026-12-22): lines about what really
+// happened to them. "I love this Kut-Ku set! The smith..." is said by one who
+// bought that set and wears it; a lost hunt is told by those who lost it, and
+// the neighbours have heard of it. Our own people only: whoever the game put
+// in the village keeps the game's own words. Plain rules, no game memory
+// (profiles/mhfu/tests/talk_test.cpp).
+
+#include "mhfu_guild.hpp"
+
+#include <string>
+#include <vector>
+
+namespace mhfu {
+
+namespace talk {
+constexpr int kLetters = 22, kRows = 7;   // the game's talk box: its own lines keep to these
+}  // namespace talk
+
+struct Talker {
+    enum class Role { Hunter, Resident, Family, Keeper, Bather, Guest };
+    Role role{Role::Resident};
+    int hunter{0};              // its id in the guild, 0 none
+    std::string armour;         // the name of the set it has on, "" unknown
+    int gear{0};                // that set's level and look, as the guild counts them
+    std::uint32_t look{0};
+    int wares{-1};              // a keeper's: 0, 2 food, 1 keepsakes, 3 eggs, 4 milk
+    bool soaked{false};         // a bather who has been in a pool
+    bool lane{false};           // the lower lane is there
+};
+
+// Everything true of it now, what matters most first. guild may be null.
+std::vector<std::string> talk_lines(const Talker &who, const Guild *guild);
+// Broken into rows for the box. Rows past the last are left out (none of ours has any).
+std::string talk_rows(const std::string &text);
+// "Kut-Ku Vest" to "Kut-Ku", "Hunter's Mail S" to "Hunter's S"; "" for a name
+// with no word for the piece in it.
+std::string talk_set_name(const std::string &chest);
+
+}  // namespace mhfu

@@ -5390,3 +5390,36 @@ MHFU 38/38 (sweep tag lane1).
   part of the list and its own taste the set within it.
 - **Area links:** the exits of all nine Snowy Mountains areas and of the
   Desert, from the hunt autopilot's "exits to" log lines of earlier quests.
+
+## 2026-12-22: They talk about their lives
+
+- The owner's idea: "I love this armor set! ... Had to pay extra", and the
+  same for hunts, food and places, so that a player hears the world is alive.
+  `host/mhfu_talk.cpp` makes the lines from what is true of the speaker now
+  (its set and what it cost, its last hunt and how that went, who is laid up,
+  what a stall sells, the springs); `mhfu_talk` in CTest checks that each fits
+  the box and is true.
+- **How the game talks.** One object at 0x09B100C0: +8 open, +0x30 the text's
+  address, +0x34 letters shown, +0x3C the line. 0x09A9F520(talk, line) gives
+  the text and 0x09A9F580 the other word of its 8-byte entry: 2 = "Next", 1 = a
+  question, 0 = the talk ends. Each vblank the line goes to the main program's
+  message window, 0x0883095C(window, text, letters, kind, flag), which starts
+  over when the address changes. Rows hold 22 letters, a box 7 rows; colours
+  are `~C04` and the like.
+- So two hooks are enough: another text for the window, and 0 instead of 2
+  after the second line. The talk itself stays the game's.
+- **Type 8 is not for copies.** It is the retired hunter's own welcome, eight
+  pages and more (tk_i), and it is the story's. Copied hunters are type 10 now,
+  the chatting women's.
+- **Who is being talked to: +0x2F4 of the player's hunter** (its pointer: word
+  0xC + 4 x number of the object at [0x09A4F204]). 0x09D16868, used since
+  2026-12-19, only looked like it: it is whose sound played last. The speaker
+  nearly always, but at a stall by the great steps it was a cat splashing in a
+  basin 800 away (tk_lane3), and in the plaza a hunter's words went over
+  another's (tk_l). It could have cut the talk of a shop short. Two dumps that
+  agree do not say what a word means; the code that reads it does.
+- A first guess was wrong: "more than 64 people, so the numbers run into the
+  next area's". They do (72 records), but those are the cats, whom no list
+  held. The numbering is mended all the same.
+- Regressions `village_talk` (a keeper on the lane, two talks) and `hall_talk`;
+  control `PSPRECOMP_MHFU_VILLAGE_TALK=0`: the game's own story.

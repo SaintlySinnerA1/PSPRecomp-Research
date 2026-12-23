@@ -1,0 +1,210 @@
+// What people say. See mhfu_talk.hpp.
+
+#include "mhfu_talk.hpp"
+
+#include <algorithm>
+#include <sstream>
+
+namespace mhfu {
+namespace {
+
+using namespace guild;
+using Role = Talker::Role;
+
+std::string number(long long n) {
+    static const char *const words[] = {"no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"};
+    return n >= 0 && n < 13 ? words[n] : std::to_string(n);
+}
+std::string capital(std::string s) {
+    if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
+    return s;
+}
+std::string monster(int target) { return guild_targets()[static_cast<std::size_t>(target)].name; }
+std::string place(int target) { return guild_map_name(guild_targets()[static_cast<std::size_t>(target)].map); }
+// The guild counts in small coin; people speak of zenny.
+std::string zenny(int money) { return std::to_string(money * 100) + "z"; }
+
+// What hunters know of each: the game's own monsters behave so.
+const char *advice(int target) {
+    static const char *const all[] = {
+        "Giadrome never comes alone. Clear out the Giaprey first, or they'll nip at your back.",
+        "A Daimyo Hermitaur hides behind those claws. Get around it and go for the shell.",
+        "Fire! That's what a Blangonga can't stand. Trust me.",
+        "A Khezu can't see you. It smells you. Creepy thing...",
+        "Get a Monoblos to run its horn into a rock wall. Then it's your turn!",
+        "Never stand in front of a Tigrex. Never. I mean it.",
+    };
+    return all[static_cast<std::size_t>(target)];
+}
+
+// Party mates have each their own way of putting it.
+template <std::size_t N>
+std::string one_of(const GuildHunter &h, const std::string (&ways)[N]) { return ways[static_cast<std::size_t>(h.id) % N]; }
+
+int party_size(const Guild &g, int party) {
+    int n = 0;
+    for (const GuildHunter &h : g.hunters) n += h.party == party ? 1 : 0;
+    return n;
+}
+
+void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g, const GuildHunter &h) {
+    const GuildParty *p = nullptr;
+    for (const GuildParty &q : g.parties) if (q.id == h.party) p = &q;
+    if (p == nullptr) return;
+    const GuildMemory &last = h.last;
+    const bool hunted = last.target >= 0, fresh = hunted && g.time - last.at < 3600;
+    const std::string name = hunted ? monster(last.target) : "", where = hunted ? place(last.target) : "";
+    if (p->state == PartyState::Back && fresh)
+        out.push_back(p->won ? one_of(h, {"We're just back, and with good news! The Elder should hear it first, though.", "Phew, home at last! Let us see the Elder first, then I'll tell you everything."})
+                             : one_of(h, {"We're just back. It... didn't go well. The Elder should hear it first.", "Not now, please. We have to tell the Elder that we failed."}));
+    // The hunt it came home from.
+    if (fresh && last.won) {
+        if (last.fell > 1) out.push_back("That " + name + " sent me back to camp " + number(last.fell) + " times. But who's standing here now? Me!");
+        else if (last.fell == 1) out.push_back("The " + name + " got me once. I woke up in camp and ran all the way back. We won!");
+        else if (last.minutes <= 10) out.push_back(one_of(h, {capital(number(last.minutes)) + " minutes! That's all the " + name + " lasted. You should have seen it!", "Was that really a " + name + "? It was over so fast, I hardly broke a sweat."}));
+        else if (last.minutes >= 25) out.push_back(one_of(h, {"That " + name + " just wouldn't go down. " + std::to_string(last.minutes) + " minutes! My arms still hurt.", "We chased that " + name + " all over the " + where + ". I need a nap."}));
+        else out.push_back(one_of(h, {"We took down a " + name + " in the " + where + ". What a hunt!", "The " + name + " is done for! And not a scratch on me. Well, not many.", "You should have seen us in the " + where + "! That " + name + " never had a chance."}));
+    } else if (fresh) {
+        if (last.fell > 0) out.push_back(one_of(h, {"The " + name + " was too much for me. All I remember is the cart. We'll be back for it.", "Ever been carted? It's a bumpy ride. That " + name + " is going to pay for it."}));
+        else if (last.minutes * 60 >= kTimeLimit - 60) out.push_back("Fifty minutes, and that " + name + " still got away. I don't want to talk about it.");
+        else out.push_back(one_of(h, {"We lost to a " + name + " in the " + where + ". I should have watched my friends' backs.", "We had to leave the " + name + " in the " + where + ". Next time we'll bring traps."}));
+    }
+    for (const GuildHunter &o : g.hunters)
+        if (o.party == h.party && o.id != h.id && !guild_fit(g, o) && o.last.target >= 0) {
+            out.push_back("My friend is still in bed. That " + monster(o.last.target) + " hit hard. I bring soup every day.");
+            break;
+        }
+    if (guild_fit(g, h) && h.hurt_until > 0 && g.time - h.hurt_until < 1800) out.push_back("I'm finally out of bed! No more lying around. Let's hunt something!");
+    // What it bought. New armour is only shown, and spoken of so, after a load.
+    if (h.set_at >= 0 && g.time - h.set_at < 7200) {
+        const bool on = t.gear == h.armour && t.look == h.look;
+        const std::string set = on && !t.armour.empty() ? "this " + t.armour + " set" : "my new armor";
+        if (!on) out.push_back("I've ordered new armor! The smith wanted " + zenny(h.set_price) + ". I can't wait to try it on.");
+        else {
+            static const char *const ends[] = {" The smith had it done in no time. Cost me ", " The smith said a week, and then hurried. Had to pay ", " I'm broke now, but look at it! It was "};
+            const std::size_t k = static_cast<std::size_t>(h.id + h.armour) % 3u;
+            out.push_back("I love " + set + "!" + ends[k] + zenny(h.set_price) + (k == 1u ? " for it." : "."));
+        }
+    }
+    if (h.weapon_at >= 0 && g.time - h.weapon_at < 7200) out.push_back("See my new weapon? " + capital(zenny(h.weapon_price)) + ", and worth every zenny.");
+    const int turn = h.id % 3;   // these not from each of them
+    if (hunted && turn != 1) out.push_back(advice(last.target));
+    // What it wants.
+    const int next = guild_price(h);
+    if (h.money < next && h.set_at < 0 && h.weapon_at < 0) out.push_back("I'm saving up for better gear. Only " + zenny(next - h.money) + " to go!");
+    if (h.won + h.lost == 0) out.push_back("We haven't been on a hunt together yet. Is it that obvious?");
+    else if (h.won + h.lost >= 3) {
+        const std::string tally = capital(number(h.won)) + (h.won == 1 ? " hunt won, " : " hunts won, ") + (h.lost == 0 ? "none" : number(h.lost)) + " lost. ";
+        out.push_back(tally + (h.won >= 3 * h.lost ? "Not bad, eh?" : h.won >= h.lost ? "I'm getting better at this." : "Don't tell anyone, okay?"));
+    }
+    if (turn != 0 && p->state == PartyState::Home && party_size(g, h.party) > 1) out.push_back("We'll be off again soon. Someone still has to pack the potions.");
+    if (t.lane && turn != 2) out.push_back("After a hunt there's nothing like the springs down the lane. Every bruise just melts away.");
+}
+
+// What the village has heard of the hunters. Only what is true, and only
+// what the Elder has been told.
+void rumours(std::vector<std::string> &out, const Guild &g) {
+    for (const GuildParty &p : g.parties) {
+        const int size = party_size(g, p.id);
+        if (p.hunt.target < 0 || size == 0) continue;
+        const std::string name = monster(p.hunt.target), where = place(p.hunt.target);
+        if (p.state == PartyState::Out) {
+            int went = 0;
+            for (const GuildHunter &h : g.hunters) went += h.party == p.id && h.along ? 1 : 0;
+            out.push_back((went == 1 ? "One hunter" : capital(number(went)) + " hunters") + " went to the " + where + " after a " + name + ". I hope they come back.");
+        } else if (p.state == PartyState::Home && g.time - p.hunt.started < 5400) {
+            if (p.won) out.push_back("Did you hear? Our hunters brought down a " + name + " in the " + where + "!");
+            else out.push_back("The hunters came back from the " + where + " without the " + name + ". Be nice to them.");
+        }
+    }
+    for (const GuildHunter &h : g.hunters)
+        if (!guild_fit(g, h) && h.last.target >= 0) {
+            out.push_back("One of the hunters is laid up in bed. A " + monster(h.last.target) + ", they say. Poor thing.");
+            break;
+        }
+}
+
+}  // namespace
+
+std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
+    std::vector<std::string> out;
+    if (t.role == Role::Hunter) {
+        if (g != nullptr) for (const GuildHunter &h : g->hunters) if (h.id == t.hunter) hunter_lines(out, t, *g, h);
+        if (out.empty()) {
+            if (!t.armour.empty()) out.push_back("Admiring my " + t.armour + " set? Go on, look closer!");
+            out.push_back("You're the hunter with the house here, right? Nice place, Pokke.");
+            out.push_back("Hot Drinks! I always forget the Hot Drinks...");
+        }
+        return out;
+    }
+    switch (t.role) {
+    case Role::Keeper:
+        if (t.wares == 3) out.push_back("Hot spring eggs! Simmered slowly in the spring's own steam. The bathers love them.");
+        else if (t.wares == 4) out.push_back("Cold milk! Hand on your hip, head back, and all in one go. That's how you do it after a bath.");
+        else if (t.wares == 1) out.push_back("Keepsakes from Pokke! The little figures are carved by hand. No two are alike.");
+        else out.push_back("Steam, snow, and something hot to eat. Can you think of anything better?");
+        out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
+        out.push_back("Sitting here all day, you see everyone go by. It's a good spot.");
+        break;
+    case Role::Bather:
+        out.push_back(t.soaked ? "Ahh... My shoulders haven't felt this good in years." : "I can't wait to get into that water!");
+        out.push_back("Three big pools down the great steps, and the water runs from one to the next.");
+        out.push_back("Hop in! But leave the armor outside, please.");
+        break;
+    case Role::Guest:
+        out.push_back("We came all this way for the hot springs. It was worth every step!");
+        out.push_back("I bought far too many keepsakes. How will I carry it all home?");
+        out.push_back("Don't tell anyone at home, but I ate four of those eggs.");
+        break;
+    case Role::Family:
+        out.push_back("We live down here on the lane. You fall asleep to the sound of the stream.");
+        out.push_back("The fence is new. Nobody wants to be stared at in the bath, you know.");
+        break;
+    default:
+        if (t.lane) out.push_back("Have you been down the new lane? The springs are lovely, but mind the steps.");
+        out.push_back("Popo stew tonight! The secret is to let it simmer all day.");
+        out.push_back("Cold? This? You should have been here last winter.");
+        break;
+    }
+    // News first when there is any, then their own; who works or bathes the
+    // other way round.
+    std::vector<std::string> heard;
+    if (g != nullptr) rumours(heard, *g);
+    out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + 1, heard.begin(), heard.end());
+    return out;
+}
+
+std::string talk_rows(const std::string &text) {
+    std::istringstream in(text);
+    std::string word, row, out;
+    int rows = 1;
+    while (in >> word) {
+        if (!row.empty() && row.size() + 1u + word.size() > static_cast<std::size_t>(talk::kLetters)) {
+            if (++rows > talk::kRows) return out;
+            out += '\n';
+            row.clear();
+        }
+        if (!row.empty()) { row += ' '; out += ' '; }
+        row += word;
+        out += word;
+    }
+    return out;
+}
+
+std::string talk_set_name(const std::string &chest) {
+    // The words the game has for what is worn on the chest.
+    static const char *const pieces[] = {"Armor", "Mail", "Vest", "Breastplate", "Cover", "Jacket", "Body", "Suit", "Torso", "Chest", "Hide", "Skin", "Cape", "Cista", "Vise", "Guards", "Camise",
+                                         "Raiment", "Haori", "Costume", "T-Shirt", "Stalk", "Scale", "Petto", "Pectus", "Muscle", "Heart", "Aegis", "Plate", "Necklace"};
+    std::istringstream in(chest);
+    std::string out, w;
+    while (in >> w) {
+        if (std::find(std::begin(pieces), std::end(pieces), w) != std::end(pieces)) {
+            if (!out.empty() && in >> w && w.size() == 1u) out += " " + w;   // S, U, X, Z, D
+            return out;
+        }
+        out += (out.empty() ? "" : " ") + w;
+    }
+    return "";
+}
+
+}  // namespace mhfu

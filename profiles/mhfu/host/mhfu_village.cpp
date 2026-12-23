@@ -18,6 +18,7 @@
 #include "mhfu_people.hpp"
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_guild_host.hpp"
+#include "mhfu_talk.hpp"
 
 #include "mhfu_overlays.hpp"
 #include "psprecomp/guest_memory.hpp"
@@ -449,7 +450,11 @@ int rand_in(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distributi
 int rand_style(int lo, int hi) { return hi <= lo ? lo : std::uniform_int_distribution<int>(lo, hi)(g_style); }
 
 // Plans are kept by scene and record: plan_key(scene, record).
-constexpr int plan_key(int scene, int record) { return scene * 64 + record; }
+// A record's number across the areas. 64 an area are nearly used up in Pokke
+// (72 records with the cats, 2026-12-22); any past that come after all
+// others, so the first 64 keep their numbers, which choose looks and sets.
+constexpr int kFarKeys = 4096;
+constexpr int plan_key(int scene, int record) { return record < 64 ? scene * 64 + record : kFarKeys + scene * 256 + record; }
 
 // The route (node positions) from node a to node b, a left out; b stands at
 // its spot time. The shortest way with every link's length stretched by a
@@ -640,10 +645,22 @@ void face_matrix(GuestMemory &m, std::uint32_t npc) {
 constexpr float kHiddenDepth = 6000.0f;
 constexpr float kHiddenX = 0.0f, kHiddenZ = 0.0f;
 // While the hunter talks to a villager: lobby_task's word at 0x09B100C8 is 1
-// (0 otherwise; vtalkE, two talks against three quiet dumps), and 0x09D16868
-// holds the villager talked to (it keeps the last one after the talk).
+// (0 otherwise; vtalkE, two talks against three quiet dumps).
 constexpr std::uint32_t kTalkOpen = 0x09B100C8u;
-constexpr std::uint32_t kTalkTarget = 0x09D16868u;
+// Who with: the word at +0x2F4 of the player's own hunter, where the talk's
+// routine reads it (0x09A960D8), or 0. Until 2026-12-22 this was 0x09D16868,
+// which only follows it: that is whose sound was played last, so at a stall by
+// the great steps it was a cat splashing in a basin 800 away (run tk_lane3).
+std::uint32_t talk_target(GuestMemory &m) {
+    if (m.load32(kTalkOpen) == 0u) return 0u;
+    const auto in_ram = [](std::uint32_t at) { return at >= 0x08800000u && at < 0x0A000000u; };
+    const std::uint32_t hunters = m.load32(0x09A4F204u), system = m.load32(0x089CC558u);
+    if (!in_ram(hunters) || !in_ram(system)) return 0u;
+    const std::uint32_t own = m.load8(system + 0x28u);
+    const std::uint32_t hunter = own < 6u ? m.load32(hunters + 0xCu + own * 4u) : 0u;
+    return in_ram(hunter) ? m.load32(hunter + 0x2F4u) : 0u;
+}
+constexpr int kOwnVillage = 16, kOwnHall = 8;   // the records from here on are ours: the game has as many
 constexpr float kRootSpeed = 1.5f;  // motion 2's root motion a vblank (vmc2)
 constexpr float kRunSpeed = 3.0f;   // motion 3 (a run), when the game does not animate it
 constexpr std::uint32_t kMotionWalk = 2u, kMotionRun = 3u;
@@ -735,13 +752,15 @@ struct Actor {
     int gear = 0;                  // its armour's level
     std::uint32_t look = 0u;
     bool redress = false;          // the scene was built again: new clothes, if it bought any
+    std::string wears;             // the name of its armour set
+    std::string told;              // what it last said to the hunter
 };
 std::map<int, Actor> g_actors;     // by plan_key(scene, record)
 std::map<int, Group> g_groups;
 int g_next_group = 0;
 
-int scene_of(int key) { return key / 64; }
-int record_of(int key) { return key % 64; }
+int scene_of(int key) { return key < kFarKeys ? key / 64 : (key - kFarKeys) / 256; }
+int record_of(int key) { return key < kFarKeys ? key % 64 : (key - kFarKeys) % 256; }
 const char *scene_name(int scene) { return scene == kHallScene ? "Guild Hall" : "village"; }
 
 // Gestures (lobby pack group 6, swept on a hunter and a woman: vgest, vgestW).
@@ -2185,7 +2204,7 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
     }
     // Being talked to by the hunter: it stands (the game turns it to the
     // hunter) until the conversation closes, then a moment more.
-    if (m.load32(kTalkOpen) != 0u && m.load32(kTalkTarget) == npc) {
+    if (talk_target(m) == npc) {
         if (a.walking) { play_motion(rt, npc, a.pose); a.walking = false; }
         if (!a.talking) std::fprintf(stderr, "[village] scene %d record %d stops to talk\n", scene_of(a.key), record_of(a.key));
         a.talking = true;
@@ -2454,7 +2473,7 @@ struct ArmourTable { std::uint32_t at; int count; int part; };
 constexpr ArmourTable kArmourTables[5] = {
     {0x08973954u, 415, 0}, {0x08963374u, 436, 2}, {0x08967794u, 420, 3}, {0x0896B934u, 411, 4}, {0x0896F96Cu, 409, 5}};
 
-struct ArmourSet { std::array<int, 6> model{}; };
+struct ArmourSet { std::array<int, 6> model{}; int chest = 0; };   // chest: that piece's place in its table
 // The names of the armour pieces, in the game's text block: a table each for
 // the head (7), chest, arms, waist and legs (15).
 std::string armour_name(const GuestMemory &m, int part, int index) {
@@ -2489,6 +2508,7 @@ void scan_armour(const GuestMemory &m) {
                 if ((mask & (1u << t.part)) != 0u) continue;
                 mask |= 1u << t.part;
                 set.model[static_cast<std::size_t>(t.part)] = model;
+                if (t.part == 3) set.chest = i;
             }
         for (const auto &[key, entry] : sets)
             if (entry.second == 0x3Du) g_sets[sex][tier_of(key[0])].push_back(entry.first);  // parts 0, 2-5
@@ -2864,7 +2884,7 @@ struct Cost {
 };
 Cost g_cost_frame, g_cost_body;
 
-int take_body(psprecomp::Runtime &rt, const Actor &a) {
+int take_body(psprecomp::Runtime &rt, Actor &a) {
     const Outfit *own = a.outfit >= 0 ? &kOutfits[a.outfit] : nullptr;
     const bool female = own != nullptr ? own->female : a.female;
     const auto t0 = std::chrono::steady_clock::now();
@@ -2876,6 +2896,7 @@ int take_body(psprecomp::Runtime &rt, const Actor &a) {
     const std::size_t n = sets.size(), step = static_cast<std::size_t>(a.gear % guild::kRankLevels);
     const std::size_t pick = a.guild > 0 ? std::min(n - 1u, step * n / guild::kRankLevels + a.look % std::max<std::size_t>(1u, n / guild::kRankLevels)) : look_pick(a.key) % n;
     const ArmourSet &set = own != nullptr ? own->set : sets[pick];
+    a.wears = own != nullptr ? std::string() : talk_set_name(armour_name(rt.memory(), 3, set.chest));
     g_body_memory.clear();
     const std::uint32_t obj = build_body(rt, set, female);
     if (obj == 0u) {
@@ -3185,7 +3206,10 @@ void run_actors(psprecomp::Runtime &rt) {
 // walls: one put beyond it at (9400, 8100) never got in, vplanA), so the
 // hunters come in and go out at the zone's edge, (9640, 8300).
 constexpr int kRecordHunter = 8, kRecordMan = 3, kRecordFelyne = 12;
-constexpr unsigned kTypeHunter = 0x08u, kTypeChat = 0x0Au;  // talk lines: the hunter's, the women's
+// How a talk with one of ours runs: the women's, one page. Type 8, the retired
+// hunter's own, is not for copies: his is the story's welcome, eight pages and
+// more, with the gift of his old gear (run tk_i, 2026-12-22).
+constexpr unsigned kTypeChat = 0x0Au, kTypeHunter = kTypeChat;
 
 // The village's places. Nodes 0..6 are the main street from the departure
 // zone's edge (0, where hunters come in and go out) up to the plaza; the
@@ -3781,6 +3805,7 @@ void parse_people() {
 
 } // namespace
 
+void hook_line_kind(psprecomp::Runtime &rt);   // the talk's, below
 void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
     if (base != kTaskBase || !lobby_resident()) return;
     std::fprintf(stderr, "[village] lobby_task loaded: village has %d records at 0x%08X\n",
@@ -3795,6 +3820,7 @@ void village_overlay_loaded(GuestMemory &memory, std::uint32_t base) {
     g_dressed.clear();
     if (g_runtime != nullptr) {
         hook_villager_draw(*g_runtime);
+        hook_line_kind(*g_runtime);
         village_people_loaded(*g_runtime);
     }
     if (armour_enabled() && g_sets[0][0].empty()) scan_armour(memory);
@@ -3944,7 +3970,122 @@ void village_vblank(psprecomp::Runtime &runtime) {
     std::fprintf(stderr, "[village] actors vblank=%llu%s\n", static_cast<unsigned long long>(g_vblank), line.c_str());
 }
 
+// What our own people say (mhfu_talk.hpp). The talk's routine looks a line up,
+// keeps its address at 0x09B100F0 and hands it to the message window with each
+// vblank it is shown; the window goes on printing while the address stays the
+// same. In between, one of our people's words take the place of the game's.
+// PSPRECOMP_MHFU_VILLAGE_TALK=0 leaves the game's own (a control).
+constexpr std::uint32_t kShowText = 0x0883095Cu, kTalkText = 0x09B100F0u;
+constexpr std::uint32_t kLineRoom = 256u, kLines = 4u;   // by turns, so each new line has a new address
+psprecomp::Runtime::RecompiledFunction g_show_text = nullptr;
+std::uint32_t g_line_memory = 0u;
+
+Talker talker(const Actor &a) {
+    using Role = Talker::Role;
+    Talker t;
+    t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home >= 10 ? Role::Guest : Role::Resident;
+    t.hunter = a.guild;
+    t.armour = a.wears;
+    t.gear = a.gear;
+    t.look = a.look;
+    t.wares = a.home == 9 && a.stall >= 0 ? lane_wares(a.stall) : -1;
+    t.soaked = a.been;
+    t.lane = stage_edit_lane();
+    return t;
+}
+
+// Our own person who is being talked to; its key in `at`.
+Actor *talking_actor(GuestMemory &m, std::uint32_t *at) {
+    const std::uint32_t npc = talk_target(m);
+    if (npc == 0u) return nullptr;
+    for (auto &[key, a] : g_actors) {
+        if (a.npc != npc || record_of(key) < (scene_of(key) == kVillageScene ? kOwnVillage : kOwnHall)) continue;
+        *at = static_cast<std::uint32_t>(key);
+        return &a;
+    }
+    return nullptr;
+}
+
+// The other word of a line's entry (talk, line): 2 = "Next", 1 = a yes or no
+// follows, 0 = the talk ends here. The game's stories run to eight pages and
+// more; ours say two things (where the game has a next page) and stop.
+constexpr std::uint32_t kLineKind = 0x09A9F580u;
+psprecomp::Runtime::RecompiledFunction g_line_kind = nullptr;
+void line_kind_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    static std::uint32_t first = 0u, whom = 0u;
+    static std::uint64_t asked = 0u;
+    GuestMemory &m = rt.memory();
+    const std::uint32_t line = ctx.gpr[5] & 0xFFFFu;
+    g_line_kind(rt, ctx);
+    std::uint32_t key = 0u;
+    const Actor *a = talking_actor(m, &key);
+    if (a == nullptr) return;
+    if (a->npc != whom || g_vblank > asked + 10u) { whom = a->npc; first = line; }
+    asked = g_vblank;
+    const bool more = ctx.gpr[2] == 2u && line == first && talk_lines(talker(*a), guild_live()).size() > 1u;
+    ctx.gpr[2] = more ? 2u : 0u;
+}
+
+bool talk_enabled() {
+    const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_TALK");
+    return plan_enabled() && (v == nullptr || *v != '0');
+}
+
+// After every lobby_task load, like the villager draw above.
+void hook_line_kind(psprecomp::Runtime &rt) {
+    const psprecomp::Runtime::RecompiledFunction now = rt.function_at(kLineKind);
+    if (g_show_text == nullptr || now == nullptr || now == &line_kind_hook) return;
+    g_line_kind = now;
+    rt.register_function(kLineKind, &line_kind_hook, "mhfu_line_kind_hook");
+    rt.set_guest_hook(kLineKind, true);
+}
+
+void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    GuestMemory &m = rt.memory();
+    static std::uint32_t from = 0u, with = 0u, whom = 0u, turn = 0u;
+    static std::uint64_t shown = 0u;
+    const std::uint32_t text = ctx.gpr[5];
+    if (text != 0u && m.load32(kTalkOpen) != 0u && m.load32(kTalkText) == text) {
+        const std::uint32_t npc = talk_target(m);
+        if (npc != whom || text != from || g_vblank > shown + 10u) {
+            whom = npc;
+            from = text;
+            with = 0u;
+            std::uint32_t key = 0u;
+            Actor *own = talking_actor(m, &key);
+            while (own != nullptr) {
+                Actor &a = *own;
+                const std::vector<std::string> lines = talk_lines(talker(a), guild_live());
+                if (lines.empty()) break;
+                // The next after what it said last; the first if that is no longer true.
+                const auto last = std::find(lines.begin(), lines.end(), a.told);
+                a.told = last == lines.end() || last + 1 == lines.end() ? lines.front() : *(last + 1);
+                if (g_line_memory == 0u) g_line_memory = vcs::mod::mod_alloc(rt, kLineRoom * kLines);
+                if (g_line_memory == 0u) break;
+                with = g_line_memory + kLineRoom * (++turn % kLines);
+                const std::string rows = talk_rows(a.told).substr(0, kLineRoom - 1u);
+                for (std::uint32_t i = 0; i <= rows.size(); ++i) m.store8(with + i, i < rows.size() ? static_cast<std::uint8_t>(rows[i]) : 0u);
+                std::fprintf(stderr, "[village] vblank=%llu record %d says: %s\n", static_cast<unsigned long long>(g_vblank), record_of(key), a.told.c_str());
+                break;
+            }
+        }
+        shown = g_vblank;
+        if (with != 0u) ctx.gpr[5] = with;
+    }
+    g_show_text(rt, ctx);
+}
+
+void install_talk_hook(psprecomp::Runtime &rt) {
+    if (!talk_enabled() || g_show_text != nullptr) return;
+    g_show_text = rt.function_at(kShowText);
+    if (g_show_text == nullptr) { std::fprintf(stderr, "[village] no talk: the message window is not where it was\n"); return; }
+    rt.register_function(kShowText, &show_text_hook, "mhfu_show_text_hook");
+    rt.set_guest_hook(kShowText, true);
+    vcs::lua_console_on_reset([] { g_line_memory = 0u; });   // a console reset frees mod memory
+}
+
 void install_village_hooks(psprecomp::Runtime &rt) {
+    install_talk_hook(rt);
     if (!plan_enabled() || !armour_enabled() || g_heap_alloc != nullptr) return;
     g_heap_alloc = rt.function_at(kHeapAlloc);
     if (g_heap_alloc == nullptr) return;

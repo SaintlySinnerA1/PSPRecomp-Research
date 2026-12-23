@@ -38,6 +38,15 @@ constexpr int kRankLevels = 10;           // gear levels to a rank: 0-9 low, 10-
 constexpr int kTopLevel = 3 * kRankLevels - 1;
 }  // namespace guild
 
+// What a hunter remembers of its last hunt, to talk about (mhfu_talk.hpp).
+struct GuildMemory {
+    int target{-1};
+    bool won{false};
+    int minutes{0};
+    int fell{0};             // how often it was carted itself
+    long long at{0};         // when it was over
+};
+
 struct GuildHunter {
     int id{0};
     int party{0};
@@ -52,6 +61,10 @@ struct GuildHunter {
     long long hurt_until{0}; // laid up at home until then
     bool along{false};       // went on the party's hunt (hurt ones stay behind)
     int won{0}, lost{0}, carts{0};
+    int fell{0};             // carted in the hunt going on
+    GuildMemory last;
+    long long set_at{-1}, weapon_at{-1};   // when it last bought either, -1 never
+    int set_price{0}, weapon_price{0};
 };
 
 enum class PartyState { Home, Out, Back };   // Back: returned, the news not told yet
@@ -108,6 +121,7 @@ bool guild_set_off(Guild &g, int party, const GuildNote &note);
 void guild_told(Guild &g, int party);
 bool guild_fit(const Guild &g, const GuildHunter &h);
 int guild_rank(const GuildHunter &h);   // by its armour
+int guild_price(const GuildHunter &h);  // of what it buys next
 std::string guild_hunt_text(const GuildHunt &h);   // "a high rank Khezu in the Snowy Mountains"
 
 // The save, one record a line.

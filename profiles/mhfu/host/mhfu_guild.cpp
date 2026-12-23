@@ -55,16 +55,20 @@ struct Pass {
     void shop(GuildHunter &h) {
         for (;;) {
             int &step = h.weapon < h.armour ? h.weapon : h.armour;
-            const int price = 40 + 10 * step;
+            const int price = guild_price(h);
             if (h.money < price) return;
             if (step >= kTopLevel) {
                 h.money -= price;
                 h.look = roll(g);
+                h.set_at = g.time;
+                h.set_price = price;
                 note(who(h) + " buys another set of armour, level " + std::to_string(step));
                 return;
             }
             h.money -= price;
             ++step;
+            (&step == &h.armour ? h.set_at : h.weapon_at) = g.time;
+            (&step == &h.armour ? h.set_price : h.weapon_price) = price;
             const bool rank = &step == &h.armour && step % kRankLevels == 0;
             note(who(h) + (&step == &h.armour ? " buys armour, level " : " buys a weapon, level ") + std::to_string(step) + (rank ? (step >= 2 * kRankLevels ? ": G rank now" : ": high rank now") : ""));
         }
@@ -101,6 +105,7 @@ struct Pass {
         h.moves_at = h.found_at + between(g, 150, 420);
         members(p, [&](GuildHunter &m) {
             m.along = guild_fit(g, m);
+            m.fell = 0;
             m.health = kFull;
             m.potions = kPotions;
             m.back_at = 0;
@@ -118,6 +123,7 @@ struct Pass {
         members(p, [&](GuildHunter &m) {
             if (!m.along) return;   // stayed at home
             m.along = false;
+            m.last = {h.target, won, minutes, m.fell, g.time};
             ++(won ? m.won : m.lost);
             m.money += won ? 22 + 5 * level : 5;
             m.skill = std::min(100, m.skill + (won && level + 3 >= (m.weapon + m.armour) / 2 ? 1 : 0));
@@ -172,6 +178,7 @@ struct Pass {
             if (m.health > 0) return;
             ++h.carts;
             ++m.carts;
+            ++m.fell;
             m.health = kFull;
             m.potions = std::max(m.potions, 3);
             m.back_at = g.time + between(g, 60, 120);
@@ -212,6 +219,7 @@ const std::vector<int> &guild_links(int map, int area) {
 }
 
 bool guild_fit(const Guild &g, const GuildHunter &h) { return h.hurt_until <= g.time; }
+int guild_price(const GuildHunter &h) { return 40 + 10 * std::min(h.weapon, h.armour); }
 int guild_rank(const GuildHunter &h) { return std::min(2, h.armour / kRankLevels); }
 
 std::string guild_hunt_text(const GuildHunt &h) {
@@ -283,6 +291,9 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters)
         out << "hunter " << h.id << ' ' << h.party << ' ' << (h.female ? 1 : 0) << ' ' << h.look << ' ' << h.skill << ' ' << h.weapon << ' ' << h.armour << ' ' << h.money << ' ' << h.health << ' '
             << h.potions << ' ' << h.back_at << ' ' << h.hurt_until << ' ' << (h.along ? 1 : 0) << ' ' << h.won << ' ' << h.lost << ' ' << h.carts << '\n';
+    for (const GuildHunter &h : g.hunters)   // a line of its own: saves without it are read too
+        out << "memory " << h.id << ' ' << h.fell << ' ' << h.last.target << ' ' << (h.last.won ? 1 : 0) << ' ' << h.last.minutes << ' ' << h.last.fell << ' ' << h.last.at << ' '
+            << h.set_at << ' ' << h.set_price << ' ' << h.weapon_at << ' ' << h.weapon_price << '\n';
     return out.str();
 }
 
@@ -318,6 +329,21 @@ bool guild_read(const std::string &text, Guild &g) {
             h.weapon = std::clamp(h.weapon, 0, kTopLevel);
             h.armour = std::clamp(h.armour, 0, kTopLevel);
             read.hunters.push_back(h);
+        } else if (tag == "memory") {
+            GuildHunter h;
+            int won = 0;
+            if (!(in >> h.id >> h.fell >> h.last.target >> won >> h.last.minutes >> h.last.fell >> h.last.at >> h.set_at >> h.set_price >> h.weapon_at >> h.weapon_price)) return false;
+            if (h.last.target < -1 || h.last.target >= static_cast<int>(guild_targets().size())) return false;
+            for (GuildHunter &o : read.hunters)
+                if (o.id == h.id) {
+                    o.fell = h.fell;
+                    o.last = h.last;
+                    o.last.won = won != 0;
+                    o.set_at = h.set_at;
+                    o.set_price = h.set_price;
+                    o.weapon_at = h.weapon_at;
+                    o.weapon_price = h.weapon_price;
+                }
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
