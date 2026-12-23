@@ -833,14 +833,14 @@
             # PSPRECOMP_MHFU_WORLD_FIELD=0, no party and no kill;
             # PSPRECOMP_MHFU_FIELD_SEEN=0, the monster never hits them.
             Name     = 'field_party'
-            Stop     = 15600
+            Stop     = 17500
             FromSave = 'save_trained'
             Script   = '@giadrome_buttons.txt'
             Walk     = '@field_party_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,150,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,220,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13500, 15500)
-            Expect   = @("this quest's monster is party 0's: health 36 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+ at part \d', 'is hit \(attack [0-9A-F]{4}\)',
+            Expect   = @("this quest's monster is party 0's: health 52 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+ at part \d', 'is hit \(attack [0-9A-F]{4}\)',
                          'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there.*the player watched')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
@@ -875,7 +875,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(27000)
-            Expect   = @('monster is party 0''s: health \d+ of 2400', 'party 0 in area 48, 3 of them, fighting', 'hunter \d is hit', 'strikes for \d+ at part \d')
+            Expect   = @('monster is party 0''s: health \d+ of \d{4}', 'party 0 in area 48, 3 of them, fighting', 'hunter \d is hit', 'strikes for \d+ at part \d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },

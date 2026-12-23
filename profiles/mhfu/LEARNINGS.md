@@ -5532,3 +5532,7 @@ MHFU 38/38 (sweep tag lane1).
   times a second.
 - `elderquest` can fail by chance: the hunt bot follows a wandering Popo past
   the scene's end (failed once in the sweep of 02:45, passed again after).
+- **What varies between runs of one scene:** a big monster's full health is rolled
+  by the game (Monoblos 2000, 2400 or 2800), and so is every fight. A scene must
+  not hold an exact figure of it, and must leave time: `field_party` was won in
+  under the 20 seconds after which the player counts as having watched.

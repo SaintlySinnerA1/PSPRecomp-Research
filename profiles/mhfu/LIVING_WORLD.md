@@ -212,7 +212,7 @@ for the row on the other five):
 
 | Criterion | Evidence |
 |---|---|
-| A party hunts the quest's own monster beside the player | `field_party` (three hunters, monster at 36 of 240): slain, objective cleared; control `PSPRECOMP_MHFU_WORLD_FIELD=0`, same script (ph_d): no party, not slain |
+| A party hunts the quest's own monster beside the player | `field_party` (three hunters, monster at 52 of 240; 36 until the scene was made longer): slain, objective cleared; control `PSPRECOMP_MHFU_WORLD_FIELD=0`, same script (ph_d): no party, not slain |
 | The monster fights them, not only the player | pi_v: 19 blows on them in 2,600 vblanks; control `PSPRECOMP_MHFU_FIELD_SEEN=0` (pi_s): none |
 | One state, both ways | `field_left`: 74 at vblank 2400, 51 at 4200, the player goes back to camp at 4555, the party slays it without them on the same health; killed out of sight, the quest is cleared too (pf_f) |
 | Their blows are the game's | pm_g, pm_w: the monster flinches (motion 1030) each time their blows add up to 80: 166 to 82, 82 to 2, 218 to 138 |
