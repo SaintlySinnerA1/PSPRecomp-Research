@@ -35,12 +35,14 @@ and build of each](docs/evidence/README.md)):
 | Modding Monster Hunter: a bigger Pokke Village (December 2026) | | |
 |---|---|---|
 | ![The hot springs](docs/evidence/mhfu/pokke_hot_springs.jpg) | ![The lower lane](docs/evidence/mhfu/pokke_lower_lane.jpg) | ![A livelier village](docs/evidence/mhfu/pokke_crowd.jpg) |
-| Hot springs with a bathhouse, visitors and stalls | The lower lane, a new street beside the village: its upper street and gate | More villagers and hunters, who walk, talk, shop and take quests |
+| Hot springs with a bathhouse, visitors and stalls | The lower lane, a new street beside the village | More villagers and hunters, who walk, talk, shop and take quests |
+| ![A hunter talks about a new armour set](docs/evidence/mhfu/pokke_talk.jpg) | ![A hunter talks in the Guild Hall](docs/evidence/mhfu/hall_talk.jpg) | ![The great steps](docs/evidence/mhfu/pokke_great_steps.jpg) |
+| They talk about what happened to them: this set cost 8000z | The same in the Guild Hall | The great steps down to the springs |
 
 | In motion (previews; click, then "View raw", to download the whole clip) | |
 |---|---|
 | [![A walk through the lower lane](docs/evidence/video/lane_tour.webp)](docs/evidence/video/lane_tour.mp4) | [![The Guild Hall with a turning camera](docs/evidence/video/hall_camera.webp)](docs/evidence/video/hall_camera.mp4) |
-| A walk through the whole lower lane: stalls, basins down the stairs, the upper street and the hot springs, with villagers and visitors about (filmed before the springs were enlarged) | The Guild Hall with the free camera (the original's view is fixed) and a livelier crowd |
+| A walk through the lower lane: the stalls, a talk with a keeper, the great steps and the hot springs, with villagers and visitors about | The Guild Hall with the free camera (the original's view is fixed) and a livelier crowd |
 
 | Coded Arms | |
 |---|---|
@@ -50,8 +52,14 @@ and build of each](docs/evidence/README.md)):
 Crossover experiment: **Dragon Age: Origins** content running inside Coded Arms
 through the Lua mod layer (`profiles/codedarms/mods/`). Models, animations,
 levels and sounds are read at run time from your own installed copy of Dragon
-Age; none of it is in this repository. These are captures from development
-sessions in December 2026, not automated tests.
+Age; none of it is in this repository. These were captured in December 2026
+while developing and with a film camera added to the mod; they are not
+automated tests.
+
+| Dragon Age in Coded Arms, in motion (previews; click, then "View raw", to download the whole clip) | |
+|---|---|
+| [![The High Dragon fights soldiers and the player](docs/evidence/video/dragon_fight.webp)](docs/evidence/video/dragon_fight.mp4) | [![Soldiers against a darkspawn horde](docs/evidence/video/horde_battle.webp)](docs/evidence/video/horde_battle.mp4) |
+| The High Dragon fights a company of soldiers, then the player | Ferelden soldiers against a darkspawn horde, about 230 fighters |
 
 | Dragon Age in Coded Arms | | |
 |---|---|---|

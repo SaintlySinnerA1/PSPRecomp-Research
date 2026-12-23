@@ -7,9 +7,9 @@ at a fixed frame (vblank), then shrunk to the PSP's 480×272 with
 script reach the same frame, so each image can be reproduced with your own
 copy of the game.
 
-Exceptions: the Dragon Age crossover images at the end are development
-captures (1280×720 JPEG), not scripted test frames, and the later JPEGs of
-Monster Hunter keep a larger size.
+Exceptions: the Dragon Age crossover images at the end are JPEGs: three are
+frames of the two filmed runs under Clips, the others development captures,
+not scripted test frames. The later JPEGs of Monster Hunter keep a larger size.
 
 Rules (enforced by `tools/publish_check.js`): only here, at most 300 KB each,
 each listed below. In `video/` at most four short clips of this project's own
@@ -20,14 +20,16 @@ project's code does.
 
 ## Clips
 
-Scripted runs like the pictures, every second frame saved (30 a second), so
-they run at the game's own speed. No sound. GitHub shows the previews; it does
+Scripted runs like the pictures, every frame the game drew saved (30 a second
+in Monster Hunter, 20 in Coded Arms), so they run at the game's own speed. No sound. GitHub shows the previews; it does
 not play the mp4 files on their page: "View raw" there downloads them.
 
 | Clip | Run, vblanks | Shows |
 |---|---|---|
-| <a href="video/lane_tour.mp4"><img src="video/lane_tour.webp" alt="A walk through the lower lane" width="400"></a><br>[`video/lane_tour.mp4`](video/lane_tour.mp4) (preview: `video/lane_tour.webp`) | `film_lane`, 5,480 to 8,420 | The lower lane from the bridge to the hot springs, by the upper street, before the great steps were built (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, `PSPRECOMP_MHFU_VILLAGE=1`, seed 8) |
+| <a href="video/lane_tour.mp4"><img src="video/lane_tour.webp" alt="A walk through the lower lane" width="400"></a><br>[`video/lane_tour.mp4`](video/lane_tour.mp4) (preview: `video/lane_tour.webp`) | `film_tour3`, 5,560 to 8,920 | A walk through the lower lane: the street and its stalls, a talk with a stall keeper about the last hunt, the great steps with their visitors, and the hot springs (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, `PSPRECOMP_MHFU_VILLAGE=1`, seed 8, `PSPRECOMP_MHFU_LIVING_WORLD=1`) |
 | <a href="video/hall_camera.mp4"><img src="video/hall_camera.webp" alt="The Guild Hall with a turning camera" width="400"></a><br>[`video/hall_camera.mp4`](video/hall_camera.mp4) (preview: `video/hall_camera.webp`) | `film_hall`, 6,560 to 8,060 | The Guild Hall with the free camera turned a full circle, its crowd from `PSPRECOMP_MHFU_VILLAGE=1` (seed 1) |
+| <a href="video/dragon_fight.mp4"><img src="video/dragon_fight.webp" alt="The High Dragon fights in Coded Arms" width="400"></a><br>[`video/dragon_fight.mp4`](video/dragon_fight.mp4) (preview: `video/dragon_fight.webp`) | `film_dragon6` (Coded Arms) | Dragon Age's High Dragon fights soldiers inside Coded Arms, then breathes fire at the player, who shoots back. The `dao_dragon` mod, in a copy with a film camera: it places and turns the player, the dragon and the soldiers act by themselves |
+| <a href="video/horde_battle.mp4"><img src="video/horde_battle.webp" alt="Soldiers against darkspawn in Coded Arms" width="400"></a><br>[`video/horde_battle.mp4`](video/horde_battle.mp4) (preview: `video/horde_battle.webp`) | `film_horde5` (Coded Arms), 4,946 to 5,870 | Ferelden soldiers against a darkspawn horde, about 230 fighters at the start, each choosing its own opponent. Same mod, same kind of film camera |
 
 ## Monster Hunter Freedom Unite (ULUS-10391 v1.01)
 
@@ -53,11 +55,14 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | <a href="mhfu/house_backs.jpg"><img src="mhfu/house_backs.jpg" alt="house backs" width="320"></a><br>`mhfu/house_backs.jpg` | `spot_mid`, 4,739; `spot_gate`, 4,701 | The hunter's house from behind with the free camera: above as the game built it (`PSPRECOMP_MHFU_MAP_LOOK=0`), below with the added backs |
 | <a href="mhfu/house_backs_fade.jpg"><img src="mhfu/house_backs_fade.jpg" alt="house backs fade" width="320"></a><br>`mhfu/house_backs_fade.jpg` | `nudge_square`, 5,321, 5,327, 5,333, 5,345 | A shop's back fading in as the camera turns from the game's own view (first picture: that view, unchanged) |
 | <a href="mhfu/pokke_crowd.jpg"><img src="mhfu/pokke_crowd.jpg" alt="Pokke crowd" width="320"></a><br>`mhfu/pokke_crowd.jpg` | `village_crowd`, 9,400 (build of 2026-12-22) | The livelier Pokke Village: more people than the game's own limit of 20 |
-| <a href="mhfu/pokke_lower_lane.jpg"><img src="mhfu/pokke_lower_lane.jpg" alt="Pokke lower lane" width="320"></a><br>`mhfu/pokke_lower_lane.jpg` | `village_upper`, 6,500 and 9,400 (build of 2026-12-22) | The lower lane, a street of our own beside the village: its upper street and its gate |
-| <a href="mhfu/pokke_hot_springs.jpg"><img src="mhfu/pokke_hot_springs.jpg" alt="Pokke hot springs" width="320"></a><br>`mhfu/pokke_hot_springs.jpg` | `village_bath`, 7,800 (build of 2026-12-22) | The lane's hot springs before the great steps: three pools on two levels, the bathhouse, a guest under a parasol, a kept stall |
+| <a href="mhfu/pokke_talk.jpg"><img src="mhfu/pokke_talk.jpg" alt="A hunter talks about a new armour set" width="320"></a><br>`mhfu/pokke_talk.jpg` | run `tk_n`, 6,240 (build of 2026-12-22) | A hunter of the mod in the plaza talks about the set they wear: a Kut-Ku set, 8000z. The lines come from what the simulation recorded of the speaker (`PSPRECOMP_MHFU_LIVING_WORLD=1`) |
+| <a href="mhfu/hall_talk.jpg"><img src="mhfu/hall_talk.jpg" alt="A hunter talks in the Guild Hall" width="320"></a><br>`mhfu/hall_talk.jpg` | run `tk_hall4`, 7,560 (build of 2026-12-22) | The same in the Guild Hall, in a Conga set |
+| <a href="mhfu/pokke_talk_stall.jpg"><img src="mhfu/pokke_talk_stall.jpg" alt="A stall keeper talks" width="320"></a><br>`mhfu/pokke_talk_stall.jpg` | run `film_tour3`, about 6,920 (build of 2026-12-22) | A stall keeper in the lower lane, in the game's own talk box |
+| <a href="mhfu/pokke_lower_lane.jpg"><img src="mhfu/pokke_lower_lane.jpg" alt="Pokke lower lane" width="320"></a><br>`mhfu/pokke_lower_lane.jpg` | run `film_tour3`, about 6,050 (build of 2026-12-22) | The lower lane, a street of our own beside the village, with its stalls and stream |
+| <a href="mhfu/pokke_hot_springs.jpg"><img src="mhfu/pokke_hot_springs.jpg" alt="Pokke hot springs" width="320"></a><br>`mhfu/pokke_hot_springs.jpg` | run `film_tour3`, about 8,470 (build of 2026-12-22) | The hot springs below the great steps, with the bathhouse and a kept stall |
 | <a href="mhfu/pokke_hot_spring_pool.jpg"><img src="mhfu/pokke_hot_spring_pool.jpg" alt="Pokke hot spring pool" width="320"></a><br>`mhfu/pokke_hot_spring_pool.jpg` | `village_bath`, 7,290 (build of 2026-12-22) | The hunter and two bathers in the first pool. The water and steam are the game's own materials |
 | <a href="mhfu/pokke_stair_springs.jpg"><img src="mhfu/pokke_stair_springs.jpg" alt="Pokke stair springs" width="320"></a><br>`mhfu/pokke_stair_springs.jpg` | run `cc_a`, 7,050 (build of 2026-12-22) | Stone basins of hot water step down beside a staircase into a stream; two visitors sit in them, a keepsake stall stands above |
-| <a href="mhfu/pokke_great_steps.jpg"><img src="mhfu/pokke_great_steps.jpg" alt="Pokke great steps" width="320"></a><br>`mhfu/pokke_great_steps.jpg` | run `pc_a`, 6,960 (build of 2026-12-22) | The great steps: a stone stairway down to the hot springs, big pools on their own terraces on one side, a stall on each landing on the other, and the fence and gate that keep them from the street |
+| <a href="mhfu/pokke_great_steps.jpg"><img src="mhfu/pokke_great_steps.jpg" alt="Pokke great steps" width="320"></a><br>`mhfu/pokke_great_steps.jpg` | run `film_tour3`, about 7,640 (build of 2026-12-22) | The great steps: a stone stairway down to the hot springs, stalls and visitors on the landings on one side, big pools on their own terraces on the other |
 | <a href="mhfu/gallery_movies.jpg"><img src="mhfu/gallery_movies.jpg" alt="gallery movies" width="320"></a><br>`mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
 | <a href="mhfu/gather_tools.jpg"><img src="mhfu/gather_tools.jpg" alt="gather tools" width="320"></a><br>`mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
 | <a href="mhfu/aim_bow.jpg"><img src="mhfu/aim_bow.jpg" alt="aim bow" width="320"></a><br>`mhfu/aim_bow.jpg` | `aim_bow_a` | The ranged aim bot: a bow (Hunter's Bow I) held on a Popo every frame by `aim_at`, arrows landing from one spot (`PSPRECOMP_HUNT_AIM`) |
@@ -73,17 +78,18 @@ Build: commit 98468e7. Scenarios: `profiles/codedarms/test/regress.psd1`.
 
 ## Coded Arms × Dragon Age: Origins (crossover mods)
 
-Captured during development sessions, 7–8 December 2026, with the mods in
-`profiles/codedarms/mods/` (`dao_dragon`, `ca_puppets`). Dragon Age content
+Captured in December 2026 with the mods in `profiles/codedarms/mods/`
+(`dao_dragon`, `ca_puppets`): frames of the two films above, and captures
+from the development sessions of 7–8 December. Dragon Age content
 (models, animations, the Mountain Top level, sounds) was loaded at run time
 from a locally installed copy of the game; no Dragon Age files are in this
 repository. Dragon Age: Origins belongs to Electronic Arts / BioWare.
 
 | Image | Shows |
 |---|---|
-| <a href="codedarms/dao_dragon_soldiers.jpg"><img src="codedarms/dao_dragon_soldiers.jpg" alt="dao dragon soldiers" width="320"></a><br>`codedarms/dao_dragon_soldiers.jpg` | The High Dragon and Dragon Age soldiers fighting in a Dragon Age level, with the Coded Arms HUD and pistol |
-| <a href="codedarms/dao_dragon_fire.jpg"><img src="codedarms/dao_dragon_fire.jpg" alt="dao dragon fire" width="320"></a><br>`codedarms/dao_dragon_fire.jpg` | The dragon breathing fire (a mod sprite effect using Dragon Age's flame texture) |
+| <a href="codedarms/dao_dragon_soldiers.jpg"><img src="codedarms/dao_dragon_soldiers.jpg" alt="dao dragon soldiers" width="320"></a><br>`codedarms/dao_dragon_soldiers.jpg` | The High Dragon and Dragon Age soldiers fighting in a Dragon Age level, with the Coded Arms HUD and pistol (from `film_dragon6`) |
+| <a href="codedarms/dao_dragon_fire.jpg"><img src="codedarms/dao_dragon_fire.jpg" alt="dao dragon fire" width="320"></a><br>`codedarms/dao_dragon_fire.jpg` | The dragon breathing fire, a mod sprite effect using Dragon Age's flame texture (from `film_dragon6`) |
 | <a href="codedarms/dao_dragon_war.jpg"><img src="codedarms/dao_dragon_war.jpg" alt="dao dragon war" width="320"></a><br>`codedarms/dao_dragon_war.jpg` | "Dragon War" scenario: the dragon against an army of soldiers on the mountain |
 | <a href="codedarms/dao_puppets_retarget.jpg"><img src="codedarms/dao_puppets_retarget.jpg" alt="dao puppets retarget" width="320"></a><br>`codedarms/dao_puppets_retarget.jpg` | Coded Arms soldier models playing retargeted Dragon Age animations (labels above each); a Dragon Age soldier on the left plays the original |
-| <a href="codedarms/dao_darkspawn_horde.jpg"><img src="codedarms/dao_darkspawn_horde.jpg" alt="dao darkspawn horde" width="320"></a><br>`codedarms/dao_darkspawn_horde.jpg` | Ferelden soldiers against a darkspawn horde (hurlocks and genlocks); unit counts at the top |
+| <a href="codedarms/dao_darkspawn_horde.jpg"><img src="codedarms/dao_darkspawn_horde.jpg" alt="dao darkspawn horde" width="320"></a><br>`codedarms/dao_darkspawn_horde.jpg` | Ferelden soldiers against a darkspawn horde, hurlocks and genlocks (from `film_horde5`) |
 | <a href="codedarms/dao_archers.jpg"><img src="codedarms/dao_archers.jpg" alt="dao archers" width="320"></a><br>`codedarms/dao_archers.jpg` | Archers with Dragon Age bows and quivers; the horde in the distance |
