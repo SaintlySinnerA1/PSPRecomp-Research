@@ -634,3 +634,31 @@ reuse. Coded Arms training used no skin calls in the measured window.
 Both GE suites passed 25/25 and both profile suites passed 19/19.
 The game runs were targeted profiling segments, without a full
 scenario sweep. No game rebuild or regeneration needed for #22.
+
+### 23. DX12 skin record reuse (done 2026-12-23, bdb65f0)
+
+[Validation and timings](FRAMEWORK_RESEARCH.md#dx12-skin-record-reuse)
+on 4095ea3 including 6c69f2f. DX12 now compares the complete previous
+skin record in the current buffer. A match reuses its offset. Vertices,
+indices and draw order are unchanged. Rejected draws do not replace
+the previous record. Set `PSPRECOMP_DX12_SKIN_REUSE=0` for a control.
+
+Both GE suites passed 28/28 and both profile builds passed 19/19.
+The [offscreen tests](TESTING.md#dx12-skin-record-reuse) checked shader
+inputs and exact readback through reset and replay. Deliberately
+reversing either expected mode failed the storage checks. Matching
+village runs transferred about 45% fewer bytes on both routes.
+The single uncontended crowd pair had different entry timing. After
+aligning the burst, the median was 18.6 ms on versus 22.6 ms off.
+Small live pixel differences also occurred between unchanged runs.
+
+Coded Arms passed 2/2. MHFU passed 52/53 initially, with all 756,158
+presentations across both games and all 119 requested captures.
+`field_party` missed the hunter-hit line while the party still killed
+the Giadrome. The disabled control also missed it. An unchanged enabled
+rerun passed when hunter 3 took a hit at 4581. No test was relaxed.
+
+For Opus, review the shared backend and rebuild both games after
+merging. No regeneration needed. Consider separating the incoming-hit
+assertion from the kill scenario now that hunters defend themselves.
+No profile changes on this branch for #23.
