@@ -151,7 +151,7 @@ if(PSPRECOMP_BUILD_TESTS)
     if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
         option(PSPRECOMP_TEST_GE "Build the offscreen software and DX12 texture tests" OFF)
         if(PSPRECOMP_TEST_GE)
-            add_executable(texture_reuse tests/texture_reuse.cpp
+            add_executable(texture_reuse tests/texture_reuse.cpp tests/dx12_skin.cpp
                 host/psp/ge_renderer.cpp host/psp/ge_gpu_backend_dx12.cpp)
             target_compile_definitions(texture_reuse PRIVATE PSPRECOMP_GE_TEXTURE_TEST=1)
             target_include_directories(texture_reuse PRIVATE
@@ -163,6 +163,24 @@ if(PSPRECOMP_BUILD_TESTS)
             set_tests_properties(texture_t8_serial PROPERTIES ENVIRONMENT "PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE=0")
             add_test(NAME texture_software COMMAND texture_reuse)
             add_test(NAME texture_dx12 COMMAND texture_reuse --dx12)
+            add_test(NAME skin_dx12 COMMAND texture_reuse --skin)
+            add_test(NAME skin_dx12_indexed COMMAND texture_reuse --skin --indexed)
+            add_test(NAME skin_dx12_off COMMAND texture_reuse --skin-off)
+            set_tests_properties(skin_dx12 PROPERTIES ENVIRONMENT
+                "PSPRECOMP_DX12_CLEAR_DISPLAY=1;PSPRECOMP_DX12_NATIVE_INDEXED_DRAW=0")
+            set_tests_properties(skin_dx12_indexed PROPERTIES ENVIRONMENT
+                "PSPRECOMP_DX12_CLEAR_DISPLAY=1;PSPRECOMP_DX12_NATIVE_INDEXED_DRAW=1;PSPRECOMP_DX12_SKIN_REUSE=1")
+            set_tests_properties(skin_dx12_off PROPERTIES ENVIRONMENT
+                "PSPRECOMP_DX12_CLEAR_DISPLAY=1;PSPRECOMP_DX12_NATIVE_INDEXED_DRAW=0;PSPRECOMP_DX12_SKIN_REUSE=0")
+            add_test(NAME texture_dx12_reserve COMMAND texture_reuse --reserve)
+            add_test(NAME texture_dx12_reserve_off COMMAND texture_reuse --no-reserve)
+            add_test(NAME texture_dx12_committed COMMAND texture_reuse --no-reserve)
+            set_tests_properties(texture_dx12_reserve PROPERTIES
+                ENVIRONMENT "PSPRECOMP_DX12_TEXTURE_HEAPS=1;PSPRECOMP_DX12_TEXTURE_RESERVE=1")
+            set_tests_properties(texture_dx12_reserve_off PROPERTIES
+                ENVIRONMENT "PSPRECOMP_DX12_TEXTURE_HEAPS=1;PSPRECOMP_DX12_TEXTURE_RESERVE=0")
+            set_tests_properties(texture_dx12_committed PROPERTIES
+                ENVIRONMENT "PSPRECOMP_DX12_TEXTURE_HEAPS=0;PSPRECOMP_DX12_TEXTURE_RESERVE=1")
         endif()
     endif()
     find_program(PSPRECOMP_PWSH NAMES pwsh powershell)
@@ -244,6 +262,8 @@ if(PSPRECOMP_BUILD_TESTS)
             add_test(NAME overlay_identity COMMAND overlay_identity WORKING_DIRECTORY "${overlay_dir}")
             add_test(NAME overlay_overlap COMMAND overlay_identity --overlap WORKING_DIRECTORY "${overlay_dir}")
         endif()
+        add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_pacing.js")
         add_test(NAME compare_shots COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_shots.js")
         add_test(NAME compatibility_audit COMMAND "${PSPRECOMP_NODE}"

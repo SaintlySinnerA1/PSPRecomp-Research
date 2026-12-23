@@ -526,6 +526,441 @@ pitch guard explains why fewer pixels use the table than in the earlier
 prototype. The comparison covers decoded bytes only. The whole-frame
 variations above remain unexplained.
 
+### DX12 texture reserve
+
+The DX12 backend prepares at most one unused image after a real frame
+with no pending texture uploads and less than 4 ms spent finishing the
+frame so far. The time check covers submission and presentation work,
+not the full guest frame. It cannot guarantee a frame deadline. The
+reserve holds up to 48 images at 64 × 64 and 24 at 128 × 128. With
+a maximum block size of 64 KiB this bounds the reserved heap space at
+4.5 MiB. No heap is created to fill it.
+
+Only square, single-level RGBA8 uploads of the matching size can take
+an image. Each image starts in COPY_DEST. It has never been submitted,
+has no descriptor and holds no valid pixels. Taking it transfers the
+heap block and resource to the normal upload path, including the
+aliasing barrier, copy, transition, descriptor and fence retirement.
+Nothing returns from the texture cache to the reserve. A required
+allocation that cannot fit drops the unused images, retries and only
+then may grow the heaps. Pressure or a failed preparation stops further
+preparation for that backend lifetime. A miss still uses normal placed
+allocation with committed fallback.
+
+**Method.** Repeat the headless 3900-vblank village protocol above.
+Use `PSPRECOMP_DX12_TEXTURE_RESERVE=0` as the same-binary control,
+1 to enable and 2 for separate traces. Measure the slower picture at
+3695 or 3697 (each includes the next vblank) and also retain the picture
+with the highest GE time in 3650–3789. Those can now be different.
+Use identical scripts, private saves, no screenshots, no host input
+or audio and one game at a time. These are CPU-side timings on one PC.
+
+**Initial series on c952316, 2026-12-22.** Times in ms. The baseline
+was built before editing the backend. In order, the crowd runs used
+baseline, on, on, off, off, on, on, baseline. The old route used
+baseline, on, on, baseline. Both ended with a separate trace.
+
+| Route | Baseline burst | Reserve off | Reserve on |
+| --- | ---: | ---: | ---: |
+| Crowd | 36.5 / 31.1 | 31.0 / 34.5 | 20.2 / 24.1 / 26.4 / 35.0 |
+| Original | 35.6 / 25.1 | — | 25.4 / 35.7 |
+
+On the crowd route the median burst was 25.3 ms with the reserve
+and 32.7 ms with it disabled. The largest GE time shifted to 3723 in
+one enabled run (23.3 ms picture). The original route showed no clear
+gain and a 69.6 ms picture at 3703 in one enabled run. That run had
+no trace, so the cause is unknown. Earlier pictures through 3649 had
+2–3 misses of 33.3 ms per enabled crowd run against three per disabled
+run. The original route had 3–5 against 2–4 in its baseline.
+
+Both traces used 59 prepared images at 3695. By 3900 the crowd run
+had prepared 139 and used 67. The old route prepared 146 and used
+74. Each retained 72. Total preparation was 7.77 and 9.66 ms across
+the runs, with individual maxima of 0.201 and 0.233 ms. The only
+measurable preparation picture over budget was 36.9 ms at vblank 13
+on the old route. The frame log starts at 2, so the first preparation
+has no full picture timing.
+
+**Follow-up on b3ce3d3, 2026-12-23.** The newer crowd and field
+build used the same binary with the reserve off, on, on, off and then
+two traces per route. One game started during the first enabled crowd
+run. We excluded that pair (48.2 ms off, 44.9 ms on) and repeated it
+off then on. Compare within pairs because machine load changes between
+runs. The burst also had the highest GE time in this window in all
+retained runs. Times in ms for the picture including the next vblank.
+
+| Route and pair | Off | On | Saved | At 3703 off / on |
+| --- | ---: | ---: | ---: | ---: |
+| Crowd, on then off | 48.5 | 35.9 | 12.6 | 24.3 / 26.2 |
+| Crowd, replacement | 40.0 | 30.6 | 9.4 | 16.7 / 24.1 |
+| Original, off then on | 41.4 | 32.0 | 9.4 | 23.9 / 19.0 |
+| Original, on then off | 39.6 | 31.5 | 8.1 | 15.4 / 17.4 |
+
+The 69.6 ms spike at 3703 did not recur. The later picture was slower
+with the reserve in three pairs, although all eight samples at 3703
+were under budget. Among earlier pictures through 3649, the crowd had
+seven over budget per disabled run and eight and seven when enabled.
+The original route had six and seven in either mode. This small sample
+cannot rule out moving some cost earlier or later.
+
+The four traces each recorded 59 hits at 3695. Individual preparations
+took at most 0.721 ms. Total preparation per run was 12.9–14.4 ms,
+including 72 images still unused at the stop. Some frames were already
+slow despite a short submission. At 11 and 13 in all four traces and
+3775 in one, the paired pictures exceeded budget by more than the
+measured preparation time. A short submission alone cannot identify
+an idle frame. Watch total work and later frames when comparing on
+other GPUs. The [offscreen tests](TESTING.md#dx12-texture-reserve)
+cover the reserve, pressure cleanup and fallback paths.
+
+### Frame pacing and reserve use
+
+Follow-up on 2026-12-23. Commit c8cd0e8 combines the reserve from
+eb7d527 with the ledge work from c2dea31. Use the
+[frame pacing analyzer](TESTING.md#frame-pacing-and-texture-reserve-logs)
+on the stderr logs. Timings below are host wall time on one PC. Keep
+the reserve on and off measurements separate from the more expensive
+phase diagnostics. Only use runs without overlapping games for timing
+comparisons.
+
+**Longer routes.** We ran the normal scripts with private saves and
+reserve trace mode 2. We disabled host input, frame limiting, audio
+and the visible window. The village and training runs also had frame,
+GE phase and GPU diagnostics and no screenshots. We extended training
+to 12,000 vblanks without changing its script. The ledge regression retained its normal
+screenshot. Other games ran during parts of village, ledge and
+the tail of training. Use these traces for counts and locating spikes.
+Exclude overlapping runs from speed comparisons. The last three columns count
+images at 64 × 64 / 128 × 128.
+
+| Scenario | Stop | Prepared | Taken | Lowest stock after first fill |
+| --- | ---: | ---: | ---: | ---: |
+| MHFU village | 11,500 | 120 / 45 | 72 / 21 | 8 / 5 |
+| MHFU village_crowd | 9,500 | 134 / 44 | 86 / 20 | 8 / 5 |
+| MHFU field_ledge | 14,000 | 133 / 74 | 85 / 50 | 22 / 5 |
+| Coded Arms training | 12,000 | 50 / 58 | 2 / 34 | 46 / 0 |
+
+Every run ended with 48 small and 24 larger images at the last event.
+Those are the images still available at that point. The minima are
+independent per size. Coded Arms took only two small images but
+emptied the large bucket at 2395, three
+vblanks after taking 15 large images. Its last preparation was at 2497.
+The crowd took 59 images at 3695 and last drew from the reserve at
+8301. Smaller caps could lose coverage.
+The trace counts actual hits. It does not measure unmet demand.
+
+**The 69.6 ms picture.** In the archived log the pair at 3703–3704
+took 69,591 µs. It included 46,666 µs of GE work, 3,860 µs of present
+time and no recorded file I/O or async visibility wait. GE work
+overlaps the host. There was no reserve or phase trace for that run,
+so those counters cannot identify the cause. The preceding pair at
+3701 was already slow at 34.1 ms. Of 28 uninstrumented or reserve-trace
+runs from the two #20 series (including noisy controls), only this
+sample exceeded 35 ms at 3703.
+
+In the new original village trace with the reserve off, the picture
+at 3703 took 16.1 ms, with 12,423 draws and zero texture uploads.
+In the crowd trace it took 27.8 ms, with 14,847 draws, zero uploads,
+and one 116 µs preparation. The crowd's GE work included 5.5 ms in
+setup, 6.5 ms accumulating draws and 9.8 ms in the remaining list
+work. At 3695 that same run had 68 uploads and 59 reserve hits.
+The earlier peak around 3512 is a different event under black.
+Investigate the repeated draw and list processing if the later
+pictures stay slow. More measurements are needed to explain the
+original outlier.
+
+**Refill cost.** In the crowd trace, 46 preparations during the 48
+two-vblank pictures from 3695 through 3790 took 6.263 ms in total.
+The median was 129 µs and the maximum was 250 µs. Eleven pictures
+exceeded 33.3 ms. Nine included preparation, but even subtracting its
+entire duration would have brought none within budget. In training,
+36 refills from 2320 through 2497 took 4.991 ms in total with a median
+of 133 µs and a maximum of 227 µs. These are instrumented measurements.
+Preparation can overlap host work.
+
+**Private adaptive tests.** We tried two policies in separate test
+builds. Neither changes the shared backend.
+
+1. After at least eight hits in a frame, skip the next eight eligible
+   preparations unless either size has fewer than four images left.
+   Run the original village script to 3900 in two blocks, each ordered
+   current / pause / pause / current. Exclude three runs that overlapped
+   other games. With phase and reserve logging off, the sums across
+   3695–3790 were 788, 1034 and 847 ms with immediate refill and 832
+   and 950 ms with the pause. Only one intact pair remained (1034 vs
+   832 ms, including 30.6 vs 17.9 ms at 3703). The ranges overlap.
+   Separate traces through 4100 showed the pause moved the first refill
+   from 3697 to 3713. Both prepared 147 images and used 75. At 3717
+   the pause left three small images available versus eight normally.
+   Both policies missed two large requests at 2395 and one at 2398
+   in Coded Arms. Only the private builds counted these empty buckets.
+   Normal allocation handled all three.
+2. Start with targets of 36 small and 24 large images. If the first
+   eligible request is small, switch to the usual 48 / 24. Otherwise
+   use 36 / 27. Both final targets represent 2.25 MiB of pixels before
+   allocation alignment. In training through 3200, the same executable
+   recorded 36 hits and three misses with fixed targets versus 39 hits
+   and zero misses with this policy. Both MHFU routes through 4150
+   selected 48 / 24, with 59 hits in the burst at 3697 (original) or
+   3695 (crowd) and no empty buckets on request. A large first request
+   would have left at most 36 of the 40 small images the village needed.
+
+Keep the current targets and immediate refill. The three extra hits
+have no demonstrated timing benefit. More routes would be needed to
+trust the first request as a predictor of later demand.
+
+**Coded Arms.** Nonzero GE calls in training from 4500 through
+12,000 occurred every three vblanks in both runs. Compare 2,500
+complete pictures from 4500 to 11999 using span 3. The natural
+50 ms interval and the requested 33.3 ms CPU budget are different
+tests. With reserve tracing, median / p99 were 10.1 / 22.0 ms, with
+two pictures above 33.3 ms and one above 50 ms. The disabled control
+gave 9.4 / 18.5 ms and no overruns. The last traced reserve event
+preceded the window. The largest picture in the traced run was
+234.4 ms at 5811. GE time was 3.1 ms including 0.33 ms in texture
+upload work. The control took 10.3 ms at 5811. These runs do not
+isolate the source of the spike or establish a reserve penalty.
+
+**Startup control.** The first traced training run spent 27.234 s in
+vblank 47, including 0.604 ms of GE work. The preceding console lines
+showed mod initialization. In separate 90-vblank controls use the same
+training script, reserve mode 1, frame timing only and the same Lua
+probe. Point `PSPRECOMP_MODS_DIR` at scratch copies of the four mod
+scripts and change only their local `disabled.txt`. Confirm loaded
+names in stderr. Run the three subsets in the order below and then
+in reverse. A separate empty-directory control took 10 and 6 ms.
+
+| Loaded subset | Vblank 47 (ms) |
+| --- | ---: |
+| Everything except `dao_ogre` | 55 / 16 |
+| Only `dao_ogre` | 319 / 297 |
+| All four | 325 / 347 |
+
+On this installation `profiles/codedarms/mods/dao_ogre/mod.lua` loads a
+model and creates an instance as soon as the script runs. This accounts
+for most of the repeatable startup delay. The 27-second outlier did not
+repeat. The controls cannot establish its full cause. A separate profile
+experiment could defer the model until a command needs it, measuring
+both startup and first use. The profile and user settings were left intact.
+
+### GE draws and display lists
+
+Measured 2026-12-23 on bd80510, including c2dea31. The village spent
+about 90% of GE time inside the renderer. Thousands of tiny strips
+reached it even when the final GPU submission was small. Keep DX12
+batch merging on. Focus further work on the data prepared per strip.
+
+**Where the time went.** In the crowd picture at 3703–3704, GE time
+was 17.722 ms. Setup took 4.035 ms, vertex decode 1.296 ms and
+accumulation 5.265 ms. There were no uploads. The host reported
+7.124 ms of `list_us`, the residual after subtracting those counters
+and the other named phases. A timer around the whole renderer measured
+16.006 ms. That leaves 1.716 ms outside the renderer, including command
+dispatch, other list work and timing overhead. The other 5.408 ms of
+the residual was inside draws. For example, the existing accumulation
+timer starts after gathering sparse vertices, building the skin record
+and expanding strip indices. Optimizing command dispatch alone cannot
+recover the entire residual.
+
+Use the [GE summary](TESTING.md#frame-pacing-and-texture-reserve-logs)
+to inspect normal phase logs. For the additional measurements, a private
+build timed `render_ge_primitive` from function entry through all returns
+with a separate `PhaseTimer`. Sum nanoseconds per vblank before converting
+to microseconds. Count the primitive type, vertex count, draw descriptor
+cache hits and accepted GPU skin calls at their respective branches.
+Read the change in `ge_gpu_backend_report().gpu_batches` once per
+vblank and group it with the draw vblank and following presentation.
+The ordinary log has only the whole-run batch count in stdout. The
+extra counters stayed in the research build.
+
+**Same scripts, different workloads.** Use scratch saves, no screenshots,
+no live input, window, audio or limiter. Enable frame, GE phase and GPU
+timing. Stop both village scripts at 3850 and training at 4900. Compare
+72 pictures of two vblanks from 3701 through 3844 in each village run
+and 133 of three from 4500 through 4898 in training. Compute time shares
+from sums. Some traces overlapped other games, so these are workload
+descriptions only. Diagnostic timers add overhead.
+
+| Route | Renderer calls | Vertices per call | Command words | DX12 batches | Pictures with zero uploads | GE time in renderer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Village | 862,467 | 4.9 | 3,053,244 | 11,699 | 71 | 90.5% |
+| Village crowd | 1,019,843 | 5.0 | 3,989,444 | 12,755 | 72 | 90.1% |
+| Coded Arms training | 49,675 | 60.0 | 3,186,588 | 24,943 | 133 | 76.3% |
+
+Training used no GPU skin calls in this interval. Its median picture
+spent 1.842 ms on vertex decode. It also illustrates why renderer
+calls and logical draws differ. Consecutive triangle lists can fold
+before rendering. The two village routes predominantly used indexed
+strips. The crowd had 1,009,224 strips and 821,555 calls with at most
+six vertices. The descriptor cache already hit 951,876 times.
+
+**Merge control.** At 3703, 14,687 of 14,847 crowd calls were strips.
+The skin path expands each strip separately with alternating winding,
+then passes triangle lists to the backend. With merging enabled,
+14,847 calls produced 183 batches. With
+`PSPRECOMP_DX12_BATCH_MERGE=0`, they produced 14,847. Both had 44,729
+triangles. Across the window the split run produced 1,019,843 batches
+and the original village produced 862,467. The command, draw, vertex
+and triangle totals matched their merged controls. Concatenating the
+raw strips would introduce triangles between them.
+
+With only frame timing enabled on the normal executable, a crowd run
+with merging and a second without gave median wall times of 18.679 and
+28.019 ms in that window. Median presentation time went from 1.500 to
+9.145 ms and pictures above 33.3 ms went from zero to seven. Exclude
+the reverse pair because another game started during its second run.
+A single pair gives only a preliminary estimate.
+
+**What repeats.** Compare the length and all bytes of each accepted
+skin draw record to the previous accepted record in the same vblank.
+These records contain shader inputs including world and bone matrices,
+material and lighting. Vertex bytes and indices are separate.
+
+| Route | Accepted records | Exact repeats | Repeated bytes | Different despite same draw revision |
+| --- | ---: | ---: | ---: | ---: |
+| Village | 861,376 | 799,008 | 170,585,472 | 18,892 |
+| Village crowd | 1,018,752 | 929,616 | 211,688,832 | 26,292 |
+
+The draw revision alone is unsafe as a reuse key. In particular,
+transform data can change without invalidating the draw descriptor.
+
+**Private reuse experiment.** A second test executable kept the same
+rendering path and selected reuse with a switch. On a successful skin
+draw remember the record length. For the next draw, fetch the last
+record's offset from the previous pair of references in the current
+skin buffer. Require a nonempty reference array, matching length,
+an in-bounds range and a byte-for-byte match before reusing that
+offset. Always append fresh vertex data and references. Leave indices,
+stream advancement, strip winding, state checks and batch boundaries
+alone. This still builds the record and does not remove draw calls.
+The experiment changes the amount of data appended to `skin_data`
+and copied into the upload buffer at frame submission.
+
+**Transfer and image checks.** In runs through 3850 with the same
+burst at 3695, compare the backend's whole-run `transfer_bytes`.
+This cumulative counter measures bytes the host reports transferring.
+It cannot establish peak VRAM or physical bus traffic. The reductions matched the omitted record
+bytes exactly. Each pair had equal vertex, triangle, draw and batch
+totals. Repeating with `PSPRECOMP_GE_ASYNC=0` yielded the same record
+counts and bytes omitted.
+
+| Route | Reused / accepted | Transfer bytes off | Transfer bytes on |
+| --- | ---: | ---: | ---: |
+| Village | 1,328,623 / 1,441,362 | 732,952,128 | 404,343,952 |
+| Village crowd | 1,470,723 / 1,612,478 | 832,333,888 | 459,030,688 |
+
+Capture 3696, 3704, 3718, 3800 and 3844 in both modes. The first
+pairs differed across most of the image at fade-in. One run per pair
+hit the burst at 3697. In a fresh control, capture the neighboring
+pictures too. All five shots from the delayed village run matched
+the control two vblanks earlier. Use runs with the same burst and
+draw counts for direct comparisons.
+
+In those matched asynchronous runs, two of five village images and
+four of five crowd images differed. The changed images differed at
+6–64 pixels out of 1,175,040. Synchronous comparison still found
+differences in four village and two crowd images, up to 69 pixels.
+Repeated controls varied around the same two small areas near
+(430, 314) and (985, 414), but did not reproduce every difference
+at the same vblank. Pixel equivalence remains unverified.
+
+**Timing control.** Run the crowd script through 3850 in the same
+private binary in order off, on, on, off. Frame timing only, without
+screenshots, phase timers or overlapping games. All four hit the burst
+at 3695 and recorded the same draw and batch counts. For the 72
+pictures from 3701 through 3844, nearest-rank times in milliseconds
+were as follows.
+
+| Pair | Median off / on | p95 off / on | Window total off / on |
+| --- | ---: | ---: | ---: |
+| Off first | 20.085 / 13.846 | 26.060 / 17.536 | 1440 / 1029 |
+| On first | 18.077 / 14.145 | 22.177 / 21.750 | 1293 / 1114 |
+
+All four windows stayed under 33.3 ms per picture. This measures a
+steady stretch after the initial uploads. Two pairs on one machine
+cannot establish a general speedup or explain a rare stall.
+
+Keep the experiment private for now. Next, replay fixed skin inputs
+offscreen and compare the record and vertex bytes each reference
+resolves to, including changed matrices, buffer resets, rejected
+draws, sparse indices and frame replay. Require identical readback
+on those inputs before considering a runtime change. The first ten
+game captures alone would have given a misleading result.
+
+### DX12 skin record reuse
+
+Implemented on 2026-12-23 after the [private experiment](#ge-draws-and-display-lists).
+The shared backend now stores one copy of a run of identical skin
+records. Each vertex still has its own byte offset into the raw PSP
+vertex stream. No change to the shader, index expansion, draw order,
+batch merging or replay format. Set `PSPRECOMP_DX12_SKIN_REUSE=0`
+before startup to restore one copy per draw.
+
+**Lifetime.** The previous record's offset comes from the last pair
+of vertex references in the current buffer. Require equal sizes and
+a valid range before comparing all encoded bytes. A matching matrix
+revision or material alone would be insufficient. Save an offset
+across vector growth. Update the length only after a successful
+submission and clear it with the frame. A rejected draw rolls back
+without changing the previous record. Saved frames contain the
+references and data together, and replay does not append new records.
+
+**Fixed input validation.** The [offscreen tests](TESTING.md#dx12-skin-record-reuse)
+ran the actual vertex shader with expanded indices, native indices
+and a disabled control. They checked the record and vertex bytes
+addressed by each reference and compared the full 480 × 272 output.
+Cases include a sparse quad, a run of three identical records, a bad
+index, a longer record with the same prefix, bone and material changes,
+and direct triangles differing at a late light component. Reuse and
+independent storage produced identical pixels, also after resetting
+the frame and replaying with an identity camera. Intentionally
+reversing the expected modes failed both storage checks.
+
+**Rebuilt MHFU.** Use the same executable with reuse at its default,
+disabled, then back at default. Run the original village and crowd
+scripts to 3850 with private saves, no window, limiter, audio or live
+input. Take 15 captures per run, at the even vblanks immediately
+before, at and after 3696, 3704, 3718, 3800 and 3844. These are
+separate from timing. Draw, triangle and batch counts matched within
+each route. The backend reported these whole-run totals.
+
+| Route | Draws | Triangles | Batches | Transfer bytes off | Transfer bytes on |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Village | 1,557,554 | 4,902,744 | 40,313 | 732,952,128 | 404,343,952 |
+| Village crowd | 1,728,670 | 5,500,591 | 41,471 | 832,333,888 | 459,030,688 |
+
+Both enabled runs agreed on the totals. The roughly 45% reduction
+measures cumulative bytes reported by the backend. The live game
+is not pixel deterministic. Comparing enabled to disabled changed
+6 of 15 village captures and 8 of 15 crowd captures, at most 65 of
+1,175,040 pixels, all inside x=421–439 and y=311–319. Comparing enabled
+to enabled changed 7 and 5 respectively. The same area varied, plus
+a second small area in two crowd shots. The repeat did not reproduce
+every difference at the same vblank. The evidence for identical output
+with fixed inputs comes from the offscreen tests.
+
+**Timing.** Two crowd pairs ran without captures and with frame timing
+only. Exclude the first pair due to other games running. In the second
+pair the heavy entry picture began at 3697 with reuse and 3695 without.
+Align 72 two-vblank pictures starting six vblanks after each burst.
+Median host time was 18.582 ms enabled and 22.609 ms disabled, with
+p95 of 24.454 and 33.003 ms. Different entry timing changed the
+whole-run draw count. Treat this single aligned pair as preliminary.
+It does not measure a speedup during the burst itself.
+
+**Regression.** Built on 4095ea3 including the field tests from
+6c69f2f. The two GE configurations passed 28/28 each and both game
+configurations passed 19/19 each. Coded Arms passed 2/2. MHFU passed
+52/53 initially. All 55 runs reached their targets, with 756,158
+presentations and all 119 requested screenshots. Ten scenarios used
+a hidden test display. The harness used scratch saves and no live input.
+
+In `field_party` the party killed the Giadrome without the expected
+hunter-hit message. The same expectation failed on a separate run
+with reuse disabled. With the original settings restored the scenario
+passed, with hunter 3 hit at 4581. That event varies across runs.
+No scenario or expectation was changed.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

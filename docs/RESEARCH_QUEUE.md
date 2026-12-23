@@ -550,3 +550,115 @@ preload and shared DX12 heaps. Placed resource calls took 11–13 ms
 in the crowd burst versus under 0.1 ms for the block search. Test
 preparing empty resources early for the 59 of 68 calls using single-level
 64 × 64 or 128 × 128 images before considering any backend change.
+
+### 20. DX12 texture reserve (done 2026-12-23, eb7d527)
+
+[Timing and controls](FRAMEWORK_RESEARCH.md#dx12-texture-reserve)
+show that 59 out of 68 creations moved out of the first village burst.
+The four paired follow-ups on b3ce3d3 saved 8.1–12.6 ms each. One
+enabled picture still took 35.9 ms. The first series on c952316 was
+mixed, including an unexplained later 69.6 ms picture at 3703.
+This redistributes work. It can spend time on images that go unused.
+
+The reserve uses existing heap space for up to 72 never-submitted
+images (4.5 MiB maximum). It releases them before growing a heap
+under pressure. No profile data, retired images or live descriptors
+enter the reserve. Disable with `PSPRECOMP_DX12_TEXTURE_RESERVE=0`
+or set 2 for a separate trace.
+
+Both GE builds passed 24/24 including capacity, pressure, shutdown,
+readback and the disabled and committed controls. Intentionally
+reversing the requested reserve mode failed both negative controls.
+Both game builds passed 18/18. With isolated saves, no live input or
+audio and a hidden test display for ten scripted cases, Coded Arms
+passed 2/2 and MHFU 50/50 on b3ce3d3. All 708,158 presentations matched
+their targets. After integrating 7d694c0 in a337103, MHFU CTest passed
+18/18 and the additional `field_ranged` scenario passed at 16,500.
+
+For Opus, review the shared backend and rebuild both games after
+merging. No regeneration is needed. Compare the control on other
+hardware before assuming a stable 33.3 ms transition. The next
+measurement should cover the cost of refilling after the burst,
+especially around 3703, and how much of the reserve gets used in
+longer sessions.
+
+### 21. Frame pacing and reserve use (done 2026-12-23, efe8d18)
+
+[Long traces and controls](FRAMEWORK_RESEARCH.md#frame-pacing-and-reserve-use)
+on c8cd0e8 include Opus's c2dea31. Use the new
+[offline analyzer](TESTING.md#frame-pacing-and-texture-reserve-logs)
+to group consecutive vblanks at the observed cadence. It keeps GE
+worker time separate from host wall time.
+
+Keep #20's immediate refill and 48 / 24 targets. In 48 crowd pictures,
+46 refills took 6.26 ms total, at most 0.25 ms each. None of the 11
+overruns could be explained by that cost alone. The 69.6 ms outlier at
+3703 did not recur. Pausing refill left less stock and the timing
+sample was inconclusive. Choosing targets from the first request
+covered three extra large images in training, with no demonstrated
+speedup. Neither experiment entered the runtime.
+
+Both GE suites passed 25/25 and both profile suites passed 19/19.
+Targeted runs covered village, village_crowd, field_ledge and training.
+The ledge regression passed at 14,000 with three hunters climbing
+and jumping. No full scenario sweep for this tooling change.
+
+For Opus, review the results alongside #20. No additional game rebuild
+or regeneration for #21 alone. If village stalls persist, measure draw
+setup and list processing around the first busy pictures. Separately,
+Coded Arms loads the `dao_ogre` model on startup. With that mod alone,
+vblank 47 took 297–319 ms. Consider measuring deferred loading through
+first use. The isolated 27-second stall remains unexplained.
+
+### 22. GE draws and display lists (done 2026-12-23, a30cde7)
+
+[Measurements, controls and reproduction](FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists)
+on bd80510, before the field changes in 6c69f2f. Use
+`tools/test/frame_pacing.js --ge` with frame and GE phase diagnostics.
+The crowd at 3703 spent 16.0 of 17.7 ms of GE time inside the renderer.
+The residual called `list_us` includes 5.4 ms of work inside draws.
+Keep DX12 batch merging on. It turned 14,847 calls into 183 batches
+with the same triangle count as the disabled control.
+
+In a private test, reusing identical skin records reduced reported
+transfer bytes by about 45% across both village routes. Two pairs
+saved 3.9–6.2 ms on the median crowd picture after the burst. Using
+the draw revision alone would have missed 26,292 record changes in
+72 pictures. A two-vblank shift affected the first capture comparison.
+After matching draw counts, small pixel differences remained even
+with synchronous rendering. Unchanged controls varied too.
+
+For Opus, the prototype stays out of the runtime. Verify identical
+shader inputs and fixed offscreen readback before integrating any
+reuse. Coded Arms training used no skin calls in the measured window.
+Both GE suites passed 25/25 and both profile suites passed 19/19.
+The game runs were targeted profiling segments, without a full
+scenario sweep. No game rebuild or regeneration needed for #22.
+
+### 23. DX12 skin record reuse (done 2026-12-23, bdb65f0)
+
+[Validation and timings](FRAMEWORK_RESEARCH.md#dx12-skin-record-reuse)
+on 4095ea3 including 6c69f2f. DX12 now compares the complete previous
+skin record in the current buffer. A match reuses its offset. Vertices,
+indices and draw order are unchanged. Rejected draws do not replace
+the previous record. Set `PSPRECOMP_DX12_SKIN_REUSE=0` for a control.
+
+Both GE suites passed 28/28 and both profile builds passed 19/19.
+The [offscreen tests](TESTING.md#dx12-skin-record-reuse) checked shader
+inputs and exact readback through reset and replay. Deliberately
+reversing either expected mode failed the storage checks. Matching
+village runs transferred about 45% fewer bytes on both routes.
+The single uncontended crowd pair had different entry timing. After
+aligning the burst, the median was 18.6 ms on versus 22.6 ms off.
+Small live pixel differences also occurred between unchanged runs.
+
+Coded Arms passed 2/2. MHFU passed 52/53 initially, with all 756,158
+presentations across both games and all 119 requested captures.
+`field_party` missed the hunter-hit line while the party still killed
+the Giadrome. The disabled control also missed it. An unchanged enabled
+rerun passed when hunter 3 took a hit at 4581. No test was relaxed.
+
+For Opus, review the shared backend and rebuild both games after
+merging. No regeneration needed. Consider separating the incoming-hit
+assertion from the kill scenario now that hunters defend themselves.
+No profile changes on this branch for #23.

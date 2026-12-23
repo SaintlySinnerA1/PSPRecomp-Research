@@ -112,6 +112,43 @@ a source near the end of VRAM. A final 1024 × 2048 texture reaches the
 worker threshold on hosts with multiple workers. The comparison helper
 is compiled only into the test executable.
 
+### DX12 skin record reuse
+
+Use the Windows GE build above and run
+`ctest --test-dir build/host-tests -R "^skin_dx12" --output-on-failure --no-tests=error`.
+The tests run offscreen on the real DX12 shader with synthetic data.
+
+- `skin_dx12` expands indices and exercises default reuse.
+  `skin_dx12_indexed` enables native indices. Both check each vertex's
+  record offset and raw data offset against known bytes. Fresh vertices
+  must follow every draw, including a run of three identical records.
+- Change a bone translation, material, record length and light. Reject
+  an invalid final index and require the previous record to stay usable.
+  Follow the indexed geometry with direct triangles.
+- Check known colors and the entire 480 × 272 readback after frame
+  reset, identity reprojection and a repeat with sharing disabled.
+  `skin_dx12_off` requires independent storage for every draw. Reversing
+  either expected setting must fail the storage checks even when the
+  pictures match.
+
+### DX12 texture reserve
+
+Use the Windows GE build above and run
+`ctest --test-dir build/host-tests -R "^texture_dx12" --output-on-failure --no-tests=error`.
+These cases need a working DX12 adapter but no game or visible window.
+
+- `texture_dx12_reserve` fills both sizes to their limits and rejects
+  a rectangle, a mip chain and a different square size. It withholds
+  the remaining free ranges to simulate pressure. Speculation must
+  fail while a required allocation can reclaim space without adding
+  a heap. Returning all ranges must restore the original free map.
+- The test then refills, draws from each size, changes the source and
+  checks four pixels in GPU readback. Both lists must shrink and shutdown
+  must release unused images.
+- `texture_dx12_reserve_off` repeats the pixel checks with ordinary
+  placed allocations. `texture_dx12_committed` disables shared heaps.
+  Neither control may prepare any spare images.
+
 ## Setting up a machine
 
 1. Build the games (`build_all.sh` or CMake per profile, see the profile READMEs).
@@ -231,6 +268,58 @@ details if the scenario summary truncates a difference.
   placed in shared heaps").
 - **Other games running change the times.** Compare runs made side by side
   in one session, never runs from different hours.
+
+### Frame pacing and texture reserve logs
+
+Run a scenario with `PSPRECOMP_FRAME_TIME_DIAG=1` passed through
+`run_game.ps1 -Env`. Omit screenshots. For attribution add
+`PSPRECOMP_GE_PHASE_DIAG=1`, `PSPRECOMP_GPU_TIMING_DIAG=1` and
+`PSPRECOMP_DX12_TEXTURE_RESERVE=2` in a separate run. Leave phase
+timers off for performance comparisons. Compare the same executable,
+route and save with the reserve set to 0 and 1. Check the stop and
+scenario expectations independently before accepting a run.
+
+```sh
+node tools/test/frame_pacing.js --span 2 --start 3651 --end 3790 village.err
+node tools/test/frame_pacing.js --span 3 --start 4500 --end 11999 --budget 33333 training.err
+node tools/test/frame_pacing.js --reserve-only field_ledge.err
+node tools/test/frame_pacing.js --ge --span 2 --start 3701 --end 3844 village.err
+```
+
+The JSON report gives microseconds. `--span` is the observed number
+of vblanks per picture (1, 2 or 3). Check the spacing of nonzero
+`ge_calls` in the chosen window. Cadence can change during loading.
+The default span is one. Groups start at `--start` (default 1) and
+must fit inside the inclusive end. Missing vblanks invalidate that
+group without shifting the next. The default budget is the span times
+one sixtieth of a second, rounded down to whole microseconds.
+Percentiles use nearest rank. Use `--top N` to change the number of
+slowest groups shown per file (default five).
+
+Wall time is the sum of `frame_us` in each group. Other counters
+overlap, especially with asynchronous GE work. Reserve counts refer to
+events in the selected range. Pass the complete log so the tool can
+infer consumption by size from the previous inventory. It suppresses
+that split if counts do not reconcile. Remaining counts are from the
+last observed event. A missing trace yields `null` and cannot establish
+that the reserve was disabled. `within_budget_if_subtracted` counts
+overruns no larger than the measured preparation time, a screening
+test only. Use a control run to establish an effect.
+
+Add `--ge` to summarize draw counts, vertex counts, command words and
+phase timings across complete pictures. Enable frame timing and GE
+phase diagnostics together. The tool excludes pictures with missing
+phase data from the GE summary and reports their count. Only complete
+GPU timing records establish that a picture had zero uploads. The
+`draws` counter counts renderer calls with nonempty primitives, after
+any list folding. For the number of actual DX12 batches, check
+`gpu_batches` on the final `GE GPU backend` line in stdout. That line
+covers the entire run, even when the analyzer selects a smaller window.
+
+The host derives `list_us` by subtracting the named phases from GE
+time. The GE summary calls this `unaccounted_us` because it includes
+work inside draws, for example skin record construction. See the
+[draw timing experiment](FRAMEWORK_RESEARCH.md#ge-draws-and-display-lists).
 
 ## Running several things at once
 
