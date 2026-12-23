@@ -191,6 +191,17 @@ when one is near. Those at the table are the village's own, when a party of
 theirs is home; the others are visitors with names of their own.
 `host/mhfu_guild_board.cpp`; `PSPRECOMP_MHFU_GUILD_BOARD=0` turns both off.
 
+**The dining room** (2026-12-23, the owner's idea). The Guild Hall's south side,
+where the game has nothing, opens through a doorway and two open windows into a
+second room: four long tables, a kitchen along the west wall, and the way out to
+Pokke at its far end. Hunters eat there, two tables are taken when you come in,
+and parties come and go by the new door. The hall itself, and the picture the
+game's own camera gives of it, stays as it was; only the Exit prompt has moved to
+the new door. The kitchen is empty (nobody cooks) and you cannot sit at the new
+tables yet. `host/mhfu_canteen.cpp`; `PSPRECOMP_MHFU_HALL_ROOM=0` leaves it out.
+Regression `hall_room`: in, round, out, and in again; its control stops at the
+hall's old wall.
+
 **What people say** (2026-12-22, the owner's idea). Talk to anyone of ours in
 Pokke or the Guild Hall and they speak of what is true: the set they wear and
 what it cost, the hunt they won or lost and who was carried home, who is laid

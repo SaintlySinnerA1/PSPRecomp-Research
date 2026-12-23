@@ -1,0 +1,30 @@
+#pragma once
+// The Guild Hall's dining room (the owner, 2026-12-23): the hall's south side,
+// where the game has nothing and we had put up a wall, opens into a second
+// room with tables, a kitchen and the way out. The hall itself, and what the
+// game's own camera shows of it, stays as it is. On with the people of
+// PSPRECOMP_MHFU_VILLAGE=1; PSPRECOMP_MHFU_HALL_ROOM=0 leaves it out.
+
+#include "mhfu_ground.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace psprecomp { class Runtime; }
+
+namespace mhfu {
+
+bool canteen_on();
+// The hall's front with its openings, and the room behind it, for the hall's model.
+void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
+// Is someone who stands there in it?
+constexpr float kCanteenFrom = 6046.0f, kCanteenTo = 7600.0f;
+inline bool canteen_holds(const float at[3]) { return at[2] > kCanteenFrom; }
+// Its tables' middles. They are the hall's own table again, benches and all.
+struct CanteenTable { float x, z; };
+constexpr CanteenTable kCanteenTables[] = {{4950.0f, 6600.0f}, {5560.0f, 6600.0f}, {4950.0f, 7190.0f}, {5560.0f, 7190.0f}};
+// Once per vblank: its walls, the way out at its far end, and the zone the
+// game's camera follows in. hunter: where the player stands, or null.
+void canteen_vblank(psprecomp::Runtime &rt, const float *hunter);
+
+}  // namespace mhfu

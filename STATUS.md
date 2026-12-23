@@ -256,7 +256,8 @@ change to shared code is checked against it.
    They have names and lives: a few die, some move on, beginners come, never
    more than nine; the list of them is on the Guild Hall's board, names show
    near by in the hall (`village_newcomer`, `hall_list`; play test open).
-   Next: the hall's south side opened into a dining room (the owner's idea).
+   The hall's south side opens into a dining room with four tables, a kitchen
+   and the way out (2026-12-23, the owner's idea; `hall_room`, play test open).
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

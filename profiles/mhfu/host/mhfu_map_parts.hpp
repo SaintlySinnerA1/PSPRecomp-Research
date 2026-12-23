@@ -46,6 +46,8 @@ constexpr std::uint32_t kMarkTurned = 0x4B434142u;  // "BACK": drawn only while 
 // hunter. Its first plane's words are its two ends (x, z, x, z), the second's
 // first its top.
 constexpr std::uint32_t kMarkScreen = 0x4E524353u;
+// "CANT": the second plane counts only while the hunter is not in the canteen.
+constexpr std::uint32_t kMarkCanteen = 0x544E4143u;
 constexpr std::uint32_t kMarkWords = 10u;  // the mark, two planes, the PRIM
 // Three words before the PRIM and three after it are empty, or while a piece
 // fades: a blend by a constant (the game's own is by the texture's alpha, and
@@ -56,7 +58,7 @@ constexpr std::uint32_t kGameBlend[kFadeWords] = {0xDF000032u, 0xE0FFFFFFu, 0xE1
 // Triangles as a group: vertices of 12 bytes (u16 UV, RGBA4444, s16
 // position), u16 indexes, and the two planes the eye must be in front of (all
 // zero: none).
-inline ExtraGroup faced_group(int mesh, std::uint8_t material, const Bytes &vertices, const std::vector<std::uint16_t> &indexes, const Plane &own, const Plane &room, std::uint32_t mark = kMark) {
+inline ExtraGroup faced_group(int mesh, std::uint8_t material, const Bytes &vertices, const std::vector<std::uint16_t> &indexes, const Plane &own, const Plane &room, std::uint32_t mark = kMark, bool floats = false) {
     ExtraGroup g;
     g.mesh = mesh;
     g.material = material;
@@ -67,7 +69,7 @@ inline ExtraGroup faced_group(int mesh, std::uint8_t material, const Bytes &vert
     put32(g.block, 0x10000000u);          // BASE 0
     put32(g.block, 0x02000000u | iat);    // IADDR
     put32(g.block, 0x01000000u | vat);    // VADDR
-    put32(g.block, 0x1200111Au);          // VTYPE: u16 UV, RGBA4444, s16 position, u16 indexes
+    put32(g.block, floats ? 0x1200119Au : 0x1200111Au);  // VTYPE: u16 UV, RGBA4444, s16 (or float) position, u16 indexes
     put32(g.block, 0x9B000000u);          // FACE
     for (std::uint32_t k = 0; k < kFadeWords; ++k) put32(g.block, 0u);
     put32(g.block, prim);                 // PRIM: triangles

@@ -827,6 +827,25 @@
             TimeoutMin = 15
         },
         @{
+            # The Guild Hall's dining room (mhfu_canteen.cpp): in through the
+            # hall's south side, round a table, out by the new door, and in
+            # again. Control: PSPRECOMP_MHFU_HALL_ROOM=0, where the hall's old
+            # wall stops the hunter.
+            Name     = 'hall_room'
+            Stop     = 8900
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4332,5900;4332,6855;4332,7500;u7350;b32768;u8000;b32768'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_LOG_POS = '30' }
+            ShotAt   = @(6950, 7300, 8880)
+            Expect   = @('dining room: [4-6] at two of its tables', '\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved', 'the camera''s zone: x 2858 to 7464',
+                         'pos frame 7140 area 85 \(43\d\d, \d, 7[2-5]\d\d\) camera eye \(\d+, \d+, 7[6-9]\d\d\)',
+                         'stage: stage085 -> stage139[\s\S]*\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved')
+            Forbid   = @('the way out not found', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # A hunter dies while the player is in the house, and the hours of
             # mourning pass. Outside again a beginner has the place. Control:
             # PSPRECOMP_MHFU_GUILD_TEST=2600:43200, the same without the death.

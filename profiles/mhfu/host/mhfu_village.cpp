@@ -14,6 +14,7 @@
 // of lobby_task, before the scene's villagers are built.
 
 #include "mhfu_village.hpp"
+#include "mhfu_canteen.hpp"
 #include "mhfu_bodies.hpp"
 #include "mhfu_lane.hpp"
 #include "mhfu_people.hpp"
@@ -826,7 +827,7 @@ void turn_toward(GuestMemory &m, std::uint32_t npc, int face, int rate) {
 }
 
 // ---- Scenes: where things happen -------------------------------------------
-struct Seat { float x, z; int face; float ax, az; };  // ax, az: where it is reached from
+struct Seat { float x, z; int face; float ax, az; int node; };  // ax, az: where it is reached from, and from which node; four to a table
 struct Stage {
     const Graph *graph = nullptr;
     std::vector<int> spots;       // nodes to stand about at
@@ -1131,16 +1132,22 @@ void depart(Stage &s, int scene, const std::vector<int> &keys, int group) {
 
 // The hall's table: each takes a free seat, they eat and talk, then go.
 bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int time) {
-    std::vector<int> free;
-    for (std::size_t k = 0; k < s.seat_by.size(); ++k) if (s.seat_by[k] < 0) free.push_back(static_cast<int>(k));
-    if (free.size() < keys.size()) return false;
+    // At one table, where there are more.
+    std::vector<std::vector<int>> tables;
+    for (std::size_t t = 0; t < s.seat_by.size(); t += 4u) {
+        std::vector<int> at;
+        for (std::size_t k = t; k < std::min(t + 4u, s.seat_by.size()); ++k) if (s.seat_by[k] < 0) at.push_back(static_cast<int>(k));
+        if (at.size() >= keys.size()) tables.push_back(at);
+    }
+    if (tables.empty()) return false;
+    std::vector<int> free = tables[tables.size() == 1u ? 0u : static_cast<std::size_t>(rand_in(0, static_cast<int>(tables.size()) - 1))];
     std::shuffle(free.begin(), free.end(), g_rng);
     auto as = actors_of(keys);
     const int barrier = new_barrier(group);
     for (std::size_t i = 0; i < as.size(); ++i) {
         const Seat &seat = s.seats[static_cast<std::size_t>(free[i])];
         s.seat_by[static_cast<std::size_t>(free[i])] = keys[i];
-        walk_path(*as[i], *s.graph, seat.ax < seat.x ? 1 : 7);
+        walk_path(*as[i], *s.graph, seat.node);
         walk_to(*as[i], seat.ax, seat.az);
         walk_to(*as[i], seat.x, seat.z, false, true);
         sync(*as[i], group, barrier);
@@ -1148,7 +1155,7 @@ bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int 
              i == 0 ? note("[village] scene %d: record %d sits down at the table (%d), for %d s", scene, record_of(keys[0]), static_cast<int>(keys.size()), time / 60)
                     : nullptr);
         walk_to(*as[i], seat.ax, seat.az);
-        as[i]->node = seat.ax < seat.x ? 1 : 7;
+        as[i]->node = seat.node;
     }
     return true;
 }
@@ -3101,9 +3108,39 @@ const std::vector<int> kHallSpots = {3, 5, 6, 7, 8};
 // (east, facing -x), z 5260 and 5460 (vhallSeat2); the west ones are reached
 // from node 1, the east ones from node 7 round the table's north end.
 const std::vector<Seat> kSeats = {
-    {4800, 5260, 0x4000, 4700, 5260}, {4800, 5460, 0x4000, 4700, 5460},
-    {5025, 5260, 0xC000, 5130, 5260}, {5025, 5460, 0xC000, 5130, 5460},
+    {4800, 5260, 0x4000, 4700, 5260, 1}, {4800, 5460, 0x4000, 4700, 5460, 1},
+    {5025, 5260, 0xC000, 5130, 5260, 7}, {5025, 5460, 0xC000, 5130, 5460, 7},
 };
+
+// With the dining room (mhfu_canteen.cpp): the way through it, its door, the
+// kitchen's counter, and its tables. They come in and go out by the new door.
+constexpr int kHallNodes = 9, kRoomDoor = kHallNodes + 2, kRoomCounter = kHallNodes + 8;
+const Graph &hall_graph() {
+    static const Graph with_room = [] {
+        Graph g = kHall;
+        constexpr int n = kHallNodes;
+        for (const Node &k : std::initializer_list<Node>{{4332, 6200}, {4332, 6895}, {4332, kCanteenTo - 80.0f}, {5255, 6230}, {5255, 6895}, {5255, 7500}, {5840, 6230}, {5840, 6895},
+                                                         {4150, 6795, 300, 600, 0xC000}})
+            g.nodes.push_back(k);
+        g.links.resize(g.nodes.size());
+        for (const auto &[a, b] : std::initializer_list<std::pair<int, int>>{{0, n}, {n, n + 1}, {n + 1, n + 2}, {n, n + 3}, {n + 3, n + 4}, {n + 4, n + 5}, {n + 2, n + 5}, {n + 1, n + 4},
+                                                                            {n + 3, n + 6}, {n + 6, n + 7}, {n + 4, n + 7}, {n + 1, n + 8}, {n, n + 8}})
+            g.links[static_cast<std::size_t>(a)].push_back(b), g.links[static_cast<std::size_t>(b)].push_back(a);
+        return g;
+    }();
+    return canteen_on() ? with_room : kHall;
+}
+std::vector<Seat> hall_seats() {
+    std::vector<Seat> out = kSeats;
+    if (canteen_on())
+        for (const CanteenTable &t : kCanteenTables) {
+            const bool first = t.x < 5255.0f;
+            const int middle = kHallNodes + 4;
+            for (const float dz : {-110.0f, 90.0f}) out.push_back({t.x - 108.0f, t.z + dz, 0x4000, t.x - 208.0f, t.z + dz, first ? kHallNodes + 1 : middle});
+            for (const float dz : {-110.0f, 90.0f}) out.push_back({t.x + 117.0f, t.z + dz, 0xC000, t.x + 222.0f, t.z + dz, first ? middle : kHallNodes + 7});
+        }
+    return out;
+}
 
 void setup_stages() {
     for (Stage &s : g_stage) s = Stage{};
@@ -3136,13 +3173,18 @@ void setup_stages() {
     if (crowd()) v.quest = 30;
     v.away_min = 1200; v.away_max = 3600;
     Stage &h = g_stage[kHallScene];
-    h.graph = &kHall;
+    h.graph = &hall_graph();
     h.spots = kHallSpots;
-    h.gate = 0;
+    h.gate = canteen_on() ? kRoomDoor : 0;
     h.gather = {1, 4, 7, 8};
+    if (canteen_on()) {
+        h.spots.push_back(kRoomCounter);
+        h.gather.push_back(kHallNodes + 1);
+        h.gather.push_back(kHallNodes + 4);
+    }
     h.shop = 5; h.quest = 3;
-    h.seats = kSeats;
-    h.seat_by.assign(kSeats.size(), -1);
+    h.seats = hall_seats();
+    h.seat_by.assign(h.seats.size(), -1);
     h.away_min = 900; h.away_max = 2700;
 }
 
@@ -3176,31 +3218,36 @@ void apply_hall_plan(GuestMemory &m) {
     std::vector<int> seats = {0, 1, 2, 3};
     std::shuffle(seats.begin(), seats.end(), g_rng);
     const int sitting = rand_in(2, 3);
-    std::vector<int> table;
-    for (int k = 0; k < sitting; ++k) {
-        const Seat &seat = s.seats[static_cast<std::size_t>(seats[static_cast<std::size_t>(k)])];
-        if (Actor *a = add_hunter(m, kHallScene, kTypeRival, seat.x, 4.0f, seat.z)) {
-            s.seat_by[static_cast<std::size_t>(seats[static_cast<std::size_t>(k)])] = a->key;
-            a->hall_slot = k;
-            wear(*a);
-            table.push_back(a->key);
+    int slot = 0;   // of the village's own hunters who are at home (hall_member)
+    const auto eat = [&](const std::vector<int> &at, int people) {
+        std::vector<int> table;
+        for (int k = 0; k < people; ++k) {
+            const Seat &seat = s.seats[static_cast<std::size_t>(at[static_cast<std::size_t>(k)])];
+            if (Actor *a = add_hunter(m, kHallScene, kTypeRival, seat.x, 4.0f, seat.z)) {
+                s.seat_by[static_cast<std::size_t>(at[static_cast<std::size_t>(k)])] = a->key;
+                a->hall_slot = slot++;
+                wear(*a);
+                table.push_back(a->key);
+            }
         }
-    }
-    const int group = new_group(table);
-    for (std::size_t i = 0; i < table.size(); ++i) {
-        Actor &a = g_actors[table[i]];
-        const int seat = seats[i];
-        const Seat &st = s.seats[static_cast<std::size_t>(seat)];
-        talk(a, group, Mood::Seated, meal_length(), st.x, st.z, st.face, seat);
-        walk_to(a, st.ax, st.az);
-        a.node = st.ax < st.x ? 1 : 7;
-        walk_path(a, kHall, s.gate);
-        leave(a);
-    }
+        const int group = new_group(table);
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            Actor &a = g_actors[table[i]];
+            const int seat = at[i];
+            const Seat &st = s.seats[static_cast<std::size_t>(seat)];
+            talk(a, group, Mood::Seated, meal_length(), st.x, st.z, st.face, seat);
+            walk_to(a, st.ax, st.az);
+            a.node = st.node;
+            walk_path(a, *s.graph, s.gate);
+            leave(a);
+        }
+        return static_cast<int>(table.size());
+    };
+    const int at_table = eat(seats, sitting);
     // Maybe one reading the quest board already.
     int reading = 0;
     if (rand_in(0, 1) == 1) {
-        const Node &b = kHall.nodes[3];
+        const Node &b = s.graph->nodes[3];
         if (Actor *a = add_hunter(m, kHallScene, kTypeRival, b.x + 40.0f, 4.0f, b.z)) {
             a->node = 3;
             talk(*a, -1, Mood::Alone, visit_length(), b.x, b.z, 0x8000);
@@ -3213,16 +3260,30 @@ void apply_hall_plan(GuestMemory &m) {
     // before half the time. Ready on the same vblank, direct() sends them in
     // as one party.
     const int coming = 6 - sitting - reading;
+    const Node door = canteen_on() ? s.graph->nodes[static_cast<std::size_t>(s.gate)] : Node{4500, 5700};
     std::uint64_t party_at = 0;
     for (int k = 0; k < coming; ++k)
-        if (Actor *a = add_hunter(m, kHallScene, kTypeRival, 4500.0f, 4.0f, 5700.0f)) {
+        if (Actor *a = add_hunter(m, kHallScene, kTypeRival, door.x, 4.0f, door.z)) {
             a->hidden = true;
             a->node = s.gate;
             if (party_at == 0 || (k > 1 && rand_in(0, 99) >= 50)) party_at = g_vblank + static_cast<std::uint64_t>(rand_in(100, 2500));
             a->ready_at = party_at;
         }
     std::fprintf(stderr, "[village] hall plan: %d at the table, %d at the quest board, %d coming in; Guild Hall has %d records\n",
-                 static_cast<int>(table.size()), reading, coming, scene_count(m, kHallScene));
+                 at_table, reading, coming, scene_count(m, kHallScene));
+    // Two tables of the dining room are taken too.
+    if (canteen_on()) {
+        std::vector<int> tables = {1, 2, 3, 4};
+        std::shuffle(tables.begin(), tables.end(), g_rng);
+        int more = 0;
+        for (int t = 0; t < 2; ++t) {
+            std::vector<int> at;
+            for (int k = 0; k < 4; ++k) at.push_back(tables[static_cast<std::size_t>(t)] * 4 + k);
+            std::shuffle(at.begin(), at.end(), g_rng);
+            more += eat(at, rand_in(2, 3));
+        }
+        std::fprintf(stderr, "[village] dining room: %d at two of its tables\n", more);
+    }
 }
 
 // The background hunters as the guild has them now: a party at home stands

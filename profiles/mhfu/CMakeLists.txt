@@ -65,6 +65,7 @@ psprecomp_add_game(
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village
         host/mhfu_lane.cpp       # the lower lane: homes on land of their own
+        host/mhfu_canteen.cpp    # the Guild Hall's dining room, south of it
         host/mhfu_map_look.cpp   # the town maps' unbuilt sides, for the free camera
         host/mhfu_house_backs.cpp # the backs of Pokke's houses, for it
     LIBRARIES mhfu_generated_main mhfu_generated_ovl

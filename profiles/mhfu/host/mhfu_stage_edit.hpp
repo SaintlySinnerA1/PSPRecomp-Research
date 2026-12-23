@@ -7,6 +7,7 @@
 #include "mhfu_ground.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace psprecomp { class Runtime; }
@@ -55,5 +56,10 @@ bool stage_edit_lane();
 
 // A stage PMO with groups added to its meshes (empty with nothing to add).
 std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups);
+
+// A collision block (walls or floor) that was loaded at was_at, made again for
+// the address at, with triangles added and the game's own that `drop` picks left out.
+std::vector<std::uint8_t> stage_hits(const std::vector<std::uint8_t> &block, std::uint32_t was_at, std::uint32_t at, const std::vector<HitsTriangle> &extra,
+                                     const std::function<bool(const float *corners, const float *normal)> &drop);
 
 } // namespace mhfu

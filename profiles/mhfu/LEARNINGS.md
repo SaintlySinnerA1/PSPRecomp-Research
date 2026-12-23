@@ -5757,3 +5757,34 @@ what is said is a hunt that was lost, so a change of the odds does not break it.
   were found again by running mhfu_guild.cpp alone over thousands of seeds (seconds)
   instead of the game. `field_party` failed with seed 7 only because all three
   dodged every blow; seeds 8, 11 and 21 passed.
+
+## 2026-12-23: A room more for the Guild Hall
+
+- **The hall's floor to stand on is one flat sheet** from z 0 to 20040; only the
+  invisible walls end it. The line across the way out is at z 5772 (x 3883 to
+  4787), another in the dark at 6095. With those gone the hunter
+  walks on, and the room needs walls but no floor of its own.
+- **Its model ends at z 6057**, the most its 16 bit positions can hold (scale
+  6057). Blocks beyond are written with float positions (VTYPE 0x1200119A, 20 bytes
+  a vertex), in the same model; the game draws them like its own.
+- **The camera** follows only inside a zone, as in the village: the record at
+  *(0x09999900), its area at +0x18, four corners' x then z (x 2858 to 7464, z 2220
+  to 7938). Past it the picture is fixed at (4322, 140, 6188). The zone is
+  made wider only while the hunter is in the room, so in the hall it is the
+  game's.
+- **The way out** is a spot of the stage, record 5 at 0x09D63518 (24 bytes; type 1,
+  z at +12). Moved to the new door, it leads to the village as before, and the
+  next visit loads it anew. The prompt takes about 150 vblanks to come up; square
+  before that does nothing (run hx1).
+- **A wall between two rooms** has a face to each side, drawn only while the eye
+  and the hunter are in the same room: else it stands between the two. Where the
+  rooms meet, "in the hall" must be decided at the wall itself. 50 units short of it,
+  a turning camera showed the wall's dark back for a few frames.
+- The hall's views stay the same: ten shots of a walk through it, with and
+  without the room and once more without. With and without differ by exactly as
+  much as the two without (fires and people move), but for the prompt.
+- The hall's furniture is laid out again from the player's own game: its triangles
+  are read out of the model by the box they stand in.
+- **Frame time** (runs hf1, hf0, nothing else running, one run each, uncapped): in the
+  room with people eating 12.1 ms a frame (median 15.6, p99 30.4); by the quest board
+  without the room 7.1 (8.1, 16.6). Not the same spot, so not the room alone.
