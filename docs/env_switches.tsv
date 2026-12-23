@@ -177,16 +177,19 @@ PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/host/mhfu_camera.cpp:903
 PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_controls.cpp:575		
 PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_controls.cpp:441		PSPRECOMP_MHFU_CONTROLS_LOG=1: what the keys press, on each change.
 PSPRECOMP_MHFU_EDIT_LOG	profiles/mhfu/host/mhfu_stage_edit.cpp:2001		PSPRECOMP_MHFU_EDIT_LOG=N: every N vblanks, where the hunter and the selected piece are on the picture (480 x 272), and each pointer press's ray, to check the projection against a shot.
-PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/host/mhfu_field.cpp:575		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
-PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/host/mhfu_field.cpp:1090		test
-PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/host/mhfu_field.cpp:405		
-PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/host/mhfu_field.cpp:834		
-PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/host/mhfu_field.cpp:1125		
-PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/host/mhfu_field.cpp:870		
-PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/host/mhfu_field.cpp:1445		0: a control
-PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/host/mhfu_field.cpp:1298		
-PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/host/mhfu_field.cpp:1152		
-PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/host/mhfu_field.cpp:1263		
+PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/host/mhfu_field.cpp:615		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
+PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/host/mhfu_field.cpp:1326		test
+PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/host/mhfu_field.cpp:445		
+PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/host/mhfu_field.cpp:901		
+PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/host/mhfu_field.cpp:1551		
+PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/host/mhfu_field.cpp:1361		
+PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/host/mhfu_field.cpp:784		
+PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/host/mhfu_field.cpp:937		
+PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/host/mhfu_field.cpp:1746		0: a control
+PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/host/mhfu_field.cpp:1591		
+PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/host/mhfu_field.cpp:966		
+PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/host/mhfu_field.cpp:1388		
+PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/host/mhfu_field.cpp:1499		
 PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:821		
 PSPRECOMP_MHFU_GRID_GROW	profiles/mhfu/host/mhfu_stage_edit.cpp:1361		
 PSPRECOMP_MHFU_GROUND_DUMP	profiles/mhfu/host/mhfu_ground.cpp:505		Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
@@ -244,7 +247,7 @@ PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_bodies.cpp:370	profiles/
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:707		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:272		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/host/mhfu_world.cpp:648		
-PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/host/mhfu_field.cpp:1334		
+PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/host/mhfu_field.cpp:1630		
 PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_guild_host.cpp:48	profiles/mhfu/host/mhfu_world.cpp	
 PSPRECOMP_MHFU_WORLD_GUILD	profiles/mhfu/host/mhfu_guild_host.cpp:128		
 PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/host/mhfu_world.cpp:689		

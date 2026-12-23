@@ -64,6 +64,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_WATCH=N` *(MHFU)* | To film: the player is kept behind the N-th hunter in the field and looks at its monster |
 | `PSPRECOMP_MHFU_FIELD_RUN="x,y,z;x,y,z"` *(MHFU)* | The hunters in the field run from one place to the next and round again instead of fighting (over a ledge, say) |
 | `PSPRECOMP_MHFU_FIELD_LEDGE=0` *(MHFU)* | Control: they slide up and down ledges, without the climb and the jump |
+| `PSPRECOMP_MHFU_FIELD_SKILL="10,50,95"` *(MHFU)* | How well the hunters in the field read their monster, 0 to 100, in turn, whatever their skill |
+| `PSPRECOMP_MHFU_FIELD_READ=0` *(MHFU)* | Control: they do not read the monster's moves, neither roll nor guard |
+| `PSPRECOMP_MHFU_FIELD_MOVES=1` *(MHFU)* | Each move of a party's monster, when its attacks can hit in it, and where the hunters stood (to add a monster to those they read) |
 | `PSPRECOMP_MHFU_FIELD_LOG=N` *(MHFU)* | Every N vblanks: where each hunter in the field is, and what they do |
 | `PSPRECOMP_MHFU_FIELD_DOOR=1` *(MHFU)* | A party always comes into the area by its exit, not already at the monster (to test the way in: on the snowy peak it ends below a cliff). Logs `[field] ... climbs from` |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

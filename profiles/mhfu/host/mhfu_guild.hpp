@@ -69,6 +69,7 @@ struct GuildHunter {
     bool along{false};       // went on the party's hunt (hurt ones stay behind)
     int won{0}, lost{0}, carts{0};
     int fell{0};             // carted in the hunt going on
+    std::vector<int> met;    // hunts after each target so far
     GuildMemory last;
     long long set_at{-1}, weapon_at{-1};   // when it last bought either, -1 never
     int set_price{0}, weapon_price{0};
@@ -131,6 +132,9 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes);
 void guild_pass(Guild &g, int seconds, bool watched, const GuildNote &note);
 // A party at home goes out on a quest now. False if it cannot.
 bool guild_set_off(Guild &g, int party, const GuildNote &note);
+// How well it reads that monster's moves, 0 to 100: its skill, and how often it
+// has hunted one.
+int guild_eye(const GuildHunter &h, int target);
 // What a hunter does to its party's monster in a second, of kFull, on average.
 double guild_might(const GuildHunter &h, const GuildHunt &hunt);
 // A blow from the monster, `force` in percent of a usual one. True if it went

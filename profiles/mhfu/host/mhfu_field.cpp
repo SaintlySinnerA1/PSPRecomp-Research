@@ -99,6 +99,30 @@ const Weapon kWeapons[] = {
     {1, 1000.0f, {{{1405, 54}, {1405, 54}, {1405, 54}, {1405, 54}}}, 6},
     {5, 1100.0f, {{{1405, 54}, {1405, 54}, {1405, 54}, {1405, 54}}}, 4},
 };
+// What a hunter reads in a monster: which of its moves is an attack, from when
+// to when that hits (vblanks from its start: the same each time), where, and
+// which way out. Recorded with PSPRECOMP_MHFU_FIELD_MOVES.
+enum class Way { Aside, Back };   // out of a leap or a line to its side; away from a bite
+struct Attack { int kind, motion, hits, over; float reach, arc; Way way; const char *name; };
+const Attack kReads[] = {
+    {77, 1020, 50, 60, 900.0f, 0.5f, Way::Aside, "leap"},
+    {77, 1022, 34, 100, 900.0f, 0.6f, Way::Aside, "lunge"},
+    {77, 1025, 12, 32, 320.0f, 1.3f, Way::Back, "bite"},
+    {77, 1026, 68, 100, 420.0f, 0.8f, Way::Back, "spit"},
+};
+bool reads(int kind) { return std::any_of(std::begin(kReads), std::end(kReads), [&](const Attack &a) { return a.kind == kind; }); }
+// The player's ways out: a roll (62 vblanks, 480 units) or, with a lance, a hop
+// back (44, 233); nothing hits for the first 12 of either. The guards: up, held,
+// down. Not every weapon has one.
+constexpr int kRoll = 28, kRollFor = 62, kHop = 1016, kHopFor = 44, kUntouched = 12;
+struct Guard { int kind, up, up_for, held, down, down_for; };
+const Guard kGuards[] = {{0, 1412, 20, 1412, 1414, 36}, {3, 1005, 26, 1006, 1007, 30}, {4, 1005, 20, 1006, 1007, 20}, {9, 1005, 26, 1006, 1007, 30}};
+const Guard *guard_of(int kind) {
+    for (const Guard &g : kGuards) if (g.kind == kind) return &g;
+    return nullptr;
+}
+constexpr int kGuardCounts = 4;   // vblanks until a raised guard holds
+bool lance(int kind) { return kind == 3 || kind == 9; }
 // How far from a monster's middle its body reaches, about.
 float girth(int kind) {
     switch (kind) {
@@ -158,7 +182,7 @@ float extent(const std::vector<Place> &body, float x, float z, float angle, floa
     return far;
 }
 
-enum class Do { Away, Come, Ready, Draw, Swing, Reload, Stagger, Thrown, GetUp, Retreat, Drink, Fallen, Cheer, Leave, Pose };
+enum class Do { Away, Come, Ready, Draw, Swing, Reload, Dodge, Guard, Lower, Stagger, Thrown, GetUp, Retreat, Drink, Fallen, Cheer, Leave, Pose };
 
 // On a ledge: up it (a hop onto a low one; a leap, the hands on its edge, and
 // the pull up) or down (the jump and the landing).
@@ -168,6 +192,14 @@ struct Ledge {
     float in_x = 0, in_z = 0;     // the way on
     float from = 0, to = 0, fall = 0;
     float at_x = 0, at_z = 0;     // the edge
+};
+// What it has seen the monster begin, and what it makes of it.
+struct Reading {
+    enum class Plan { None, Dodge, Guard } plan = Plan::None;
+    const Attack *attack = nullptr;
+    long long since = -1;         // when the move began
+    int at = 0;                   // vblanks into it: then it acts
+    bool wrong = false;           // the wrong way
 };
 struct FieldHunter {
     HunterBody body;
@@ -183,6 +215,7 @@ struct FieldHunter {
     const Swing *swing = nullptr;
     float angle = 0;              // its side of the monster
     float push_x = 0, push_z = 0; // thrown that way
+    int pushed = 0;               // Guard: slides back for so long
     float to_x = 0, to_y = 0, to_z = 0;   // Retreat, Leave
     int safe = 0;                 // no blow touches it for so long
     long long blow_at = 0;        // when it last hurt the monster
@@ -191,6 +224,11 @@ struct FieldHunter {
     std::size_t step = 0;
     int path_age = 1000, lost = 0;
     Ledge ledge;
+    Reading reading;
+    float way_x = 0, way_z = 0;   // Dodge: that way
+    bool in_hand = false;         // Dodge: the weapon stays drawn
+    int eye = 0;                  // how well it reads this monster, 0 to 100
+    bool counters = false;        // it got away: straight back at it
     int no_way = 0;               // tries in a row that found no way
     int play_every = 0;           // Pose: the next motion every so many vblanks
 };
@@ -206,6 +244,8 @@ struct PartyHere {
     int coming = 0;               // of the party's blows, not yet off its health
     long long struck = 0;         // when the last of them landed
     std::vector<Place> body;
+    int motion = -1;              // the move it is in, and since when
+    long long motion_at = 0;
     bool on_screen = false;
     bool crossing = false;        // seen looking for it, theirs is not on this quest
 };
@@ -325,7 +365,7 @@ void show(psprecomp::Runtime &rt, FieldHunter &h, int area) {
     GuestMemory &m = rt.memory();
     const std::uint32_t obj = h.body.obj;
     link_body(m, obj);
-    m.store32(obj + kObjState, (m.load32(obj + kObjState) & ~kDrawnBit) | (h.motion >= 1000 ? kDrawnBit : 0u));
+    m.store32(obj + kObjState, (m.load32(obj + kObjState) & ~kDrawnBit) | (h.motion >= 1000 || (h.doing == Do::Dodge && h.in_hand) ? kDrawnBit : 0u));
     m.store16(obj + kObjArea, static_cast<std::uint16_t>(area));
     const std::uint32_t at[3] = {std::bit_cast<std::uint32_t>(h.x), std::bit_cast<std::uint32_t>(h.y), std::bit_cast<std::uint32_t>(h.z)};
     for (const std::uint32_t copy : {kObjAt, 0x200u, 0x210u, 0x260u, 0x490u})
@@ -739,6 +779,12 @@ void leave(const WorldFrame &f, FieldHunter &h, int to) {
     else { h.to_x = h.x; h.to_z = h.z; }
 }
 
+// PSPRECOMP_MHFU_FIELD_READ=0 (the control): they do not read the monster.
+bool reading_on() {
+    static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_READ"); return v != nullptr && *v == '0'; }();
+    return !off;
+}
+
 void take_blows(GuestMemory &m, Guild &g) {
     for (const Blow &b : g_blows)
         for (FieldHunter &h : g_here) {
@@ -746,13 +792,34 @@ void take_blows(GuestMemory &m, Guild &g) {
             GuildHunter *o = guild_hunter(g, h.guild);
             if (o == nullptr) continue;
             const float dx = h.x - b.x, dz = h.z - b.z, d = std::max(1.0f, std::hypot(dx, dz));
-            // A glancing one leaves no wound: the better the hunter, the more of them.
-            const bool glancing = between(0, 99) < 15 + o->skill / 2;
+            // On the shield, if it is up and that way: pushed back, a scratch.
+            if (h.doing == Do::Guard && h.t >= kGuardCounts && std::fabs(std::remainder(std::atan2(-dx, -dz) - h.facing, kTurn)) < 1.4f) {
+                const int before = o->health;
+                const bool out = !lance(h.weapon->kind) && guild_hurt(g, h.guild, 12, guild_note());
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d blocks (attack %04X), health %d to %d\n", g_vblank, h.guild, m.load16(b.attack + 0x1Au), before, out ? 0 : o->health);
+                h.push_x = dx / d;
+                h.push_z = dz / d;
+                h.pushed = lance(h.weapon->kind) ? 6 : 14;
+                h.safe = 40;
+                h.counters = true;
+                if (!out) continue;
+            }
+            // A glancing one leaves no wound: the better the hunter, the more of
+            // them, but for a monster it can read (then it is up to its feet).
+            const PartyHere *from = nullptr;
+            for (const PartyHere &q : g_parties) if (q.monster == b.owner && q.monster != 0u) from = &q;
+            const bool glancing = between(0, 99) < 15 + (from != nullptr && reading_on() && reads(m.load8(b.owner + kObjKind)) ? 0 : o->skill / 2);
             const int before = o->health, carts = o->carts;
             const bool out = !glancing && guild_hurt(g, h.guild, 100, guild_note());
             const bool hard = !glancing && between(0, 99) < 55;
             std::fprintf(stderr, "[field] vblank %lld: hunter %d is hit (attack %04X): %s, health %d to %d\n", g_vblank, h.guild, m.load16(b.attack + 0x1Au),
                          out ? "carted" : glancing ? "glancing" : hard ? "thrown" : "staggers", before, o->carts != carts ? 0 : o->health);
+            if (from != nullptr) {
+                const float mx = loadf(m, b.owner + kObjAt), mz = loadf(m, b.owner + kObjAt + 8u);
+                std::fprintf(stderr, "[field]    in %d at %lld, doing %d for %d (blow %d), %.0f away at %.2f, planned %d at %d\n", from->motion, g_vblank - from->motion_at, static_cast<int>(h.doing), h.t,
+                             h.doing == Do::Swing ? h.swing->length : 0, std::hypot(h.x - mx, h.z - mz),
+                             std::remainder(std::atan2(h.x - mx, h.z - mz) - static_cast<float>(m.load16(b.owner + kObjFacing)) * kTurn / 65536.0f, kTurn), static_cast<int>(h.reading.plan), h.reading.at);
+            }
             h.push_x = dx / d;
             h.push_z = dz / d;
             start(h, out ? Do::Fallen : hard ? Do::Thrown : Do::Stagger);
@@ -887,6 +954,121 @@ void on_floor(FieldHunter &h) {
     else h.y += std::clamp(floor - h.y, -30.0f, 16.0f);
 }
 
+// ---- Reading the monster ---------------------------------------------------
+// The owner's design (2026-12-23): as a fighting game's computer reads the
+// player's buttons, they read the monster's moves; masters dodge most of it, new
+// ones block or dodge badly. Never at once and never surely: how soon a hunter
+// sees it, how well it times the roll and whether it goes the right way are its
+// skill, how often it has hunted that monster, and how badly it is hurt.
+int eye(const GuildHunter &o, const GuildHunt &hunt) {
+    static const std::vector<int> set = [] {   // PSPRECOMP_MHFU_FIELD_SKILL="10,50,95" (test): in turn
+        std::vector<int> v;
+        for (const char *c = std::getenv("PSPRECOMP_MHFU_FIELD_SKILL"); c != nullptr && *c != '\0'; c += *c == ',') {
+            char *end = nullptr;
+            v.push_back(static_cast<int>(std::strtol(c, &end, 10)));
+            if (end == c) break;
+            c = end;
+        }
+        return v;
+    }();
+    if (!set.empty()) return set[static_cast<std::size_t>(std::max(0, o.id - 1)) % set.size()];
+    return guild_eye(o, hunt.target);
+}
+
+// Whether the attack will come where the hunter is.
+bool threatens(const Attack &a, float mx, float mz, float facing, const FieldHunter &h, float margin) {
+    const float dx = h.x - mx, dz = h.z - mz, d = std::hypot(dx, dz);
+    return d < a.reach + margin && (d < 90.0f || std::fabs(std::remainder(std::atan2(dx, dz) - facing, kTurn)) < a.arc + margin / std::max(d, 150.0f));
+}
+
+void read_monster(const GuestMemory &m, FieldHunter &h, const PartyHere &here, const GuildHunter &o, const GuildHunt &hunt) {
+    Reading &r = h.reading;
+    h.eye = std::clamp(eye(o, hunt) - (o.health < guild::kFull * 2 / 5 ? 15 : 0), 0, 100);
+    if (r.since == here.motion_at) return;   // seen already
+    r = {};
+    r.since = here.motion_at;
+    const int kind = m.load8(here.monster + kObjKind);
+    for (const Attack &a : kReads) if (a.kind == kind && a.motion == here.motion) r.attack = &a;
+    if (r.attack == nullptr) return;
+    const int e = h.eye, poor = 100 - e;
+    const float mx = loadf(m, here.monster + kObjAt), mz = loadf(m, here.monster + kObjAt + 8u), facing = static_cast<float>(m.load16(here.monster + kObjFacing)) * kTurn / 65536.0f;
+    // A new hunter also jumps at what will not reach it.
+    if (!threatens(*r.attack, mx, mz, facing, h, 60.0f) && between(0, 99) >= poor / 6) return;
+    const int sees = 8 + poor * 22 / 100 + between(-3 - poor * 8 / 100, 3 + poor * 8 / 100);
+    const Guard *guard = guard_of(h.weapon->kind);
+    const int blocks = guard == nullptr ? 0 : lance(h.weapon->kind) ? (r.attack->way == Way::Aside ? 90 : 60) : 75 - e * 6 / 10;
+    if (between(0, 99) < blocks) {
+        r.plan = Reading::Plan::Guard;
+        r.at = sees;
+    } else if (between(0, 99) < 55 + e / 2) {
+        // As it is about to hit, so that nothing touches it as it does.
+        r.plan = Reading::Plan::Dodge;
+        r.wrong = between(0, 249) < poor;
+        r.at = std::max(sees, r.attack->hits - 2 + between(-1 - poor / 5, 1 + poor / 5));
+    }
+    std::fprintf(stderr, "[field] vblank %lld: hunter %d (eye %d) sees the %s at %d: %s\n", g_vblank, h.guild, e, r.attack->name, sees,
+                 r.plan == Reading::Plan::Guard ? "guard" : r.plan == Reading::Plan::Dodge ? (std::to_string(r.at) + (r.wrong ? ": dodge, the wrong way" : ": dodge")).c_str() : "freezes");
+}
+
+// Whether a blow begun now is likely to be answered: an attack is going on, or
+// the monster has just stood still (all of 130 attacks of the Giadrome's came
+// within 30 vblanks of that).
+bool risky(const GuestMemory &m, const PartyHere &here) {
+    const int kind = m.load8(here.monster + kObjKind);
+    if (!reads(kind)) return false;
+    const long long into = g_vblank - here.motion_at;
+    if (here.motion == kReady && into < 30) return true;
+    return std::any_of(std::begin(kReads), std::end(kReads), [&](const Attack &a) { return a.kind == kind && a.motion == here.motion && into < a.over; });
+}
+
+// True once it acts on what it has read.
+bool react(const GuestMemory &m, FieldHunter &h, const PartyHere &here) {
+    Reading &r = h.reading;
+    if (r.plan == Reading::Plan::None || r.attack == nullptr) return false;
+    const long long into = g_vblank - here.motion_at;
+    if (r.since != here.motion_at || into > r.attack->over) { r.plan = Reading::Plan::None; return false; }
+    if (into < r.at) return false;
+    const bool free = h.doing == Do::Come || h.doing == Do::Ready || h.doing == Do::Draw || h.doing == Do::Reload || h.doing == Do::Retreat || (h.doing == Do::Swing && h.t > h.swing->length * (h.eye > 70 ? 9 : 11) / 20);
+    if (!free) return false;   // in the middle of a blow: too late, or once it is done
+    const float mx = loadf(m, here.monster + kObjAt), mz = loadf(m, here.monster + kObjAt + 8u), dx = h.x - mx, dz = h.z - mz, d = std::max(1.0f, std::hypot(dx, dz));
+    const bool drawn = h.motion >= 1000;
+    if (r.plan == Reading::Plan::Guard) {
+        r.plan = Reading::Plan::None;
+        start(h, Do::Guard);
+        h.facing = std::atan2(-dx, -dz);
+        play(h, guard_of(h.weapon->kind)->up);
+        return true;
+    }
+    r.plan = Reading::Plan::None;
+    const float facing = static_cast<float>(m.load16(here.monster + kObjFacing)) * kTurn / 65536.0f;
+    const float side = dx * std::cos(facing) - dz * std::sin(facing) >= 0.0f ? 1.0f : -1.0f;   // to the right of its way, or the left
+    float a = r.attack->way == Way::Aside ? facing + side * kTurn * 0.25f : std::atan2(dx, dz) + side * 0.6f;
+    if (r.wrong) a += kTurn * 0.5f;
+    // Not into a wall or over an edge, if another way is open.
+    const auto open = [&](float b) {
+        const host::Vec3 to{h.x + std::sin(b) * 300.0f, h.y, h.z + std::cos(b) * 300.0f};
+        float y = 0;
+        return g_ground.height(to.x, to.z, h.y, y) && std::fabs(y - h.y) < kLedge && !g_ground.blocked({h.x, h.y + 60.0f, h.z}, {to.x, h.y + 60.0f, to.z});
+    };
+    if (!r.wrong)
+        for (const float turn : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 3.14f}) if (open(a + turn)) { a += turn; break; }
+    start(h, Do::Dodge);
+    h.in_hand = drawn;
+    h.safe = kUntouched;
+    if (lance(h.weapon->kind) && drawn) {   // back, looking at it
+        h.facing = std::atan2(-dx, -dz);
+        a = h.facing + kTurn * 0.5f;
+        play(h, kHop);
+    } else {
+        h.facing = a;
+        play(h, kRoll);
+    }
+    h.way_x = std::sin(a);
+    h.way_z = std::cos(a);
+    std::fprintf(stderr, "[field] vblank %lld: hunter %d rolls from the %s\n", g_vblank, h.guild, r.attack->name);
+    return true;
+}
+
 void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) {
     GuestMemory &m = rt.memory();
     ++h.t;
@@ -918,15 +1100,65 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
         room = extent(here->body, mx, mz, h.angle, girth(m.load8(here->monster + kObjKind)) * 0.4f) + (h.weapon->clip > 0 ? h.stand : h.weapon->reach * 0.5f);
     }
     // Over, or gone elsewhere: not in the middle of a fall.
-    if (!fight && (h.doing == Do::Come || h.doing == Do::Ready || h.doing == Do::Draw || h.doing == Do::Swing || h.doing == Do::Reload || h.doing == Do::Retreat || h.doing == Do::Drink)) {
+    if (!fight && (h.doing == Do::Come || h.doing == Do::Ready || h.doing == Do::Draw || h.doing == Do::Swing || h.doing == Do::Reload || h.doing == Do::Retreat || h.doing == Do::Drink || h.doing == Do::Guard || h.doing == Do::Lower)) {
         if (p->state != PartyState::Out && p->won) { start(h, Do::Cheer); h.wait = between(20, 90); }
         else leave(f, h, by_day(here->area));
     }
     const float sx = mx + std::sin(h.angle) * room, sz = mz + std::cos(h.angle) * room;
+    if (fight && reading_on()) {
+        read_monster(m, h, *here, *o, p->hunt);
+        if (react(m, h, *here)) return;
+    }
     switch (h.doing) {
+        case Do::Dodge: {
+            const bool hop = h.motion == kHop;
+            const float speed = h.t <= 12 ? (hop ? 9.0f : 14.0f) : hop ? 3.9f : 6.2f;
+            const host::Vec3 to{h.x + h.way_x * speed, h.y, h.z + h.way_z * speed};
+            float y = 0;
+            if (g_ground.height(to.x, to.z, h.y, y) && std::fabs(y - h.y) < kLedge && !g_ground.blocked({h.x, h.y + 60.0f, h.z}, {to.x + h.way_x * 30.0f, h.y + 60.0f, to.z + h.way_z * 30.0f})) { h.x = to.x; h.z = to.z; }
+            if (h.t < (hop ? kHopFor : kRollFor)) break;
+            h.angle = std::atan2(h.x - mx, h.z - mz);   // from this side now
+            start(h, Do::Come);
+            break;
+        }
+        case Do::Guard: {
+            const Guard &with = *guard_of(h.weapon->kind);
+            if (h.t == with.up_for && with.held != with.up) play(h, with.held);
+            if (h.pushed > 0) {
+                --h.pushed;
+                host::Vec3 on{};
+                const host::Vec3 to{h.x + h.push_x * 6.0f, h.y, h.z + h.push_z * 6.0f};
+                if (g_ground.grid.snap(to, 60.0f, on) && std::fabs(on.y - h.y) < 60.0f) { h.x = to.x; h.z = to.z; }
+            } else h.facing = turned(h.facing, std::atan2(mx - h.x, mz - h.z), 0.05f);
+            const Attack *a = h.reading.attack;
+            const bool goes_on = a != nullptr && here->motion == a->motion && g_vblank - here->motion_at < a->over;
+            if (h.t < with.up_for + 10 || h.pushed > 0 || (goes_on && h.t < 140)) break;
+            start(h, Do::Lower);
+            play(h, with.down);
+            break;
+        }
+        case Do::Lower:
+            if (h.t < guard_of(h.weapon->kind)->down_for) break;
+            start(h, Do::Ready);
+            h.wait = h.counters ? 3 : between(10, 40);
+            h.swings = std::max(1, h.swings);
+            h.counters = false;
+            break;
         case Do::Away: case Do::Pose: break;
         case Do::Come: {
             const float d = std::hypot(sx - h.x, sz - h.z);
+            // An archer or gunner shoots from wherever the shot is good.
+            if (h.weapon->clip > 0 && h.t >= 45 && h.t % 10 == 5 && h.ledge.move == Ledge::Move::None) {
+                float gap = 0;
+                const Place *on = nearest(here->body, h.x, h.y + 90.0f, h.z, gap);
+                if (on != nullptr && gap > kTooClose + 60.0f && gap < h.weapon->reach * 0.6f && !g_ground.blocked({h.x, h.y + 90.0f, h.z}, {on->x, on->y, on->z})) {
+                    start(h, Do::Ready);
+                    h.wait = between(5, 25);
+                    h.swings = between(2, 5);
+                    h.missed = 0;
+                    break;
+                }
+            }
             if (!go(h, sx, my, sz, 35.0f, d < 500.0f)) {
                 if (h.no_way >= 6) climb(h, mx, my, mz);
                 else if (h.lost > 1) { h.angle += 1.3f; h.lost = 0; }   // no way to that side
@@ -975,10 +1207,14 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
                 start(h, Do::Come);
                 break;
             }
+            // A good hunter does not begin a blow as the monster is about to strike.
+            if (reading_on() && risky(m, *here) && between(0, 99) < h.eye) { h.wait = h.t + 6; break; }
             --h.swings;
             if (h.weapon->kind == kBow) { start(h, Do::Draw); play(h, kBowDraw); break; }
             start(h, Do::Swing);
             h.swing = &h.weapon->swings[static_cast<std::size_t>(between(0, 3))];
+            if (reading_on() && between(0, 149) < h.eye)   // and keeps to short ones
+                for (const Swing &s : h.weapon->swings) if (s.length < h.swing->length) h.swing = &s;
             play(h, h.swing->motion);
             break;
         }
@@ -1279,17 +1515,74 @@ void watch_hunter(GuestMemory &m) {
     float x = loadf(m, g_player + kObjAt), z = loadf(m, g_player + kObjAt + 8u);
     static long long moved = -1000;
     host::Vec3 on{};
-    const float a = std::atan2(h->x - mx, h->z - mz) + 0.35f;
+    // From the side of the two of them, out of the way, and out of harm's.
+    const float cx = (h->x + mx) * 0.5f, cz = (h->z + mz) * 0.5f, a = std::atan2(h->x - mx, h->z - mz) + kTurn * 0.25f;
+    m.store16(g_player + kObjUnhurt, 2u);
     // (Not while it comes in: by a door the player would go through it.)
     const bool fights = std::hypot(h->x - mx, h->z - mz) < 1400.0f;
     if (!fights && moved < 0) { g_watching = false; return; }
-    if (fights && std::hypot(x - h->x, z - h->z) > 420.0f && g_vblank - moved > 90 && g_ground.grid.snap({h->x + std::sin(a) * 230.0f, h->y, h->z + std::cos(a) * 230.0f}, 200.0f, on)) {
+    // A place with nothing between it, or the camera behind it, and them.
+    const auto clear = [&](const host::Vec3 &p) {
+        const float w = std::max(1.0f, std::hypot(p.x - cx, p.z - cz)), bx = p.x + (p.x - cx) / w * 420.0f, bz = p.z + (p.z - cz) / w * 420.0f;
+        return !g_ground.blocked({bx, p.y + 180.0f, bz}, {h->x, h->y + 90.0f, h->z}) && !g_ground.blocked({bx, p.y + 180.0f, bz}, {mx, h->y + 120.0f, mz});
+    };
+    const auto place = [&] {
+        for (const float far : {480.0f, 380.0f, 600.0f})
+            for (const float turn : {0.0f, 0.5f, -0.5f, 1.0f, -1.0f})
+                for (const float side : {1.0f, -1.0f}) {
+                    const float b = a + turn;
+                    if (g_ground.grid.snap({cx + side * std::sin(b) * far, h->y, cz + side * std::cos(b) * far}, 120.0f, on) && std::hypot(on.x - mx, on.z - mz) > 300.0f && clear(on)) return true;
+                }
+        return false;
+    };
+    const float py = loadf(m, g_player + kObjAt + 4u);
+    if (fights && g_vblank - moved > 90 && (std::hypot(x - cx, z - cz) > 800.0f || std::hypot(x - mx, z - mz) < 220.0f || !clear({x, py, z})) && place()) {
         moved = g_vblank;
         for (const std::uint32_t at : {kObjAt, 0x200u, 0x210u}) { storef(m, g_player + at, on.x); storef(m, g_player + at + 4u, on.y); storef(m, g_player + at + 8u, on.z); }
         x = on.x; z = on.z;
-        g_watch_yaw = std::atan2(mx - x, mz - z);
+        g_watch_yaw = std::atan2(cx - x, cz - z) + 0.3f;
     }
-    g_watch_yaw = turned(g_watch_yaw, std::atan2(mx - x, mz - z), 0.03f);
+    g_watch_yaw = turned(g_watch_yaw, std::atan2(cx - x, cz - z) + 0.3f, 0.03f);   // past the player's shoulder
+}
+
+// PSPRECOMP_MHFU_FIELD_MOVES=1: each move of a party's monster, and from when to
+// when its attacks can hit in it, where (ahead, to its right, up) and how big.
+void log_moves(const GuestMemory &m) {
+    static const bool on = std::getenv("PSPRECOMP_MHFU_FIELD_MOVES") != nullptr;
+    if (!on) return;
+    struct Move { int motion = -1; long long since = 0; };
+    static std::map<std::uint32_t, Move> moves;
+    struct Live { std::uint32_t id, owner; int motion; long long from, since; float x, z; };
+    static std::map<std::uint32_t, Live> live;
+    for (const PartyHere &p : g_parties) {
+        if (p.monster == 0u) continue;
+        Move &now = moves[p.monster];
+        const int motion = m.load16(p.monster + kObjMotion);
+        if (motion == now.motion) continue;
+        std::fprintf(stderr, "[move] vblank %lld: kind %d plays %d after %d for %lld", g_vblank, m.load8(p.monster + kObjKind), motion, now.motion, g_vblank - now.since);
+        const float x = loadf(m, p.monster + kObjAt), z = loadf(m, p.monster + kObjAt + 8u), a = static_cast<float>(m.load16(p.monster + kObjFacing)) * kTurn / 65536.0f;
+        for (const FieldHunter &h : g_here) if (h.party == p.party && h.doing != Do::Away) std::fprintf(stderr, " (%.0f, %.2f)", std::hypot(h.x - x, h.z - z), std::remainder(std::atan2(h.x - x, h.z - z) - a, kTurn));
+        std::fprintf(stderr, "\n");
+        now = {motion, g_vblank};
+    }
+    std::map<std::uint32_t, Live> here;
+    std::uint32_t at = m.load32(m.load32(kAttacks) + kFirstAttack);
+    for (int n = 0; at >= 0x08800000u && at < 0x0C000000u && n < 64; at = m.load32(at + 4u), ++n) {
+        const std::uint32_t owner = m.load32(at + kShotOwner), id = m.load16(at + 0x1Au);
+        const auto k = moves.find(owner);
+        if (k == moves.end()) continue;
+        if (const auto l = live.find(at); l != live.end() && l->second.id == id && l->second.owner == owner) { here[at] = l->second; continue; }
+        const float x = loadf(m, at + kShotAt), z = loadf(m, at + kShotAt + 8u);
+        here[at] = {id, owner, k->second.motion, g_vblank, k->second.since, x, z};
+        const float dx = x - loadf(m, owner + kObjAt), dz = z - loadf(m, owner + kObjAt + 8u), a = static_cast<float>(m.load16(owner + kObjFacing)) * kTurn / 65536.0f;
+        std::fprintf(stderr, "[move] vblank %lld: kind %d in %d at %lld: attack %04X (%02X %02X) ahead %.0f right %.0f up %.0f:", g_vblank, m.load8(owner + kObjKind), k->second.motion, g_vblank - k->second.since, id,
+                     m.load8(at + kShotKind), m.load8(at + 0xDu), dx * std::sin(a) + dz * std::cos(a), dx * std::cos(a) - dz * std::sin(a), loadf(m, at + kShotAt + 4u) - loadf(m, owner + kObjAt + 4u));
+        for (std::uint32_t w = 0x14u; w < 0xC0u; w += 4u) std::fprintf(stderr, " %08X", m.load32(at + w));
+        std::fprintf(stderr, "\n");
+    }
+    for (const auto &[a, l] : live)
+        if (!here.contains(a)) std::fprintf(stderr, "[move] vblank %lld: attack %04X of %d over, hit from %lld to %lld\n", g_vblank, l.id, l.motion, l.from - l.since, g_vblank - l.since);
+    live = std::move(here);
 }
 
 // PSPRECOMP_MHFU_FIELD_SHOTS=1: every new attack, whose it is, and the player's
@@ -1303,6 +1596,9 @@ void log_attacks(const GuestMemory &m, std::uint32_t player) {
         motion = now;
         std::fprintf(stderr, "[shot] vblank %lld: the player (%08X, class %d) plays %d\n", g_vblank, player, m.load8(player + kObjKind), now);
     }
+    static int unhurt = 0;
+    if (const int now = m.load16(player + kObjUnhurt); (now != 0) != (unhurt != 0) || now > unhurt) std::fprintf(stderr, "[shot] vblank %lld: nothing hits the player: %d (motion %d)\n", g_vblank, now, motion);
+    unhurt = m.load16(player + kObjUnhurt);
     std::map<std::uint32_t, std::uint32_t> here;
     std::uint32_t at = m.load32(m.load32(kAttacks) + kFirstAttack);
     for (int n = 0; at >= 0x08800000u && at < 0x0C000000u && n < 64; at = m.load32(at + 4u), ++n) {
@@ -1375,6 +1671,7 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     ++g_vblank;
     g_player = f.hunter + 0x40u;
     log_attacks(m, f.hunter + 0x40u);
+    log_moves(m);
     if (f.area != g_area) {   // another area: whoever was seen in the last one is not here
         g_area = f.area;
         g_area_for = 0;
@@ -1407,7 +1704,11 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     if (g != nullptr) {
         on_and_off(m, f, *g);
         take_blows(m, *g);
-        for (PartyHere &p : g_parties) if (p.on_screen && p.monster != 0u) body_of(m, p.monster, p.body);
+        for (PartyHere &p : g_parties) {
+            if (!p.on_screen || p.monster == 0u) continue;
+            body_of(m, p.monster, p.body);
+            if (const int now = m.load16(p.monster + kObjMotion); now != p.motion) { p.motion = now; p.motion_at = g_vblank; }
+        }
         aim_shots(m);
         for (FieldHunter &h : g_here) act(rt, f, h, *g);
         keep_apart(m, f.hunter);
