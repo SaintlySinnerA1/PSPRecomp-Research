@@ -846,6 +846,25 @@
             TimeoutMin = 15
         },
         @{
+            # The same party with a bow, a light and a heavy bowgun: the game's
+            # own arrows and bullets, from the hunters and into the monster.
+            # The bow's twelve hits are the point: with the arrow's owner
+            # looked up as the player (as it was at first) an archer hit 2 of 10
+            # (run ar_a, against 43 of 44 in ar_b).
+            Name     = 'field_ranged'
+            Stop     = 16500
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,600,8'; PSPRECOMP_MHFU_FIELD_CLASS = '10,1,5'
+                          PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+            ShotAt   = @(13000, 14000)
+            Expect   = @('hunter 1 of party 0 is on this map: .*weapon class 10', "(?s)(hunter 1's shot hits for .*?){12}", "(?s)(hunter 2's shot hits for .*?){6}", "(?s)(hunter 3's shot hits for .*?){6}")
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'strikes for')
+            TimeoutMin = 15
+        },
+        @{
             # The same party with the monster at 60%, and the hunt autopilot
             # fights it too: the hunters remember that the player helped.
             Name     = 'field_help'

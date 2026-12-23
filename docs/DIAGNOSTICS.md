@@ -59,6 +59,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_SUMMON_IN=area` *(MHFU)* | With `_SUMMON`: bring it only while the hunter is in that area, not into the camp as well |
 | `PSPRECOMP_MHFU_FIELD_PARTY="target,area,health,gear[,wounds]"` *(MHFU, Living World)* | The first party of the background hunters is out after that target (0 = Giadrome, 1 = Daimyo Hermitaur, 2 = Blangonga, ...) in that area as the first quest begins; health of the monster and of the hunters in thousandths, gear a level |
 | `PSPRECOMP_MHFU_FIELD_TEST="V:x,z,facing,class,rarity,motion/N;..."` *(MHFU)* | From vblank V of a quest a hunter with a weapon of that class stands there and plays that motion, then the next one every N vblanks: to film what a motion is |
+| `PSPRECOMP_MHFU_FIELD_CLASS="10,1,5"` *(MHFU)* | The hunters in the field carry these weapon classes in turn (10 bow, 1 light and 5 heavy bowgun) |
+| `PSPRECOMP_MHFU_FIELD_SHOTS=1` *(MHFU)* | Every new attack (arrow, bullet, swing) with its first 256 bytes, every new object, and the player's motions |
+| `PSPRECOMP_MHFU_FIELD_WATCH=N` *(MHFU)* | To film: the player is kept behind the N-th hunter in the field and looks at its monster |
 | `PSPRECOMP_MHFU_FIELD_LOG=N` *(MHFU)* | Every N vblanks: where each hunter in the field is, and what they do |
 | `PSPRECOMP_MHFU_FIELD_DOOR=1` *(MHFU)* | A party always comes into the area by its exit, not already at the monster (to test the way in: on the snowy peak it ends below a cliff). Logs `[field] ... climbs from` |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

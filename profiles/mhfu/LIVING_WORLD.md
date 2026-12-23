@@ -218,13 +218,17 @@ for the row on the other five):
 | Their blows are the game's | pm_g, pm_w: the monster flinches (motion 1030) each time their blows add up to 80: 166 to 82, 82 to 2, 218 to 138 |
 | They remember the player | `field_party` watched, `field_help` helped (the hunt autopilot fights too; control without it: not), `field_left` left; CTest `mhfu_guild`, `mhfu_talk` |
 | The other five, each in a village quest of its own | blows given / taken: Hermitaur 38 / 14, Blangonga 5 / 12, Khezu 96 / 61, Monoblos 25 / 50, Tigrex 43 / 30; the Hermitaur and the Blangonga brought in by `PSPRECOMP_MHFU_SUMMON`, the others met where they live. `field_monoblos`: 5 / 16; control without the fix of the hit list: 0 / 19 |
+| Archers and gunners shoot the game's own arrows and bullets | `field_ranged` (bow, light and heavy bowgun): 62 of 66 shots hit, and a Monoblos too (fm_monoblos2_rh); control with the arrow's owner looked up as the player: the bow hits 2 of 10 (ar_a) |
 | They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
 
 **Limits.**
 - Hammers and horns draw the same blood as blades, and stun no one.
-- Only the melee classes. Gunners and bows would need their shots.
+- Gunners shoot normal shots only, and archers arrows of the first charge; no
+  coatings. They wear any armour, not only a gunner's.
+- An archer steps back from a monster only between volleys: some arrows are
+  let go at its very skin.
 - They do not guard or roll; a good hunter takes more glancing blows instead.
 - Captures count for nothing to them: the background goes on.
 - Travelling between the four regions in one quest changes the individual, and
@@ -247,4 +251,4 @@ went before the end. The hunters say so for an hour of play: thanks, a "did you
 like the show?", or "you left us alone with that Giadrome". Pokke hears of the
 help too. Kept in the save.
 
-**Next.** Gunners and bows.
+**Next.** Captures that count as a win.
