@@ -550,3 +550,34 @@ preload and shared DX12 heaps. Placed resource calls took 11–13 ms
 in the crowd burst versus under 0.1 ms for the block search. Test
 preparing empty resources early for the 59 of 68 calls using single-level
 64 × 64 or 128 × 128 images before considering any backend change.
+
+### 20. DX12 texture reserve (done 2026-12-23, eb7d527)
+
+[Timing and controls](FRAMEWORK_RESEARCH.md#dx12-texture-reserve)
+show that 59 out of 68 creations moved out of the first village burst.
+The four paired follow-ups on b3ce3d3 saved 8.1–12.6 ms each. One
+enabled picture still took 35.9 ms. The first series on c952316 was
+mixed, including an unexplained later 69.6 ms picture at 3703.
+This redistributes work. It can spend time on images that go unused.
+
+The reserve uses existing heap space for up to 72 never-submitted
+images (4.5 MiB maximum). It releases them before growing a heap
+under pressure. No profile data, retired images or live descriptors
+enter the reserve. Disable with `PSPRECOMP_DX12_TEXTURE_RESERVE=0`
+or set 2 for a separate trace.
+
+Both GE builds passed 24/24 including capacity, pressure, shutdown,
+readback and the disabled and committed controls. Intentionally
+reversing the requested reserve mode failed both negative controls.
+Both game builds passed 18/18. With isolated saves, no live input or
+audio and a hidden test display for ten scripted cases, Coded Arms
+passed 2/2 and MHFU 50/50 on b3ce3d3. All 708,158 presentations matched
+their targets. After integrating 7d694c0 in a337103, MHFU CTest passed
+18/18 and the additional `field_ranged` scenario passed at 16,500.
+
+For Opus, review the shared backend and rebuild both games after
+merging. No regeneration is needed. Compare the control on other
+hardware before assuming a stable 33.3 ms transition. The next
+measurement should cover the cost of refilling after the burst,
+especially around 3703, and how much of the reserve gets used in
+longer sessions.

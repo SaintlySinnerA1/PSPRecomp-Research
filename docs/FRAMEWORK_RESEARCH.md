@@ -581,6 +581,38 @@ measurable preparation picture over budget was 36.9 ms at vblank 13
 on the old route. The frame log starts at 2, so the first preparation
 has no full picture timing.
 
+**Follow-up on b3ce3d3, 2026-12-23.** The newer crowd and field
+build used the same binary with the reserve off, on, on, off and then
+two traces per route. One game started during the first enabled crowd
+run. We excluded that pair (48.2 ms off, 44.9 ms on) and repeated it
+off then on. Compare within pairs because machine load changes between
+runs. The burst also had the highest GE time in this window in all
+retained runs. Times in ms for the picture including the next vblank.
+
+| Route and pair | Off | On | Saved | At 3703 off / on |
+| --- | ---: | ---: | ---: | ---: |
+| Crowd, on then off | 48.5 | 35.9 | 12.6 | 24.3 / 26.2 |
+| Crowd, replacement | 40.0 | 30.6 | 9.4 | 16.7 / 24.1 |
+| Original, off then on | 41.4 | 32.0 | 9.4 | 23.9 / 19.0 |
+| Original, on then off | 39.6 | 31.5 | 8.1 | 15.4 / 17.4 |
+
+The 69.6 ms spike at 3703 did not recur. The later picture was slower
+with the reserve in three pairs, although all eight samples at 3703
+were under budget. Among earlier pictures through 3649, the crowd had
+seven over budget per disabled run and eight and seven when enabled.
+The original route had six and seven in either mode. This small sample
+cannot rule out moving some cost earlier or later.
+
+The four traces each recorded 59 hits at 3695. Individual preparations
+took at most 0.721 ms. Total preparation per run was 12.9–14.4 ms,
+including 72 images still unused at the stop. Some frames were already
+slow despite a short submission. At 11 and 13 in all four traces and
+3775 in one, the paired pictures exceeded budget by more than the
+measured preparation time. A short submission alone cannot identify
+an idle frame. Watch total work and later frames when comparing on
+other GPUs. The [offscreen tests](TESTING.md#dx12-texture-reserve)
+cover the reserve, pressure cleanup and fallback paths.
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)
