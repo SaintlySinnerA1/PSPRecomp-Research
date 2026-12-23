@@ -187,8 +187,10 @@ that are out there are there too (`host/mhfu_field.cpp`):
   eyes; elsewhere the background takes its share off the same health.
 - **On screen** each hunter walks to a side of the monster, faces it, swings one
   to three times with its own weapon's motions, moves to another side. A swing
-  counts at the moment it lands, if the monster is still within reach. What it
-  takes off is what the background would have given for that time.
+  counts at the moment it lands, on the part of the body nearest to the hunter,
+  if that is within reach: there is blood, and the game itself takes it off the
+  part and the health, so the monster flinches by its own rules. How much it is
+  is what the background would have given for that time.
 - **The monster fights back** by the game's own rules: it notices the three
   nearest of them, turns to them, charges them, and its attacks are tested
   against them as against the player. They stagger, or are thrown and get up,
@@ -211,21 +213,30 @@ do not know them.
 |---|---|
 | A party hunts the quest's own monster beside the player | `field_party` (three hunters, monster at 36 of 240): slain, objective cleared; control `PSPRECOMP_MHFU_WORLD_FIELD=0`, same script (ph_d): no party, not slain |
 | The monster fights them, not only the player | pi_v: 19 blows on them in 2,600 vblanks; control `PSPRECOMP_MHFU_FIELD_SEEN=0` (pi_s): none |
-| One state, both ways | ph_a: 240 at the start, the player leaves for the camp and returns, 206 at vblank 3000, 186 at 6000, 52 at 16500; killed out of sight, the quest is cleared too (pf_f) |
+| One state, both ways | `field_left`: 74 at vblank 2400, 51 at 4200, the player goes back to camp at 4555, the party slays it without them on the same health; killed out of sight, the quest is cleared too (pf_f) |
+| Their blows are the game's | pm_g, pm_w: the monster flinches (motion 1030) each time their blows add up to 80: 166 to 82, 82 to 2, 218 to 138 |
+| They remember the player | `field_party` watched, `field_help` helped (the hunt autopilot fights too; control without it: not), `field_left` left; CTest `mhfu_guild`, `mhfu_talk` |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
 
 **Limits.**
-- Monsters do not flinch at their blows, and there is no spark or blood: only
-  the health goes.
+- Hammers and horns draw the same blood as blades, and stun no one.
 - Only the melee classes. Gunners and bows would need their shots.
 - They do not guard or roll; a good hunter takes more glancing blows instead.
 - Captures count for nothing to them: the background goes on.
 - Travelling between the four regions in one quest changes the individual, and
   with it the health a party finds; not tested together.
-- Tried with the Giadrome only. How far each monster's body reaches is a guess
-  for the other five kinds.
+- Tried with the Giadrome only. Where the others can be hit is read from the
+  game's own list, but no fight with them has been seen yet.
+- Under a fifth of its health the game gives a monster 15% back as it picks its
+  next move. With a party at it that is taken away again: at their pace it
+  would never fall.
 - The cart is not shown: who is carted lies there for five seconds and is gone.
 
-**Next.** What the player did there, and how the hunters take it: they remember
-who helped, who watched and who left, and say so in Pokke.
+**What the player did.** Whoever took a tenth of the monster's health has
+helped; who was there for 20 seconds without that has watched, or left if they
+went before the end. The hunters say so for an hour of play: thanks, a "did you
+like the show?", or "you left us alone with that Giadrome". Pokke hears of the
+help too. Kept in the save.
+
+**Next.** The same with the other five monsters, and gunners.

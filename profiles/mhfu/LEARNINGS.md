@@ -5467,3 +5467,39 @@ MHFU 38/38 (sweep tag lane1).
   `_FIELD_SEEN` (0: monsters do not see them), `_FIELD_PARTY`, `_FIELD_TEST`
   (stands a hunter somewhere and plays its motions), `_FIELD_LOG`,
   `PSPRECOMP_MHFU_SUMMON_IN`.
+
+## 2026-12-23: Blows that count, and who was there
+
+- **How a hunter's blow is booked on a monster:** 0x09C43558(attack, owner,
+  monster, .., place record, point). What stays on the monster: damage added to
+  +0x3B8 + 2 x part (int16, 9 parts), +0x285 = 2 (was hit), +0x286 the part,
+  +0x3CA what hit it, +0x2F0 the attack's record, +0x394 stun. The monster's own
+  step (0x09A82CA0) then takes the parts' damage off its health (its class's
+  function at +0x68), flinches and breaks. So the host writes those few fields
+  and leaves the rest to the game: a Giadrome flinches (motion 1030, u16 at
+  +0x324) at every 80 on its one part.
+- **Where a monster can be hit:** a list for each kind, pointer at 0x09BB8AB0 +
+  464 x kind + 0x50, 40 bytes a place: s16 bone (-1 ends it, 125 to 127
+  special), s16 1 = not a ball, s16 which hardness, s16 part, +0xC radius,
+  +0x10 and +0x1C two points on the bone. Bones: [+0x190] + 592 x bone, the
+  matrix at +0xD0.
+- **Blood:** 0x09C7B688(monster, bone, 0, how much, point, 1; size) and
+  0x09C7BCA8(monster, point, 2, how much, kind, 1; size).
+- **The game gives health back.** Under 20% a monster gains 15% as it picks its
+  next move (seen on the training quest's Giadrome, with the player alone too:
+  bigmonster's log, 40 to 74). That is why that scene's kill comes anywhere
+  from 26,000 to 31,500. A slow party never outran it (pl_g went on for 9,000
+  vblanks).
+- **The write watch names the wrong place** for writes of compiled code and of
+  the host: the pc is the last one recorded. Here it said 0x09ABBB74, an
+  unrelated look-up.
+- **A bug only a scene found:** when the player changed area the party went off
+  screen without the hunt going back to the background (da2d1d4): it stood still
+  until they came back. `field_left` holds it now. A run whose health fell all
+  the way had looked like proof, but the player had come back in it.
+- Regressions `field_help`, `field_left`; control `field_help` with
+  `PSPRECOMP_HUNT=` empty (the player does not fight): not told as help.
+- **The unchanged views, checked by picture:** two runs with the same settings can
+  differ in 24 of 29 pictures by a villager or an animal some frames on in its
+  motion (chance, two sets of outcomes). Make three runs, one with the lane and
+  two without, and take the better match: 27 of 29, as before.

@@ -840,10 +840,42 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,150,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13500, 15500)
-            Expect   = @("this quest's monster is party 0's: health 36 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+', 'is hit \(attack [0-9A-F]{4}\)',
-                         'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there')
+            Expect   = @("this quest's monster is party 0's: health 36 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+ at part \d', 'is hit \(attack [0-9A-F]{4}\)',
+                         'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there.*the player watched')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
+        },
+        @{
+            # The same party with the monster at 60%, and the hunt autopilot
+            # fights it too: the hunters remember that the player helped.
+            Name     = 'field_help'
+            Stop     = 22000
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,600,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
+                          PSPRECOMP_HUNT = '13000'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_LOG = '1000' }
+            ShotAt   = @(15000)
+            Expect   = @('party 0 in area 99, 3 of them, fighting', 'party 0 has slain a low rank Giadrome.*the player helped')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'the player watched', 'the player left')
+            TimeoutMin = 20
+        },
+        @{
+            # The player watches for a while and goes back to camp: the
+            # background finishes the hunt on the same health, the quest's
+            # monster falls with it, and the hunters remember who left.
+            Name     = 'field_left'
+            Stop     = 24000
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_left_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,400,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+            ShotAt   = @(14200, 23900)
+            Expect   = @('party 0 in area 99, 3 of them, fighting', 'party 0 is out of sight', 'party 0 has slain a low rank Giadrome.*the player left them')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'the player helped')
+            TimeoutMin = 20
         },
         @{
             # 'abandon' with PSPRECOMP_MHFU_VILLAGE=1: the armoured hunters'

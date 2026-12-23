@@ -223,9 +223,10 @@ change to shared code is checked against it.
    LEARNINGS "They talk about their lives"). Meeting a party in the
    field and fighting beside it, with one state of the fight handed over both
    ways, is built (2026-12-23, `host/mhfu_field.cpp`, LEARNINGS "A hunter in
-   the field"; tried with the Giadrome, play test open). Next: the other five
-   monsters, flinches and sparks from their blows, and hunters who remember
-   in Pokke whether the player helped.
+   the field"; tried with the Giadrome, play test open). Their blows
+   land on the monster's parts by the game's own rules (blood, flinches), and
+   they remember in Pokke whether the player helped, watched or left. Next:
+   the other five monsters, and gunners.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

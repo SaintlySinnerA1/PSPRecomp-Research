@@ -33,10 +33,16 @@ constexpr int kCarts = 3;
 constexpr int kPotions = 10;
 constexpr int kRestLeast = 120, kRestMost = 360;   // at home between quests
 constexpr int kNewsFor = 600;             // back, unseen: this long the Elder has not heard yet
+constexpr int kMetFor = 20;               // seconds beside each other before it counts as having met
+constexpr int kHelp = 100;                // a tenth of the monster's health is help
 constexpr int kLaidUp = 900;              // hurt badly: not seen for this long
 constexpr int kRankLevels = 10;           // gear levels to a rank: 0-9 low, 10-19 high, 20-29 G
 constexpr int kTopLevel = 3 * kRankLevels - 1;
 }  // namespace guild
+
+// What the player did when they met on a hunt (the owner's design: the
+// background sees whether the player helps, watches or goes).
+enum class Company { None, Watched, Helped, Left };
 
 // What a hunter remembers of its last hunt, to talk about (mhfu_talk.hpp).
 struct GuildMemory {
@@ -45,6 +51,7 @@ struct GuildMemory {
     int minutes{0};
     int fell{0};             // how often it was carted itself
     long long at{0};         // when it was over
+    Company player{Company::None};
 };
 
 struct GuildHunter {
@@ -83,6 +90,9 @@ struct GuildHunt {
     // background, from where it stood.
     enum class By { Guild, Both, Field };   // Both: the game has the monster (its health and area), the party is out of sight
     By by{By::Guild};                       // Field: the party is before the player (mhfu_field.cpp)
+    int beside{0};           // seconds the player was there while they fought it
+    int helped{0};           // what the player took off it, of kFull
+    bool player_here{false}; // now; not saved
 };
 
 struct GuildParty {
@@ -132,6 +142,7 @@ void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &
 void guild_release(Guild &g, int party);
 // A party that is back has told the Elder.
 void guild_told(Guild &g, int party);
+Company guild_company(const GuildHunt &hunt);   // as it stands now
 bool guild_fit(const Guild &g, const GuildHunter &h);
 int guild_rank(const GuildHunter &h);   // by its armour
 int guild_price(const GuildHunter &h);  // of what it buys next

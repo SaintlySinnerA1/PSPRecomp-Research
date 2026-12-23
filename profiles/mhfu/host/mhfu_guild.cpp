@@ -120,10 +120,11 @@ struct Pass {
     void finish(GuildParty &p, bool won, const char *how) {
         const GuildHunt &h = p.hunt;
         const int level = level_of(h), minutes = static_cast<int>((g.time - h.started) / 60);
+        const Company player = guild_company(h);
         members(p, [&](GuildHunter &m) {
             if (!m.along) return;   // stayed at home
             m.along = false;
-            m.last = {h.target, won, minutes, m.fell, g.time};
+            m.last = {h.target, won, minutes, m.fell, g.time, player};
             ++(won ? m.won : m.lost);
             m.money += won ? 22 + 5 * level : 5;
             m.skill = std::min(100, m.skill + (won && level + 3 >= (m.weapon + m.armour) / 2 ? 1 : 0));
@@ -139,7 +140,8 @@ struct Pass {
         p.hunt.by = GuildHunt::By::Guild;
         p.state = PartyState::Back;
         p.due = g.time + kNewsFor;
-        note(who(p) + (won ? " has slain " : " has lost to ") + guild_hunt_text(h) + ": " + how + ", " + std::to_string(minutes) + " min, " + std::to_string(h.carts) + " carts");
+        note(who(p) + (won ? " has slain " : " has lost to ") + guild_hunt_text(h) + ": " + how + ", " + std::to_string(minutes) + " min, " + std::to_string(h.carts) + " carts" +
+             (player == Company::Helped ? ", the player helped" : player == Company::Watched ? ", the player watched" : player == Company::Left ? ", the player left them" : ""));
     }
 
     // A blow lands on m. True if it is carted off for it.
@@ -309,6 +311,7 @@ void guild_release(Guild &g, int party) {
     for (GuildParty &p : g.parties) {
         if (p.id != party || p.state != PartyState::Out || p.hunt.by == GuildHunt::By::Guild) continue;
         p.hunt.by = GuildHunt::By::Guild;
+        p.hunt.player_here = false;
         p.hunt.health = std::clamp(p.hunt.health, 1, kFull);
         p.hunt.found_at = std::max(p.hunt.found_at, g.time + between(g, 20, 70));
         p.hunt.moves_at = p.hunt.found_at + between(g, 150, 420);
@@ -319,6 +322,12 @@ void guild_told(Guild &g, int party) {
     const GuildNote quiet = [](const std::string &) {};
     Pass pass{g, quiet};
     for (GuildParty &p : g.parties) if (p.id == party && p.state == PartyState::Back) pass.home(p);
+}
+
+Company guild_company(const GuildHunt &hunt) {
+    if (hunt.helped >= kHelp) return Company::Helped;
+    if (hunt.beside < kMetFor) return Company::None;
+    return hunt.player_here ? Company::Watched : Company::Left;
 }
 
 std::string guild_write(const Guild &g) {
@@ -335,6 +344,8 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters)   // a line of its own: saves without it are read too
         out << "memory " << h.id << ' ' << h.fell << ' ' << h.last.target << ' ' << (h.last.won ? 1 : 0) << ' ' << h.last.minutes << ' ' << h.last.fell << ' ' << h.last.at << ' '
             << h.set_at << ' ' << h.set_price << ' ' << h.weapon_at << ' ' << h.weapon_price << '\n';
+    for (const GuildParty &p : g.parties) if (p.hunt.beside > 0 || p.hunt.helped > 0) out << "company " << p.id << ' ' << p.hunt.beside << ' ' << p.hunt.helped << '\n';
+    for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     return out.str();
 }
 
@@ -385,6 +396,14 @@ bool guild_read(const std::string &text, Guild &g) {
                     o.weapon_at = h.weapon_at;
                     o.weapon_price = h.weapon_price;
                 }
+        } else if (tag == "company") {
+            int id = 0, beside = 0, helped = 0;
+            if (!(in >> id >> beside >> helped)) return false;
+            for (GuildParty &p : read.parties) if (p.id == id) { p.hunt.beside = beside; p.hunt.helped = helped; }
+        } else if (tag == "met") {
+            int id = 0, how = 0;
+            if (!(in >> id >> how) || how < 0 || how > 3) return false;
+            for (GuildHunter &h : read.hunters) if (h.id == id) h.last.player = static_cast<Company>(how);
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;

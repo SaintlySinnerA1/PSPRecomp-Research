@@ -44,6 +44,16 @@ constexpr std::uint32_t kObjUnhurt = 0x35Eu;                          // no atta
 constexpr std::uint32_t kObjState = 0x410u, kDrawnBit = 0x8u;
 constexpr std::uint32_t kObjBalls = 0x4A0u;                           // two balls attacks are tested against: x y z _ r
 constexpr float kTurn = 6.2831853f;
+// Where a monster can be hit: 40 bytes a place (s16 bone, 1 = not a ball, s16
+// how hard it is there, s16 part; then its radius and two points on the bone),
+// a list for each kind. The bones: 592 bytes each, the matrix at +0xD0.
+constexpr std::uint32_t kPlaces = 0x09BB8AB0u, kPlacesPerKind = 464u, kPlaceSize = 0x28u;
+constexpr std::uint32_t kObjMotion = 0x324u;
+constexpr std::uint32_t kObjBones = 0x190u, kBoneSize = 592u, kBoneMatrix = 0xD0u;
+// What a hunter's blow leaves on a monster (0x09C43558). Its own step (0x09A82CA0)
+// then takes the parts' damage off its health, and flinches or breaks by it.
+constexpr std::uint32_t kObjPartDamage = 0x3B8u, kObjHitBy = 0x3CAu, kObjWasHit = 0x285u, kObjHitPart = 0x286u, kObjLastBlow = 0x2F0u;
+constexpr std::uint32_t kBloodAt = 0x09C7BCA8u, kBloodFrom = 0x09C7B688u;   // (monster, place, 2 or 5, how much, kind, 1, size); (monster, bone, 0, how much, place, 1, size)
 
 float loadf(const GuestMemory &m, std::uint32_t a) { return std::bit_cast<float>(m.load32(a)); }
 void storef(GuestMemory &m, std::uint32_t a, float v) { m.store32(a, std::bit_cast<std::uint32_t>(v)); }
@@ -79,6 +89,45 @@ float girth(int kind) {
     }
 }
 
+struct Place { float x, y, z, r; int bone, part; };
+// The body of a monster as it stands now.
+void body_of(const GuestMemory &m, std::uint32_t monster, std::vector<Place> &out) {
+    out.clear();
+    const std::uint32_t bones = m.load32(monster + kObjBones);
+    std::uint32_t at = m.load32(kPlaces + m.load8(monster + kObjKind) * kPlacesPerKind + 0x50u);
+    if (at < 0x09A00000u || at >= 0x09D00000u || bones < 0x08800000u || bones >= 0x0C000000u) return;
+    for (int n = 0; n < 40 && static_cast<std::int16_t>(m.load16(at)) >= 0; ++n, at += kPlaceSize) {
+        const int bone = m.load16(at);
+        if (bone >= 0x7D || m.load16(at + 2u) != 0u) continue;
+        const std::uint32_t mat = bones + static_cast<std::uint32_t>(bone) * kBoneSize + kBoneMatrix;
+        for (std::uint32_t p = 0x10u; p <= 0x1Cu; p += 0xCu) {
+            const float px = loadf(m, at + p), py = loadf(m, at + p + 4u), pz = loadf(m, at + p + 8u);
+            if (p != 0x10u && px == 0.0f && py == 0.0f && pz == 0.0f) continue;   // one point only
+            const auto on = [&](std::uint32_t k) { return px * loadf(m, mat + k) + py * loadf(m, mat + 0x10u + k) + pz * loadf(m, mat + 0x20u + k) + loadf(m, mat + 0x30u + k); };
+            out.push_back({on(0u), on(4u), on(8u), loadf(m, at + 0xCu), bone, m.load16(at + 6u) & 7});
+        }
+    }
+}
+// The place nearest to a point, and how far off its skin is.
+const Place *nearest(const std::vector<Place> &body, float x, float y, float z, float &gap) {
+    const Place *best = nullptr;
+    for (const Place &p : body) {
+        const float d = std::sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) + (p.z - z) * (p.z - z)) - p.r;
+        if (best == nullptr || d < gap) { best = &p; gap = d; }
+    }
+    return best;
+}
+// How far the body reaches from its middle that way.
+float extent(const std::vector<Place> &body, float x, float z, float angle, float least) {
+    const float ux = std::sin(angle), uz = std::cos(angle);
+    float far = least;
+    for (const Place &p : body) {
+        const float dx = p.x - x, dz = p.z - z;
+        if (std::fabs(dx * uz - dz * ux) < p.r + 40.0f) far = std::max(far, dx * ux + dz * uz + p.r);
+    }
+    return far;
+}
+
 enum class Do { Away, Come, Ready, Swing, Stagger, Thrown, GetUp, Retreat, Drink, Fallen, Cheer, Leave, Pose };
 
 struct FieldHunter {
@@ -109,6 +158,11 @@ struct PartyHere {
     int full = 0;                 // its health at the start, all of it
     int area = -1;                // where the game last had it
     int health = 0;               // the guild's figure when last compared
+    int left = 0;                 // the game's figure, as we last saw or set it
+    int part = 0;                 // of the player's share, not yet a thousandth
+    int coming = 0;               // of the party's blows, not yet off its health
+    long long struck = 0;         // when the last of them landed
+    std::vector<Place> body;
     bool on_screen = false;
     bool crossing = false;        // seen looking for it, theirs is not on this quest
 };
@@ -389,6 +443,7 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
             here.health = p->hunt.health;
             const int now = std::max(1, here.full * p->hunt.health / guild::kFull);
             m.store16(o + kObjHp, static_cast<std::uint16_t>(now));
+            here.left = now;
             p->hunt.by = By::Both;
             std::fprintf(stderr, "[field] this quest's monster is party %d's: health %d of %d\n", here.party, now, here.full);
             break;
@@ -410,9 +465,29 @@ void share_hunt(GuestMemory &m, const WorldFrame &f, Guild &g) {
         }
         GuildHunt &h = p->hunt;
         int hp = health_of(m, here.monster);
+        // Under a fifth of its health a monster gets 15% back as it picks its next
+        // move (the game's own; the player alone sees it too). At a party's pace
+        // it would never fall: with them at it, it finds no time for that.
+        if (hp > here.left && here.left > 0 && g.time >= h.found_at) {
+            std::fprintf(stderr, "[field] vblank %lld: party %d gives its monster no rest: %d, not %d\n", g_vblank, here.party, here.left, hp);
+            hp = here.left;
+            m.store16(here.monster + kObjHp, static_cast<std::uint16_t>(hp));
+        }
+        // What neither they nor the background took off, where the player is, is the player's.
+        const int gone = here.left - std::max(0, hp), theirs = std::clamp(gone, 0, here.coming);
+        here.coming = g_vblank - here.struck > 30 ? 0 : here.coming - theirs;
+        if (const int off = gone - theirs; off > 0 && m.load16(here.monster + kObjArea) == f.area) {
+            here.part += off * guild::kFull;
+            h.helped += here.part / here.full;
+            here.part %= here.full;
+        }
+        h.player_here = here.on_screen;
+        if (here.on_screen && g_vblank % 60 == 0) ++h.beside;
+        here.left = hp;
         if (h.health < here.health) {
             hp = std::max(1, hp - std::max(1, (here.health - h.health) * here.full / guild::kFull));
             m.store16(here.monster + kObjHp, static_cast<std::uint16_t>(hp));
+            here.left = hp;
         }
         if (hp <= 0) {
             here.health = 0;
@@ -479,27 +554,47 @@ void take_blows(GuestMemory &m, Guild &g) {
     g_blows.clear();
 }
 
-void strike(GuestMemory &m, FieldHunter &h, const PartyHere &here, const GuildHunter &o, const GuildHunt &hunt) {
-    const int kind = m.load8(here.monster + kObjKind);
-    const float d = std::hypot(loadf(m, here.monster + kObjAt) - h.x, loadf(m, here.monster + kObjAt + 8u) - h.z);
-    if (d > girth(kind) + h.weapon->reach + 60.0f || std::fabs(loadf(m, here.monster + kObjAt + 4u) - h.y) > 250.0f) return;   // it is no longer there
+void strike(psprecomp::Runtime &rt, FieldHunter &h, PartyHere &here, const GuildHunter &o, const GuildHunt &hunt) {
+    GuestMemory &m = rt.memory();
+    float gap = 0;
+    const float hy = h.y + 90.0f;
+    const Place *at = nearest(here.body, h.x, hy, h.z, gap);
+    if (at == nullptr || gap > h.weapon->reach + 40.0f) return;   // it is no longer there
     // As much as the guild gives it for the time since its last blow.
     const double seconds = std::clamp(static_cast<double>(g_vblank - h.blow_at) / 60.0, 1.0, 9.0);
     h.blow_at = g_vblank;
     h.owed += guild_might(o, hunt) * seconds * here.full / guild::kFull * between(60, 140) / 100.0;
     const int hp = health_of(m, here.monster), off = static_cast<int>(h.owed);
     h.owed -= off;
-    m.store16(here.monster + kObjHp, static_cast<std::uint16_t>(std::max(0, hp - off)));
-    std::fprintf(stderr, "[field] vblank %lld: hunter %d strikes for %d, %d left\n", g_vblank, h.guild, off, std::max(0, hp - off));
+    const std::uint32_t tally = here.monster + kObjPartDamage + 2u * static_cast<std::uint32_t>(at->part);
+    m.store16(tally, static_cast<std::uint16_t>(static_cast<std::int16_t>(m.load16(tally)) + off));
+    m.store8(here.monster + kObjWasHit, 2u);
+    m.store8(here.monster + kObjHitPart, static_cast<std::uint8_t>(at->part));
+    m.store16(here.monster + kObjHitBy, 0u);
+    m.store32(here.monster + kObjLastBlow, 0u);   // no record of it: the game looks first
+    here.coming += off;
+    here.struck = g_vblank;
+    std::fprintf(stderr, "[field] vblank %lld: hunter %d strikes for %d at part %d (bone %d, %.0f away), %d left\n", g_vblank, h.guild, off, at->part, at->bone, gap, std::max(0, hp - off));
+    // Blood where it went in, as for a middling blow of the player's.
+    static const std::uint32_t where = vcs::mod::mod_alloc(rt, 16u);
+    if (where == 0u || rt.function_at(kBloodAt) == nullptr || rt.function_at(kBloodFrom) == nullptr) return;
+    const float dx = h.x - at->x, dy = hy - at->y, dz = h.z - at->z, d = std::max(1.0f, std::sqrt(dx * dx + dy * dy + dz * dz)), k = std::min(1.0f, at->r * 0.8f / d);
+    storef(m, where, at->x + dx * k);
+    storef(m, where + 4u, at->y + dy * k);
+    storef(m, where + 8u, at->z + dz * k);
+    storef(m, where + 12u, 1.0f);
+    call_game_f(rt, kBloodFrom, {here.monster, static_cast<std::uint32_t>(at->bone), 0u, 2u, where, 1u}, {0.8f});
+    call_game_f(rt, kBloodAt, {here.monster, where, 2u, 2u, 1u, 1u}, {0.8f});
 }
 
-void act(GuestMemory &m, const WorldFrame &f, FieldHunter &h, Guild &g) {
+void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) {
+    GuestMemory &m = rt.memory();
     ++h.t;
     if (h.safe > 0) --h.safe;
     GuildHunter *o = guild_hunter(g, h.guild);
     const GuildParty *p = guild_party(g, h.party);
-    const PartyHere *here = nullptr;
-    for (const PartyHere &q : g_parties) if (q.party == h.party) here = &q;
+    PartyHere *here = nullptr;
+    for (PartyHere &q : g_parties) if (q.party == h.party) here = &q;
     if (o == nullptr || p == nullptr || here == nullptr) return;
     const bool fight = p->state == PartyState::Out && here->on_screen && !here->crossing && here->monster != 0u;
     float mx = 0, my = 0, mz = 0, room = 0;
@@ -507,7 +602,7 @@ void act(GuestMemory &m, const WorldFrame &f, FieldHunter &h, Guild &g) {
         mx = loadf(m, here->monster + kObjAt);
         my = loadf(m, here->monster + kObjAt + 4u);
         mz = loadf(m, here->monster + kObjAt + 8u);
-        room = girth(m.load8(here->monster + kObjKind)) + h.weapon->reach * 0.75f;
+        room = extent(here->body, mx, mz, h.angle, girth(m.load8(here->monster + kObjKind)) * 0.4f) + h.weapon->reach * 0.5f;
     }
     // Over, or gone elsewhere: not in the middle of a fall.
     if (!fight && (h.doing == Do::Come || h.doing == Do::Ready || h.doing == Do::Swing || h.doing == Do::Retreat || h.doing == Do::Drink)) {
@@ -519,7 +614,7 @@ void act(GuestMemory &m, const WorldFrame &f, FieldHunter &h, Guild &g) {
         case Do::Away: case Do::Pose: break;
         case Do::Come: {
             const float d = std::hypot(sx - h.x, sz - h.z);
-            if (!go(h, sx, my, sz, 60.0f, d < 500.0f)) {
+            if (!go(h, sx, my, sz, 35.0f, d < 500.0f)) {
                 if (h.lost > 2) { h.angle += 1.3f; h.lost = 0; h.path_age = 1000; }   // no way to that side
                 break;
             }
@@ -544,7 +639,8 @@ void act(GuestMemory &m, const WorldFrame &f, FieldHunter &h, Guild &g) {
                 }
                 break;
             }
-            if (std::hypot(mx - h.x, mz - h.z) > room + 120.0f) { h.angle = std::atan2(h.x - mx, h.z - mz); start(h, Do::Come); break; }
+            float gap = 0;
+            if (nearest(here->body, h.x, h.y + 90.0f, h.z, gap) == nullptr || gap > h.weapon->reach + 30.0f) { h.angle = std::atan2(h.x - mx, h.z - mz); start(h, Do::Come); break; }
             if (h.t < h.wait) break;
             if (h.swings <= 0) {   // to another side
                 h.angle += (between(0, 1) ? 1.0f : -1.0f) * static_cast<float>(between(50, 110)) / 100.0f;
@@ -559,7 +655,7 @@ void act(GuestMemory &m, const WorldFrame &f, FieldHunter &h, Guild &g) {
         }
         case Do::Swing:
             if (h.t < h.swing->length / 4) h.facing = turned(h.facing, std::atan2(mx - h.x, mz - h.z), 0.05f);
-            if (h.t == h.swing->length * 2 / 5) strike(m, h, *here, *o, p->hunt);
+            if (h.t == h.swing->length * 2 / 5) strike(rt, h, *here, *o, p->hunt);
             if (h.t < h.swing->length) break;
             start(h, Do::Ready);
             h.wait = between(5, 60);
@@ -605,6 +701,21 @@ void act(GuestMemory &m, const WorldFrame &f, FieldHunter &h, Guild &g) {
     if (g_ground.height(h.x, h.z, h.y, floor)) h.y += std::clamp(floor - h.y, -30.0f, 16.0f);   // off a ledge, or up one
 }
 
+// The background goes on with it from here.
+void out_of_sight(Guild &g, PartyHere &here) {
+    if (!here.on_screen) return;
+    here.on_screen = false;
+    GuildParty *p = guild_party(g, here.party);
+    if (p != nullptr && p->state == PartyState::Out) {
+        p->hunt.player_here = false;
+        if (here.crossing) p->hunt.area = here.area;   // where they were going
+        if (here.monster != 0u) p->hunt.by = By::Both;
+        else guild_release(g, here.party);
+        std::fprintf(stderr, "[field] vblank %lld: party %d is out of sight\n", g_vblank, here.party);
+    }
+    here.crossing = false;
+}
+
 // Who is on screen: the parties whose monster is in the player's area, and
 // those looking for theirs there.
 void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
@@ -617,10 +728,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
         if (here.crossing) {
             bool any = false;
             each([&](const FieldHunter &h, const GuildHunter &) { any = any || h.doing != Do::Away; });
-            if (any) continue;
-            here.on_screen = here.crossing = false;
-            hunt.area = here.area;
-            guild_release(g, here.party);
+            if (!any) out_of_sight(g, here);
             continue;
         }
         const bool same = by_day(f.area) == hunt.area;
@@ -650,9 +758,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
             std::fprintf(stderr, "[field] vblank %lld: party %d in area %d, %d of them, %s\n", g_vblank, here.party, f.area, shown,
                          here.crossing ? "looking for their monster" : "fighting");
         } else if (!now && here.on_screen) {
-            here.on_screen = false;
-            hunt.by = here.monster != 0u ? By::Both : By::Guild;
-            std::fprintf(stderr, "[field] vblank %lld: party %d is out of sight\n", g_vblank, here.party);
+            out_of_sight(g, here);
         } else if (now) {
             // Back from the camp.
             each([&](FieldHunter &h, const GuildHunter &o) {
@@ -802,8 +908,8 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
         g_blows.clear();
         g_seen.clear();
         for (FieldHunter &h : g_here) if (h.doing != Do::Pose) away(m, h);
-        for (PartyHere &p : g_parties) p.on_screen = false;
         g_ground.revision = 0u;   // and the floor is another
+        if (Guild *left = guild_live()) for (PartyHere &p : g_parties) out_of_sight(*left, p);
     }
     ++g_area_for;
     Guild *g = guild_live();
@@ -826,11 +932,20 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     if (g != nullptr) {
         on_and_off(m, f, *g);
         take_blows(m, *g);
-        for (FieldHunter &h : g_here) act(m, f, h, *g);
+        for (PartyHere &p : g_parties) if (p.on_screen && p.monster != 0u) body_of(m, p.monster, p.body);
+        for (FieldHunter &h : g_here) act(rt, f, h, *g);
         keep_apart(m, f.hunter);
     }
     for (FieldHunter &h : g_here) if (h.doing != Do::Away) show(rt, h, f.area);
     static const char *log = std::getenv("PSPRECOMP_MHFU_FIELD_LOG");   // =N: where everyone is, every N vblanks
+    if (log != nullptr)   // and each new motion of their monsters
+        for (const PartyHere &p : g_parties) {
+            static std::map<std::uint32_t, int> last;
+            if (p.monster == 0u) continue;
+            const int now = m.load16(p.monster + kObjMotion);
+            if (last[p.monster] != now) std::fprintf(stderr, "[field] vblank %lld: party %d's monster (%08X) plays %d, health %d\n", g_vblank, p.party, p.monster, now, health_of(m, p.monster));
+            last[p.monster] = now;
+        }
     if (const int every = log != nullptr ? std::atoi(log) : 0; every > 0 && g_vblank % every == 0) {
         for (const PartyHere &p : g_parties)
             if (p.monster != 0u)

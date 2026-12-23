@@ -193,7 +193,41 @@ void shared_with_the_game() {
     check(guild_read(guild_write(both), read) && read.parties[0].hunt.by == GuildHunt::By::Guild, "a save leaves it to the background");
 }
 
+// Whether the player helped, watched or went is remembered, and outlasts the program.
+void who_was_there() {
+    struct Case { int beside, helped; bool here; Company then; };
+    for (const Case &c : {Case{0, 0, false, Company::None}, Case{kMetFor - 1, 0, true, Company::None}, Case{kMetFor, 0, true, Company::Watched}, Case{300, 0, false, Company::Left},
+                          Case{300, kHelp, false, Company::Helped}, Case{5, kFull, true, Company::Helped}, Case{300, kHelp - 1, true, Company::Watched}}) {
+        Guild g;
+        guild_found(g, 21u, {3});
+        check(guild_set_off(g, 0, kQuiet), "sets off");
+        GuildHunt &h = g.parties[0].hunt;
+        h.beside = c.beside;
+        h.helped = c.helped;
+        h.player_here = c.here;
+        Guild read;
+        check(guild_read(guild_write(g), read) && read.parties[0].hunt.beside == c.beside && read.parties[0].hunt.helped == c.helped, "saved in the middle of a hunt");
+        guild_end(g, 0, true, "slain", kQuiet);
+        check(g.hunters[0].last.player == c.then, "what the player did is what they remember");
+        check(guild_read(guild_write(g), read) && read.hunters[2].last.player == c.then, "and still do the next day");
+        // The next hunt starts afresh.
+        g.parties[0].state = PartyState::Home;
+        check(guild_set_off(g, 0, kQuiet) && g.parties[0].hunt.beside == 0 && g.parties[0].hunt.helped == 0, "a new hunt, no company yet");
+    }
+    // Gone from its area when the quest is over: left.
+    Guild g;
+    guild_found(g, 22u, {2});
+    check(guild_set_off(g, 0, kQuiet), "sets off");
+    g.parties[0].hunt.by = GuildHunt::By::Field;
+    g.parties[0].hunt.beside = 200;
+    g.parties[0].hunt.player_here = true;
+    guild_release(g, 0);
+    guild_end(g, 0, false, "", kQuiet);
+    check(g.hunters[0].last.player == Company::Left, "who goes before the end has left");
+}
+
 int main() {
+    who_was_there();
     shared_with_the_game();
     same_however_cut();
     strength_counts();
