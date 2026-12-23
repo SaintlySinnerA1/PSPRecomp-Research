@@ -5681,3 +5681,14 @@ as often as beginners): a hunter looked at a move only as it began, so one who
 walked into it later did nothing; now it looks again every 5 vblanks. And
 `village_talk` and `hall_talk` no longer name one hunt: the first checks that
 what is said is a hunt that was lost, so a change of the odds does not break it.
+
+## 2026-12-23: What hunters wear
+
+- Rarity 1 has four full sets and no more: Leather, Chain, Hunter's, Mafumofu.
+  Whether the shop sells them ready-made is not checked (no memory dump of the
+  shop).
+- A set is found by its chest piece's name: name, piece, mark ("Khezu Vest S").
+  Marks: none low rank, S and U high, X and Z G. "Mail" is a blademaster's,
+  "Vest" a gunner's cut; Leather, Chain and Mafumofu serve both.
+- The tables have unfinished sets called "dummy" (chest 240, 241, 295 to 298).
+  They are complete, so hunters could be given one until now.

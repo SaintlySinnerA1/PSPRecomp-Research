@@ -156,6 +156,32 @@ void long_run() {
     check(won > 2 * lost && lost * 12 > won, "over a long time most hunts are won, not all");
 }
 
+// The owner's design: plain clothes for most, by the place; a monster's armour
+// is made of that monster.
+void clothes() {
+    int plain = 0, warm = 0, all = 0, made = 0;
+    for (std::uint32_t seed = 1; seed <= 60u; ++seed) {
+        Guild g;
+        guild_found(g, seed, kSizes);
+        for (const GuildHunter &h : g.hunters) {
+            const GuildOutfit snow = guild_outfit(h, true), sand = guild_outfit(h, false);
+            ++all;
+            plain += h.set < 0 ? 1 : 0;
+            warm += snow.name == "Mafumofu" ? 1 : 0;
+            check(sand.name != "Mafumofu", "nobody wears Pokke's furs in the desert");
+            check(h.set < 0 || snow.name == sand.name, "a monster's set goes anywhere");
+        }
+        std::vector<int> had;
+        for (const GuildHunter &h : g.hunters) had.push_back(h.set);
+        guild_pass(g, 36000, false, [&](const std::string &s) { if (s.find(" set made") != std::string::npos) ++made; });
+        for (std::size_t k = 0; k < g.hunters.size(); ++k)
+            check(g.hunters[k].set == had[k] || g.hunters[k].won >= 3, "no new monster's set without three kills");
+    }
+    check(plain * 10 > all * 7, "most start in plain armour");
+    check(warm * 2 > all, "and most of all in Mafumofu, in the snow");
+    check(made > 0, "in time some have a monster's set made");
+}
+
 void save() {
     Guild g, back;
     guild_found(g, 11u, kSizes);
@@ -256,6 +282,7 @@ int main() {
     seen_and_unseen();
     hurt_stay_behind();
     long_run();
+    clothes();
     save();
     return 0;
 }

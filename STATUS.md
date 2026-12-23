@@ -231,8 +231,8 @@ change to shared code is checked against it.
    monster's moves, any monster's, and roll or guard, each as well as its
    skill allows (`field_read`; learnt by the program itself, LEARNINGS
    2026-12-23). They take the weapon out and put it away as the player does.
-   Next: shop armour for most hunters, by map, monster sets earned;
-   then captures that count as a win.
+   Most wear plain armour, chosen by map; a monster's set is earned.
+   Next: captures that count as a win.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

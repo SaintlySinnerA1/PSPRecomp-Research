@@ -665,13 +665,15 @@ void build_bodies(psprecomp::Runtime &rt, Guild &g, int map) {
         if (p.state != PartyState::Out || guild_targets()[static_cast<std::size_t>(p.hunt.target)].map != map) continue;
         for (const GuildHunter &o : g.hunters) {
             if (o.party != p.id || !o.along || std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &h) { return h.guild == o.id; })) continue;
-            const auto &sets = armour_sets(o.female, guild_rank(o));
-            if (sets.empty()) continue;
+            const GuildOutfit outfit = guild_outfit(o, map == 0);
+            const ArmourSet *set = set_called(o.female, outfit.name, outfit.rank, outfit.gunner);
+            if (set == nullptr) continue;
             const auto began = std::chrono::steady_clock::now();
             FieldHunter h;
             h.guild = o.id;
             h.party = p.id;
-            h.weapon = &kWeapons[(o.look >> 7) % std::size(kWeapons)];
+            static_assert(std::size(kWeapons) == 11u);   // guild_weapon()
+            h.weapon = &kWeapons[static_cast<std::size_t>(guild_weapon(o))];
             // PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
             if (static const char *classes = std::getenv("PSPRECOMP_MHFU_FIELD_CLASS"); classes != nullptr) {
                 std::vector<int> each;
@@ -680,7 +682,8 @@ void build_bodies(psprecomp::Runtime &rt, Guild &g, int map) {
             }
             const std::vector<int> &w = weapons_of(m, h.weapon->kind, std::clamp(o.weapon / 3, 0, 9));
             const Arms arms = w.empty() ? Arms{} : Arms{h.weapon->kind, w[(o.look >> 13) % w.size()]};
-            if (!build_body(rt, sets[guild_set_index(sets.size(), o.armour, o.look)], o.female, h.body, arms)) continue;
+            if (!build_body(rt, *set, o.female, h.body, arms)) continue;
+            std::fprintf(stderr, "[field] hunter %d wears %s (%s rank)\n", o.id, armour_name(m, 3, set->chest).c_str(), outfit.rank == 0 ? "low" : outfit.rank == 1 ? "high" : "G");
             h.angle = kTurn * static_cast<float>(g_here.size()) * 0.382f;
             h.play_every = 0;
             if (h.weapon->clip > 0) {

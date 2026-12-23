@@ -32,6 +32,27 @@ int level_of(const GuildHunt &h) { return h.rank * kRankLevels + guild_targets()
 // How much better (or worse) a gear level makes it: a tenth a level.
 double by_level(int levels) { return std::pow(1.1, std::clamp(levels, -15, 15)); }
 
+constexpr int kPartsForSet = 3;   // kills of a monster that make its armour
+int set_level(int set) { return set < 0 ? -1 : set % 3 * kRankLevels + guild_targets()[static_cast<std::size_t>(set / 3)].level; }
+// Some want a monster's armour and save up for it; the others only want theirs
+// to hold.
+bool wants_sets(const GuildHunter &h) { return (h.look >> 20) % 100u < 33u; }
+// The best set it has the parts for and that beats its own, -1 none.
+int next_set(const GuildHunter &h) {
+    int best = -1;
+    if (wants_sets(h))
+        for (int s = 0; s < static_cast<int>(h.parts.size()); ++s)
+            if (h.parts[static_cast<std::size_t>(s)] >= kPartsForSet && set_level(s) > set_level(h.set) && set_level(s) > set_level(best)) best = s;
+    return best;
+}
+// What one who has hunted for years already has, by its gear.
+void old_set(GuildHunter &h) {
+    if (!wants_sets(h) || h.armour < 6) return;
+    std::vector<int> fits;
+    for (int s = 0; s < static_cast<int>(h.parts.size()); ++s) if (set_level(s) <= h.armour && set_level(s) > h.armour - 7) fits.push_back(s);
+    if (!fits.empty()) h.set = fits[(h.look >> 9) % fits.size()];
+}
+
 struct Pass {
     Guild &g;
     const GuildNote &note;
@@ -50,21 +71,24 @@ struct Pass {
         return n;
     }
 
-    // At home: the next step of gear, whichever lags, as long as there is
-    // money. One with the best of both buys another set for the look of it.
+    // At home: the next step of gear, whichever lags, as long as there is money.
     void shop(GuildHunter &h) {
         for (;;) {
-            int &step = h.weapon < h.armour ? h.weapon : h.armour;
-            const int price = guild_price(h);
-            if (h.money < price) return;
-            if (step >= kTopLevel) {
+            if (const int set = next_set(h); set >= 0) {   // that comes first
+                const int price = 2 * guild_price(h);
+                if (h.money < price) return;
                 h.money -= price;
-                h.look = roll(g);
+                h.parts[static_cast<std::size_t>(set)] -= kPartsForSet;
+                h.set = set;
+                h.armour = std::min(kTopLevel, h.armour + 2);
                 h.set_at = g.time;
                 h.set_price = price;
-                note(who(h) + " buys another set of armour, level " + std::to_string(step));
-                return;
+                note(who(h) + " has a " + guild_targets()[static_cast<std::size_t>(set / 3)].name + " set made, armour level " + std::to_string(h.armour));
+                continue;
             }
+            int &step = h.weapon < h.armour ? h.weapon : h.armour;
+            const int price = guild_price(h);
+            if (h.money < price || step >= kTopLevel) return;
             h.money -= price;
             ++step;
             (&step == &h.armour ? h.set_at : h.weapon_at) = g.time;
@@ -126,6 +150,7 @@ struct Pass {
             m.along = false;
             m.last = {h.target, won, minutes, m.fell, g.time, player};
             ++(won ? m.won : m.lost);
+            if (won) ++m.parts[static_cast<std::size_t>(h.target * 3 + h.rank)];
             m.money += won ? 22 + 5 * level : 5;
             m.skill = std::min(100, m.skill + (won && level + 3 >= (m.weapon + m.armour) / 2 ? 1 : 0));
             const bool down = m.back_at > g.time || m.health < kFull / 4;
@@ -227,6 +252,17 @@ const std::vector<int> &guild_links(int map, int area) {
 
 bool guild_fit(const Guild &g, const GuildHunter &h) { return h.hurt_until <= g.time; }
 int guild_price(const GuildHunter &h) { return 40 + 10 * std::min(h.weapon, h.armour); }
+int guild_weapon(const GuildHunter &h) { return static_cast<int>((h.look >> 7) % 11u); }
+GuildOutfit guild_outfit(const GuildHunter &h, bool snow) {
+    static const char *const monsters[] = {"Giaprey", "Hermitaur", "Blango", "Khezu", "Monoblos", "Tigrex"};   // as guild_targets()
+    static const char *const forged[] = {"Bone", "Battle", "Vespoid", "Hi-Metal"}, *const plain[] = {"Leather", "Chain", "Hunter's"};
+    const bool gunner = guild_weapon(h) >= 8;
+    if (h.set >= 0) return {monsters[h.set / 3], h.set % 3, gunner};
+    const int rank = guild_rank(h);
+    if ((h.look >> 3) % 100u < (rank > 0 ? 40u : h.armour >= 5 ? 20u : 0u)) return {forged[(h.look >> 11) % 4u], rank, gunner};
+    if (snow && h.look / 7919u % 100u < 85u) return {"Mafumofu", rank, gunner};
+    return {plain[(h.look >> 15) % 3u], rank, gunner};
+}
 int guild_rank(const GuildHunter &h) { return std::min(2, h.armour / kRankLevels); }
 
 std::string guild_hunt_text(const GuildHunt &h) {
@@ -256,6 +292,7 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
             h.armour = base + between(g, 0, 2);
             h.skill = std::clamp(15 + 2 * base + between(g, 0, 20), 0, 100);
             h.money = between(g, 0, 40);
+            old_set(h);
             g.hunters.push_back(h);
         }
     }
@@ -345,6 +382,11 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters)   // a line of its own: saves without it are read too
         out << "memory " << h.id << ' ' << h.fell << ' ' << h.last.target << ' ' << (h.last.won ? 1 : 0) << ' ' << h.last.minutes << ' ' << h.last.fell << ' ' << h.last.at << ' '
             << h.set_at << ' ' << h.set_price << ' ' << h.weapon_at << ' ' << h.weapon_price << '\n';
+    for (const GuildHunter &h : g.hunters) {
+        out << "sets " << h.id << ' ' << h.set;
+        for (const int n : h.parts) out << ' ' << n;
+        out << '\n';
+    }
     for (const GuildParty &p : g.parties) if (p.hunt.beside > 0 || p.hunt.helped > 0) out << "company " << p.id << ' ' << p.hunt.beside << ' ' << p.hunt.helped << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     return out.str();
@@ -357,6 +399,7 @@ bool guild_read(const std::string &text, Guild &g) {
     if (!(file >> tag >> version) || tag != kMagic || version != kVersion) return false;
     std::getline(file, line);
     Guild read;
+    bool sets = false;
     while (std::getline(file, line)) {
         std::istringstream in(line);
         in >> tag;
@@ -397,6 +440,12 @@ bool guild_read(const std::string &text, Guild &g) {
                     o.weapon_at = h.weapon_at;
                     o.weapon_price = h.weapon_price;
                 }
+        } else if (tag == "sets") {
+            GuildHunter h;
+            if (!(in >> h.id >> h.set) || h.set < -1 || h.set >= static_cast<int>(h.parts.size())) return false;
+            for (int &n : h.parts) if (!(in >> n) || n < 0) return false;
+            for (GuildHunter &o : read.hunters) if (o.id == h.id) { o.set = h.set; o.parts = h.parts; }
+            sets = true;
         } else if (tag == "company") {
             int id = 0, beside = 0, helped = 0;
             if (!(in >> id >> beside >> helped)) return false;
@@ -408,6 +457,7 @@ bool guild_read(const std::string &text, Guild &g) {
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
+    if (!sets) for (GuildHunter &h : read.hunters) old_set(h);   // a save from before there were any
     g = read;
     return true;
 }

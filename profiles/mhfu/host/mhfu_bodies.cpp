@@ -9,6 +9,9 @@
 #include "mod/mod_hooks.hpp"
 #include "lua/console_lua.hpp"
 
+#include <tuple>
+#include <sstream>
+#include <iterator>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -67,6 +70,7 @@ constexpr ArmourTable kArmourTables[5] = {
     {0x08973954u, 415, 0}, {0x08963374u, 436, 2}, {0x08967794u, 420, 3}, {0x0896B934u, 411, 4}, {0x0896F96Cu, 409, 5}};
 
 std::vector<ArmourSet> g_sets[2][3];   // [female][tier]
+std::map<std::tuple<std::string, std::string, bool>, ArmourSet> g_called[2];   // [female]: name, mark, for a gunner
 int tier_of(int rarity) { return rarity <= 3 ? 0 : rarity <= 6 ? 1 : 2; }  // low, high, G rank
 
 
@@ -363,8 +367,20 @@ void scan_armour(const GuestMemory &m) {
                 set.model[static_cast<std::size_t>(t.part)] = model;
                 if (t.part == 3) set.chest = i;
             }
-        for (const auto &[key, entry] : sets)
-            if (entry.second == 0x3Du) g_sets[sex][tier_of(key[0])].push_back(entry.first);  // parts 0, 2-5
+        for (const auto &[key, entry] : sets) {
+            if (entry.second != 0x3Du) continue;   // parts 0, 2-5
+            std::istringstream words(armour_name(m, 3, entry.first.chest));   // "Khezu Vest S": name, piece, mark
+            std::vector<std::string> w{std::istream_iterator<std::string>(words), {}};
+            if (w.empty() || w[0] == "dummy") continue;   // the game's unfinished ones
+            g_sets[sex][tier_of(key[0])].push_back(entry.first);
+            const std::string mark = w.size() > 2u && w.back().size() == 1u ? w.back() : "";
+            if (!mark.empty()) w.pop_back();
+            const bool light = w.back() == "Vest";
+            w.pop_back();
+            std::string name;
+            for (const std::string &part : w) name += (name.empty() ? "" : " ") + part;
+            g_called[sex].try_emplace({name, mark, light}, entry.first);
+        }
     }
     // PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
     if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_WARDROBE"); v != nullptr && *v == '1')
@@ -380,9 +396,13 @@ void scan_armour(const GuestMemory &m) {
 
 const std::vector<ArmourSet> &armour_sets(bool female, int tier) { return g_sets[female ? 1 : 0][tier]; }
 
-std::size_t guild_set_index(std::size_t n, int level, std::uint32_t look) {
-    const std::size_t step = static_cast<std::size_t>(level % guild::kRankLevels);
-    return std::min(n - 1u, step * n / guild::kRankLevels + look % std::max<std::size_t>(1u, n / guild::kRankLevels));
+const ArmourSet *set_called(bool female, const std::string &name, int rank, bool gunner) {
+    static const std::vector<std::string> marks[3] = {{""}, {"S", "U", ""}, {"X", "Z", "U", "S", ""}};   // the game's, best first
+    const auto &sets = g_called[female ? 1 : 0];
+    for (const std::string &mark : marks[std::clamp(rank, 0, 2)])
+        for (const bool light : {gunner, !gunner})
+            if (const auto it = sets.find({name, mark, light}); it != sets.end()) return &it->second;
+    return nullptr;
 }
 
 const std::vector<int> &weapons_of(const GuestMemory &m, int kind, int rarity) {

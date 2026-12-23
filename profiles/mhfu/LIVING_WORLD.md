@@ -263,6 +263,15 @@ what test runs have learnt and goes on learning in the player's own hunts. A goo
 monster is about to strike. Hunts out of sight use the same figure: there a
 master is hit a third as often as a beginner, as on screen.
 
+**What they wear** (the owner's design, `guild_outfit`). Most have plain
+clothes: in Pokke and on the snowy maps nearly all of those the village's own
+Mafumofu, in the desert Leather, Chain or Hunter's. Some who are better off have
+forged armour (Bone, Battle, Vespoid, Hi-Metal). A monster's armour takes three
+kills of that monster and twice the money, and only a third of them care for one.
+In a new world, in the snow: 60% Mafumofu, 10% other plain, 13% forged, 17% a
+monster's (600 worlds). They all get richer: after 20 hours of play 38, 6, 22 and
+33. Archers and gunners have the gunner's cut. Kept in the save.
+
 **What the player did.** Whoever took a tenth of the monster's health has
 helped; who was there for 20 seconds without that has watched, or left if they
 went before the end. The hunters say so for an hour of play: thanks, a "did you

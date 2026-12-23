@@ -18,6 +18,7 @@
 // The monsters, their species numbers and the maps are the game's. How strong
 // each is here (level, work) is this mod's own measure, not the game's HP.
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -72,7 +73,16 @@ struct GuildHunter {
     GuildMemory last;
     long long set_at{-1}, weapon_at{-1};   // when it last bought either, -1 never
     int set_price{0}, weapon_price{0};
+    // The owner's design (2026-12-23): most wear what a shop could sell; a
+    // monster's armour takes that monster's materials. Kills it has parts of,
+    // by target * 3 + rank, and the one such set it owns (-1 none).
+    std::array<int, 18> parts{};
+    int set{-1};
 };
+
+// What a hunter has on: the set's name as the game's chest pieces have it
+// ("Mafumofu", "Hunter's", "Khezu"), its rank, and whether it is cut for a gunner.
+struct GuildOutfit { std::string name; int rank{0}; bool gunner{false}; };
 
 enum class PartyState { Home, Out, Back };   // Back: returned, the news not told yet
 
@@ -146,6 +156,10 @@ Company guild_company(const GuildHunt &hunt);   // as it stands now
 bool guild_fit(const Guild &g, const GuildHunter &h);
 int guild_rank(const GuildHunter &h);   // by its armour
 int guild_price(const GuildHunter &h);  // of what it buys next
+int guild_weapon(const GuildHunter &h);  // which of the eleven kinds, in the order of mhfu_field.cpp; from 8 on they shoot
+// By where it goes: most wear Pokke's own Mafumofu in the snow; in the desert
+// Leather, Chain or Hunter's. Who has a monster's set wears that anywhere.
+GuildOutfit guild_outfit(const GuildHunter &h, bool snow);
 std::string guild_hunt_text(const GuildHunt &h);   // "a high rank Khezu in the Snowy Mountains"
 
 // The save, one record a line.

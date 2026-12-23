@@ -29,9 +29,9 @@ struct ArmourSet { std::array<int, 6> model{}; int chest = 0; };   // chest: tha
 void scan_armour(const psprecomp::GuestMemory &m);
 // The complete sets of a sex and rank (0 low, 1 high, 2 G), by rarity.
 const std::vector<ArmourSet> &armour_sets(bool female, int tier);
-// Which of n sets a hunter of the guild wears: by its armour's level, and its
-// own taste among those of about that level.
-std::size_t guild_set_index(std::size_t n, int level, std::uint32_t look);
+// The set of that name ("Khezu", "Hunter's") made for that rank, or the nearest
+// there is below; for a gunner the lighter cut. Null: no such set.
+const ArmourSet *set_called(bool female, const std::string &name, int rank, bool gunner);
 // The name of an armour piece (part 0 legs, 2 head, 3 chest, 4 arms, 5 waist).
 std::string armour_name(const psprecomp::GuestMemory &m, int part, int index);
 

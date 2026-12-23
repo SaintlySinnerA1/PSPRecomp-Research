@@ -714,6 +714,7 @@ struct Actor {
     int guild_party = -1;
     int gear = 0;                  // its armour's level
     std::uint32_t look = 0u;
+    GuildOutfit clothes;           // as the guild has it
     bool redress = false;          // the scene was built again: new clothes, if it bought any
     std::string wears;             // the name of its armour set
     std::string told;              // what it last said to the hunter
@@ -2577,8 +2578,8 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     struct Done { std::chrono::steady_clock::time_point t0; ~Done() { g_cost_body.add(t0); } } done{t0};
     const auto &sets = armour_sets(female, a.tier);
     if (g_bodies.size() >= kMaxBodies || sets.empty() || !bodies_ready()) return -2;
-    const std::size_t pick = a.guild > 0 ? guild_set_index(sets.size(), a.gear, a.look) : look_pick(a.key) % sets.size();
-    const ArmourSet &set = own != nullptr ? own->set : sets[pick];
+    const ArmourSet *called = a.guild > 0 ? set_called(female, a.clothes.name, a.clothes.rank, a.clothes.gunner) : nullptr;
+    const ArmourSet &set = own != nullptr ? own->set : called != nullptr ? *called : sets[look_pick(a.key) % sets.size()];
     a.wears = own != nullptr ? std::string() : talk_set_name(armour_name(rt.memory(), 3, set.chest));
     Body b;
     if (!build_body(rt, set, female, b)) return -2;
@@ -2594,11 +2595,12 @@ bool wear(Actor &a) {
     const bool changed = a.gear != h->armour || a.look != h->look;
     a.gear = h->armour;
     a.look = h->look;
+    a.clothes = guild_outfit(*h, true);
     a.tier = guild_rank(*h);
     a.female = h->female;
     if (const auto it = seen.find(h->id); it == seen.end() || it->second != std::pair(h->armour, h->look)) {
-        if (it == seen.end()) std::fprintf(stderr, "[village] hunter %d (record %d) wears armour of level %d\n", h->id, record_of(a.key), h->armour);
-        else std::fprintf(stderr, "[village] hunter %d (record %d) wears new armour: level %d, was %d\n", h->id, record_of(a.key), h->armour, it->second.first);
+        if (it == seen.end()) std::fprintf(stderr, "[village] hunter %d (record %d) wears armour of level %d, %s\n", h->id, record_of(a.key), h->armour, a.clothes.name.c_str());
+        else std::fprintf(stderr, "[village] hunter %d (record %d) wears new armour: level %d, was %d, %s\n", h->id, record_of(a.key), h->armour, it->second.first, a.clothes.name.c_str());
         seen[h->id] = {h->armour, h->look};
     }
     return changed;
