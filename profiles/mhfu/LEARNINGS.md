@@ -5569,3 +5569,23 @@ MHFU 38/38 (sweep tag lane1).
   `$stop+50` made "1420050". Typed parameters since.
 - Regression `field_ranged`; switches `PSPRECOMP_MHFU_FIELD_CLASS`,
   `_FIELD_SHOTS`, `_FIELD_WATCH`.
+
+## 2026-12-23: Up a ledge and down again
+
+The owner, on the archers' clip: "looks fine except the part where they could go
+on top of the ledge without doing the animation". They slid up it.
+
+- **The player's climb** (runs led_a, led_b; a ledge of 200): 30 (stops running),
+  17 the hands on the edge, 18 the pull up (130 vblanks, 30 units on over its
+  last 30), 1. With 17 the hunter's *place* is on top at once and the body hangs
+  200 below it. Let go: 12 (falling), 13 (lands, 26).
+- **The jump down:** 15, 5.5 a vblank and 0.17 more each, about 5 forward; the
+  landing 62 (20 vblanks).
+- Theirs: 17 for 24 vblanks and 18; onto a ledge under 140 a hop (15), a leap
+  first above 220. 17 starts without a blend: eased in from a run the
+  body stood in the air over the edge for some frames.
+- One at a time at one place: two climbed inside each other.
+- Regression `field_ledge` (they run over a ledge and back,
+  `PSPRECOMP_MHFU_FIELD_RUN`): 12 times up, 11 down; control
+  `PSPRECOMP_MHFU_FIELD_LEDGE=0` (le_f): none. A cliff that no climb leads up is
+  still skipped (`climb`).

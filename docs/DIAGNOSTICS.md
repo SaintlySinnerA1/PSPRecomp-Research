@@ -62,6 +62,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_CLASS="10,1,5"` *(MHFU)* | The hunters in the field carry these weapon classes in turn (10 bow, 1 light and 5 heavy bowgun) |
 | `PSPRECOMP_MHFU_FIELD_SHOTS=1` *(MHFU)* | Every new attack (arrow, bullet, swing) with its first 256 bytes, every new object, and the player's motions |
 | `PSPRECOMP_MHFU_FIELD_WATCH=N` *(MHFU)* | To film: the player is kept behind the N-th hunter in the field and looks at its monster |
+| `PSPRECOMP_MHFU_FIELD_RUN="x,y,z;x,y,z"` *(MHFU)* | The hunters in the field run from one place to the next and round again instead of fighting (over a ledge, say) |
+| `PSPRECOMP_MHFU_FIELD_LEDGE=0` *(MHFU)* | Control: they slide up and down ledges, without the climb and the jump |
 | `PSPRECOMP_MHFU_FIELD_LOG=N` *(MHFU)* | Every N vblanks: where each hunter in the field is, and what they do |
 | `PSPRECOMP_MHFU_FIELD_DOOR=1` *(MHFU)* | A party always comes into the area by its exit, not already at the monster (to test the way in: on the snowy peak it ends below a cliff). Logs `[field] ... climbs from` |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |
