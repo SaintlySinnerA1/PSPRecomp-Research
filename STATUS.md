@@ -232,7 +232,9 @@ change to shared code is checked against it.
    the field"; tried with the Giadrome, play test open). Their blows
    land on the monster's parts by the game's own rules (blood, flinches), and
    they remember in Pokke whether the player helped, watched or left. All
-   six of their monsters tried, by day and night. Next: gunners and bows.
+   six of their monsters tried, by day and night. Archers and gunners shoot
+   the game's own arrows and bullets (`field_ranged`). Next: captures that
+   count as a win.
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup

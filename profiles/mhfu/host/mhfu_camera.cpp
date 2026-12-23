@@ -48,6 +48,7 @@
 // show gaps where it dropped objects behind its camera.
 
 #include "mhfu_camera.hpp"
+#include "mhfu_field.hpp"
 #include "mhfu_map_look.hpp"
 #include "mhfu_stage_edit.hpp"
 
@@ -686,6 +687,11 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         m.aot_store16(camera + kYawTarget, static_cast<std::uint16_t>(m.aot_load16(camera + kYawTarget) + step));
         m.aot_store16(camera + kYawCurrent, static_cast<std::uint16_t>(m.aot_load16(camera + kYawCurrent) + step));
         g_pending -= whole;
+    }
+    if (float yaw = 0.0f; field_watch(yaw) && camera >= 0x08800000u && camera < 0x0A000000u) {   // a test's (mhfu_field.cpp)
+        const auto units = static_cast<std::uint16_t>(static_cast<std::int32_t>(yaw * kUnitsPerRadian));
+        runtime.memory().aot_store16(camera + kYawTarget, units);
+        runtime.memory().aot_store16(camera + kYawCurrent, units);
     }
     {
         psprecomp::GuestMemory &m = runtime.memory();

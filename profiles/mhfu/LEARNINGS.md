@@ -5448,7 +5448,7 @@ MHFU 38/38 (sweep tag lane1).
   Answering for numbers 1 to 3 when the caller is the monsters' code is all it
   takes: it turns to our hunters and charges them (sn_a, control sn_b).
 - **How a blow lands.** 0x09C41F58 goes through the live attacks
-  ([0x09C19090]+0x502C, next at +4) and four hunters; 0x09C42750 tests the
+  ([0x09C190D0]+0x502C, next at +4) and four hunters; 0x09C42750 tests the
   shape against two balls of the victim (+0x4A0 x y z, +0x4B0 radius 40, and
   0x20 on); a hit goes to 0x09C43000 (books it: attack number into 16 slots at
   +0x33E, next slot +0x398; the damage) and 0x09C2C370 (what the victim does).
@@ -5536,3 +5536,36 @@ MHFU 38/38 (sweep tag lane1).
   by the game (Monoblos 2000, 2400 or 2800), and so is every fight. A scene must
   not hold an exact figure of it, and must leave time: `field_party` was won in
   under the 20 seconds after which the player counts as having watched.
+
+## 2026-12-23: Arrows and bullets of hunters who are not the player
+
+- **A shot is one of the live attacks,** in the list at [0x09C190D0]+0x502C (an
+  earlier note said 0x09C19090: wrong). Fields: +0xC kind (0x18 arrow, 6
+  bullet, 0x17 a melee swing), +0xD ammunition, +0xF whose kind (0 a hunter),
+  +0x10 the owner, +0x15 the owner's number, +0x18 area, +0x1A id, +0x40 its
+  place, +0x66 heading, +0xA0 its speed a game frame (106 to 132 units; a game
+  frame is two vblanks), +0xB4 what pulls it down (arrow -1.98, bullet -0.92).
+- **The game can be asked to shoot.** Bow: 0x09B652F8(_, hunter): the volley
+  comes from the weapon's row (+0x4EA) and the charge (+0x60E). Gun:
+  0x09B63810([0x09C190D0], hunter, ammunition (+0x55C, 0 = Normal S Lv1), bone
+  0xE, 0; f12 1.0), with its flash and sound. The arrow's flight, trail and
+  how it stays in the monster are then the game's.
+- **An arrow looks its owner up by number, not by the pointer it holds.** As it
+  sets off (return address 0x09B8D138, the attack in s3) it asks 0x088DCEBC for
+  hunter +0x15. Ours have number 0, the player's, so their arrows left from the
+  player: 2 of 10 hit (ar_a), 43 of 44 once that question is answered from
+  +0x10 (ar_b, same script). A bullet starts from the owner's bones and was
+  right from the first. The loop that tests attacks against hunters
+  (0x09C41FD4) asks the same way and is left alone: with the player as the
+  owner a shot never tests against the player.
+- **Aim.** Once a shot moves, its speed is turned at the nearest place where the
+  monster can be hit, raised by the fall on the way.
+- **What it takes off** is the guild's, as for blades: the game books the hit
+  (0x09C43558) with our hunter as the owner, then the part's sum is put back
+  and the guild's added.
+- **Motions.** Bow: 1405 draw (40 vblanks), 1415 let go (30). Guns: 1405 fire
+  (52, the shot at 8), 1404 reload (124).
+- Two runs never ended: `-Stop` from a `-File` call is text in PowerShell, so
+  `$stop+50` made "1420050". Typed parameters since.
+- Regression `field_ranged`; switches `PSPRECOMP_MHFU_FIELD_CLASS`,
+  `_FIELD_SHOTS`, `_FIELD_WATCH`.
