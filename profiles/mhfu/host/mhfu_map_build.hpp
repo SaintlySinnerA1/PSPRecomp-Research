@@ -55,8 +55,9 @@ public:
         for (const Vertex &w : q) {
             put16(part->v, uv(w.u - du, 0));
             put16(part->v, uv(w.v - dv, 1));
+            const Vec c = colour ? colour(w.p) : Vec{1.0f, 1.0f, 1.0f};
             const auto level = [&](float of) { return static_cast<std::uint16_t>(std::clamp(std::lround(w.light * of * 15.0f), 0l, 15l)); };
-            put16(part->v, static_cast<std::uint16_t>(0xF000u | level(tint.z) << 8 | level(tint.y) << 4 | level(tint.x)));
+            put16(part->v, static_cast<std::uint16_t>(0xF000u | level(tint.z * c.z) << 8 | level(tint.y * c.y) << 4 | level(tint.x * c.x)));
             place(part->v, w.p);
             ++part->count;
         }
@@ -68,13 +69,23 @@ public:
     struct Corner { Vec p; float u, v; std::uint16_t colour; };
     void triangle(const std::array<Corner, 3> &c) {
         const float du = std::floor(std::min({c[0].u, c[1].u, c[2].u}) + 1e-4f), dv = std::floor(std::min({c[0].v, c[1].v, c[2].v}) + 1e-4f);
-        if (parts_.empty() || parts_.back().count > 60000u) parts_.push_back(Part{});
+        if (parts_.empty() || parts_.back().count > 60000u) parts_.push_back(Part{facing, {}, {}, 0});
         Part &part = parts_.back();
         for (const Corner &w : c) {
             part.i.push_back(static_cast<std::uint16_t>(part.count++));
             put16(part.v, uv(w.u - du, 0));
             put16(part.v, uv(w.v - dv, 1));
-            put16(part.v, w.colour);
+            // The light baked into it, and what the place it now stands in adds.
+            std::uint16_t light = w.colour;
+            if (colour) {
+                const Vec here = colour(w.p);
+                const auto level = [&](unsigned shift, float of) {
+                    const float baked = static_cast<float>(w.colour >> shift & 15u) / 15.0f;
+                    return static_cast<std::uint16_t>(std::clamp(std::lround((0.35f + 0.65f * baked) * of * 15.0f), 0l, 15l) << shift);
+                };
+                light = static_cast<std::uint16_t>((w.colour & 0xF000u) | level(8u, here.z) | level(4u, here.y) | level(0u, here.x));
+            }
+            put16(part.v, light);
             place(part.v, w.p);
         }
     }
@@ -84,6 +95,8 @@ public:
     }
 
     Vec tint{1.0f, 1.0f, 1.0f};  // of the light: red, green, blue
+    std::function<Vec(const Vec &)> colour;  // the light at a place, if it is not the same everywhere
+    Plane facing{};              // of moved triangles: where the eye must be (all zero: anywhere)
 
 private:
     struct Part {

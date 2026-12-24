@@ -3054,7 +3054,7 @@ constexpr int kVillageGate = 0;
 constexpr int kVillageSchool = 28;
 
 // A Felyne walk the game itself runs: go + pause pairs at each point.
-void felyne_route(GuestMemory &m, int record, const std::vector<std::array<float, 3>> &points) {
+void felyne_route(GuestMemory &m, int record, const std::vector<std::array<float, 3>> &points, int scene = kVillageScene) {
     if (record < 0) return;
     const std::uint32_t start = g_add_script;
     for (const auto &p : points) {
@@ -3062,7 +3062,7 @@ void felyne_route(GuestMemory &m, int record, const std::vector<std::array<float
         put_step(m, g_add_script, p[0], p[1], p[2], kActionPause, 0u); g_add_script += kStepSize;
     }
     put_step(m, g_add_script, 0.0f, 0.0f, 0.0f, kScriptEnd, kScriptEnd); g_add_script += kStepSize;
-    const std::uint32_t rec = scene_records(m, kVillageScene) + static_cast<std::uint32_t>(record) * kRecordSize;
+    const std::uint32_t rec = scene_records(m, scene) + static_cast<std::uint32_t>(record) * kRecordSize;
     m.store32(rec + kRecordScript, start);
     m.store8(rec + 3u, static_cast<std::uint8_t>(m.load8(rec + 3u) & ~0x04u));
 }
@@ -3119,7 +3119,7 @@ const Graph &hall_graph() {
     static const Graph with_room = [] {
         Graph g = kHall;
         constexpr int n = kHallNodes;
-        for (const Node &k : std::initializer_list<Node>{{4332, 6200}, {4332, 6895}, {4332, kCanteenTo - 80.0f}, {5255, 6230}, {5255, 6895}, {5255, 7500}, {5840, 6230}, {5840, 6895},
+        for (const Node &k : std::initializer_list<Node>{{4332, 6200}, {4332, 6895}, {4332, kCanteenTo - 80.0f}, {5255, 6230}, {5255, 6895}, {5255, 7500}, {5490, 6720, 400, 1100, 0x6000}, {5800, 6920, 200, 500, 0x4000},
                                                          {4150, 6795, 300, 600, 0xC000}})
             g.nodes.push_back(k);
         g.links.resize(g.nodes.size());
@@ -3136,8 +3136,8 @@ std::vector<Seat> hall_seats() {
         for (const CanteenTable &t : kCanteenTables) {
             const bool first = t.x < 5255.0f;
             const int middle = kHallNodes + 4;
-            for (const float dz : {-110.0f, 90.0f}) out.push_back({t.x - 108.0f, t.z + dz, 0x4000, t.x - 208.0f, t.z + dz, first ? kHallNodes + 1 : middle});
-            for (const float dz : {-110.0f, 90.0f}) out.push_back({t.x + 117.0f, t.z + dz, 0xC000, t.x + 222.0f, t.z + dz, first ? middle : kHallNodes + 7});
+            for (const float dz : {-110.0f, 90.0f}) out.push_back({t.x - 108.0f, t.z + dz, 0x4000, t.x - 180.0f, t.z + dz, first ? kHallNodes + 1 : middle});
+            for (const float dz : {-110.0f, 90.0f}) out.push_back({t.x + 117.0f, t.z + dz, 0xC000, t.x + 180.0f, t.z + dz, first ? middle : kHallNodes + 7});
         }
     return out;
 }
@@ -3179,6 +3179,7 @@ void setup_stages() {
     h.gather = {1, 4, 7, 8};
     if (canteen_on()) {
         h.spots.push_back(kRoomCounter);
+        h.spots.push_back(kHallNodes + 6);   // by the hearth
         h.gather.push_back(kHallNodes + 1);
         h.gather.push_back(kHallNodes + 4);
     }
@@ -3211,6 +3212,9 @@ Actor &add_actor(int scene, int record) {
     a.key = plan_key(scene, record);
     return a;
 }
+
+constexpr int kHomeKitchen = 90;   // the cook, and the waiter after it (talking_actor)
+constexpr float kStoveX = 4142.0f, kStoveZ = 7335.0f;   // where the cook stands
 
 void apply_hall_plan(GuestMemory &m) {
     Stage &s = g_stage[kHallScene];
@@ -3259,7 +3263,15 @@ void apply_hall_plan(GuestMemory &m) {
     // parties"). The first two come together; each later one joins the one
     // before half the time. Ready on the same vblank, direct() sends them in
     // as one party.
-    const int coming = 6 - sitting - reading;
+    // The dining room's Felynes: one cooks at the stove, one carries the food
+    // to the tables. The game shows 20 people at most, eight of them its own.
+    const bool room = canteen_on();
+    const int coming = 6 - sitting - reading - (room ? 2 : 0);
+    if (room) {
+        append_record(m, kHallScene, kVillageScene, kRecordFelyne, kTypeRival, kStoveX, 4.0f, kStoveZ, kActionPause);
+        const int waiter = append_record(m, kHallScene, kVillageScene, kRecordFelyne, kTypeRival, 4150.0f, 4.0f, 7170.0f);
+        felyne_route(m, waiter, {{4150.0f, 4.0f, 7170.0f}, {4215.0f, 4.0f, 6895.0f}, {4730.0f, 4.0f, 6895.0f}, {4215.0f, 4.0f, 6895.0f}}, kHallScene);
+    }
     const Node door = canteen_on() ? s.graph->nodes[static_cast<std::size_t>(s.gate)] : Node{4500, 5700};
     std::uint64_t party_at = 0;
     for (int k = 0; k < coming; ++k)
@@ -3273,7 +3285,7 @@ void apply_hall_plan(GuestMemory &m) {
                  at_table, reading, coming, scene_count(m, kHallScene));
     // Two tables of the dining room are taken too.
     if (canteen_on()) {
-        std::vector<int> tables = {1, 2, 3, 4};
+        std::vector<int> tables = {1, 2, 3};
         std::shuffle(tables.begin(), tables.end(), g_rng);
         int more = 0;
         for (int t = 0; t < 2; ++t) {
@@ -3807,7 +3819,7 @@ std::uint32_t g_line_memory = 0u;
 Talker talker(const Actor &a) {
     using Role = Talker::Role;
     Talker t;
-    t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home >= 10 ? Role::Guest : Role::Resident;
+    t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home == kHomeKitchen ? Role::Cook : a.home == kHomeKitchen + 1 ? Role::Waiter : a.home >= 10 ? Role::Guest : Role::Resident;
     t.hunter = a.guild > 0 ? a.guild : a.member;
     t.armour = a.wears;
     t.gear = a.gear;
@@ -3818,6 +3830,10 @@ Talker talker(const Actor &a) {
     return t;
 }
 
+// The dining room's two Felynes are walked by the game and are nobody of the
+// director's: only what they said last is kept.
+Actor g_kitchen[2];
+
 // Our own person who is being talked to; its key in `at`.
 Actor *talking_actor(GuestMemory &m, std::uint32_t *at) {
     const std::uint32_t npc = talk_target(m);
@@ -3825,6 +3841,17 @@ Actor *talking_actor(GuestMemory &m, std::uint32_t *at) {
     for (auto &[key, a] : g_actors) {
         if (a.npc != npc || record_of(key) < (scene_of(key) == kVillageScene ? kOwnVillage : kOwnHall)) continue;
         *at = static_cast<std::uint32_t>(key);
+        return &a;
+    }
+    // A Felyne does not keep its record's number where the people do. These two
+    // are the only ones south of the hall (the village lies at x 7000 and more).
+    const float x = loadf(m, npc + kNpcPosition), z = loadf(m, npc + kNpcPosition + 8u);
+    if (canteen_on() && m.load8(npc + 0x1E8u) == kFelyneClass && x > 3700.0f && x < 6200.0f && z > kCanteenFrom && z < kCanteenTo) {
+        const int which = std::hypot(x - kStoveX, z - kStoveZ) < 80.0f ? 0 : 1;
+        Actor &a = g_kitchen[which];
+        a.npc = npc;
+        a.home = kHomeKitchen + which;
+        *at = static_cast<std::uint32_t>(kHomeKitchen + which);
         return &a;
     }
     return nullptr;

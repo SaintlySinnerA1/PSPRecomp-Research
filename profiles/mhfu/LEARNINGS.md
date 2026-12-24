@@ -5788,3 +5788,34 @@ what is said is a hunt that was lost, so a change of the odds does not break it.
 - **Frame time** (runs hf1, hf0, nothing else running, one run each, uncapped): in the
   room with people eating 12.1 ms a frame (median 15.6, p99 30.4); by the quest board
   without the room 7.1 (8.1, 16.6). Not the same spot, so not the room alone.
+
+## 2026-12-23: Fire and light in the dining room
+
+The room's first look was even light on bare walls (the owner: "It looks boring,
+no?"). What changed it: light with a place, fire, the hall's own things.
+
+- **Which picture a piece has**: a group's material counts from its mesh's first,
+  then goes through the remap table (+0x28, a byte each) to the material table
+  (+0x30, 16 bytes; the texture at +8). Without the remap every piece was drawn
+  with a wrong picture offline.
+- **The hall's flames are not in its model**, but their pictures are in its
+  textures: 26 is sixteen flames, 24 a round glow. The model record holds, at
+  +0x24, a table of eight GE words for each texture (+0x28 the count, 29): TPSM,
+  TBP0, TBW, TSIZE, CLUT. A block of ours copies them into its own stream, flushes
+  the texture cache, adds to the picture (DF0000A2, both factors FFFFFF) without
+  writing depth, and puts all back. Its corners are written once a vblank to face the eye.
+- **Light by place**: each corner's colour is a dim, cool ground light and what each fire
+  gives by its distance. The hall's moved furniture keeps a share of its baked light.
+- **Things on a wall between two rooms** hide with it; free ones do not.
+- **Felynes in the hall**: village record 12 works there, also walked by its script
+  route. Its own talk (type 0x0C) has no words in the hall: a "?" that button presses did
+  not close. As type 0x13 it talks, with our lines. A Felyne has no record number
+  at +0x481 (one of record 10 held 5), so the two are known by where they are.
+- The game shows 20 people at most: with the two Felynes two fewer hunters come in.
+- **Speed** (one run each, 601 vblanks, a machine with nothing else running): 11.4 ms a vblank
+  on average in the room, looking back at the hall, against 7.0 by the quest board
+  with the room off; a drawn frame's list 18.9 ms at the median and 28.0 at worst,
+  against 10.6 and 15.5. The limit is 33. The plainer room before it had 12.1 on
+  average. The two places differ in what is in view, so this is the cost of
+  standing there and not of the room alone. A frame has 16,170 draws
+  there; the room adds 224 groups to the hall's model.

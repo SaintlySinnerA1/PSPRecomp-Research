@@ -36,24 +36,45 @@ constexpr float kRidgeZ = (kFront + kBack) * 0.5f;
 constexpr float kSill = 104.0f;
 // The front's openings: the doorway, and two over a low wall.
 struct Opening { float a, b; };
-constexpr Opening kWindows[] = {{4902.0f, 5268.0f}, {5312.0f, 5678.0f}};
+constexpr Opening kWindows[] = {{4990.0f, 5170.0f}, {5210.0f, 5390.0f}};
 constexpr float kOutside = kBack + 48.0f;
-constexpr Vec kWarm{1.0f, 0.86f, 0.68f};
 constexpr float kPosts[] = {4650.0f, 5905.0f};
 
 float roof_at(float z) { return std::lerp(kEaves, kRidge, 1.0f - std::fabs(z - kRidgeZ) / (kBack - kRidgeZ)); }
 
-// Lamplight over the tables and the kitchen, daylight from the way out.
-float glow(float x, float y, float z) {
-    float l = 0.34f;
-    for (const CanteenTable &t : kCanteenTables) {
-        const float d = std::hypot(x - t.x, z - t.z);
-        l += 0.36f * std::exp(-d * d / (430.0f * 430.0f));
+// The fires: the hearth in the north-east corner, a bowl hung over each
+// table, bowls on stands by the doors, the stove. Where, how far it lights
+// and how much; the flame's height, or 0 where none is drawn.
+struct Fire { Vec at; float reach, light, flame; };
+constexpr Vec kHearth{5800.0f, 40.0f, 6385.0f};
+constexpr float kBowlY = 322.0f;
+constexpr Fire kFires[] = {
+    {kHearth, 620.0f, 1.25f, 150.0f}, {{5748.0f, 25.0f, 6345.0f}, 0.0f, 0.0f, 105.0f}, {{5868.0f, 25.0f, 6440.0f}, 0.0f, 0.0f, 115.0f},
+    {{kCanteenTables[0].x, kBowlY + 20.0f, kCanteenTables[0].z}, 430.0f, 1.05f, 66.0f},
+    {{kCanteenTables[1].x, kBowlY + 20.0f, kCanteenTables[1].z}, 430.0f, 1.05f, 66.0f},
+    {{kCanteenTables[2].x, kBowlY + 20.0f, kCanteenTables[2].z}, 430.0f, 1.05f, 66.0f},
+    {{4090.0f, 112.0f, 6130.0f}, 300.0f, 0.90f, 62.0f}, {{4975.0f, 112.0f, 6130.0f}, 300.0f, 0.90f, 62.0f},
+    {{4075.0f, 112.0f, 7545.0f}, 290.0f, 0.85f, 62.0f}, {{4590.0f, 112.0f, 7545.0f}, 290.0f, 0.85f, 62.0f},
+    {{3965.0f, 40.0f, 7340.0f}, 260.0f, 0.75f, 0.0f}, {{4040.0f, 190.0f, 6680.0f}, 260.0f, 0.70f, 0.0f}, {{4040.0f, 190.0f, 6950.0f}, 260.0f, 0.70f, 0.0f},
+    {{4720.0f, 240.0f, 6230.0f}, 280.0f, 0.70f, 0.0f}, {{5950.0f, 200.0f, 7300.0f}, 300.0f, 0.60f, 0.0f},
+};
+// Dim and cool where none of them reaches.
+Vec firelight(const Vec &p) {
+    Vec c{0.225f, 0.215f, 0.235f};
+    for (const Fire &f : kFires) {
+        if (f.reach == 0.0f) continue;
+        const float dx = p.x - f.at.x, dy = (p.y - f.at.y) * 0.8f, dz = p.z - f.at.z;
+        const float l = f.light * std::exp(-(dx * dx + dy * dy + dz * dz) / (f.reach * f.reach));
+        c.x += l;
+        c.y += l * 0.70f;
+        c.z += l * 0.40f;
     }
-    const float k = std::hypot(x - 3900.0f, z - 6790.0f), door = std::hypot(x - (kDoor0 + kDoor1) * 0.5f, z - kBack);
-    l += 0.50f * std::exp(-k * k / (520.0f * 520.0f)) + 0.45f * std::exp(-door / 260.0f);
-    return std::clamp(l * (y < 250.0f ? 1.0f : std::max(0.35f, 1.0f - (y - 250.0f) / 480.0f)), 0.1f, 1.0f);
+    // Daylight on the floor by the way out.
+    const float door = 0.45f * std::exp(-std::hypot(p.x - (kDoor0 + kDoor1) * 0.5f, p.z - kBack, p.y * 0.8f) / 190.0f);
+    return {std::min(1.0f, c.x + door), std::min(1.0f, c.y + door), std::min(1.0f, c.z + door * 1.1f)};
 }
+
+float glow(float, float y, float) { return y < 250.0f ? 1.0f : std::max(0.55f, 1.0f - (y - 250.0f) / 700.0f); }
 
 // A squared timber: six sides, seen from everywhere.
 void box(Group &g, const Vec &lo, const Vec &hi, float dark = 1.0f) {
@@ -80,23 +101,176 @@ void box(Group &g, const Vec &lo, const Vec &hi, float dark = 1.0f) {
 // The hall's own things, by the box they stand in.
 struct Thing { Vec lo, hi; };
 constexpr Thing kTable{{4700, -8, 5128}, {5122, 170, 5632}};
+// ---- Flames and their glow ----
+// The hall's own flames are not in its model, but their pictures are among
+// its textures (26: sixteen flames in four rows; 24: a round glow), and the
+// game keeps a short GE list for each. So these blocks set a picture
+// themselves, add what they draw to what is there, and put all back after.
+// Their corners are written each vblank, to face the eye.
+constexpr std::uint32_t kFlameMark = 0x4D414C46u;   // "FLAM"
+constexpr std::uint32_t kFlameTextures[2] = {26u, 24u}, kFlameNominal = 10u;   // the third is the group's own (mesh 3, material 0)
+enum FlameWord : std::uint32_t { kFwTexture = 6, kFwBlend = 15, kFwPrim = 19, kFwAfter = 20, kFwRestore = 24, kFwMark = 35, kFwCount = 40 };
+struct Glow { Vec at; float half; bool floor; Vec colour; };
+std::vector<Glow> glows() {
+    std::vector<Glow> g;
+    for (const Fire &f : kFires) {
+        if (f.flame == 0.0f) continue;
+        const bool big = f.flame > 90.0f;
+        if (f.reach > 0.0f) g.push_back({{f.at.x, f.at.y + f.flame * 0.35f, f.at.z}, big ? 330.0f : 105.0f, false, big ? Vec{0.60f, 0.42f, 0.22f} : Vec{0.55f, 0.40f, 0.22f}});
+        if (f.reach > 0.0f && f.at.y < 150.0f) g.push_back({{f.at.x - (big ? 130.0f : 0.0f), 9.0f, f.at.z + (big ? 130.0f : 0.0f)}, big ? 420.0f : 170.0f, true, {0.42f, 0.27f, 0.12f}});
+    }
+    return g;
+}
+ExtraGroup flame_group(int which, std::size_t quads) {
+    ExtraGroup g;
+    g.mesh = 3;
+    g.material = 0;
+    const std::uint32_t vat = (kFwCount * 4u + 15u) & ~15u, iat = vat + static_cast<std::uint32_t>(quads) * 80u;
+    std::array<std::uint32_t, kFwCount> w{};
+    w[0] = 0x14000000u;
+    w[1] = 0x10000000u;
+    w[2] = 0x02000000u | iat;
+    w[3] = 0x01000000u | vat;
+    w[4] = 0x1200119Au;
+    w[5] = 0x9B000000u;
+    w[14] = 0xCB000000u;                         // TEXFLUSH
+    w[kFwBlend] = 0xDF0000A2u;                   // source by its alpha, plus all that is there
+    w[kFwBlend + 1u] = 0xE0FFFFFFu;
+    w[kFwBlend + 2u] = 0xE1FFFFFFu;
+    w[kFwBlend + 3u] = 0xE7000001u;              // no depth written
+    w[kFwPrim] = 0x04030000u;
+    w[kFwAfter] = 0xE7000000u;
+    std::copy(std::begin(kGameBlend), std::end(kGameBlend), w.begin() + kFwAfter + 1u);
+    w[32] = 0xCB000000u;
+    w[33] = 0x13000000u;
+    w[34] = 0x0B000000u;
+    w[kFwMark] = kFlameMark;
+    w[kFwMark + 1u] = static_cast<std::uint32_t>(which);
+    w[kFwMark + 2u] = static_cast<std::uint32_t>(quads);
+    for (const std::uint32_t v : w) put32(g.block, v);
+    g.block.resize(iat);
+    for (std::size_t q = 0; q < quads; ++q)
+        for (const int k : {0, 1, 2, 0, 2, 3}) put16(g.block, static_cast<std::uint16_t>(q * 4u + static_cast<std::size_t>(k)));
+    while (g.block.size() % 16u != 0u) g.block.push_back(0);
+    g.vertices_at = vat;
+    g.indices_at = iat;
+    return g;
+}
+std::size_t flame_count() { return static_cast<std::size_t>(std::count_if(std::begin(kFires), std::end(kFires), [](const Fire &f) { return f.flame > 0.0f; })); }
+
+void push_flames(GuestMemory &m, const float *eye, const float *hunter) {
+    static std::uint32_t known = 0u, block[2] = {};
+    static float scale[3], uv[2];
+    static unsigned now = 0u;
+    ++now;
+    const std::uint32_t model = m.load32(0x09D63AE0u);
+    if (model != known) {
+        known = model;
+        block[0] = block[1] = 0u;
+        if (model < 0x08800000u || (model & 3u) != 0u) return;
+        const std::uint32_t size = m.load32(model + 8u), lists = m.load32(0x09D63AE0u + 0x24u), count = m.load32(0x09D63AE0u + 0x28u);
+        if (m.load32(model) != 0x006F6D70u) return;
+        if (size < 0x3DA60u || size > 0x400000u || count != 29u || lists < 0x08800000u || lists >= 0x0A000000u) return;
+        Bytes all(size);
+        m.copy_out(model, all);
+        for (std::size_t p = 0; p + kFwCount * 4u <= all.size(); p += 16u)
+            if (r32(all, p) == 0x14000000u && r32(all, p + kFwMark * 4u) == kFlameMark && r32(all, p + (kFwMark + 1u) * 4u) < 2u)
+                block[r32(all, p + (kFwMark + 1u) * 4u)] = model + static_cast<std::uint32_t>(p);
+        for (std::size_t k = 0; k < 3u; ++k) scale[k] = rf(all, 0x10u + 4u * k);
+        for (std::size_t k = 0; k < 2u; ++k) uv[k] = rf(all, r32(all, 0x20u) + 3u * 0x18u + 4u * k);
+        for (std::uint32_t which = 0; which < 2u; ++which) {
+            if (block[which] == 0u) continue;
+            for (std::uint32_t k = 0; k < 8u; ++k) {
+                m.store32(block[which] + (kFwTexture + k) * 4u, m.load32(lists + kFlameTextures[which] * 32u + k * 4u));
+                m.store32(block[which] + (kFwRestore + k) * 4u, m.load32(lists + kFlameNominal * 32u + k * 4u));
+            }
+        }
+        std::fprintf(stderr, "[canteen] flames %s\n", block[0] != 0u && block[1] != 0u ? "lit" : "not found");
+    }
+    if (block[0] == 0u || block[1] == 0u || eye == nullptr) return;
+    // As the free things of the room: in sight from the hall, or in here.
+    const bool seen = eye[2] < kFront || (hunter != nullptr && canteen_holds(hunter));
+    static const std::vector<Glow> glow = glows();
+    for (std::uint32_t which = 0; which < 2u; ++which) {
+        const std::uint32_t quads = m.load32(block[which] + (kFwMark + 2u) * 4u);
+        m.store32(block[which] + kFwPrim * 4u, 0x04030000u | (seen ? quads * 6u : 0u));
+        if (!seen) continue;
+        std::uint32_t v = block[which] + (m.load32(block[which] + 12u) & 0xFFFFFFu);
+        const auto corner = [&](const Vec &p, float tu, float tv, std::uint16_t colour) {
+            m.store16(v, static_cast<std::uint16_t>(std::clamp(std::lround(tu / uv[0] * 32768.0f), 0l, 65535l)));
+            m.store16(v + 2u, static_cast<std::uint16_t>(std::clamp(std::lround(tv / uv[1] * 32768.0f), 0l, 65535l)));
+            m.store32(v + 4u, colour);
+            m.store32(v + 8u, std::bit_cast<std::uint32_t>(p.x / scale[0]));
+            m.store32(v + 12u, std::bit_cast<std::uint32_t>(p.y / scale[1]));
+            m.store32(v + 16u, std::bit_cast<std::uint32_t>(p.z / scale[2]));
+            v += 20u;
+        };
+        const auto across = [&](const Vec &at, float half) {
+            const float dx = at.x - eye[0], dz = at.z - eye[2], len = std::max(1.0f, std::hypot(dx, dz));
+            return Vec{-dz / len * half, 0.0f, dx / len * half};
+        };
+        const auto rgb = [](const Vec &c, float k) {
+            const auto level = [k](float of) { return static_cast<unsigned>(std::clamp(std::lround(of * k * 15.0f), 0l, 15l)); };
+            return static_cast<std::uint16_t>(0xF000u | level(c.z) << 8 | level(c.y) << 4 | level(c.x));
+        };
+        unsigned n = 0u;
+        if (which == 0u) {
+            for (const Fire &f : kFires) {
+                if (f.flame == 0.0f) continue;
+                const unsigned cell = (now / 4u + n++ * 7u) % 16u;
+                const float u0 = static_cast<float>(cell % 4u) * 0.25f + 0.008f, v0 = static_cast<float>(cell / 4u) * 0.25f + 0.008f;
+                const Vec r = across(f.at, f.flame * 0.5f);
+                const float low = f.at.y - f.flame * 0.12f, top = low + f.flame;
+                corner({f.at.x - r.x, top, f.at.z - r.z}, u0, v0, 0xFFFFu);
+                corner({f.at.x + r.x, top, f.at.z + r.z}, u0 + 0.234f, v0, 0xFFFFu);
+                corner({f.at.x + r.x, low, f.at.z + r.z}, u0 + 0.234f, v0 + 0.234f, 0xFFFFu);
+                corner({f.at.x - r.x, low, f.at.z - r.z}, u0, v0 + 0.234f, 0xFFFFu);
+            }
+            continue;
+        }
+        for (const Glow &g : glow) {
+            const float t = static_cast<float>(now) * 0.11f + static_cast<float>(n++) * 1.7f;
+            const std::uint16_t c = rgb(g.colour, 0.92f + 0.05f * std::sin(t) + 0.04f * std::sin(t * 2.7f));
+            const Vec r = g.floor ? Vec{g.half, 0.0f, 0.0f} : across(g.at, g.half);
+            const Vec d = g.floor ? Vec{0.0f, 0.0f, g.half} : Vec{0.0f, -g.half, 0.0f};
+            corner({g.at.x - r.x - d.x, g.at.y - d.y, g.at.z - r.z - d.z}, 0.02f, 0.02f, c);
+            corner({g.at.x + r.x - d.x, g.at.y - d.y, g.at.z + r.z - d.z}, 0.98f, 0.02f, c);
+            corner({g.at.x + r.x + d.x, g.at.y + d.y, g.at.z + r.z + d.z}, 0.98f, 0.98f, c);
+            corner({g.at.x - r.x + d.x, g.at.y + d.y, g.at.z - r.z + d.z}, 0.02f, 0.98f, c);
+        }
+    }
+}
+
 constexpr float kTableX = 4908.0f, kTableZ = 5370.0f;
 constexpr Thing kCounter{{4000, -8, 5028}, {4158, 175, 5496}};       // where quests are taken
 constexpr Thing kShelves{{3735, -8, 4955}, {3858, 285, 5570}};       // behind it, with all on them
 constexpr Thing kJars{{4530, -8, 4445}, {4745, 100, 4510}};
 constexpr Thing kPots{{5915, -8, 4495}, {6115, 100, 4600}};
+constexpr Thing kHearthThing{{3728, -20, 4338}, {4400, 720, 5016}};   // the great hearth, across its corner
+constexpr Thing kBoard{{4320, 22, 4540}, {4742, 400, 4742}};          // the board with its papers, tusk and horned skull
+constexpr Thing kStove{{4760, -8, 4360}, {5015, 300, 4665}};          // the Felynes' stove with its curtains
+constexpr Thing kLarder{{5700, -8, 4880}, {6166, 470, 5352}};         // shelves, skull, cloth and log
+constexpr Thing kStand{{4120, -8, 5478}, {4190, 140, 5545}};          // a fire bowl on its stand
+constexpr Thing kBowl{{4776, 84, 5052}, {4824, 135, 5106}};           // the bowl alone
+constexpr Thing kSacks{{5290, 240, 4400}, {5560, 320, 4445}};         // strung up
+constexpr Thing kNoren{{4798, 230, 4640}, {5050, 350, 4656}};
 constexpr Thing kRug{{4148, -3, 5394}, {4480, 3, 5710}};
 constexpr Thing kJar{{4600, -8, 5680}, {4680, 80, 5750}};
 
 class Mover {
 public:
-    explicit Mover(const Bytes &pmo) : pmo_(pmo), all_(model_triangles(pmo, 1)) {}
+    // facing: where the eye must be (all zero: anywhere). mark: as Group's.
+    explicit Mover(const Bytes &pmo, std::uint32_t mark = kMark, const Plane &facing = {}, const Plane &room = {}) : pmo_(pmo), mark_(mark), facing_(facing), room_(room) {
+        for (int mesh = 1; mesh < 4; ++mesh) for (const ModelTriangle &t : model_triangles(pmo, mesh)) all_.push_back({mesh, t});
+    }
     // What stands in the box, turned by quarters about (x, z) and moved by (dx, dz).
     // Flat things (rugs) are laid on the boards, all else leaves its floor behind.
-    void put(const Thing &t, float x, float z, int quarters, float dx, float dz, bool flat = false) {
+    void put(const Thing &t, float x, float z, int quarters, float dx, float dz, bool flat = false, float dy = 0.0f) {
         static constexpr int cs[4] = {1, 0, -1, 0}, sn[4] = {0, 1, 0, -1};
         const float c = static_cast<float>(cs[quarters & 3]), s = static_cast<float>(sn[quarters & 3]);
-        for (const ModelTriangle &tri : all_) {
+        for (const auto &[mesh, tri] : all_) {
+            // The hall's walls, ground and roof stay, whatever stands before them.
+            if (mesh == 1 && !flat && (tri.material == 1 || tri.material == 6 || tri.material == 7 || tri.material == 11)) continue;
             bool in = true, low = true;
             for (const auto &p : tri.corner) {
                 in = in && p.x > t.lo.x && p.x < t.hi.x && p.y > t.lo.y && p.y < t.hi.y && p.z > t.lo.z && p.z < t.hi.z;
@@ -107,21 +281,28 @@ public:
             for (std::size_t k = 0; k < 3u; ++k) {
                 const auto &p = tri.corner[k];
                 const float rx = p.x - x, rz = p.z - z;
-                out[k] = {Vec{x + dx + rx * c - rz * s, p.y + (flat ? 7.0f : 0.0f), z + dz + rx * s + rz * c}, p.u, p.v, p.colour};
+                out[k] = {Vec{x + dx + rx * c - rz * s, p.y + dy + (flat ? 7.0f : 0.0f), z + dz + rx * s + rz * c}, p.u, p.v, p.colour};
             }
-            auto it = groups_.find(tri.material);
-            if (it == groups_.end()) it = groups_.emplace(tri.material, Group(pmo_, 1, tri.material, {}, true)).first;
+            const auto key = std::make_pair(mesh, tri.material);
+            auto it = groups_.find(key);
+            if (it == groups_.end()) {
+                it = groups_.emplace(key, Group(pmo_, mesh, tri.material, room_, true, mark_)).first;
+                it->second.colour = firelight;
+                it->second.facing = facing_;
+            }
             it->second.triangle(out);
             ++count_;
         }
     }
-    void finish(std::vector<ExtraGroup> &out) const { for (const auto &[material, g] : groups_) g.finish(out); }
+    void finish(std::vector<ExtraGroup> &out) const { for (const auto &[key, g] : groups_) g.finish(out); }
     int count() const { return count_; }
 
 private:
     const Bytes &pmo_;
-    std::vector<ModelTriangle> all_;
-    std::map<std::uint8_t, Group> groups_;
+    std::uint32_t mark_;
+    Plane facing_, room_;
+    std::vector<std::pair<int, ModelTriangle>> all_;
+    std::map<std::pair<int, std::uint8_t>, Group> groups_;
     int count_ = 0;
 };
 
@@ -154,9 +335,10 @@ std::vector<HitsTriangle> room_walls() {
     fence(w, kLeft + 14.0f, kBack - 14.0f, kRight - 14.0f, kBack - 14.0f);
     for (const CanteenTable &t : kCanteenTables) block(w, t.x - 90.0f, t.z - 232.0f, t.x + 90.0f, t.z + 232.0f);
     block(w, kLeft, 6540.0f, 4040.0f, 7170.0f);   // the kitchen behind its counter
-    block(w, 5840.0f, 7440.0f, kRight, kBack);    // jars and barrels in the corners
-    block(w, 5990.0f, kFront, kRight, 6340.0f);
-    block(w, 4560.0f, 7500.0f, 4640.0f, kBack);
+    block(w, 5676.0f, 7130.0f, kRight, kBack);    // the larder
+    fence(w, 5400.0f, kFront, kRight, 6776.0f);   // the hearth, across its corner
+    block(w, kLeft, 7195.0f, 4105.0f, 7480.0f);   // the stove
+    for (const Fire &f : kFires) if (f.at.y == 112.0f) block(w, f.at.x - 38.0f, f.at.z - 38.0f, f.at.x + 38.0f, f.at.z + 38.0f);
     for (const float x : kPosts) block(w, x - 24.0f, kRidgeZ - 24.0f, x + 24.0f, kRidgeZ + 24.0f);
     return w;
 }
@@ -228,7 +410,7 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
     constexpr float roof_z = 5600.0f, roof_y = 546.0f;
     Group plaster(pmo, 1, 1, hall, true, kMarkCanteen), timber(pmo, 1, 13, hall, true, kMarkCanteen), roof(pmo, 1, 7, hall, true, kMarkCanteen);
     Group plaster_s(pmo, 1, 1, never, true, kMarkCanteen), timber_s(pmo, 1, 13, never, true, kMarkCanteen);
-    plaster_s.tint = timber_s.tint = kWarm;
+    plaster_s.colour = timber_s.colour = firelight;
     const auto lit_n = [](float x, float y) {
         float away = std::max({0.0f, kDoor0 - x, x - kDoor1});
         for (const Opening &w : kWindows) away = std::min(away, 90.0f + std::max({0.0f, w.a - x, x - w.b}));
@@ -260,7 +442,7 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
         wall(plaster, {side, roof_z, side, kFront, level(-4.0f), level(kPlate), 250.0f, 311.0f, 311.0f, light, 140.0f, 3}, north);
         wall(timber, {side, roof_z, side, kFront, level(kPlate), top, 212.0f, 232.0f, kEaves, light, 140.0f, 1}, north);
     }
-    constexpr int kPanels = 12;
+    constexpr int kPanels = 16;
     for (int k = 0; k < kPanels; ++k) {
         const float a = std::lerp(kLeft, kRight, static_cast<float>(k) / kPanels), b = std::lerp(kLeft, kRight, static_cast<float>(k + 1) / kPanels);
         roof.quad({Vertex{{a, roof_y, roof_z}, a / 425.0f, 0.0f, 0.2f}, Vertex{{b, roof_y, roof_z}, b / 425.0f, 0.0f, 0.2f},
@@ -273,7 +455,7 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
         const float z = back ? kFront + 5.0f : kFront - 5.0f, nearer = back ? 1.0f : -1.0f;
         const auto lit = [&](float at) { return std::min(0.7f, 1.35f * (back ? lit_s(at, 120.0f) : lit_n(at, 120.0f))); };
         beam(g, {kLeft, kPlate, z}, {kRight, kPlate, z}, 40.0f, lit(4900.0f), in, true, 212.0f, 232.0f);
-        for (const float at : {kLeft + 22.0f, 5290.0f, kRight - 40.0f, kWindows[0].a - 20.0f, kWindows[1].b + 20.0f})
+        for (const float at : {kLeft + 22.0f, 5190.0f, kRight - 40.0f, kWindows[0].a - 20.0f, kWindows[1].b + 20.0f})
             beam(g, {at, -4.0f, z + nearer}, {at, kEaves, z + nearer}, 44.0f, lit(at), in, true, 212.0f, 232.0f);
         for (const float at : {kDoor0 - 14.0f, kDoor1 + 14.0f})
             beam(g, {at, -4.0f, z + nearer * 2.0f}, {at, kPlate, z + nearer * 2.0f}, 40.0f, lit(at), in, true, 212.0f, 232.0f);
@@ -288,9 +470,9 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
     constexpr Plane inside{0.0f, 0.0f, -1.0f, -(kBack - 8.0f)};   // the eye north of its far wall
     Group in_plaster(pmo, 1, 1, {}, true), in_timber(pmo, 1, 13, {}, true), in_roof(pmo, 1, 7, {}, true), boards(pmo, 1, 13, {}, true), porch(pmo, 1, 13, Plane{0.0f, 0.0f, 1.0f, kBack}, true), outside(pmo, 0, 0, inside, true);
     Group far_plaster(pmo, 1, 1, inside, true), far_timber(pmo, 1, 13, inside, true), side_plaster(pmo, 1, 1, {}, true), side_timber(pmo, 1, 13, {}, true);
-    for (Group *g : {&in_plaster, &in_timber, &in_roof, &boards, &porch, &far_plaster, &far_timber, &side_plaster, &side_timber}) g->tint = kWarm;
+    for (Group *g : {&in_plaster, &in_timber, &in_roof, &boards, &porch, &far_plaster, &far_timber, &side_plaster, &side_timber}) g->colour = firelight;
     // The floor: boards from wall to wall.
-    constexpr int fx = 12, fz = 9;
+    constexpr int fx = 26, fz = 18;
     for (int i = 0; i < fx; ++i)
         for (int j = 0; j < fz; ++j) {
             const auto at = [&](int a, int b) {
@@ -301,7 +483,7 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
         }
     // A porch before the way out: the camera stands out there when the
     // hunter is at the door, and looks in over it.
-    for (int i = -2; i < fx + 2; ++i)
+    for (int i = -4; i < fx + 4; ++i)
         for (int j = 0; j < 4; ++j) {
             const auto at = [&](int a, int b) {
                 const float px = std::lerp(kLeft, kRight, static_cast<float>(a) / fx), pz = kBack + 170.0f * static_cast<float>(b);
@@ -328,10 +510,10 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
         wall(side_plaster, {side, kFront, side, kBack, level(-4.0f), level(kPlate), 250.0f, 311.0f, 311.0f, light, 150.0f, 3}, south);
         wall(side_timber, {side, kFront, side, kBack, level(kPlate), top, 212.0f, 232.0f, kEaves, light, 107.0f, 2}, south);
         const float at = side + (side == kLeft ? 6.0f : -6.0f);
-        beam(side_timber, {at, kPlate, kFront}, {at, kPlate, kBack}, 40.0f, 0.42f, south, false, 212.0f, 232.0f);
+        beam(side_timber, {at, kPlate, kFront}, {at, kPlate, kBack}, 40.0f, 0.85f, south, false, 212.0f, 232.0f);
         for (int k = 0; k <= 4; ++k) {
             const float z = std::lerp(kFront + 22.0f, kBack - 22.0f, static_cast<float>(k) / 4.0f);
-            beam(side_timber, {at, -4.0f, z}, {at, roof_at(z), z}, 44.0f, std::min(0.7f, 1.4f * glow(side, 120.0f, z)), south, false, 212.0f, 232.0f);
+            beam(side_timber, {at, -4.0f, z}, {at, roof_at(z), z}, 44.0f, 0.95f, south, false, 212.0f, 232.0f);
         }
     }
     const auto far_light = [](float a, float b) { return [=](float t, float y) { return glow(std::lerp(a, b, t), y, kBack - 40.0f); }; };
@@ -340,9 +522,9 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
     wall(far_timber, {kDoor0, kBack, kDoor1, kBack, level(kLintel), level(kPlate), 212.0f, 232.0f, kPlate, far_light(kDoor0, kDoor1), 170.0f, 1}, south);
     wall(far_timber, {kLeft, kBack, kRight, kBack, level(kPlate), level(kEaves + 6.0f), 212.0f, 232.0f, kEaves, far_light(kLeft, kRight), 170.0f, 1}, south);
     constexpr float fw = kBack - 5.0f;
-    beam(far_timber, {kLeft, kPlate, fw}, {kRight, kPlate, fw}, 40.0f, 0.42f, south, true, 212.0f, 232.0f);
+    beam(far_timber, {kLeft, kPlate, fw}, {kRight, kPlate, fw}, 40.0f, 0.85f, south, true, 212.0f, 232.0f);
     for (const float at : {kLeft + 22.0f, 4880.0f, 5290.0f, 5700.0f, kRight - 22.0f})
-        beam(far_timber, {at, -4.0f, fw - 1.0f}, {at, kEaves, fw - 1.0f}, 44.0f, std::min(0.7f, 1.4f * glow(at, 120.0f, kBack)), south, true, 212.0f, 232.0f);
+        beam(far_timber, {at, -4.0f, fw - 1.0f}, {at, kEaves, fw - 1.0f}, 44.0f, 0.95f, south, true, 212.0f, 232.0f);
     for (const float at : {kDoor0 - 14.0f, kDoor1 + 14.0f}) beam(far_timber, {at, -4.0f, fw - 2.0f}, {at, kPlate, fw - 2.0f}, 40.0f, 0.75f, south, true, 212.0f, 232.0f);
     beam(far_timber, {kDoor0 - 34.0f, kLintel, fw - 2.0f}, {kDoor1 + 34.0f, kLintel, fw - 2.0f}, 34.0f, 0.7f, south, true, 212.0f, 232.0f);
     constexpr float mid = (kDoor0 + kDoor1) * 0.5f;
@@ -351,9 +533,9 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
                       Vertex{{mid + s * 480.0f, -40.0f, kOutside}, 1.5f + s * 0.96f, 0.99f, 1.0f}, Vertex{{mid, -40.0f, kOutside}, 1.5f, 0.99f, 1.0f}}, south);
     // The roof: two slopes, seen from below.
     for (int k = 0; k < kPanels; ++k)
-        for (int r = 0; r < 4; ++r) {
+        for (int r = 0; r < 8; ++r) {
             const auto at = [&](int i, int j) {
-                const float px = std::lerp(kLeft, kRight, static_cast<float>(i) / kPanels), pz = std::lerp(kFront, kBack, static_cast<float>(j) / 4.0f);
+                const float px = std::lerp(kLeft, kRight, static_cast<float>(i) / kPanels), pz = std::lerp(kFront, kBack, static_cast<float>(j) / 8.0f);
                 return Vertex{{px, roof_at(pz), pz}, px / 425.0f, std::fabs(pz - kRidgeZ) / 830.0f, 0.75f * glow(px, 420.0f, pz)};
             };
             in_roof.quad({at(k, r), at(k + 1, r), at(k + 1, r + 1), at(k, r + 1)}, Vec{4900.0f, 100.0f, kRidgeZ});
@@ -365,23 +547,75 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
         box(in_timber, {at - 17.0f, kEaves + 8.0f, kFront + 2.0f}, {at + 17.0f, kEaves + 42.0f, kBack - 2.0f});
     }
 
-    Mover furniture(pmo);
-    for (const CanteenTable &t : kCanteenTables) furniture.put(kTable, kTableX, kTableZ, 0, t.x - kTableX, t.z - kTableZ);
+    // What stands or hangs near the hall: out of its own camera's way.
+    constexpr Plane from_south{0.0f, 0.0f, 1.0f, kFront};
+    Mover furniture(pmo), front_things(pmo, kMarkCanteen, {}, hall), on_front(pmo, kMarkCanteen, from_south, hall);
+    for (const CanteenTable &t : kCanteenTables) {
+        furniture.put(kTable, kTableX, kTableZ, 0, t.x - kTableX, t.z - kTableZ);
+        // A fire bowl over it, on two chains from the beam.
+        furniture.put(kBowl, 4802.0f, 5079.0f, 0, t.x - 4802.0f, t.z - 5079.0f, false, kBowlY - 86.0f);
+        for (const float s : {-1.0f, 1.0f}) box(in_timber, {t.x + s * 17.0f - 1.5f, kBowlY + 14.0f, t.z - 1.5f}, {t.x + s * 17.0f + 1.5f, roof_at(t.z), t.z + 1.5f}, 0.5f);
+    }
+    front_things.put(kHearthThing, 3730.0f, 4340.0f, 1, kRight - 3730.0f, kFront - 4340.0f);
+    on_front.put(kBoard, 4540.0f, 4572.0f, 0, 4750.0f - 4540.0f, kFront + 6.0f - 4572.0f);
+    for (const Fire &f : kFires) if (f.at.y == 112.0f) (f.at.z < 6300.0f ? front_things : furniture).put(kStand, 4154.5f, 5509.5f, 0, f.at.x - 4154.5f, f.at.z - 5509.5f);
     furniture.put(kCounter, 4080.0f, 5262.0f, 0, -72.0f, 6795.0f - 5262.0f);
     furniture.put(kShelves, 3797.0f, 5262.0f, 0, 42.0f, 6795.0f - 5262.0f);
-    furniture.put(kRug, 4313.0f, 5552.0f, 0, 19.0f, 7390.0f - 5552.0f, true);
-    furniture.put(kJars, 4637.0f, 4477.0f, 0, 5960.0f - 4637.0f, 7530.0f - 4477.0f);
-    furniture.put(kPots, 6015.0f, 4547.0f, 1, 6060.0f - 6015.0f, 6250.0f - 4547.0f);
-    furniture.put(kJar, 4640.0f, 5715.0f, 0, 3850.0f - 4640.0f, 7130.0f - 5715.0f);
-    furniture.put(kJar, 4640.0f, 5715.0f, 1, 4600.0f - 4640.0f, 7540.0f - 5715.0f);
+    furniture.put(kStove, 4887.0f, 4510.0f, 3, 3950.0f - 4887.0f, 7340.0f - 4510.0f);
+    furniture.put(kLarder, 5930.0f, 5100.0f, 0, -34.0f, 2240.0f);
+    furniture.put(kRug, 4313.0f, 5552.0f, 0, 19.0f, 7435.0f - 5552.0f, true);
+    furniture.put(kJar, 4640.0f, 5715.0f, 0, 3850.0f - 4640.0f, 7110.0f - 5715.0f);
+    // Over the counter: cloths and sacks on a beam.
+    box(in_timber, {4056.0f, 326.0f, 6520.0f}, {4076.0f, 346.0f, 7070.0f});
+    for (const float z : {6528.0f, 7062.0f}) box(in_timber, {4054.0f, 0.0f, z - 11.0f}, {4078.0f, 400.0f, z + 11.0f});
+    furniture.put(kNoren, 4923.0f, 4648.0f, 1, 4068.0f - 4923.0f, 6662.0f - 4648.0f);
+    furniture.put(kNoren, 4923.0f, 4648.0f, 1, 4068.0f - 4923.0f, 6920.0f - 4648.0f);
+    furniture.put(kSacks, 5424.0f, 4421.0f, 1, 3985.0f - 5424.0f, 6795.0f - 4421.0f, false, 20.0f);
+    box(in_timber, {3976.0f, 334.0f, 6520.0f}, {3992.0f, 350.0f, 7070.0f});
+
+    // Rugs: the red one before the hearth, the hall's own at the door.
+    Group red(pmo, 3, 0, {}, true), yellow(pmo, 3, 4, {}, true);
+    red.colour = yellow.colour = firelight;
+    const auto rug = [&](Group &g, float cx, float cz, float half, float along, float turn) {
+        const Vec a{std::cos(turn) * half, 0.0f, std::sin(turn) * half}, b{-std::sin(turn) * along, 0.0f, std::cos(turn) * along};
+        const auto p = [&](float i, float j) { return Vec{cx + a.x * i + b.x * j, 8.0f, cz + a.z * i + b.z * j}; };
+        g.quad({Vertex{p(-1, -1), 0.01f, 0.01f, 1.0f}, Vertex{p(1, -1), 0.99f, 0.01f, 1.0f}, Vertex{p(1, 1), 0.99f, 0.99f, 1.0f}, Vertex{p(-1, 1), 0.01f, 0.99f, 1.0f}}, Vec{cx, 200.0f, cz});
+    };
+    rug(red, 5585.0f, 6600.0f, 205.0f, 205.0f, -0.7854f);
+    rug(yellow, 4332.0f, 6560.0f, 150.0f, 200.0f, 0.0f);
+    // Bare stone round the hearth.
+    Group stone(pmo, 1, 0, {}, true), ground(pmo, 1, 6, {}, true);
+    stone.colour = ground.colour = firelight;
+    for (Group *g : {&ground, &stone}) {
+        const auto p = [&](float px, float pz) { return Vertex{{px, g == &stone ? 6.5f : 6.0f, pz}, px / 260.0f, pz / 260.0f, 1.0f}; };
+        g->quad({p(5390.0f, kFront), p(kRight, kFront), p(kRight, 6786.0f), p(5760.0f, 6416.0f)}, Vec{5700.0f, 300.0f, 6300.0f});
+    }
+    // Blue banners: a quarter of one, mirrored, as the hall's own.
+    Group cloth(pmo, 3, 2, {}, true), cloth_front(pmo, 3, 2, hall, true, kMarkCanteen), cloth_far(pmo, 3, 2, inside, true);
+    cloth.colour = cloth_front.colour = cloth_far.colour = [](const Vec &p) { const Vec c = firelight(p); return Vec{std::min(1.0f, c.x * 1.25f), std::min(1.0f, c.y * 1.35f), std::min(1.0f, c.z * 1.7f)}; };
+    const auto banner = [&](Group &g, const Vec &c, const Vec &half, float up, const Vec &in) {
+        for (const float i : {-1.0f, 1.0f})
+            for (const float j : {-1.0f, 1.0f}) {
+                const auto p = [&](float a, float b, float u, float v) { return Vertex{{c.x + half.x * a, c.y + up * b, c.z + half.z * a}, u, v, 1.0f}; };
+                g.quad({p(i, j, 0.51f, 0.51f), p(0, j, 0.99f, 0.51f), p(0, 0, 0.99f, 0.99f), p(i, 0, 0.51f, 0.99f)}, in);
+            }
+    };
+    banner(cloth_front, {3960.0f, 205.0f, kFront + 8.0f}, {105.0f, 0.0f, 0.0f}, 92.0f, south);
+    banner(cloth, {kRight - 10.0f, 200.0f, 6960.0f}, {0.0f, 0.0f, 105.0f}, 95.0f, south);
+    banner(cloth_far, {5085.0f, 200.0f, kBack - 10.0f}, {105.0f, 0.0f, 0.0f}, 95.0f, south);
+    banner(cloth_far, {5495.0f, 200.0f, kBack - 10.0f}, {105.0f, 0.0f, 0.0f}, 95.0f, south);
     for (const Group *g : {&plaster, &timber, &roof, &plaster_s, &timber_s, &in_plaster, &in_timber, &in_roof, &boards, &porch, &outside, &far_plaster, &far_timber, &side_plaster, &side_timber}) g->finish(out);
-    furniture.finish(out);
-    std::fprintf(stderr, "[canteen] built: %zu groups, %d triangles of the hall's furniture\n", out.size(), furniture.count());
+    for (const Group *g : {&ground, &stone, &red, &yellow, &cloth, &cloth_front, &cloth_far}) g->finish(out);
+    for (const Mover *f : {&furniture, &front_things, &on_front}) f->finish(out);
+    out.push_back(flame_group(1, glows().size()));
+    out.push_back(flame_group(0, flame_count()));
+    std::fprintf(stderr, "[canteen] built: %zu groups, %d triangles of the hall's furniture\n", out.size(), furniture.count() + front_things.count() + on_front.count());
 }
 
-void canteen_vblank(psprecomp::Runtime &rt, const float *hunter) {
+void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunter) {
     if (!canteen_on()) return;
     GuestMemory &m = rt.memory();
+    push_flames(m, eye, hunter);
     static std::uint32_t ours = 0u, theirs = 0u;   // the wall block in use, if it is ours, and the game's own
     static std::vector<std::uint32_t> done;        // blocks of ours from earlier visits, freed once the next one stands
     static GuestMemory *memory = nullptr;

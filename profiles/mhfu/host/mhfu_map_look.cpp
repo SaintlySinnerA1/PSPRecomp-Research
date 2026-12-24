@@ -468,11 +468,13 @@ void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
                 return p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] > p[3];
             };
             const bool there = g_hunter_known && canteen_holds(g_hunter), from_hall = before(1u);
-            const bool seen = before(0u) && from_hall != there;
+            // A thing that stands free has no front: in sight from the hall too.
+            const bool free = m.load32(mark + 4u) == 0u && m.load32(mark + 8u) == 0u && m.load32(mark + 12u) == 0u;
+            const bool seen = free ? from_hall || there : before(0u) && from_hall != there;
             float &shown = r.screens[piece];
             // From the hall at once, as the walls there always were; the rest fades.
             shown = from_hall || r.drawn < 0 ? (seen ? 1.0f : 0.0f) : std::clamp(shown + (seen ? fade_step() : -fade_step()), 0.0f, 1.0f);
-            if (!before(0u)) shown = 0.0f;
+            if (!free && !before(0u)) shown = 0.0f;
             const auto now = static_cast<std::uint32_t>(std::lround(shown * shown * (3.0f - 2.0f * shown) * 255.0f));
             std::uint32_t with[kFadeWords] = {}, after[kFadeWords] = {};
             fade(now, with, after);

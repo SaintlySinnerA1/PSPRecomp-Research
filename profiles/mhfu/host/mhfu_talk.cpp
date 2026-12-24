@@ -195,6 +195,16 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
         out.push_back("Sitting here all day, you see everyone go by. It's a good spot.");
         break;
+    case Role::Cook:
+        out.push_back("Stew's nearly done, meow! Don't you poke it.");
+        out.push_back("The old kitchen had room for one pot. Here I have six, meow!");
+        out.push_back("Hunters who eat first come home, meow. Most of them.");
+        break;
+    case Role::Waiter:
+        out.push_back("Hot plates, coming through, meow!");
+        out.push_back("A table by the fire? Everyone wants the table by the fire, meow.");
+        out.push_back("They never tip. But they come back, and that's better, meow.");
+        break;
     case Role::Bather:
         out.push_back(t.soaked ? "Ahh... My shoulders haven't felt this good in years." : "I can't wait to get into that water!");
         out.push_back("Three big pools down the great steps, and the water runs from one to the next.");

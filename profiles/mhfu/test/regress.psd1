@@ -839,10 +839,26 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6950, 7300, 8880)
-            Expect   = @('dining room: [4-6] at two of its tables', '\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved', 'the camera''s zone: x 2858 to 7464',
+            Expect   = @('dining room: [4-6] at two of its tables', '\[canteen\] flames lit', '\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved', 'the camera''s zone: x 2858 to 7464',
                          'pos frame 7140 area 85 \(43\d\d, \d, 7[2-5]\d\d\) camera eye \(\d+, \d+, 7[6-9]\d\d\)',
                          'stage: stage085 -> stage139[\s\S]*\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved')
             Forbid   = @('the way out not found', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The dining room's cook: two things to say, the box closes, and the
+            # hunter walks on. Control: PSPRECOMP_MHFU_VILLAGE_TALK=0, where the
+            # cook speaks the rival hunter's words.
+            Name     = 'hall_cook'
+            Stop     = 8600
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4332,5900;4332,6855;4290,7335;4200,7335;u7250;b16384;u7500;b16384;u7700;b16384;u7900;b16384;u8100;b16384;u8250;4332,6900'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373' }
+            ShotAt   = @(7480, 7890, 8590)
+            Expect   = @('says: Stew''s nearly done[^\n]*\n[\s\S]*says: ', 'reached \d+ \(4332,6900\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{

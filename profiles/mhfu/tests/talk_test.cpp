@@ -98,7 +98,7 @@ int main(int argc, char **) {
                 check(!mourns || (lost != g.gone.rend() && lost->how == Fate::Died && g.time - lost->at <= guild::kMourned), "only a dead friend is mourned");
                 if (h.last.target >= 0) check(h.last.fell <= 3 && h.last.minutes <= 51, "what it remembers makes sense");
             }
-            for (const Role r : {Role::Resident, Role::Family, Role::Keeper, Role::Bather, Role::Guest})
+            for (const Role r : {Role::Resident, Role::Family, Role::Keeper, Role::Bather, Role::Guest, Role::Cook, Role::Waiter})
                 for (int w = 0; w < 5; ++w) {
                     Talker t;
                     t.role = r;
