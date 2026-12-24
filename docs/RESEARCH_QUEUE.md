@@ -776,3 +776,49 @@ Both host suites passed 37/37, MHFU 33/33, Coded Arms 31/31. The
 no-watch build passed 3/3 focused tests and all three sets of fresh
 translations matched the linked libraries at seed 25 with production
 fast paths enabled. Opus's f494806 arrived after this build.
+
+### 28. Full scenes and overlay streaming (done 2026-12-24, e2bc8d0)
+
+**For Opus.** See [the commands](TESTING.md#full-scenes-and-overlay-streaming).
+Build `overlay_stream` alongside #27, with the full MHFU overlay corpus
+and matching prepared images. Use the same INI and scratch seed on
+both sides. Exact mode is the default. Keep the JSON when using
+`--checkpoints-only`. No game or runtime modification in this change.
+
+**Evidence.** Compared 350caed against 482c4e7 (including f494806).
+Eleven complete headless DX12 runs totalled 159,500 vblanks and 56
+captures. Both MHFU builds ran each route twice. Training ran twice
+on the baseline and once on the candidate. All eleven passed the
+scenario checks. All three pairs passed checkpoint comparison.
+Training also matched all seven probe records and four captures exactly.
+
+The two MHFU routes streamed twelve distinct images in 14 quest and
+eight hall transitions. The game logs agreed on the complete sequence,
+including the return to camp and village. Replaying each sequence once
+in a separate process checked 840,106 and 304,966 resident registrations
+respectively, counted again at each step. Every aligned slot across
+the four regions matched a fresh registration after each swap. These
+are dispatch checks against the same corpus. They cannot establish
+PSP equivalence or byte identity of live streamed RAM.
+
+**Open observation.** Exact mode returned 1 on both MHFU routes.
+All 28 hall samples matched. On the quest 15 of 203 hunter positions
+differed from vblank 17640 through 19320 in area 99. Peak distance
+was 124.91 game units between builds and 128.16 on the baseline
+repeat. The return to camp and the final village position matched.
+Five quest shots and both hall shots differed between builds and on
+the baseline repeat. The same candidate differed from itself by
+24,513 pixels at quest 16590 and 19,997 at hall 5700, against 24,514
+and 21,529 across builds. Keep hall 5700 and 6900 for visual review.
+Two runs per build cannot attribute the differences to a specific
+change. Local reports and captures remain under ignored build/scene28.
+
+**Controls and tests.** Reinstalling the evicted stage over its
+replacement failed the dispatch comparison. A stage139 ELF under the
+stage066 name failed its fingerprint. Mutations of the quest log
+caught a missing scratch save write, wrong return stage, bad area 99
+position, skipped waypoint 48 and incomplete GE work. Fixtures also
+reject missing captures on both sides and a console echo without a
+response. CTest passed 35/35 MHFU, 32/32 Coded Arms, 38/38 twice
+for the host, and 4/4 focused tests without write watching. All five
+builds passed the affected checks again after tightening landmarks.
