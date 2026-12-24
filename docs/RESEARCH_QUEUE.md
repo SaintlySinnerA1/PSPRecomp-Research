@@ -745,3 +745,34 @@ Both full host suites passed 37/37. Both profile suites passed 30/30.
 The production build without write watching passed the three applicable
 focused tests. Both freshly generated units also passed normal comparison
 at seed 25 when compiled with production fast paths and no write watch.
+
+### 27. Gameplay and overlay verification (done 2026-12-24, 303ba7b)
+
+**For Opus.** [Build and run the checks](TESTING.md#gameplay-sequences-and-overlays).
+Rebuild the main runners. For MHFU also point
+`PSPRECOMP_DIFFERENTIAL_OVERLAYS` at the prepared `work/images`
+directory and build `overlay_differential`. Keep game-derived files
+local. No full regeneration or gameplay changes needed for this item.
+
+**What passed.** Coded Arms adds five functions. Two sequences carry
+the observed scratch memory into each subsequent call, checking a
+limited reload through dry fire and eviction of the oldest hit ID.
+Six functions across five MHFU overlays exercise conditional updates,
+a halfword adjustment and two stage functions at the same PC. The
+production registration manager switches images in one runtime.
+The fixtures provide header fields and scratch inputs. They do not
+exercise disc streaming, constructors or an entire scene.
+
+**Controls.** In an ignored Coded Arms test build, removing the store
+that caps a reload to the reserve produced exactly 18 differences in
+each mode, all in Weapon_Reload. Both MHFU runners detected the
+single incorrect return when stage066 stayed selected in place of
+stage139 at 0x09D63360. The task ID with a stage address was rejected.
+A mislabeled game_task ELF was refused before code generation.
+
+**Validation on 4e492b1 plus this change.** Six seeds as in #26,
+normal and watched, 768 cases per seed per mode, 9,216 comparisons.
+Both host suites passed 37/37, MHFU 33/33, Coded Arms 31/31. The
+no-watch build passed 3/3 focused tests and all three sets of fresh
+translations matched the linked libraries at seed 25 with production
+fast paths enabled. Opus's f494806 arrived after this build.
