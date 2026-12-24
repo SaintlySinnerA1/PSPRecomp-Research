@@ -5911,5 +5911,10 @@ script and under names only a developer knows.
   keys stopped working: the camera's vblank runs them. Off together, the PSP's own controls are back.
 - **Wrong turn:** the test shots showed no list, which looked like a drawing fault. They are copied before
   the mod HUD is drawn (docs/TESTING.md says so); the window itself had to be photographed.
-- Regression `mods_list`. Control `PSPRECOMP_MODS_FILE=0`. By hand: four mods turned round at the title and
-  restarted, and the new game named exactly those; from the PSP's controls, F3 and a click turned the modern ones on again.
+- **Two mods, not eight.** The first list had a line for every part. The owner, the same day: "the whole mod we did
+  should just be under living world. And the new controls ... another. So just 2 mods". A mod is what
+  a player calls one, not what has a switch; the parts keep theirs for tests. The backgrounds fill
+  what only the free camera sees, and the lane has some too, so they are there while either mod is on.
+- Regression `mods_list`. Control `PSPRECOMP_MODS_FILE=0`. Tried besides: both on (lane, people, guild and dining
+  room all named in the log), both off (none of them), both turned round at the title and
+  restarted; and from the PSP's controls F3 and a click turned the modern ones on again.

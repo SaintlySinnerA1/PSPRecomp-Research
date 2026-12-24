@@ -9,23 +9,17 @@
 namespace mhfu {
 namespace {
 
-constexpr std::array<ModInfo, 8> kMods{{
-    {"modern_controls", "Modern controls", "Mouse camera, WASD, 1-4 for items, a modern gamepad. Off: the PSP's own.", true, nullptr,
-     {{"PSPRECOMP_MHFU_CONTROLS", nullptr, "psp"}, {"PSPRECOMP_MHFU_MOUSE_CAMERA", nullptr, "0"}}},
-    {"backgrounds", "Fuller backgrounds", "Sky, house backs and hills where the PSP camera never looked.", true, nullptr,
-     {{"PSPRECOMP_MHFU_MAP_LOOK", nullptr, "0"}, {}}},
-    {"lively_pokke", "Lively Pokke", "Villagers walk about, hunters come and go, more people to talk to.", false, nullptr,
-     {{"PSPRECOMP_MHFU_VILLAGE", "1", "0"}, {}}},
-    {"lower_lane", "The Lower Lane", "New streets past the Farm Lift: homes, stalls and hot springs.", false, nullptr,
-     {{"PSPRECOMP_MHFU_VILLAGE_LANE", "1", "0"}, {}}},
-    {"dining_room", "Guild Hall dining room", "A room behind the Guild Hall, with a cook, a fire and seats.", false, nullptr,
-     {{"PSPRECOMP_MHFU_HALL_ROOM", "1", "0"}, {}}},
-    {"living_world", "Living World", "Pokke's hunters have lives of their own: quests, gear, luck and loss.", false, nullptr,
-     {{"PSPRECOMP_MHFU_LIVING_WORLD", "1", "0"}, {}}},
-    {"field_hunters", "Hunters on your quests", "You can meet them out there, and they fight beside you.", true, "living_world",
-     {{"PSPRECOMP_MHFU_WORLD_FIELD", nullptr, "0"}, {}}},
-    {"guild_list", "Guild list and names", "Their record on the Guild Hall's wall, and names when you stand near.", true, "living_world",
-     {{"PSPRECOMP_MHFU_GUILD_BOARD", nullptr, "0"}, {}}},
+constexpr ModSwitch kBackgrounds{"PSPRECOMP_MHFU_MAP_LOOK", nullptr, "0"};   // where the PSP's camera never looked
+constexpr std::array<ModInfo, 2> kMods{{
+    {"living_world", "Living World",
+     "A livelier and bigger Pokke: villagers and hunters who walk, talk and shop, the Lower Lane with its hot springs, a dining room in the "
+     "Guild Hall, and hunters who live, quest and fight beside you.",
+     false,
+     // The hunters on a quest and the guild's list come with the first.
+     {{"PSPRECOMP_MHFU_LIVING_WORLD", "1", "0"}, {"PSPRECOMP_MHFU_VILLAGE", "1", "0"}, {"PSPRECOMP_MHFU_VILLAGE_LANE", "1", "0"}, {"PSPRECOMP_MHFU_HALL_ROOM", "1", "0"}, kBackgrounds}},
+    {"modern_controls", "Modern controls",
+     "The mouse turns the camera, WASD, items on 1 to 4 and the wheel, menus by mouse, a modern gamepad. Off: the PSP's own.", true,
+     {{"PSPRECOMP_MHFU_CONTROLS", nullptr, "psp"}, {"PSPRECOMP_MHFU_MOUSE_CAMERA", nullptr, "0"}, kBackgrounds, {}, {}}},
 }};
 
 std::string trimmed(const std::string &text) {
@@ -82,9 +76,7 @@ std::string mods_write(const Mods &mods) {
 bool mod_works(const Mods &mods, int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= mods.state.size()) return false;
     const ModState &s = mods.state[static_cast<std::size_t>(index)];
-    if (!(s.fixed ? s.fixed_on : s.wanted)) return false;
-    const char *needs = kMods[static_cast<std::size_t>(index)].needs;
-    return needs == nullptr || mod_works(mods, mod_index(needs));
+    return s.fixed ? s.fixed_on : s.wanted;
 }
 
 void mods_fix(Mods &mods, const std::function<const char *(const char *)> &get) {
@@ -101,12 +93,23 @@ void mods_fix(Mods &mods, const std::function<const char *(const char *)> &get) 
 }
 
 std::vector<std::pair<std::string, std::string>> mods_switches(const Mods &mods) {
+    const auto off_elsewhere = [&](const char *name) {   // no other mod that has it is on
+        for (std::size_t k = 0; k < kMods.size(); ++k)
+            for (const ModSwitch &s : kMods[k].switches)
+                if (s.name != nullptr && std::string(s.name) == name && mod_works(mods, static_cast<int>(k))) return false;
+        return true;
+    };
     std::vector<std::pair<std::string, std::string>> out;
     for (std::size_t k = 0; k < kMods.size(); ++k) {
         if (mods.state[k].fixed) continue;
-        for (const ModSwitch &s : kMods[k].switches)
-            if (s.name != nullptr)
-                if (const char *value = mods.state[k].wanted ? s.on : s.off; value != nullptr) out.emplace_back(s.name, value);
+        for (const ModSwitch &s : kMods[k].switches) {
+            if (s.name == nullptr) continue;
+            const char *value = mods.state[k].wanted ? s.on : off_elsewhere(s.name) ? s.off : nullptr;
+            if (value == nullptr) continue;
+            bool there = false;
+            for (const auto &[name, before] : out) there = there || name == s.name;
+            if (!there) out.emplace_back(s.name, value);
+        }
     }
     return out;
 }

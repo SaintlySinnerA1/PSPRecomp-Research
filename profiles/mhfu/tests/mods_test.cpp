@@ -22,52 +22,50 @@ ModState &at(Mods &mods, const char *id) { return mods.state.at(static_cast<std:
 } // namespace
 
 int main() {
-    // Without a file nothing is changed from the port as it was.
+    // Without a file nothing is changed from the port as it was: its controls, not its world.
     Mods mods = mods_parse("");
-    check(at(mods, "modern_controls").wanted && !at(mods, "lively_pokke").wanted, "defaults");
+    check(mod_list().size() == 2u && at(mods, "modern_controls").wanted && !at(mods, "living_world").wanted, "two mods and their defaults");
     auto set = switches(mods);
-    check(!set.contains("PSPRECOMP_MHFU_CONTROLS") && !set.contains("PSPRECOMP_MHFU_MAP_LOOK"), "a mod that is there by itself needs no switch");
-    check(set["PSPRECOMP_MHFU_VILLAGE"] == "0", "off is said");
+    const std::map<std::string, std::string> no_world{{"PSPRECOMP_MHFU_LIVING_WORLD", "0"}, {"PSPRECOMP_MHFU_VILLAGE", "0"}, {"PSPRECOMP_MHFU_VILLAGE_LANE", "0"}, {"PSPRECOMP_MHFU_HALL_ROOM", "0"}};
+    check(set == no_world, "the whole world off; the controls and the backgrounds need no switch");
 
-    // The names in the list, once each, and what is needed exists.
-    std::set<std::string> ids, names;
-    for (const ModInfo &mod : mod_list()) {
-        check(ids.insert(mod.id).second, "ids are different");
-        for (const ModSwitch &s : mod.switches) if (s.name != nullptr) check(names.insert(s.name).second, "switches are different");
-        check(mod.needs == nullptr || mod_index(mod.needs) >= 0, "what is needed is a mod");
-    }
+    // The world on: every part of it.
+    at(mods, "living_world").wanted = true;
+    set = switches(mods);
+    check(set.size() == 4u && set["PSPRECOMP_MHFU_LIVING_WORLD"] == "1" && set["PSPRECOMP_MHFU_VILLAGE"] == "1" && set["PSPRECOMP_MHFU_VILLAGE_LANE"] == "1" && set["PSPRECOMP_MHFU_HALL_ROOM"] == "1", "the whole world on");
 
-    // Written and read again: the same, for every single mod.
+    // The backgrounds go only with the last mod.
+    at(mods, "modern_controls").wanted = false;
+    set = switches(mods);
+    check(set["PSPRECOMP_MHFU_CONTROLS"] == "psp" && set["PSPRECOMP_MHFU_MOUSE_CAMERA"] == "0" && !set.contains("PSPRECOMP_MHFU_MAP_LOOK"), "the PSP's controls in the living world");
+    at(mods, "living_world").wanted = false;
+    set = switches(mods);
+    check(set["PSPRECOMP_MHFU_MAP_LOOK"] == "0" && set.size() == 7u, "both off: the game as it was, each switch once");
+
+    // Written and read again: the same, for each mod.
+    const Mods plain = mods_parse("");
     for (std::size_t k = 0; k < mod_list().size(); ++k) {
-        Mods one = mods_parse("");
+        Mods one = plain;
         one.state[k].wanted = !one.state[k].wanted;
         const Mods back = mods_parse(mods_write(one));
         for (std::size_t j = 0; j < mod_list().size(); ++j) check(back.state[j].wanted == one.state[j].wanted, "written and read again");
-        check(switches(one) != switches(mods), "its switch changes something");
+        check(switches(one) != switches(plain), "its switch changes something");
     }
 
     // As people write it.
-    mods = mods_parse("; a note\r\n  Lively_Pokke =  ON ; yes\r\nliving_world=1\nmodern_controls = off\nlower_lane = maybe\nnew_thing = on ; later\r\n");
-    check(at(mods, "lively_pokke").wanted && at(mods, "living_world").wanted && !at(mods, "modern_controls").wanted, "on, 1 and off");
-    check(!at(mods, "lower_lane").wanted, "a slip leaves the default");
+    mods = mods_parse("; a note\r\n  Living_World =  ON ; yes\r\nmodern_controls = 0\nnew_thing = on ; later\r\n");
+    check(at(mods, "living_world").wanted && !at(mods, "modern_controls").wanted, "on and 0");
     check(mods.unknown.size() == 1u && mods_parse(mods_write(mods)).unknown == mods.unknown, "an unknown line is kept, once");
-    set = switches(mods);
-    check(set["PSPRECOMP_MHFU_CONTROLS"] == "psp" && set["PSPRECOMP_MHFU_MOUSE_CAMERA"] == "0", "the PSP's own controls and camera");
-
-    // What needs another mod waits for it.
-    const int field = mod_index("field_hunters");
-    check(mod_works(mods, field), "with the Living World on");
-    at(mods, "living_world").wanted = false;
-    check(!mod_works(mods, field) && at(mods, "field_hunters").wanted, "waits, and the choice stays");
+    check(at(mods = mods_parse("modern_controls = maybe\n"), "modern_controls").wanted, "a slip leaves the default");
 
     // Set from outside: that wins, and the file's choice is not touched.
-    const std::map<std::string, std::string> outside{{"PSPRECOMP_MHFU_VILLAGE", "0"}, {"PSPRECOMP_MHFU_LIVING_WORLD", "1"}, {"PSPRECOMP_MHFU_CONTROLS", "psp"}, {"PSPRECOMP_MHFU_MAP_LOOK", "1"}};
-    mods = mods_parse("lively_pokke = on\n");
+    const std::map<std::string, std::string> outside{{"PSPRECOMP_MHFU_LIVING_WORLD", "0"}, {"PSPRECOMP_MHFU_CONTROLS", "psp"}};
+    mods = mods_parse("living_world = on\n");
     mods_fix(mods, [&](const char *name) { const auto it = outside.find(name); return it == outside.end() ? nullptr : it->second.c_str(); });
-    check(!mod_works(mods, mod_index("lively_pokke")) && at(mods, "lively_pokke").wanted, "outside off");
-    check(mod_works(mods, mod_index("living_world")) && !mod_works(mods, mod_index("modern_controls")) && mod_works(mods, mod_index("backgrounds")), "outside on");
-    check(!switches(mods).contains("PSPRECOMP_MHFU_VILLAGE"), "and is not set again");
-    check(!at(mods, "lower_lane").fixed, "the others are not");
+    check(!mod_works(mods, 0) && at(mods, "living_world").wanted && !mod_works(mods, 1), "outside off");
+    check(switches(mods).empty(), "and is not set again");
+    mods_fix(mods, [](const char *name) { return std::string(name) == "PSPRECOMP_MHFU_LIVING_WORLD" ? "1" : nullptr; });
+    check(mod_works(mods, 0) && at(mods, "living_world").fixed && !at(mods, "modern_controls").fixed, "outside on, the other free");
 
     std::printf(g_failed == 0 ? "mods: all passed\n" : "mods: %d failed\n", g_failed);
     return g_failed == 0 ? 0 : 1;

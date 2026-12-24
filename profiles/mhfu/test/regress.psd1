@@ -1033,11 +1033,11 @@
             Stop     = 3000
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8'
-            Files    = @{ '{runs}\mods_test.ini' = "lively_pokke = on`nliving_world = off`n" }
+            Files    = @{ '{runs}\mods_test.ini' = "living_world = off`n" }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MODS_FILE = '{runs}\mods_test.ini'
-                          PSPRECOMP_MHFU_KEY_SCRIPT = '2100:F3:4;2200:Click@0.86,0.49:0;2300:Click@0.86,0.19:0;2400:F3:4' }
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '2100:F3:4;2200:Click@0.86,0.34:0;2300:Click@0.86,0.42:0;2400:F3:4' }
             ShotAt   = @(2900)
-            Expect   = @('\[mods\] on: modern_controls, backgrounds, lively_pokke; off: lower_lane, dining_room, living_world, field_hunters, guild_list'
+            Expect   = @('\[mods\] on: modern_controls; off: living_world'
                          '(?s)the list is open.*living_world on from the next start.*modern_controls off from the next start.*the list is closed')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'cannot write')
             TimeoutMin = 5

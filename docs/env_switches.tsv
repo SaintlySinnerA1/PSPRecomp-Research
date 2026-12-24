@@ -199,18 +199,18 @@ PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:848
 PSPRECOMP_MHFU_GRID_GROW	profiles/mhfu/host/mhfu_stage_edit.cpp:1361		
 PSPRECOMP_MHFU_GROUND_DUMP	profiles/mhfu/host/mhfu_ground.cpp:505		Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
 PSPRECOMP_MHFU_GROUND_MERGE	profiles/mhfu/host/mhfu_ground.cpp:470		
-PSPRECOMP_MHFU_GUILD_BOARD	profiles/mhfu/host/mhfu_guild_board.cpp:181	profiles/mhfu/host/mhfu_mods_rules.cpp	
+PSPRECOMP_MHFU_GUILD_BOARD	profiles/mhfu/host/mhfu_guild_board.cpp:181		
 PSPRECOMP_MHFU_GUILD_LIVES	profiles/mhfu/host/mhfu_guild_host.cpp:49		PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
 PSPRECOMP_MHFU_GUILD_SEED	profiles/mhfu/host/mhfu_guild_host.cpp:67		PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).
 PSPRECOMP_MHFU_GUILD_TEST	profiles/mhfu/host/mhfu_guild_host.cpp:80		
-PSPRECOMP_MHFU_HALL_ROOM	profiles/mhfu/host/mhfu_canteen.cpp:399	profiles/mhfu/host/mhfu_mods_rules.cpp	
+PSPRECOMP_MHFU_HALL_ROOM	profiles/mhfu/host/mhfu_canteen.cpp:399	profiles/mhfu/host/mhfu_mods_rules.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_HALL_SEATS	profiles/mhfu/host/mhfu_canteen.cpp:628		PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
 PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1194		
 PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1256		
 PSPRECOMP_MHFU_ITEM_BAR	profiles/mhfu/host/mhfu_item_bar.cpp:37		PSPRECOMP_MHFU_ITEM_BAR=0: the wheel presses L and circle, 1 to 4 do nothing.
 PSPRECOMP_MHFU_KEYS	profiles/mhfu/host/mhfu_controls.cpp:225		
 PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_controls.cpp:575	profiles/mhfu/host/mhfu_mods.cpp	
-PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_mods_rules.cpp:24	profiles/mhfu/host/mhfu_world.cpp profiles/mhfu/tests/mods_test.cpp	
+PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/host/mhfu_world.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1218	profiles/mhfu/host/mhfu_map_look.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
 PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:828		
 PSPRECOMP_MHFU_MAP_LOOK	profiles/mhfu/host/mhfu_map_look.cpp:43	profiles/mhfu/host/mhfu_mods_rules.cpp profiles/mhfu/tests/mods_test.cpp	
@@ -242,7 +242,7 @@ PSPRECOMP_MHFU_VILLAGE_FACE	profiles/mhfu/host/mhfu_village.cpp:593
 PSPRECOMP_MHFU_VILLAGE_GRID	profiles/mhfu/host/mhfu_village.cpp:511		
 PSPRECOMP_MHFU_VILLAGE_GROUND	profiles/mhfu/host/mhfu_stage_edit.cpp:651		
 PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2660		
-PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_mods_rules.cpp:20	profiles/mhfu/host/mhfu_stage_edit.cpp	
+PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/host/mhfu_stage_edit.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_LAYOUT	profiles/mhfu/host/mhfu_stage_edit.cpp:2364		
 PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3883		
 PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3523		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
@@ -260,7 +260,7 @@ PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_bodies.cpp:398	profiles/
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:733		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:272		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/host/mhfu_world.cpp:664		
-PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/host/mhfu_field.cpp:1870	profiles/mhfu/host/mhfu_mods_rules.cpp	
+PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/host/mhfu_field.cpp:1870		
 PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/host/mhfu_guild_host.cpp:50	profiles/mhfu/host/mhfu_world.cpp	
 PSPRECOMP_MHFU_WORLD_GUILD	profiles/mhfu/host/mhfu_guild_host.cpp:134		
 PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/host/mhfu_world.cpp:705		

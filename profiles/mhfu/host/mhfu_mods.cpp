@@ -72,6 +72,7 @@ void mods_start() {
     if (!std::filesystem::exists(g_file, error)) mods_save();
     mods_fix(g_mods, [](const char *name) { return static_cast<const char *>(std::getenv(name)); });
     for (const auto &[name, value] : mods_switches(g_mods)) {
+        if (const char *outside = std::getenv(name.c_str()); outside != nullptr && *outside != '\0') continue;   // one part, set by hand
         set_switch(name.c_str(), value.c_str());
         g_set.push_back(name);
     }

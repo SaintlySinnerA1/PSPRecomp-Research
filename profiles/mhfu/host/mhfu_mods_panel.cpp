@@ -23,7 +23,7 @@ using vcs::mod::pack_rgba;
 constexpr std::uint32_t kF3 = 1u << 2;
 constexpr std::uint32_t kUp = 0x10u, kRight = 0x20u, kDown = 0x40u, kLeft = 0x80u, kCircle = 0x2000u, kCross = 0x4000u;
 // The picture is 480 x 272.
-constexpr float kX = 58.0f, kY = 14.0f, kW = 364.0f, kH = 244.0f, kRowY = kY + 30.0f, kRowH = 17.5f;
+constexpr float kX = 58.0f, kY = 52.0f, kW = 364.0f, kH = 166.0f, kRowY = kY + 30.0f, kRowH = 20.0f;
 constexpr float kButtonY = kY + kH - 24.0f, kButtonH = 16.0f, kCloseX = kX + kW - 92.0f, kCloseW = 80.0f, kAgainX = kX + 12.0f, kAgainW = 116.0f;
 
 bool g_open = false, g_letting_go = false;
@@ -68,7 +68,7 @@ void choose(int item) {
     std::fprintf(stderr, "[mods] %s %s from the next start\n", mod_list()[static_cast<std::size_t>(item)].id, s.wanted ? "on" : "off");
 }
 
-// Two lines at most, broken between words.
+// Broken between words, as many lines as it takes (the list has room for five).
 void sentence(float x, float y, float width, const std::string &text, std::uint32_t rgba) {
     std::string line;
     std::size_t at = 0;
@@ -101,13 +101,12 @@ void draw() {
         const ModState &s = mods.state[static_cast<std::size_t>(k)];
         const float y = kRowY + kRowH * static_cast<float>(k);
         if (k == g_at) hud_rect(kX + 6.0f, y, kW - 12.0f, kRowH - 1.5f, pack_rgba(0.08f, 0.53f, 0.25f, 0.9f));
-        const bool on = s.fixed ? s.fixed_on : s.wanted, waits = on && !mod_works(mods, k);
-        letters(kX + (mod.needs != nullptr ? 24.0f : 14.0f), y + 4.5f, mod.name, (on && !waits) || k == g_at ? white : grey);
-        if (s.fixed) letters(kX + kW - 54.0f, y + 4.5f, "set by launcher", k == g_at ? white : grey, 2);
-        else if (waits) letters(kX + kW - 54.0f, y + 4.5f, std::string("needs ") + mod_list()[static_cast<std::size_t>(mod_index(mod.needs))].name, orange, 2);
+        const bool on = mod_works(mods, k);
+        letters(kX + 14.0f, y + 5.5f, mod.name, on || k == g_at ? white : grey);
+        if (s.fixed) letters(kX + kW - 54.0f, y + 5.5f, "set by launcher", k == g_at ? white : grey, 2);
         const float x = kX + kW - 46.0f;
-        hud_rect(x, y + 1.5f, 34.0f, kRowH - 4.5f, on ? (waits ? pack_rgba(0.3f, 0.42f, 0.32f, 1.0f) : pack_rgba(0.13f, 0.72f, 0.33f, 1.0f)) : pack_rgba(0.33f, 0.34f, 0.36f, 1.0f));
-        letters(x + 17.0f, y + 4.5f, on ? "On" : "Off", white, 1);
+        hud_rect(x, y + 1.5f, 34.0f, kRowH - 4.5f, on ? pack_rgba(0.13f, 0.72f, 0.33f, 1.0f) : pack_rgba(0.33f, 0.34f, 0.36f, 1.0f));
+        letters(x + 17.0f, y + 5.5f, on ? "On" : "Off", white, 1);
     }
     const float ty = kRowY + kRowH * static_cast<float>(count()) + 5.0f;
     hud_rect(kX + 8.0f, ty - 2.0f, kW - 16.0f, 1.0f, pack_rgba(0.55f, 0.36f, 0.2f, 1.0f));

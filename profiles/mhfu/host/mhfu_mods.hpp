@@ -1,9 +1,10 @@
 #pragma once
-// The mod manager: what this port adds to the game, each part with a switch.
+// The mod manager: what this port adds to the game, as two mods with a switch
+// each: the Living World and the modern controls.
 //
 // The choices are in mods.ini beside the executable. They are read before
 // anything else of the game starts and become the PSPRECOMP_MHFU_* switches
-// each part already reads, so a part that is off is really not there. A switch
+// the parts already read, so a mod that is off is really not there. A switch
 // set from outside (a launcher, a test) wins over the file. F3 opens the list
 // in the game (mhfu_mods_panel.cpp).
 
@@ -22,10 +23,11 @@ struct ModSwitch {
 struct ModInfo {
     const char *id;     // in mods.ini
     const char *name;
-    const char *what;   // one line for the list
+    const char *what;   // for the list
     bool by_default;
-    const char *needs;  // another mod's id, or nullptr
-    ModSwitch switches[2];
+    // The first tells whether the mod is set from outside. One that two mods
+    // share is off only when both are.
+    ModSwitch switches[5];
 };
 std::span<const ModInfo> mod_list();
 
@@ -43,7 +45,7 @@ struct Mods {
 int mod_index(const std::string &id);
 Mods mods_parse(const std::string &text);
 std::string mods_write(const Mods &mods);
-// On in the game: chosen (or set from outside), and what it needs is on too.
+// On in the game: chosen, or set from outside.
 bool mod_works(const Mods &mods, int index);
 // Which mods are set from outside. `get` returns a switch's value or nullptr.
 void mods_fix(Mods &mods, const std::function<const char *(const char *)> &get);
