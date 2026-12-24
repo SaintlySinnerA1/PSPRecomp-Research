@@ -862,6 +862,22 @@
             TimeoutMin = 15
         },
         @{
+            # The player sits down at a table of the dining room (seated, the
+            # walk to the hearth gets nowhere), drinks, stands up and goes.
+            # Control: PSPRECOMP_MHFU_HALL_SEATS=0, where the hunter just walks off.
+            Name     = 'hall_seat'
+            Stop     = 8150
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4332,5900;4332,6855;5200,6860;5200,6690;5072,6690;u7430;b32768;u7600;b8192;u7700;5255,6890;u7850;b32768;u8000;5255,6900'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373' }
+            ShotAt   = @(7420, 7590, 7690, 8140)
+            Expect   = @('the seats are at table 1', 'stuck at [\d.]+,[\d.]+ before \d+ \(5255,6890\)', 'reached \d+ \(5255,6900\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # A hunter dies while the player is in the house, and the hours of
             # mourning pass. Outside again a beginner has the place. Control:
             # PSPRECOMP_MHFU_GUILD_TEST=2600:43200, the same without the death.

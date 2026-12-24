@@ -5819,3 +5819,18 @@ no?"). What changed it: light with a place, fire, the hall's own things.
   average. The two places differ in what is in view, so this is the cost of
   standing there and not of the room alone. A frame has 16,170 draws
   there; the room adds 224 groups to the hall's model.
+
+## 2026-12-23: The player sits in the dining room
+
+- **Seats are spots of the stage, type 8**: records 1 to 4 of the hall's table at 0x09D63590 (24 bytes: u16
+  number 0-3, u16 type, x, y 25, z, radius 75, facing 0xC001 or 0x4000), two on each side of the hall's table.
+  In reach the bar reads "□ Sit Down", seated "□ Stand Up"; seated, the hunter
+  holds a mug, and ○ and ✕ play drinking gestures. That is all the game's own.
+- **A longer table did not work here.** The header word 0x09D63680 pointed at ours
+  (seen in a RAM dump at the seat, 12 seats more), and there was no prompt. The copied houses'
+  doors do work that way, but their table is in place before the village starts.
+  Likely the game keeps what it found when the stage loaded; what it keeps was not looked for.
+- **The records themselves are read live** (the way out moves so too), so the game's four seats go to
+  the table nearest the player. A seat one of our people has, or walks
+  to, gets radius 0: no prompt. Our people leave out a seat the player is within 90 of.
+- Regression `hall_seat`: seated, a walk gets nowhere; stood up, it goes. Control `PSPRECOMP_MHFU_HALL_SEATS=0`.

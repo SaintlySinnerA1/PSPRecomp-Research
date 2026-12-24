@@ -23,6 +23,10 @@ inline bool canteen_holds(const float at[3]) { return at[2] > kCanteenFrom; }
 // Its tables' middles. They are the hall's own table again, benches and all.
 struct CanteenTable { float x, z; };
 constexpr CanteenTable kCanteenTables[] = {{4950.0f, 6600.0f}, {4950.0f, 7190.0f}, {5480.0f, 7190.0f}};
+// Seats go by tables of four, the hall's own first: west side (north, south),
+// then east. taken: a bit for each one of our people has, or is walking to.
+constexpr int kCanteenSeats = 4 + 4 * static_cast<int>(sizeof kCanteenTables / sizeof kCanteenTables[0]);
+void canteen_taken(std::uint32_t taken);
 // Once per vblank: its flames, its walls, the way out at its far end, and the zone the
 // game's camera follows in. hunter: where the player stands, or null.
 void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunter);

@@ -1136,7 +1136,11 @@ bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int 
     std::vector<std::vector<int>> tables;
     for (std::size_t t = 0; t < s.seat_by.size(); t += 4u) {
         std::vector<int> at;
-        for (std::size_t k = t; k < std::min(t + 4u, s.seat_by.size()); ++k) if (s.seat_by[k] < 0) at.push_back(static_cast<int>(k));
+        for (std::size_t k = t; k < std::min(t + 4u, s.seat_by.size()); ++k) {
+            // Nor where the player sits, or stands about to.
+            const bool players = g_player_known && std::hypot(g_player_x - s.seats[k].x, g_player_z - s.seats[k].z) < 90.0f;
+            if (s.seat_by[k] < 0 && !players) at.push_back(static_cast<int>(k));
+        }
         if (at.size() >= keys.size()) tables.push_back(at);
     }
     if (tables.empty()) return false;
@@ -2896,6 +2900,10 @@ void keep_apart(GuestMemory &m) {
 void run_actors(psprecomp::Runtime &rt) {
     if (g_actors.empty()) return;
     GuestMemory &m = rt.memory();
+    std::uint32_t taken = 0u;
+    const std::vector<int> &by = g_stage[kHallScene].seat_by;
+    for (std::size_t k = 0; k < by.size(); ++k) taken |= by[k] >= 0 ? 1u << k : 0u;
+    canteen_taken(taken);
     // Which actor each live villager is: lobby_task's scenes share record
     // indices, the script step tells them apart (a person's never advances).
     std::map<int, std::uint32_t> live;

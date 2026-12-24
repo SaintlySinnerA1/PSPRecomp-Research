@@ -18,6 +18,7 @@
 #include "psprecomp/runtime.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdio>
@@ -612,6 +613,46 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
     std::fprintf(stderr, "[canteen] built: %zu groups, %d triangles of the hall's furniture\n", out.size(), furniture.count() + front_things.count() + on_front.count());
 }
 
+namespace {
+// Where the player may sit: four of the hall's spots (24 bytes from kExit: u16
+// number, u16 type, x y z, radius, facing; type 8 is a seat, type 0 ends
+// them). The game reads the records each time but goes on with the table it
+// found when the hall was loaded, so no seats can be added: the four go to the
+// table nearest the player. One that is taken has no radius, so no prompt.
+constexpr std::uint32_t kSpotSize = 24u, kSeatType = 8u;
+constexpr float kSeatRadius = 75.0f;
+std::uint32_t g_taken = 0u;
+
+void push_seats(GuestMemory &m, const float *hunter) {
+    // PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_HALL_SEATS"); return v == nullptr || *v != '0'; }();
+    if (!on || hunter == nullptr) return;
+    std::array<std::uint32_t, 4> at{};   // by the game's number: 0 and 1 on the east side, 2 and 3 west
+    for (std::uint32_t k = 0; k < 16u && m.load16(kExit + k * kSpotSize + 2u) != 0u; ++k) {
+        const std::uint32_t r = kExit + k * kSpotSize;
+        if (m.load16(r + 2u) == kSeatType && m.load16(r) < 4u) at[m.load16(r)] = r;
+    }
+    if (std::find(at.begin(), at.end(), 0u) != at.end()) return;
+    // The hall's own, then the dining room's; a table keeps them until another is clearly nearer.
+    static int now = 0;
+    const auto middle = [](int t) { return t == 0 ? CanteenTable{kTableX, kTableZ} : kCanteenTables[t - 1]; };
+    const auto far = [&](int t) { const CanteenTable c = middle(t); return std::hypot(hunter[0] - c.x, hunter[2] - c.z); };
+    int best = now;
+    for (int t = 0; t < kCanteenSeats / 4; ++t) if (far(t) < far(best) - (best == now ? 40.0f : 0.0f)) best = t;
+    if (best != now) std::fprintf(stderr, "[canteen] the seats are at table %d\n", best);
+    now = best;
+    const CanteenTable c = middle(now);
+    for (std::uint32_t k = 0; k < 4u; ++k) {
+        const auto put = [&](std::uint32_t to, float v) { m.store32(at[k] + to, std::bit_cast<std::uint32_t>(v)); };
+        put(4u, c.x + (k < 2u ? 122.0f : -118.0f));
+        put(12u, c.z + (k % 2u == 0u ? -110.0f : 90.0f));
+        put(16u, (g_taken >> (static_cast<std::uint32_t>(now) * 4u + (k + 2u) % 4u) & 1u) != 0u ? 0.0f : kSeatRadius);
+    }
+}
+}  // namespace
+
+void canteen_taken(std::uint32_t taken) { g_taken = taken; }
+
 void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunter) {
     if (!canteen_on()) return;
     GuestMemory &m = rt.memory();
@@ -634,6 +675,7 @@ void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunte
     if (inside || was_inside) camera_zone(m, inside);
     was_inside = inside;
     if (model == 0u) return;
+    if (ours != 0u && m.load32(kWallPointer) == ours) push_seats(m, hunter);
     const std::uint32_t pointer = m.load32(kWallPointer);
     // Another stage's walls are looked at again only now and then.
     static std::uint32_t looked = 0u;

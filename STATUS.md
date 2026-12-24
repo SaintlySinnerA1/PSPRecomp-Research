@@ -258,7 +258,7 @@ change to shared code is checked against it.
    near by in the hall (`village_newcomer`, `hall_list`; play test open).
    The hall's south side opens into a dining room with a hearth, three tables, a
    kitchen with two Felynes, and the way out (2026-12-23, the owner's idea;
-   `hall_room`, `hall_cook`, play test open).
+   the player can sit at its tables; `hall_room`, `hall_cook`, `hall_seat`, play test open).
 5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
    modern pad layout, the bow's mouse aim, menus without a green bar.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
