@@ -284,6 +284,7 @@ node tools/test/frame_pacing.js --span 2 --start 3651 --end 3790 village.err
 node tools/test/frame_pacing.js --span 3 --start 4500 --end 11999 --budget 33333 training.err
 node tools/test/frame_pacing.js --reserve-only field_ledge.err
 node tools/test/frame_pacing.js --ge --span 2 --start 3701 --end 3844 village.err
+node tools/test/frame_pacing.js --workload --span 2 --start 3901 --end 4200 village.err
 ```
 
 The JSON report gives microseconds. `--span` is the observed number
@@ -305,6 +306,13 @@ last observed event. A missing trace yields `null` and cannot establish
 that the reserve was disabled. `within_budget_if_subtracted` counts
 overruns no larger than the measured preparation time, a screening
 test only. Use a control run to establish an effect.
+
+Add `--workload` to compare per-picture host hook, GE, wait and present
+times from frame timing alone. With `PSPRECOMP_GPU_TIMING_DIAG=1` it
+also reports game draws, triangles, texture uploads and evictions.
+Each counter has its own complete-picture count or `null` if absent.
+These timings overlap. Draw and triangle counts describe the work
+sent to the backend. They do not measure GPU time or batch count.
 
 Add `--ge` to summarize draw counts, vertex counts, command words and
 phase timings across complete pictures. Enable frame timing and GE

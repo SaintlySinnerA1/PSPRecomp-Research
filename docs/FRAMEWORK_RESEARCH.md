@@ -961,6 +961,108 @@ with reuse disabled. With the original settings restored the scenario
 passed, with hunter 3 hit at 4581. That event varies across runs.
 No scenario or expectation was changed.
 
+## NPC rendering and crowd scaling
+
+**Baseline on 61310dd, recorded 2026-12-24.** Keep the carried weapons.
+Four standing villagers added more triangles than all the weapons in
+either view. Test the busiest camera before raising the population.
+The later Hall expansion and strip joining in 0ef9b56 change the
+workload. Repeat on that build before choosing a population limit.
+
+### Work per picture
+
+MHFU, DX12 offscreen at 1440 × 816. Medians over 150 two-vblank
+pictures per row. Game draws are logical draws that DX12 can batch.
+The population column gives the resident list size and the number
+outside the holding position at y = −6000. Neither measures visibility.
+
+| Scene and control | Residents / unparked | Game draws | Triangles | GE vertices | GE commands |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pokke, plan off | 15 / 15 | 8,152 | 22,287 | 38,881 | 25,479 |
+| Pokke, weapons off | 31 / 26 | 14,049 | 42,049 | 70,437 | 54,350 |
+| Pokke, normal | 31 / 26 | 14,261 | 42,768 | 71,580 | 54,799 |
+| Pokke, four extra | 35 / 30 | 16,089 | 49,120 | 81,588 | 63,363 |
+| Pokke, eight extra | 39 / 34 | 17,917 | 55,472 | 91,596 | 71,927 |
+| Hall, plan off | 8 / 8 | 8,074 | 24,599 | 40,665 | 25,118 |
+| Hall, weapons off | 14 / 14 | 11,371 | 36,099 | 58,759 | 38,427 |
+| Hall, normal | 14 / 14 | 11,876 | 37,771 | 61,441 | 39,724 |
+| Hall, four extra | 18 / 18 | 13,249 | 42,539 | 68,955 | 46,245 |
+| Hall, eight extra | 22 / 22 | 14,622 | 47,307 | 76,469 | 52,766 |
+
+Subtracting the normal run picture by picture gave identical draw
+and triangle deltas for all 150 comparisons in each control. Each
+row of four added 6,352 triangles in Pokke and 4,768 in the Hall.
+The Hall crossed the original 20-person list limit without a jump
+in the slope. All 1,500 pictures had complete counters and zero
+texture uploads. Loading into town is a separate cost.
+
+Turning the plan off removes several systems together. Turning only
+weapons off preserved the roster and removed all 13 weapon assignments
+in the log. This saved 719 triangles in Pokke and 1,672 in the Hall.
+The added people use a standing model. An equipped party, a moving
+crowd or a different camera could scale differently.
+
+### Host time and memory
+
+For timing, leave the extra GE and GPU diagnostics off. Of ten runs,
+three matched pairs overlapped other games. Exclude both sides of
+each affected pair. The two remaining pairs ran eight extra first,
+then normal. Each row covers 150 pictures. Times are ms per picture.
+The last column gives peak working set and sampled peak private bytes
+over the full process run, in MiB.
+
+| View | Wall p50 / p95 / p99 | Over 33.33 ms | GE p50 | Hooks p50 | Approx. CPU | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pokke normal | 18.31 / 24.04 / 27.24 | 0 | 15.76 | 0.43 | 21.1 | 486 / 726 |
+| Pokke +8 | 21.27 / 28.38 / 31.50 | 1 | 18.96 | 0.40 | 24.3 | 487 / 725 |
+| Hall normal | 16.62 / 21.58 / 25.14 | 0 | 14.05 | 0.51 | 19.7 | 489 / 728 |
+| Hall +8 | 20.57 / 25.99 / 29.96 | 0 | 17.79 | 0.54 | 25.2 | 490 / 728 |
+
+The change tracked GE worker time more closely than hook time.
+The worker overlaps other work. Never add those columns to wall time.
+One pair per view cannot establish a reliable frame rate or a small
+memory difference. No GPU timestamps or VRAM measurements were taken.
+
+A separate PowerShell process sampled the game about every 200 ms.
+Record log length alongside TotalProcessorTime and find the last
+reported vblank at each byte offset. Divide CPU time between the
+first and last samples inside the window by half the elapsed vblanks.
+The estimate includes all threads and may exceed wall time. Use the
+maximum sampled PeakWorkingSet64 and PrivateMemorySize64 for memory.
+
+### Repeating the comparison
+
+Use the scripts and scratch saves in `profiles/mhfu/test/regress.psd1`.
+Disable the window, limiter, audio and live input. Enable
+`PSPRECOMP_FRAME_TIME_DIAG=1`. With prefix `PSPRECOMP_MHFU_` set
+`VILLAGE=1`, `VILLAGE_LOG=60`, `VILLAGE_LANE=0` and `LIVING_WORLD=0`.
+Keep culling at default. Set `VILLAGE_SEED` as follows.
+
+- Pokke uses `village_crowd`, seed 5, no walk. Stop at 4200.
+- Hall uses `hall_lively`, seed 1, `PSPRECOMP_WALK_CAMERA=89CBD04` and
+  `PSPRECOMP_WALK=4000@10300,11150;9640,10440;b32768;u6500`.
+  Require stage066 to stage085. Stop at 7200.
+
+Set `VILLAGE=0` for the plan control or `VILLAGE_ARMS=0` for the
+weapons control. For the additions keep both enabled and populate
+`VILLAGE_ADD` with four entries per row joined by `|`. Use columns
+0 through 3 and row 0 for four people or rows 0 and 1 for eight.
+
+| Scene | Entry | x | z |
+| --- | --- | --- | --- |
+| Pokke | `1.8/0A@x,-704,z#6C` | 9750 + 140 × column | 10000 + 110 × row |
+| Hall | `4>1.8/13@x,4,z#6C` | 4650 + 120 × column | 5550 − 130 × row |
+
+Check the resident lists every 60 vblanks and confirm GE calls only
+on the odd vblank in each pair. Enable `PSPRECOMP_GPU_TIMING_DIAG=1`
+and `PSPRECOMP_GE_PHASE_DIAG=1` for counts. Omit both diagnostics
+and the `--ge` argument for timing.
+
+```text
+node tools/test/frame_pacing.js --workload --ge --span 2 --start 3901 --end 4200 pokke.err
+node tools/test/frame_pacing.js --workload --ge --span 2 --start 6901 --end 7200 hall.err
+```
+
 ## Follow-up on 2026-12-22
 
 The [feature/poc comparison](https://github.com/VFansss/hell2k/compare/6c7f0409e4a7121b83943fa39de0f6d75351de18...4d254f3499ed65252de10e967e22373e1a421185)

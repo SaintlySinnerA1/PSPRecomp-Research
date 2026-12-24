@@ -61,6 +61,18 @@ const diagnostics = [1, 2, 3, 4, 5, 6].map(n => [
 ].join("\n")).join("\n");
 const detail = analyze(diagnostics, { span: 2, ge: true }).summary;
 assert.equal(detail.ge.groups, 2);
+assert.equal(detail.workload, undefined);
+const counters = diagnostics.replace(/(tex_uploads=0)/g, "$1 game_draws=7 game_tris=21")
+  .replace("game_tris=21", "hooks_us=1");
+const work = analyze(counters, { span: 2, workload: true }).summary.workload;
+assert.deepEqual(work.game_draws, { count: 2, p50: 14, p95: 14, p99: 14, max: 14 });
+assert.equal(work.game_tris.count, 1);
+assert.equal(work.game_tris.max, 42);
+assert.equal(work.tex_uploads.max, 0);
+assert.equal(work.ge_us.count, 3);
+assert.equal(work.hooks_us, null);
+assert.equal(analyze(log, { workload: true }).summary.workload.game_draws, null);
+assert.throws(() => analyze(trace, { workload: true, reserveOnly: true }), /incompatible/);
 assert.equal(detail.ge.incomplete_groups, 1);
 assert.equal(detail.ge.draws, 14);
 assert.equal(detail.ge.ge_commands, 80);

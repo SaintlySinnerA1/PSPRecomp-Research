@@ -17,11 +17,16 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 ---
 
 ## Now
+
+**Crowd scaling (2026-12-24).** [Pokke and Hall controls](docs/FRAMEWORK_RESEARCH.md#npc-rendering-and-crowd-scaling)
+favour keeping carried weapons. Use `frame_pacing.js --workload`
+to repeat the 61310dd baseline after the Hall and GE changes in
+0ef9b56. No runtime change here.
 
 **DX12 skin record reuse (2026-12-23).** [Validation](docs/FRAMEWORK_RESEARCH.md#dx12-skin-record-reuse)
 covers both index paths, frame reset and camera replay. The backend
