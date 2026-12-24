@@ -715,3 +715,33 @@ build and 27/27 in each profile. A fresh production build with write
 watching compiled out passed both applicable differential tests and
 agreed with the diagnostic runner in normal mode. No runtime or profile
 source changes for this item.
+
+### 26. Real game function verification (done 2026-12-24, fb43a07)
+
+**For Opus.** [Configure and run](TESTING.md#differential-verification-of-game-functions)
+with each profile's own local BOOT.BIN. Keep the existing generated main
+library to compare with the new isolated build. CMake builds both
+runners with the `game_differential` target. No runtime changes or full
+regeneration needed. Keep the game regressions for integration coverage.
+
+**Results.** The existing main libraries, freshly generated functions
+and JS expectations agreed for seven MHFU and six Coded Arms entries.
+Each seed covered 224 and 192 cases respectively in normal and watched
+modes. Seeds 0, 1, 25, 65535, 123456789 and 4294967295 gave 4,992 case
+comparisons across both modes. This covers isolated calls using
+controlled inputs, including return slots, signed arithmetic and VFPU
+stores. It cannot certify a whole game or the source of a prebuilt
+library.
+
+**Controls.** In separate ignored builds, omitting the return-slot
+halfword store at the end of MHFU's `store_pair` changed memory word 2
+in all 32 cases in each mode. Swapping the middle two Coded Arms
+quaternion stores passed final-state comparison but changed write 1
+(zero-based) in all 32 watched cases. Each report isolated the affected
+function. The wrong BOOT.BIN failed before generation, and swapped
+runners rejected the fixture ID.
+
+Both full host suites passed 37/37. Both profile suites passed 30/30.
+The production build without write watching passed the three applicable
+focused tests. Both freshly generated units also passed normal comparison
+at seed 25 when compiled with production fast paths and no write watch.
