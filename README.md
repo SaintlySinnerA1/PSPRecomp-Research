@@ -22,7 +22,7 @@ spanning several original game engines instead of being tied to one.
 | Game | What you can do | How we know |
 |---|---|---|
 | **Coded Arms** (PSP, ULUS-10019) | Play it natively with mouse and keyboard; smooth mouse look; a developer console (god mode, spawn enemies, teleport...); Lua mods; import **Dragon Age: Origins** models, levels, sounds and animations into the game | played by a person; scripted tests |
-| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | Plays from boot to the ending and staff roll: village Elder quests, Guild Hall Low/High/G Rank up to Fatalis, Felyne Kitchen, Pokke Farm and treasure quests, in high resolution and widescreen with a mouse camera. Optional mods: modern controls, a livelier and bigger Pokke Village, a village editor, a living world. See [STATUS.md](STATUS.md) and the [checklist](profiles/mhfu/COMPLETION.md) | scripted test runs (an autopilot plays the quests) |
+| **Monster Hunter Freedom Unite** (PSP, ULUS-10391 v1.01) | Plays from boot to the ending and staff roll: village Elder quests, Guild Hall Low/High/G Rank up to Fatalis, Felyne Kitchen, Pokke Farm and treasure quests, in high resolution and widescreen with a mouse camera. Optional mods, turned on and off in the game (F3): modern controls, a livelier and bigger Pokke Village, a living world; and a village editor. See [STATUS.md](STATUS.md) and the [checklist](profiles/mhfu/COMPLETION.md) | scripted test runs (an autopilot plays the quests) |
 
 Proof, taken automatically by the test runs ([all evidence, with the frame
 and build of each](docs/evidence/README.md)):

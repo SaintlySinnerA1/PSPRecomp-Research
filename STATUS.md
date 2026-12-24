@@ -109,7 +109,9 @@ appears in the two games' audited ranges.
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
 resolution, widescreen and a mouse camera. Since then the work is
-**modding MHFU**. Every mod is off unless its switch or file is set:
+**modding MHFU**. F3 in the game lists the mods, each on or off
+(2026-12-24, `mods.ini`, `host/mhfu_mods.cpp`). All but the controls and
+the backgrounds are off until turned on there or by their switch:
 - **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
   menus, mouse aim (`host/mhfu_controls.cpp`); since 2026-12-20 the
   camera in the village, the house and the hall turns like a hunt's, and
@@ -260,8 +262,10 @@ change to shared code is checked against it.
    The hall's south side opens into a dining room with a hearth, three tables, a
    kitchen with two Felynes, and the way out (2026-12-23, the owner's idea;
    the player can sit at its tables; `hall_room`, `hall_cook`, `hall_seat`, play test open).
-5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
-   modern pad layout, the bow's mouse aim, menus without a green bar.
+5. **Controls:** the leftovers are done (2026-12-24: wheel and 1-4 for items,
+   gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
+   box; play test open). The equipment box and the smithy's info pages were
+   not tried with the pointer.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"
    line in commits, fresh-context review of shared-host changes.
@@ -272,6 +276,7 @@ change to shared code is checked against it.
   feel (mouse speed, key spots), and now the camera's weight (ease, trail,
   swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
+- Try F3 (the mod list), items on 1-4 and the wheel, and a gamepad.
 - Walk the lower lane: its look, the houses' spacing, and the people there.
 - Try the village editor (F6 with a layout file) by hand.
 - Decide on a backup remote for the local history (a private GitHub

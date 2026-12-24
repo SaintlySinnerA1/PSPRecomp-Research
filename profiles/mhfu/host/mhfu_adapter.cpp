@@ -7,7 +7,9 @@
 
 #include "mhfu_camera.hpp"
 #include "mhfu_controls.hpp"
+#include "mhfu_item_bar.hpp"
 #include "mhfu_hle.hpp"
+#include "mhfu_mods.hpp"
 #include "mhfu_overlays.hpp"
 #include "mhfu_village.hpp"
 #include "mhfu_stage_edit.hpp"
@@ -160,10 +162,32 @@ constexpr std::uint32_t kStartMenuConfirmRow = 0x2C8u;
 constexpr int kStartMenuPageRows = 7;
 GuestMemory *g_vblank_memory = nullptr;  // set for the length of on_vblank
 
+// The item box's grid, ten by ten, in the house and in the hall (found
+// 2026-12-24 by moving it: right, right, down, left, R = 0, 1, 2, 12, 11, 111).
+// Its cursor is a pulsing frame, so it is not looked for in the picture.
+constexpr std::uint32_t kBoxGridOpen = 0x09B1A978u, kBoxGridTaking = 0x09B1A980u, kBoxGridCursor = 0x09B1A988u;
+std::uint32_t box_grid_pointer(GuestMemory &m, float u, float v, bool click) {
+    // PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_BOX_MOUSE"); return e == nullptr || *e != '0'; }();
+    if (!on || std::strstr(mhfu::resident_overlay(0), "lobby_task") == nullptr) return vcs::kMenuPointerUnknown;
+    const std::uint32_t now = m.aot_load32(kBoxGridCursor);
+    if (m.aot_load32(kBoxGridOpen) != 1u || m.aot_load32(kBoxGridTaking) != 1u || now >= 1000u) return vcs::kMenuPointerUnknown;
+    const float x = u * 1440.0f, y = v * 816.0f;
+    if (y >= 38.0f && y < 84.0f) {   // the page's arrows
+        if (x >= 800.0f && x < 930.0f) return click ? 0x0100u : 0u;
+        if (x >= 1035.0f && x < 1165.0f) return click ? 0x0200u : 0u;
+    }
+    const int column = static_cast<int>(std::floor((x - 820.0f) / 57.0f)), row = static_cast<int>(std::floor((y - 117.0f) / 60.0f));
+    if (column < 0 || column > 9 || row < 0 || row > 9) return 0u;
+    m.aot_store32(kBoxGridCursor, now / 100u * 100u + static_cast<std::uint32_t>(row * 10 + column));
+    return click ? 0x4000u : 0u;
+}
+
 std::uint32_t start_menu_pointer(float u, float v, bool click) {
     constexpr std::uint32_t kLeft = 0x0080u, kRight = 0x0020u, kCross = 0x4000u;
     GuestMemory *m = g_vblank_memory;
     if (m == nullptr) return vcs::kMenuPointerUnknown;
+    if (const std::uint32_t box = box_grid_pointer(*m, u, v, click); box != vcs::kMenuPointerUnknown) return box;
     const std::uint32_t sys = m->aot_load32(kGameSysPointer);
     if (!in_ram(sys) || m->aot_load8(sys + kStartMenuOpen) == 0u) return vcs::kMenuPointerUnknown;
     const std::uint32_t menu = m->aot_load32(kStartMenuBlock);
@@ -776,6 +800,7 @@ public:
     // The overlay manager owns dispatch misses in the overlay regions, so it
     // must be in place before the shared HLE.
     void install_early(psprecomp::Runtime &runtime) override {
+        mhfu::mods_start();   // first: the switches below are read once
         mhfu::install_overlay_manager(runtime);
         mhfu::set_overlay_loaded_callback(&mhfu::village_overlay_loaded);
     }
@@ -983,6 +1008,7 @@ public:
         }
     }
     std::uint32_t display_frame_ = 0u;
+    bool view_fresh_ = false;
 
     // PSPRECOMP_MHFU_POKE=offset:hexbytes,... writes bytes into GameSys
     // (the saved hunter block) once a hunter has been live 60 frames, again
@@ -1068,6 +1094,63 @@ public:
         }
     }
 
+    // The mouse (or the right stick) turns the aim of a bow or bowgun, by the
+    // fields of aim_at: 1 to 1, no steps. An aim starts where the camera
+    // looks, turned to over a few frames.
+    void turn_aim(GuestMemory &m, std::uint32_t hunter) {
+        static bool aiming = false;
+        static float yaw_left = 0.0f, pitch_left = 0.0f, to_view = 0.0f;
+        static float view = 0.0f;   // where the camera looked before the button: the game swings it at once
+        constexpr float kTurn = 65536.0f / 6.28318530718f, kPitchStep = 34.0f;
+        float yaw = 0.0f, pitch = 0.0f;
+        mhfu::modern_controls_take_aim(yaw, pitch);
+        const bool held = mhfu::modern_controls_aim_held();
+        if (const std::uint32_t camera = m.aot_load32(kActiveCamera); in_ram(camera) && !held) {
+            const auto f = [&](std::uint32_t at) { return std::bit_cast<float>(m.aot_load32(camera + at)); };
+            const float x = f(kCameraTarget) - f(kCameraEye), z = f(kCameraTarget + 8u) - f(kCameraEye + 8u);
+            if (std::hypot(x, z) > 1.0f) view = std::atan2(x, z) * kTurn;
+        }
+        view_fresh_ = view_fresh_ || !held;
+        if (hunter == 0u || !mhfu::modern_controls_aiming()) {
+            // A shot is still the same aim; letting go or walking ends it.
+            if (hunter == 0u || !held || m.aot_load16(hunter + kAction) < kBowActions) {
+                if (aiming && hunter != 0u)
+                    std::fprintf(stderr, "[mhfu] aim: ends at heading %u pitch %d\n", m.aot_load16(hunter + kAimHeading),
+                                 static_cast<std::int8_t>(m.aot_load8(hunter + kAimPitch)));
+                aiming = false;
+            }
+            return;
+        }
+        std::uint16_t heading = m.aot_load16(hunter + kAimHeading);
+        if (!aiming) {
+            aiming = true;
+            yaw_left = pitch_left = to_view = 0.0f;
+            if (mhfu::modern_controls_aim_to_view() && view_fresh_) {
+                view_fresh_ = false;   // once a press: after a walk the aim goes on from the walk
+                to_view = std::remainder(view - static_cast<float>(heading), 65536.0f);
+                if (std::fabs(to_view) < 1000.0f) to_view = 0.0f;   // near enough
+            }
+            std::fprintf(stderr, "[mhfu] aim: starts at heading %u, turns %d to the view\n", heading, static_cast<int>(to_view));
+        }
+        const float share = std::fabs(to_view) > 200.0f ? to_view * 0.3f : to_view;
+        to_view -= share;
+        // Facing grows toward the left, as the mouse's yaw does.
+        yaw_left += yaw * kTurn + share;
+        pitch_left -= pitch * kTurn / kPitchStep;   // the byte's + aims up
+        const float turn = std::round(yaw_left), tilt = std::round(pitch_left);
+        yaw_left -= turn;
+        pitch_left -= tilt;
+        if (turn != 0.0f) {
+            heading = static_cast<std::uint16_t>(static_cast<std::int32_t>(heading) + static_cast<std::int32_t>(turn));
+            m.aot_store16(hunter + kAimHeading, heading);
+            m.aot_store16(hunter + kFacing, heading);
+        }
+        if (tilt != 0.0f) {
+            const int was = static_cast<std::int8_t>(m.aot_load8(hunter + kAimPitch));
+            m.aot_store8(hunter + kAimPitch, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(was + static_cast<int>(tilt), -100, 100))));
+        }
+    }
+
     void on_vblank(GuestMemory &m) override {
         g_vblank_memory = &m;
         mhfu::SlowHookTimer whole_timer("whole on_vblank");
@@ -1080,7 +1163,7 @@ public:
                 const std::uint32_t ui = m.aot_load32(kVillageUi);
                 menu = in_ram(ui) && m.aot_load8(ui + kVillageUiMode) != 1u;
             }
-            mhfu::modern_controls_set_menu_open(menu);
+            mhfu::modern_controls_set_menu_open(menu || mhfu::mods_panel_open());
         }
         { mhfu::SlowHookTimer timer("camera"); mhfu::mouse_camera_vblank(); }
         {
@@ -1089,8 +1172,12 @@ public:
             const bool drawn = hunter != 0u && (m.aot_load32(hunter + kWeaponState) & kWeaponDrawnBit) != 0u;
             mhfu::modern_controls_set_bowgun_drawn(drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass));
             mhfu::modern_controls_set_weapon_drawn(drawn);
-            mhfu::modern_controls_set_ranged_drawn(
-                drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass || weapon == kBowClass));
+            const std::uint16_t action = hunter != 0u ? m.aot_load16(hunter + kAction) : 0u;
+            mhfu::modern_controls_set_ranged_ready(
+                drawn && (weapon == kBowClass ? action >= kBowActions && action < kBowActionsEnd
+                                              : (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass) && action == kBowgunAction));
+            turn_aim(m, hunter);
+            mhfu::item_bar_vblank(m, hunter, drawn, mhfu::modern_controls_menu_open());
         }
         log_zenny(m);
         apply_test_wealth(m);
@@ -1246,6 +1333,7 @@ public:
         // it (once only the Living World did this, so without it the list was
         // never cleared and old panel text stayed on screen).
         vcs::mod::render_begin_frame();
+        mhfu::mods_panel_vblank();
         if (runtime_ != nullptr) { mhfu::SlowHookTimer timer("village"); mhfu::village_vblank(*runtime_); }
         if (runtime_ != nullptr) {
             mhfu::StageEditView view;

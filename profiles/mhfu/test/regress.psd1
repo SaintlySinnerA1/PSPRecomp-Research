@@ -272,6 +272,63 @@
             TimeoutMin = 20
         }
         @{
+            # The item bar from the keys (mhfu_item_bar.cpp), at the same camp:
+            # the wheel steps past the Gunpowder (35, not on the bar) to the
+            # Mega Potion; 3 drinks the Hot Drink; with the weapon out 1 puts it
+            # away and drinks the Potion, and a step of the wheel meanwhile
+            # changes nothing about that; the pad's D-pad steps back (past the
+            # empty first slot, round to the last item) and uses.
+            # Control PSPRECOMP_MHFU_ITEM_BAR=0: no step, no drink (the wheel
+            # was L + circle: nothing sheathed, a swing with the weapon out).
+            Name     = 'item_bar'
+            Stop     = 14950
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@keys_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_POUCH = '7:5,35:1,8:3,22:2,21:2,13:1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Wheel@-1:0;13650:3:8;13900:Q:8;14000:1:8;14130:Wheel@-1:0;14400:PadLeft:8;14440:PadRight:8;14500:PadDown:8' }
+            ShotAt   = @(13630, 14100, 14940)
+            Expect   = @('item bar: step, slot 2 item 8 x3\s[\s\S]*quick key, slot 3 item 22 x2[\s\S]*pouch: item 22 2 -> 1[\s\S]*quick key, slot 0 item 7 x1[\s\S]*step, slot 2 item 8[\s\S]*pouch: item 7 1 -> 0[\s\S]*step, slot 5 item 13 x1[\s\S]*step, slot 2 item 8[\s\S]*quick key, slot 2 item 8 x3[\s\S]*pouch: item 8 3 -> 2')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
+        @{
+            # Aiming a bow with the mouse, then with the pad's right stick. The
+            # camera turns first; right click turns the archer to its view and
+            # the mouse (look file) aims 1.22 radians left, then down; a shot
+            # does not move the aim. LT and the right stick the same way back.
+            # Control face_camera = off or no look file: other headings. Until
+            # 2026-12-24 the mouse went through the game's stick: too little for
+            # its dead zone, or the archer walked off.
+            Name     = 'aim_keys'
+            Stop     = 14700
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@keys_walk.txt'
+            Files    = @{ '{runs}\aim_keys.look' = "0.02 0 13760 13700`n0.02 0 13960 13900`n0 0.003 14060 14000" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '6:116'; PSPRECOMP_MHFU_LOG_POS = '20'
+                          PSPRECOMP_LOOK_FILE = '{runs}\aim_keys.look'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Q:8;13800:Mouse2:460;14100:Mouse1:8;14400:PadLT:200;14450:PadRS@0.7,0:60;14530:PadRT:8' }
+            ShotAt   = @(13790, 13890, 13980, 14080, 14520)
+            Expect   = @('aim: starts at heading 61895, turns 5[34]\d\d to the view[\s\S]*aim: ends at heading 144\d\d pitch -5\d[\s\S]*aim: starts at heading 144\d\d, turns 0[\s\S]*aim: ends at heading 6[45]\d\d\d pitch 0')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
+        @{
+            # The pad in Pokke: the right stick turns the camera and the left
+            # one runs the hunter into the turned view. Control: without the
+            # right stick he runs another way.
+            Name     = 'pad_village'
+            Stop     = 4640
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '4200:PadRS@-0.6,0:60;4400:PadLS@0,-1:200' }
+            ShotAt   = @(4320, 4630)
+            Expect   = @('pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4520 area 139 \(10[78]\d\d, -?\d+, 121[0-4]\d\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
             # Using an item: 5 Potions (test pouch, id 7) in the Elder quest;
             # in camp L+circle (8448) on the item bar, then square (32768)
             # drinks one (green aura; the count drops to 0 here).
@@ -417,7 +474,7 @@
             Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10380,9670'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_OPENING = 'chat@7/9000'; PSPRECOMP_MHFU_VILLAGE_CROWD = 'old' }
             ShotAt   = @(6000, 10250)
-            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza, 0 in 0 parties\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'villager draw hooked \(0x09AB84B0\)', 'armour: 67/140/151 male sets', 'armour: body [0-9A-F]+, female, models 198,32,25,25,205')
+            Expect   = @('\[village\] seed 1', 'plan: 5 hunters \(2 in the plaza, 0 in 0 parties\), 2 more people', 'scene 1: record \d+ comes in', 'scene 1 record \d+ back in the village', 'scene 1: record 16 and record 17 chat', 'scene 1 record \d+ stops to talk', 'villager draw hooked \(0x09AB84B0\)', 'armour: 67/138/147 male sets', 'armour: body [0-9A-F]+, female, models 198,32,25,25,205')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         },
@@ -969,6 +1026,54 @@
             TimeoutMin = 15
         },
         @{
+            # The mod manager: the file's choices become switches, F3 opens the
+            # list at the title, a click turns a mod round, and the change is
+            # not in this run. Control: PSPRECOMP_MODS_FILE=0, no list at all.
+            Name     = 'mods_list'
+            Stop     = 3000
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8'
+            Files    = @{ '{runs}\mods_test.ini' = "lively_pokke = on`nliving_world = off`n" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MODS_FILE = '{runs}\mods_test.ini'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '2100:F3:4;2200:Click@0.86,0.49:0;2300:Click@0.86,0.19:0;2400:F3:4' }
+            ShotAt   = @(2900)
+            Expect   = @('\[mods\] on: modern_controls, backgrounds, lively_pokke; off: lower_lane, dining_room, living_world, field_hunters, guild_list'
+                         '(?s)the list is open.*living_world on from the next start.*modern_controls off from the next start.*the list is closed')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'cannot write')
+            TimeoutMin = 5
+        }
+        @{
+            # A click on No in "OK? [Yes] - No": the red word goes to No and the
+            # money stays. Control: PSPRECOMP_MHFU_MENU_ANSWER=0.
+            Name     = 'click_no'
+            Stop     = 8000
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000'
+            Walk     = '4000@10300,11150;11120,9260'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LOG_ZENNY = '1'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.469,0.325:0;7800:Click@0.80,0.26:0' }
+            ShotAt   = @(7590, 7780)
+            Expect   = @('click step=1 target=0.469,0.325 box=1 0.444444')
+            Forbid   = @('Missing HLE import', 'Missing AOT', '\[mhfu\] zenny: 257 -> 237')
+            TimeoutMin = 10
+        }
+        @{
+            # The item box's grid under the mouse: a click takes the square it
+            # is on, third in the first row; the list that opens then gets the pointer.
+            # Control: PSPRECOMP_MHFU_BOX_MOUSE=0.
+            Name     = 'box_mouse'
+            Stop     = 8250
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u7520;b64;u7600;b16384;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_BOX = '202:20,203:5,204:3,289:2,290:1,292:9,298:2,340:4,382:6,163:9,177:5'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7720:Hover@0.92,0.16:0;7820:Hover@0.669,0.17:0;7920:Click@0.669,0.17:0;8060:Hover@0.92,0.16:0' }
+            ShotAt   = @(7800, 7900, 8040, 8240)
+            Expect   = @('\[click-nav\] direct click 0.669,0.17 press 0x4000')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
             # The same party with a bow, a light and a heavy bowgun: the game's
             # own arrows and bullets, from the hunters and into the monster.
             # The bow's twelve hits are the point: with the arrow's owner
@@ -981,6 +1086,7 @@
             Walk     = '@field_party_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,600,8'; PSPRECOMP_MHFU_FIELD_CLASS = '10,1,5'
+                          PSPRECOMP_RTC_FIXED = '1800000000'   # the game's dice follow the clock: 9 to 25 hits by the time of day
                           PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13000, 14000)
             Expect   = @('hunter 1 of party 0 is on this map: .*weapon class 10', "(?s)(hunter 1's shot hits for .*?){12}", "(?s)(hunter 2's shot hits for .*?){6}", "(?s)(hunter 3's shot hits for .*?){6}")

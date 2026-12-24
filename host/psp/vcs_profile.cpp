@@ -1524,6 +1524,7 @@ struct HighlightBox {
     // block (~0.8); a list row or an Options setting is orange text and
     // arrows on a dark row (~0.2).
     float fill{};
+    bool text{};  // a word in a question, not a row's marker
     float center_x() const { return 0.5f * (left + right); }
     float center_y() const { return 0.5f * (top + bottom); }
 };
@@ -1531,10 +1532,12 @@ struct HighlightBox {
 // The game's highlight colour (host_set_menu_highlight); nullptr is the
 // Coded Arms orange below.
 MenuHighlightColor g_menu_highlight = nullptr;
+MenuHighlightColor g_menu_highlight_text = nullptr;
 // The game's own pointer handling (host_set_menu_pointer), or nullptr.
 MenuPointer g_menu_pointer = nullptr;
 
-HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
+HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height,
+                            MenuHighlightColor color) {
     HighlightBox box{};
     constexpr std::uint32_t kCell = 8u;
     const std::uint32_t cols = width / kCell, rows = height / kCell;
@@ -1546,8 +1549,8 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
             const int r = std::to_integer<int>(row[x * 4u + 0u]);
             const int g = std::to_integer<int>(row[x * 4u + 1u]);
             const int b = std::to_integer<int>(row[x * 4u + 2u]);
-            const bool marked = g_menu_highlight != nullptr ? g_menu_highlight(r, g, b)
-                                                            : (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40);
+            const bool marked = color != nullptr ? color(r, g, b)
+                                                 : (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40);
             if (marked)
                 ++weight[static_cast<std::size_t>(y / kCell) * cols + x / kCell];
         }
@@ -1614,6 +1617,20 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
     box.top = static_cast<float>(row.min_y) / static_cast<float>(rows);
     box.bottom = static_cast<float>(row.max_y + 1u) / static_cast<float>(rows);
     return box;
+}
+
+// The chosen word of a question, else the marked row.
+HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
+    if (g_menu_highlight_text != nullptr) {
+        HighlightBox word = find_highlight(rgba, width, height, g_menu_highlight_text);
+        // One line of letters: not an icon, not a gauge.
+        const float w = word.right - word.left, h = word.bottom - word.top;
+        if (word.found && word.fill < 0.6f && w >= 0.03f && w <= 0.2f && h <= 0.075f) {
+            word.text = true;
+            return word;
+        }
+    }
+    return find_highlight(rgba, width, height, g_menu_highlight);
 }
 
 bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
@@ -1798,7 +1815,7 @@ void run_click_navigator(bool gameplay) {
         // beside it.
         constexpr float kMarginY = 0.02f;
         const bool tile = box.fill >= 0.5f;
-        const float reach = tile ? 0.005f : 0.012f + 0.5f * (box.right - box.left);
+        const float reach = tile ? 0.005f : box.text ? 0.02f : 0.012f + 0.5f * (box.right - box.left);
         const bool on_row = target_v >= box.top - kMarginY && target_v <= box.bottom + kMarginY;
         if (on_row && target_u >= box.left - reach && target_u <= box.right + reach) {
             if (hover) phase = Phase::Idle; else press(kCross, true);  // on it
@@ -1828,7 +1845,7 @@ void run_click_navigator(bool gameplay) {
             // wider row.
             const float column = 0.06f + 0.5f * (box.right - box.left);
             const bool in_column = target_u >= box.left - column && target_u <= box.right + column;
-            if ((!vertical && !tile) || (vertical && !tile && !in_column) ||
+            if ((!vertical && !tile && !box.text) || (vertical && !tile && !in_column) ||
                 ((blocked_steps & next) != 0u && same_place(box, blocked_box))) {
                 phase = Phase::Idle;
                 break;
@@ -14675,7 +14692,10 @@ std::uint32_t mod_input_take_function_keys() { return display_window_take_functi
 const std::uint64_t &host_display_vblank_index() { return display_vblank_index; }
 const bool &host_mod_input_captured() { return g_mod_input_capture; }
 void host_run_click_navigator(bool gameplay) { run_click_navigator(gameplay); }
-void host_set_menu_highlight(MenuHighlightColor color) { g_menu_highlight = color; }
+void host_set_menu_highlight(MenuHighlightColor color, MenuHighlightColor text) {
+    g_menu_highlight = color;
+    g_menu_highlight_text = text;
+}
 void host_set_menu_pointer(MenuPointer pointer) { g_menu_pointer = pointer; }
 bool host_ge_settle_for_poll(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     if (!ge_async_running() || host_call_depth > 0) return false;

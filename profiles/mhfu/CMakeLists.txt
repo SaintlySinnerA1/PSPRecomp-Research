@@ -50,12 +50,18 @@ psprecomp_add_game(
         host/mhfu_hle.cpp        # imports only MHFU needs so far
         host/mhfu_font.cpp       # sceLibFont from Windows GDI
         host/mhfu_camera.cpp     # mouse camera
-        host/mhfu_controls.cpp   # modern keyboard and mouse layout
+        host/mhfu_controls.cpp   # modern keyboard, mouse and gamepad layout
+        host/mhfu_item_bar.cpp   # the item bar from the keys: steps and quick items
+        host/mhfu_item_bar_rules.cpp # its rules, without the game
         host/mhfu_world.cpp      # Living World mode (regions, travel)
         host/mhfu_guild.cpp      # the village's hunters and their quests, unseen
         host/mhfu_talk.cpp       # what people say about their lives
         host/mhfu_guild_host.cpp # the same, run by the game's clock and saved
         host/mhfu_guild_board.cpp # their list on the Guild Hall's wall, and their names
+        host/mhfu_letters.cpp    # letters for what is drawn over the picture
+        host/mhfu_mods.cpp       # the mod manager: its file, its switches, the restart
+        host/mhfu_mods_rules.cpp # its list and rules, without the game
+        host/mhfu_mods_panel.cpp # its list on the picture (F3)
         host/mhfu_ecology.cpp    # what changes in its regions meanwhile
         host/mhfu_village.cpp    # Lively Pokke (villager scripts)
         host/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field

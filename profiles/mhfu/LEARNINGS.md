@@ -5852,3 +5852,64 @@ no?"). What changed it: light with a place, fire, the hall's own things.
 - Regression `hall_box` (`PSPRECOMP_MHFU_VILLAGE_BOX=first`: whoever comes in goes straight to the box; else it is
   minutes away). Control `=0`. Without the switch it was seen in `hall_lively` (one
   hunter, before vblank 24,000).
+
+## 2026-12-24: The wheel never moved the item bar
+
+The controls' leftovers: items by wheel and number keys, a modern gamepad, a
+bow aimed with the mouse, menus without a green bar.
+
+- **L and circle in one press do nothing.** The game scrolls the bar only after L has
+  been held alone for 8 of its frames (a lead of 4, 8 or 12 vblanks fails, 26 works;
+  Pokee's README says the same). With the weapon out the press was an attack
+  (action 1405): the old wheel made the hunter swing.
+- **So the slot is written.** The chosen pouch slot is the u16 at hunter +0x648; an item is on the bar
+  when bit 0 of byte 1 of its 24-byte record at 0x0899D2B8 is set (both known from Pokee). Writing the
+  slot during a drink still uses up the item that was started. Keys 1 to 4 use the first four
+  items of the bar, each key the same item all quest; the weapon goes away first, and an attack, a
+  roll or a guard calls it off (`mhfu_item_bar_rules.cpp`, unit test `mhfu_item_bar`).
+- **The bow was never aimed by the mouse.** With R held the D-pad moves its line and the
+  stick walks, so the aim sent through the stick (2026-12-18) was lost or walked the archer off.
+  Aim is written now: heading +800 and facing +500 (u16, 65536 a turn, growing to the left), pitch the
+  i8 at +1662 (34 units a step, up is +). Exact: 0.02 rad for 61 vblanks gave 12,725 units.
+- **An aim starts where the camera looked before the press**: the game swings its own camera the
+  moment R goes down. It turns to the view once a press, or it drifted 4 degrees a shot.
+- **Gamepad**: the layout needs the triggers and both sticks, which the shared window kept to itself;
+  a mapper can now ask for them (`GameplayKeys::pad`). Coded Arms does not and is as it was.
+- **"[Yes] - No"** marks the answer with red letters (255, 65, 80), and shops keep the
+  list with its green bar behind the question. The pointer walked that list instead, so a click on No
+  did nothing. The red word is looked for first now (`host_set_menu_highlight`, second colour).
+- **The item box's grid** marks a square with a frame that pulses from teal to white, so it is not looked for
+  in the picture. Its cursor is a u32 at 0x09B1A988 (page * 100 + row * 10 + column), the
+  same in the house and in the Guild Hall; 0x09B1A978 and 0x09B1A980 are 1 while it takes the
+  buttons and 0 once the next list is open. Found by moving it (right, right, down,
+  left, R: 0, 1, 2, 12, 11, 111) and comparing RAM dumps.
+- **`field_ranged` failed once (9 hits of 12)** and passed three times on the same build. Its runs
+  follow the clock's dice, 9 to 25 hits by the time of day; the scenario has a fixed clock now, and two
+  runs gave the same 21, 20 and 20.
+
+Regressions `item_bar`, `aim_keys`, `pad_village`, `click_no`, `box_mouse`. Controls, all failing as they
+should: `PSPRECOMP_MHFU_ITEM_BAR=0`, a key file with `face_camera = off`, no right stick,
+`PSPRECOMP_MHFU_MENU_ANSWER=0`, `PSPRECOMP_MHFU_BOX_MOUSE=0`.
+
+## 2026-12-24: A mod manager
+
+The owner's idea: "Something that we can turn on and off ... this way, it ain't hard
+to know what's what". Each part of the mod had a switch, but in the launcher's
+script and under names only a developer knows.
+
+- **A file and a list.** `mods.ini` beside the executable, read before anything of the game starts
+  (`install_early`), becomes the switches each part already reads once. So nothing in the parts changed, and a part
+  that is off is not there at all. F3 shows the list over the game, with the mouse, the arrows or
+  the gamepad (`mhfu_mods.cpp`, `mhfu_mods_panel.cpp`; rules and unit test without the game, `mhfu_mods`).
+- **A change counts from the next start**, since the parts read their switch once; "Restart now" does
+  it. The new game waits for the old one to end before it reads any file, and the switches the
+  old one had set from the file are taken away first, or the new one would take them for the
+  launcher's. Off the title screen it asks once more: unsaved play is lost.
+- **A switch from outside wins** and the list says "set by launcher". Test runs read no file
+  (`PSPRECOMP_MODS_FILE=0` in `run_game.ps1`), or the player's choices would change them.
+- **Modern controls and the free camera are one mod.** With `PSPRECOMP_MHFU_MOUSE_CAMERA=0` alone the
+  keys stopped working: the camera's vblank runs them. Off together, the PSP's own controls are back.
+- **Wrong turn:** the test shots showed no list, which looked like a drawing fault. They are copied before
+  the mod HUD is drawn (docs/TESTING.md says so); the window itself had to be photographed.
+- Regression `mods_list`. Control `PSPRECOMP_MODS_FILE=0`. By hand: four mods turned round at the title and
+  restarted, and the new game named exactly those; from the PSP's controls, F3 and a click turned the modern ones on again.

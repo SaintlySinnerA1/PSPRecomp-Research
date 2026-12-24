@@ -171,6 +171,7 @@ struct WindowState {
     std::atomic<bool> mouse_look{false};
     // A game's own gameplay layout (display_window_set_gameplay_mapper).
     std::atomic<GameplayMapper> gameplay_mapper{nullptr};
+    std::atomic<bool> mapper_takes_pad{false};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
     // Options > Control type, 0..3, and Free look > Invert Y-axis
@@ -304,6 +305,33 @@ constexpr std::uint16_t kPadY = 0x8000u;
     int signed_value = value < 0 ? -magnitude : magnitude;
     if (invert) signed_value = -signed_value;
     return static_cast<std::uint8_t>(std::clamp(128 + signed_value * 127 / 32767, 0, 255));
+}
+
+// The pad a test holds (display_window_set_test_pad).
+std::mutex g_test_pad_mutex;
+GameplayPad g_test_pad;
+
+// The first pad now; not connected without one.
+[[nodiscard]] GameplayPad read_pad(bool test) noexcept {
+    if (test) {
+        const std::lock_guard lock(g_test_pad_mutex);
+        return g_test_pad;
+    }
+    GameplayPad pad;
+    XInputStatePacket packet{};
+    const PfnXInputGetState get_state = xinput_get_state();
+    if (get_state == nullptr || get_state(0u, &packet) != 0u) return pad;
+    const XInputGamepad &g = packet.gamepad;
+    pad.connected = true;
+    pad.buttons = g.buttons;
+    pad.left_trigger = g.left_trigger;
+    pad.right_trigger = g.right_trigger;
+    // PSP Y grows downwards, the stick's grows upwards.
+    pad.left_x = stick_to_psp(g.lx, false) - 128;
+    pad.left_y = stick_to_psp(g.ly, true) - 128;
+    pad.right_x = stick_to_psp(g.rx, false) - 128;
+    pad.right_y = stick_to_psp(g.ry, true) - 128;
+    return pad;
 }
 
 // Swaps the analog stick with four buttons (left, right, up, down; up is the
@@ -1196,12 +1224,14 @@ HostInputState display_window_input() {
             if (pressed(binding.virtual_key))
                 input.buttons |= map && binding.virtual_key == VK_ESCAPE ? kPspSelect : binding.psp_button;
     }
+    const GameplayPad pad = read_pad(test_keys);
     const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
     if (state.swallow_left_button.load(std::memory_order_relaxed) && !key_down(VK_LBUTTON))
         state.swallow_left_button.store(false, std::memory_order_relaxed);
     if (mapper != nullptr) {
         GameplayKeys keys;
         keys.wheel = wheel;
+        keys.pad = pad;
         keys.pressed = [&](int key) {
             const bool mouse = key == VK_LBUTTON || key == VK_RBUTTON || key == VK_MBUTTON ||
                                key == VK_XBUTTON1 || key == VK_XBUTTON2;
@@ -1283,10 +1313,9 @@ HostInputState display_window_input() {
     const ControlsConfiguration &controls = vcs_configuration().controls;
     state.right_stick_x.store(0, std::memory_order_relaxed);
     state.right_stick_y.store(0, std::memory_order_relaxed);
-    if (const PfnXInputGetState get_state = test_keys ? nullptr : xinput_get_state()) {
-        XInputStatePacket pad{};
-        if (get_state(0u, &pad) == 0u) {
-            const std::uint16_t b = pad.gamepad.buttons;
+    if (pad.connected) {
+        if (mapper == nullptr || !state.mapper_takes_pad.load(std::memory_order_relaxed)) {
+            const std::uint16_t b = pad.buttons;
             if (b & kPadA) input.buttons |= kPspCross;
             if (b & kPadB) input.buttons |= kPspCircle;
             if (b & kPadX) input.buttons |= kPspSquare;
@@ -1299,19 +1328,18 @@ HostInputState display_window_input() {
             if (b & kPadDpadDown) input.buttons |= kPspDown;
             if (b & kPadDpadLeft) input.buttons |= kPspLeft;
             if (b & kPadDpadRight) input.buttons |= kPspRight;
-            if (pad.gamepad.left_trigger > 64u) input.buttons |= kPspLTrigger;
-            if (pad.gamepad.right_trigger > 64u) input.buttons |= kPspRTrigger;  // fire
-            const std::uint8_t pad_x = stick_to_psp(pad.gamepad.lx, false);
-            // PSP Y grows downwards, the stick's grows upwards.
-            const std::uint8_t pad_y = stick_to_psp(pad.gamepad.ly, true);
-            if (pad_x != 128u || pad_y != 128u) {
-                input.analog_x = pad_x;
-                input.analog_y = pad_y;
+            if (pad.left_trigger > 64u) input.buttons |= kPspLTrigger;
+            if (pad.right_trigger > 64u) input.buttons |= kPspRTrigger;  // fire
+            if (pad.left_x != 0 || pad.left_y != 0) {
+                input.analog_x = static_cast<std::uint8_t>(pad.left_x + 128);
+                input.analog_y = static_cast<std::uint8_t>(pad.left_y + 128);
             }
+        }
+        {
             // Right stick: in gameplay it aims directly (see
             // display_window_take_look); on menus it is a second D-pad.
-            const int look_x = stick_to_psp(pad.gamepad.rx, false) - 128;
-            int look_y = stick_to_psp(pad.gamepad.ry, false) - 128;  // up is positive
+            const int look_x = pad.right_x;
+            int look_y = -pad.right_y;  // up is positive
             if (gameplay) {
                 // Inverted aiming only: on menus up stays up.
                 if (controls.invert_camera_y || state.game_invert_y.load(std::memory_order_relaxed)) look_y = -look_y;
@@ -1354,13 +1382,23 @@ void display_window_set_gameplay(bool gameplay) noexcept {
 }
 
 void display_window_set_test_keys(std::span<const int> keys, bool active) noexcept {
+    // A function key that goes down counts as pressed, as from the keyboard.
+    for (const int key : keys)
+        if (key >= VK_F2 && key <= VK_F9 && !g_test_keys[static_cast<std::size_t>(key)].load(std::memory_order_relaxed))
+            window_state().function_keys.fetch_or(1u << (key - VK_F1), std::memory_order_relaxed);
     for (auto &key : g_test_keys) key.store(false, std::memory_order_relaxed);
     for (const int key : keys)
         if (key > 0 && key < 256) g_test_keys[static_cast<std::size_t>(key)].store(true, std::memory_order_relaxed);
     g_test_keys_active.store(active, std::memory_order_relaxed);
 }
 
-void display_window_set_gameplay_mapper(GameplayMapper mapper) noexcept {
+void display_window_set_test_pad(const GameplayPad &pad) noexcept {
+    const std::lock_guard lock(g_test_pad_mutex);
+    g_test_pad = pad;
+}
+
+void display_window_set_gameplay_mapper(GameplayMapper mapper, bool takes_pad) noexcept {
+    window_state().mapper_takes_pad.store(takes_pad, std::memory_order_relaxed);
     window_state().gameplay_mapper.store(mapper, std::memory_order_relaxed);
 }
 
@@ -1514,17 +1552,21 @@ bool display_window_take_menu_hover(float &u, float &v) noexcept {
 bool display_window_take_look(float &yaw, float &pitch) noexcept {
     yaw = 0.0f;
     pitch = 0.0f;
-    if (!display_window_enabled() || !host_input_enabled()) return false;
+    // A test's pad looks too, a vblank's worth each call; its real mouse does not.
+    const bool test = g_test_keys_active.load(std::memory_order_relaxed);
+    if (!display_window_enabled() || (!host_input_enabled() && !test)) return false;
     WindowState &state = window_state();
-    const std::int32_t dx = state.look_dx.exchange(0, std::memory_order_relaxed);
-    const std::int32_t dy = state.look_dy.exchange(0, std::memory_order_relaxed);
+    std::int32_t dx = state.look_dx.exchange(0, std::memory_order_relaxed);
+    std::int32_t dy = state.look_dy.exchange(0, std::memory_order_relaxed);
+    if (test) dx = dy = 0;
     static std::chrono::steady_clock::time_point last{};
     const auto now = std::chrono::steady_clock::now();
-    const float dt = last.time_since_epoch().count() == 0
+    const float dt = test ? 1.0f / 60.0f
+        : last.time_since_epoch().count() == 0
         ? 0.0f
         : std::min(0.05f, std::chrono::duration<float>(now - last).count());
     last = now;
-    if (!state.focused.load(std::memory_order_relaxed)) return false;
+    if (!state.focused.load(std::memory_order_relaxed) && !test) return false;
 
     const ControlsConfiguration &controls = vcs_configuration().controls;
     // MouseSensitivity 12 (the default) turns 0.0018 rad (about 0.1 degree)
@@ -1552,6 +1594,8 @@ bool display_window_close_requested() {
     if (!display_window_enabled()) return false;
     return window_state().close_requested.load(std::memory_order_relaxed);
 }
+
+void display_window_request_close() { window_state().close_requested.store(true, std::memory_order_relaxed); }
 
 // Keeps the last rendered frame on screen after the guest stops so the run can
 // be inspected.  PSPRECOMP_WINDOW_HOLD=0 closes immediately instead.
@@ -1595,7 +1639,8 @@ void display_window_analog(std::uint8_t &x, std::uint8_t &y) { x = 128u; y = 128
 HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
 void display_window_set_mouse_look(bool) noexcept {}
-void display_window_set_gameplay_mapper(GameplayMapper) noexcept {}
+void display_window_set_gameplay_mapper(GameplayMapper, bool) noexcept {}
+void display_window_set_test_pad(const GameplayPad &) noexcept {}
 void display_window_set_test_keys(std::span<const int>, bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
 void display_window_set_control_type(int) noexcept {}
@@ -1610,6 +1655,7 @@ bool display_window_take_menu_hover(float &, float &) noexcept { return false; }
 std::uint32_t display_window_take_function_keys() noexcept { return 0u; }
 bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
+void display_window_request_close() {}
 void display_window_shutdown() {}
 
 } // namespace vcs

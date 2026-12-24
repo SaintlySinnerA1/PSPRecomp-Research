@@ -14,6 +14,7 @@
 #include "mhfu_camera.hpp"
 #include "mhfu_controls.hpp"
 #include "mhfu_guild_host.hpp"
+#include "mhfu_letters.hpp"
 #include "mhfu_village.hpp"
 #include "mod_assets.hpp"
 #include "mod_render.hpp"
@@ -26,10 +27,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
 
 namespace mhfu {
 namespace {
@@ -77,63 +74,6 @@ void part(const Part &p, float x, float y, float w, float h, std::uint32_t rgba)
     vcs::mod::hud_image(g_sheet, x, y, w, h, rgba, p.x / s, p.y / s, (p.x + p.w) / s, (p.y + p.h) / s);
 }
 
-// ---- Letters as the game shows them: Arial (mhfu_font.cpp), each in a cell of
-// the same width.
-constexpr int kFont = 1, kCellW = 40, kCellH = 64, kAcross = 12;
-void make_font() {
-    if (vcs::mod::hud_has_font(kFont)) return;
-    const int w = kCellW * kAcross, h = kCellH * 8;
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof info.bmiHeader;
-    info.bmiHeader.biWidth = w;
-    info.bmiHeader.biHeight = -h;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    void *bits = nullptr;
-    const HDC dc = CreateCompatibleDC(nullptr);
-    const HBITMAP map = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    const HFONT font = CreateFontW(-46, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, L"Arial Narrow");
-    if (map == nullptr || bits == nullptr || font == nullptr) { DeleteDC(dc); return; }
-    const HGDIOBJ old_map = SelectObject(dc, map), old_font = SelectObject(dc, font);
-    SetTextColor(dc, RGB(255, 255, 255));
-    SetBkMode(dc, TRANSPARENT);
-    SetTextAlign(dc, TA_CENTER | TA_BASELINE);
-    vcs::mod::HudFont out;
-    out.cell_w = kCellW;
-    out.cell_h = kCellH;
-    out.space = 32.0f;
-    for (int i = 0; i < 95; ++i) {
-        const wchar_t c = static_cast<wchar_t>(32 + i);
-        const int cx = i % kAcross * kCellW, cy = i / kAcross * kCellH;
-        TextOutW(dc, cx + kCellW / 2, cy + 48, &c, 1);
-        out.glyphs[static_cast<std::size_t>(i)] = {true, static_cast<float>(cx) / static_cast<float>(w), static_cast<float>(cy) / static_cast<float>(h), static_cast<float>(cx + kCellW) / static_cast<float>(w),
-                                                   static_cast<float>(cy + kCellH) / static_cast<float>(h), 32.0f};
-    }
-    GdiFlush();
-    vcs::mod::Image image;
-    image.width = w;
-    image.height = h;
-    image.rgba.resize(static_cast<std::size_t>(w) * h * 4u);
-    const auto *from = static_cast<const std::uint8_t *>(bits);
-    for (std::size_t k = 0; k < static_cast<std::size_t>(w) * h; ++k) {
-        image.rgba[k * 4] = image.rgba[k * 4 + 1] = image.rgba[k * 4 + 2] = 255;
-        image.rgba[k * 4 + 3] = from[k * 4];
-    }
-    SelectObject(dc, old_font);
-    SelectObject(dc, old_map);
-    DeleteObject(font);
-    DeleteObject(map);
-    DeleteDC(dc);
-    out.texture = vcs::mod::render_create_texture(image);
-    if (out.texture != 0u) vcs::mod::hud_set_font(kFont, out);
-}
-constexpr float kLetters = 8.6f;   // a letter is 6.9 wide then, as on the game's quest pages
-void text(float x, float y, const std::string &s, std::uint32_t rgba, int align = 0, float size = kLetters, float a = 1.0f) {
-    vcs::mod::hud_text(x + 0.9f, y + 0.9f, s, size, pack_rgba(0.0f, 0.0f, 0.0f, a), align, kFont);
-    vcs::mod::hud_text(x, y, s, size, rgba, align, kFont);
-}
-
 // ---- The pages -----------------------------------------------------------
 struct Page { std::string title, last; std::vector<GuildEntry> rows; };
 std::vector<Page> pages(const Guild &g) {
@@ -177,27 +117,27 @@ void draw_page(const std::vector<Page> &all) {
     }
     char number[16];
     std::snprintf(number, sizeof number, "%02d/%02d", static_cast<int>(g_page) + 1, static_cast<int>(all.size()));
-    text(x + 35.0f, 16.5f, number, white, 1);
-    text(x + w * 0.5f, y + 14.0f, p.title, yellow, 1);
+    letters(x + 35.0f, 16.5f, number, white, 1);
+    letters(x + w * 0.5f, y + 14.0f, p.title, yellow, 1);
     const float name = x + 16.0f, rank = x + 82.0f, slain = x + 158.0f, last = x + 172.0f;
     float ry = y + 36.0f;
-    text(name, ry, "Name", orange);
-    text(rank, ry, "Rank", orange);
-    text(slain, ry, "Slain", orange, 2);
-    text(last + 8.0f, ry, p.last, orange);
-    if (p.rows.empty()) text(x + w * 0.5f, ry + 40.0f, "No one yet", white, 1);
+    letters(name, ry, "Name", orange);
+    letters(rank, ry, "Rank", orange);
+    letters(slain, ry, "Slain", orange, 2);
+    letters(last + 8.0f, ry, p.last, orange);
+    if (p.rows.empty()) letters(x + w * 0.5f, ry + 40.0f, "No one yet", white, 1);
     static const char *const ranks[] = {"Low", "High", "G"};
     for (const GuildEntry &e : p.rows) {
         ry += 17.0f;
-        text(name, ry, e.name, white);
-        text(rank, ry, ranks[std::clamp(e.rank, 0, 2)], e.rank == 2 ? yellow : white);
-        text(slain, ry, std::to_string(e.slain), white, 2);
-        text(last + 8.0f, ry, last_word(e), white);
+        letters(name, ry, e.name, white);
+        letters(rank, ry, ranks[std::clamp(e.rank, 0, 2)], e.rank == 2 ? yellow : white);
+        letters(slain, ry, std::to_string(e.slain), white, 2);
+        letters(last + 8.0f, ry, last_word(e), white);
     }
     vcs::mod::hud_rect(x + 10.0f, y + h - 25.0f, w - 20.0f, 15.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.55f));
-    text(x + 16.0f, y + h - 22.0f, "The Guild's record", orange);
+    letters(x + 16.0f, y + h - 22.0f, "The Guild's record", orange);
     part(kCrossSign, x + w - 70.0f, y + h - 24.5f, 13.0f, 13.0f, white);
-    text(x + w - 54.0f, y + h - 22.0f, "Close", orange);
+    letters(x + w - 54.0f, y + h - 22.0f, "Close", orange);
 }
 
 // As the game's own "Depart on a Quest", top left.
@@ -205,7 +145,7 @@ void draw_hint() {
     const std::uint32_t white = pack_rgba(1.0f, 1.0f, 1.0f, 1.0f);
     for (int k = 0; k < 7; ++k) part(kGreen, 4.0f + 24.0f * static_cast<float>(k), 12.0f, 24.0f, 16.0f, white);
     part(kSquareSign, 14.0f, 13.0f, 13.0f, 13.0f, white);
-    text(30.0f, 15.5f, ":Hunters of Pokke", white);
+    letters(30.0f, 15.5f, ":Hunters of Pokke", white);
 }
 
 void draw_names(const psprecomp::GuestMemory &m, float px, float py, float pz) {
@@ -221,7 +161,7 @@ void draw_names(const psprecomp::GuestMemory &m, float px, float py, float pz) {
         if (d > 520.0f) break;
         float sx = 0, sy = 0;
         if (!camera_to_picture(m, n.x, n.y + n.tall + 10.0f, n.z, sx, sy)) continue;
-        Put at{sx, sy - 9.0f, vcs::mod::hud_text_width(n.name, kLetters, kFont) * 0.5f};
+        Put at{sx, sy - 9.0f, letters_width(n.name) * 0.5f};
         for (std::size_t k = 0; k < put.size(); ++k)   // over the ones there already
             if (std::fabs(put[k].x - at.x) < put[k].half + at.half + 3.0f && std::fabs(put[k].y - at.y) < 10.0f) {
                 at.y = put[k].y - 10.5f;
@@ -229,7 +169,7 @@ void draw_names(const psprecomp::GuestMemory &m, float px, float py, float pz) {
             }
         put.push_back(at);
         const float a = std::clamp((520.0f - d) / 120.0f, 0.0f, 1.0f);
-        text(at.x, at.y, n.name, pack_rgba(1.0f, 1.0f, 1.0f, a), 1, kLetters, a);
+        letters(at.x, at.y, n.name, pack_rgba(1.0f, 1.0f, 1.0f, a), 1, kLetters, a);
     }
 }
 
@@ -275,7 +215,7 @@ void guild_board_vblank(psprecomp::Runtime &rt, int area, const float *hunter) {
         draw_page(all);
         return;
     }
-    make_font();
+    letters_ready();
     if (busy || letting_go) { pressed = 0; return; }
     draw_names(m, hunter[0], hunter[1], hunter[2]);
     if (!before_it) { pressed = 0; return; }

@@ -14,8 +14,9 @@ void modern_controls_vblank(bool field, float pitch);
 // The followed hunter has a bowgun out: there circle fires and triangle
 // reloads, so the main attack and the second attack swap (left click fires).
 void modern_controls_set_bowgun_drawn(bool drawn);
-// The followed hunter has a bow or bowgun out (right click then aims).
-void modern_controls_set_ranged_drawn(bool drawn);
+// The followed hunter stands with a bow or bowgun up (right click then aims;
+// a bow also walks while it is held, and the mouse turns the camera then).
+void modern_controls_set_ranged_ready(bool ready);
 // The followed hunter has any weapon out (Q then puts it away).
 void modern_controls_set_weapon_drawn(bool drawn);
 // A key (Windows virtual-key code) held at the last gameplay poll; false off
@@ -23,12 +24,17 @@ void modern_controls_set_weapon_drawn(bool drawn);
 bool modern_controls_vk_down(int vk);
 // While true the game gets no buttons from the keys (a host-drawn menu is up).
 void modern_controls_capture_keys(bool captured);
-// The hunter is aiming (ranged weapon out, right click held, on a hunt): the
-// mouse steers the aim through the stick instead of turning the camera.
+// The hunter is aiming (ranged weapon up, right click held, on a hunt): the
+// mouse turns the aim instead of the camera.
 bool modern_controls_aiming();
+// The aim button is held, whatever the hunter is doing.
+bool modern_controls_aim_held();
 // The mouse's motion this vblank, radians (yaw + left, pitch + down), for
-// the aim.
-void modern_controls_set_aim_motion(float yaw, float pitch);
+// the aim; the adapter takes it (times aim_speed) and turns the hunter's aim.
+void modern_controls_add_aim(float yaw, float pitch);
+void modern_controls_take_aim(float &yaw, float &pitch);
+// An aim starts where the camera looks (face_camera in the ini).
+bool modern_controls_aim_to_view();
 // The modern layout is on.
 bool modern_controls_enabled();
 // A menu or dialogue box is open over the field (set by the adapter from RAM).
@@ -41,6 +47,13 @@ float modern_controls_view_turn();
 // While on, the mouse wheel goes to the camera (zoom) instead of the item
 // bar: the village, the house and the hall, where no item is used.
 void modern_controls_set_wheel_zoom(bool on);
+// For the item bar (mhfu_item_bar.cpp), each since the last call: steps along
+// it asked for on a hunt (+ next), the quick key pressed (0..3, else -1), and
+// whether an attack, roll or guard began. And a press of square to the game.
+int modern_controls_take_item_steps();
+int modern_controls_take_quick_key();
+bool modern_controls_take_acted();
+void modern_controls_tap_square();
 // Wheel notches since the last call while the zoom has the wheel (+ away
 // from the player).
 int modern_controls_take_wheel();
