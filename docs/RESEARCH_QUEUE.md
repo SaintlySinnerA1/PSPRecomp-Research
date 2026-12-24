@@ -683,3 +683,35 @@ and a frame-only log. No runtime or game changes.
 For Opus, use these as historical controls. Repeat the Hall view
 with the larger party plan and strip joining in 0ef9b56 before
 deciding a limit. No regeneration or rebuild needed for this tool.
+
+### 25. Differential verification (done 2026-12-24, 907777c)
+
+**For Opus.** Review the [test recipe](TESTING.md#differential-verification).
+Reconfigure CMake and build `differential`. No regeneration of either
+game is needed. Save a runner before AOT changes and compare the new
+runner to it with `tools/test/differential.js --baseline`. Check normal
+and watched modes. Keep the existing game regressions.
+
+Eleven synthetic functions run through the real decoder and generated
+dispatch in two units, with 16 vectors each in RAM and VRAM. Both builds
+must independently match the reference state. This covers selected
+inputs only. It does not replay arbitrary game functions. The design
+takes the idea of comparing functions across builds from
+[f4_decomp](https://github.com/momusdigital/f4_decomp/tree/754ec8de9d7c7e55dc678baaffac2baeb86efade).
+The implementation and fixtures are original.
+
+**Control.** In an ignored build directory, compile a copy of unit zero
+with the first store in `overwrite` omitted. Link the unchanged registry,
+second unit, runner and core. Normal comparison passed because the
+second store wrote the final value. Watched comparison exited 1 with
+exactly 32 differences, all at `writes[0]` for PC `0x08804080`.
+The automated controls also reject a changed operand, a defect shared
+by both builds, altered register and memory bits and incomplete logs.
+
+**Results.** The diagnostic and production builds agreed in both
+modes at seeds 0, 1, 25, 65535, 123456789 and 4294967295. The MHFU and
+Coded Arms builds agreed at seed 25. CTest passed 36/36 in each host
+build and 27/27 in each profile. A fresh production build with write
+watching compiled out passed both applicable differential tests and
+agreed with the diagnostic runner in normal mode. No runtime or profile
+source changes for this item.
