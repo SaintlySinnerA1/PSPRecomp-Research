@@ -34,6 +34,7 @@ set_source_files_properties(${MHFU_GENERATED_MAIN} ${MHFU_GENERATED_OVL}
 # Each unit includes "generated_units.hpp" from its own directory.
 add_library(mhfu_generated_main STATIC ${MHFU_GENERATED_MAIN})
 target_link_libraries(mhfu_generated_main PUBLIC psprecomp_core)
+set(PSPRECOMP_TEST_CORPUS mhfu_generated_main PARENT_SCOPE)
 add_library(mhfu_generated_ovl STATIC ${MHFU_GENERATED_OVL})
 target_link_libraries(mhfu_generated_ovl PUBLIC psprecomp_core)
 

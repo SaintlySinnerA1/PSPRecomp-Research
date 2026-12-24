@@ -87,6 +87,69 @@ failures, altered state, reordered writes and incomplete reports.
 These tests cover the listed synthetic inputs. They do not establish
 equivalence for arbitrary game functions or validate hardware accuracy.
 
+## Differential verification of game functions
+
+The optional game tests run selected functions from a local main
+executable on controlled data. They compare three results per case.
+
+- `game_corpus` registers the same compiled main library as the game.
+- `game_differential` uses this build's `psp_recomp --auto` on the
+  selected entries in the local BOOT.BIN, with their original PCs
+  and relocations. It builds one separate unit under a private prefix.
+- A profile test calculates expected effects from the inputs. Both
+  compiled results must agree with it, even when they match each other.
+
+### Running the game tests
+
+Start with a native profile build configured with its usual generated
+sources and Node 18 or newer. Use the matching local BOOT.BIN. Here
+`build/mhfu` stands for an existing MHFU build directory.
+
+```sh
+cmake -S . -B build/mhfu -DPSPRECOMP_DIFFERENTIAL_BOOT="/path/to/PSP_GAME/SYSDIR/BOOT.BIN"
+cmake --build build/mhfu --target game_differential
+ctest --test-dir build/mhfu -R "^game_differential" --output-on-failure --no-tests=error
+node tools/test/differential.js --game mhfu --seed 25 --watched --json --baseline build/mhfu/game_corpus build/mhfu/game_differential
+```
+
+Use `codedarms` and its own build directory and image for Coded Arms.
+Use the actual executable paths on Windows, including `.exe` and any
+configuration subdirectory. With a multi-config generator specify
+`--config Release` when building and `-C Release` for CTest.
+The watched test requires write watching in both builds. For cross-revision
+checks, pass the older runner from the same game as `--baseline`.
+
+The option defaults to empty. Set `-DPSPRECOMP_DIFFERENTIAL_BOOT=`
+to turn it off again. The default `game_reference` test checks input
+generation and replays the reference writes without running game code.
+Keep the image, generated files, linked executables and detailed output
+local. Never commit the build directory.
+
+### Coverage and limits
+
+| Profile | Functions | Cases per seed and mode |
+| --- | --- | ---: |
+| [MHFU ULUS-10391](../profiles/mhfu/tests/differential.js) | Set and clear bits, copy bytes, store a pair, split a halfword, bounded lookup and member pointer test | 224 |
+| [Coded Arms ULUS-10019](../profiles/codedarms/tests/differential.js) | Member pointer test, grid address, vector store, quaternion and VFPU matrix identity, motion control update | 192 |
+
+Each entry has 16 inputs in RAM and VRAM. The tests compare the
+[register banks and ordered writes](#differential-verification) and
+20 memory words starting eight bytes before the scratch address.
+Examples include negative bit indices, lookup boundaries, signed
+zero, a NaN payload and stores in return delay slots.
+
+The generator checks the SHA-256 of the entire BOOT.BIN against the
+profile fixture before generating any code. A different revision
+needs a separate review of its addresses, ranges and expected effects.
+The runner checks the fixture ID and accepts only listed entry PCs.
+This identifies the test plan. It does not authenticate the provenance
+of a previously generated main library. Use the matching corpus.
+
+These are isolated leaf functions with controlled inputs. The tests
+do not load saves, simulate a running scene, cover overlays or compare
+against PSP hardware. Normal mode can miss a transient write inside
+the window. Use watched mode as well when available.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

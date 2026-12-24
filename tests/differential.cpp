@@ -3,7 +3,11 @@
 #include "psprecomp/runtime.hpp"
 #include "program.hpp"
 
+#include <algorithm>
 #include <array>
+#include <iterator>
+#include <limits>
+#include <string>
 #include <bit>
 #include <cstdint>
 #include <iostream>
@@ -43,8 +47,19 @@ void execute(psprecomp::Runtime &rt, Word index) {
     for (auto &r : ctx.fpr) read(r);
     for (auto &r : ctx.vfpu) read(r);
     for (auto &r : ctx.vfpu_ctrl) read(r);
+#ifdef DIFF_GAME
+    if (std::find(std::begin(entries), std::end(entries), ctx.pc) == std::end(entries) ||
+        !rt.has_function(ctx.pc)) throw std::runtime_error("Unknown game function");
+    Word address;
+    read(address);
+    if (address != 0x08810000u && address != 0x04001000u)
+        throw std::runtime_error("Unexpected scratch address");
+    const Word start = address - 8u;
+#else
+    constexpr unsigned memory_words = 8;
     const Word start = ctx.gpr[6] - 8u;
-    std::array<Word, 8> memory{};
+#endif
+    std::array<Word, memory_words> memory{};
     {
         Capture setup;
         for (Word i = 0; i < memory.size(); ++i) {
@@ -79,11 +94,27 @@ int main() {
     Word index = 0;
     try {
         psprecomp::Runtime rt;
+#ifdef DIFF_GAME
+        std::string requested;
+        if (!(std::cin >> requested) || requested != program_id) {
+            // Let the driver finish writing its batch. Closing the pipe early
+            // can mask the diagnostic with a spawnSync EOF error on Windows.
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max());
+            std::cerr << "Different game or fixture. Rebuild the runner.\n";
+            return 1;
+        }
+#endif
+#ifdef DIFF_CORPUS
+        psprecomp::register_generated_functions(rt);
+#else
         psprecomp::register_overlay_diff(rt);
+#endif
         std::cout << "diff1 " << program_id << '\n';
         while (std::cin >> index) execute(rt, index);
         if (!std::cin.eof()) throw std::runtime_error("Invalid case index");
     } catch (const std::exception &error) {
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max());
         std::cerr << "case " << index << ": " << error.what() << '\n';
         return 1;
     }

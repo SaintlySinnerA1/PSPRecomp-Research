@@ -301,6 +301,8 @@ if(PSPRECOMP_BUILD_TESTS)
             add_test(NAME overlay_identity COMMAND overlay_identity WORKING_DIRECTORY "${overlay_dir}")
             add_test(NAME overlay_overlap COMMAND overlay_identity --overlap WORKING_DIRECTORY "${overlay_dir}")
         endif()
+        add_test(NAME game_reference COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_reference.js")
         add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_pacing.js")
         add_test(NAME compare_shots COMMAND "${PSPRECOMP_NODE}"
@@ -317,4 +319,43 @@ if(NOT PSPRECOMP_PROFILE STREQUAL "")
         message(FATAL_ERROR "Unknown PSPRecomp profile: ${PSPRECOMP_PROFILE}")
     endif()
     add_subdirectory("${PSPRECOMP_PROFILE_DIR}" "profiles/${PSPRECOMP_PROFILE}")
+endif()
+
+# Opt in with the local disc image. Compile the selected functions again
+# with this build's generator and compare with the profile's main corpus.
+set(PSPRECOMP_DIFFERENTIAL_BOOT "" CACHE FILEPATH "Private BOOT.BIN for game differential tests")
+if(PSPRECOMP_DIFFERENTIAL_BOOT)
+    if(NOT PSPRECOMP_BUILD_TESTS OR NOT PSPRECOMP_NODE OR CMAKE_CROSSCOMPILING OR
+       NOT PSPRECOMP_TEST_CORPUS OR NOT TARGET "${PSPRECOMP_TEST_CORPUS}")
+        message(FATAL_ERROR "Game differential tests require a supported native profile build, tests and Node")
+    endif()
+    set(game_dir "${CMAKE_CURRENT_BINARY_DIR}/game-differential-${PSPRECOMP_PROFILE}-$<CONFIG>")
+    set(game_spec "${PSPRECOMP_PROFILE_DIR}/tests/differential.js")
+    add_custom_command(
+        OUTPUT "${game_dir}/generated_unit_0000.cpp" "${game_dir}/generated_registry.cpp"
+               "${game_dir}/generated_units.hpp" "${game_dir}/program.hpp"
+        COMMAND "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_differential.js"
+                "${PSPRECOMP_PROFILE}" "${PSPRECOMP_DIFFERENTIAL_BOOT}" "$<TARGET_FILE:psp_recomp>" "${game_dir}"
+        DEPENDS psp_recomp tests/game_differential.js "${game_spec}" "${PSPRECOMP_DIFFERENTIAL_BOOT}"
+        VERBATIM)
+    add_library(game_diff_fixture STATIC "${game_dir}/generated_unit_0000.cpp" "${game_dir}/generated_registry.cpp")
+    target_link_libraries(game_diff_fixture PUBLIC psprecomp_core)
+    foreach(runner game_differential game_corpus)
+        add_executable(${runner} tests/differential.cpp)
+        add_dependencies(${runner} game_diff_fixture)
+        target_include_directories(${runner} PRIVATE "${game_dir}")
+        target_compile_definitions(${runner} PRIVATE DIFF_GAME)
+    endforeach()
+    target_link_libraries(game_differential PRIVATE game_diff_fixture)
+    target_link_libraries(game_corpus PRIVATE ${PSPRECOMP_TEST_CORPUS})
+    target_compile_definitions(game_corpus PRIVATE DIFF_CORPUS)
+    add_dependencies(game_differential game_corpus)
+    set(game_compare "${PSPRECOMP_NODE}" "${diff_tool}" --game "${PSPRECOMP_PROFILE}"
+                     --baseline "$<TARGET_FILE:game_corpus>" "$<TARGET_FILE:game_differential>")
+    add_test(NAME game_differential COMMAND ${game_compare})
+    set_tests_properties(game_differential PROPERTIES TIMEOUT 60)
+    if(NOT PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH)
+        add_test(NAME game_differential_watched COMMAND ${game_compare} --watched)
+        set_tests_properties(game_differential_watched PROPERTIES TIMEOUT 60)
+    endif()
 endif()

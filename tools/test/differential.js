@@ -4,23 +4,24 @@
 const { spawnSync } = require("node:child_process");
 const { resolve } = require("node:path");
 const { parseArgs } = require("node:util");
-const { cases, id } = require("../../tests/differential_cases.js");
+const synthetic = require("../../tests/differential_cases.js");
 
 const fields = ["pc", "hi", "lo", "fcr31"];
-for (const [name, count] of Object.entries({ gpr: 32, fpr: 32, vfpu: 128, ctrl: 16, memory: 8 }))
+for (const [name, count] of Object.entries({ gpr: 32, fpr: 32, vfpu: 128, ctrl: 16 }))
   for (let i = 0; i < count; ++i) fields.push(name + "[" + i + "]");
+const fieldCount = p => fields.length + (p.memoryWords ?? 8);
 const hex = x => "0x" + x.toString(16).padStart(8, "0");
 
-function words(s) {
+function words(s, program = synthetic) {
   const values = [s.pc, s.hi, s.lo, s.fcr31, ...s.gpr, ...s.fpr, ...s.vfpu, ...s.ctrl, ...s.memory];
-  if (values.length !== fields.length || values.some(v => (v >>> 0) !== v)) throw Error("Invalid state");
+  if (values.length !== fieldCount(program) || values.some(v => (v >>> 0) !== v)) throw Error("Invalid state");
   return values;
 }
 
-function parse(output, count, watched) {
+function parse(output, count, watched, program = synthetic) {
   const lines = output.trimEnd().split(/\r?\n/);
   let pos = 0;
-  if (lines[pos++] !== "diff1 " + id) throw Error("Wrong program or protocol. Rebuild the runner.");
+  if (lines[pos++] !== "diff1 " + program.id) throw Error("Wrong program or protocol. Rebuild the runner.");
   const results = [];
   for (let i = 0; i < count; ++i) {
     if (lines[pos++] !== "case " + i) throw Error("Missing or out-of-order case " + i);
@@ -31,7 +32,7 @@ function parse(output, count, watched) {
       writes.push(match.slice(1).map(Number));
     }
     const row = lines[pos++]?.split(" ");
-    if (row?.shift() !== "state" || row.length !== fields.length ||
+    if (row?.shift() !== "state" || row.length !== fieldCount(program) ||
         !row.every(v => /^\d+$/.test(v) && Number(v) <= 0xffffffff))
       throw Error("Bad state in case " + i);
     results.push({ values: row.map(Number), writes });
@@ -40,14 +41,18 @@ function parse(output, count, watched) {
   return results;
 }
 
-function run(binary, vectors, watched) {
+function run(binary, vectors, watched, program = synthetic) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^PSPRECOMP_/i.test(k)) delete env[k];
   if (watched) {
     env.PSPRECOMP_WATCH_WRITE = "0x04000000";
     env.PSPRECOMP_WATCH_WRITE_SIZE = "0x05000000";
   }
-  const input = vectors.map(({ input }, i) => i + " " + words(input).join(" ")).join("\n") + "\n";
+  const input = (program === synthetic ? "" : program.id + "\n") + vectors.map(({ input }, i) => {
+    const row = words(input, program);
+    if (program !== synthetic) row.splice(fields.length, 0, input.address);
+    return i + " " + row.join(" ");
+  }).join("\n") + "\n";
   const r = spawnSync(resolve(binary), [], { env, input, encoding: "utf8",
     timeout: 20000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
   if (r.error) throw r.error;
@@ -57,13 +62,13 @@ function run(binary, vectors, watched) {
     const label = v ? v.name + " " + hex(v.input.pc) + " " + v.region + " vector " + v.vector : binary;
     throw Error(label + " failed: " + (r.stderr || r.signal || r.status));
   }
-  return parse(r.stdout, vectors.length, watched);
+  return parse(r.stdout, vectors.length, watched, program);
 }
 
 function firstDifference(expected, actual) {
   for (const [i, value] of expected.values.entries()) {
     if (value !== actual.values[i])
-      return { field: fields[i], expected: hex(value), actual: hex(actual.values[i]) };
+      return { field: fields[i] ?? "memory[" + (i - fields.length) + "]", expected: hex(value), actual: hex(actual.values[i]) };
   }
   for (let i = 0; i < Math.max(expected.writes.length, actual.writes.length); ++i) {
     const a = expected.writes[i]?.map(hex) ?? null, b = actual.writes[i]?.map(hex) ?? null;
@@ -72,12 +77,12 @@ function firstDifference(expected, actual) {
   return null;
 }
 
-function compare(vectors, candidate, baseline, watched) {
+function compare(vectors, candidate, baseline, watched, program = synthetic) {
   if (!vectors.length || candidate.length !== vectors.length || (baseline && baseline.length !== vectors.length))
     throw Error("Incomplete comparison");
   const failures = [], changed = new Set();
   vectors.forEach(({ input, name, vector, region, expected }, i) => {
-    const reference = { values: words(expected), writes: watched ? expected.writes : [] };
+    const reference = { values: words(expected, program), writes: watched ? expected.writes : [] };
     const diff = firstDifference(reference, candidate[i]);
     const before = baseline && firstDifference(reference, baseline[i]);
     const delta = baseline && firstDifference(baseline[i], candidate[i]);
@@ -93,17 +98,20 @@ module.exports = { run, parse, compare, words };
 if (require.main === module) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-      baseline: { type: "string" }, seed: { type: "string", default: "25" },
+      game: { type: "string" }, baseline: { type: "string" }, seed: { type: "string", default: "25" },
       watched: { type: "boolean", default: false }, json: { type: "boolean" }
     } });
     if (positionals.length !== 1 || values.baseline === "")
-      throw Error("Usage: differential.js [--baseline runner] [--seed uint32] [--watched] [--json] runner");
+      throw Error("Usage: differential.js [--game profile] [--baseline runner] [--seed uint32] [--watched] [--json] runner");
     const seed = Number(values.seed);
     if (!/^\d+$/.test(values.seed) || (seed >>> 0) !== seed) throw Error("Expected a uint32 seed");
-    const vectors = cases(seed);
-    const candidate = run(positionals[0], vectors, values.watched);
-    const baseline = values.baseline && run(values.baseline, vectors, values.watched);
-    const report = { program: id, seed, ...compare(vectors, candidate, baseline, values.watched) };
+    const program = values.game === undefined ? synthetic :
+      require("../../tests/game_differential.js").program(values.game);
+    const vectors = program.cases(seed);
+    const candidate = run(positionals[0], vectors, values.watched, program);
+    const baseline = values.baseline && run(values.baseline, vectors, values.watched, program);
+    const report = { program: program.id, game: values.game, seed,
+      ...compare(vectors, candidate, baseline, values.watched, program) };
     if (values.json) console.log(JSON.stringify(report, null, 2));
     else {
       console.log(report.functions + " functions, " + report.cases + " cases, seed " + seed +

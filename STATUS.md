@@ -23,6 +23,11 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Real game differential tests (2026-12-24).** [Run the opt-in tests](docs/TESTING.md#differential-verification-of-game-functions)
+to compare 13 main-image functions against fresh code generation and
+independent results. Use a matching local BOOT.BIN for each profile.
+No game runtime changes. The default tests need no game files.
+
 **Differential verification (2026-12-24).** [Build and compare](docs/TESTING.md#differential-verification)
 checks 352 synthetic cases against independent results and optionally
 a second build. Use both normal and watched modes when changing AOT
