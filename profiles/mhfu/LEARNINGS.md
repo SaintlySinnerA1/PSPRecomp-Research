@@ -6035,3 +6035,38 @@ item shop has two thirds of one; only the third by its north end is copied now, 
   `PSPRECOMP_MHFU_MAP_LOOK=0` shows it at once. On 2026-12-22 the views were searched for holes only, not for things too many.
 
 Regressions `photo` and `photo_menu`; control `PSPRECOMP_MHFU_PHOTOS_DIR=0`.
+
+## 2026-12-24: Looking all round, and a buffer that ran over
+
+The owner: "just look at everything [...] the papers are floating". A camera once round (12 pictures) at thirteen spots
+of the hall, the village and the lane, each fault compared with the same run without our pieces.
+
+| Seen | What it was | Now |
+|---|---|---|
+| Papers float before the hall's quest board | The game's own: two sheets 25 units before it, which its camera never shows from the side | They go back against the board as the camera turns, in step with the backs (`kHallNudges`); the two sheets on posts are drawn in to the posts' width |
+| Two black feet in the lane's grass | Fifteen people's shadows on one spot | See below |
+| The village's hills end in a straight edge, from the lane | Painted cards (mesh 10) for one view | They go on round and down, with firs (`hills()`), only with the camera turned |
+| A trunk hangs over the pond; smeared rock by the farm steps | The game's, and ours (texture along the wrong axis) | On into the water; along the rock |
+| Lane: pale squares and a dark line on roofs, light through the fence, grey rings on the snow | Ours | Lit by rows, a gable under the roof's curve, boards that overlap, no snow blots on snow |
+
+**Shadows.** Each villager has a shadow object (class `0x089BDCB8`: +4/+8 the list, +0xC whose, +0x10 where), drawn by `0x09C57E08`
+under bones 5 and 8 of the villager's own model, not at the object's place: moving the object alone changed nothing. Who
+wears a body of ours has those bones no longer posed. `move_shadows` gives them the body's feet; hunters in armour have shadows
+for the first time. Control `PSPRECOMP_MHFU_VILLAGE_SHADOWS=0`.
+
+**The crash.** One of the camera runs stopped at vblank 5215: a read at 0x0000000C from `0x0888FD38`. It came every time, also with
+today's changes taken out, and not in the builds of some days before.
+
+- The object it wanted began with `0x2A000024`. That is no address but a GE command, bone matrix 36: a list had been written over it.
+- The game builds each picture's commands in one of two buffers of 256 KB (`*0x08A62D60`, +0x198 and +0x40198; +0x80198 is where the next goes).
+  About sixty places ask whether theirs still fit. The drawing of models (`0x0884C89C`) does not, and that view, with the
+  crowd and the lane behind it, takes 260 KB for models and 13 for the rest.
+- **Models have 1 MB a picture of their own now** (`host/mhfu_draw_room.cpp`). Moving the whole buffer would have been
+  wrong: those sixty work out the room from the old place and would have drawn nothing. The game joins stretches by a jump with
+  its BASE, so only the word that puts BASE back had to go before each. When even that is full a stretch is left out, the game's own way.
+- The log says how much the fullest picture took: `[draw] a picture's commands: ...`.
+- **Lesson:** a garbage pointer is worth reading as what it is. And turn the camera at crowded places: every test until then
+  looked the game's way there.
+
+Regressions `village_draw_room` (control `PSPRECOMP_MHFU_DRAW_ROOM=0`: the crash), and new lines in `village_lane_people`, `hall_room`, `village_orbit`.
+With the game's own camera (`PSPRECOMP_MHFU_VILLAGE_ORBIT=0`) the hall's pictures with and without all this have no pixel different.

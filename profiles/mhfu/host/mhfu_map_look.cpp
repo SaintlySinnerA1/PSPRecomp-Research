@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 
 namespace mhfu {
 namespace {
@@ -343,6 +344,67 @@ void push_clouds(GuestMemory &m, const float eye[3]) {
     }
 }
 
+// ---- Things that hang in the air ----
+// The two sheets of papers on the Guild Hall's quest board stand 25 units
+// before it (z 4610; the board is at 4584.6). From the game's own camera,
+// straight in front, that does not show; from the side they float (the owner,
+// 2026-12-24). They go back against the board as the camera turns, in step
+// with the fading, and forward again with it: the game's view stays its own.
+struct Nudge { int mesh; std::uint8_t material; Vec lo, hi, by; };
+constexpr Nudge kHallNudges[] = {
+    {2, 12, {4385, 70, 4605}, {4680, 195, 4615}, {0, 0, -24.0f}},
+    // The papers on two posts are flat and wider than the posts: their edges, in to the posts'.
+    {2, 12, {4720, 70, 4595}, {4735, 160, 4606}, {5.0f, 0, 0}}, {2, 12, {4760, 70, 4595}, {4772, 160, 4606}, {-6.0f, 0, 0}},
+    {2, 12, {5050, 115, 4595}, {5064, 215, 4607}, {6.0f, 0, 0}}};
+struct NudgePoint { std::uint32_t at; std::int16_t from, by; };   // one number of one corner
+std::vector<NudgePoint> g_nudged;
+float g_nudge = 0.0f;
+void read_nudges(const Bytes &model, std::uint32_t at) {
+    g_nudged.clear();
+    g_nudge = 0.0f;
+    const std::uint32_t meshes = r32(model, 0x20u), groups = r32(model, 0x24u), data = r32(model, 0x34u);
+    std::map<std::uint32_t, NudgePoint> points;   // corners are shared: each once
+    for (const Nudge &n : kHallNudges) {
+        const std::uint32_t mesh = meshes + static_cast<std::uint32_t>(n.mesh) * 24u;
+        for (std::uint32_t g = 0; g < r16(model, mesh + 20u); ++g) {
+            const std::uint32_t head = groups + (r16(model, mesh + 22u) + g) * 16u, base = data + r32(model, head + 4u);
+            if (head >= model.size() || model[head] != n.material) continue;
+            std::uint32_t vertices = 0, indices = 0, wide = 0;
+            bool plain = false;   // the game's own corners, 12 bytes with s16 positions
+            for (std::uint32_t p = base; p + 4u <= model.size(); p += 4u) {
+                const std::uint32_t w = r32(model, p), arg = w & 0xFFFFFFu;
+                if (w >> 24u == 0x0Bu) break;
+                if (w >> 24u == 1u) vertices = arg;
+                if (w >> 24u == 2u) indices = arg;
+                if (w >> 24u == 0x12u) { plain = (arg & ~0x1800u) == 0x11Au; wide = arg >> 11u & 3u; }
+                if (w >> 24u != 4u || !plain) continue;
+                for (std::uint32_t k = 0; k < (arg & 0xFFFFu); ++k, indices += wide) {
+                    const std::uint32_t v = base + vertices + (wide == 2u ? r16(model, base + indices) : wide == 1u && base + indices < model.size() ? model[base + indices] : k) * 12u + 6u;
+                    std::int16_t raw[3];
+                    float q[3], size[3];
+                    for (std::uint32_t j = 0; j < 3u; ++j) {
+                        size[j] = rf(model, 0x10u + 4u * j);
+                        raw[j] = static_cast<std::int16_t>(r16(model, v + 2u * j));
+                        q[j] = static_cast<float>(raw[j]) / 32768.0f * size[j];
+                    }
+                    if (q[0] < n.lo.x || q[0] > n.hi.x || q[1] < n.lo.y || q[1] > n.hi.y || q[2] < n.lo.z || q[2] > n.hi.z) continue;
+                    const float by[3] = {n.by.x, n.by.y, n.by.z};
+                    for (std::uint32_t j = 0; j < 3u; ++j)
+                        if (by[j] != 0.0f) points[v + 2u * j] = {at + v + 2u * j, raw[j], static_cast<std::int16_t>(std::lround(by[j] / size[j] * 32768.0f))};
+                }
+            }
+        }
+    }
+    for (const auto &[where, p] : points) g_nudged.push_back(p);
+}
+void nudge(GuestMemory &m, float shown) {
+    const float k = shown * shown * (3.0f - 2.0f * shown);
+    if (k == g_nudge) return;
+    g_nudge = k;
+    for (const NudgePoint &p : g_nudged)
+        m.store16(p.at, static_cast<std::uint16_t>(static_cast<std::int16_t>(p.from + std::lround(static_cast<float>(p.by) * k))));
+}
+
 // How much of the fade a vblank does: 0.4 s in all. PSPRECOMP_MHFU_BACKS_FADE=0
 // has the backs there at once, to compare.
 float fade_step() {
@@ -358,7 +420,7 @@ Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, wi
 unsigned g_editor_generation = 0;
 std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
 Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}, {0x09D63B60u, "hot spring"}};
-constexpr std::size_t kSpringRecord = 3;   // the village's second model: its own pool, and the lane's (mhfu_lane.cpp)
+constexpr std::size_t kHallRecord = 2, kSpringRecord = 3;   // the village's second model: its own pool, and the lane's (mhfu_lane.cpp)
 constexpr std::uint32_t kSecondSize = 0x7330u, kSecondMeshes = 20u;
 std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;  // display lists may still CALL into these
 unsigned g_vblank = 0;
@@ -565,6 +627,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3], const float hun
             if (m.load32(r.at) == r.ours) {
                 if (eye != nullptr) face_pieces(m, r, eye);
                 if (eye != nullptr && spring) push_clouds(m, eye);
+                if (eye != nullptr && &r == &g_records[kHallRecord]) nudge(m, r.shown);
                 continue;
             }
             g_free_later.emplace_back(r.ours, g_vblank + kFreeAfter);  // the stage went
@@ -616,6 +679,10 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3], const float hun
         if (spring) {
             read_clouds(built, at);
             std::fprintf(stderr, "[map] the cloud wall: %zu points\n", g_cloud_wall.size());
+        }
+        if (&r == &g_records[kHallRecord]) {
+            read_nudges(built, at);
+            std::fprintf(stderr, "[map] hall: %zu corners of papers go to their board as the camera turns\n", g_nudged.size());
         }
         r.drawn = -1;
         if (eye != nullptr) face_pieces(m, r, eye);

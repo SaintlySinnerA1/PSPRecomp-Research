@@ -607,8 +607,11 @@ private:
             p.y = on_ground(p) + 5.0f;
             return Corner{p, std::lerp(blot.u0, blot.u1, u), std::lerp(blot.v0, blot.v1, v), 1.0f};
         };
+        // Not where the ground is snow already: its grey rim drew rings on the white.
+        const auto white = [&](int i, int j) { const float at = s + (static_cast<float>(i) / n - 0.5f) * size; return off + (static_cast<float>(j) / n - 0.5f) * size > snow_line(at) + 40.0f; };
         for (int i = 0; i < n; ++i)
-            for (int j = 0; j < n; ++j) m_.quad(kSnowPatch, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
+            for (int j = 0; j < n; ++j)
+                if (!(white(i, j) && white(i + 1, j))) m_.quad(kSnowPatch, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
     }
     // ---- The terrace ----
     // One row's width of a stair: the slope one walks, and the steps drawn on it.
@@ -1039,14 +1042,25 @@ private:
             return p.at(x * (half_length + run_out * top), eaves + (ridge - eaves) * curve(a) + lift, a * half_width);
         };
         const float board = std::min(42.0f, (ridge - eaves) * 0.14f);
+        // One light for each row of a side, shared at the rows' edges: lit cell by
+        // cell, the lifted ends had pale squares on them.
+        std::array<std::array<float, std::size(kCurve)>, 2> lit{};
+        for (const std::size_t way : {std::size_t{0}, std::size_t{1}}) {
+            const float side = way == 0u ? -1.0f : 1.0f;
+            std::array<float, std::size(kCurve) - 1u> row{};
+            for (std::size_t k = 0; k < row.size(); ++k)
+                row[k] = std::min(1.0f, shade(at(n / 2, side * kCurve[k].first), at(n / 2 + 1, side * kCurve[k].first), at(n / 2, side * kCurve[k + 1u].first)) + 0.05f) * (k == 1u || k == 2u ? 0.92f : 1.0f);
+            for (std::size_t k = 0; k < lit[way].size(); ++k)
+                lit[way][k] = k == 0u ? row[0] : k == row.size() ? row[k - 1u] : 0.5f * (row[k - 1u] + row[k]);
+        }
         for (int i = 0; i < n; ++i) {
             const float u0 = std::lerp(kRoofSnow.u0, kRoofSnow.u1, static_cast<float>(i) / n), u1 = std::lerp(kRoofSnow.u0, kRoofSnow.u1, static_cast<float>(i + 1) / n);
             for (const float side : {-1.0f, 1.0f}) {
                 for (std::size_t k = 0; k + 1u < std::size(kCurve); ++k) {
                     const float a0 = kCurve[k].first, a1 = kCurve[k + 1u].first, v0 = std::lerp(kRoofSnow.v0, kRoofSnow.v1, a0), v1 = std::lerp(kRoofSnow.v0, kRoofSnow.v1, a1);
                     const Vec a = at(i, side * a0), b = at(i + 1, side * a0), c = at(i + 1, side * a1), d = at(i, side * a1);
-                    const float l = std::min(1.0f, shade(a, b, d) + 0.05f) * (k == 1u || k == 2u ? 0.92f : 1.0f);
-                    m_.quad(kRoof, {a, u0, v0, l}, {b, u1, v0, l}, {c, u1, v1, l}, {d, u0, v1, l});
+                    const float l0 = lit[side < 0.0f ? 0u : 1u][k], l1 = lit[side < 0.0f ? 0u : 1u][k + 1u];
+                    m_.quad(kRoof, {a, u0, v0, l0}, {b, u1, v0, l0}, {c, u1, v1, l1}, {d, u0, v1, l1});
                 }
                 // The eaves' edge, and the boards under them back to the wall.
                 const Vec a = at(i, side), b = at(i + 1, side), drop = kUp * board, in = p.z * (-side * half_width * 0.2f);
@@ -1125,7 +1139,16 @@ private:
                 if (h.walked) block(foot, p.x * 14.0f, p.z * 14.0f, 260);
             }
             // The gable over the entry.
-            m_.quad(kPlaster, {p.at(x - 105, h.eaves - 100, W + deep - 8), 0.6f, 0.62f, 0.7f}, {p.at(x + 105, h.eaves - 100, W + deep - 8), 0.92f, 0.62f, 0.7f}, {p.at(x + 22, h.eaves + 60, W + deep - 8), 0.78f, 0.4f, 0.6f}, {p.at(x - 22, h.eaves + 60, W + deep - 8), 0.74f, 0.4f, 0.6f});
+            // Under the roof's own curve: a straight one came out through the snow.
+            constexpr int kStrips = 10;
+            const auto entry = [&](float z, bool top) {
+                const float foot_at = h.eaves - 100.0f, y = top ? std::max(foot_at, h.eaves - 95.0f + 170.0f * curve(z / 150.0f) - 12.0f) : foot_at;
+                return Corner{p.at(x + z, y, W + deep - 8.0f), 0.6f + 0.32f * (z + 105.0f) / 210.0f, 0.62f - 0.22f * (y - foot_at) / 160.0f, 0.7f - 0.1f * (y - foot_at) / 160.0f};
+            };
+            for (int k = 0; k < kStrips; ++k) {
+                const float z0 = std::lerp(-105.0f, 105.0f, static_cast<float>(k) / kStrips), z1 = std::lerp(-105.0f, 105.0f, static_cast<float>(k + 1) / kStrips);
+                m_.quad(kPlaster, entry(z0, false), entry(z1, false), entry(z1, true), entry(z0, true));
+            }
             m_.box(kWood, p.at(x, h.eaves - 104.0f, W + deep - 6.0f), p.x * 116.0f, kUp * 11.0f, p.z * 9.0f, kBark, 0.85f);
             for (int k = 0; k < 4; ++k) m_.box(kWood, p.at(x, 10, W + deep * (0.12f + 0.25f * static_cast<float>(k))), p.x * 112.0f, kUp * 9.0f, p.z * (deep * 0.12f), kPlanks, 0.9f);
         }
@@ -1968,7 +1991,7 @@ private:
             const int boards = std::max(1, static_cast<int>(std::lround(std::hypot(d.x, d.z) / 62.0f)));
             for (int j = 0; j < boards; ++j) {
                 const float t = (static_cast<float>(j) + 0.5f) / static_cast<float>(boards), h = 3.0f * hash(seed + static_cast<int>(k) * 17 + j);
-                m_.box(kWood, a + d * t + kUp * (0.5f * (kUnder + kHigh) - 4.0f + h), d * (0.488f / static_cast<float>(boards)), kUp * (0.5f * (kHigh - kUnder)), out * 3.0f, kPlanks, 0.8f + 0.16f * hash(seed + static_cast<int>(k) * 29 + j * 3));
+                m_.box(kWood, a + d * t + kUp * (0.5f * (kUnder + kHigh) - 4.0f + h), d * (0.505f / static_cast<float>(boards)), kUp * (0.5f * (kHigh - kUnder)), out * (j % 2 == 0 ? 3.0f : 2.4f), kPlanks, 0.8f + 0.16f * hash(seed + static_cast<int>(k) * 29 + j * 3));
             }
             for (const float y : {48.0f, 178.0f}) m_.box(kWood, a + d * 0.5f + kUp * y, d * 0.5f, kUp * 6.0f, out * 6.5f, kBark, 0.85f);
             m_.box(kWood, a + d * 0.5f + kUp * (kHigh + 3.0f), d * 0.503f, kUp * 4.5f, out * 15.0f, kBark, 1.0f);

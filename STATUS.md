@@ -197,7 +197,8 @@ free camera (2026-12-21, `host/mhfu_map_look.cpp`), and the village's houses
 and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
 pieces only, the owner's choice; they fade in as the camera turns; the shops' doubled
 walls and an open roof corner fixed 2026-12-24). **P takes a photo** with a text file that says
-where (2026-12-24, `host/mhfu_photo.cpp`): the way to report a fault. The lower lane is
+where (2026-12-24, `host/mhfu_photo.cpp`): the way to report a fault. Models have 1 MB of drawing
+commands a picture (`host/mhfu_draw_room.cpp`, 2026-12-24): a crowded view ran over the game's 256 KB and stopped it. The lower lane is
 built (2026-12-22) and waits for the owner's play test.
 
 **Shared host tests (2026-12-22).** Four [standalone tests](docs/TESTING.md#shared-host-tests)

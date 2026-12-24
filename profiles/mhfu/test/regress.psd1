@@ -578,7 +578,8 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(8000, 14400)
-            Expect   = @('two of the hunters and one more live on the lower lane', 'record 18 comes out of the family home', 'record 19 and 1 more leave the cottage', 'record 18 at the woodpile', 'record 18 at the ore bins', 'record 18 goes indoors', 'comes out of a home on the upper street', 'looks out from the upper street|at the great bow|at the lane''s gate', 'record 19 takes a quest from the Elder \(2 in the party\)', 'record 19 out on a quest', 'record 20 out on a quest')
+            # Control for the shadows: PSPRECOMP_MHFU_VILLAGE_SHADOWS=0.
+            Expect   = @('\[village\] shadows: [1-9]\d* put under their owners', 'two of the hunters and one more live on the lower lane', 'record 18 comes out of the family home', 'record 19 and 1 more leave the cottage', 'record 18 at the woodpile', 'record 18 at the ore bins', 'record 18 goes indoors', 'comes out of a home on the upper street', 'looks out from the upper street|at the great bow|at the lane''s gate', 'record 19 takes a quest from the Elder \(2 in the party\)', 'record 19 out on a quest', 'record 20 out on a quest')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'record (18|19|20) stuck')
             TimeoutMin = 20
         },
@@ -649,9 +650,27 @@
                            # The houses' backs (mhfu_house_backs.cpp): only the sky's piece in the
                            # game's own view, the backs once the view is turned (control
                            # PSPRECOMP_MHFU_MAP_LOOK=0: no [map] line).
-                           '\[map\] village: 41 groups added', '\[map\] village: 1 of 41 pieces drawn', '\[map\] village: [12]\d of 41 pieces drawn',
+                           '\[map\] village: 4[34] groups added', '\[map\] village: 1 of 4[34] pieces drawn', '\[map\] village: [12]\d of 4[34] pieces drawn',
                            'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 4320 [^\n]* camera eye \(11355, 376, 12499\)')
+            TimeoutMin = 10
+        },
+        @{
+            # Room for the drawing commands (host/mhfu_draw_room.cpp): from the hot
+            # spring's side of the plaza, turning, the village's people and the lane
+            # behind them take more than the game's buffer of 256 KB. Control:
+            # PSPRECOMP_MHFU_DRAW_ROOM=0, a crash near vblank 5215 (runs h2, yG).
+            Name     = 'village_draw_room'
+            Stop     = 5420
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10300,10000;9200,8900'
+            Files    = @{ '{runs}\village_draw_room.look' = '0.0157 0 5400 5000' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_LOOK_FILE = '{runs}\village_draw_room.look'
+                          PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1' }
+            ShotAt   = @(5200, 5400)
+            Expect   = @('\[draw\] a picture''s commands: (2[5-9]\d|[3-9]\d\d) KB for models, \d+ KB of the game''s 256', 'pos frame 5400 area 139')
+            Forbid   = @('guest error', 'no room for more models', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 10
         },
         @{
@@ -896,7 +915,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6950, 7300, 8880)
-            Expect   = @('dining room: [4-6] at two of its tables', '\[canteen\] flames lit', '\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved', 'the camera''s zone: x 2858 to 7464',
+            Expect   = @('dining room: [4-6] at two of its tables', '\[canteen\] flames lit', '\[map\] hall: 14 corners of papers go to their board', '\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved', 'the camera''s zone: x 2858 to 7464',
                          'pos frame 7140 area 85 \(43\d\d, \d, 7[2-5]\d\d\) camera eye \(\d+, \d+, 7[6-9]\d\d\)',
                          'stage: stage085 -> stage139[\s\S]*\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved')
             Forbid   = @('the way out not found', 'Missing HLE import', 'Missing AOT', 'VCSNative error')

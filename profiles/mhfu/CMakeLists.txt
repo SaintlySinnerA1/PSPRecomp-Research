@@ -63,6 +63,7 @@ psprecomp_add_game(
         host/mhfu_mods_rules.cpp # its list and rules, without the game
         host/mhfu_mods_menu.cpp  # MODS in the Game Menu
         host/mhfu_photo.cpp      # the photo key
+        host/mhfu_draw_room.cpp  # more room for the game's drawing commands
         mods/living_world/mhfu_ecology.cpp    # what changes in its regions meanwhile
         mods/living_world/mhfu_village.cpp    # Lively Pokke (villager scripts)
         mods/living_world/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field

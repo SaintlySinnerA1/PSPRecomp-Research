@@ -439,7 +439,7 @@ public:
     // cliff under the hunter's house ends at a cut edge. Mesh 9's material 8
     // is the village's cliff (about 406 by 350 units a texture).
     void ground() {
-        const auto rock = [](const Vec &p, float light) { return Point{p, (p.x + p.z) / 406.0f, std::clamp((160.0f - p.y) / 380.0f, 0.02f, 0.98f), light}; };
+        const auto rock = [](const Vec &p, float light) { return Point{p, 40.0f + (0.43f * p.z - 0.9f * p.x) / 406.0f, std::clamp((160.0f - p.y) / 380.0f, 0.02f, 0.98f), light}; };   // u along it: x + z hardly changes there, and was a smear
         // Between the rock's top edge and the end of the hill behind the house.
         sheet(9, 8, {{rock({10338, 83, 11905}, 0.9f), rock({10257, 133, 11960}, 0.9f), rock({10183, 147, 12031}, 0.9f), rock({10086, 156, 12045}, 0.9f), rock({9825, 140, 12142}, 0.9f)},
                      {rock({10281, -60, 11790}, 0.7f), rock({10180, -30, 11850}, 0.65f), rock({10110, -20, 11920}, 0.6f), rock({9990, -20, 11960}, 0.6f), rock({9860, 0, 12000}, 0.6f)},
@@ -472,6 +472,10 @@ public:
         // The cliff that is there stops at y -855: down to where the new one ends.
         const auto dark = [](float x, float y, float z) { return Point{{x, y, z}, x / 406.0f, y < -1000.0f ? 0.95f : 0.5f, 0.05f}; };
         sheet(9, 8, {{dark(10032, -880, 10530), dark(9841, -862, 10558), dark(9661, -850, 10667)}, {dark(10032, -2300, 10430), dark(9841, -2300, 10450), dark(9661, -2300, 10560)}}, {9900, -1000, 9500});
+        // A fir's trunk ends 210 over the pond (y -854), where the game's cameras
+        // do not look: on down into the water.
+        const auto trunk = [](float x, float y, float z, float u, float v) { return Point{{x, y, z}, u, v, 0.8f}; };
+        sheet(3, 0, {{trunk(9507, -644, 10776, 0.45f, 0.48f), trunk(9553, -644, 10700, 0.24f, 0.48f)}, {trunk(9507, -900, 10778, 0.45f, 0.17f), trunk(9553, -900, 10698, 0.24f, 0.17f)}}, {9000, -700, 10400});
         // The snow the house stands on, out to that edge.
         const auto snow = [](const Vec &p) { return Point{p, p.x / 265.0f, p.z / 259.0f, 0.95f}; };
         sheet(1, 4, {{snow({9643, -211, 10915}), snow({9480, -198, 10960}), snow({9330, -185, 11080}), snow({9215, -20, 11220}), snow({9127, 210, 11341})},
@@ -481,6 +485,58 @@ public:
         // The corner between two of the Guild's houses has no ground.
         const auto corner = [](float x, float z) { return Point{{x, -690, z}, (x - 8615.0f) / 492.0f + 1.0f, (z - 8618.0f) / 396.0f + 0.5f, 0.95f}; };
         sheet(1, 4, {{corner(8480, 8618), corner(8861, 8618)}, {corner(8480, 8816), corner(8814, 8816)}}, {8700, 3000, 8700});
+    }
+
+    // The two painted hillsides behind the village (mesh 10, material 0) are
+    // cards for one view: from the lane and the east they stopped in a straight
+    // upright edge and a flat top against the sky (runs l2, v5, 2026-12-24).
+    // They go on round and down, their ridge rises and falls, and firs stand on it.
+    void hills() {
+        struct Column { Vec top, foot; };
+        // From a hill's own edge outwards: rows between the top and the foot.
+        const auto slope = [&](const std::vector<Column> &columns, float u0, float v0, float u_by, float v_by, const Vec &towards) {
+            constexpr int n = 10;
+            std::vector<std::vector<Point>> rows(n + 1);
+            float along = 0.0f;
+            for (std::size_t c = 0; c < columns.size(); ++c) {
+                if (c > 0u) along += std::hypot(columns[c].top.x - columns[c - 1u].top.x, columns[c].top.z - columns[c - 1u].top.z);
+                for (int r = 0; r <= n; ++r) {
+                    const float k = static_cast<float>(r) / n;
+                    Vec p = columns[c].top + (columns[c].foot - columns[c].top) * k;
+                    if (c > 0u && r > 0 && r < n) p = p + Vec{40.0f * std::sin(along * 0.011f + 2.0f * static_cast<float>(r)), 0, 30.0f * std::sin(along * 0.007f + 3.0f * static_cast<float>(r))};
+                    rows[static_cast<std::size_t>(r)].push_back({p, u0 + along / u_by, v0 + (columns[0].top.y - p.y) / v_by, 1.0f - 0.03f * static_cast<float>(c)});
+                }
+            }
+            sheet(10, 0, rows, towards);
+        };
+        // The high one: on towards the south, on towards the north, and its ridge.
+        slope({{{6392, 1285, 10140}, {7677, -1700, 10258}}, {{6300, 1130, 10420}, {7640, -1700, 10620}}, {{6260, 850, 10760}, {7560, -1700, 11060}}, {{6200, 620, 11180}, {7430, -1700, 11560}},
+               {{6120, 250, 11640}, {7240, -1700, 12080}}, {{6010, -160, 12100}, {7000, -1700, 12580}}, {{5850, -700, 12600}, {6640, -1700, 13040}}, {{5680, -1300, 13050}, {6200, -1700, 13300}}}, 4.51f, 0.52f, 345.0f, 384.0f, {12000, 800, 11000});
+        slope({{{6473, 1252, 8993}, {7237, -685, 8783}}, {{6480, 1010, 8700}, {7260, -760, 8430}}, {{6560, 760, 8380}, {7330, -800, 8060}}, {{6600, 330, 8020}, {7380, -800, 7680}},
+               {{6600, -200, 7600}, {7360, -800, 7300}}}, 0.49f, 0.52f, 345.0f, 384.0f, {12000, 800, 9000});
+        const auto ridge = [](float x, float y, float z, float u, float v) { return Point{{x, y, z}, u, v, 1.0f}; };
+        sheet(10, 0, {{ridge(6300, 1130, 10420, 5.3f, 0.85f), ridge(6330, 1350, 10140, 4.5f, 0.35f), ridge(6290, 1470, 9890, 3.6f, 0.1f), ridge(6330, 1390, 9610, 2.7f, 0.25f), ridge(6320, 1500, 9330, 1.7f, 0.0f), ridge(6410, 1370, 9040, 0.7f, 0.25f), ridge(6480, 1010, 8700, -0.4f, 1.1f)},
+                      {ridge(6300, 1130, 10420, 5.3f, 0.85f), ridge(6392, 1285, 10140, 4.51f, 0.52f), ridge(6412, 1277, 9853, 3.5f, 0.52f), ridge(6432, 1269, 9566, 2.5f, 0.52f), ridge(6452, 1261, 9280, 1.5f, 0.52f), ridge(6473, 1252, 8993, 0.49f, 0.52f), ridge(6480, 1010, 8700, -0.4f, 1.1f)}},
+              {12000, 1400, 9600});
+        // The low one, by the hunter's house: on towards the south.
+        slope({{{9868, 769, 12886}, {10396, -1700, 12400}}, {{9850, 700, 13060}, {10560, -1700, 12900}}, {{9790, 520, 13290}, {10580, -1700, 13360}}, {{9690, 330, 13540}, {10480, -1700, 13800}},
+               {{9560, 40, 13800}, {10260, -1700, 14180}}, {{9400, -350, 14050}, {9960, -1700, 14480}}, {{9200, -900, 14320}, {9560, -1700, 14640}}}, 1.5f, 0.47f, 430.0f, 370.0f, {12000, 500, 13500});
+        // Firs along the edges, as the village's own are made: two crossed cards.
+        struct Fir { float x, y, z, high, turn; };
+        static constexpr Fir firs[] = {
+            {6420, 1180, 10180, 760, 0.3f}, {6390, 1000, 10440, 900, 1.0f}, {6420, 700, 10800, 820, 0.6f}, {6370, 470, 11150, 940, 0.1f}, {6330, 120, 11560, 800, 1.3f}, {6250, -300, 12050, 880, 0.8f},
+            {6400, 1330, 9860, 640, 0.9f}, {6430, 1270, 9500, 820, 0.2f}, {6440, 1360, 9290, 600, 1.2f}, {6520, 1120, 8930, 860, 0.5f}, {6560, 860, 8640, 780, 1.1f}, {6660, 540, 8280, 900, 0.4f},
+            {9880, 690, 12960, 420, 0.4f}, {9860, 560, 13170, 520, 1.1f}, {9800, 380, 13400, 470, 0.7f}, {9700, 150, 13660, 560, 0.2f}, {9860, 700, 12700, 360, 1.3f},
+            {9110, 690, 11880, 520, 0.6f}, {9330, 680, 12000, 620, 0.1f}, {9570, 680, 12135, 480, 1.0f}, {9790, 670, 12260, 580, 0.5f}, {9850, 700, 12500, 430, 0.9f}};
+        for (const Fir &f : firs)
+            for (const float turn : {f.turn, f.turn + 1.5708f})
+                for (const float side : {-1.0f, 1.0f}) {
+                    const Vec foot{f.x, f.y, f.z}, out{std::cos(turn) * side * 0.24f * f.high, 0, std::sin(turn) * side * 0.24f * f.high};
+                    const auto at = [&](float up, float wide, float u, float v) { return Point{foot + out * wide + Vec{0, up * f.high, 0}, u, v, 0.8f}; };
+                    sheet(3, 0, {{at(0.45f, 0.0f, 0.5f, 0.5f), at(0.45f, 0.91f, 0.28f, 0.5f)}, {at(0.0f, 0.0f, 0.5f, 0.94f), at(0.0f, 1.0f, 0.25f, 0.94f)}}, {12000, 500, 10500});
+                    // The tip: a triangle (its other half has no size).
+                    sheet(3, 0, {{at(1.0f, 0.0f, 0.25f, 0.5f), at(1.0f, 0.0f, 0.25f, 0.5f)}, {at(0.45f, 0.0f, 0.25f, 1.0f), at(0.45f, 0.91f, 0.03f, 1.0f)}}, {12000, 500, 10500});
+                }
     }
 
     void finish(std::vector<ExtraGroup> &out) const {
@@ -539,6 +595,7 @@ void house_backs(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &
     for (const Panel &p : panels()) b.panel(p);
     b.hunters_house();
     b.ground();
+    b.hills();
     b.finish(out);
 }
 

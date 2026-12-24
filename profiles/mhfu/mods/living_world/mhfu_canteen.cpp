@@ -276,7 +276,8 @@ public:
             if (!in || low != flat) continue;   // the floor's own boards stay
             std::array<Group::Corner, 3> out;
             for (std::size_t k = 0; k < 3u; ++k) {
-                const auto &p = tri.corner[k];
+                auto p = tri.corner[k];
+                if (mesh == 2 && tri.material == 12 && p.x < 4680.0f && p.z > 4605.0f) p.z -= 24.0f;   // the board's papers hang 25 before it
                 const float rx = p.x - x, rz = p.z - z;
                 out[k] = {Vec{x + dx + rx * c - rz * s, p.y + dy + (flat ? 7.0f : 0.0f), z + dz + rx * s + rz * c}, p.u, p.v, p.colour};
             }

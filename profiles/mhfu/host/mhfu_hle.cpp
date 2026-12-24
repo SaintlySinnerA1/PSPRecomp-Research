@@ -1,6 +1,7 @@
 // HLE for the MHFU imports the forked Coded Arms host did not cover and that
 // need no scheduler state (those live in vcs_profile.cpp). Each NID's name was
 // checked against its call site in BOOT.BIN.
+#include "mhfu_draw_room.hpp"
 #include "mhfu_hle.hpp"
 
 #include "mod_hooks.hpp"
@@ -348,6 +349,7 @@ void install_hle(Runtime &runtime) {
         if (ctx.gpr[4] != 0u) rt.memory().copy_in(ctx.gpr[4], kPsid);
         ctx.set_gpr(2, 0u);
     });
+    install_draw_room(runtime);
     install_game_print(runtime);
 }
 

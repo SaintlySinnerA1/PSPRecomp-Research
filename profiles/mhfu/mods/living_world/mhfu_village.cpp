@@ -2927,6 +2927,79 @@ void dress_hunters(psprecomp::Runtime &rt) {
     }
 }
 
+// ---- Their shadows -------------------------------------------------------------
+// Each villager has a shadow, an object of its own (class 0x089BDCB8: +4 and
+// +8 the ones before and after it, +0xC whose, +0x10 where), drawn (0x09C57E08)
+// as a dark spot under each foot: bones 5 and 8 of the villager's own model.
+// Whoever wears a body of ours has those bones no longer posed, so the spots
+// stayed where the villager was made: fifteen visitors' lay on one another in
+// the lane's grass, two black feet with no one in them (run l4, 2026-12-24),
+// and no hunter in armour had any. The feet are the body's now, and go away
+// with their owner. PSPRECOMP_MHFU_VILLAGE_SHADOWS=0 leaves them (the control).
+constexpr std::uint32_t kShadowClass = 0x089BDCB8u;
+constexpr std::uint32_t kBones = 0x190u, kBoneSize = 0x250u, kBonePlace = 0x100u;   // an object's bones; where each is
+constexpr std::uint32_t kFeet[2] = {5u, 8u};
+constexpr float kFootHigh = 12.0f;   // the shadow is drawn this much under the bone
+std::unordered_set<std::uint32_t> g_feet_set;   // villagers whose feet are a body's this vblank
+std::uint32_t foot_at(const GuestMemory &m, std::uint32_t obj, std::size_t side) {
+    const std::uint32_t bones = m.load32(obj + kBones);
+    return bones < 0x08800000u || bones >= 0x0C000000u || (bones & 3u) != 0u ? 0u : bones + kFeet[side] * kBoneSize + kBonePlace;
+}
+std::uint32_t g_shadow_first = 0u;
+std::uint64_t g_shadow_look = 0u;   // when to look for the list again
+void move_shadows(GuestMemory &m) {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_SHADOWS");
+        return v == nullptr || *v != '0';
+    }();
+    if (!on || g_dressed.empty()) return;
+    g_feet_set.clear();
+    for (const auto &[k, a] : g_actors) {   // who is drawn in a body of ours
+        if (a.npc == 0u || a.hidden || a.body < 0 || g_dressed.count(a.npc) == 0u) continue;
+        const Body &b = g_bodies[static_cast<std::size_t>(a.body)];
+        if (b.motion[0] == 0u) continue;   // not in view: not posed
+        for (std::size_t side = 0; side < 2u; ++side) {
+            const std::uint32_t to = foot_at(m, a.npc, side), from = foot_at(m, b.obj, side);
+            if (to == 0u || from == 0u) continue;
+            for (std::uint32_t j = 0; j < 12u; j += 4u) m.store32(to + j, m.load32(from + j));
+            g_feet_set.insert(a.npc);
+        }
+    }
+    const auto in_ram = [](std::uint32_t at) { return at >= 0x08800000u && at < 0x09FFFF80u && (at & 3u) == 0u; };
+    const auto is_first = [&m](std::uint32_t at) { return m.load32(at) == kShadowClass && m.load32(at + 4u) == 0u; };
+    if (g_shadow_first == 0u || !is_first(g_shadow_first)) {
+        g_shadow_first = 0u;
+        if (g_vblank < g_shadow_look) return;
+        g_shadow_look = g_vblank + 60u;
+        // The lobby's memory, where the list was in every dump (0x09CFC600).
+        for (std::uint32_t at = 0x09C80000u; at < 0x09D80000u && g_shadow_first == 0u; at += 4u)
+            if (is_first(at)) g_shadow_first = at;
+        if (g_shadow_first == 0u) return;
+        std::fprintf(stderr, "[village] shadows at 0x%08X\n", g_shadow_first);
+    }
+    std::uint32_t at = g_shadow_first;
+    int moved = 0;
+    for (int k = 0; k < 256 && in_ram(at); ++k, at = m.load32(at + 8u)) {
+        if (m.load32(at) != kShadowClass) continue;
+        const std::uint32_t npc = m.load32(at + 0xCu);
+        if (!in_ram(npc)) continue;
+        const float x = loadf(m, npc + kNpcPosition), y = loadf(m, npc + kNpcPosition + 4u), z = loadf(m, npc + kNpcPosition + 8u);
+        if (g_dressed.count(npc) == 0u && y > 1000.0f - kHiddenDepth) continue;   // the game moves this one's
+        const float sx = loadf(m, at + 0x10u), sy = loadf(m, at + 0x14u), sz = loadf(m, at + 0x18u);
+        if (sx == x && sy == y && sz == z) continue;
+        const float to[3] = {x, y, z};
+        for (std::uint32_t j = 0; j < 3u; ++j) m.store32(at + 0x10u + 4u * j, std::bit_cast<std::uint32_t>(to[j]));
+        if (g_feet_set.count(npc) == 0u)   // away, or out of the camera's view
+            for (std::size_t side = 0; side < 2u; ++side)
+                if (const std::uint32_t foot = foot_at(m, npc, side); foot != 0u)
+                    for (std::uint32_t j = 0; j < 3u; ++j) m.store32(foot + 4u * j, std::bit_cast<std::uint32_t>(to[j] + (j == 1u ? kFootHigh : 0.0f)));
+        ++moved;
+    }
+    static bool said = false;
+    if (moved > 0 && !said) std::fprintf(stderr, "[village] shadows: %d put under their owners\n", moved);
+    said = said || moved > 0;
+}
+
 // ---- Keeping apart -------------------------------------------------------------
 // The rule after everyone has moved (the owner, 2026-12-22: "npcs have rules
 // that they can't go inside each other"): no two people nearer than kTouch.
@@ -3090,6 +3163,7 @@ void run_actors(psprecomp::Runtime &rt) {
     if (face_allowed())
         for (auto &[k, a] : g_actors) if (a.npc != 0u && !a.hidden) face_matrix(m, a.npc);
     dress_hunters(rt);
+    move_shadows(m);
     // Groups nobody has a task for any more.
     if (g_vblank % 600u == 0u)
         for (auto it = g_groups.begin(); it != g_groups.end();) {
