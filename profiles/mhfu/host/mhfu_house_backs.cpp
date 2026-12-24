@@ -143,6 +143,7 @@ struct House {
     float lift = 0.0f;               // the mirrored eaves this much higher, over planks that are there
     bool far_trim = false;           // the roof's edge boards also on the other end
     float same = 16.0f;              // a triangle of the game's this near is the same surface
+    float wall_in = 0.0f;            // the mirrored wall this much nearer the ridge: against the game's own there
 };
 constexpr float kNoGable = -1e9f;
 // The hunter's house's gable wall, stretched between two corners.
@@ -161,8 +162,12 @@ const std::vector<House> &houses() {
         // Its dormer: the south slope is there.
         {7, 2, 9882, 11335, 442, 75, 0, 1, 440, 0, {{1, {10321, 498, 11428}}}},
         // The two shops on the square: ridges north, the east sides are there.
-        {4, 3, 10922, 8549, 135, -933, 1, 0, -305, -812, {{2, {10958, 104, 8554}}, {3, {11141, -410, 8895}}, {3, {11095, -410, 9100}}, {3, {11045, -405, 9380}}}, 48, true, 5},
-        {4, 3, 11722, 9078, 489, -941, 1, 0, -300, -794, {{2, {11754, 124, 9095}}, {3, {11810, -395, 9470}}, {3, {11712, -395, 9640}}, {3, {11565, -395, 9895}}}, 24, true},
+        // (The first shop has two thirds of its west wall, the door's part and the
+        // one beyond; only the third by the north end is mirrored, in line with them.)
+        {4, 3, 10922, 8549, 135, -933, 1, 0, -305, -812, {{2, {10958, 104, 8554}}, {3, {11141, -410, 8895}}}, 48, true, 5, 50},
+        // (The smithy, the second, has its whole west wall; seen from the front,
+        // a mirrored one 60 units before it was a double wall.)
+        {4, 3, 11722, 9078, 489, -941, 1, 0, -300, -794, {{2, {11754, 124, 9095}}}, 24, true, 5},
         // The Guild's houses, west of the square.
         {6, 2, 9229, 9150, 976, 218, 0, 1, -197, -850, {{1, {9221, 73, 9185}}, {2, {8965, -400, 9384}}}},
         {6, 2, 8250, 9718, -209, 978, 1, 0, -210, -900, {{1, {8286, 74, 9729}}, {2, {8590, -400, 9580}}}},
@@ -181,8 +186,7 @@ const std::vector<Panel> &panels() {
         {0, 667, -312, -70, -312, -205, 135, kNoGable, 0, -1},      //   and the back
         {2, -308, -255, -308, 255, -705, -385, -45, 1, 0},     // the west shop: north end
         {3, -303, -250, -303, 250, -692, -372, -30, 1, 0},     // the east shop: north end
-        {2, -308, -230, -805, -230, -705, -385, kNoGable, 0, -1},  // behind the doors of their west sides
-        {3, -303, -230, -790, -230, -692, -372, kNoGable, 0, -1},
+        {2, -308, -176, -805, -176, -705, -385, kNoGable, 0, -1},  // behind the doors of its west side
         {4, -200, -292, -850, -292, -700, -375, kNoGable, 0, -1},   // the house with the porch: north wall
         {5, -212, -275, -900, -275, -700, -375, kNoGable, 0, -1},   // south of it: west wall
         {6, 211, -300, 211, 300, -702, -390, -50, -1, 0},      // the big house: north end
@@ -266,8 +270,10 @@ public:
             for (Corner &c : o.c) c.p = c.p - f.a * (2.0f * dot(c.p - f.o, f.a));
             std::swap(o.c[1], o.c[2]);
             const Vec n = o.normal();
-            if (there_already(m, o, h.same)) continue;
             for (Corner &c : o.c) c.p.y += h.lift * std::fabs(dot(c.p - f.o, f.a)) / 260.0f;
+            if (there_already(m, o, h.same)) continue;   // where it will be: asked before the lift, the front corner was left open by as much
+            if (t.piece != wanted.front())
+                for (Corner &c : o.c) c.p = c.p + f.a * h.wall_in;
             add(h.mesh, o, f.facing(n, h));
         }
         if (!h.far_trim) return;

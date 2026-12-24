@@ -744,9 +744,11 @@ void install_modern_controls() {
     g_enabled = true;
 }
 
+void modern_controls_test_keys() { run_key_script(g_vblank.fetch_add(1u, std::memory_order_relaxed) + 1u); }
+
 void modern_controls_vblank(bool field, float pitch) {
     if (!g_enabled) return;
-    run_key_script(g_vblank.fetch_add(1u, std::memory_order_relaxed) + 1u);
+    modern_controls_test_keys();
     g_on_hunt.store(std::strstr(resident_overlay(0), "game_task") != nullptr, std::memory_order_relaxed);
     // In the field the window grabs the mouse (it turns the camera) and the
     // modern layout applies; elsewhere (title, Game Menu, loading) and while a

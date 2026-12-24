@@ -24,4 +24,7 @@ void install_village_hooks(psprecomp::Runtime &runtime);
 struct HallName { std::string name; float x, y, z, tall; };
 std::vector<HallName> village_hall_names(const psprecomp::GuestMemory &m);
 
+// Who stands near a spot, for a photo's text: place, facing, what they do.
+std::string village_people_note(const psprecomp::GuestMemory &m, const float at[3]);
+
 } // namespace mhfu

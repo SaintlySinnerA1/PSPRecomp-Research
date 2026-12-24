@@ -11,6 +11,9 @@ void install_modern_controls();
 // is running (the hunter is in the field), and the mouse's vertical motion
 // this vblank in radians (down is positive).
 void modern_controls_vblank(bool field, float pitch);
+// A test's keys (PSPRECOMP_MHFU_KEY_SCRIPT), once per vblank; the call above
+// does it, so only for a game with the mod inactive.
+void modern_controls_test_keys();
 // The followed hunter has a bowgun out: there circle fires and triangle
 // reloads, so the main attack and the second attack swap (left click fires).
 void modern_controls_set_bowgun_drawn(bool drawn);

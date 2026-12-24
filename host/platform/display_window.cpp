@@ -171,6 +171,9 @@ struct WindowState {
     std::atomic<bool> mouse_look{false};
     // A game's own gameplay layout (display_window_set_gameplay_mapper).
     std::atomic<GameplayMapper> gameplay_mapper{nullptr};
+    // display_window_reserve_key: the host's own key, and whether it is held.
+    std::atomic<int> reserved_key{0};
+    std::atomic<bool> reserved_down{false};
     std::atomic<bool> mapper_takes_pad{false};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
@@ -1175,12 +1178,15 @@ HostInputState display_window_input() {
     const std::int32_t mouse_dy = state.mouse_dy.exchange(0, std::memory_order_relaxed);
     const std::int32_t wheel = state.wheel.exchange(0, std::memory_order_relaxed);
     const bool test_keys = g_test_keys_active.load(std::memory_order_relaxed);
+    state.reserved_down.store(false, std::memory_order_relaxed);
     if ((!state.focused.load(std::memory_order_relaxed) || !host_input_enabled()) && !test_keys) return publish();
 
     // The console is open: its keys are text, not buttons.
     const bool console = console_ui_is_open();
     const bool gameplay = !console && state.gameplay.load(std::memory_order_relaxed);
     const bool movie = !console && state.aspect_lock.load(std::memory_order_relaxed);
+    const int reserved = state.reserved_key.load(std::memory_order_relaxed);
+    state.reserved_down.store(!console && reserved != 0 && key_down(reserved), std::memory_order_relaxed);
     // A key held while the layout changes keeps its old meaning in the
     // player's head, not the new one: Escape pressed to resume would still be
     // down when gameplay comes back and pause again as START, Space confirming
@@ -1217,12 +1223,15 @@ HostInputState display_window_input() {
         // A movie is playing, and only START skips one: let every confirm or
         // back key do it (clicks are handled with the pulses below).
         for (const int key : {VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, int{'P'}})
-            if (pressed(key)) input.buttons |= kPspStart;
+            if (key != reserved && pressed(key)) input.buttons |= kPspStart;
     } else if (!console) {
         const bool map = state.map.load(std::memory_order_relaxed);
-        for (const KeyBinding &binding : kMenuBindings)
-            if (pressed(binding.virtual_key))
+        for (const KeyBinding &binding : kMenuBindings) {
+            // START moves over to O when P is taken.
+            const int key = binding.virtual_key != reserved ? binding.virtual_key : binding.psp_button == kPspStart ? 'O' : 0;
+            if (key != 0 && pressed(key))
                 input.buttons |= map && binding.virtual_key == VK_ESCAPE ? kPspSelect : binding.psp_button;
+        }
     }
     const GameplayPad pad = read_pad(test_keys);
     const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
@@ -1396,6 +1405,9 @@ void display_window_set_test_pad(const GameplayPad &pad) noexcept {
     const std::lock_guard lock(g_test_pad_mutex);
     g_test_pad = pad;
 }
+
+void display_window_reserve_key(int key) noexcept { window_state().reserved_key.store(key, std::memory_order_relaxed); }
+bool display_window_reserved_key_down() noexcept { return window_state().reserved_down.load(std::memory_order_relaxed); }
 
 void display_window_set_gameplay_mapper(GameplayMapper mapper, bool takes_pad) noexcept {
     window_state().mapper_takes_pad.store(takes_pad, std::memory_order_relaxed);
@@ -1640,6 +1652,8 @@ HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
 void display_window_set_mouse_look(bool) noexcept {}
 void display_window_set_gameplay_mapper(GameplayMapper, bool) noexcept {}
+void display_window_reserve_key(int) noexcept {}
+bool display_window_reserved_key_down() noexcept { return false; }
 void display_window_set_test_pad(const GameplayPad &) noexcept {}
 void display_window_set_test_keys(std::span<const int>, bool) noexcept {}
 void display_window_set_map(bool) noexcept {}

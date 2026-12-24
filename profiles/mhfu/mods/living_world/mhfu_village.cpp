@@ -3846,6 +3846,24 @@ void parse_people() {
 
 } // namespace
 
+std::string village_people_note(const GuestMemory &m, const float at[3]) {
+    if (!lobby_resident()) return {};
+    static const char *const kDo[] = {"walk", "stand", "talk", "sync", "leave", "enter"};
+    std::string out;
+    char line[160];
+    for (const std::uint32_t npc : village_people(m)) {
+        const float x = loadf(m, npc + kNpcPosition), y = loadf(m, npc + kNpcPosition + 4u), z = loadf(m, npc + kNpcPosition + 8u);
+        const float far = std::hypot(x - at[0], z - at[2]);
+        if (far > 1500.0f) continue;
+        std::string who = "the game's own";
+        for (const auto &[k, a] : g_actors)
+            if (a.npc == npc) who = "ours " + std::to_string(scene_of(k)) + "." + std::to_string(record_of(k)) + (a.hidden ? " hidden" : a.tasks.empty() ? " idle" : std::string(" ") + kDo[static_cast<int>(a.tasks.front().what)]);
+        std::snprintf(line, sizeof line, "  person %u: %.0f, %.0f, %.0f, %.0f away, facing %X, %s\n", m.load8(npc + kNpcRecord), x, y, z, far, m.load16(npc + kNpcFacing), who.c_str());
+        out += line;
+    }
+    return out.empty() ? out : "people within 1500:\n" + out;
+}
+
 std::vector<HallName> village_hall_names(const GuestMemory &m) {
     std::vector<HallName> out;
     for (const auto &[key, a] : g_actors) {
