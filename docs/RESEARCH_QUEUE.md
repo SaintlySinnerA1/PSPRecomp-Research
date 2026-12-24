@@ -662,3 +662,24 @@ For Opus, review the shared backend and rebuild both games after
 merging. No regeneration needed. Consider separating the incoming-hit
 assertion from the kill scenario now that hunters defend themselves.
 No profile changes on this branch for #23.
+
+### 24. NPC rendering and crowd scaling (done 2026-12-24, 085e2e6)
+
+[Measurements and recipe](FRAMEWORK_RESEARCH.md#npc-rendering-and-crowd-scaling)
+on 61310dd compare the normal plan to plan off, weapons off, and
+four or eight extra standing villagers in Pokke and the Guild Hall.
+Each row of four added 6,352 and 4,768 triangles per picture
+respectively. All weapons together added 719 and 1,672. No texture
+uploads in the 1,500 measured pictures. Keep carried weapons.
+
+Ten additional runs measured pacing without GE phase and GPU
+diagnostics. After excluding three overlapping pairs, the median
+rose by 3.0 ms in Pokke and 4.0 ms in the Hall with eight more.
+One clean pair per view. Both GE suites passed 28/28 and both
+profile suites passed 20/20 after building the missing moves test.
+The new `--workload` option passed checks on ten diagnostic logs
+and a frame-only log. No runtime or game changes.
+
+For Opus, use these as historical controls. Repeat the Hall view
+with the larger party plan and strip joining in 0ef9b56 before
+deciding a limit. No regeneration or rebuild needed for this tool.
