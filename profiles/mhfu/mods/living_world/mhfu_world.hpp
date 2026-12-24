@@ -26,6 +26,7 @@ struct WorldFrame {
     int area{-1};                 // the hunter's area (stage numbering), -1 unknown
     std::uint32_t hunter{0u};     // hunter object, 0 if none
     std::vector<std::uint32_t> monsters;  // live monster objects
+    std::vector<std::uint32_t> captured;  // those of them the player has caught
     // Moves the hunter (all three position copies); false if it could not.
     bool (*teleport)(float x, float y, float z){nullptr};
     // The area's collision; `revision` changes with the mesh. False if none.
@@ -35,6 +36,11 @@ struct WorldFrame {
 };
 
 bool world_enabled();
+// Which of the listed monsters are caught: asleep for good, their health left,
+// still in the list. Once per vblank. PSPRECOMP_MHFU_CAPTURES=0 (a control):
+// none, ever, and the guild's hunters strike on as it falls asleep.
+bool captures_on();
+std::vector<std::uint32_t> captured_monsters(psprecomp::GuestMemory &m, const std::vector<std::uint32_t> &monsters);
 // Where the mode keeps its own saves (SAVEDATA/LivingWorld, beside the game's).
 std::filesystem::path world_save_folder();
 // Once per vblank, after the adapter's own work. Draws the world's on-screen

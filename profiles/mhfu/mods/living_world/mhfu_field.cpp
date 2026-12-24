@@ -63,6 +63,12 @@ constexpr std::uint32_t kObjAt = 0x40u, kObjKind = 0x1E8u, kObjFacing = 0x1F4u, 
 constexpr std::uint32_t kObjBlows = 0x33Eu, kObjBlowNext = 0x398u;   // the attacks that hit it, 16 numbers in turn
 constexpr std::uint32_t kObjUnhurt = 0x35Eu;                          // no attack touches it while this is not 0
 constexpr std::uint32_t kObjState = 0x410u, kDrawnBit = 0x8u;
+// A bomb of the player's adds 80 to how drugged a monster is; at the limit its
+// condition turns to 1 (asleep), and if it is in a trap then and weak enough,
+// it is caught some seconds later. A blow in between wakes it.
+constexpr std::uint32_t kObjTrapped = 0x5F2u, kObjPit = 0x5F0u;          // u8, not 0: in a shock trap; a pitfall
+constexpr std::uint32_t kObjDrugged = 0x44Cu, kObjDrugLimit = 0x450u;    // u16
+constexpr std::uint32_t kObjCondition = 0x521u, kObjConditionDue = 0x522u;
 constexpr std::uint32_t kObjBalls = 0x4A0u;                           // two balls attacks are tested against: x y z _ r
 constexpr float kTurn = 6.2831853f;
 // Where a monster can be hit: 40 bytes a place (s16 bone, 1 = not a ball, s16
@@ -751,6 +757,7 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
         const int kind = guild_targets()[static_cast<std::size_t>(p->hunt.target)].kind;
         for (const std::uint32_t o : f.monsters) {
             if (m.load8(o + kObjKind) != kind || g_known[o] < 120 || health_of(m, o) <= 0) continue;
+            if (std::find(f.captured.begin(), f.captured.end(), o) != f.captured.end()) continue;
             if (std::any_of(g_parties.begin(), g_parties.end(), [&](const PartyHere &q) { return q.monster == o; })) continue;
             here.monster = o;
             here.full = health_of(m, o);
@@ -799,6 +806,12 @@ void share_hunt(GuestMemory &m, const WorldFrame &f, Guild &g) {
         h.player_here = here.on_screen;
         if (here.on_screen && g_vblank % 60 == 0) ++h.beside;
         here.left = hp;
+        // Caught: over, with health left. What it has stays, it is not to be slain now.
+        if (hp > 0 && std::find(f.captured.begin(), f.captured.end(), here.monster) != f.captured.end()) {
+            here.health = 0;
+            guild_end(g, here.party, true, here.on_screen ? "caught by the player, with them there" : "caught by the player", guild_note(), true);
+            continue;
+        }
         if (h.health < here.health) {
             hp = std::max(1, hp - std::max(1, (here.health - h.health) * here.full / guild::kFull));
             m.store16(here.monster + kObjHp, static_cast<std::uint16_t>(hp));
@@ -971,8 +984,14 @@ void aim_shots(GuestMemory &m) {
     }
 }
 
+// It is going to sleep in the player's trap: hands off, or it wakes.
+bool being_caught(const GuestMemory &m, std::uint32_t monster) {
+    return captures_on() && m.load8(monster + kObjCondition) == 1u && (m.load8(monster + kObjTrapped) != 0u || m.load8(monster + kObjPit) != 0u);
+}
+
 void strike(psprecomp::Runtime &rt, FieldHunter &h, PartyHere &here, const GuildHunter &o, const GuildHunt &hunt) {
     GuestMemory &m = rt.memory();
+    if (being_caught(m, here.monster)) return;
     float gap = 0;
     const float hy = h.y + 90.0f;
     const Place *at = nearest(here.body, h.x, hy, h.z, gap);
@@ -1411,6 +1430,7 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
                 }
             }
             if (h.t < h.wait) break;
+            if (being_caught(m, here->monster)) { h.wait = h.t + 15; break; }
             if (h.weapon->clip > 0 && h.weapon->kind != kBow && h.loaded <= 0) { start(h, Do::Reload); play(h, kReload); break; }
             if (h.swings <= 0) {   // to another side
                 h.angle += (between(0, 1) ? 1.0f : -1.0f) * static_cast<float>(between(50, 110)) / 100.0f;
@@ -1444,7 +1464,7 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
         case Do::Swing:
             if (h.weapon->clip > 0) {
                 h.facing = turned(h.facing, std::atan2(mx - h.x, mz - h.z), 0.08f);
-                if (h.t == (h.weapon->kind == kBow ? 2 : kGunShotAt)) { --h.loaded; shoot(rt, h, *here); }
+                if (h.t == (h.weapon->kind == kBow ? 2 : kGunShotAt)) { --h.loaded; if (!being_caught(m, here->monster)) shoot(rt, h, *here); }
             } else {
                 if (h.t < h.swing->length / 4) h.facing = turned(h.facing, std::atan2(mx - h.x, mz - h.z), 0.05f);
                 if (h.t == h.swing->length * 2 / 5) strike(rt, h, *here, *o, p->hunt);
@@ -1517,7 +1537,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
     for (PartyHere &here : g_parties) {
         GuildParty *p = guild_party(g, here.party);
         if (p == nullptr) continue;
-        const auto each = [&](auto what) { for (FieldHunter &h : g_here) if (h.party == here.party) what(h, *guild_hunter(g, h.guild)); };
+        const auto each = [&](auto what) { for (FieldHunter &h : g_here) if (h.party == here.party) if (GuildHunter *o = guild_hunter(g, h.guild); o != nullptr) what(h, *o); };   // (null: gone for good since)
         if (p->state != PartyState::Out) { here.on_screen = false; continue; }
         GuildHunt &hunt = p->hunt;
         if (here.crossing) {
@@ -1951,6 +1971,13 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
             const int now = m.load16(p.monster + kObjMotion);
             if (last[p.monster] != now) std::fprintf(stderr, "[field] vblank %lld: party %d's monster (%08X) plays %d, health %d\n", g_vblank, p.party, p.monster, now, health_of(m, p.monster));
             last[p.monster] = now;
+            // Its way to a capture: trapped (5 a shock trap), the last blow's kind,
+            // how drugged it is and the limit, and the states waiting.
+            static std::map<std::uint32_t, std::array<int, 5>> way;
+            const std::array<int, 5> at{m.load8(p.monster + kObjTrapped), m.load16(p.monster + kObjHitBy), m.load16(p.monster + kObjDrugged), m.load8(p.monster + kObjCondition), m.load8(p.monster + kObjConditionDue)};
+            if (way[p.monster] != at)
+                std::fprintf(stderr, "[field] vblank %lld: monster %08X trap %d, hit by %d, drugged %d of %d, state %d, waiting %d\n", g_vblank, p.monster, at[0], at[1], at[2], m.load16(p.monster + kObjDrugLimit), at[3], at[4]);
+            way[p.monster] = at;
         }
     if (const int every = log != nullptr ? std::atoi(log) : 0; every > 0 && g_vblank % every == 0) {
         for (const PartyHere &p : g_parties)

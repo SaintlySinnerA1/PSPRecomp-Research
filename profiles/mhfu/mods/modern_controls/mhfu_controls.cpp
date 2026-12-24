@@ -19,6 +19,14 @@
 // F is the one key for everything you use or talk to: square in the village
 // and the halls (talk, doors, bed, item box), circle on a hunt (gather, carve,
 // supply box).
+// On a hunt the wheel moves along the item bar at once and 1 to 4 use its first
+// four items (mhfu_item_bar.cpp).
+// The gamepad (pad = modern in the ini; psp is the PSP's own layout):
+//   RT main attack (triangle; circle with a bowgun)   LT guard, charge, aim (R)
+//   RB run; second attack with the weapon out         LB L
+//   A cross, B circle, X square, Y triangle           right stick camera, aim
+//   D-pad on a hunt: left and right along the item bar, up and down use the
+//   first and second item                             R3 camera behind (L)
 // With a menu or dialogue box open the window's menu keys apply instead (the
 // pointer is freed and the camera holds still): WASD or arrows move, Enter,
 // Space or F confirm (cross), Esc, Backspace or I go back (circle).
@@ -26,13 +34,15 @@
 // no movement key held pushes the stick forward for a moment, so the hunter
 // turns to the view first (face_camera = off in the ini turns that off).
 //
-// Every key can be changed in mhfu_keys.ini next to the executable (or the
-// file PSPRECOMP_MHFU_KEYS names): lines like "attack = Mouse1, Ctrl". See
-// profiles/mhfu/config/mhfu_keys.ini for the list.
+// Every key can be changed in mods/modern_controls/keys.ini beside the executable (or the
+// file PSPRECOMP_MHFU_KEYS names): lines like "attack = Mouse1, Ctrl". The file
+// is written with every action the first time.
 
 #include "mhfu_controls.hpp"
+#include "mhfu_mods.hpp"
 
 #include "display_window.hpp"
+#include "mhfu_item_bar.hpp"
 #include "mhfu_overlays.hpp"
 
 #include <algorithm>
@@ -48,6 +58,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -77,6 +88,7 @@ enum Action : int {
     MoveForward, MoveBack, MoveLeft, MoveRight, Walk, Sprint,
     Attack, Special, Attack2, Roll, Interact, UseItem, Sheathe, ItemNext, ItemPrev,
     Recenter, Map, Menu, DpadUp, DpadDown, DpadLeft, DpadRight, Cursor,
+    Quick1, Quick2, Quick3, Quick4,
     kActionCount
 };
 
@@ -99,8 +111,8 @@ constexpr std::array<ActionInfo, kActionCount> kActions{{
     {"interact", "F", "use / talk: square + cross in the village and halls, circle on a hunt"},
     {"use_item", "E", "use the selected item, square (in a dialogue it also advances)"},
     {"sheathe", "Q", "draw or put away the weapon: triangle to draw, square to put it away"},
-    {"item_next", "WheelDown", "next item on the bar, L + circle"},
-    {"item_prev", "WheelUp", "previous item on the bar, L + square"},
+    {"item_next", "WheelDown", "next item on the bar"},
+    {"item_prev", "WheelUp", "previous item on the bar"},
     {"recenter", "Mouse3", "camera behind the hunter, L"},
     {"map", "Tab", "map, SELECT"},
     {"menu", "Esc, I", "menu, START (in a menu these keys go back)"},
@@ -109,25 +121,35 @@ constexpr std::array<ActionInfo, kActionCount> kActions{{
     {"dpad_left", "Left", "D-pad left"},
     {"dpad_right", "Right", "D-pad right"},
     {"cursor", "LCtrl", "free the mouse pointer; again (or a click) goes back to the camera"},
+    {"quick_1", "1", "on a hunt: use the first item on the bar (puts the weapon away first)"},
+    {"quick_2", "2", "the second item on the bar"},
+    {"quick_3", "3", "the third item on the bar"},
+    {"quick_4", "4", "the fourth item on the bar"},
 }};
 
 std::array<std::vector<int>, kActionCount> g_keys;
 bool g_enabled = false;
 std::atomic<bool> g_on_hunt{false};
 std::atomic<bool> g_bowgun_drawn{false};
-std::atomic<bool> g_ranged_drawn{false};
+std::atomic<bool> g_ranged_ready{false};
 std::atomic<bool> g_weapon_drawn{false};
 std::atomic<bool> g_aiming{false};
-// The mouse's motion in the last vblank (radians), for the aim stick.
-std::atomic<float> g_aim_yaw{0.0f}, g_aim_pitch{0.0f};
-// aim_speed in the ini: stick units per radian of mouse motion per vblank,
-// times this. At 1, 0.02 rad in one vblank (a brisk flick) is full stick.
+std::atomic<bool> g_aim_held{false};
+// The mouse's motion not yet given to the aim (radians; the game's thread
+// only), and aim_speed in the ini: 1 aims as fast as the camera turns.
+float g_aim_yaw = 0.0f, g_aim_pitch = 0.0f;
 float g_aim_speed = 1.0f;
-constexpr float kAimStickPerRadian = 127.0f / 0.02f;
 // Camera tilt steps asked for by the mouse (+ down, - up), taken by the poll.
 std::atomic<int> g_tilt_steps{0};
 std::atomic<bool> g_menu_open{false};
 std::atomic<float> g_view_turn{0.0f};
+// pad in the ini: the modern gamepad layout, or the PSP's.
+bool g_pad_modern = true;
+// For the item bar (mhfu_item_bar.cpp).
+std::atomic<int> g_item_steps{0};
+std::atomic<int> g_quick_key{-1};
+std::atomic<bool> g_acted{false};
+std::atomic<int> g_square_taps{0};
 // face_camera in the ini: attacks begin toward the view on a hunt.
 bool g_face_camera = true;
 // Vblanks the stick is held forward after such an attack starts.
@@ -200,23 +222,36 @@ std::vector<int> parse_keys(const std::string &list, const char *where) {
     return keys;
 }
 
+// In the mod's folder; empty when there is none to look at (a test): the defaults.
 std::filesystem::path keys_file() {
     if (const char *path = std::getenv("PSPRECOMP_MHFU_KEYS"); path != nullptr && *path != '\0') return path;
-#if defined(_WIN32)
-    wchar_t buffer[MAX_PATH]{};
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (length != 0u && length < MAX_PATH) return std::filesystem::path(buffer).parent_path() / "mhfu_keys.ini";
-#endif
-    return "mhfu_keys.ini";
+    const std::filesystem::path folder = mod_folder("modern_controls");
+    if (folder.empty()) return {};
+    // Before 2026-12-24 it was beside the executable. Only the player's own
+    // folder takes it: a test's folder took the player's keys away once.
+    const std::filesystem::path file = folder / "keys.ini", before = executable_folder() / "mhfu_keys.ini";
+    std::error_code error;
+    if (folder == executable_folder() / "mods" / "modern_controls" && !std::filesystem::exists(file, error) && std::filesystem::exists(before, error)) {
+        std::filesystem::rename(before, file, error);
+        if (!error) std::fprintf(stderr, "[mhfu] controls: %s is now %s\n", before.string().c_str(), file.string().c_str());
+    }
+    return file;
 }
 
 // The first line of a key file written by this version. A file without it
 // was written with an older default layout: it is kept as .old and replaced.
 constexpr const char *kLayoutMark = "; MHFU keys, layout 3";
 
+constexpr const char *kPadLine =
+    "pad = modern    ; the gamepad: modern (RT attack, LT guard/aim, RB run or second attack, D-pad items) or psp\n";
+
 void load_keys() {
     for (int a = 0; a < kActionCount; ++a) g_keys[a] = parse_keys(kActions[a].defaults, "the defaults");
     const std::filesystem::path path = keys_file();
+    if (path.empty()) {
+        std::fprintf(stderr, "[mhfu] controls: the default keys\n");
+        return;
+    }
     std::error_code error;
     if (std::filesystem::exists(path, error)) {
         std::ifstream in(path);
@@ -246,6 +281,7 @@ void load_keys() {
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
         out << "face_camera = on    ; on a hunt, an attack with no movement key turns the hunter to the view\n";
         out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
+        out << kPadLine;
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -253,6 +289,8 @@ void load_keys() {
     if (!file) return;
     std::string line;
     int line_number = 0;
+    std::array<bool, kActionCount> named{};
+    bool pad_named = false;
     while (std::getline(file, line)) {
         ++line_number;
         if (const std::size_t comment = line.find_first_of(";#"); comment != std::string::npos) line.resize(comment);
@@ -262,6 +300,11 @@ void load_keys() {
         if (name == "aim_speed") {
             const float value = static_cast<float>(std::atof(lower_trimmed(line.substr(equals + 1)).c_str()));
             if (value > 0.0f) g_aim_speed = value;
+            continue;
+        }
+        if (name == "pad") {
+            g_pad_modern = lower_trimmed(line.substr(equals + 1)) != "psp";
+            pad_named = true;
             continue;
         }
         if (name == "face_camera") {
@@ -276,7 +319,27 @@ void load_keys() {
             std::fprintf(stderr, "[mhfu] controls: unknown action \"%s\" in %s\n", name.c_str(), where.c_str());
             continue;
         }
+        named[static_cast<std::size_t>(found - kActions.begin())] = true;
         g_keys[static_cast<std::size_t>(found - kActions.begin())] = parse_keys(line.substr(equals + 1), where.c_str());
+    }
+    file.close();
+    // What the file does not name yet works by its default; add its line, so
+    // it can be changed there too. The player's own lines stay as they are.
+    std::string added;
+    for (int a = 0; a < kActionCount; ++a) {
+        if (named[a]) continue;
+        // Not a key the player has given to something else.
+        std::erase_if(g_keys[a], [&](int key) {
+            for (int b = 0; b < kActionCount; ++b)
+                if (named[b] && std::find(g_keys[b].begin(), g_keys[b].end(), key) != g_keys[b].end()) return true;
+            return false;
+        });
+        added += std::string(kActions[a].name) + " = " + (g_keys[a].empty() ? "none" : kActions[a].defaults) + "    ; " + kActions[a].what + "\n";
+    }
+    if (!pad_named) added += kPadLine;
+    if (!added.empty()) {
+        std::ofstream out(path, std::ios::app);
+        out << "\n; Added by a newer version:\n" << added;
     }
     std::fprintf(stderr, "[mhfu] controls: keys from %s\n", path.string().c_str());
 }
@@ -305,6 +368,8 @@ std::atomic<bool> g_keys_captured{false};
 // The camera has the wheel (zoom): notches gathered for it, none to the item bar.
 std::atomic<bool> g_wheel_zoom{false};
 std::atomic<int> g_wheel_notches{0};
+// Notches from the key script, for the item bar.
+std::atomic<int> g_script_wheel{0};
 
 void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     for (int vk = 1; vk < 255; ++vk) g_vk_down[static_cast<std::size_t>(vk)].store(keys.pressed(vk), std::memory_order_relaxed);
@@ -331,34 +396,82 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
             if (keys.pressed(key)) down[a] = true;
         }
     }
+    // The gamepad's part. Its buttons that mean the same as a key hold that
+    // key's action; the rest are added below as the PSP's own.
+    const vcs::GameplayPad &pad = keys.pad;
+    using Pad = vcs::GameplayPad;
+    const auto held = [&](Pad::Button button) { return pad.connected && (pad.buttons & button) != 0u; };
+    const bool pad_lt = pad.connected && pad.left_trigger > 64u, pad_rt = pad.connected && pad.right_trigger > 64u;
+    const bool on_hunt = g_on_hunt.load(std::memory_order_relaxed), weapon_out = g_weapon_drawn.load(std::memory_order_relaxed);
+    std::uint32_t pad_buttons = 0u;
+    if (held(Pad::kA)) pad_buttons |= kCross;
+    if (held(Pad::kB)) pad_buttons |= kCircle;
+    if (held(Pad::kX)) pad_buttons |= kSquare;
+    if (held(Pad::kY)) pad_buttons |= kTriangle;
+    if (held(Pad::kStart)) pad_buttons |= kStart;
+    if (held(Pad::kBack)) pad_buttons |= kSelect;
+    if (held(Pad::kLB) || (pad_lt && !g_pad_modern)) pad_buttons |= kL;
+    if (held(Pad::kUp) && !(g_pad_modern && on_hunt)) pad_buttons |= kUp;
+    if (held(Pad::kDown) && !(g_pad_modern && on_hunt)) pad_buttons |= kDown;
+    if (held(Pad::kLeft) && !(g_pad_modern && on_hunt)) pad_buttons |= kLeft;
+    if (held(Pad::kRight) && !(g_pad_modern && on_hunt)) pad_buttons |= kRight;
+    if (g_pad_modern) {
+        if (pad_rt) down[Attack] = true;
+        if (pad_lt) down[Special] = true;
+        if (held(Pad::kRB)) down[weapon_out ? Attack2 : Sprint] = true;
+        if (held(Pad::kR3)) down[Recenter] = true;
+        if (on_hunt) {
+            if (held(Pad::kLeft)) down[ItemPrev] = true;
+            if (held(Pad::kRight)) down[ItemNext] = true;
+            if (held(Pad::kUp)) down[Quick1] = true;
+            if (held(Pad::kDown)) down[Quick2] = true;
+        }
+    } else if (held(Pad::kRB) || pad_rt) {
+        // Down as an action, so that a bow aims with the right stick here too.
+        down[Special] = true;
+    }
     const auto started = [&](Action a) { return down[a] && !was_down[a]; };
     const auto queue_tap = [&](std::uint32_t buttons) {
         if (queue.size() < kMaxQueuedTaps) queue.push_back({buttons});
     };
+    // The bar moves by its own slot (mhfu_item_bar.cpp): the game takes L with
+    // circle or square only once L has been held for eight of its frames.
+    const auto item_step = [&](bool next) {
+        if (item_bar_enabled()) g_item_steps.fetch_add(next ? 1 : -1, std::memory_order_relaxed);
+        else queue_tap(next ? (kL | kCircle) : (kL | kSquare));
+    };
     // A wheel notch away from the player counts as WheelUp. Where the camera
     // zooms with the wheel, the notches go to it instead.
-    if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(keys.wheel, std::memory_order_relaxed);
-    else for (int notch = 0; notch < std::abs(keys.wheel); ++notch) {
-        const int wheel_key = keys.wheel > 0 ? kWheelUp : kWheelDown;
+    const int wheel = keys.wheel + g_script_wheel.exchange(0, std::memory_order_relaxed);
+    if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(wheel, std::memory_order_relaxed);
+    else for (int notch = 0; notch < std::abs(wheel); ++notch) {
+        const int wheel_key = wheel > 0 ? kWheelUp : kWheelDown;
         for (const Action a : {ItemNext, ItemPrev})
             if (std::find(g_keys[a].begin(), g_keys[a].end(), wheel_key) != g_keys[a].end())
-                queue_tap(a == ItemNext ? (kL | kCircle) : (kL | kSquare));
+                item_step(a == ItemNext);
     }
     // The cursor key, as in Black Desert: the pointer comes free (the camera
     // stops) while the keys keep working.
     if (started(Cursor)) vcs::display_window_toggle_pointer();
-    if (started(ItemNext)) queue_tap(kL | kCircle);
-    if (started(ItemPrev)) queue_tap(kL | kSquare);
+    if (started(ItemNext)) item_step(true);
+    if (started(ItemPrev)) item_step(false);
+    for (int k = 0; k < kQuickKeys; ++k)
+        if (started(static_cast<Action>(Quick1 + k))) g_quick_key.store(k, std::memory_order_relaxed);
+    if (started(Attack) || started(Attack2) || started(Special) || started(Roll) || started(Sheathe))
+        g_acted.store(true, std::memory_order_relaxed);
+    for (int taps = g_square_taps.exchange(0, std::memory_order_relaxed); taps > 0; --taps) queue_tap(kSquare);
     for (int steps = g_tilt_steps.exchange(0, std::memory_order_relaxed); steps != 0; steps += steps > 0 ? -1 : 1)
         queue_tap(steps > 0 ? kDown : kUp);
     const bool attack_started = started(Attack) || started(Attack2);
     was_down = down;
 
-    // Aiming a bow or bowgun (right click held): the game steers the aim
-    // with the stick, so the mouse drives the stick, its speed the aim's.
-    const bool aiming = g_on_hunt.load(std::memory_order_relaxed) && g_ranged_drawn.load(std::memory_order_relaxed) &&
+    // Aiming a bow or bowgun (right click held): the mouse turns the aim
+    // itself (the adapter). The game's own way, the D-pad or a push of the
+    // stick, has steps and a dead zone, and with a bow the stick walks.
+    const bool aiming = g_on_hunt.load(std::memory_order_relaxed) && g_ranged_ready.load(std::memory_order_relaxed) &&
                         down[Special];
     g_aiming.store(aiming, std::memory_order_relaxed);
+    g_aim_held.store(down[Special], std::memory_order_relaxed);
 
     // Movement: the stick, full or (walking) half way.
     int move_x = (down[MoveRight] ? 1 : 0) - (down[MoveLeft] ? 1 : 0);
@@ -370,7 +483,7 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     // the stick points forward for a moment (the game turns attacks toward
     // the stick).
     static std::uint64_t face_until = 0u;
-    if (g_face_camera && hunt && !gun && move_x == 0 && move_y == 0 && attack_started)
+    if (g_face_camera && hunt && !gun && !aiming && move_x == 0 && move_y == 0 && attack_started)
         face_until = now + kFaceVblanks;
     const bool facing = move_x == 0 && move_y == 0 && now < face_until;
     if (facing) move_y = -1;
@@ -378,9 +491,15 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     // Diagonals at full length, not 1.4 times it, like a stick.
     const float scale = (move_x != 0 && move_y != 0) ? 0.7071f : 1.0f;
     float stick_x = static_cast<float>(move_x) * scale, stick_y = static_cast<float>(move_y) * scale;
+    // The pad's left stick, over the keys (and through the free camera's turn).
+    const bool pad_stick = pad.connected && (pad.left_x != 0 || pad.left_y != 0);
+    if (pad_stick) {
+        stick_x = static_cast<float>(pad.left_x) / static_cast<float>(reach);
+        stick_y = static_cast<float>(pad.left_y) / static_cast<float>(reach);
+    }
     // The free camera (village, halls) is turned away from the game's own
     // view: turn the stick with it.
-    if (const float turn = g_view_turn.load(std::memory_order_relaxed); turn != 0.0f && (move_x != 0 || move_y != 0)) {
+    if (const float turn = g_view_turn.load(std::memory_order_relaxed); turn != 0.0f && (move_x != 0 || move_y != 0 || pad_stick)) {
         const float c = std::cos(turn), s = std::sin(turn);
         const float x = stick_x, y = stick_y;
         stick_x = c * x + s * y;
@@ -388,16 +507,8 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     }
     input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(stick_x * reach)), 0, 255));
     input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(stick_y * reach)), 0, 255));
-    if (aiming && move_x == 0 && move_y == 0) {
-        const float gain = kAimStickPerRadian * g_aim_speed;
-        // Mouse left (yaw +) is stick left; mouse down (pitch +) is stick down.
-        const float ax = -g_aim_yaw.load(std::memory_order_relaxed) * gain;
-        const float ay = g_aim_pitch.load(std::memory_order_relaxed) * gain;
-        input.analog_x = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(ax)), 0, 255));
-        input.analog_y = static_cast<std::uint8_t>(std::clamp(128 + static_cast<int>(std::lround(ay)), 0, 255));
-    }
 
-    std::uint32_t b = 0u;
+    std::uint32_t b = pad_buttons;
     // A drawn bowgun fires with circle and reloads with triangle: left click
     // fires and E reloads.
     if (down[Attack]) b |= gun ? kCircle : kTriangle;
@@ -450,19 +561,24 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
 }
 
 // PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;...": holds PC keys (names
-// as in mhfu_keys.ini) from a vblank for a number of vblanks, through the
+// as in keys.ini) from a vblank for a number of vblanks, through the
 // window's real key path (display_window_set_test_keys). For testing the
 // layout without touching the real keyboard; needs PSPRECOMP_WINDOW=1.
 // "vblank:Click@u,v:0" and "vblank:Hover@u,v:0" are a mouse click or pointer
 // move at that vblank, u and v 0..1 across the game picture; "Down@u,v",
 // "Up@u,v" and "Move@u,v" drive the edit pointer (the village editor's).
 // "vblank:Wheel@n:0" turns the wheel n notches (+ away) where the camera has
-// it (the zoom), after the window's wheel reading.
+// it (the zoom), after the window's wheel reading; on a hunt the item bar gets
+// them. "vblank:PadRT:vblanks" holds one gamepad button (PadA, PadLB, PadUp,
+// PadR3...), "vblank:PadLS@x,y:vblanks" a stick (PadRS the right one).
 struct ScriptedKeys {
     std::uint64_t start, end;
     std::vector<int> keys;
     int pointer{0};  // 1 click, 2 hover, 3 edit down, 4 edit up, 5 edit move, 6 wheel (u notches)
     float u{}, v{};
+    std::uint16_t pad_buttons{};
+    bool left_trigger{}, right_trigger{};
+    int stick{};     // 1 the pad's left stick at u, v (-1..1, down +), 2 the right one
 };
 const std::vector<ScriptedKeys> &key_script() {
     static const std::vector<ScriptedKeys> script = [] {
@@ -500,6 +616,26 @@ const std::vector<ScriptedKeys> &key_script() {
                 out.push_back(entry);
                 continue;
             }
+            if (names.rfind("PadLS@", 0) == 0 || names.rfind("PadRS@", 0) == 0) {
+                entry.stick = names[3] == 'L' ? 1 : 2;
+                if (std::sscanf(names.c_str() + 6, "%f,%f", &entry.u, &entry.v) != 2) continue;
+                out.push_back(entry);
+                continue;
+            }
+            if (names.rfind("Pad", 0) == 0) {
+                using Pad = vcs::GameplayPad;
+                static const std::pair<const char *, std::uint16_t> buttons[] = {
+                    {"padup", Pad::kUp}, {"paddown", Pad::kDown}, {"padleft", Pad::kLeft}, {"padright", Pad::kRight},
+                    {"padstart", Pad::kStart}, {"padback", Pad::kBack}, {"padl3", Pad::kL3}, {"padr3", Pad::kR3},
+                    {"padlb", Pad::kLB}, {"padrb", Pad::kRB}, {"pada", Pad::kA}, {"padb", Pad::kB}, {"padx", Pad::kX},
+                    {"pady", Pad::kY}};
+                const std::string button = lower_trimmed(names);
+                for (const auto &[name, bit] : buttons) if (button == name) entry.pad_buttons = bit;
+                entry.left_trigger = button == "padlt";
+                entry.right_trigger = button == "padrt";
+                out.push_back(entry);
+                continue;
+            }
             for (char &ch : names) if (ch == '+') ch = ',';
             entry.keys = parse_keys(names, "PSPRECOMP_MHFU_KEY_SCRIPT");
             out.push_back(entry);
@@ -513,7 +649,20 @@ void run_key_script(std::uint64_t vblank) {
     const auto &script = key_script();
     if (script.empty()) return;
     std::vector<int> held;
+    vcs::GameplayPad pad;
     for (const ScriptedKeys &entry : script) {
+        const bool on = vblank >= entry.start && vblank < entry.end;
+        if (entry.stick != 0 || entry.pad_buttons != 0u || entry.left_trigger || entry.right_trigger) {
+            pad.connected = true;
+            if (!on) continue;
+            pad.buttons = static_cast<std::uint16_t>(pad.buttons | entry.pad_buttons);
+            if (entry.left_trigger) pad.left_trigger = 255u;
+            if (entry.right_trigger) pad.right_trigger = 255u;
+            const int x = static_cast<int>(entry.u * 127.0f), y = static_cast<int>(entry.v * 127.0f);
+            if (entry.stick == 1) { pad.left_x = x; pad.left_y = y; }
+            if (entry.stick == 2) { pad.right_x = x; pad.right_y = y; }
+            continue;
+        }
         if (entry.pointer != 0) {
             if (vblank == entry.start) {
                 static const char *const kinds[] = {"", "click", "hover", "edit down", "edit up", "edit move", "wheel"};
@@ -521,6 +670,7 @@ void run_key_script(std::uint64_t vblank) {
                              static_cast<unsigned long long>(vblank));
                 if (entry.pointer == 6) {
                     if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(static_cast<int>(entry.u), std::memory_order_relaxed);
+                    else g_script_wheel.fetch_add(static_cast<int>(entry.u), std::memory_order_relaxed);
                 } else if (entry.pointer <= 2)
                     vcs::display_window_test_pointer(entry.u, entry.v, entry.pointer == 1);
                 else
@@ -530,6 +680,7 @@ void run_key_script(std::uint64_t vblank) {
         }
         if (vblank >= entry.start && vblank < entry.end) held.insert(held.end(), entry.keys.begin(), entry.keys.end());
     }
+    if (pad.connected) vcs::display_window_set_test_pad(pad);
     static std::vector<int> last{-1};
     if (held == last) return;
     last = held;
@@ -552,11 +703,15 @@ void modern_controls_set_wheel_zoom(bool on) {
     if (!on) g_wheel_notches.store(0, std::memory_order_relaxed);
     g_wheel_zoom.store(on, std::memory_order_relaxed);
 }
+int modern_controls_take_item_steps() { return g_item_steps.exchange(0, std::memory_order_relaxed); }
+int modern_controls_take_quick_key() { return g_quick_key.exchange(-1, std::memory_order_relaxed); }
+bool modern_controls_take_acted() { return g_acted.exchange(false, std::memory_order_relaxed); }
+void modern_controls_tap_square() { g_square_taps.fetch_add(1, std::memory_order_relaxed); }
 int modern_controls_take_wheel() { return g_wheel_notches.exchange(0, std::memory_order_relaxed); }
 
 void modern_controls_set_bowgun_drawn(bool drawn) { g_bowgun_drawn.store(drawn, std::memory_order_relaxed); }
 
-void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
+void modern_controls_set_ranged_ready(bool ready) { g_ranged_ready.store(ready, std::memory_order_relaxed); }
 
 void modern_controls_set_weapon_drawn(bool drawn) { g_weapon_drawn.store(drawn, std::memory_order_relaxed); }
 void modern_controls_capture_keys(bool captured) { g_keys_captured.store(captured, std::memory_order_relaxed); }
@@ -566,10 +721,17 @@ bool modern_controls_vk_down(int vk) {
 
 bool modern_controls_aiming() { return g_enabled && g_aiming.load(std::memory_order_relaxed); }
 
-void modern_controls_set_aim_motion(float yaw, float pitch) {
-    g_aim_yaw.store(yaw, std::memory_order_relaxed);
-    g_aim_pitch.store(pitch, std::memory_order_relaxed);
+bool modern_controls_aim_held() { return g_enabled && g_aim_held.load(std::memory_order_relaxed); }
+
+void modern_controls_add_aim(float yaw, float pitch) {
+    g_aim_yaw += yaw * g_aim_speed;
+    g_aim_pitch += pitch * g_aim_speed;
 }
+void modern_controls_take_aim(float &yaw, float &pitch) {
+    yaw = std::exchange(g_aim_yaw, 0.0f);
+    pitch = std::exchange(g_aim_pitch, 0.0f);
+}
+bool modern_controls_aim_to_view() { return g_face_camera; }
 
 void install_modern_controls() {
     const char *mode = std::getenv("PSPRECOMP_MHFU_CONTROLS");
@@ -578,7 +740,7 @@ void install_modern_controls() {
         return;
     }
     load_keys();
-    vcs::display_window_set_gameplay_mapper(&map_keys);
+    vcs::display_window_set_gameplay_mapper(&map_keys, true);
     g_enabled = true;
 }
 

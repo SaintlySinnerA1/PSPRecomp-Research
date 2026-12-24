@@ -2326,6 +2326,15 @@ bool stage_edit_lane() { return g_layout.lane; }
 bool stage_edit_lane_up() { return g_lane_up && g_ours != 0u; }
 bool stage_edit_has_layout() { return !(g_file.path.empty() && g_layout.empty()); }
 
+std::vector<std::uint8_t> stage_hits(const std::vector<std::uint8_t> &block, std::uint32_t was_at, std::uint32_t at, const std::vector<HitsTriangle> &extra,
+                                     const std::function<bool(const float *corners, const float *normal)> &drop) {
+    HitsEdit edit;
+    edit.extra = &extra;
+    edit.drop = drop;
+    std::uint32_t added = 0, dropped = 0;
+    return rebuild_hits(block, was_at, edit, at, added, dropped);
+}
+
 std::vector<std::uint8_t> stage_model_with_groups(const std::vector<std::uint8_t> &pmo, const std::vector<ExtraGroup> &groups) {
     return build(pmo, {}, [](float, float, float &) { return false; }, groups, {}).bytes;
 }

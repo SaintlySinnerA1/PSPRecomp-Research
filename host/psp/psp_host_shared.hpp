@@ -22,7 +22,9 @@ void host_run_click_navigator(bool gameplay);
 // The colour of a game's menu highlight, for the navigator: true for a pixel
 // of the selected item's marker. nullptr (the default) is Coded Arms' orange.
 using MenuHighlightColor = bool (*)(int r, int g, int b);
-void host_set_menu_highlight(MenuHighlightColor color);
+// text, when given, is the colour of a chosen word in a question ("[Yes] - No"),
+// looked for first: such a question can stand over a list with its own marker.
+void host_set_menu_highlight(MenuHighlightColor color, MenuHighlightColor text = nullptr);
 // A game's own pointer handling for menus it knows, tried before the
 // navigator's D-pad walk. Given the pointer (0..1 on the picture) and
 // whether it clicked, it returns kMenuPointerUnknown to leave the pointer to

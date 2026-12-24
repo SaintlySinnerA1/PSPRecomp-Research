@@ -61,6 +61,7 @@ $env:PSPRECOMP_CTRL_SCRIPT = $Script
 $env:PSPRECOMP_SAVEDATA_DIR = $saveDir     # never the real save
 $env:PSPRECOMP_HOST_INPUT = "0"            # the real keyboard and mouse cannot interfere
 $env:PSPRECOMP_WINDOW_HOLD = "0"
+$env:PSPRECOMP_MHFU_MODS_DIR = "0"         # the player's chosen mods do not change a test
 $env:PSPRECOMP_SHOT_DIR = $shots
 $env:PSPRECOMP_SHOT_EVERY = "$ShotEvery"
 $env:PSPRECOMP_SHOT_VBLANKS = $ShotAt

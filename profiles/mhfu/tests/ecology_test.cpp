@@ -1,4 +1,4 @@
-// The Living World's life between visits (host/mhfu_ecology.hpp), without the
+// The Living World's life between visits (mods/living_world/mhfu_ecology.hpp), without the
 // game. Areas 92..100 are day, 101..109 the same places at night.
 
 #include "../../../tests/host_check.hpp"

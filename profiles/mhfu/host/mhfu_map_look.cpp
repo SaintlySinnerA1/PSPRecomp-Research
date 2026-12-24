@@ -9,7 +9,8 @@
 #include "mhfu_map_look.hpp"
 #include "mhfu_lane.hpp"
 #include "mhfu_camera.hpp"
-#include "mhfu_map_parts.hpp"
+#include "mhfu_canteen.hpp"
+#include "mhfu_map_build.hpp"
 #include "mhfu_stage_edit.hpp"
 
 #include "lua/console_lua.hpp"
@@ -44,85 +45,6 @@ bool enabled() {
     }();
     return on;
 }
-
-struct Vertex { Vec p; float u, v; float light; };  // light 0..1, grey
-
-// Triangles in one of a mesh's materials, one group for each plane they lie in.
-class Group {
-public:
-    // room: the plane of the room's open side (all zero: none).
-    Group(const Bytes &pmo, int mesh, std::uint8_t material, const Plane &room = {}) : mesh_(mesh), material_(material), room_(room) {
-        for (std::size_t k = 0; k < 3u; ++k) scale_[k] = rf(pmo, 0x10u + 4u * k);
-        const std::size_t h = r32(pmo, 0x20u) + static_cast<std::size_t>(mesh) * 0x18u;
-        for (std::size_t k = 0; k < 2u; ++k) uv_scale_[k] = rf(pmo, h + 4u * k);
-    }
-
-    // A quad a b c d (in order round it), its front towards `inside`.
-    void quad(std::array<Vertex, 4> q, const Vec &inside) {
-        // Whole textures off the UVs, so they fit the format (0 up to twice the mesh's scale).
-        const float du = std::floor(std::min({q[0].u, q[1].u, q[2].u, q[3].u}) + 1e-4f);
-        const float dv = std::floor(std::min({q[0].v, q[1].v, q[2].v, q[3].v}) + 1e-4f);
-        const Vec e{q[2].p.x - q[0].p.x, q[2].p.y - q[0].p.y, q[2].p.z - q[0].p.z};
-        const Vec f{q[3].p.x - q[1].p.x, q[3].p.y - q[1].p.y, q[3].p.z - q[1].p.z};
-        Vec n{e.y * f.z - e.z * f.y, e.z * f.x - e.x * f.z, e.x * f.y - e.y * f.x};
-        const float length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-        if (length < 1e-3f) return;
-        const float side = n.x * (inside.x - q[0].p.x) + n.y * (inside.y - q[0].p.y) + n.z * (inside.z - q[0].p.z);
-        const float sign = (side >= 0.0f ? 1.0f : -1.0f) / length;
-        const bool room = room_.x != 0.0f || room_.y != 0.0f || room_.z != 0.0f;
-        Plane plane;  // the sky has none: the eye is never outside it
-        if (room) plane = {n.x * sign, n.y * sign, n.z * sign, 0.0f};
-        plane.d = plane.x * q[0].p.x + plane.y * q[0].p.y + plane.z * q[0].p.z;
-        // Beams a few units in front of a wall go with it.
-        auto part = std::find_if(parts_.begin(), parts_.end(), [&plane](const Part &p) {
-            return p.plane.x * plane.x + p.plane.y * plane.y + p.plane.z * plane.z > (plane.x == 0.0f && plane.y == 0.0f && plane.z == 0.0f ? -1.0f : 0.999f) &&
-                   std::fabs(p.plane.d - plane.d) < 12.0f;
-        });
-        if (part == parts_.end()) part = parts_.insert(parts_.end(), Part{plane, {}, {}, 0});
-        const auto first = static_cast<std::uint16_t>(part->count);
-        for (const Vertex &w : q) {
-            put16(part->v, uv(w.u - du, 0));
-            put16(part->v, uv(w.v - dv, 1));
-            const auto level = static_cast<std::uint16_t>(std::clamp(std::lround(w.light * 15.0f), 0l, 15l));
-            put16(part->v, static_cast<std::uint16_t>(0xF000u | level << 8 | level << 4 | level));
-            put16(part->v, position(w.p.x, 0));
-            put16(part->v, position(w.p.y, 1));
-            put16(part->v, position(w.p.z, 2));
-            ++part->count;
-        }
-        static constexpr std::array<int, 6> front{0, 1, 2, 0, 2, 3}, back{0, 2, 1, 0, 3, 2};
-        for (const int k : side >= 0.0f ? front : back) part->i.push_back(static_cast<std::uint16_t>(first + k));
-    }
-
-    void finish(std::vector<ExtraGroup> &out) const {
-        for (const Part &p : parts_) out.push_back(faced_group(mesh_, material_, p.v, p.i, p.plane, room_));
-    }
-
-private:
-    struct Part {
-        Plane plane;
-        Bytes v;
-        std::vector<std::uint16_t> i;
-        std::uint32_t count = 0;
-    };
-    std::uint16_t uv(float t, std::size_t k) const {
-        return static_cast<std::uint16_t>(std::clamp(std::lround(t / uv_scale_[k] * 32768.0f), 0l, 65535l));
-    }
-    // A position beyond the model's scale does not fit the format: it would
-    // land on the edge of it (a landscape meant for z 6264 stood at 6057, in
-    // front of the hall's camera).
-    std::uint16_t position(float t, std::size_t k) const {
-        const long v = std::lround(t / scale_[k] * 32768.0f);
-        if (v < -32768l || v > 32767l)
-            std::fprintf(stderr, "[map] mesh %d: %.0f on axis %zu is beyond the model's %.0f\n", mesh_, t, k, scale_[k]);
-        return static_cast<std::uint16_t>(static_cast<std::int16_t>(std::clamp(v, -32768l, 32767l)));
-    }
-    int mesh_;
-    std::uint8_t material_;
-    Plane room_;
-    float scale_[3]{}, uv_scale_[2]{};
-    std::vector<Part> parts_;
-};
 
 // ---- The village's sky ----
 // Mesh 0 is a cone over the village: an apex, and rim columns with four
@@ -253,54 +175,6 @@ void village_sky(const Bytes &pmo, std::vector<ExtraGroup> &out) {
 }
 
 // ---- Rooms ----
-// A wall over the floor line a-b, between two heights that may vary along it.
-struct Wall {
-    float ax, az, bx, bz;
-    std::function<float(float)> low, high;  // of the fraction along a-b
-    float u_size, v_size;                   // game units a texture is wide and high
-    float v_base;                           // the height where the texture's top row is
-    std::function<float(float, float)> light;  // of the fraction along, and the height
-    float step = 150.0f;
-    int rows = 2;
-};
-
-void wall(Group &g, const Wall &w, const Vec &inside) {
-    const float length = std::hypot(w.bx - w.ax, w.bz - w.az);
-    const int n = std::max(1, static_cast<int>(std::ceil(length / w.step)));
-    auto at = [&](float t, float h) {
-        const float y = std::lerp(w.low(t), w.high(t), h);
-        return Vertex{{std::lerp(w.ax, w.bx, t), y, std::lerp(w.az, w.bz, t)}, t * length / w.u_size, (w.v_base - y) / w.v_size, w.light(t, y)};
-    };
-    for (int k = 0; k < n; ++k)
-        for (int r = 0; r < w.rows; ++r) {
-            const float t0 = static_cast<float>(k) / n, t1 = static_cast<float>(k + 1) / n;
-            const float h0 = static_cast<float>(r) / w.rows, h1 = static_cast<float>(r + 1) / w.rows;
-            g.quad({at(t0, h0), at(t1, h0), at(t1, h1), at(t0, h1)}, inside);
-        }
-}
-
-std::function<float(float)> level(float y) { return [y](float) { return y; }; }
-
-// A flat strip of wood on a wall: a beam or a post (`grow` units wide, a
-// little in front of the wall; no thickness, as its sides would show from
-// the game's camera outside).
-void beam(Group &g, const Vec &a, const Vec &b, float width, float light, const Vec &inside, bool wall_along_x, float u_size, float v_size) {
-    const bool upright = std::fabs(b.y - a.y) > std::hypot(b.x - a.x, b.z - a.z);
-    const float length = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
-    // Across the beam: up for a level or sloping one, along the wall for a post.
-    Vec w{0, width * 0.5f, 0};
-    if (upright) w = wall_along_x ? Vec{width * 0.5f, 0, 0} : Vec{0, 0, width * 0.5f};
-    const int n = std::max(1, static_cast<int>(std::ceil(length / (v_size * 2.0f))));
-    for (int k = 0; k < n; ++k) {
-        const float t0 = static_cast<float>(k) / n, t1 = static_cast<float>(k + 1) / n;
-        auto at = [&](float t, float s) {
-            return Vertex{{std::lerp(a.x, b.x, t) + w.x * s, std::lerp(a.y, b.y, t) + w.y * s, std::lerp(a.z, b.z, t) + w.z * s},
-                          (s * 0.5f + 0.5f) * width / u_size, t * length / v_size, s > 0.0f ? light : light * 0.55f};
-        };
-        g.quad({at(t0, -1.0f), at(t1, -1.0f), at(t1, 1.0f), at(t0, 1.0f)}, inside);
-    }
-}
-
 // The hunter's house (meshes 18 to 21 of the village model): the wall on the
 // side of the game's camera (+x), under the edge of the roof that is there,
 // and the two corners beside it. Mesh 18's material 4 is the plaster of the
@@ -508,7 +382,7 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
 std::vector<std::uint32_t> find_pieces(const Bytes &model, std::uint32_t at) {
     std::vector<std::uint32_t> out;
     for (std::size_t p = kStreamWords * 4u; p + kMarkWords * 4u <= model.size(); p += 4u)
-        if ((r32(model, p) == kMark || r32(model, p) == kMarkTurned || r32(model, p) == kMarkScreen) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
+        if ((r32(model, p) == kMark || r32(model, p) == kMarkCanteen || r32(model, p) == kMarkTurned || r32(model, p) == kMarkScreen) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
             out.push_back(at + static_cast<std::uint32_t>(p));
     return out;
 }
@@ -585,6 +459,34 @@ void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
             drawn += now != 0u ? 1 : 0;
             continue;
         }
+        if (m.load32(mark) == kMarkCanteen) {
+            // Seen by the eye in front of it while the hunter is in the same
+            // room as the eye: else it would stand between the two.
+            const auto before = [&](std::uint32_t s) {
+                float p[4];
+                for (std::uint32_t k = 0; k < 4u; ++k) p[k] = std::bit_cast<float>(m.load32(mark + 4u + s * 16u + k * 4u));
+                return p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] > p[3];
+            };
+            const bool there = g_hunter_known && canteen_holds(g_hunter), from_hall = before(1u);
+            // A thing that stands free has no front: in sight from the hall too.
+            const bool free = m.load32(mark + 4u) == 0u && m.load32(mark + 8u) == 0u && m.load32(mark + 12u) == 0u;
+            const bool seen = free ? from_hall || there : before(0u) && from_hall != there;
+            float &shown = r.screens[piece];
+            // From the hall at once, as the walls there always were; the rest fades.
+            shown = from_hall || r.drawn < 0 ? (seen ? 1.0f : 0.0f) : std::clamp(shown + (seen ? fade_step() : -fade_step()), 0.0f, 1.0f);
+            if (!free && !before(0u)) shown = 0.0f;
+            const auto now = static_cast<std::uint32_t>(std::lround(shown * shown * (3.0f - 2.0f * shown) * 255.0f));
+            std::uint32_t with[kFadeWords] = {}, after[kFadeWords] = {};
+            fade(now, with, after);
+            const std::uint32_t block = mark - kStreamWords * 4u;
+            put(block + kPrimWord * 4u, now != 0u ? m.load32(mark + 36u) : 0x04030000u);
+            for (std::uint32_t k = 0; k < kFadeWords; ++k) {
+                put(block + (kFadeOn + k) * 4u, with[k]);
+                put(block + (kFadeOff + k) * 4u, after[k]);
+            }
+            drawn += now != 0u ? 1 : 0;
+            continue;
+        }
         const bool back = m.load32(mark) == kMarkTurned;
         bool seen = !back || level != 0u;
         for (std::uint32_t s = 0; s < 2u; ++s) {
@@ -618,7 +520,8 @@ std::vector<ExtraGroup> map_look_groups(const std::vector<std::uint8_t> &pmo, bo
         if (house) house_walls(pmo, out);
         else house_backs(pmo, out);
     } else if (size == kHallSize && r16(pmo, 0x1Cu) == kHallMeshes) {
-        hall_front(pmo, out);
+        if (canteen_on()) canteen_groups(pmo, out);
+        else hall_front(pmo, out);
     }
     return out;
 }

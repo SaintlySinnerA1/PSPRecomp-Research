@@ -2027,7 +2027,7 @@ to the first one, and RAM dumps confirmed both.
   - Type 13 at (5038, 5274) is Order Food.
   - Type 11 at (4640, 5430) is the Kitchen Board.
   - Type 12 at (5450, 5725) is the Felyne Comrade Board.
-  - Type 7 at (5428, 5495) is not identified yet.
+  - Type 7 at (5428, 5495) was not tried; in the Guild Hall type 7 is the Small Item Box (2026-12-24).
 - **Spots in the bedroom (stage066).** Type 5 at (2340, 640) is the bed
   ("Save Game Data"), type 6 at (2100, 1300) the item box, type 10 at
   (1900, 816) the bookshelf, and type 1 the two doors.
@@ -2326,7 +2326,7 @@ to the first one, and RAM dumps confirmed both.
 ## 2026-12-18: Modern keyboard and mouse controls (first mod)
 
 - **What:** a third-person PC layout in place of the PSP buttons
-  (`host/mhfu_controls.cpp`). In the field (village, halls, hunts) the
+  (`mods/modern_controls/mhfu_controls.cpp`). In the field (village, halls, hunts) the
   pointer is grabbed and the mouse always turns the camera; WASD moves
   relative to it (the game's stick already does). Left click △ (held for
   charges), right click R (guard, aim, charge), E ○, Space ✕, F interact
@@ -2660,7 +2660,7 @@ where you look, a key frees the cursor).
 
 The owner's brief ("MHFU PC: Living World Mod") starts with regions: one map's
 scenery, several regions with their own state, travel between them from camp,
-the quest clock running on. Built as `host/mhfu_world.cpp`, called from the
+the quest clock running on. Built as `mods/living_world/mhfu_world.cpp`, called from the
 adapter's `on_vblank`, off unless `PSPRECOMP_MHFU_LIVING_WORLD=1`. The model is
 the owner's Three Banners one: the region the hunter is in runs in the game
 itself; the others are records the module keeps and writes back on arrival.
@@ -2730,8 +2730,9 @@ Limits, for the next milestones:
   this quest's HP if the quest's monster is stronger or weaker), and its last
   area and position too if they are on this map (day 92..100 and night
   101..109 use different numbers).
-- A monster that leaves the game's list with HP left (the quest ending, a
-  capture) stays alive in the record. A kill is seen first, as HP 0.
+- A monster that leaves the game's list with HP left (the quest ending) stays
+  alive in the record. A kill is seen first, as HP 0; a capture by its count
+  (2026-12-23, "How a capture works").
 - Runs: lwsA (fresh, left South 150 and East 200; the menu offers the next
   region, so the trips went North, South, East, West) wrote the save. lwsB
   (a new quest from lwsA's save folder) found #2 at 150 and #3 at 200, no new
@@ -2821,7 +2822,7 @@ which is a research pass's reading not yet re-checked.
 
 ## 2026-12-19: Lively Pokke (walking villagers, hunters in and out)
 
-`host/mhfu_village.cpp`, on with `PSPRECOMP_MHFU_VILLAGE=1`. Every finding
+`mods/living_world/mhfu_village.cpp`, on with `PSPRECOMP_MHFU_VILLAGE=1`. Every finding
 below was checked by a run against a control that differs only by the
 switch under test (run names in brackets, local).
 
@@ -2936,7 +2937,7 @@ lobby_task loads.
 
 Same switch. Walkers became actors with task queues (walk, stand, talk,
 wait for the group, leave, come in), and a director per scene stages group
-scenes (host/mhfu_village.cpp, "The director").
+scenes (mods/living_world/mhfu_village.cpp, "The director").
 
 - **Gestures.** Lobby motion pack groups 0, 2, 4, 6 and 8 swept on a pinned
   hunter and a woman (vgest, vgestW; the sweep now holds the villager in
@@ -3759,7 +3760,7 @@ as they reach the GE) while the game's own camera stayed fixed. Now the
 game's own follow camera is turned: the mouse moves its eye round the
 hunter and up and down, the game draws, culls and steers the stick from
 that view, and W runs the hunter into it, as on a hunt
-(`host/mhfu_camera.cpp`). Where a stage has no follow camera the picture
+(`mods/modern_controls/mhfu_camera.cpp`). Where a stage has no follow camera the picture
 turn is still there; `PSPRECOMP_MHFU_VILLAGE_ORBIT=0` forces it (the
 control).
 
@@ -3838,7 +3839,7 @@ seed, 3011315004, `PSPRECOMP_MHFU_VILLAGE_LOG=10`) measured it: in 137 of
 30 (one pair at 1). Three hunters came in at the same spot (9640, -959,
 8300) and two in the hall at (4500, 4, 5700).
 
-**What changed** (`host/mhfu_village.cpp`, "Moving like people"):
+**What changed** (`mods/living_world/mhfu_village.cpp`, "Moving like people"):
 - *Lanes.* Each walk gets its own lane (14, 22, 30 or 38 units to the right
   of the route's line), so two hunters on one route walk side by side. The
   last point of a walk is not moved.
@@ -3903,7 +3904,7 @@ Witcher 3. Those cameras share a few things: the view eases after the mouse
 instead of snapping, the camera trails the character a little, it comes
 round behind a running character when the mouse is left alone, the wheel
 zooms, and a post between the camera and the character does not make it
-jump in. All five are in `host/mhfu_camera.cpp` now.
+jump in. All five are in `mods/modern_controls/mhfu_camera.cpp` now.
 
 **The pieces.**
 - *Ease.* The shown turn and tilt close 20% of the gap to the mouse's
@@ -4083,7 +4084,7 @@ task lasts):
   motion it blends from. The counter only runs while the game animates the
   villager (one far from the hunter stays at 0: the first sweep, chd1).
 
-**What changed** (`host/mhfu_village.cpp`):
+**What changed** (`mods/living_world/mhfu_village.cpp`):
 - *Pace.* A villager waits 4-15 s before its next thing (it was 0.3-4).
   The first version had a chat last 20-40 s (8-18); the owner, after the
   second play test, asked for "authentic", and at that length a chat ended
@@ -4951,7 +4952,7 @@ Regression `village_door` now also checks where he comes out.
 ## 2026-12-22: The lower lane
 
 A street of homes south-east of Pokke on land of its own
-(`host/mhfu_lane.cpp`; `PSPRECOMP_MHFU_VILLAGE_LANE=1` or `lane` in a
+(`mods/living_world/mhfu_lane.cpp`; `PSPRECOMP_MHFU_VILLAGE_LANE=1` or `lane` in a
 layout). Made from numbers with the village's textures; 19,846 triangles in
 14 groups, 1478 floor triangles and 636 walls, built once per load in about
 40 ms offline.
@@ -4987,7 +4988,7 @@ village it is the game's own.
 and its camera never looks there; the lane's does. Snowy slopes run from the
 height of the shelf under the village (y -2750) to the mountains' feet.
 
-**People** (`lane_people` in `host/mhfu_village.cpp`).
+**People** (`lane_people` in `mods/living_world/mhfu_village.cpp`).
 - **The game keeps 20 people in the village** (the list at 0x09B23B3C). The
   plan's five hunters already fill it, and records added after them never
   show: in run lr1, with 23 records, the list held 20 and the added
@@ -5024,7 +5025,7 @@ MHFU 38/38 (sweep tag lane1).
   `PSPRECOMP_MHFU_VILLAGE_CROWD=20` and 34 records, going into the house ends in
   a read of 0x250 in the spawner (0x09ADB96C; scene `village_crowd`, run
   vc20). Never add records past 20 without the second list.
-- **`host/mhfu_people.cpp`** keeps whoever is past 20 on a second list and
+- **`mods/living_world/mhfu_people.cpp`** keeps whoever is past 20 on a second list and
   hooks five of them (add, step, clear, freeze, mark). The clear runs the
   game's own function over our list first, 20 at a time. The game looks for
   someone to talk to by index 0 to 19, so people the mod added change places
@@ -5396,7 +5397,7 @@ MHFU 38/38 (sweep tag lane1).
 
 - The owner's idea: "I love this armor set! ... Had to pay extra", and the
   same for hunts, food and places, so that a player hears the world is alive.
-  `host/mhfu_talk.cpp` makes the lines from what is true of the speaker now
+  `mods/living_world/mhfu_talk.cpp` makes the lines from what is true of the speaker now
   (its set and what it cost, its last hunt and how that went, who is laid up,
   what a stall sells, the springs); `mhfu_talk` in CTest checks that each fits
   the box and is true.
@@ -5631,13 +5632,13 @@ place on a ring round the monster, often 10 s away. Now it shoots from wherever
 the shot is good: 24 shots in `field_ranged` instead of 10.
 
 **Every monster is such a clock,** so nobody has to write tables (the owner did
-not want to work on each of them). `host/mhfu_moves.cpp` learns, for each move of
+not want to work on each of them). `mods/living_world/mhfu_moves.cpp` learns, for each move of
 each monster, when its first blow comes, which move it came out of, and for 72
 places round the monster (12 ways, 6 distances, seen from where the move began)
 the first vblank an attack is there. One sighting is enough. Left to itself with
 an empty book (`PSPRECOMP_MHFU_FIELD_BOOK=0`) it found the four attacks of the
 Giadrome in the table above, with the same vblanks. The start book
-(`host/mhfu_moves.inc`) is what test runs learnt, packed by
+(`mods/living_world/mhfu_moves.inc`) is what test runs learnt, packed by
 `profiles/mhfu/tools/moves_to_inc.js`; what the player's hunts add is in
 `LivingWorld/moves.txt`.
 
@@ -5710,3 +5711,295 @@ what is said is a hunt that was lost, so a change of the odds does not break it.
 - Take the back view: from the front a bowgun was "seen" that was not there.
 - Switches: `PSPRECOMP_MHFU_VILLAGE_ARMS=0` (control of `village_guild_gear`),
   `PSPRECOMP_MHFU_VILLAGE_WARDROBE=3,N` lines up hunters with hairs from N on.
+
+## 2026-12-23: How a capture works
+
+- **Counted** a halfword per kind from 0x09A06250, right behind the 90 of the
+  kills (0x09A0619C). Kind 77 went 0 to 1 in both captures dumped, and stayed 0
+  for one trapped but not caught (runs cap_j, cap_k, cap_f). The monster keeps its
+  health and stays in the list; its action (+0x324) is 0x414.
+- **The rule** (0x09AC7A08, 0x09AC85F8, 0x09AD8458): a Tranq Bomb adds 80 to
+  +0x44C; at the limit (+0x450, a Giadrome's 100) bit 1 of +0x522 is set. Then, if
+  it is trapped (+0x5F2 a Shock Trap, 5 while it holds; +0x5F0 is read as the pit)
+  and its health is at most (its kind's ratio + 0.1) of the full (a Giadrome's:
+  30%; less in some states), +0x521 turns to 1 and it is caught seconds later. If
+  not, the bit is cleared and the drug is lost.
+- **A guild hunter's blow in between woke it**, two to forty vblanks after
+  +0x521 turned (cap_b1 to b3): with a party there the player could catch nothing.
+  They now hold back from then on.
+- Items: 74 Tranq Bomb, 78 Pitfall Trap, 79 Shock Trap, 42 Tranquilizer. The item
+  bar moves with L held first, then circle: `PSPRECOMP_CTRL_STEPS` takes "A>B" for
+  that. Bombs fly far: the hunt autopilot with square as its attack hits, a walk
+  to a fixed spot does not.
+- A fight plays out differently each run: wait for the trap's byte, not a vblank.
+- Regression `field_capture`; `PSPRECOMP_MHFU_CAPTURES=0` is its control;
+  `PSPRECOMP_MHFU_FIELD_LOG=0` logs trap, drug and condition.
+
+## 2026-12-23: Names over heads, and the paper of the quest pages
+
+- **The sheet of signs**: 256 x 256, 8 bit, swizzled, at 0x09156BA0, colours (32
+  bit) at 0x09166BB0. The same in the village, the house and the hall. The quest
+  paper is at (88, 96), 131 x 128; button signs in the top row; the green band of
+  the hints at (224, 138). The host reads it from memory as the game runs.
+- **The camera's angle** is at +0x0C of the camera block (0x089CBD04 points to
+  it): the whole vertical angle in radians, 1.011 in the village, 0.930 in the
+  hall. The 30.0 at +0 is not it: with that everything stood 2.05 times too far
+  from the middle. Checked against the matrix of the village's own draw
+  (`ge_gpu_backend_watch_model`): 245.7 up, 247.5 across, centre (240, 136).
+  `camera_to_picture` (mhfu_camera.cpp) has it, with the mouse camera's turn.
+- The board on the hall's wall does nothing in the game when one plays alone
+  (run qb3), so square is free there. With someone standing near, square talks to
+  them; the list waits 14 vblanks for 0x09B100C8 before it opens.
+- **Test shots do not show what the host draws over the picture.** Take the
+  window (PrintWindow, flag 3), and call SetProcessDPIAware first, or the right
+  and bottom fifth are cut off.
+- A change to the guild's dice changes what every seed gives. The scenes' seeds
+  were found again by running mhfu_guild.cpp alone over thousands of seeds (seconds)
+  instead of the game. `field_party` failed with seed 7 only because all three
+  dodged every blow; seeds 8, 11 and 21 passed.
+
+## 2026-12-23: A room more for the Guild Hall
+
+- **The hall's floor to stand on is one flat sheet** from z 0 to 20040; only the
+  invisible walls end it. The line across the way out is at z 5772 (x 3883 to
+  4787), another in the dark at 6095. With those gone the hunter
+  walks on, and the room needs walls but no floor of its own.
+- **Its model ends at z 6057**, the most its 16 bit positions can hold (scale
+  6057). Blocks beyond are written with float positions (VTYPE 0x1200119A, 20 bytes
+  a vertex), in the same model; the game draws them like its own.
+- **The camera** follows only inside a zone, as in the village: the record at
+  *(0x09999900), its area at +0x18, four corners' x then z (x 2858 to 7464, z 2220
+  to 7938). Past it the picture is fixed at (4322, 140, 6188). The zone is
+  made wider only while the hunter is in the room, so in the hall it is the
+  game's.
+- **The way out** is a spot of the stage, record 5 at 0x09D63518 (24 bytes; type 1,
+  z at +12). Moved to the new door, it leads to the village as before, and the
+  next visit loads it anew. The prompt takes about 150 vblanks to come up; square
+  before that does nothing (run hx1).
+- **A wall between two rooms** has a face to each side, drawn only while the eye
+  and the hunter are in the same room: else it stands between the two. Where the
+  rooms meet, "in the hall" must be decided at the wall itself. 50 units short of it,
+  a turning camera showed the wall's dark back for a few frames.
+- The hall's views stay the same: ten shots of a walk through it, with and
+  without the room and once more without. With and without differ by exactly as
+  much as the two without (fires and people move), but for the prompt.
+- The hall's furniture is laid out again from the player's own game: its triangles
+  are read out of the model by the box they stand in.
+- **Frame time** (runs hf1, hf0, nothing else running, one run each, uncapped): in the
+  room with people eating 12.1 ms a frame (median 15.6, p99 30.4); by the quest board
+  without the room 7.1 (8.1, 16.6). Not the same spot, so not the room alone.
+
+## 2026-12-23: Fire and light in the dining room
+
+The room's first look was even light on bare walls (the owner: "It looks boring,
+no?"). What changed it: light with a place, fire, the hall's own things.
+
+- **Which picture a piece has**: a group's material counts from its mesh's first,
+  then goes through the remap table (+0x28, a byte each) to the material table
+  (+0x30, 16 bytes; the texture at +8). Without the remap every piece was drawn
+  with a wrong picture offline.
+- **The hall's flames are not in its model**, but their pictures are in its
+  textures: 26 is sixteen flames, 24 a round glow. The model record holds, at
+  +0x24, a table of eight GE words for each texture (+0x28 the count, 29): TPSM,
+  TBP0, TBW, TSIZE, CLUT. A block of ours copies them into its own stream, flushes
+  the texture cache, adds to the picture (DF0000A2, both factors FFFFFF) without
+  writing depth, and puts all back. Its corners are written once a vblank to face the eye.
+- **Light by place**: each corner's colour is a dim, cool ground light and what each fire
+  gives by its distance. The hall's moved furniture keeps a share of its baked light.
+- **Things on a wall between two rooms** hide with it; free ones do not.
+- **Felynes in the hall**: village record 12 works there, also walked by its script
+  route. Its own talk (type 0x0C) has no words in the hall: a "?" that button presses did
+  not close. As type 0x13 it talks, with our lines. A Felyne has no record number
+  at +0x481 (one of record 10 held 5), so the two are known by where they are.
+- The game shows 20 people at most: with the two Felynes two fewer hunters come in.
+- **Speed** (one run each, 601 vblanks, a machine with nothing else running): 11.4 ms a vblank
+  on average in the room, looking back at the hall, against 7.0 by the quest board
+  with the room off; a drawn frame's list 18.9 ms at the median and 28.0 at worst,
+  against 10.6 and 15.5. The limit is 33. The plainer room before it had 12.1 on
+  average. The two places differ in what is in view, so this is the cost of
+  standing there and not of the room alone. A frame has 16,170 draws
+  there; the room adds 224 groups to the hall's model.
+
+## 2026-12-23: The player sits in the dining room
+
+- **Seats are spots of the stage, type 8**: records 1 to 4 of the hall's table at 0x09D63590 (24 bytes: u16
+  number 0-3, u16 type, x, y 25, z, radius 75, facing 0xC001 or 0x4000), two on each side of the hall's table.
+  In reach the bar reads "□ Sit Down", seated "□ Stand Up"; seated, the hunter
+  holds a mug, and ○ and ✕ play drinking gestures. That is all the game's own.
+- **A longer table did not work here.** The header word 0x09D63680 pointed at ours
+  (seen in a RAM dump at the seat, 12 seats more), and there was no prompt. The copied houses'
+  doors do work that way, but their table is in place before the village starts.
+  Likely the game keeps what it found when the stage loaded; what it keeps was not looked for.
+- **The records themselves are read live** (the way out moves so too), so the game's four seats go to
+  the table nearest the player. A seat one of our people has, or walks
+  to, gets radius 0: no prompt. Our people leave out a seat the player is within 90 of.
+- Regression `hall_seat`: seated, a walk gets nowhere; stood up, it goes. Control `PSPRECOMP_MHFU_HALL_SEATS=0`.
+
+## 2026-12-24: The last stop before a hunt
+
+- **The Guild Hall has an item box of its own.** Spots 7 and 6 of the hall's table (0x09D63590, see
+  the entry before this one) are type 7 at (5150, 4570), r 100, "□ Open Small Item Box" (as the
+  house's, but Change Equipment is greyed out), and type 2 at (5412, 4459), r 200, the
+  north door. Walked to on a save with no quest taken: the box's prompt and menu came, the door gave
+  no prompt. The village has no box outdoors.
+- **Our hunters use it.** A party done in the hall gathers by the box, each kneels
+  at (5150, 4655) for 4 to 8 s (lobby motion 643; 649 looks the same from behind), then all go out by the north door
+  (5412, 4440), which nothing blocks for them.
+- **When to ask whether the box is free:** the first version asked as soon as a party was done, about 1,700
+  vblanks before it got there in the test, and one knelt beside the player who had come to the box
+  meanwhile. Now it is asked again on the spot (run `bxp`: the player stays at the box, they
+  wait 3,600 vblanks behind and go without packing).
+- Regression `hall_box` (`PSPRECOMP_MHFU_VILLAGE_BOX=first`: whoever comes in goes straight to the box; else it is
+  minutes away). Control `=0`. Without the switch it was seen in `hall_lively` (one
+  hunter, before vblank 24,000).
+
+## 2026-12-24: The wheel never moved the item bar
+
+The controls' leftovers: items by wheel and number keys, a modern gamepad, a
+bow aimed with the mouse, menus without a green bar.
+
+- **L and circle in one press do nothing.** The game scrolls the bar only after L has
+  been held alone for 8 of its frames (a lead of 4, 8 or 12 vblanks fails, 26 works;
+  Pokee's README says the same). With the weapon out the press was an attack
+  (action 1405): the old wheel made the hunter swing.
+- **So the slot is written.** The chosen pouch slot is the u16 at hunter +0x648; an item is on the bar
+  when bit 0 of byte 1 of its 24-byte record at 0x0899D2B8 is set (both known from Pokee). Writing the
+  slot during a drink still uses up the item that was started. Keys 1 to 4 use the first four
+  items of the bar, each key the same item all quest; the weapon goes away first, and an attack, a
+  roll or a guard calls it off (`mhfu_item_bar_rules.cpp`, unit test `mhfu_item_bar`).
+- **The bow was never aimed by the mouse.** With R held the D-pad moves its line and the
+  stick walks, so the aim sent through the stick (2026-12-18) was lost or walked the archer off.
+  Aim is written now: heading +800 and facing +500 (u16, 65536 a turn, growing to the left), pitch the
+  i8 at +1662 (34 units a step, up is +). Exact: 0.02 rad for 61 vblanks gave 12,725 units.
+- **An aim starts where the camera looked before the press**: the game swings its own camera the
+  moment R goes down. It turns to the view once a press, or it drifted 4 degrees a shot.
+- **Gamepad**: the layout needs the triggers and both sticks, which the shared window kept to itself;
+  a mapper can now ask for them (`GameplayKeys::pad`). Coded Arms does not and is as it was.
+- **"[Yes] - No"** marks the answer with red letters (255, 65, 80), and shops keep the
+  list with its green bar behind the question. The pointer walked that list instead, so a click on No
+  did nothing. The red word is looked for first now (`host_set_menu_highlight`, second colour).
+- **The item box's grid** marks a square with a frame that pulses from teal to white, so it is not looked for
+  in the picture. Its cursor is a u32 at 0x09B1A988 (page * 100 + row * 10 + column), the
+  same in the house and in the Guild Hall; 0x09B1A978 and 0x09B1A980 are 1 while it takes the
+  buttons and 0 once the next list is open. Found by moving it (right, right, down,
+  left, R: 0, 1, 2, 12, 11, 111) and comparing RAM dumps.
+- **`field_ranged` failed once (9 hits of 12)** and passed three times on the same build. Its runs
+  follow the clock's dice, 9 to 25 hits by the time of day; the scenario has a fixed clock now, and two
+  runs gave the same 21, 20 and 20.
+
+Regressions `item_bar`, `aim_keys`, `pad_village`, `click_no`, `box_mouse`. Controls, all failing as they
+should: `PSPRECOMP_MHFU_ITEM_BAR=0`, a key file with `face_camera = off`, no right stick,
+`PSPRECOMP_MHFU_MENU_ANSWER=0`, `PSPRECOMP_MHFU_BOX_MOUSE=0`.
+
+## 2026-12-24: A mod manager
+
+The owner's idea: "Something that we can turn on and off ... this way, it ain't hard
+to know what's what". Each part of the mod had a switch, but in the launcher's
+script and under names only a developer knows.
+
+- **A file and a list.** `mods.ini` beside the executable, read before anything of the game starts
+  (`install_early`), becomes the switches each part already reads once. So nothing in the parts changed, and a part
+  that is off is not there at all. F3 shows the list over the game, with the mouse, the arrows or
+  the gamepad (`mhfu_mods.cpp`, `mhfu_mods_panel.cpp`; rules and unit test without the game, `mhfu_mods`).
+- **A change counts from the next start**, since the parts read their switch once; "Restart now" does
+  it. The new game waits for the old one to end before it reads any file, and the switches the
+  old one had set from the file are taken away first, or the new one would take them for the
+  launcher's. Off the title screen it asks once more: unsaved play is lost.
+- **A switch from outside wins** and the list says "set by launcher". Test runs read no file
+  (`PSPRECOMP_MODS_FILE=0` in `run_game.ps1`), or the player's choices would change them.
+- **Modern controls and the free camera are one mod.** With `PSPRECOMP_MHFU_MOUSE_CAMERA=0` alone the
+  keys stopped working: the camera's vblank runs them. Off together, the PSP's own controls are back.
+- **Wrong turn:** the test shots showed no list, which looked like a drawing fault. They are copied before
+  the mod HUD is drawn (docs/TESTING.md says so); the window itself had to be photographed.
+- **Two mods, not eight.** The first list had a line for every part. The owner, the same day: "the whole mod we did
+  should just be under living world. And the new controls ... another. So just 2 mods". A mod is what
+  a player calls one, not what has a switch; the parts keep theirs for tests. The backgrounds fill
+  what only the free camera sees, and the lane has some too, so they are there while either mod is on.
+- Regression `mods_list`. Control `PSPRECOMP_MODS_FILE=0`. Tried besides: both on (lane, people, guild and dining
+  room all named in the log), both off (none of them), both turned round at the title and
+  restarted; and from the PSP's controls F3 and a click turned the modern ones on again.
+
+## 2026-12-24: MODS in the Game Menu, and a folder for each mod
+
+The owner, of the F3 list: "Modding section should be a part of the actual Main
+Menu on the start instead. And each mod is listed as active/inactive, just like
+modern games. Separate folders for each mods too". The F3 list and `mods.ini`
+of the two entries above are gone.
+
+- **The Game Menu** is 0x09A61568 in demo_task: step at task + 28 (2 listens), cursor at
+  [0x089CC558] + 1176, moves in 0x08A62D94, choices in 0x08A62D8C. It moves the cursor and wraps it at
+  6 itself (Pokee had read this part). For a seventh line between the fourth and fifth, the
+  cursor is 6 there, and the game is handed a cursor from which its own move ends right: 7 and "up"
+  comes to 6, because up only looks for less than none. So the sound and the timing are the game's. The rule has a
+  unit test that walks round both ways.
+- **The drawing**: six calls of 0x0889198C (printer, x, y, edge, colour, text, 2, 2), 32 apart from y 70, and the green bar
+  0x08831F3C. Both are wrapped and move only what this menu draws (by return address); seven lines stand 29 apart.
+- **The page is made of the game's own pieces**, read from option_task: 0x088915B0 prints with a colour
+  number (0 white, 3 green, 9 grey; 7 is pink), 0x08890DE8 sets the letters' size,
+  0x088920A8 also takes `~B01` (cross) and `~B00` (circle) and keeps the colour of the line before,
+  0x0882DCA0 draws the frame, 0x08883988 plays sound 114 (move), 115 (choose) or 20 (back).
+- **The painted title** is a list of places on a sheet, 24 x 24 a letter, ended by FF FF (0x09C1B688, a list a page,
+  by language). M, O, D and S are among the letters of the other titles, so "MODS" is painted by the game too.
+- Being the game's own drawing, the page is in the test shots, which the F3 list never was, and the mouse works on
+  it without a line of code: the pointer looks for the green bar.
+- **Folders.** `mods/<id>/mod.ini` beside the executable, `active = yes` or `no`; no folder, not
+  installed; no `mods` folder at all, both are made with the defaults. The keys moved to
+  `mods/modern_controls/keys.ini`. The code moved to `profiles/mhfu/mods/<id>`. The shared
+  host looks for Lua mods in the same `mods` folder (those with a `mod.lua`), which goes well together.
+- **Going back restarts the game if something changed.** Nothing is unsaved in the Game Menu, so nobody has to be asked.
+- **Wrong turn:** the first run with a test folder moved the player's own key file into it. It was put back,
+  and only the player's own folder takes the old file now.
+
+Regression `mods_menu` (mouse and keys, back, then CONTINUE into the village). Control
+`PSPRECOMP_MHFU_MODS_DIR=0`, which is also what every test run has: the game's six lines where they were. By hand: OPTIONS, DOWNLOAD
+and DATA INSTALL open their own screens with the seventh line there; both mods turned round and restarted; one folder missing.
+
+## 2026-12-24: More than 20 people in the Guild Hall
+
+- **The second list worked here already** (`mhfu_people.cpp` hooks lobby_task's functions, which the hall uses too); the hall's
+  own plan stopped at 20. Eight more hunters pass through now (`PSPRECOMP_MHFU_HALL_CROWD`, 0 to 12): two parties stand
+  about and talk when the player comes, the others come in later.
+- **Where they stand** was read off a plan of the hall's walls (its collision triangles, from a RAM dump, drawn from above): two of
+  the old meeting places lay in the walkways and one before the item box. Four new ones are out of the way: the corner by the hall,
+  beside the first table, before the kitchen, and off the hearth.
+- **A party that finds the board or the counter taken** talks somewhere free first. A place counts as taken in the hall
+  too when one person stands there, as in the village.
+- **One got stuck for 7 s** (run hc2): the way to the item box led through those reading the quest board. A
+  point behind their backs is on the way now, and the direct link is gone.
+- **An empty seat that would not take the player** (`hall_seat`): a party kept its seats from the moment it came in, minutes before
+  its meal. It chooses the table now when it goes there.
+- **Who is behind the wall is not drawn** (`mhfu_canteen_wall.hpp`): the box round a person, seen from the eye, is laid on the wall
+  between the two rooms, and is hidden if no doorway or window shows any of it. Unit test: of 21,213 clear lines through an opening none is hidden.
+- **Speed** was the real limit: see the next entry.
+- **The hall's dice are put back** after the eight are made: they had shifted what the whole village did, and
+  `village_lane_people` missed its woodpile.
+- **A test that named an outfit** (`village_return`) had failed unseen since the hunters' gear changed on 2026-12-23; the commit before
+  this one fails the same way. It asks for any armoured body now. A scene not run for eight commits is not known to pass.
+- **Wrong turn:** the first run "out and in again" had only gone out: `n` at its end was the village's. The regression
+  now asks for the hall's own number after the second way in.
+
+## 2026-12-24: Nine draws in ten were strips that could be one
+
+With eight more hunters the dining room's busiest view took 27 ms a picture on average, 1% of them over the 33.3 there are.
+`[ge-phase]` showed why: 21,529 draws of 7 vertices each, and the cost is per draw.
+
+- **`PSPRECOMP_GE_JOIN_CENSUS=<vblank>`** counts what stands between two draws. 91.3% were a strip straight after a strip with *nothing* between.
+  The reader joined runs of triangle lists only, which VCS has; MHFU's models are strips.
+- **Now a run of indexed strips (and lists among them) is one list** (`host/psp/ge_join.hpp`, `render_ge_joined`): the same
+  triangles with the same corners, in order, so also the same picture. Only on the hardware-transform path, not
+  for through, clear or morph draws. Shared code, on for every game; `PSPRECOMP_GE_JOIN_STRIPS=0` is the control.
+
+| Dining room, 8 more hunters, one game, vblanks 7400-8000 | One by one | Joined |
+|---|---|---|
+| Draws a picture | 21,529 | 1,823 |
+| Drawing work a picture (`ge_us`) | 29.5 ms | 7.3 ms |
+| A vblank, average / 99th percentile | 15.7 / 37.5 ms | 8.4 / 10.8 ms |
+
+Whole scenarios, three side by side: hunt 72 s for 126, aimbow 74 for 143, bigmonster 116 for 213, quest1 80 for 137.
+
+- **Exact.** Unit test `ge_join`: 20,000 random runs against the single draws. Pictures: craft and three of quest1 have no pixel different.
+  Others differ, and by as much between two joined runs (flames, birds and light follow real time). One did not at first: a Felyne in
+  `village_orbit`, 0 pixels between two joined runs, 1,709 against the old way. Two runs of the *old* way
+  then differed by 4,005 in the same place, so that is time too.
+- **Lesson:** ask what stands between the draws before making each one cheaper. The work of 2026-12-21 took a draw's cost down
+  by a third, five changes in all; this took away nine draws of ten.

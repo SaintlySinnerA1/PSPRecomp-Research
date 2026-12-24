@@ -16,6 +16,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 |---|---|
 | `PSPRECOMP_STOP_VBLANK=N` | Stop after N vblanks (60 per second of game time). A completed run reports `Runtime stopped: VBlank diagnostic stop at N`. A scheduler deadlock fails the regression |
 | `PSPRECOMP_CTRL_SCRIPT="v:buttons[:frames[:lx:ly]];..."` | Press PSP buttons at given vblanks (mask values in [PORTING_PLAYBOOK.md §10](PORTING_PLAYBOOK.md#10-input-and-testing)); `lx:ly` (0..255, 128 centre) holds the stick for the same frames |
+| `PSPRECOMP_CTRL_STEPS="cond:buttons[:frames];..."` | Presses that wait for the game: `+N`, `@N` or guest memory (`0x090BDCA2.8=5`), in order. `A>B` as the buttons holds A and taps B in the middle; the hunt autopilot is silent meanwhile. Logs `[steps]` |
 | `PSPRECOMP_WALK="start@x,z;x,z;u<vblank>"` + `PSPRECOMP_WALK_CAMERA=ptr` *(MHFU)* | Walk the player through world waypoints: the stick is recomputed every vblank from a camera block (eye at +0x20, target at +0x30). `u<vblank>` waits. `gX,Z` walks there by navmesh route (games with the `worldmesh` capability; ends early if the area changes). Logs `[walk]` reached / stuck |
 | `PSPRECOMP_NAV_FLOOR_NY`, `_STEP`, `_CLIMB`, `_DROP` | Navmesh overrides: the least floor normal y (0.7), the step height (45), ledge climbs and drops (the game adapter's `movement_limits()` sets the defaults; MHFU: drop 1500, no climb) |
 | `PSPRECOMP_GATHER=<vblank>` + `_BUTTON`, `_TOOL_BUTTON`, `_TAPS` (8), `_KINDS` (`p` plant, `m` mining, `b` bug, `o` other), `_ROAM=N`, `_HOME=area` | Gather autopilot (games with the `gather` capability): route to the nearest wanted point, tap until it is used up, then the next. `_TOOL_BUTTON` is tapped instead at mining and bug points (default `_BUTTON`). `_ROAM` takes N exits to explore further areas (games with `landmarks`); `_HOME` walks back to that area at the end. Waits for the walk and the hunt. Each area visit logs every gather point and landmark spot with the game's type number. Logs `[gather]`. MHFU: `_BUTTON=0x2000` (○, plants), `_TOOL_BUTTON=0x8000` (□, with the pickaxe or bugnet selected) |
@@ -125,8 +126,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks: the hunt camera's yaw and the village free camera's turn and tilt |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |
 | `PSPRECOMP_MHFU_CONTROLS=psp` *(MHFU)* | The PSP layout instead of the modern keyboard and mouse one (right-drag turns the camera) |
-| `PSPRECOMP_MHFU_KEYS=<path>` *(MHFU)* | The key file to use instead of `mhfu_keys.ini` beside the executable (written with the defaults if missing) |
-| `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `mhfu_keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. `vblank:Click@u,v:0` and `vblank:Hover@u,v:0` are a mouse click or pointer move on the picture (u, v 0..1). The wheel cannot be scripted |
+| `PSPRECOMP_MHFU_KEYS=<path>` *(MHFU)* | The key file to use instead of `mods/modern_controls/keys.ini` beside the executable (written with the defaults if missing) |
+| `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. `vblank:Click@u,v:0` and `vblank:Hover@u,v:0` are a mouse click or pointer move on the picture (u, v 0..1). The wheel cannot be scripted |
 | `PSPRECOMP_MHFU_CONTROLS_LOG=1` *(MHFU)* | The PSP buttons and stick the modern layout sends, on each change |
 | `PSPRECOMP_MHFU_HUNTER_DUMP=v1,v2,...` *(MHFU)* | The followed hunter's first 0x800 bytes as hex at those vblanks, for RAM diffs |
 | `PSPRECOMP_INPUT_DIAG=1` | Pad state the game reads |
@@ -138,6 +139,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_FPS_LOG=1` *(CA)* | Game frames per real second |
 | `PSPRECOMP_GUEST_PROFILE=1` (+ `_FILE`) | Sample which guest functions take host time (`re/host_profile.js` summarises by function; `tools/host_lines.js` by source line, with a host built with `-DPSPRECOMP_HOST_LINE_TABLES=ON`) |
 | `PSPRECOMP_GE_ASYNC_TRACE=1` | With the GE on its own thread (`PSPRECOMP_GE_ASYNC=1`, MHFU's default; `=0` turns it off): one line per GE worker event and thread switch, kept in memory and printed at exit |
+| `PSPRECOMP_GE_JOIN_CENSUS=<vblank>` | From that vblank on, count what commands stand between two draws, and print the commonest at exit: draws with nothing between could be one |
+| `PSPRECOMP_GE_JOIN_STRIPS=0` | Draw each strip of a run by itself again instead of the run as one triangle list (`host/psp/ge_join.hpp`); for an A/B of pictures or timing |
 | `PSPRECOMP_GE_DECODE_CENSUS=1` | At exit: vertex-decode time per GE vertex format, split into a cost per draw and per vertex |
 | `PSPRECOMP_GE_FAST_SKIN=0`, `PSPRECOMP_GE_FAST_SKIN_CHECK=1` | Turn off the fast decode for skinned and plain models (the control), or decode every vertex both ways and count differences |
 | `PSPRECOMP_GPU_DRAIN_DIAG=1`, `PSPRECOMP_GPU_TIMING_DIAG=1` | GPU-side timing |

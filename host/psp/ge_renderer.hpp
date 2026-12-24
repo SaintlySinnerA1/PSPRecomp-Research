@@ -1,10 +1,13 @@
 #pragma once
 
+#include "ge_join.hpp"
 #include "psprecomp/guest_memory.hpp"
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace vcs {
 
@@ -129,6 +132,27 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
                          std::uint64_t camera_state_revision = 0u,
                          std::uint64_t lighting_state_revision = 0u,
                          bool collect_diagnostic_stats = true);
+
+// A run of indexed triangle lists and strips with no state command between
+// them can be drawn as one triangle list. Models are stored as hundreds of
+// strips of a few triangles, and each draw costs far more than its triangles.
+// ge_joins_draws: whether this state takes that way (the hardware-transform
+// path only; PSPRECOMP_GE_JOIN_STRIPS=0 never). render_ge_joined: draws the
+// run, each word the data of one PRIM (type << 16 | count), 3 or 4; the
+// triangles, their corners and their order are those of the single draws.
+[[nodiscard]] bool ge_joins_draws(const std::array<std::uint32_t, 256> &commands);
+bool render_ge_joined(psprecomp::GuestMemory &memory,
+                      const std::array<std::uint32_t, 256> &commands,
+                      const GeTransformState &transform,
+                      std::uint32_t vertex_address,
+                      std::uint32_t index_address,
+                      std::span<const std::uint32_t> primitives,
+                      GeRenderStats &stats,
+                      std::string &error,
+                      std::uint64_t draw_state_revision,
+                      std::uint64_t camera_state_revision,
+                      std::uint64_t lighting_state_revision,
+                      bool collect_diagnostic_stats);
 
 // Time spent inside the per-fragment pixel loop, and the triangles that reached
 // it, since the last reset.  Only accumulated when PSPRECOMP_GE_PHASE_DIAG is

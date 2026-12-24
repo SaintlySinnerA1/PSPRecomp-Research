@@ -39,6 +39,10 @@ constexpr int kHelp = 100;                // a tenth of the monster's health is 
 constexpr int kLaidUp = 900;              // hurt badly: not seen for this long
 constexpr int kRankLevels = 10;           // gear levels to a rank: 0-9 low, 10-19 high, 20-29 G
 constexpr int kTopLevel = 3 * kRankLevels - 1;
+constexpr int kPacking = 900;             // between saying it leaves Pokke and leaving
+constexpr int kGapLeast = 3600, kGapMost = 3 * 3600;   // how long a place stays empty
+constexpr int kMourned = 6 * 3600;        // so long people speak of one who is gone
+constexpr std::size_t kGoneKept = 200;    // in the guild's list; the oldest go first
 }  // namespace guild
 
 // What the player did when they met on a hunt (the owner's design: the
@@ -53,10 +57,20 @@ struct GuildMemory {
     int fell{0};             // how often it was carted itself
     long long at{0};         // when it was over
     Company player{Company::None};
+    bool caught{false};      // won, and the player caught it: not slain
 };
+
+// How a hunter's days in Pokke end (the owner, 2026-12-23: "we could make them
+// die", and "follow the lore of this village"). The game's own: a small village
+// guarded by skilled hunters, who come for fame and fortune in the Snowy
+// Mountains; its last hunter lives there still, retired by an injury. So one
+// may die, or never hunt again; who has made a name moves on to a bigger town.
+// Their number never grows: a beginner comes only when a place is free.
+enum class Fate { None, Died, Invalid, Moved };
 
 struct GuildHunter {
     int id{0};
+    std::string name;        // one word, no two alike among those the guild has on its list
     int party{0};
     bool female{false};
     std::uint32_t look{0};   // which of the sets of its level it wears
@@ -78,6 +92,21 @@ struct GuildHunter {
     // by target * 3 + rank, and the one such set it owns (-1 none).
     std::array<int, 18> parts{};
     int set{-1};
+    Fate fate{Fate::None};   // decided; it is gone once the Elder has heard (Moved: once packed, unseen)
+    long long came{-1};      // when it came to Pokke, -1 from before
+    int slain{0};            // monsters its hunts brought down (captures are not among them)
+    int best{-1};            // the hardest of them, target * 3 + rank, -1 none
+};
+
+// One who is no more among them.
+struct GuildGone {
+    int id{0}, party{0};
+    std::string name;
+    bool female{false};
+    Fate how{Fate::None};
+    long long at{0};
+    int target{-1}, won{0}, armour{0};   // what it was after last
+    int slain{0}, best{-1};
 };
 
 // What a hunter has on: the set's name as the game's chest pieces have it
@@ -117,6 +146,8 @@ struct GuildParty {
     long long due{0};        // Home: sets off; Back: the news is old
     GuildHunt hunt;          // Out: the one going on; else the last one
     bool won{false};         // of the last one
+    bool caught{false};      // and by a capture, the player's
+    long long opening{0};    // a place is free: when a beginner may take it, 0 none
 };
 
 struct Guild {
@@ -124,6 +155,9 @@ struct Guild {
     std::uint32_t dice{0x4755494Cu};
     std::vector<GuildHunter> hunters;
     std::vector<GuildParty> parties;
+    std::vector<GuildGone> gone;     // the last kGoneKept, oldest first
+    std::array<int, 4> ended{};      // by Fate, all of them
+    bool lives{true};                // false: nobody ever goes (a control; not saved)
 };
 
 struct GuildTarget {
@@ -137,6 +171,20 @@ const std::vector<GuildTarget> &guild_targets();
 const char *guild_map_name(int map);
 // The areas a map's area leads to (not the camp). Snowy Mountains by day.
 const std::vector<int> &guild_links(int map, int area);
+
+// The guild's list of its hunters: who is here first, the best on top, then
+// who is gone, the latest first.
+struct GuildEntry {
+    std::string name;
+    int rank{0};             // 0 low, 1 high, 2 G: as it is, or was
+    int slain{0}, best{-1};
+    Fate fate{Fate::None};   // as the Elder knows it
+    enum class Now { Here, Hunting, LaidUp, Gone } now{Now::Here};
+    int last{-1};            // what it hunted last: what a dead one fell to
+};
+std::vector<GuildEntry> guild_list(const Guild &g);
+// A hunter passing through: never one of the names on that list.
+std::string guild_visitor_name(std::uint32_t look, bool female);
 
 using GuildNote = std::function<void(const std::string &text)>;
 
@@ -153,13 +201,17 @@ double guild_might(const GuildHunter &h, const GuildHunt &hunt);
 // down for good (carted; the third cart ends the hunt).
 bool guild_hurt(Guild &g, int hunter, int force, const GuildNote &note);
 // The hunt ends here and now: the game says so, not the dice.
-void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note);
+// `caught`: a win by the player's capture, which is help whatever it took off.
+void guild_end(Guild &g, int party, bool won, const char *how, const GuildNote &note, bool caught = false);
 // The game no longer has the hunt: the background goes on from here.
 void guild_release(Guild &g, int party);
 // A party that is back has told the Elder.
 void guild_told(Guild &g, int party);
 Company guild_company(const GuildHunt &hunt);   // as it stands now
 bool guild_fit(const Guild &g, const GuildHunter &h);
+bool guild_laid_up(const Guild &g, const GuildHunter &h);   // hurt, and will be well again
+// A party's hunt is lost and this hunter with it (tests).
+bool guild_lose(Guild &g, int hunter, Fate how, const GuildNote &note);
 int guild_rank(const GuildHunter &h);   // by its armour
 int guild_price(const GuildHunter &h);  // of what it buys next
 int guild_weapon(const GuildHunter &h);  // its class, the game's number (10 a bow, 1 and 5 bowguns)

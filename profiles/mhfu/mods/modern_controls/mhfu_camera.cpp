@@ -632,6 +632,13 @@ bool hunter_position(psprecomp::GuestMemory &m, float out[3]) {
 // red (64..96), so it does not count.
 bool menu_highlight(int r, int g, int b) { return g >= 85 && r < 60 && g - r >= 60 && g - b >= 30; }
 
+// The chosen answer of a question, "[Yes] - No": red letters, (255, 65, 80).
+// PSPRECOMP_MHFU_MENU_ANSWER=0: not looked for, as before 2026-12-24 (a control).
+bool menu_answer(int r, int g, int b) {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_MENU_ANSWER"); return e == nullptr || *e != '0'; }();
+    return on && r >= 215 && g >= 40 && g < 100 && b >= 50 && b < 120;
+}
+
 bool in_ram(std::uint32_t address) { return address >= 0x08800000u && address < 0x0A000000u; }
 
 float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
@@ -816,7 +823,7 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     vcs::ge_set_world_adjust(&adjust_world);
     // Point-and-click menus: the shared navigator finds the green bar and
     // steps the D-pad to the item under the pointer (click = also confirm).
-    vcs::host_set_menu_highlight(&menu_highlight);
+    vcs::host_set_menu_highlight(&menu_highlight, &menu_answer);
 }
 
 void mouse_camera_vblank() {
@@ -978,11 +985,11 @@ void mouse_camera_vblank() {
     // take_look's yaw rises as the mouse moves left, and a rising MHFU yaw
     // turns the view left (checked in run mlook2), so the view follows the
     // mouse.
-    // Aiming a bow or bowgun: the mouse steers the aim (mhfu_controls.cpp)
+    // Aiming a bow or bowgun: the mouse turns the aim (the adapter)
     // and the camera holds; the tilt eases back to level so the game's flat
     // crosshair stays over what it aims at.
     const bool aiming = modern_controls_aiming();
-    modern_controls_set_aim_motion(aiming ? yaw : 0.0f, aiming ? pitch : 0.0f);
+    if (aiming) modern_controls_add_aim(yaw, pitch);
     if (!aiming) g_pending += yaw * kUnitsPerRadian;
     if (hunt_tilt) {
         const float game = g_game_elevation.load(std::memory_order_relaxed);
@@ -1007,6 +1014,36 @@ TownView town_view(const float eye[3]) {
     if (off >= 150.0f * 150.0f) return TownView::Other;
     const bool turned = std::fabs(g_shown_yaw) >= 0.01f || std::fabs(g_shown_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f;
     return turned ? TownView::Turned : TownView::Game;
+}
+
+bool camera_to_picture(const psprecomp::GuestMemory &m, float x, float y, float z, float &px, float &py) {
+    const std::uint32_t block = m.load32(0x089CBD04u);   // the active camera
+    if (!in_ram(block)) return false;
+    const auto f = [&](std::uint32_t at) { return std::bit_cast<float>(m.load32(block + at)); };
+    const float eye[3] = {f(0x20u), f(0x24u), f(0x28u)}, to[3] = {f(0x30u), f(0x34u), f(0x38u)}, fov = f(0x0Cu);   // the whole angle, up and down, in radians (+0 is another, in degrees)
+    float back[3] = {eye[0] - to[0], eye[1] - to[1], eye[2] - to[2]};
+    const float l = std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
+    if (!(l > 1.0f) || !(fov > 0.05f && fov < 3.0f)) return false;
+    for (float &v : back) v /= l;
+    const float flat = std::max(1e-4f, std::hypot(back[0], back[2]));
+    const float right[3] = {back[2] / flat, 0.0f, -back[0] / flat};
+    const float up[3] = {back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]};
+    std::array<float, 12> w{};
+    const float d[3] = {x - eye[0], y - eye[1], z - eye[2]};
+    for (int c = 0; c < 3; ++c) {
+        w[static_cast<std::size_t>(c * 3)] = right[c];
+        w[static_cast<std::size_t>(c * 3 + 1)] = up[c];
+        w[static_cast<std::size_t>(c * 3 + 2)] = back[c];
+        w[9] += right[c] * d[c];
+        w[10] += up[c] * d[c];
+        w[11] += back[c] * d[c];
+    }
+    adjust_world(w, std::array<float, 16>{});
+    if (w[11] > -10.0f) return false;
+    const float scale = 136.0f / std::tan(fov * 0.5f);   // checked against the picture's matrix in the village: 245.7
+    px = 240.0f + w[9] / -w[11] * scale * 1.0073f;
+    py = 136.0f - w[10] / -w[11] * scale;
+    return true;
 }
 
 }  // namespace mhfu

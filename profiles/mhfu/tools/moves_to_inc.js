@@ -36,5 +36,5 @@ for (const k of keys) {
   const m = book.get(k);
   out.push(`"${k} ${m.hits} ${m.over} ${m.after} ${m.seen} ${m.least} ${m.most} ${m.when.map((w) => w.toString(16).padStart(2, '0')).join('')}\\n"`);
 }
-fs.writeFileSync(path.join(__dirname, '../host/mhfu_moves.inc'), out.join('\n') + '\n');
+fs.writeFileSync(path.join(__dirname, '../mods/living_world/mhfu_moves.inc'), out.join('\n') + '\n');
 console.log(`${keys.length} moves of ${new Set(keys.map((k) => k.split(' ')[0])).size} monsters`);

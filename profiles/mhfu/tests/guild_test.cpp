@@ -1,9 +1,11 @@
-// The village's hunters in the background (host/mhfu_guild.hpp), without the game.
+// The village's hunters in the background (mods/living_world/mhfu_guild.hpp), without the game.
 
 #include "../../../tests/host_check.hpp"
 #include "mhfu_guild.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
 
 using namespace mhfu;
 using namespace mhfu::guild;
@@ -140,6 +142,7 @@ void long_run() {
     for (std::uint32_t seed = 1; seed <= 10u; ++seed) {
         Guild g;
         guild_found(g, seed, kSizes);
+        g.lives = false;
         std::vector<int> worn;
         for (const GuildHunter &h : g.hunters) worn.push_back(h.armour);
         guild_pass(g, 72000, false, kQuiet);
@@ -163,6 +166,7 @@ void clothes() {
     for (std::uint32_t seed = 1; seed <= 60u; ++seed) {
         Guild g;
         guild_found(g, seed, kSizes);
+        g.lives = false;
         for (const GuildHunter &h : g.hunters) {
             const GuildOutfit snow = guild_outfit(h, true), sand = guild_outfit(h, false);
             ++all;
@@ -240,6 +244,15 @@ void shared_with_the_game() {
     won.parties[0].hunt.by = GuildHunt::By::Field;
     guild_end(won, 0, true, "slain", kQuiet);
     check(won.parties[0].won && won.parties[0].hunt.by == GuildHunt::By::Guild && won.hunters[0].won == 1, "slain with the player there is a hunt won");
+    // Caught by the player: a win, and the player's help, whatever it took off.
+    Guild caught = out(13u);
+    caught.parties[0].hunt.by = GuildHunt::By::Field;
+    guild_end(caught, 0, true, "caught", kQuiet, true);
+    check(caught.parties[0].won && caught.parties[0].caught && caught.hunters[0].won == 1 && caught.hunters[0].parts == won.hunters[0].parts, "a capture is a hunt won");
+    check(caught.hunters[0].last.caught && caught.hunters[0].last.player == Company::Helped && !won.hunters[0].last.caught, "and remembered as the player's");
+    Guild next_day;
+    check(guild_read(guild_write(caught), next_day) && next_day.parties[0].won && next_day.parties[0].caught && next_day.hunters[0].last.won && next_day.hunters[0].last.caught, "the day after too");
+    check(guild_read(guild_write(won), next_day) && next_day.parties[0].won && !next_day.parties[0].caught && !next_day.hunters[0].last.caught, "a slain one stays slain");
     // Saved in the middle, it is the background's again when read.
     Guild read;
     check(guild_read(guild_write(both), read) && read.parties[0].hunt.by == GuildHunt::By::Guild, "a save leaves it to the background");
@@ -278,7 +291,85 @@ void who_was_there() {
     check(g.hunters[0].last.player == Company::Left, "who goes before the end has left");
 }
 
+// The owner's design: they can die, get on slowly, and are never more than the
+// village's few.
+void lives() {
+    int ended[4] = {}, plain = 0, all = 0, top = 0;
+    for (std::uint32_t seed = 1; seed <= 20u; ++seed) {
+        Guild g, kept;
+        guild_found(g, seed * 7919u, kSizes);
+        guild_found(kept, seed * 7919u, kSizes);
+        kept.lives = false;
+        std::map<int, std::string> names;
+        for (int hour = 0; hour < 500; ++hour) {
+            std::map<int, GuildHunter> before;
+            for (const GuildHunter &h : g.hunters) before[h.id] = h;
+            guild_pass(g, 3600, false, kQuiet);
+            check(g.hunters.size() <= 9u && g.hunters.size() >= 5u, "nine at the most, and a place each party at the most is free");
+            std::set<std::string> now;
+            for (const GuildHunter &h : g.hunters) {
+                check(!h.name.empty() && now.insert(h.name).second, "no two of the same name");
+                check(names.emplace(h.id, h.name).first->second == h.name, "a number is one hunter's for good");
+                if (before.count(h.id) == 0) check(h.came >= 0 && h.set < 0 && h.weapon <= 6 && h.won <= 3, "who comes is a beginner");
+                check(h.slain <= h.won && (h.slain > 0) == (h.best >= 0), "its best is one of those it brought down");
+            }
+            for (const GuildParty &p : g.parties) {
+                const int n = static_cast<int>(std::count_if(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return h.party == p.id; }));
+                check(n == kSizes[static_cast<std::size_t>(p.id)] - (p.opening != 0 ? 1 : 0), "one place free at a time");
+            }
+        }
+        guild_pass(kept, 500 * 3600, false, kQuiet);
+        check(kept.hunters.size() == 9u && kept.gone.empty(), "the control: nobody goes");
+        for (int k = 1; k < 4; ++k) ended[k] += g.ended[static_cast<std::size_t>(k)];
+        const std::vector<GuildEntry> list = guild_list(g);
+        check(list.size() == g.hunters.size() + g.gone.size(), "everyone is on the guild's list");
+        for (const GuildHunter &h : g.hunters) { ++all; plain += h.set < 0 ? 1 : 0; top += guild_rank(h) == 2 ? 1 : 0; }
+        Guild back;
+        check(guild_read(guild_write(g), back) && guild_write(back) == guild_write(g) && back.gone.size() == g.gone.size(), "who is gone stays gone");
+    }
+    std::printf("500 hours, 20 worlds: %d dead, %d hurt for good, %d moved on; %d of %d in plain armour, %d in G rank\n", ended[1], ended[2], ended[3], plain, all, top);
+    check(ended[1] >= 60 && ended[1] <= 300 && ended[2] >= 60 && ended[2] <= 300 && ended[3] >= 60, "some die, some are hurt, some move on; not every week");
+    check(plain * 2 > all && top * 8 < all, "most never get beyond plain armour, few to the top");
+
+    // The player's help brings everyone home, and one on screen goes only when the Elder has heard.
+    int saved = 0, died = 0;
+    for (std::uint32_t seed = 1; seed <= 4000u; ++seed)
+        for (const bool help : {false, true}) {
+            Guild g;
+            guild_found(g, seed, {3});
+            for (GuildHunter &h : g.hunters) h.armour = h.weapon = 0;
+            check(guild_set_off(g, 0, kQuiet), "sets off");
+            g.parties[0].hunt.target = 5;
+            g.parties[0].hunt.rank = 0;
+            g.parties[0].hunt.by = GuildHunt::By::Field;
+            g.parties[0].hunt.helped = help ? kHelp : 0;
+            for (int blow = 0; g.parties[0].state == PartyState::Out; ++blow) guild_hurt(g, 1 + blow % 3, 100, kQuiet);
+            const bool lost = std::any_of(g.hunters.begin(), g.hunters.end(), [](const GuildHunter &h) { return h.fate != Fate::None; });
+            (help ? saved : died) += lost ? 1 : 0;
+            if (!lost) continue;
+            check(g.hunters.size() == 3u && g.gone.empty(), "nobody knows before the Elder");
+            for (const GuildEntry &e : guild_list(g)) check(e.fate == Fate::None && e.now == GuildEntry::Now::Hunting, "nor does the list");
+            guild_told(g, 0);
+            check(g.hunters.size() == 2u && g.gone.size() == 1u && g.parties[0].opening > g.time, "then it is gone, and its place free");
+            guild_pass(g, kGapMost + 60, true, kQuiet);
+            check(g.hunters.size() == 2u, "no one new comes while the player looks");
+        }
+    check(died > 10 && saved == 0, "who is helped comes home");
+    // A save from before there were names.
+    Guild g, old;
+    guild_found(g, 5u, kSizes);
+    guild_pass(g, 36000, false, kQuiet);
+    std::string text = guild_write(g), without;
+    for (std::size_t at = 0, end = 0; at < text.size(); at = end + 1) {
+        end = text.find('\n', at);
+        const std::string line = text.substr(at, end - at);
+        if (line.rfind("name", 0) != 0 && line.rfind("gone", 0) != 0 && line.rfind("ended", 0) != 0 && line.rfind("life", 0) != 0 && line.rfind("opening", 0) != 0) without += line + "\n";
+    }
+    check(guild_read(without, old) && !old.hunters[0].name.empty() && old.hunters[0].slain == old.hunters[0].won, "an old save's hunters get names");
+}
+
 int main() {
+    lives();
     who_was_there();
     shared_with_the_game();
     same_however_cut();

@@ -1524,6 +1524,7 @@ struct HighlightBox {
     // block (~0.8); a list row or an Options setting is orange text and
     // arrows on a dark row (~0.2).
     float fill{};
+    bool text{};  // a word in a question, not a row's marker
     float center_x() const { return 0.5f * (left + right); }
     float center_y() const { return 0.5f * (top + bottom); }
 };
@@ -1531,10 +1532,12 @@ struct HighlightBox {
 // The game's highlight colour (host_set_menu_highlight); nullptr is the
 // Coded Arms orange below.
 MenuHighlightColor g_menu_highlight = nullptr;
+MenuHighlightColor g_menu_highlight_text = nullptr;
 // The game's own pointer handling (host_set_menu_pointer), or nullptr.
 MenuPointer g_menu_pointer = nullptr;
 
-HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
+HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height,
+                            MenuHighlightColor color) {
     HighlightBox box{};
     constexpr std::uint32_t kCell = 8u;
     const std::uint32_t cols = width / kCell, rows = height / kCell;
@@ -1546,8 +1549,8 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
             const int r = std::to_integer<int>(row[x * 4u + 0u]);
             const int g = std::to_integer<int>(row[x * 4u + 1u]);
             const int b = std::to_integer<int>(row[x * 4u + 2u]);
-            const bool marked = g_menu_highlight != nullptr ? g_menu_highlight(r, g, b)
-                                                            : (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40);
+            const bool marked = color != nullptr ? color(r, g, b)
+                                                 : (r > 190 && g > 95 && g < 210 && b < 110 && r - g > 40);
             if (marked)
                 ++weight[static_cast<std::size_t>(y / kCell) * cols + x / kCell];
         }
@@ -1614,6 +1617,20 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
     box.top = static_cast<float>(row.min_y) / static_cast<float>(rows);
     box.bottom = static_cast<float>(row.max_y + 1u) / static_cast<float>(rows);
     return box;
+}
+
+// The chosen word of a question, else the marked row.
+HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t width, std::uint32_t height) {
+    if (g_menu_highlight_text != nullptr) {
+        HighlightBox word = find_highlight(rgba, width, height, g_menu_highlight_text);
+        // One line of letters: not an icon, not a gauge.
+        const float w = word.right - word.left, h = word.bottom - word.top;
+        if (word.found && word.fill < 0.6f && w >= 0.03f && w <= 0.2f && h <= 0.075f) {
+            word.text = true;
+            return word;
+        }
+    }
+    return find_highlight(rgba, width, height, g_menu_highlight);
 }
 
 bool g_mod_input_capture = false;  // a mod menu has the pad (mod_input_capture)
@@ -1798,7 +1815,7 @@ void run_click_navigator(bool gameplay) {
         // beside it.
         constexpr float kMarginY = 0.02f;
         const bool tile = box.fill >= 0.5f;
-        const float reach = tile ? 0.005f : 0.012f + 0.5f * (box.right - box.left);
+        const float reach = tile ? 0.005f : box.text ? 0.02f : 0.012f + 0.5f * (box.right - box.left);
         const bool on_row = target_v >= box.top - kMarginY && target_v <= box.bottom + kMarginY;
         if (on_row && target_u >= box.left - reach && target_u <= box.right + reach) {
             if (hover) phase = Phase::Idle; else press(kCross, true);  // on it
@@ -1828,7 +1845,7 @@ void run_click_navigator(bool gameplay) {
             // wider row.
             const float column = 0.06f + 0.5f * (box.right - box.left);
             const bool in_column = target_u >= box.left - column && target_u <= box.right + column;
-            if ((!vertical && !tile) || (vertical && !tile && !in_column) ||
+            if ((!vertical && !tile && !box.text) || (vertical && !tile && !in_column) ||
                 ((blocked_steps & next) != 0u && same_place(box, blocked_box))) {
                 phase = Phase::Idle;
                 break;
@@ -4042,6 +4059,8 @@ const std::vector<ScriptedPress> &controller_script() {
 // "N|cond:buttons" repeats instead: press buttons every N vblanks until cond
 // holds, then go on without pressing (e.g. "300|0x08A8C995.8=1:0x4000" pages
 // through dialogue until a menu opens, however long the text takes).
+// "A>B" for the buttons holds A and taps B in the middle of it (a menu that is
+// open while A is held); the hunt autopilot presses nothing meanwhile.
 // Buttons may be 0 (a wait only). A step waiting 3000 vblanks logs once.
 // Each firing logs "[steps] k/n vblank=V". The walk can wait for step k
 // with "sK" (PSPRECOMP_WALK).
@@ -4059,6 +4078,7 @@ struct StepCondition {
 struct Step {
     std::vector<StepCondition> conditions;
     std::uint32_t buttons{};
+    std::uint32_t inner{};         // "A>B": B, tapped while A is held
     std::uint32_t frames{6u};
     std::uint64_t repeat_every{};  // "N|cond": press every N vblanks until cond holds
     std::string text;
@@ -4069,6 +4089,9 @@ struct StepRun {
     std::uint64_t fired_at{};     // vblank the last step fired (or the steps began)
     std::uint64_t press_end{};
     std::uint32_t buttons{};
+    std::uint32_t inner{};
+    std::uint64_t inner_at{};
+    bool alone() const { return inner != 0u && buttons != 0u; }
     std::uint64_t waiting_since{};
     bool warned{};
     bool started{};
@@ -4093,7 +4116,9 @@ StepRun g_steps = [] {
             cond = cond.substr(bar + 1u);
         }
         const std::size_t colon2 = rest.find(':');
-        step.buttons = static_cast<std::uint32_t>(std::strtoul(rest.substr(0, colon2).c_str(), nullptr, 0));
+        const std::string pressed = rest.substr(0, colon2);
+        step.buttons = static_cast<std::uint32_t>(std::strtoul(pressed.c_str(), nullptr, 0));
+        if (const std::size_t in = pressed.find('>'); in != std::string::npos) step.inner = static_cast<std::uint32_t>(std::strtoul(pressed.c_str() + in + 1u, nullptr, 0));
         if (colon2 != std::string::npos) step.frames = static_cast<std::uint32_t>(std::strtoul(rest.substr(colon2 + 1u).c_str(), nullptr, 0));
         std::size_t at = 0;
         while (at <= cond.size()) {
@@ -4159,7 +4184,9 @@ std::size_t steps_fired() { return g_steps.next; }
 void run_steps(psprecomp::GuestMemory &memory) {
     StepRun &run = g_steps;
     const std::uint64_t now = display_vblank_index;
-    run.buttons = now < run.press_end ? run.buttons : 0u;
+    run.buttons = now < run.press_end ? run.buttons & ~run.inner : 0u;
+    if (run.buttons == 0u) run.inner = 0u;
+    else if (now >= run.inner_at && now < run.inner_at + 6u) run.buttons |= run.inner;
     if (run.steps.empty() || run.next >= run.steps.size()) return;
     if (!run.started) { run.started = true; run.fired_at = now; run.waiting_since = now; }
     Step &step = run.steps[run.next];
@@ -4209,6 +4236,8 @@ void run_steps(psprecomp::GuestMemory &memory) {
     }
     std::cerr << "[steps] " << run.next + 1u << "/" << run.steps.size() << " vblank=" << now << " " << step.text << "\n";
     run.buttons = step.buttons;
+    run.inner = step.inner;
+    run.inner_at = now + step.frames / 2u;
     run.press_end = now + step.frames;
     run.fired_at = now;
     run.waiting_since = now;
@@ -4252,7 +4281,7 @@ std::uint32_t raw_controller_buttons() {
     // Live keyboard input is ORed in; deterministic vblank pulses keep scripted
     // validation runs reproducible whether or not a window is open.
     std::uint32_t buttons = controller_state.buttons | display_window_buttons() |
-                            live_control().buttons | g_steps.buttons | click_nav_buttons | hunt_buttons | gather_buttons | g_walk.buttons |
+                            live_control().buttons | g_steps.buttons | click_nav_buttons | (g_steps.alone() ? 0u : hunt_buttons) | gather_buttons | g_walk.buttons |
                             (g_route_buttons_at == display_vblank_index ? g_route_buttons : 0u);
     for (const ControllerPulseConfig &pulse : controller_pulse_configs()) {
         if (controller_pulse_active(pulse)) buttons |= pulse.buttons;
@@ -7705,6 +7734,39 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
         ++list.executed_commands;
         if (count_ge_commands) ++ge_commands_this_vblank;
         std::uint32_t next_pc = (op_pc + 4u) & 0x0FFFFFFFu;
+        // PSPRECOMP_GE_JOIN_CENSUS=<vblank>: from there on, count what stands
+        // between two draws (command numbers; * where its value changed) and
+        // print the commonest at exit. For finding draws that could be one.
+        static const std::uint64_t join_census_from = [] {
+            const char *v = std::getenv("PSPRECOMP_GE_JOIN_CENSUS");
+            return v ? std::strtoull(v, nullptr, 10) : ~0ull;
+        }();
+        if (display_vblank_index >= join_census_from) {
+            static std::unordered_map<std::string, std::uint64_t> &seen = *new std::unordered_map<std::string, std::uint64_t>;
+            static std::string between = "start";
+            static const bool registered = [] {
+                std::atexit([] {
+                    std::vector<std::pair<std::uint64_t, std::string>> all;
+                    std::uint64_t total = 0u;
+                    for (const auto &[key, n] : seen) { all.emplace_back(n, key); total += n; }
+                    std::sort(all.rbegin(), all.rend());
+                    std::fprintf(stderr, "[ge-join] %llu draws\n", static_cast<unsigned long long>(total));
+                    for (std::size_t i = 0; i < std::min<std::size_t>(all.size(), 40u); ++i)
+                        std::fprintf(stderr, "[ge-join] %5.1f%% %s\n", 100.0 * static_cast<double>(all[i].first) / static_cast<double>(total), all[i].second.c_str());
+                });
+                return true;
+            }();
+            (void)registered;
+            char word[16];
+            if (command == kGeCommandPrimitive) {
+                std::snprintf(word, sizeof word, " -> prim %u", (data >> 16u) & 7u);
+                ++seen[between + word];
+                between = "prim " + std::to_string((data >> 16u) & 7u);
+            } else if (between.size() < 90u) {
+                std::snprintf(word, sizeof word, " %02X%s", command, op != previous_command ? "*" : "");
+                between += word;
+            }
+        }
 
         switch (command) {
         case kGeCommandNop:
@@ -7814,7 +7876,44 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
             std::uint32_t logical_primitive_count = 1u;
             const std::uint32_t prim = (data >> 16u) & 7u;
             std::uint32_t total_count = data & 0xFFFFu;
-            if (prim == 3u && total_count != 0u && (total_count % 3u) == 0u) {
+            // The same for a run of indexed strips, and lists among them (nine
+            // draws in ten in MHFU): one list of all their triangles.
+            static thread_local std::vector<std::uint32_t> run;
+            run.clear();
+            if ((prim == 3u || prim == 4u) && ge_joins_draws(ge_state.commands)) {
+                std::uint32_t cursor = next_pc, corners = ge_join_corners(data);
+                bool strips = prim == 4u;
+                const auto counted = [&] {
+                    if (ge_histogram) { ++list.histogram[kGeCommandPrimitive]; ++list.primitive_commands; }
+                    ++list.executed_commands;
+                    if (count_ge_commands) ++ge_commands_this_vblank;
+                };
+                run.push_back(data);
+                std::uint32_t last = op;
+                for (;;) {
+                    const std::uint32_t merge_stall = async_stall != nullptr
+                        ? async_stall->load(std::memory_order_relaxed) : list.stall;
+                    if (merge_stall != 0u && cursor == merge_stall) break;
+                    std::uint32_t next_op{};
+                    if (!fetch_ge_command(cursor, next_op) || (next_op >> 24u) != kGeCommandPrimitive) break;
+                    const std::uint32_t next_data = next_op & 0x00FFFFFFu, next_prim = (next_data >> 16u) & 7u;
+                    if ((next_prim != 3u && next_prim != 4u) || corners + ge_join_corners(next_data) > 0xFFFFu) break;
+                    corners += ge_join_corners(next_data);
+                    strips = strips || next_prim == 4u;
+                    run.push_back(next_data);
+                    last = next_op;
+                    cursor = (cursor + 4u) & 0x0FFFFFFFu;
+                }
+                if (strips && run.size() > 1u) {
+                    for (std::size_t i = 1u; i < run.size(); ++i) counted();
+                    ge_state.commands[kGeCommandPrimitive] = last;
+                    next_pc = cursor;
+                    logical_primitive_count = static_cast<std::uint32_t>(run.size());
+                } else {
+                    run.clear();   // one draw, or lists alone: as below
+                }
+            }
+            if (run.empty() && prim == 3u && total_count != 0u && (total_count % 3u) == 0u) {
                 std::uint32_t cursor = next_pc;
                 while (total_count < 0xFFFFu) {
                     const std::uint32_t merge_stall = async_stall != nullptr
@@ -7853,12 +7952,19 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
                 std::getenv("PSPRECOMP_GE_RENDER_DIAG") != nullptr;
             GeRenderStats render_stats{};
             std::string render_error;
-            if (!render_ge_primitive(runtime.memory(), ge_state.commands, ge_state.transform,
-                                     draw_vertex_address, draw_index_address,
-                                     render_data, render_stats, render_error,
-                                     logical_primitive_count, ge_draw_state_revision,
-                                     ge_camera_state_revision, ge_lighting_state_revision,
-                                     collect_ge_render_stats)) {
+            const bool drawn = !run.empty()
+                ? render_ge_joined(runtime.memory(), ge_state.commands, ge_state.transform,
+                                   draw_vertex_address, draw_index_address, run,
+                                   render_stats, render_error, ge_draw_state_revision,
+                                   ge_camera_state_revision, ge_lighting_state_revision,
+                                   collect_ge_render_stats)
+                : render_ge_primitive(runtime.memory(), ge_state.commands, ge_state.transform,
+                                      draw_vertex_address, draw_index_address,
+                                      render_data, render_stats, render_error,
+                                      logical_primitive_count, ge_draw_state_revision,
+                                      ge_camera_state_revision, ge_lighting_state_revision,
+                                      collect_ge_render_stats);
+            if (!drawn) {
                 list.state = GeListState::Error;
                 ge_execution_stop(runtime, "GE rasterizer failed at " + psprecomp::hex32(op_pc) + ": " + render_error);
                 return false;
@@ -14663,7 +14769,10 @@ std::uint32_t mod_input_take_function_keys() { return display_window_take_functi
 const std::uint64_t &host_display_vblank_index() { return display_vblank_index; }
 const bool &host_mod_input_captured() { return g_mod_input_capture; }
 void host_run_click_navigator(bool gameplay) { run_click_navigator(gameplay); }
-void host_set_menu_highlight(MenuHighlightColor color) { g_menu_highlight = color; }
+void host_set_menu_highlight(MenuHighlightColor color, MenuHighlightColor text) {
+    g_menu_highlight = color;
+    g_menu_highlight_text = text;
+}
 void host_set_menu_pointer(MenuPointer pointer) { g_menu_pointer = pointer; }
 bool host_ge_settle_for_poll(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     if (!ge_async_running() || host_call_depth > 0) return false;

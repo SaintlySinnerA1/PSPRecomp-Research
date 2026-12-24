@@ -114,13 +114,17 @@ appears in the two games' audited ranges.
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
 resolution, widescreen and a mouse camera. Since then the work is
-**modding MHFU**. Every mod is off unless its switch or file is set:
+**modding MHFU**. The Game Menu has a page MODS with two mods, each active or
+not and each in a folder of its own (2026-12-24, `host/mhfu_mods_menu.cpp`,
+[profiles/mhfu/mods](profiles/mhfu/mods/README.md)): **Living World**, which is
+everything added to Pokke and its hunters (off until chosen), and
+**Modern controls** (on). Their parts, each with a switch for tests:
 - **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
-  menus, mouse aim (`host/mhfu_controls.cpp`); since 2026-12-20 the
+  menus, mouse aim (`mods/modern_controls/mhfu_controls.cpp`); since 2026-12-20 the
   camera in the village, the house and the hall turns like a hunt's, and
   the camera has weight: eased turns, a trail, a swing in behind a running
   hunter, wheel zoom in town, and the view stays on the hunter after a
-  turn (`host/mhfu_camera.cpp`).
+  turn (`mods/modern_controls/mhfu_camera.cpp`).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
   04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
@@ -190,7 +194,9 @@ indexed draws included: the village averages 16.0 ms (none over), the big
 monster hunt 10.0 ms. Textures are placed in shared heaps: the worst picture
 entering the village fell from about 200 ms to about 90 ms, the Gathering
 Hall's first picture from 116 ms to 15-24 ms (texture heaps, and worker threads
-not needed for a texture go back to sleep).
+not needed for a texture go back to sleep). Runs of strips are now one draw
+(2026-12-24, `host/psp/ge_join.hpp`, LEARNINGS "Nine draws in ten"): a full dining room
+fell from 29 to 7 ms of drawing a picture, and hunts test almost twice as fast.
 The town maps have their missing sky, house wall and hall front for the
 free camera (2026-12-21, `host/mhfu_map_look.cpp`), and the village's houses
 and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
@@ -235,8 +241,10 @@ change to shared code is checked against it.
    sell nothing yet.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
-   than 20 people in the village"); play test open. Left: the same for the
-   Guild Hall, and a stop at the item box.
+   than 20 people in the village"); play test open. Hunters stop at the
+   Guild Hall's item box before they leave on a quest (2026-12-24, `hall_box`).
+   The Guild Hall holds up to 28 people now, not 20 (2026-12-24, `hall_crowd`);
+   not yet played by a person.
 4. **Living World milestone 04 (NPC hunter parties):** the owner's design
    (2026-12-22): hunters' choices and hunts run in the background, and Pokke
    shows the results after a load (new armour, a cheer, someone missing). A
@@ -247,7 +255,7 @@ change to shared code is checked against it.
    talk about what happened to them (new armour, a hunt, food, places;
    LEARNINGS "They talk about their lives"). Meeting a party in the
    field and fighting beside it, with one state of the fight handed over both
-   ways, is built (2026-12-23, `host/mhfu_field.cpp`, LEARNINGS "A hunter in
+   ways, is built (2026-12-23, `mods/living_world/mhfu_field.cpp`, LEARNINGS "A hunter in
    the field"; tried with the Giadrome, play test open). Their blows
    land on the monster's parts by the game's own rules (blood, flinches), and
    they remember in Pokke whether the player helped, watched or left. All
@@ -257,9 +265,17 @@ change to shared code is checked against it.
    skill allows (`field_read`; learnt by the program itself, LEARNINGS
    2026-12-23). They take the weapon out and put it away as the player does.
    Most wear plain armour, chosen by map; a monster's set is earned.
-   Next: captures that count as a win.
-5. **Controls leftovers:** 1-4 quick items, L+○ / L+□ on the item bar, a
-   modern pad layout, the bow's mouse aim, menus without a green bar.
+   The player's captures count as their win too, and they hold back as the monster falls asleep (2026-12-23, `field_capture`).
+   They have names and lives: a few die, some move on, beginners come, never
+   more than nine; the list of them is on the Guild Hall's board, names show
+   near by in the hall (`village_newcomer`, `hall_list`; play test open).
+   The hall's south side opens into a dining room with a hearth, three tables, a
+   kitchen with two Felynes, and the way out (2026-12-23, the owner's idea;
+   the player can sit at its tables; `hall_room`, `hall_cook`, `hall_seat`, play test open).
+5. **Controls:** the leftovers are done (2026-12-24: wheel and 1-4 for items,
+   gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
+   box; play test open). The equipment box and the smithy's info pages were
+   not tried with the pointer.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"
    line in commits, fresh-context review of shared-host changes.
@@ -270,6 +286,7 @@ change to shared code is checked against it.
   feel (mouse speed, key spots), and now the camera's weight (ease, trail,
   swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
+- Try MODS in the Game Menu, items on 1-4 and the wheel, and a gamepad.
 - Walk the lower lane: its look, the houses' spacing, and the people there.
 - Try the village editor (F6 with a layout file) by hand.
 - Decide on a backup remote for the local history (a private GitHub

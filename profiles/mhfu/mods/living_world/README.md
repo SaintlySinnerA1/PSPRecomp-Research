@@ -1,0 +1,15 @@
+# Living World
+
+A livelier and bigger Pokke. Off until it is made active.
+
+| Files | What |
+|---|---|
+| `mhfu_world`, `mhfu_ecology` | the regions and what changes in them (design: [LIVING_WORLD.md](../../LIVING_WORLD.md)) |
+| `mhfu_guild`, `mhfu_guild_host`, `mhfu_guild_board` | the village's hunters: their quests, gear, luck and loss, and their list in the Guild Hall |
+| `mhfu_village`, `mhfu_people`, `mhfu_talk` | who is about, room for more than 20 people, what they say |
+| `mhfu_bodies`, `mhfu_field`, `mhfu_moves` | hunters in the game's own armour, and meeting them on a quest |
+| `mhfu_lane`, `mhfu_canteen` | the lower lane; the Guild Hall's dining room |
+
+What the hunters have done is kept with the save, in `SAVEDATA/LivingWorld`.
+Switches of the single parts, for tests: `PSPRECOMP_MHFU_LIVING_WORLD`,
+`_VILLAGE`, `_VILLAGE_LANE`, `_HALL_ROOM`, `_HALL_CROWD`, `_WORLD_FIELD`, `_GUILD_BOARD`.

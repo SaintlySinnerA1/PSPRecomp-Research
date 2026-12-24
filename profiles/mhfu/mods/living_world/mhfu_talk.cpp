@@ -58,7 +58,9 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         out.push_back(p->won ? one_of(h, {"We're just back, and with good news! The Elder should hear it first, though.", "Phew, home at last! Let us see the Elder first, then I'll tell you everything."})
                              : one_of(h, {"We're just back. It... didn't go well. The Elder should hear it first.", "Not now, please. We have to tell the Elder that we failed."}));
     // The player was there.
-    if (fresh && last.player == Company::Helped)
+    if (fresh && last.caught)
+        out.push_back(one_of(h, {"You caught that " + name + " alive! We softened it up for you, eh?", "A whiff of that bomb and the " + name + " was snoring! Teach me that some time.", "A capture! And I was ready to swing again. That was your " + name + ", friend."}));
+    else if (fresh && last.player == Company::Helped)
         out.push_back(last.won ? one_of(h, {"It's you! You fought beside us against that " + name + ". Thank you!", "That " + name + " had its eyes on me, and there you were. I owe you one!", "You hit that " + name + " hard! Hunt with us again, okay?"})
                                : one_of(h, {"You did what you could against that " + name + ". So did we. Next time!", "Even with your help that " + name + " was too strong. Thanks all the same."}));
     else if (fresh && last.player == Company::Watched)
@@ -68,7 +70,10 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         out.push_back(last.won ? one_of(h, {"Where did you run off to? You missed how that " + name + " fell!", "One moment you were there, then you were gone. We got the " + name + " anyway."})
                                : one_of(h, {"You left us alone with that " + name + ". I had hoped you'd stay.", "I saw you leave. That " + name + " was still standing, and we weren't."}));
     // The hunt it came home from.
-    if (fresh && last.won) {
+    if (fresh && last.caught) {
+        if (last.fell > 0) out.push_back("The " + name + " sent me back to camp before you caught it. Sleep tight, you brute!");
+        else out.push_back(one_of(h, {"They took the " + name + " from the " + where + " alive. It snored the whole way, I bet.", "We went to the " + where + " to slay a " + name + ", and it was captured instead. Fine by me!"}));
+    } else if (fresh && last.won) {
         if (last.fell > 1) out.push_back("That " + name + " sent me back to camp " + number(last.fell) + " times. But who's standing here now? Me!");
         else if (last.fell == 1) out.push_back("The " + name + " got me once. I woke up in camp and ran all the way back. We won!");
         else if (last.minutes <= 10) out.push_back(one_of(h, {capital(number(last.minutes)) + " minutes! That's all the " + name + " lasted. You should have seen it!", "Was that really a " + name + "? It was over so fast, I hardly broke a sweat."}));
@@ -79,12 +84,32 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         else if (last.minutes * 60 >= kTimeLimit - 60) out.push_back("Fifty minutes, and that " + name + " still got away. I don't want to talk about it.");
         else out.push_back(one_of(h, {"We lost to a " + name + " in the " + where + ". I should have watched my friends' backs.", "We had to leave the " + name + " in the " + where + ". Next time we'll bring traps."}));
     }
+    // Who is no more among them, and who is new.
     for (const GuildHunter &o : g.hunters)
-        if (o.party == h.party && o.id != h.id && !guild_fit(g, o) && o.last.target >= 0) {
-            out.push_back("My friend is still in bed. That " + monster(o.last.target) + " hit hard. I bring soup every day.");
+        if (o.party == h.party && o.id != h.id && (o.fate == Fate::Died || o.fate == Fate::Invalid))
+            out.push_back(o.fate == Fate::Died ? o.name + " didn't make it back. I... The Elder has to hear it from us." : o.name + " is hurt badly. The doctor says no more hunting. Ever.");
+    if (h.fate == Fate::Moved) out.push_back("I'm leaving Pokke soon. A bigger town, bigger monsters! I'll miss the snow, though.");
+    for (auto it = g.gone.rbegin(); it != g.gone.rend(); ++it) {
+        if (it->party != h.party || g.time - it->at > kMourned || (h.came >= 0 && h.came > it->at)) continue;
+        if (it->how == Fate::Died) out.push_back(one_of(h, {"I keep a seat free for " + it->name + ". Silly, isn't it?", "If only I had been faster, " + it->name + " would still be here.", it->name + " would want us to go on hunting. So we do."}));
+        else if (it->how == Fate::Invalid) out.push_back(it->name + " can't hunt any more. We still talk about the old hunts every night.");
+        else out.push_back(it->name + " left for a bigger town. I hope there will be letters.");
+        break;
+    }
+    if (h.came >= 0 && g.time - h.came < kMourned) {
+        out.push_back(one_of(h, {"I'm " + h.name + ". I'm new here! Fame and fortune are up in those mountains, they say.", "I only just came to Pokke. Is it always this cold?", "My first village as a hunter! The name's " + h.name + ". Remember it!"}));
+    } else
+        for (const GuildHunter &o : g.hunters)
+            if (o.party == h.party && o.id != h.id && o.came >= 0 && g.time - o.came < kMourned && o.came > h.came) {
+                out.push_back("We have a new one with us, " + o.name + ". Reminds me of my own first hunt.");
+                break;
+            }
+    for (const GuildHunter &o : g.hunters)
+        if (o.party == h.party && o.id != h.id && guild_laid_up(g, o) && o.last.target >= 0) {
+            out.push_back(o.name + " is still in bed. That " + monster(o.last.target) + " hit hard. I bring soup every day.");
             break;
         }
-    if (guild_fit(g, h) && h.hurt_until > 0 && g.time - h.hurt_until < 1800) out.push_back("I'm finally out of bed! No more lying around. Let's hunt something!");
+    if (guild_fit(g, h) && !guild_laid_up(g, h) && h.hurt_until > 0 && g.time - h.hurt_until < 1800) out.push_back("I'm finally out of bed! No more lying around. Let's hunt something!");
     // What it bought. New armour is only shown, and spoken of so, after a load.
     if (h.set_at >= 0 && g.time - h.set_at < 7200) {
         const bool on = t.gear == h.armour && t.look == h.look;
@@ -114,6 +139,18 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
 // What the village has heard of the hunters. Only what is true, and only
 // what the Elder has been told.
 void rumours(std::vector<std::string> &out, const Guild &g) {
+    if (!g.gone.empty() && g.time - g.gone.back().at <= kMourned) {
+        const GuildGone &o = g.gone.back();
+        const std::string beast = o.target >= 0 ? monster(o.target) : "monster";
+        if (o.how == Fate::Died) out.push_back("Have you heard? " + o.name + " is dead. A " + beast + ". The whole village is so quiet.");
+        else if (o.how == Fate::Invalid) out.push_back(o.name + " will never hunt again. Our old village hunter knows how that feels.");
+        else out.push_back(o.name + " has left us for a bigger town. They all start small here, you know.");
+    }
+    for (const GuildHunter &h : g.hunters)
+        if (h.came >= 0 && g.time - h.came < kMourned) {
+            out.push_back("There's a new hunter in the village, " + h.name + ". Be kind, will you?");
+            break;
+        }
     for (const GuildParty &p : g.parties) {
         const int size = party_size(g, p.id);
         if (p.hunt.target < 0 || size == 0) continue;
@@ -123,14 +160,15 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
             for (const GuildHunter &h : g.hunters) went += h.party == p.id && h.along ? 1 : 0;
             out.push_back((went == 1 ? "One hunter" : capital(number(went)) + " hunters") + " went to the " + where + " after a " + name + ". I hope they come back.");
         } else if (p.state == PartyState::Home && g.time - p.hunt.started < 5400) {
-            if (p.won && guild_company(p.hunt) == Company::Helped) out.push_back("The hunters say you helped them with that " + name + ". Pokke is lucky to have you!");
+            if (p.caught) out.push_back("A live " + name + "! They say you caught it in the " + where + " with our hunters. Is that true?");
+            else if (p.won && guild_company(p.hunt) == Company::Helped) out.push_back("The hunters say you helped them with that " + name + ". Pokke is lucky to have you!");
             else if (p.won) out.push_back("Did you hear? Our hunters brought down a " + name + " in the " + where + "!");
             else out.push_back("The hunters came back from the " + where + " without the " + name + ". Be nice to them.");
         }
     }
     for (const GuildHunter &h : g.hunters)
-        if (!guild_fit(g, h) && h.last.target >= 0) {
-            out.push_back("One of the hunters is laid up in bed. A " + monster(h.last.target) + ", they say. Poor thing.");
+        if (guild_laid_up(g, h) && h.last.target >= 0) {
+            out.push_back(h.name + " the hunter is laid up in bed. A " + monster(h.last.target) + ", they say.");
             break;
         }
 }
@@ -156,6 +194,16 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         else out.push_back("Steam, snow, and something hot to eat. Can you think of anything better?");
         out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
         out.push_back("Sitting here all day, you see everyone go by. It's a good spot.");
+        break;
+    case Role::Cook:
+        out.push_back("Stew's nearly done, meow! Don't you poke it.");
+        out.push_back("The old kitchen had room for one pot. Here I have six, meow!");
+        out.push_back("Hunters who eat first come home, meow. Most of them.");
+        break;
+    case Role::Waiter:
+        out.push_back("Hot plates, coming through, meow!");
+        out.push_back("A table by the fire? Everyone wants the table by the fire, meow.");
+        out.push_back("They never tip. But they come back, and that's better, meow.");
         break;
     case Role::Bather:
         out.push_back(t.soaked ? "Ahh... My shoulders haven't felt this good in years." : "I can't wait to get into that water!");

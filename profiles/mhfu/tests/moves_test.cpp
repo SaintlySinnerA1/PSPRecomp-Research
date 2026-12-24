@@ -1,4 +1,4 @@
-// What the hunters learn of the monsters' moves (host/mhfu_moves.hpp), without the game.
+// What the hunters learn of the monsters' moves (mods/living_world/mhfu_moves.hpp), without the game.
 
 #include "../../../tests/host_check.hpp"
 #include "mhfu_moves.hpp"

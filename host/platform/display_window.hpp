@@ -96,6 +96,18 @@ void display_window_set_mouse_look(bool mouse_look) noexcept;
 // mouse buttons, WASD and the wheel. The pad, the console and the menu layout
 // are unchanged. Called from the controller poll, never from the window
 // thread.
+// A gamepad at this poll (XInput's layout). Sticks -127..127 outside the dead
+// zone, y down positive as on the PSP; triggers 0..255.
+struct GameplayPad {
+    enum Button : std::uint16_t {
+        kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kStart = 0x0010, kBack = 0x0020,
+        kL3 = 0x0040, kR3 = 0x0080, kLB = 0x0100, kRB = 0x0200, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000
+    };
+    bool connected{false};
+    std::uint16_t buttons{};
+    std::uint8_t left_trigger{}, right_trigger{};
+    int left_x{}, left_y{}, right_x{}, right_y{};
+};
 struct GameplayKeys {
     // A key or mouse button (Windows virtual-key code) is down. Keys held when
     // the layout switched stay up until released; mouse buttons are up while
@@ -103,10 +115,13 @@ struct GameplayKeys {
     std::function<bool(int)> pressed;
     // Wheel notches since the last poll: positive is away from the player.
     int wheel{};
+    GameplayPad pad{};
 };
 using GameplayMapper = void (*)(const GameplayKeys &keys, HostInputState &input);
-// nullptr goes back to the built-in layout.
-void display_window_set_gameplay_mapper(GameplayMapper mapper) noexcept;
+// nullptr goes back to the built-in layout. takes_pad: in gameplay the mapper
+// also reads the gamepad (keys.pad), and the window adds nothing for it but
+// the right stick's look; on menus the pad works as ever.
+void display_window_set_gameplay_mapper(GameplayMapper mapper, bool takes_pad = false) noexcept;
 
 // For scripted tests of the PC controls: these virtual keys (and mouse
 // buttons) count as held, through the same path as real ones, even with
@@ -114,6 +129,8 @@ void display_window_set_gameplay_mapper(GameplayMapper mapper) noexcept;
 // While active, the input is read even with no key held; active false ends
 // it. Needs the window (PSPRECOMP_WINDOW=1).
 void display_window_set_test_keys(std::span<const int> keys, bool active = true) noexcept;
+// The gamepad such a test holds; the real one is not read while a test is on.
+void display_window_set_test_pad(const GameplayPad &pad) noexcept;
 
 // In gameplay, let go of the grabbed mouse so the pointer is free (or grab
 // it again if it is free), as a game's "cursor" key does. The game keeps
@@ -175,6 +192,8 @@ bool display_window_take_look(float &yaw, float &pitch) noexcept;
 
 // True once the user closed the window or pressed Escape.
 [[nodiscard]] bool display_window_close_requested();
+// As if the player closed the window.
+void display_window_request_close();
 
 void display_window_shutdown();
 

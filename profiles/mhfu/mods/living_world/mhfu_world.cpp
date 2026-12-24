@@ -55,6 +55,10 @@ constexpr std::uint32_t kMonsterKind = 0x1E8u;      // byte
 constexpr std::uint32_t kMonsterArea = 0x29Au;      // byte: stage numbering
 constexpr std::uint32_t kHunterPosition = 0x80u;    // x, y, z floats
 constexpr std::uint32_t kSlainCounts = 0x09A0619Cu; // u16 per kind, this quest
+constexpr std::size_t kKinds = 90u;                 // of them
+constexpr std::uint32_t kCaughtCounts = 0x09A06250u; // the same for captures, right behind
+constexpr std::uint32_t kMonsterAction = 0x324u;    // u16: group and move
+constexpr std::uint16_t kActionCaught = 0x0414u;    // falls asleep, caught (a Giadrome's)
 constexpr std::uint32_t kQuestTimerObject = 0x08A62D9Cu;  // -> +0x10: frames left at 30/s
 constexpr std::uint32_t kQuestTimer = 0x10u;
 
@@ -109,7 +113,8 @@ struct World {
     std::map<int, int> census_max, census_kills;  // kind -> during the count
     std::map<int, int> last_held;                 // kind -> held, for the journal
     std::map<int, SpawnPoint> spawns;     // kind -> first sighting this quest
-    std::array<std::uint16_t, 128> slain_seen{};
+    std::array<std::uint16_t, kKinds> slain_seen{};
+    std::vector<std::uint32_t> captured;         // as the frame has them
     Ecology eco;
     std::uint32_t clock_seen{0u};  // the quest clock at the last look (frames left)
     int frames{0};                 // of it, not yet a whole second
@@ -350,12 +355,13 @@ void reset(GuestMemory &m) {
 // to date from the game.
 void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunter_area) {
     World &w = world();
+    const auto caught = [&](std::uint32_t o) { return std::find(w.captured.begin(), w.captured.end(), o) != w.captured.end(); };
     Region &here = w.regions[static_cast<std::size_t>(w.current)];
     for (auto it = w.bound.begin(); it != w.bound.end();) {
         if (std::find(monsters.begin(), monsters.end(), it->first) == monsters.end()) {
-            // Left the game's list with HP to spare (the quest ending, or a
-            // capture): still alive in the region's record. A kill is seen
-            // before this, as HP 0.
+            // Left the game's list with HP to spare (the quest ending): still
+            // alive in the region's record. A kill is seen before this, as
+            // HP 0, and so is a capture.
             if (Individual *i = find_individual(here, it->second); i != nullptr && i->alive)
                 note(m, label(*i) + " left the game's monster list (HP " + std::to_string(i->hp) + ")");
             it = w.bound.erase(it);
@@ -396,6 +402,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
         }
         auto bound = w.bound.find(object);
         if (bound == w.bound.end()) {
+            if (caught(object)) continue;   // another region's, asleep
             const int hp = static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp));
             if (hp < kLargeMinHp) continue;
             if (!w.spawns.count(kind)) {
@@ -461,6 +468,11 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                 i->died = w.eco.time;
                 note(m, label(*i) + " was slain in " + here.name);
                 save_world();
+            } else if (i->alive && caught(object)) {   // taken away: gone from the region, as a slain one is
+                i->alive = false;
+                i->died = w.eco.time;
+                note(m, label(*i) + " was captured in " + here.name + " (HP " + std::to_string(i->hp) + ")");
+                save_world();
             } else if (was - i->hp >= 100) {
                 char text[64];
                 std::snprintf(text, sizeof text, " wounded: HP %d -> %d", was, i->hp);
@@ -517,6 +529,10 @@ void travel(const WorldFrame &f, int to) {
     std::map<std::uint32_t, int> kinds = w.kept_out;
     for (const auto &[object, was] : objects) kinds[object] = was->kind;
     for (const auto &[object, kind] : kinds) {
+        if (std::find(w.captured.begin(), w.captured.end(), object) != w.captured.end()) {   // it sleeps on: no other can be it
+            m.aot_store8(object + kMonsterArea, kOutOfField);
+            continue;
+        }
         const Individual *was = nullptr;
         for (const auto &[o, i] : objects)
             if (o == object) was = i;
@@ -826,10 +842,51 @@ std::filesystem::path world_save_folder() {
     return root / "LivingWorld";
 }
 
+bool captures_on() {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_CAPTURES"); return v == nullptr || v[0] != '0'; }();
+    return on;
+}
+
+std::vector<std::uint32_t> captured_monsters(GuestMemory &m, const std::vector<std::uint32_t> &monsters) {
+    static std::array<std::uint16_t, kKinds> seen{};
+    static std::array<int, kKinds> open{};      // counted, its monster not known yet
+    static std::vector<std::uint32_t> caught;
+    if (!captures_on()) return {};
+    if (monsters.empty()) { caught.clear(); open.fill(0); }
+    std::erase_if(caught, [&](std::uint32_t o) { return std::find(monsters.begin(), monsters.end(), o) == monsters.end(); });
+    for (std::size_t k = 0; k < kKinds; ++k) {
+        // Only a rise counts: what an earlier quest left there does not.
+        const std::uint16_t now = m.aot_load16(kCaughtCounts + static_cast<std::uint32_t>(k) * 2u);
+        if (now > seen[k] && now - seen[k] <= 4 && !monsters.empty()) open[k] += now - seen[k];
+        if (now < seen[k]) open[k] = 0;
+        seen[k] = now;
+        if (open[k] == 0) continue;
+        // The one going to sleep, or the only one of its kind.
+        std::uint32_t it = 0u;
+        int others = 0;
+        bool asleep = false;
+        for (const std::uint32_t o : monsters) {
+            if (m.aot_load8(o + kMonsterKind) != k || static_cast<std::int16_t>(m.aot_load16(o + kMonsterHp)) <= 0) continue;
+            if (std::find(caught.begin(), caught.end(), o) != caught.end()) continue;
+            const bool sleeps = m.aot_load16(o + kMonsterAction) == kActionCaught;
+            if (it == 0u || (sleeps && !asleep)) it = o;
+            asleep = asleep || sleeps;
+            ++others;
+        }
+        if (it == 0u || (others > 1 && !asleep)) continue;
+        --open[k];
+        caught.push_back(it);
+        std::fprintf(stderr, "[world] monster %08X (kind %d) is captured, health %d, action %X\n", it, static_cast<int>(k),
+                     static_cast<std::int16_t>(m.aot_load16(it + kMonsterHp)), m.aot_load16(it + kMonsterAction));
+    }
+    return caught;
+}
+
 void world_vblank(const WorldFrame &f) {
     if (!world_enabled() || f.memory == nullptr) return;
     GuestMemory &m = *f.memory;
     World &w = world();
+    w.captured = f.captured;
     static std::uint64_t vblank = 0u;
     ++vblank;
     static bool in_world = false;

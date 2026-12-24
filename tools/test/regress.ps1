@@ -60,7 +60,11 @@ foreach ($s in $defs.Scenarios) {
     if ($s.Env) { foreach ($k in $s.Env.Keys) { $envs[$k] = ($s.Env[$k] -replace "{repo}", $repo.Path -replace "{runs}", $runsDir) } }
     # Files: written fresh before the run (path -> text; {runs} as above), for
     # a scenario that changes a file, such as a layout the editor saves.
-    if ($s.Files) { foreach ($f in $s.Files.Keys) { Set-Content -Encoding ascii -Path ($f -replace "{runs}", $runsDir) -Value $s.Files[$f] } }
+    if ($s.Files) { foreach ($f in $s.Files.Keys) {
+        $file = $f -replace "{runs}", $runsDir
+        New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+        Set-Content -Encoding ascii -Path $file -Value $s.Files[$f]
+    } }
     if ($s.Walk) { $envs['PSPRECOMP_WALK'] = & $expand $s.Walk }
     foreach ($k in $Env.Keys) { $envs[$k] = $Env[$k] }
     $name = if ($Tag) { "$($s.Name)_$Tag" } else { $s.Name }

@@ -18,7 +18,7 @@ constexpr int kLetters = 22, kRows = 7;   // the game's talk box: its own lines 
 }  // namespace talk
 
 struct Talker {
-    enum class Role { Hunter, Resident, Family, Keeper, Bather, Guest };
+    enum class Role { Hunter, Resident, Family, Keeper, Bather, Guest, Cook, Waiter };
     Role role{Role::Resident};
     int hunter{0};              // its id in the guild, 0 none
     std::string armour;         // the name of the set it has on, "" unknown

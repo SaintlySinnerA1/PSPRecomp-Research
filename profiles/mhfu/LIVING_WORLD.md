@@ -1,7 +1,7 @@
 # Living World mod: milestone handoffs
 
 The owner's brief ("MHFU PC: Living World Mod") builds a persistent world one
-playable milestone at a time. Code: `host/mhfu_world.cpp`. Measurements and
+playable milestone at a time. Code: `mods/living_world/mhfu_world.cpp`. Measurements and
 wrong turns: [LEARNINGS.md](LEARNINGS.md), 2026-12-19 sections.
 
 ## Milestone 01: regions and travel (2026-12-19)
@@ -76,7 +76,7 @@ draws nor lets anyone hit.
 
 **Behaviour.** The regions the hunter is not in go on living on expedition
 time (the quest clock, added up over all quests; nothing happens in town or
-with the game off). Rules in `host/mhfu_ecology.cpp`, numbers in its header:
+with the game off). Rules in `mods/living_world/mhfu_ecology.cpp`, numbers in its header:
 
 - a wounded large monster heals 5% a minute, from two minutes after the
   hunter left;
@@ -133,8 +133,8 @@ and area, the hunters' wounds) is handed over both ways.
 ## Milestone 04, first part: hunts in the background (2026-12-22)
 
 **Behaviour.** Nine hunters in four parties (three, two, two, two; one pair
-lives in the lower lane's cottage). Rules in `host/mhfu_guild.cpp`, the
-clock, save and F7 list in `host/mhfu_guild_host.cpp`:
+lives in the lower lane's cottage). Rules in `mods/living_world/mhfu_guild.cpp`, the
+clock, save and F7 list in `mods/living_world/mhfu_guild_host.cpp`:
 
 - time is play time (village, hall, quests), in 10 s ticks; nothing happens
   while the game is off;
@@ -165,21 +165,64 @@ clock, save and F7 list in `host/mhfu_guild_host.cpp`:
   is left of it is kept as a share, to be handed to the game's own monster.
 - The parties' monsters are their own, not the individuals of the four regions
   (what happens when a quest has one of the same kind: next part).
-- After some 80 hours of play all nine have the best gear; from then on they
-  only buy other sets. No one retires, no one new comes.
-- The Guild Hall's hunters are not among them yet.
+- They come and go since 2026-12-23: next.
+
+**Lives** (2026-12-23, the owner's design: hunters may die, progress is slower,
+and their number stays what a small mining village has). Each has a name and a
+record: monsters slain, and the hardest of them. On a hunt that is lost, one who
+went down may die or be hurt for good; never when the player helped, never two of
+a party, never while a place is free. A seasoned hunter may move on to a bigger
+town. The place stays empty for a few hours; then a beginner in plain gear comes,
+seen in Pokke after the next load. There are never more than nine. Pokke speaks
+of all of it: the mates mourn, the newcomer says so.
+
+| Criterion | Evidence |
+|---|---|
+| Few die, the village stays small | CTest `mhfu_guild`, 20 worlds of 500 hours: about 8 dead, 10 hurt for good, 13 moved on in each; never more than nine |
+| Progress is slow | the same: after 300 to 500 hours about half are high rank, 1 to 2% G rank |
+| A beginner takes the place, after a load | `village_newcomer`; without the death no one is in hunter 1's place |
+| The guild keeps a list | `hall_list`; with `PSPRECOMP_MHFU_GUILD_LIVES=0` both other pages are empty |
+
+**The list and the names.** Square before the board on the Guild Hall's wall
+opens the guild's record, on the game's own quest paper: who is here (rank,
+slain, where they are now), who hung up the weapon and why, who died and to what.
+To read only; left and right turn the pages. In the hall a hunter's name shows
+when one is near. Those at the table are the village's own, when a party of
+theirs is home; the others are visitors with names of their own.
+`mods/living_world/mhfu_guild_board.cpp`; `PSPRECOMP_MHFU_GUILD_BOARD=0` turns both off.
+
+**The dining room** (2026-12-23, the owner's idea). The Guild Hall's south side,
+where the game has nothing, opens through a doorway and two open windows into a
+second room: a great hearth with a red rug before it, three long tables with fire
+bowls hung over them, a kitchen along the west wall, the board and the horned
+skull, blue banners, and the way out to Pokke at its far end. A Felyne cooks at
+the stove and another carries the food; both have something to say. Hunters eat there,
+two tables are taken when you come in, and parties come and go by the new door. The hall itself, and the picture the
+game's own camera gives of it, stays as it was; only the Exit prompt has moved to
+the new door. You can sit at any table with a free
+seat (□, then ○ or ✕ to drink), not only the hall's own; a seat one of our people has gives no prompt.
+Meals are still the house kitchen's. `mods/living_world/mhfu_canteen.cpp`; `PSPRECOMP_MHFU_HALL_ROOM=0` leaves it out.
+Regressions `hall_room` (in, round, out, and in again; its control stops at the
+hall's old wall), `hall_cook` and `hall_seat`.
+
+**The last stop before a hunt** (2026-12-24). A party that is done in the hall
+goes over to the game's own item box by the north door, kneels at it one after
+another while the others wait, and leaves by that door, the one the player takes
+on a quest. If the player is at the box they wait behind, for a minute at most,
+then go without. Regression `hall_box`; `PSPRECOMP_MHFU_VILLAGE_BOX=0`: they
+leave by the way they came, as before.
 
 **What people say** (2026-12-22, the owner's idea). Talk to anyone of ours in
 Pokke or the Guild Hall and they speak of what is true: the set they wear and
 what it cost, the hunt they won or lost and who was carried home, who is laid
 up, what a monster cannot stand, what the stall sells, the springs. Two things
 to a talk; the next talk goes on from there. The game's own villagers keep
-their words. `host/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` turns it off.
+their words. `mods/living_world/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` turns it off.
 
 ## Milestone 04, second part: a party in the field (2026-12-23)
 
 **Behaviour.** On a quest in the Snowy Mountains or the Desert, the parties
-that are out there are there too (`host/mhfu_field.cpp`):
+that are out there are there too (`mods/living_world/mhfu_field.cpp`):
 
 - **Their monster is on your quest** when it is of the same kind. There is one
   state of the fight then: its health starts at what they left of it, and where
@@ -224,6 +267,7 @@ for the row on the other five):
 | They take the weapon out near the monster and put it away before they run far, climb, drink, cheer or leave, with the player's motions | `field_party`; the control, `PSPRECOMP_MHFU_FIELD_HANDS=0`, has it in the hand or on the back at once |
 | They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
+| The player's capture is their win too | `field_capture`, three of three: they hold back as it falls asleep, "party 0 has captured", the player helped; with `PSPRECOMP_MHFU_CAPTURES=0` (cap_d3) a hunter strikes it two vblanks later and nothing is caught |
 | Nothing is left behind | pj_c: quest cleared, reward, save prompt, "the quest is over: 5 bodies freed" |
 
 **Limits.**
@@ -234,7 +278,8 @@ for the row on the other five):
   let go at its very skin.
 - How soon a hunter sees a move, and how often it errs, are our figures, not
   the game's.
-- Captures count for nothing to them: the background goes on.
+- Captures were tested with a Giadrome in a Shock Trap; a Pitfall Trap and other
+  monsters are not. An arrow already in the air may still wake one.
 - Travelling between the four regions in one quest changes the individual, and
   with it the health a party finds; not tested together.
 - The Khezu and Tigrex fights were watched for two to three minutes, not to the
@@ -258,7 +303,7 @@ shield), or stands there. How good it is comes from its own skill, the same
 against every monster (the owner's decision); a badly hurt hunter is worse at it.
 When and where each move hits, nobody writes down: the game keeps a list of the
 attacks that are live, with their shapes, and the program learns from it as it
-watches (`host/mhfu_moves.cpp`), any monster, small ones too. It comes with
+watches (`mods/living_world/mhfu_moves.cpp`), any monster, small ones too. It comes with
 what test runs have learnt and goes on learning in the player's own hunts. A good one also waits with its own blow while the
 monster is about to strike. Hunts out of sight use the same figure: there a
 master is hit a third as often as a beginner, as on screen.
@@ -272,8 +317,8 @@ In a new world, in the snow: 60% Mafumofu, 10% other plain, 13% forged, 17% a
 monster's (600 worlds). In town a hunter has the weapon it hunts with on its back. Each keeps its own
 way with helmets for life (`guild_head`): about a third go bareheaded in town and
 put the helmet on for a hunt, some wear another plain helmet, the rest their
-set's; twenty hairs in ten colours. They all get richer: after 20 hours of play 38, 6, 22 and
-33. Archers and gunners have the gunner's cut. Kept in the save.
+set's; twenty hairs in ten colours. They get richer, slowly; after
+500 hours 60 to 70% still wear plain armour. Archers and gunners have the gunner's cut. Kept in the save.
 
 **What the player did.** Whoever took a tenth of the monster's health has
 helped; who was there for 20 seconds without that has watched, or left if they
@@ -281,4 +326,6 @@ went before the end. The hunters say so for an hour of play: thanks, a "did you
 like the show?", or "you left us alone with that Giadrome". Pokke hears of the
 help too. Kept in the save.
 
-**Next.** Captures that count as a win.
+**Captures.** A monster the player catches is a hunt won for the party after it,
+and counts as the player's help. They and Pokke tell it as a capture, not a kill.
+In the region's record the animal is gone, as a slain one is.

@@ -4604,6 +4604,68 @@ std::uint32_t clut_window_checksum(const std::uint8_t *clut, std::uint32_t clut_
     return checksum;
 }
 
+namespace {
+// The corners of a joined run, while render_ge_joined draws it.
+struct JoinedRun {
+    const std::vector<std::uint32_t> *corners{};
+    std::uint32_t elements{};   // of the guest's index stream
+};
+thread_local JoinedRun g_joined_run;
+}  // namespace
+
+bool ge_joins_draws(const std::array<std::uint32_t, 256> &commands) {
+    static const bool on = [] {
+        const char *text = std::getenv("PSPRECOMP_GE_JOIN_STRIPS");
+        return text == nullptr || std::strcmp(text, "0") != 0;
+    }();
+    if (!on || !ge_gpu_backend_active() || !software_raster_skipped(commands) ||
+        !ge_gpu_backend_graphics_ready() || !gpu_hardware_transform_enabled())
+        return false;
+    VertexLayout layout;
+    std::string error;
+    return build_vertex_layout_cached(data24(commands[0x12u]), layout, error) &&
+        !layout.through && layout.index_type != 0u && layout.morph_count == 1u &&
+        layout.position_type != 0u && (data24(commands[0xD3u]) & 1u) == 0u;
+}
+
+bool render_ge_joined(psprecomp::GuestMemory &memory,
+                      const std::array<std::uint32_t, 256> &commands,
+                      const GeTransformState &transform,
+                      std::uint32_t vertex_address,
+                      std::uint32_t index_address,
+                      std::span<const std::uint32_t> primitives,
+                      GeRenderStats &stats,
+                      std::string &error,
+                      std::uint64_t draw_state_revision,
+                      std::uint64_t camera_state_revision,
+                      std::uint64_t lighting_state_revision,
+                      bool collect_diagnostic_stats) {
+    static thread_local std::vector<std::uint32_t> indices, corners;
+    VertexLayout layout;
+    if (!build_vertex_layout_cached(data24(commands[0x12u]), layout, error)) return false;
+    std::uint32_t elements = 0u;
+    for (const std::uint32_t data : primitives) elements += data & 0xFFFFu;
+    const std::uint32_t width = index_size(layout.index_type);
+    stats.next_vertex_address = vertex_address;
+    stats.next_index_address = index_address + elements * width;
+    if (!memory.contains(index_address, static_cast<std::size_t>(elements) * width)) {
+        error = "GE index stream lies outside guest memory";
+        return false;
+    }
+    const IndexStreamReader reader = make_index_reader(memory, index_address, layout.index_type, elements);
+    indices.resize(elements);
+    for (std::uint32_t i = 0u; i < elements; ++i) indices[i] = reader(i);
+    ge_join_expand(indices, primitives, corners);
+    if (corners.empty()) return true;
+    g_joined_run = {&corners, elements};
+    const bool drawn = render_ge_primitive(memory, commands, transform, vertex_address, index_address,
+        (3u << 16u) | static_cast<std::uint32_t>(corners.size()), stats, error,
+        static_cast<std::uint32_t>(primitives.size()), draw_state_revision, camera_state_revision,
+        lighting_state_revision, collect_diagnostic_stats);
+    g_joined_run = {};
+    return drawn;
+}
+
 bool render_ge_primitive(psprecomp::GuestMemory &memory,
                          const std::array<std::uint32_t, 256> &commands,
                          const GeTransformState &transform,
@@ -4833,9 +4895,15 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
     const std::uint32_t isize = index_size(layout.index_type);
     auto advance_stream = [&]() {
         if (isize == 0u) stats.next_vertex_address = vertex_address + count * layout.stride;
-        else stats.next_index_address = index_address + count * isize;
+        else stats.next_index_address = index_address + (g_joined_run.corners != nullptr ? g_joined_run.elements : count) * isize;
     };
-    if (isize != 0u && !memory.contains(index_address, static_cast<std::size_t>(count) * isize)) {
+    // The corners of a joined run, or the guest's own indices.
+    const auto index_reader = [&]() {
+        if (g_joined_run.corners != nullptr)
+            return IndexStreamReader{&memory, reinterpret_cast<const std::uint8_t *>(g_joined_run.corners->data()), 0u, 3u};
+        return make_index_reader(memory, index_address, layout.index_type, count);
+    };
+    if (isize != 0u && g_joined_run.corners == nullptr && !memory.contains(index_address, static_cast<std::size_t>(count) * isize)) {
         error = "GE index stream lies outside guest memory";
         return false;
     }
@@ -5002,8 +5070,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
         PhaseTimer vertex_timer(g_ge_vertex_decode_ns);
         if (indexed) {
             occurrence_indices.reserve(count);
-            const IndexStreamReader draw_indices =
-                make_index_reader(memory, index_address, layout.index_type, count);
+            const IndexStreamReader draw_indices = index_reader();
             std::uint32_t lower = std::numeric_limits<std::uint32_t>::max();
             std::uint32_t upper = 0u;
             for (std::uint32_t i = 0u; i < count; ++i) {
@@ -5526,8 +5593,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
         PhaseTimer vertex_timer(g_ge_vertex_decode_ns);
         vertices.clear();
         vertices.reserve(count);
-        const IndexStreamReader draw_indices =
-            make_index_reader(memory, index_address, layout.index_type, count);
+        const IndexStreamReader draw_indices = index_reader();
         for (std::uint32_t i = 0u; i < count; ++i) {
             const std::uint32_t index = draw_indices(i);
             Vertex vertex{};
