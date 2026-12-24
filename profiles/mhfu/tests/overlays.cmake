@@ -1,4 +1,13 @@
 # Include from the top level so both profile runners share the local test tools.
+# Full prepared images replayed in scene order against the complete corpus.
+add_executable(overlay_stream "${PSPRECOMP_PROFILE_DIR}/tests/overlay_stream.cpp"
+                              "${PSPRECOMP_PROFILE_DIR}/host/mhfu_overlays.cpp")
+target_include_directories(overlay_stream PRIVATE "${PSPRECOMP_PROFILE_DIR}/host" "${MHFU_GENERATED_DIR}")
+target_link_libraries(overlay_stream PRIVATE mhfu_generated_ovl)
+add_test(NAME overlay_stream COMMAND "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_differential.js"
+         "$<TARGET_FILE:overlay_stream>" "${PSPRECOMP_DIFFERENTIAL_OVERLAYS}")
+set_tests_properties(overlay_stream PROPERTIES TIMEOUT 60)
+
 set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/diff-overlays-$<CONFIG>")
 set(overlay_images)
 set(overlay_sources)

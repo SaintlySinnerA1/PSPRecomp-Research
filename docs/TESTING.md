@@ -203,6 +203,78 @@ must be rejected. This exercises dispatch and selected functions.
 Overlay file streaming, constructors, full scenes, saves and PSP
 hardware behaviour remain outside this check.
 
+## Full scenes and overlay streaming
+
+Use [scene_differential.js](../tools/test/scene_differential.js) for a
+headless DX12 comparison between two native builds. Each run must
+independently complete the scenario. The tool compares the selected
+log records and all requested RGB captures. This complements the
+register and memory checks above. Two native builds may share a bug.
+
+| Game | Scenario | Local scratch seed | Evidence |
+| --- | --- | --- | --- |
+| mhfu | quest1 | save_village | Village, training camp, area 99, camp, scratch save write, village. 14 swaps, 203 hunter samples, nine shots |
+| mhfu | hall | save_cleared1 | Village through stage066 to stage085. Eight swaps, 28 samples, two shots |
+| codedarms | training | save_main | Level entry and health, two enemies, console response, 32.5 units walked, four shots |
+
+Use the [local game list](#setting-up-a-machine) and the same seed,
+script and renderer settings for both builds. Keep the matching INI
+and DLLs beside each executable. A bare executable can default to
+software rendering. Choose fresh tags and keep all outputs private.
+For MHFU configure the overlay tests above and build the replay tool.
+The example assumes a single-configuration build and PowerShell.
+
+```powershell
+cmake --build build/mhfu --target overlay_stream
+ctest --test-dir build/mhfu -R '^(overlay_stream|scene_differential)$' --output-on-failure --no-tests=error
+$env:RECOMP_LOCAL = 'C:\local\games.psd1'
+$game = 'mhfu'
+$scene = 'quest1'
+$before = 'C:\local\before\MHFUNative.exe'
+$after = 'C:\local\after\MHFUNative.exe'
+$runs = (Import-PowerShellDataFile $env:RECOMP_LOCAL)[$game].Runs
+$settings = @{ PSPRECOMP_WINDOW = '0' }
+$options = @()
+if ($game -eq 'mhfu') {
+    $settings.PSPRECOMP_MHFU_LOG_POS = '120'
+    $options = @('--runner','build/mhfu/overlay_stream.exe','--images','C:\local\work\images')
+}
+foreach ($tag in 'base','repeat','candidate') {
+    $exe = if ($tag -eq 'candidate') { $after } else { $before }
+    ./tools/test/regress.ps1 -Game $game -Only $scene -Exe $exe -Tag $tag -Env $settings
+}
+node tools/test/scene_differential.js $game $scene $runs base candidate --repeat repeat @options
+```
+
+Check each regression result too. For Coded Arms set the game, scene
+and both executable paths accordingly. The harness uses its training
+Lua probe. Keep the repeat for a same-build control or omit both the
+repeat run and `--repeat repeat`.
+
+- Exit 0 means exact agreement by default. Exit 1 reports differences
+  in selected records or captures, including any baseline repeat drift.
+  JSON includes the first record difference, peak hunter distance in
+  game units and changed pixel counts and bounds per capture.
+- `--checkpoints-only` allows these differences and still reports them
+  with `exact: false`. Use it to check scene completion separately.
+  A noisy baseline does not establish the cause of a candidate difference.
+- Exit 2 means the comparison failed a required check in either mode.
+  Examples include missing shots, wrong boot hash, incomplete frames,
+  wrong area timeline, missed landmarks, stale owner or failed replay.
+  The profile expectations are specific to the listed routes and seeds.
+
+During play the game streams its own overlays. The MHFU profile checks
+every logged transition against the previous owner, route events and
+the order of area changes. Once the streams agree, a separate process
+replays their common order once, loading the twelve possible prepared
+ELFs as needed. Each file must match the expected SHA-256 and header.
+After each swap, every aligned dispatch slot in all four regions must
+match direct registration of the current images in a fresh runtime.
+A second sync must be a no-op. The control reinstalls the evicted
+stage and must fail. This checks the linked corpus and manager. It does
+not capture live RAM, independently verify constructors or compare
+against PSP hardware.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

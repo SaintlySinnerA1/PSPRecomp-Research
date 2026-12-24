@@ -303,6 +303,8 @@ if(PSPRECOMP_BUILD_TESTS)
         endif()
         add_test(NAME game_reference COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_reference.js")
+        add_test(NAME scene_differential COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_differential.js")
         add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_pacing.js")
         add_test(NAME compare_shots COMMAND "${PSPRECOMP_NODE}"

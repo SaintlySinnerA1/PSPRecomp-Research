@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Full scene verification (2026-12-24).** [Compare native builds](docs/TESTING.md#full-scenes-and-overlay-streaming)
+on the MHFU quest and hall routes and Coded Arms training. All three
+passed checkpoints. Training matched exactly. MHFU positions and
+captures varied on repeated runs. Replay checks dispatch across 22
+overlay transitions. See [research #28](docs/RESEARCH_QUEUE.md) for controls.
+
 **Gameplay and overlay verification (2026-12-24).** [Run the tests](docs/TESTING.md#gameplay-sequences-and-overlays)
 to compare 18 main entries and six entries in five MHFU overlays.
 Coded Arms covers firing, reloading and hit history. A stage swap
