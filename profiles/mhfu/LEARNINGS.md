@@ -2027,7 +2027,7 @@ to the first one, and RAM dumps confirmed both.
   - Type 13 at (5038, 5274) is Order Food.
   - Type 11 at (4640, 5430) is the Kitchen Board.
   - Type 12 at (5450, 5725) is the Felyne Comrade Board.
-  - Type 7 at (5428, 5495) is not identified yet.
+  - Type 7 at (5428, 5495) was not tried; in the Guild Hall type 7 is the Small Item Box (2026-12-24).
 - **Spots in the bedroom (stage066).** Type 5 at (2340, 640) is the bed
   ("Save Game Data"), type 6 at (2100, 1300) the item box, type 10 at
   (1900, 816) the bookshelf, and type 1 the two doors.
@@ -5834,3 +5834,21 @@ no?"). What changed it: light with a place, fire, the hall's own things.
   the table nearest the player. A seat one of our people has, or walks
   to, gets radius 0: no prompt. Our people leave out a seat the player is within 90 of.
 - Regression `hall_seat`: seated, a walk gets nowhere; stood up, it goes. Control `PSPRECOMP_MHFU_HALL_SEATS=0`.
+
+## 2026-12-24: The last stop before a hunt
+
+- **The Guild Hall has an item box of its own.** Spots 7 and 6 of the hall's table (0x09D63590, see
+  the entry before this one) are type 7 at (5150, 4570), r 100, "□ Open Small Item Box" (as the
+  house's, but Change Equipment is greyed out), and type 2 at (5412, 4459), r 200, the
+  north door. Walked to on a save with no quest taken: the box's prompt and menu came, the door gave
+  no prompt. The village has no box outdoors.
+- **Our hunters use it.** A party done in the hall gathers by the box, each kneels
+  at (5150, 4655) for 4 to 8 s (lobby motion 643; 649 looks the same from behind), then all go out by the north door
+  (5412, 4440), which nothing blocks for them.
+- **When to ask whether the box is free:** the first version asked as soon as a party was done, about 1,700
+  vblanks before it got there in the test, and one knelt beside the player who had come to the box
+  meanwhile. Now it is asked again on the spot (run `bxp`: the player stays at the box, they
+  wait 3,600 vblanks behind and go without packing).
+- Regression `hall_box` (`PSPRECOMP_MHFU_VILLAGE_BOX=first`: whoever comes in goes straight to the box; else it is
+  minutes away). Control `=0`. Without the switch it was seen in `hall_lively` (one
+  hunter, before vblank 24,000).

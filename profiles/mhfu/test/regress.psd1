@@ -878,6 +878,23 @@
             TimeoutMin = 15
         },
         @{
+            # The hall's own item box (LEARNINGS 2026-12-24 "The last stop before
+            # a hunt"): two come in and go straight to it (=first), kneel at it
+            # one after the other and leave by the door beside it. Control:
+            # PSPRECOMP_MHFU_VILLAGE_BOX=0, no one does.
+            Name     = 'hall_box'
+            Stop     = 9900
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4560,5300;4620,4900;5000,4900;5330,5160;5310,5000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_VILLAGE_BOX = 'first' }
+            ShotAt   = @(9080, 9480, 9720)
+            Expect   = @('packs at the item box \(1 of 2\)[\s\S]*packs at the item box \(2 of 2\)[\s\S]*goes out on a quest by the hall''s door \(2 in the party\)[\s\S]*out on a quest[\s\S]*out on a quest')
+            Forbid   = @('short of 5412', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # A hunter dies while the player is in the house, and the hours of
             # mourning pass. Outside again a beginner has the place. Control:
             # PSPRECOMP_MHFU_GUILD_TEST=2600:43200, the same without the death.

@@ -226,32 +226,33 @@ PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1213		=vblanks i
 PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1212		=area: only there
 PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_canteen.cpp:399	profiles/mhfu/host/mhfu_village.cpp	
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/host/mhfu_village.cpp:226		
-PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/host/mhfu_village.cpp:2822		
-PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/host/mhfu_village.cpp:2458		
-PSPRECOMP_MHFU_VILLAGE_ARMS	profiles/mhfu/host/mhfu_village.cpp:2608		
+PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/host/mhfu_village.cpp:2931		
+PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/host/mhfu_village.cpp:2567		
+PSPRECOMP_MHFU_VILLAGE_ARMS	profiles/mhfu/host/mhfu_village.cpp:2717		
 PSPRECOMP_MHFU_VILLAGE_BLEND	profiles/mhfu/host/mhfu_village.cpp:274		
+PSPRECOMP_MHFU_VILLAGE_BOX	profiles/mhfu/host/mhfu_village.cpp:1155		PSPRECOMP_MHFU_VILLAGE_BOX=0: they go out by the way they came, as before (a control); =first: whoever comes into the hall goes straight to its box (a test).
 PSPRECOMP_MHFU_VILLAGE_BUILD	profiles/mhfu/host/mhfu_stage_edit.cpp:88		
 PSPRECOMP_MHFU_VILLAGE_CROWD	profiles/mhfu/host/mhfu_people.cpp:162	profiles/mhfu/host/mhfu_village.cpp	
-PSPRECOMP_MHFU_VILLAGE_CULL	profiles/mhfu/host/mhfu_village.cpp:2497		
+PSPRECOMP_MHFU_VILLAGE_CULL	profiles/mhfu/host/mhfu_village.cpp:2606		
 PSPRECOMP_MHFU_VILLAGE_DOOR_BACK	profiles/mhfu/host/mhfu_stage_edit.cpp:1141		PSPRECOMP_MHFU_VILLAGE_DOOR_BACK=0: out of a copied house the hunter comes back at the game's own door (a control).
 PSPRECOMP_MHFU_VILLAGE_FACE	profiles/mhfu/host/mhfu_village.cpp:593		
 PSPRECOMP_MHFU_VILLAGE_GRID	profiles/mhfu/host/mhfu_village.cpp:511		
 PSPRECOMP_MHFU_VILLAGE_GROUND	profiles/mhfu/host/mhfu_stage_edit.cpp:651		
-PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2551		
+PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/host/mhfu_village.cpp:2660		
 PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_stage_edit.cpp:751		
 PSPRECOMP_MHFU_VILLAGE_LAYOUT	profiles/mhfu/host/mhfu_stage_edit.cpp:2364		
-PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3772		
-PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3413		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
+PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/host/mhfu_village.cpp:3883		
+PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/host/mhfu_village.cpp:3523		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
 PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/host/mhfu_camera.cpp:165		
-PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:3611		
-PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:3702		
+PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/host/mhfu_village.cpp:3721		
+PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/host/mhfu_village.cpp:3813		
 PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/host/mhfu_village.cpp:123		
-PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/host/mhfu_village.cpp:3357		
+PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/host/mhfu_village.cpp:3467		
 PSPRECOMP_MHFU_VILLAGE_SPOTS	profiles/mhfu/host/mhfu_stage_edit.cpp:1061		PSPRECOMP_MHFU_VILLAGE_SPOTS=0: copies get no doors and hidden pieces keep theirs (the game's own spot table; a control).
 PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/host/mhfu_village.cpp:335		
-PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/host/mhfu_village.cpp:3889		
+PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/host/mhfu_village.cpp:4000		
 PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/host/mhfu_village.cpp:79		
-PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/host/mhfu_village.cpp:3727		
+PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/host/mhfu_village.cpp:3838		
 PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/host/mhfu_bodies.cpp:398	profiles/mhfu/host/mhfu_village.cpp	PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:709		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:272		

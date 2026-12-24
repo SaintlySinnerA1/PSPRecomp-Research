@@ -205,6 +205,13 @@ Meals are still the house kitchen's. `host/mhfu_canteen.cpp`; `PSPRECOMP_MHFU_HA
 Regressions `hall_room` (in, round, out, and in again; its control stops at the
 hall's old wall), `hall_cook` and `hall_seat`.
 
+**The last stop before a hunt** (2026-12-24). A party that is done in the hall
+goes over to the game's own item box by the north door, kneels at it one after
+another while the others wait, and leaves by that door, the one the player takes
+on a quest. If the player is at the box they wait behind, for a minute at most,
+then go without. Regression `hall_box`; `PSPRECOMP_MHFU_VILLAGE_BOX=0`: they
+leave by the way they came, as before.
+
 **What people say** (2026-12-22, the owner's idea). Talk to anyone of ours in
 Pokke or the Guild Hall and they speak of what is true: the set they wear and
 what it cost, the hunt they won or lost and who was carried home, who is laid

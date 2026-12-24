@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 ---
 
@@ -230,8 +230,9 @@ change to shared code is checked against it.
    sell nothing yet.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
-   than 20 people in the village"); play test open. Left: the same for the
-   Guild Hall, and a stop at the item box.
+   than 20 people in the village"); play test open. Hunters stop at the
+   Guild Hall's item box before they leave on a quest (2026-12-24, `hall_box`).
+   Left: more people in the Guild Hall than the game's 20.
 4. **Living World milestone 04 (NPC hunter parties):** the owner's design
    (2026-12-22): hunters' choices and hunts run in the background, and Pokke
    shows the results after a load (new armour, a cheer, someone missing). A
