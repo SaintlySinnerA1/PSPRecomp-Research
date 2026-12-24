@@ -1,4 +1,4 @@
-// The item bar's rules (host/mhfu_item_bar.hpp), without the game.
+// The item bar's rules (mods/modern_controls/mhfu_item_bar.hpp), without the game.
 
 #include "../../../tests/host_check.hpp"
 #include "mhfu_item_bar.hpp"

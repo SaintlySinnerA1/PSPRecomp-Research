@@ -1,4 +1,4 @@
-// The mod manager's file and the restart (mhfu_mods.hpp).
+// The mods' folders and the restart (mhfu_mods.hpp).
 
 #include "mhfu_mods.hpp"
 
@@ -22,7 +22,7 @@ namespace {
 Mods g_mods;
 std::vector<bool> g_started;                 // each mod as this run began
 std::vector<std::string> g_set;              // the switches set here, not from outside
-std::filesystem::path g_file;                // empty: no file
+std::filesystem::path g_folder;              // empty: none is looked at
 
 void set_switch(const char *name, const char *value) {   // nullptr takes it away
 #if defined(_WIN32)
@@ -33,15 +33,10 @@ void set_switch(const char *name, const char *value) {   // nullptr takes it awa
 #endif
 }
 
-std::filesystem::path choose_file() {
-    if (const char *path = std::getenv("PSPRECOMP_MODS_FILE"); path != nullptr && *path != '\0')
+std::filesystem::path choose_folder() {
+    if (const char *path = std::getenv("PSPRECOMP_MHFU_MODS_DIR"); path != nullptr && *path != '\0')
         return std::string(path) == "0" ? std::filesystem::path() : std::filesystem::path(path);
-#if defined(_WIN32)
-    wchar_t buffer[MAX_PATH]{};
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (length != 0u && length < MAX_PATH) return std::filesystem::path(buffer).parent_path() / "mods.ini";
-#endif
-    return "mods.ini";
+    return executable_folder() / "mods";
 }
 
 // After a restart the old game may still be writing its files: wait for it.
@@ -60,16 +55,37 @@ void wait_for_the_old_one() {
 
 } // namespace
 
+std::filesystem::path executable_folder() {
+#if defined(_WIN32)
+    wchar_t buffer[MAX_PATH]{};
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+    if (length != 0u && length < MAX_PATH) return std::filesystem::path(buffer).parent_path();
+#endif
+    return ".";
+}
+
+std::filesystem::path mod_folder(const std::string &id) {
+    const int k = mod_index(id);
+    if (g_folder.empty() || k < 0 || !g_mods.state[static_cast<std::size_t>(k)].installed) return {};
+    return g_folder / id;
+}
+
 void mods_start() {
     wait_for_the_old_one();
-    g_file = choose_file();
-    std::string text;
-    if (!g_file.empty())
-        if (std::ifstream in(g_file, std::ios::binary); in) text.assign(std::istreambuf_iterator<char>(in), {});
-    g_mods = mods_parse(text);
-    if (g_file.empty()) return;   // a test: only the switches it set
+    g_folder = choose_folder();
+    g_mods = mods_by_default();
+    if (g_folder.empty()) return;   // a test: only the switches it set
     std::error_code error;
-    if (!std::filesystem::exists(g_file, error)) mods_save();
+    const bool first = !std::filesystem::is_directory(g_folder, error);
+    for (std::size_t k = 0; k < g_mods.state.size(); ++k) {
+        const std::filesystem::path folder = g_folder / mod_list()[k].id;
+        if (first) std::filesystem::create_directories(folder, error);
+        ModState &s = g_mods.state[k];
+        s.installed = std::filesystem::is_directory(folder, error);
+        if (!s.installed) continue;
+        if (std::ifstream in(folder / "mod.ini", std::ios::binary); in) s.wanted = mod_ini_active({std::istreambuf_iterator<char>(in), {}}, s.wanted);
+        else mod_save(static_cast<int>(k));
+    }
     mods_fix(g_mods, [](const char *name) { return static_cast<const char *>(std::getenv(name)); });
     for (const auto &[name, value] : mods_switches(g_mods)) {
         if (const char *outside = std::getenv(name.c_str()); outside != nullptr && *outside != '\0') continue;   // one part, set by hand
@@ -81,13 +97,13 @@ void mods_start() {
         const bool works = mod_works(g_mods, static_cast<int>(k));
         g_started.push_back(works);
         std::string &list = works ? on : off;
-        list += (list.empty() ? "" : ", ") + std::string(mod_list()[k].id) + (g_mods.state[k].fixed ? " (from outside)" : "");
+        list += (list.empty() ? "" : ", ") + std::string(mod_list()[k].id) + (g_mods.state[k].fixed ? " (from outside)" : !g_mods.state[k].installed ? " (not installed)" : "");
     }
-    std::fprintf(stderr, "[mods] on: %s; off: %s\n", on.empty() ? "none" : on.c_str(), off.empty() ? "none" : off.c_str());
+    std::fprintf(stderr, "[mods] active: %s; inactive: %s\n", on.empty() ? "none" : on.c_str(), off.empty() ? "none" : off.c_str());
 }
 
 Mods &mods_now() { return g_mods; }
-bool mods_have_file() { return !g_file.empty(); }
+bool mods_have_folder() { return !g_folder.empty(); }
 
 bool mods_changed() {
     for (std::size_t k = 0; k < g_started.size(); ++k)
@@ -95,24 +111,24 @@ bool mods_changed() {
     return false;
 }
 
-void mods_save() {
-    if (g_file.empty()) return;
+void mod_save(int index) {
+    if (g_folder.empty()) return;
+    const ModInfo &mod = mod_list()[static_cast<std::size_t>(index)];
     // Written beside it and then moved there, so a stop halfway loses nothing.
-    std::filesystem::path part = g_file;
-    part += ".part";
+    const std::filesystem::path file = g_folder / mod.id / "mod.ini", part = g_folder / mod.id / "mod.ini.part";
     std::error_code error;
     {
         std::ofstream out(part, std::ios::binary | std::ios::trunc);
-        out << mods_write(g_mods);
+        out << mod_ini_text(mod, g_mods.state[static_cast<std::size_t>(index)].wanted);
         if (!out) { std::fprintf(stderr, "[mods] cannot write %s\n", part.string().c_str()); return; }
     }
-    std::filesystem::rename(part, g_file, error);
-    if (error) std::fprintf(stderr, "[mods] cannot write %s: %s\n", g_file.string().c_str(), error.message().c_str());
+    std::filesystem::rename(part, file, error);
+    if (error) std::fprintf(stderr, "[mods] cannot write %s: %s\n", file.string().c_str(), error.message().c_str());
 }
 
 bool mods_restart() {
 #if defined(_WIN32)
-    // The new game reads the file itself: what this one set from it must not
+    // The new game reads the folders itself: what this one set from it must not
     // look as if it came from outside. A test's keys are not played again.
     for (const std::string &name : g_set) set_switch(name.c_str(), nullptr);
     set_switch("PSPRECOMP_MHFU_KEY_SCRIPT", nullptr);

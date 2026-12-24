@@ -802,13 +802,17 @@ public:
     void install_early(psprecomp::Runtime &runtime) override {
         mhfu::mods_start();   // first: the switches below are read once
         mhfu::install_overlay_manager(runtime);
-        mhfu::set_overlay_loaded_callback(&mhfu::village_overlay_loaded);
+        mhfu::set_overlay_loaded_callback([](psprecomp::GuestMemory &memory, std::uint32_t base) {
+            mhfu::village_overlay_loaded(memory, base);
+            mhfu::mods_menu_overlay_loaded(memory, base);
+        });
     }
     void install(psprecomp::Runtime &runtime) override {
         runtime_ = &runtime;
         mhfu::install_hle(runtime);
         mhfu::install_mouse_camera(runtime);
         mhfu::install_village_hooks(runtime);
+        mhfu::install_mods_menu(runtime);
         mhfu::install_field_hooks(runtime);
         mhfu::install_modern_controls();
     }
@@ -1163,7 +1167,7 @@ public:
                 const std::uint32_t ui = m.aot_load32(kVillageUi);
                 menu = in_ram(ui) && m.aot_load8(ui + kVillageUiMode) != 1u;
             }
-            mhfu::modern_controls_set_menu_open(menu || mhfu::mods_panel_open());
+            mhfu::modern_controls_set_menu_open(menu);
         }
         { mhfu::SlowHookTimer timer("camera"); mhfu::mouse_camera_vblank(); }
         {
@@ -1333,7 +1337,6 @@ public:
         // it (once only the Living World did this, so without it the list was
         // never cleared and old panel text stayed on screen).
         vcs::mod::render_begin_frame();
-        mhfu::mods_panel_vblank();
         if (runtime_ != nullptr) { mhfu::SlowHookTimer timer("village"); mhfu::village_vblank(*runtime_); }
         if (runtime_ != nullptr) {
             mhfu::StageEditView view;

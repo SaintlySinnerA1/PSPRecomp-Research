@@ -237,7 +237,7 @@
             TimeoutMin = 20
         }
         @{
-            # Living World milestone 03, time passing (host/mhfu_ecology.cpp):
+            # Living World milestone 03, time passing (mods/living_world/mhfu_ecology.cpp):
             # save_lwdead again, 40 minutes of expedition time at once in camp.
             # A newcomer (#5) takes the dead Giadrome's place in North and
             # South's is healed. Control PSPRECOMP_MHFU_WORLD_ECOLOGY=0: North
@@ -459,7 +459,7 @@
             TimeoutMin = 15
         },
         @{
-            # Lively Pokke (PSPRECOMP_MHFU_VILLAGE=1, host/mhfu_village.cpp) with
+            # Lively Pokke (PSPRECOMP_MHFU_VILLAGE=1, mods/living_world/mhfu_village.cpp) with
             # seed 1 (the plan is random; a seed repeats it). The scene director
             # runs: hunters come in by the gate, chat, take quests from the
             # Elder. The opening pair (records 16, 17) is sent to chat at the
@@ -496,7 +496,7 @@
             TimeoutMin = 15
         },
         @{
-            # The lower lane (host/mhfu_lane.cpp, LEARNINGS 2026-12-22 "The
+            # The lower lane (mods/living_world/mhfu_lane.cpp, LEARNINGS 2026-12-22 "The
             # lower lane"): off the ledge beside the Farm Lift, over the
             # bridge, down the lane to its end and all the way back, the camera
             # following. Without the lane the same walk is stuck at the
@@ -567,7 +567,7 @@
             TimeoutMin = 15
         },
         @{
-            # The lane's people (host/mhfu_village.cpp, lane_people): the one in
+            # The lane's people (mods/living_world/mhfu_village.cpp, lane_people): the one in
             # the family home goes to the yard and back in, the cottage's two
             # hunters meet in the yard, cross the bridge, take a quest from the
             # Elder and leave by the gate. The hunter stands on the lane.
@@ -628,7 +628,7 @@
             TimeoutMin = 20
         },
         @{
-            # The village camera orbits like a hunt's (host/mhfu_camera.cpp,
+            # The village camera orbits like a hunt's (mods/modern_controls/mhfu_camera.cpp,
             # LEARNINGS 2026-12-20 "The village camera turns like a hunt's"):
             # a mouse turn of 1 radian to the left (look file, vblank
             # 4200..4300) turns the game's own follow camera round the hunter
@@ -818,7 +818,7 @@
             TimeoutMin = 20
         },
         @{
-            # The background hunters (host/mhfu_guild.cpp, LEARNINGS 2026-12-22
+            # The background hunters (mods/living_world/mhfu_guild.cpp, LEARNINGS 2026-12-22
             # "Hunts nobody sees"): 43 minutes passed before the village is made
             # up. Party 0 lost and one of its three is laid up: two come in and
             # tell the Elder; the cottage's two won theirs. Control
@@ -835,7 +835,7 @@
             TimeoutMin = 15
         },
         @{
-            # What our own people say (host/mhfu_talk.cpp, LEARNINGS 2026-12-22
+            # What our own people say (mods/living_world/mhfu_talk.cpp, LEARNINGS 2026-12-22
             # "They talk about their lives"): at a stall of the lane, two lines
             # true of the world to a talk, and the next talk goes on from there.
             # A cat splashes in a basin near by: its sound's owner was once taken
@@ -1026,20 +1026,21 @@
             TimeoutMin = 15
         },
         @{
-            # The mod manager: the file's choices become switches, F3 opens the
-            # list at the title, a click turns a mod round, and the change is
-            # not in this run. Control: PSPRECOMP_MODS_FILE=0, no list at all.
-            Name     = 'mods_list'
-            Stop     = 3000
+            # MODS in the Game Menu: a click on it opens the page, clicks and keys
+            # turn both mods round and back again, Esc leaves it; then up to CONTINUE
+            # and into the village, so the menu's own lines still start what they name.
+            # Control: PSPRECOMP_MHFU_MODS_DIR=0, the game's own menu of six.
+            Name     = 'mods_menu'
+            Stop     = 6200
             FromSave = 'save_trained'
-            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8'
-            Files    = @{ '{runs}\mods_test.ini' = "living_world = off`n" }
-            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MODS_FILE = '{runs}\mods_test.ini'
-                          PSPRECOMP_MHFU_KEY_SCRIPT = '2100:F3:4;2200:Click@0.86,0.34:0;2300:Click@0.86,0.42:0;2400:F3:4' }
-            ShotAt   = @(2900)
-            Expect   = @('\[mods\] on: modern_controls; off: living_world'
-                         '(?s)the list is open.*living_world on from the next start.*modern_controls off from the next start.*the list is closed')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'cannot write')
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;3300:0x10;3360:0x10;3420:0x10;3600:0x4000;4100:0x4000;4500:0x4000;4900:0x4000;5300:0x4000'
+            Files    = @{ '{runs}\mods_test\living_world\mod.ini' = "active = no`n"; '{runs}\mods_test\modern_controls\mod.ini' = "active = yes`n" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_MODS_DIR = '{runs}\mods_test'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '2150:Click@0.5,0.675:0;2400:Click@0.5,0.255:0;2600:Click@0.5,0.35:0;2750:Enter:4;2850:Up:4;2950:Right:4;3100:Esc:4' }
+            ShotAt   = @(2300, 2700, 3200, 6100)
+            Expect   = @('\[mods\] active: modern_controls; inactive: living_world'
+                         '(?s)the page is open.*living_world active from the next start.*modern_controls inactive from the next start.*modern_controls active from the next start.*living_world inactive from the next start.*the page is closed.*demo_task -> (edit|lobby|cont)_task')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'cannot write', 'starting the game again', 'not the menu this knows')
             TimeoutMin = 5
         }
         @{

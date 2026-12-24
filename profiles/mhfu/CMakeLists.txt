@@ -49,32 +49,32 @@ psprecomp_add_game(
         host/mhfu_overlays.cpp   # swaps overlay code registrations
         host/mhfu_hle.cpp        # imports only MHFU needs so far
         host/mhfu_font.cpp       # sceLibFont from Windows GDI
-        host/mhfu_camera.cpp     # mouse camera
-        host/mhfu_controls.cpp   # modern keyboard, mouse and gamepad layout
-        host/mhfu_item_bar.cpp   # the item bar from the keys: steps and quick items
-        host/mhfu_item_bar_rules.cpp # its rules, without the game
-        host/mhfu_world.cpp      # Living World mode (regions, travel)
-        host/mhfu_guild.cpp      # the village's hunters and their quests, unseen
-        host/mhfu_talk.cpp       # what people say about their lives
-        host/mhfu_guild_host.cpp # the same, run by the game's clock and saved
-        host/mhfu_guild_board.cpp # their list on the Guild Hall's wall, and their names
+        mods/modern_controls/mhfu_camera.cpp     # mouse camera
+        mods/modern_controls/mhfu_controls.cpp   # modern keyboard, mouse and gamepad layout
+        mods/modern_controls/mhfu_item_bar.cpp   # the item bar from the keys: steps and quick items
+        mods/modern_controls/mhfu_item_bar_rules.cpp # its rules, without the game
+        mods/living_world/mhfu_world.cpp      # Living World mode (regions, travel)
+        mods/living_world/mhfu_guild.cpp      # the village's hunters and their quests, unseen
+        mods/living_world/mhfu_talk.cpp       # what people say about their lives
+        mods/living_world/mhfu_guild_host.cpp # the same, run by the game's clock and saved
+        mods/living_world/mhfu_guild_board.cpp # their list on the Guild Hall's wall, and their names
         host/mhfu_letters.cpp    # letters for what is drawn over the picture
-        host/mhfu_mods.cpp       # the mod manager: its file, its switches, the restart
+        host/mhfu_mods.cpp       # the mod manager: the mods' folders, their switches, the restart
         host/mhfu_mods_rules.cpp # its list and rules, without the game
-        host/mhfu_mods_panel.cpp # its list on the picture (F3)
-        host/mhfu_ecology.cpp    # what changes in its regions meanwhile
-        host/mhfu_village.cpp    # Lively Pokke (villager scripts)
-        host/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field
-        host/mhfu_field.cpp      # the village's hunters, met on a quest
-        host/mhfu_moves.cpp      # what they learn of the monsters' moves
-        host/mhfu_people.cpp     # room for more than 20 people in the village
+        host/mhfu_mods_menu.cpp  # MODS in the Game Menu
+        mods/living_world/mhfu_ecology.cpp    # what changes in its regions meanwhile
+        mods/living_world/mhfu_village.cpp    # Lively Pokke (villager scripts)
+        mods/living_world/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field
+        mods/living_world/mhfu_field.cpp      # the village's hunters, met on a quest
+        mods/living_world/mhfu_moves.cpp      # what they learn of the monsters' moves
+        mods/living_world/mhfu_people.cpp     # room for more than 20 people in the village
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village
-        host/mhfu_lane.cpp       # the lower lane: homes on land of their own
-        host/mhfu_canteen.cpp    # the Guild Hall's dining room, south of it
+        mods/living_world/mhfu_lane.cpp       # the lower lane: homes on land of their own
+        mods/living_world/mhfu_canteen.cpp    # the Guild Hall's dining room, south of it
         host/mhfu_map_look.cpp   # the town maps' unbuilt sides, for the free camera
         host/mhfu_house_backs.cpp # the backs of Pokke's houses, for it
     LIBRARIES mhfu_generated_main mhfu_generated_ovl
-    INCLUDES "${MHFU_GENERATED_DIR}"
+    INCLUDES "${MHFU_GENERATED_DIR}" "${MHFU_PROFILE_DIR}/mods/living_world" "${MHFU_PROFILE_DIR}/mods/modern_controls"
     RE_DIR "${MHFU_RE_DIR}"
     INI config/MHFUNative.ini)

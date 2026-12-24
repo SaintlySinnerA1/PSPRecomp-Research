@@ -379,8 +379,8 @@ walking.
 ## What the harness cannot check yet
 
 - Audio (only that it runs).
-- The player's own mods (`mods.ini`): a test run reads none
-  (`PSPRECOMP_MODS_FILE=0`), only the switches it sets.
+- The player's own mods (the `mods` folder beside the game): a test run reads
+  none (`PSPRECOMP_MHFU_MODS_DIR=0`), only the switches it sets.
 - Host-drawn overlays (mod HUD text and panels): they are drawn over the
   presented picture, after the frame the test shots copy. To see one, run
   with `PSPRECOMP_WINDOW=1` and capture the game window (PrintWindow with

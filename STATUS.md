@@ -109,16 +109,17 @@ appears in the two games' audited ranges.
 **Monster Hunter Freedom Unite (main work).** The port is finished
 (2026-12-15): the game plays from boot to the ending, with up to 8x
 resolution, widescreen and a mouse camera. Since then the work is
-**modding MHFU**. F3 in the game lists two mods, each on or off
-(2026-12-24, `mods.ini`, `host/mhfu_mods.cpp`): **Living World**, which is
-everything added to Pokke and its hunters (off until turned on), and
+**modding MHFU**. The Game Menu has a page MODS with two mods, each active or
+not and each in a folder of its own (2026-12-24, `host/mhfu_mods_menu.cpp`,
+[profiles/mhfu/mods](profiles/mhfu/mods/README.md)): **Living World**, which is
+everything added to Pokke and its hunters (off until chosen), and
 **Modern controls** (on). Their parts, each with a switch for tests:
 - **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
-  menus, mouse aim (`host/mhfu_controls.cpp`); since 2026-12-20 the
+  menus, mouse aim (`mods/modern_controls/mhfu_controls.cpp`); since 2026-12-20 the
   camera in the village, the house and the hall turns like a hunt's, and
   the camera has weight: eased turns, a trail, a swing in behind a running
   hunter, wheel zoom in town, and the view stays on the hunter after a
-  turn (`host/mhfu_camera.cpp`).
+  turn (`mods/modern_controls/mhfu_camera.cpp`).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
   04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
@@ -246,7 +247,7 @@ change to shared code is checked against it.
    talk about what happened to them (new armour, a hunt, food, places;
    LEARNINGS "They talk about their lives"). Meeting a party in the
    field and fighting beside it, with one state of the fight handed over both
-   ways, is built (2026-12-23, `host/mhfu_field.cpp`, LEARNINGS "A hunter in
+   ways, is built (2026-12-23, `mods/living_world/mhfu_field.cpp`, LEARNINGS "A hunter in
    the field"; tried with the Giadrome, play test open). Their blows
    land on the monster's parts by the game's own rules (blood, flinches), and
    they remember in Pokke whether the player helped, watched or left. All
@@ -277,7 +278,7 @@ change to shared code is checked against it.
   feel (mouse speed, key spots), and now the camera's weight (ease, trail,
   swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
-- Try F3 (the two mods), items on 1-4 and the wheel, and a gamepad.
+- Try MODS in the Game Menu, items on 1-4 and the wheel, and a gamepad.
 - Walk the lower lane: its look, the houses' spacing, and the people there.
 - Try the village editor (F6 with a layout file) by hand.
 - Decide on a backup remote for the local history (a private GitHub

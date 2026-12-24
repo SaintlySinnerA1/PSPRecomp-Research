@@ -1,4 +1,4 @@
-// The mod manager's list and its file (mhfu_mods.hpp), without the game.
+// The mod manager's list, files and menu cursor (mhfu_mods.hpp), without the game.
 
 #include "mhfu_mods.hpp"
 
@@ -18,7 +18,7 @@ constexpr std::array<ModInfo, 2> kMods{{
      // The hunters on a quest and the guild's list come with the first.
      {{"PSPRECOMP_MHFU_LIVING_WORLD", "1", "0"}, {"PSPRECOMP_MHFU_VILLAGE", "1", "0"}, {"PSPRECOMP_MHFU_VILLAGE_LANE", "1", "0"}, {"PSPRECOMP_MHFU_HALL_ROOM", "1", "0"}, kBackgrounds}},
     {"modern_controls", "Modern controls",
-     "The mouse turns the camera, WASD, items on 1 to 4 and the wheel, menus by mouse, a modern gamepad. Off: the PSP's own.", true,
+     "The mouse turns the camera, WASD to walk, items on 1 to 4 and the wheel, menus by mouse, and a modern gamepad layout. Without it the controls are the PSP's own.", true,
      {{"PSPRECOMP_MHFU_CONTROLS", nullptr, "psp"}, {"PSPRECOMP_MHFU_MOUSE_CAMERA", nullptr, "0"}, kBackgrounds, {}, {}}},
 }};
 
@@ -41,42 +41,53 @@ int mod_index(const std::string &id) {
     return -1;
 }
 
-Mods mods_parse(const std::string &text) {
+Mods mods_by_default() {
     Mods mods;
-    for (const ModInfo &mod : kMods) mods.state.push_back({mod.by_default});
-    std::istringstream in(text);
-    for (std::string line; std::getline(in, line);) {
-        const std::string whole = line;
-        if (const std::size_t note = line.find_first_of(";#"); note != std::string::npos) line.resize(note);
-        const std::size_t equals = line.find('=');
-        if (equals == std::string::npos) continue;
-        const int k = mod_index(trimmed(line.substr(0, equals)));
-        const std::string value = trimmed(line.substr(equals + 1));
-        if (k < 0) {
-            mods.unknown.push_back(whole.back() == '\r' ? whole.substr(0, whole.size() - 1) : whole);
-            continue;
-        }
-        // Anything else is a slip of the pen: the default stays.
-        if (value == "on" || value == "1" || value == "yes" || value == "true") mods.state[static_cast<std::size_t>(k)].wanted = true;
-        if (value == "off" || value == "0" || value == "no" || value == "false") mods.state[static_cast<std::size_t>(k)].wanted = false;
+    for (const ModInfo &mod : kMods) {
+        ModState state;
+        state.wanted = mod.by_default;
+        mods.state.push_back(state);
     }
     return mods;
 }
 
-std::string mods_write(const Mods &mods) {
-    std::string out = "; What this port adds to the game, on or off. F3 in the game shows the same list.\n"
-                      "; A change counts from the next start.\n\n";
-    for (std::size_t k = 0; k < kMods.size(); ++k)
-        out += std::string(kMods[k].id) + " = " + (mods.state[k].wanted ? "on" : "off") + "    ; " + kMods[k].name + ". " + kMods[k].what + "\n";
-    if (!mods.unknown.empty()) out += "\n; Not known to this version, kept as they were:\n";
-    for (const std::string &line : mods.unknown) out += line + "\n";
-    return out;
+bool mod_ini_active(const std::string &text, bool before) {
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        if (const std::size_t note = line.find_first_of(";#"); note != std::string::npos) line.resize(note);
+        const std::size_t equals = line.find('=');
+        if (equals == std::string::npos || trimmed(line.substr(0, equals)) != "active") continue;
+        // Anything else is a slip of the pen: as before.
+        const std::string value = trimmed(line.substr(equals + 1));
+        if (value == "yes" || value == "1" || value == "on" || value == "true") before = true;
+        if (value == "no" || value == "0" || value == "off" || value == "false") before = false;
+    }
+    return before;
+}
+
+std::string mod_ini_text(const ModInfo &mod, bool active) {
+    return std::string("; ") + mod.name + "\n; " + mod.what + "\n;\n; The same choice is in the game: Game Menu, MODS. It counts from the next start.\n\nactive = " +
+           (active ? "yes" : "no") + "\n";
 }
 
 bool mod_works(const Mods &mods, int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= mods.state.size()) return false;
     const ModState &s = mods.state[static_cast<std::size_t>(index)];
-    return s.fixed ? s.fixed_on : s.wanted;
+    return s.fixed ? s.fixed_on : s.installed && s.wanted;
+}
+
+MenuMove menu_move(std::uint32_t cursor, std::uint32_t pressed) {
+    constexpr std::uint32_t kUp = 0x10u, kDown = 0x40u;
+    const bool up = (pressed & kUp) != 0u, down = !up && (pressed & kDown) != 0u;
+    if (cursor == kModsLine) return {up ? 4u : down ? 3u : cursor, pressed};
+    // The game takes one off for up and only looks for less than none: from 7 it comes to 6.
+    if ((down && cursor == 3u) || (up && cursor == 4u)) return {kModsLine + 1u, (pressed & ~kDown) | kUp};
+    return {cursor, pressed};
+}
+
+int menu_row(std::uint32_t cursor) {
+    if (cursor == kModsLine) return 4;
+    return static_cast<int>(cursor) + (cursor >= 4u ? 1 : 0);
 }
 
 void mods_fix(Mods &mods, const std::function<const char *(const char *)> &get) {
@@ -104,7 +115,7 @@ std::vector<std::pair<std::string, std::string>> mods_switches(const Mods &mods)
         if (mods.state[k].fixed) continue;
         for (const ModSwitch &s : kMods[k].switches) {
             if (s.name == nullptr) continue;
-            const char *value = mods.state[k].wanted ? s.on : off_elsewhere(s.name) ? s.off : nullptr;
+            const char *value = mod_works(mods, static_cast<int>(k)) ? s.on : off_elsewhere(s.name) ? s.off : nullptr;
             if (value == nullptr) continue;
             bool there = false;
             for (const auto &[name, before] : out) there = there || name == s.name;

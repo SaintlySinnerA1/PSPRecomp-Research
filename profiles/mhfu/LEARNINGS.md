@@ -2326,7 +2326,7 @@ to the first one, and RAM dumps confirmed both.
 ## 2026-12-18: Modern keyboard and mouse controls (first mod)
 
 - **What:** a third-person PC layout in place of the PSP buttons
-  (`host/mhfu_controls.cpp`). In the field (village, halls, hunts) the
+  (`mods/modern_controls/mhfu_controls.cpp`). In the field (village, halls, hunts) the
   pointer is grabbed and the mouse always turns the camera; WASD moves
   relative to it (the game's stick already does). Left click △ (held for
   charges), right click R (guard, aim, charge), E ○, Space ✕, F interact
@@ -2660,7 +2660,7 @@ where you look, a key frees the cursor).
 
 The owner's brief ("MHFU PC: Living World Mod") starts with regions: one map's
 scenery, several regions with their own state, travel between them from camp,
-the quest clock running on. Built as `host/mhfu_world.cpp`, called from the
+the quest clock running on. Built as `mods/living_world/mhfu_world.cpp`, called from the
 adapter's `on_vblank`, off unless `PSPRECOMP_MHFU_LIVING_WORLD=1`. The model is
 the owner's Three Banners one: the region the hunter is in runs in the game
 itself; the others are records the module keeps and writes back on arrival.
@@ -2822,7 +2822,7 @@ which is a research pass's reading not yet re-checked.
 
 ## 2026-12-19: Lively Pokke (walking villagers, hunters in and out)
 
-`host/mhfu_village.cpp`, on with `PSPRECOMP_MHFU_VILLAGE=1`. Every finding
+`mods/living_world/mhfu_village.cpp`, on with `PSPRECOMP_MHFU_VILLAGE=1`. Every finding
 below was checked by a run against a control that differs only by the
 switch under test (run names in brackets, local).
 
@@ -2937,7 +2937,7 @@ lobby_task loads.
 
 Same switch. Walkers became actors with task queues (walk, stand, talk,
 wait for the group, leave, come in), and a director per scene stages group
-scenes (host/mhfu_village.cpp, "The director").
+scenes (mods/living_world/mhfu_village.cpp, "The director").
 
 - **Gestures.** Lobby motion pack groups 0, 2, 4, 6 and 8 swept on a pinned
   hunter and a woman (vgest, vgestW; the sweep now holds the villager in
@@ -3760,7 +3760,7 @@ as they reach the GE) while the game's own camera stayed fixed. Now the
 game's own follow camera is turned: the mouse moves its eye round the
 hunter and up and down, the game draws, culls and steers the stick from
 that view, and W runs the hunter into it, as on a hunt
-(`host/mhfu_camera.cpp`). Where a stage has no follow camera the picture
+(`mods/modern_controls/mhfu_camera.cpp`). Where a stage has no follow camera the picture
 turn is still there; `PSPRECOMP_MHFU_VILLAGE_ORBIT=0` forces it (the
 control).
 
@@ -3839,7 +3839,7 @@ seed, 3011315004, `PSPRECOMP_MHFU_VILLAGE_LOG=10`) measured it: in 137 of
 30 (one pair at 1). Three hunters came in at the same spot (9640, -959,
 8300) and two in the hall at (4500, 4, 5700).
 
-**What changed** (`host/mhfu_village.cpp`, "Moving like people"):
+**What changed** (`mods/living_world/mhfu_village.cpp`, "Moving like people"):
 - *Lanes.* Each walk gets its own lane (14, 22, 30 or 38 units to the right
   of the route's line), so two hunters on one route walk side by side. The
   last point of a walk is not moved.
@@ -3904,7 +3904,7 @@ Witcher 3. Those cameras share a few things: the view eases after the mouse
 instead of snapping, the camera trails the character a little, it comes
 round behind a running character when the mouse is left alone, the wheel
 zooms, and a post between the camera and the character does not make it
-jump in. All five are in `host/mhfu_camera.cpp` now.
+jump in. All five are in `mods/modern_controls/mhfu_camera.cpp` now.
 
 **The pieces.**
 - *Ease.* The shown turn and tilt close 20% of the gap to the mouse's
@@ -4084,7 +4084,7 @@ task lasts):
   motion it blends from. The counter only runs while the game animates the
   villager (one far from the hunter stays at 0: the first sweep, chd1).
 
-**What changed** (`host/mhfu_village.cpp`):
+**What changed** (`mods/living_world/mhfu_village.cpp`):
 - *Pace.* A villager waits 4-15 s before its next thing (it was 0.3-4).
   The first version had a chat last 20-40 s (8-18); the owner, after the
   second play test, asked for "authentic", and at that length a chat ended
@@ -4952,7 +4952,7 @@ Regression `village_door` now also checks where he comes out.
 ## 2026-12-22: The lower lane
 
 A street of homes south-east of Pokke on land of its own
-(`host/mhfu_lane.cpp`; `PSPRECOMP_MHFU_VILLAGE_LANE=1` or `lane` in a
+(`mods/living_world/mhfu_lane.cpp`; `PSPRECOMP_MHFU_VILLAGE_LANE=1` or `lane` in a
 layout). Made from numbers with the village's textures; 19,846 triangles in
 14 groups, 1478 floor triangles and 636 walls, built once per load in about
 40 ms offline.
@@ -4988,7 +4988,7 @@ village it is the game's own.
 and its camera never looks there; the lane's does. Snowy slopes run from the
 height of the shelf under the village (y -2750) to the mountains' feet.
 
-**People** (`lane_people` in `host/mhfu_village.cpp`).
+**People** (`lane_people` in `mods/living_world/mhfu_village.cpp`).
 - **The game keeps 20 people in the village** (the list at 0x09B23B3C). The
   plan's five hunters already fill it, and records added after them never
   show: in run lr1, with 23 records, the list held 20 and the added
@@ -5025,7 +5025,7 @@ MHFU 38/38 (sweep tag lane1).
   `PSPRECOMP_MHFU_VILLAGE_CROWD=20` and 34 records, going into the house ends in
   a read of 0x250 in the spawner (0x09ADB96C; scene `village_crowd`, run
   vc20). Never add records past 20 without the second list.
-- **`host/mhfu_people.cpp`** keeps whoever is past 20 on a second list and
+- **`mods/living_world/mhfu_people.cpp`** keeps whoever is past 20 on a second list and
   hooks five of them (add, step, clear, freeze, mark). The clear runs the
   game's own function over our list first, 20 at a time. The game looks for
   someone to talk to by index 0 to 19, so people the mod added change places
@@ -5397,7 +5397,7 @@ MHFU 38/38 (sweep tag lane1).
 
 - The owner's idea: "I love this armor set! ... Had to pay extra", and the
   same for hunts, food and places, so that a player hears the world is alive.
-  `host/mhfu_talk.cpp` makes the lines from what is true of the speaker now
+  `mods/living_world/mhfu_talk.cpp` makes the lines from what is true of the speaker now
   (its set and what it cost, its last hunt and how that went, who is laid up,
   what a stall sells, the springs); `mhfu_talk` in CTest checks that each fits
   the box and is true.
@@ -5632,13 +5632,13 @@ place on a ring round the monster, often 10 s away. Now it shoots from wherever
 the shot is good: 24 shots in `field_ranged` instead of 10.
 
 **Every monster is such a clock,** so nobody has to write tables (the owner did
-not want to work on each of them). `host/mhfu_moves.cpp` learns, for each move of
+not want to work on each of them). `mods/living_world/mhfu_moves.cpp` learns, for each move of
 each monster, when its first blow comes, which move it came out of, and for 72
 places round the monster (12 ways, 6 distances, seen from where the move began)
 the first vblank an attack is there. One sighting is enough. Left to itself with
 an empty book (`PSPRECOMP_MHFU_FIELD_BOOK=0`) it found the four attacks of the
 Giadrome in the table above, with the same vblanks. The start book
-(`host/mhfu_moves.inc`) is what test runs learnt, packed by
+(`mods/living_world/mhfu_moves.inc`) is what test runs learnt, packed by
 `profiles/mhfu/tools/moves_to_inc.js`; what the player's hunts add is in
 `LivingWorld/moves.txt`.
 
@@ -5918,3 +5918,38 @@ script and under names only a developer knows.
 - Regression `mods_list`. Control `PSPRECOMP_MODS_FILE=0`. Tried besides: both on (lane, people, guild and dining
   room all named in the log), both off (none of them), both turned round at the title and
   restarted; and from the PSP's controls F3 and a click turned the modern ones on again.
+
+## 2026-12-24: MODS in the Game Menu, and a folder for each mod
+
+The owner, of the F3 list: "Modding section should be a part of the actual Main
+Menu on the start instead. And each mod is listed as active/inactive, just like
+modern games. Separate folders for each mods too". The F3 list and `mods.ini`
+of the two entries above are gone.
+
+- **The Game Menu** is 0x09A61568 in demo_task: step at task + 28 (2 listens), cursor at
+  [0x089CC558] + 1176, moves in 0x08A62D94, choices in 0x08A62D8C. It moves the cursor and wraps it at
+  6 itself (Pokee had read this part). For a seventh line between the fourth and fifth, the
+  cursor is 6 there, and the game is handed a cursor from which its own move ends right: 7 and "up"
+  comes to 6, because up only looks for less than none. So the sound and the timing are the game's. The rule has a
+  unit test that walks round both ways.
+- **The drawing**: six calls of 0x0889198C (printer, x, y, edge, colour, text, 2, 2), 32 apart from y 70, and the green bar
+  0x08831F3C. Both are wrapped and move only what this menu draws (by return address); seven lines stand 29 apart.
+- **The page is made of the game's own pieces**, read from option_task: 0x088915B0 prints with a colour
+  number (0 white, 3 green, 9 grey; 7 is pink), 0x08890DE8 sets the letters' size,
+  0x088920A8 also takes `~B01` (cross) and `~B00` (circle) and keeps the colour of the line before,
+  0x0882DCA0 draws the frame, 0x08883988 plays sound 114 (move), 115 (choose) or 20 (back).
+- **The painted title** is a list of places on a sheet, 24 x 24 a letter, ended by FF FF (0x09C1B688, a list a page,
+  by language). M, O, D and S are among the letters of the other titles, so "MODS" is painted by the game too.
+- Being the game's own drawing, the page is in the test shots, which the F3 list never was, and the mouse works on
+  it without a line of code: the pointer looks for the green bar.
+- **Folders.** `mods/<id>/mod.ini` beside the executable, `active = yes` or `no`; no folder, not
+  installed; no `mods` folder at all, both are made with the defaults. The keys moved to
+  `mods/modern_controls/keys.ini`. The code moved to `profiles/mhfu/mods/<id>`. The shared
+  host looks for Lua mods in the same `mods` folder (those with a `mod.lua`), which goes well together.
+- **Going back restarts the game if something changed.** Nothing is unsaved in the Game Menu, so nobody has to be asked.
+- **Wrong turn:** the first run with a test folder moved the player's own key file into it. It was put back,
+  and only the player's own folder takes the old file now.
+
+Regression `mods_menu` (mouse and keys, back, then CONTINUE into the village). Control
+`PSPRECOMP_MHFU_MODS_DIR=0`, which is also what every test run has: the game's six lines where they were. By hand: OPTIONS, DOWNLOAD
+and DATA INSTALL open their own screens with the seventh line there; both mods turned round and restarted; one folder missing.

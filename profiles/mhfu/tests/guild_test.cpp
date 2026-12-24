@@ -1,4 +1,4 @@
-// The village's hunters in the background (host/mhfu_guild.hpp), without the game.
+// The village's hunters in the background (mods/living_world/mhfu_guild.hpp), without the game.
 
 #include "../../../tests/host_check.hpp"
 #include "mhfu_guild.hpp"

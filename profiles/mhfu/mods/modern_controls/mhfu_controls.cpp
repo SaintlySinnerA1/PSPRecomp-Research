@@ -34,11 +34,12 @@
 // no movement key held pushes the stick forward for a moment, so the hunter
 // turns to the view first (face_camera = off in the ini turns that off).
 //
-// Every key can be changed in mhfu_keys.ini next to the executable (or the
-// file PSPRECOMP_MHFU_KEYS names): lines like "attack = Mouse1, Ctrl". See
-// profiles/mhfu/config/mhfu_keys.ini for the list.
+// Every key can be changed in mods/modern_controls/keys.ini beside the executable (or the
+// file PSPRECOMP_MHFU_KEYS names): lines like "attack = Mouse1, Ctrl". The file
+// is written with every action the first time.
 
 #include "mhfu_controls.hpp"
+#include "mhfu_mods.hpp"
 
 #include "display_window.hpp"
 #include "mhfu_item_bar.hpp"
@@ -221,14 +222,20 @@ std::vector<int> parse_keys(const std::string &list, const char *where) {
     return keys;
 }
 
+// In the mod's folder; empty when there is none to look at (a test): the defaults.
 std::filesystem::path keys_file() {
     if (const char *path = std::getenv("PSPRECOMP_MHFU_KEYS"); path != nullptr && *path != '\0') return path;
-#if defined(_WIN32)
-    wchar_t buffer[MAX_PATH]{};
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (length != 0u && length < MAX_PATH) return std::filesystem::path(buffer).parent_path() / "mhfu_keys.ini";
-#endif
-    return "mhfu_keys.ini";
+    const std::filesystem::path folder = mod_folder("modern_controls");
+    if (folder.empty()) return {};
+    // Before 2026-12-24 it was beside the executable. Only the player's own
+    // folder takes it: a test's folder took the player's keys away once.
+    const std::filesystem::path file = folder / "keys.ini", before = executable_folder() / "mhfu_keys.ini";
+    std::error_code error;
+    if (folder == executable_folder() / "mods" / "modern_controls" && !std::filesystem::exists(file, error) && std::filesystem::exists(before, error)) {
+        std::filesystem::rename(before, file, error);
+        if (!error) std::fprintf(stderr, "[mhfu] controls: %s is now %s\n", before.string().c_str(), file.string().c_str());
+    }
+    return file;
 }
 
 // The first line of a key file written by this version. A file without it
@@ -241,6 +248,10 @@ constexpr const char *kPadLine =
 void load_keys() {
     for (int a = 0; a < kActionCount; ++a) g_keys[a] = parse_keys(kActions[a].defaults, "the defaults");
     const std::filesystem::path path = keys_file();
+    if (path.empty()) {
+        std::fprintf(stderr, "[mhfu] controls: the default keys\n");
+        return;
+    }
     std::error_code error;
     if (std::filesystem::exists(path, error)) {
         std::ifstream in(path);
@@ -550,7 +561,7 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
 }
 
 // PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;...": holds PC keys (names
-// as in mhfu_keys.ini) from a vblank for a number of vblanks, through the
+// as in keys.ini) from a vblank for a number of vblanks, through the
 // window's real key path (display_window_set_test_keys). For testing the
 // layout without touching the real keyboard; needs PSPRECOMP_WINDOW=1.
 // "vblank:Click@u,v:0" and "vblank:Hover@u,v:0" are a mouse click or pointer

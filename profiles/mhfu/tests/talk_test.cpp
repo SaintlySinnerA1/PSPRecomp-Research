@@ -1,4 +1,4 @@
-// What people say (host/mhfu_talk.hpp), without the game: every line fits the
+// What people say (mods/living_world/mhfu_talk.hpp), without the game: every line fits the
 // box, and what is said is what the guild has on record.
 
 #include "../../../tests/host_check.hpp"

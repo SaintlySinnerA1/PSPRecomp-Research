@@ -1,7 +1,7 @@
 # Living World mod: milestone handoffs
 
 The owner's brief ("MHFU PC: Living World Mod") builds a persistent world one
-playable milestone at a time. Code: `host/mhfu_world.cpp`. Measurements and
+playable milestone at a time. Code: `mods/living_world/mhfu_world.cpp`. Measurements and
 wrong turns: [LEARNINGS.md](LEARNINGS.md), 2026-12-19 sections.
 
 ## Milestone 01: regions and travel (2026-12-19)
@@ -76,7 +76,7 @@ draws nor lets anyone hit.
 
 **Behaviour.** The regions the hunter is not in go on living on expedition
 time (the quest clock, added up over all quests; nothing happens in town or
-with the game off). Rules in `host/mhfu_ecology.cpp`, numbers in its header:
+with the game off). Rules in `mods/living_world/mhfu_ecology.cpp`, numbers in its header:
 
 - a wounded large monster heals 5% a minute, from two minutes after the
   hunter left;
@@ -133,8 +133,8 @@ and area, the hunters' wounds) is handed over both ways.
 ## Milestone 04, first part: hunts in the background (2026-12-22)
 
 **Behaviour.** Nine hunters in four parties (three, two, two, two; one pair
-lives in the lower lane's cottage). Rules in `host/mhfu_guild.cpp`, the
-clock, save and F7 list in `host/mhfu_guild_host.cpp`:
+lives in the lower lane's cottage). Rules in `mods/living_world/mhfu_guild.cpp`, the
+clock, save and F7 list in `mods/living_world/mhfu_guild_host.cpp`:
 
 - time is play time (village, hall, quests), in 10 s ticks; nothing happens
   while the game is off;
@@ -189,7 +189,7 @@ slain, where they are now), who hung up the weapon and why, who died and to what
 To read only; left and right turn the pages. In the hall a hunter's name shows
 when one is near. Those at the table are the village's own, when a party of
 theirs is home; the others are visitors with names of their own.
-`host/mhfu_guild_board.cpp`; `PSPRECOMP_MHFU_GUILD_BOARD=0` turns both off.
+`mods/living_world/mhfu_guild_board.cpp`; `PSPRECOMP_MHFU_GUILD_BOARD=0` turns both off.
 
 **The dining room** (2026-12-23, the owner's idea). The Guild Hall's south side,
 where the game has nothing, opens through a doorway and two open windows into a
@@ -201,7 +201,7 @@ two tables are taken when you come in, and parties come and go by the new door. 
 game's own camera gives of it, stays as it was; only the Exit prompt has moved to
 the new door. You can sit at any table with a free
 seat (□, then ○ or ✕ to drink), not only the hall's own; a seat one of our people has gives no prompt.
-Meals are still the house kitchen's. `host/mhfu_canteen.cpp`; `PSPRECOMP_MHFU_HALL_ROOM=0` leaves it out.
+Meals are still the house kitchen's. `mods/living_world/mhfu_canteen.cpp`; `PSPRECOMP_MHFU_HALL_ROOM=0` leaves it out.
 Regressions `hall_room` (in, round, out, and in again; its control stops at the
 hall's old wall), `hall_cook` and `hall_seat`.
 
@@ -217,12 +217,12 @@ Pokke or the Guild Hall and they speak of what is true: the set they wear and
 what it cost, the hunt they won or lost and who was carried home, who is laid
 up, what a monster cannot stand, what the stall sells, the springs. Two things
 to a talk; the next talk goes on from there. The game's own villagers keep
-their words. `host/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` turns it off.
+their words. `mods/living_world/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` turns it off.
 
 ## Milestone 04, second part: a party in the field (2026-12-23)
 
 **Behaviour.** On a quest in the Snowy Mountains or the Desert, the parties
-that are out there are there too (`host/mhfu_field.cpp`):
+that are out there are there too (`mods/living_world/mhfu_field.cpp`):
 
 - **Their monster is on your quest** when it is of the same kind. There is one
   state of the fight then: its health starts at what they left of it, and where
@@ -303,7 +303,7 @@ shield), or stands there. How good it is comes from its own skill, the same
 against every monster (the owner's decision); a badly hurt hunter is worse at it.
 When and where each move hits, nobody writes down: the game keeps a list of the
 attacks that are live, with their shapes, and the program learns from it as it
-watches (`host/mhfu_moves.cpp`), any monster, small ones too. It comes with
+watches (`mods/living_world/mhfu_moves.cpp`), any monster, small ones too. It comes with
 what test runs have learnt and goes on learning in the player's own hunts. A good one also waits with its own blow while the
 monster is about to strike. Hunts out of sight use the same figure: there a
 master is hit a third as often as a beginner, as on screen.
