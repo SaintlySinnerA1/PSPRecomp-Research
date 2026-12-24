@@ -51,6 +51,7 @@ function run(binary, vectors, watched, program = synthetic) {
   const input = (program === synthetic ? "" : program.id + "\n") + vectors.map(({ input }, i) => {
     const row = words(input, program);
     if (program !== synthetic) row.splice(fields.length, 0, input.address);
+    if (program.overlays) row.splice(fields.length + 1, 0, input.overlay);
     return i + " " + row.join(" ");
   }).join("\n") + "\n";
   const r = spawnSync(resolve(binary), [], { env, input, encoding: "utf8",
@@ -81,13 +82,13 @@ function compare(vectors, candidate, baseline, watched, program = synthetic) {
   if (!vectors.length || candidate.length !== vectors.length || (baseline && baseline.length !== vectors.length))
     throw Error("Incomplete comparison");
   const failures = [], changed = new Set();
-  vectors.forEach(({ input, name, vector, region, expected }, i) => {
+  vectors.forEach(({ input, name, overlay, vector, region, expected }, i) => {
     const reference = { values: words(expected, program), writes: watched ? expected.writes : [] };
     const diff = firstDifference(reference, candidate[i]);
     const before = baseline && firstDifference(reference, baseline[i]);
     const delta = baseline && firstDifference(baseline[i], candidate[i]);
     if (delta) changed.add(name);
-    if (diff || before) failures.push({ name, pc: hex(input.pc), vector, region,
+    if (diff || before) failures.push({ name, overlay, pc: hex(input.pc), vector, region,
       candidate: diff, baseline: before, change: delta });
   });
   return { functions: new Set(vectors.map(v => v.name)).size, cases: vectors.length,
@@ -98,19 +99,20 @@ module.exports = { run, parse, compare, words };
 if (require.main === module) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-      game: { type: "string" }, baseline: { type: "string" }, seed: { type: "string", default: "25" },
+      overlays: { type: "boolean" }, game: { type: "string" }, baseline: { type: "string" },
+      seed: { type: "string", default: "25" },
       watched: { type: "boolean", default: false }, json: { type: "boolean" }
     } });
-    if (positionals.length !== 1 || values.baseline === "")
-      throw Error("Usage: differential.js [--game profile] [--baseline runner] [--seed uint32] [--watched] [--json] runner");
+    if (positionals.length !== 1 || values.baseline === "" || (values.overlays && !values.game))
+      throw Error("Usage: differential.js [--game profile [--overlays]] [--baseline runner] [--seed uint32] [--watched] [--json] runner");
     const seed = Number(values.seed);
     if (!/^\d+$/.test(values.seed) || (seed >>> 0) !== seed) throw Error("Expected a uint32 seed");
     const program = values.game === undefined ? synthetic :
-      require("../../tests/game_differential.js").program(values.game);
+      require("../../tests/game_differential.js").program(values.game, values.overlays);
     const vectors = program.cases(seed);
     const candidate = run(positionals[0], vectors, values.watched, program);
     const baseline = values.baseline && run(values.baseline, vectors, values.watched, program);
-    const report = { program: program.id, game: values.game, seed,
+    const report = { program: program.id, game: values.game, overlays: values.overlays, seed,
       ...compare(vectors, candidate, baseline, values.watched, program) };
     if (values.json) console.log(JSON.stringify(report, null, 2));
     else {

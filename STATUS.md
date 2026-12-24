@@ -23,10 +23,11 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
-**Real game differential tests (2026-12-24).** [Run the opt-in tests](docs/TESTING.md#differential-verification-of-game-functions)
-to compare 13 main-image functions against fresh code generation and
-independent results. Use a matching local BOOT.BIN for each profile.
-No game runtime changes. The default tests need no game files.
+**Gameplay and overlay verification (2026-12-24).** [Run the tests](docs/TESTING.md#gameplay-sequences-and-overlays)
+to compare 18 main entries and six entries in five MHFU overlays.
+Coded Arms covers firing, reloading and hit history. A stage swap
+checks two different results at the same PC. Use matching private
+images and rebuild the runners. No runtime or gameplay change.
 
 **Differential verification (2026-12-24).** [Build and compare](docs/TESTING.md#differential-verification)
 checks 352 synthetic cases against independent results and optionally

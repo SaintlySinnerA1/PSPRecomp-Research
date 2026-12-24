@@ -10,8 +10,8 @@ assert.throws(() => access({}, 1, 2), /access/);
 assert.throws(() => access({}, 72, 4), /access/);
 
 const ids = new Set();
-for (const [game, count] of [["mhfu", 7], ["codedarms", 6]]) {
-  const p = program(game);
+for (const [game, count, overlays] of [["mhfu", 7], ["codedarms", 11], ["mhfu", 6, true]]) {
+  const p = program(game, overlays);
   assert.match(p.image, /^[a-f0-9]{64}$/);
   assert(!ids.has(p.id));
   ids.add(p.id);
@@ -20,7 +20,7 @@ for (const [game, count] of [["mhfu", 7], ["codedarms", 6]]) {
   assert.deepEqual(vectors, p.cases(25));
   const seen = new Set();
   for (const { input, expected, region, vector } of vectors) {
-    seen.add([input.pc, region, vector].join("/"));
+    seen.add([input.overlay, input.pc, region, vector].join("/"));
     assert.equal(input.address, region === "ram" ? 0x08810000 : 0x04001000);
     assert.equal(expected.pc, input.gpr[31]);
     assert.equal(input.writes.length, 0);
@@ -31,7 +31,10 @@ for (const [game, count] of [["mhfu", 7], ["codedarms", 6]]) {
     const bytes = Buffer.alloc(4 * p.memoryWords);
     input.memory.forEach((v, i) => bytes.writeUInt32LE(v, i * 4));
     for (const [address, size, old, value] of expected.writes) {
-      const at = address - input.address + 8;
+      const offset = address - input.address;
+      const index = p.offsets.indexOf(offset & ~3);
+      assert(index >= 0);
+      const at = index * 4 + (offset & 3);
       assert.equal(bytes.readUIntLE(at, size), old);
       bytes.writeUIntLE(value, at, size);
     }
@@ -42,5 +45,5 @@ for (const [game, count] of [["mhfu", 7], ["codedarms", 6]]) {
   const values = words(expected, p);
   values[values.length - 1] = (values.at(-1) ^ 1) >>> 0;
   const r = compare([vectors[0]], [{ values, writes: [] }], undefined, false, p);
-  assert.equal(r.failures[0].candidate.field, "memory[19]");
+  assert.equal(r.failures[0].candidate.field, "memory[" + (p.memoryWords - 1) + "]");
 }

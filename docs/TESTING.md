@@ -130,7 +130,7 @@ local. Never commit the build directory.
 | Profile | Functions | Cases per seed and mode |
 | --- | --- | ---: |
 | [MHFU ULUS-10391](../profiles/mhfu/tests/differential.js) | Set and clear bits, copy bytes, store a pair, split a halfword, bounded lookup and member pointer test | 224 |
-| [Coded Arms ULUS-10019](../profiles/codedarms/tests/differential.js) | Member pointer test, grid address, vector store, quaternion and VFPU matrix identity, motion control update | 192 |
+| [Coded Arms ULUS-10019](../profiles/codedarms/tests/differential.js) | Member pointer test, grid address, vector store, quaternion and VFPU matrix identity, motion control update, firing, reloading, reload eligibility and two hit-history operations | 352 |
 
 Each entry has 16 inputs in RAM and VRAM. The tests compare the
 [register banks and ordered writes](#differential-verification) and
@@ -145,10 +145,63 @@ The runner checks the fixture ID and accepts only listed entry PCs.
 This identifies the test plan. It does not authenticate the provenance
 of a previously generated main library. Use the matching corpus.
 
-These are isolated leaf functions with controlled inputs. The tests
-do not load saves, simulate a running scene, cover overlays or compare
-against PSP hardware. Normal mode can miss a transient write inside
-the window. Use watched mode as well when available.
+These main-image tests use isolated calls and controlled inputs.
+Normal mode can miss a transient write inside the window. Use
+watched mode as well when available.
+
+### Gameplay sequences and overlays
+
+The Coded Arms [sequence test](../profiles/codedarms/tests/gameplay.js)
+runs against both main runners. It passes observed memory into the
+next call, with fresh register arguments, and checks each step. A
+three-round clip runs empty, reloads its single remaining round, then
+runs dry. Firing again must preserve the empty state. A separate case
+adds a hit ID and checks that the ten-entry history drops the oldest.
+The per-function tests also cover unlimited ammunition, no reserve
+pointer, weapon ID 15 and signed clip values.
+
+For MHFU use a matching main build, the normal overlay library and
+the private `images` folder produced by `prepare_recomp.js`. Keep
+`PSPRECOMP_DIFFERENTIAL_BOOT` set as above. Rebuild existing runners
+for this fixture revision. Use the platform-specific paths and
+configuration flags described above.
+
+```sh
+ctest --test-dir build/codedarms -R "^game_sequences$" --output-on-failure --no-tests=error
+cmake -S . -B build/mhfu -DPSPRECOMP_DIFFERENTIAL_OVERLAYS="/path/to/work/images"
+cmake --build build/mhfu --target overlay_differential
+ctest --test-dir build/mhfu -R "^overlay_(differential|controls)" --output-on-failure --no-tests=error
+node tools/test/differential.js --game mhfu --overlays --watched --seed 25 --json --baseline build/mhfu/overlay_corpus build/mhfu/overlay_differential
+```
+
+The [overlay fixtures](../profiles/mhfu/tests/overlays.js) add six
+entries and 192 cases per seed and mode. The generator checks all five
+prepared ELF fingerprints before compiling with BOOT.BIN as context.
+Turn off `PSPRECOMP_DIFFERENTIAL_OVERLAYS` by setting it to an empty
+value when disabling the main tests.
+
+| Overlay | Expected effect |
+| --- | --- |
+| game_task | Two conditional flag updates, including paths that must leave memory alone |
+| lobby_task | Accept a low byte in the range 0 through 4 |
+| stage066 and stage139 | At the same PC 0x09D63360, return 0x09D636C0 and 0x09D63630 respectively |
+| stage210 | Adjust a halfword by 182 in either direction, including wraparound |
+
+The two runners use the real MHFU registration manager. One links
+the existing overlay library. The other registers fresh translations
+of just these entries. Each keeps one runtime across the batch. The
+fixture supplies the identifying header words and selects the task
+and stage images in turn. A second sync must leave the resident
+unchanged. Each entry must belong to the selected image. The tests
+also track four scratch words beyond the usual window, at offsets
+0x480, 0x564, 0x688 and 0x111C from the data pointer.
+
+`overlay_controls` holds the other inputs fixed for stage066 →
+stage139 → stage066. Using stage066 for all three must produce exactly
+one return-register difference. A task ID paired with the stage PC
+must be rejected. This exercises dispatch and selected functions.
+Overlay file streaming, constructors, full scenes, saves and PSP
+hardware behaviour remain outside this check.
 
 ## Compiled branch and delay-slot tests
 
