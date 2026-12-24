@@ -6003,3 +6003,35 @@ Whole scenarios, three side by side: hunt 72 s for 126, aimbow 74 for 143, bigmo
   then differed by 4,005 in the same place, so that is time too.
 - **Lesson:** ask what stands between the draws before making each one cheaper. The work of 2026-12-21 took a draw's cost down
   by a third, five changes in all; this took away nine draws of ten.
+
+## 2026-12-24: A photo key, and a wall that was there twice
+
+The owner saw double walls on the shops, and asked for a key that takes a photo to point at.
+
+**The photo key** (`host/mhfu_photo.cpp`): P saves what the renderer drew, at its full size, as a PNG, and beside it a
+text file with what a picture does not say: area and position, the camera's eye and target, how far it is turned
+from the game's own view, the overlays, the mods, who stands near. A photo of a fault is then also the place to go to.
+
+- P was START on menus. The window now has one key a game can reserve (`display_window_reserve_key`, shared): it
+  is no button anywhere, and START moves to O. Enter passes the title too. Coded Arms reserves none, so P stays START there.
+- **The game ended with an error after a photo**: the thread that writes was still joinable at the end. The
+  test had passed, since it only looked for the photo; the error was the last line of its log. Both photo tests forbid that line now.
+- **Test keys held for 4 vblanks got lost** now and then. The window reads the keys every 4 ms at most, and a test
+  runs a vblank in about 2. Hold them for 12.
+- With Modern controls inactive the test keys did not play at all (they sat in the mod); they do now.
+  The mouse does nothing on menus then, it belongs to that mod; MODS opens with the arrows and Enter.
+
+**The double wall was ours.** `mhfu_house_backs.cpp` mirrors each house's built side to its bare one. The smithy is not
+bare: it has a whole west wall of its own, and the copy stood 60 units before it. The copy is gone. The
+item shop has two thirds of one; only the third by its north end is copied now, in line with the rest.
+
+- **A hole in the smithy's new roof**, at the front corner: "is this triangle there already?" was asked before the roof is lifted
+  over the planks, so triangles were left out for a surface that they then stood 24 above. It is asked after the lift now.
+- **The other eight houses have none.** From the model: how much of the added upright area has a wall of the game's
+  own within 130 behind it (ridge beams left out). The smithy had 61%, the item shop 37%, no other more than a few planks.
+  The first version of this count gave the smithy 1%: it asked for walls facing the same way, and the game's face inward there.
+  Try a check on the fault you know before believing it about the rest.
+- **Lesson:** look at what the game has on a side before adding to it; the control picture with
+  `PSPRECOMP_MHFU_MAP_LOOK=0` shows it at once. On 2026-12-22 the views were searched for holes only, not for things too many.
+
+Regressions `photo` and `photo_menu`; control `PSPRECOMP_MHFU_PHOTOS_DIR=0`.

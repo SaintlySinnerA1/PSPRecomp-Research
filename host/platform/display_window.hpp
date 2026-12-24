@@ -122,6 +122,11 @@ using GameplayMapper = void (*)(const GameplayKeys &keys, HostInputState &input)
 // also reads the gamepad (keys.pad), and the window adds nothing for it but
 // the right stick's look; on menus the pad works as ever.
 void display_window_set_gameplay_mapper(GameplayMapper mapper, bool takes_pad = false) noexcept;
+// A key the host keeps for itself on every screen (MHFU's photo key): the menu
+// and movie keys leave it alone (START goes from P to O when it is P), and it
+// is not seen while the console is open or the window is not in front.
+void display_window_reserve_key(int virtual_key) noexcept;
+bool display_window_reserved_key_down() noexcept;
 
 // For scripted tests of the PC controls: these virtual keys (and mouse
 // buttons) count as held, through the same path as real ones, even with

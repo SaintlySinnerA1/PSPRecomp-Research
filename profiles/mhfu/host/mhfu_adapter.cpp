@@ -11,6 +11,7 @@
 #include "mhfu_hle.hpp"
 #include "mhfu_mods.hpp"
 #include "mhfu_overlays.hpp"
+#include "mhfu_photo.hpp"
 #include "mhfu_village.hpp"
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_map_look.hpp"
@@ -1170,6 +1171,7 @@ public:
             mhfu::modern_controls_set_menu_open(menu);
         }
         { mhfu::SlowHookTimer timer("camera"); mhfu::mouse_camera_vblank(); }
+        if (!mhfu::modern_controls_enabled()) mhfu::modern_controls_test_keys();
         {
             const std::uint32_t hunter = followed_hunter(m);
             const std::int32_t weapon = hunter != 0u ? m.aot_load8(hunter + kWeaponClass) : -1;
@@ -1358,6 +1360,7 @@ public:
             view.view_turn = mhfu::modern_controls_view_turn();
             mhfu::SlowHookTimer timer("stage edit");
             mhfu::stage_edit_vblank(*runtime_, view);
+            mhfu::photo_vblank(m, view);
             // Out of a copied house's door: at the copy, turned as it is (the
             // heading is in the camera's followed hunter, not in the object
             // with the position; both fields, as in aim_at).

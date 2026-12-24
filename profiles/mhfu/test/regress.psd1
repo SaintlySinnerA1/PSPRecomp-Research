@@ -649,7 +649,7 @@
                            # The houses' backs (mhfu_house_backs.cpp): only the sky's piece in the
                            # game's own view, the backs once the view is turned (control
                            # PSPRECOMP_MHFU_MAP_LOOK=0: no [map] line).
-                           '\[map\] village: 44 groups added', '\[map\] village: 1 of 44 pieces drawn', '\[map\] village: [12]\d of 44 pieces drawn',
+                           '\[map\] village: 41 groups added', '\[map\] village: 1 of 41 pieces drawn', '\[map\] village: [12]\d of 41 pieces drawn',
                            'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 4320 [^\n]* camera eye \(11355, 376, 12499\)')
             TimeoutMin = 10
@@ -951,6 +951,39 @@
             Forbid   = @('short of 5412', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
+        @{
+            # The photo key (P, host/mhfu_photo.cpp): two photos in the
+            # village, the picture and where it was taken. Control:
+            # PSPRECOMP_MHFU_PHOTOS_DIR=0.
+            Name     = 'photo'
+            Stop     = 4700
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Env      = @{ PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '4200:p:12;4400:p:12'; PSPRECOMP_MHFU_PHOTOS_DIR = '{runs}\photo_test' }
+            ShotAt   = @(4300)
+            Expect   = @('\[photo\] photo_\d+_[-\d]+_\d+, \d{3,}x\d{3,}', 'hunter: area 139 at \d+', 'camera: eye ', 'lower lane up', 'people within 1500', '\[photo\] written')
+            Forbid   = @('NOT written', 'terminating', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 10
+        },
+        @{
+            # The photo key in the menus: O is START (it passes the title), P
+            # takes a photo of the main menu and of the MODS page and presses
+            # nothing there; Modern controls is inactive, so MODS is opened by
+            # keyboard. Control: PSPRECOMP_MHFU_PHOTOS_DIR=0 (P is START
+            # again, O nothing: the title stays).
+            Name     = 'photo_menu'
+            Stop     = 3400
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;1100:0x4000'
+            Files    = @{ '{runs}\mods_test_photo\living_world\mod.ini' = "active = no`n"; '{runs}\mods_test_photo\modern_controls\mod.ini' = "active = no`n" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_MODS_DIR = '{runs}\mods_test_photo'; PSPRECOMP_MHFU_PHOTOS_DIR = '{runs}\photo_test_menu'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '700:o:12;1500:o:12;2000:p:12;2120:Down:12;2170:Down:12;2220:Down:12;2300:Enter:12;2400:p:12;2650:Enter:12;2750:Enter:12;2900:Esc:12' }
+            ShotAt   = @(1990, 2100, 2390, 2550, 3300)
+            Expect   = @('(?s)\[photo\] photo_\d+_.*hunter: none.*\[photo\] written.*the page is open.*\[photo\] photo_\d+_.*\[photo\] written.*living_world active from the next start.*living_world inactive from the next start.*the page is closed')
+            Forbid   = @('NOT written', 'terminating', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 5
+        }
         @{
             # More than the game's 20 people in the Guild Hall: two parties more
             # stand about, others come in; out by the dining room's door and

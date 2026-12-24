@@ -63,6 +63,7 @@ psprecomp_add_game(
         host/mhfu_mods.cpp       # the mod manager: the mods' folders, their switches, the restart
         host/mhfu_mods_rules.cpp # its list and rules, without the game
         host/mhfu_mods_menu.cpp  # MODS in the Game Menu
+        host/mhfu_photo.cpp      # the photo key
         mods/living_world/mhfu_ecology.cpp    # what changes in its regions meanwhile
         mods/living_world/mhfu_village.cpp    # Lively Pokke (villager scripts)
         mods/living_world/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field
@@ -75,7 +76,7 @@ psprecomp_add_game(
         mods/living_world/mhfu_canteen.cpp    # the Guild Hall's dining room, south of it
         host/mhfu_map_look.cpp   # the town maps' unbuilt sides, for the free camera
         host/mhfu_house_backs.cpp # the backs of Pokke's houses, for it
-    LIBRARIES mhfu_generated_main mhfu_generated_ovl
+    LIBRARIES mhfu_generated_main mhfu_generated_ovl windowscodecs ole32
     INCLUDES "${MHFU_GENERATED_DIR}" "${MHFU_PROFILE_DIR}/mods/living_world" "${MHFU_PROFILE_DIR}/mods/modern_controls"
     RE_DIR "${MHFU_RE_DIR}"
     INI config/MHFUNative.ini)
