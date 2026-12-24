@@ -255,6 +255,33 @@ if(PSPRECOMP_BUILD_TESTS)
                     "PSPRECOMP_WATCH_WRITE=0x04000000;PSPRECOMP_WATCH_WRITE_SIZE=0x05000000")
             endif()
 
+            # Feed identical architectural states to generated functions and a JS reference.
+            set(diff_dir "${CMAKE_CURRENT_BINARY_DIR}/differential-$<CONFIG>")
+            set(diff_sources "${diff_dir}/generated_unit_0000.cpp"
+                             "${diff_dir}/generated_unit_0001.cpp"
+                             "${diff_dir}/generated_registry.cpp")
+            add_custom_command(OUTPUT ${diff_sources} "${diff_dir}/generated_units.hpp" "${diff_dir}/program.hpp"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${diff_dir}"
+                COMMAND "${CMAKE_COMMAND}" -E chdir "${diff_dir}"
+                        "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/differential_cases.js"
+                COMMAND psp_recomp "${diff_dir}/diff.elf" --auto "${diff_dir}" 0x08804000 256
+                        --prefix diff --seeds "${diff_dir}/diff.seeds"
+                DEPENDS psp_recomp tests/differential_cases.js
+                VERBATIM)
+            add_executable(differential tests/differential.cpp ${diff_sources} "${diff_dir}/program.hpp")
+            target_include_directories(differential PRIVATE "${diff_dir}")
+            target_link_libraries(differential PRIVATE psprecomp_core)
+            set(diff_tool "${CMAKE_CURRENT_SOURCE_DIR}/tools/test/differential.js")
+            add_test(NAME differential COMMAND "${PSPRECOMP_NODE}" "${diff_tool}" "$<TARGET_FILE:differential>")
+            add_test(NAME differential_controls COMMAND "${PSPRECOMP_NODE}"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/differential.js" "$<TARGET_FILE:differential>")
+            set_tests_properties(differential differential_controls PROPERTIES TIMEOUT 60)
+            if(NOT PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH)
+                add_test(NAME differential_watched COMMAND "${PSPRECOMP_NODE}" "${diff_tool}"
+                         --watched "$<TARGET_FILE:differential>")
+                set_tests_properties(differential_watched PROPERTIES TIMEOUT 60)
+            endif()
+
             # Exercise actual prefixed overlay registrations at a shared load address.
             set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/overlay-test-$<CONFIG>")
             set(overlay_sources)

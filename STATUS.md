@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Differential verification (2026-12-24).** [Build and compare](docs/TESTING.md#differential-verification)
+checks 352 synthetic cases against independent results and optionally
+a second build. Use both normal and watched modes when changing AOT
+code. The watched control detected a missing store even when the final
+memory matched. No game files or runtime changes needed.
+
 **Crowd scaling (2026-12-24).** [Pokke and Hall controls](docs/FRAMEWORK_RESEARCH.md#npc-rendering-and-crowd-scaling)
 favour keeping carried weapons. Use `frame_pacing.js --workload`
 to repeat the 61310dd baseline after the Hall and GE changes in
@@ -297,7 +303,7 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-23. No issues or pull requests updated since
+- **Last checked:** 2026-12-24. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 

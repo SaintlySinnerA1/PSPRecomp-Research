@@ -20,6 +20,73 @@ script plus what it must see.
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
+## Differential verification
+
+Use this before and after a change to the decoder, code generator or
+runtime. It needs a native C++20 build and Node 18 or newer. No game,
+profile, display or save files are involved.
+
+```sh
+cmake -S . -B build/ref -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_BUILD_TESTS=ON
+cmake --build build/ref --target differential
+ctest --test-dir build/ref -R "^differential" --output-on-failure --no-tests=error
+```
+
+Keep that runner. Build the changed revision in a second directory
+with the same guest fixture. For a local comparison of build modes,
+use the same revision and change only the production option.
+
+```sh
+cmake -S . -B build/next -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_BUILD_TESTS=ON -DPSPRECOMP_AOT_PRODUCTION_FASTPATHS=ON
+cmake --build build/next --target differential
+node tools/test/differential.js --baseline build/ref/differential build/next/differential
+node tools/test/differential.js --watched --seed 25 --json --baseline build/ref/differential build/next/differential
+```
+
+Use the actual runner paths, with `.exe` on Windows. Omit `--baseline`
+to check one build. Both runners must support the same protocol and
+synthetic program. The script checks a program ID and requires exactly
+one complete, ordered result per input. A missing or stale runner,
+malformed trace, runtime error or timeout fails verification.
+
+**Reading the report.** Both builds receive identical input bits.
+Each must also agree with the independent JS expectations. Exit 0
+means all comparisons passed, 1 means differences, and 2 means the
+comparison could not be completed. `changed` lists functions differing
+between builds. It can be empty when both have the same defect.
+Each failing case identifies its function, entry PC, region and vector.
+`candidate` and `baseline` show the first difference from the reference
+for each build. `change` compares the two builds directly, with the
+baseline as expected. Use `--json` for every failing case. Reuse the
+same unsigned 32-bit seed to reproduce the inputs. The default is 25.
+
+**Coverage.** The [fixture](../tests/differential_cases.js) builds a
+synthetic ELF. The actual `psp_recomp --auto` generates two units.
+The [runner](../tests/differential.cpp) executes 11 entries × 16 inputs
+× RAM and VRAM. They exercise integer wrap and signed comparison,
+signed multiply, subword memory access, delay slots and annulment,
+overwritten stores, a cross-unit call and return, scalar float math,
+a VFPU dot product and an in-place VSOCP with a pending prefix.
+
+Compare the return PC, HI, LO, FCR31, all 32 GPRs including return
+values, 32 FPRs, 128 VFPU lanes, 16 VFPU controls and eight words
+starting eight bytes before the data pointer. The comparison uses
+raw bits, including signed zero. In normal mode the memory check
+covers only the final window. `--watched` also checks the sequence of
+address, width, old value and new value for writes logged by the
+existing guest watch over the two test regions. Fixture setup is
+excluded. Omit that mode if either build uses
+`PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH=ON`.
+
+**Adding cases.** Add an aligned entry with its own PC, instruction
+words and reference calculation. Keep the calculation independent of
+the recompiler. Set up inputs in `cases()`, update the ELF size and
+CMake unit list if the program grows, then rebuild both runners.
+`differential_controls` checks a deliberately changed operand, common
+failures, altered state, reordered writes and incomplete reports.
+These tests cover the listed synthetic inputs. They do not establish
+equivalence for arbitrary game functions or validate hardware accuracy.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at
