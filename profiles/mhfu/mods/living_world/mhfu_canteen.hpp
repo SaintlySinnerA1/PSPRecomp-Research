@@ -5,6 +5,7 @@
 // game's own camera shows of it, stays as it is. On with the people of
 // PSPRECOMP_MHFU_VILLAGE=1; PSPRECOMP_MHFU_HALL_ROOM=0 leaves it out.
 
+#include "mhfu_canteen_wall.hpp"
 #include "mhfu_ground.hpp"
 
 #include <cstdint>
@@ -18,7 +19,6 @@ bool canteen_on();
 // The hall's front with its openings, and the room behind it, for the hall's model.
 void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
 // Is someone who stands there in it?
-constexpr float kCanteenFrom = 6046.0f, kCanteenTo = 7600.0f;
 inline bool canteen_holds(const float at[3]) { return at[2] > kCanteenFrom; }
 // Its tables' middles. They are the hall's own table again, benches and all.
 struct CanteenTable { float x, z; };

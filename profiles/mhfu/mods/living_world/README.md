@@ -12,4 +12,4 @@ A livelier and bigger Pokke. Off until it is made active.
 
 What the hunters have done is kept with the save, in `SAVEDATA/LivingWorld`.
 Switches of the single parts, for tests: `PSPRECOMP_MHFU_LIVING_WORLD`,
-`_VILLAGE`, `_VILLAGE_LANE`, `_HALL_ROOM`, `_WORLD_FIELD`, `_GUILD_BOARD`.
+`_VILLAGE`, `_VILLAGE_LANE`, `_HALL_ROOM`, `_HALL_CROWD`, `_WORLD_FIELD`, `_GUILD_BOARD`.

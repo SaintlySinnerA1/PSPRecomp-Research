@@ -139,6 +139,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_FPS_LOG=1` *(CA)* | Game frames per real second |
 | `PSPRECOMP_GUEST_PROFILE=1` (+ `_FILE`) | Sample which guest functions take host time (`re/host_profile.js` summarises by function; `tools/host_lines.js` by source line, with a host built with `-DPSPRECOMP_HOST_LINE_TABLES=ON`) |
 | `PSPRECOMP_GE_ASYNC_TRACE=1` | With the GE on its own thread (`PSPRECOMP_GE_ASYNC=1`, MHFU's default; `=0` turns it off): one line per GE worker event and thread switch, kept in memory and printed at exit |
+| `PSPRECOMP_GE_JOIN_CENSUS=<vblank>` | From that vblank on, count what commands stand between two draws, and print the commonest at exit: draws with nothing between could be one |
+| `PSPRECOMP_GE_JOIN_STRIPS=0` | Draw each strip of a run by itself again instead of the run as one triangle list (`host/psp/ge_join.hpp`); for an A/B of pictures or timing |
 | `PSPRECOMP_GE_DECODE_CENSUS=1` | At exit: vertex-decode time per GE vertex format, split into a cost per draw and per vertex |
 | `PSPRECOMP_GE_FAST_SKIN=0`, `PSPRECOMP_GE_FAST_SKIN_CHECK=1` | Turn off the fast decode for skinned and plain models (the control), or decode every vertex both ways and count differences |
 | `PSPRECOMP_GPU_DRAIN_DIAG=1`, `PSPRECOMP_GPU_TIMING_DIAG=1` | GPU-side timing |

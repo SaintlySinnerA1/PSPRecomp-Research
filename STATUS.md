@@ -189,7 +189,9 @@ indexed draws included: the village averages 16.0 ms (none over), the big
 monster hunt 10.0 ms. Textures are placed in shared heaps: the worst picture
 entering the village fell from about 200 ms to about 90 ms, the Gathering
 Hall's first picture from 116 ms to 15-24 ms (texture heaps, and worker threads
-not needed for a texture go back to sleep).
+not needed for a texture go back to sleep). Runs of strips are now one draw
+(2026-12-24, `host/psp/ge_join.hpp`, LEARNINGS "Nine draws in ten"): a full dining room
+fell from 29 to 7 ms of drawing a picture, and hunts test almost twice as fast.
 The town maps have their missing sky, house wall and hall front for the
 free camera (2026-12-21, `host/mhfu_map_look.cpp`), and the village's houses
 and its cliff have backs (2026-12-22, `host/mhfu_house_backs.cpp`, added
@@ -236,7 +238,8 @@ change to shared code is checked against it.
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
    than 20 people in the village"); play test open. Hunters stop at the
    Guild Hall's item box before they leave on a quest (2026-12-24, `hall_box`).
-   Left: more people in the Guild Hall than the game's 20.
+   The Guild Hall holds up to 28 people now, not 20 (2026-12-24, `hall_crowd`);
+   not yet played by a person.
 4. **Living World milestone 04 (NPC hunter parties):** the owner's design
    (2026-12-22): hunters' choices and hunts run in the background, and Pokke
    shows the results after a load (new armour, a cheer, someone missing). A

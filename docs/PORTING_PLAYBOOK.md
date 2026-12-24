@@ -131,6 +131,7 @@ How we found the MHFU case:
 - **Backends.** DX12 draws on the GPU, so the guest framebuffer stays empty and `PSPRECOMP_FRAME_DUMP_DIR` shows black. For screenshots in automated runs use the software backend (`Backend=Software` in an ini passed through `PSPRECOMP_CONFIG`). The backend is chosen from the ini. `vcs_config.cpp` only *exports* `PSPRECOMP_GE_BACKEND` from it, and setting that variable yourself did not switch backends when we tried (MHFU, 2026-12-09).
 - **Bezier patches.** CA level geometry is GE BEZIER (prim 0x05) 4×4 patches, tessellated on the host. SPLINE (0x06) is still not implemented and logs once.
 - **Destination alpha is the stencil.** CA marks bloom with stencil ops and then reads the framebuffer alpha. Writing the fragment alpha made the whole scene bloom (fix: `stencil_alpha_write()` in the DX12 backend).
+- **Slow drawing: count the draws, not the triangles.** MHFU's models are hundreds of strips of about 7 vertices, 21,500 draws a picture in a full room. Nine in ten followed another with no command between, and joining those runs (`host/psp/ge_join.hpp`, on by default) took the drawing from 29 to 7 ms. `PSPRECOMP_GE_PHASE_DIAG=1` gives the number of draws, `PSPRECOMP_GE_JOIN_CENSUS=<vblank>` what stands between them.
 - **DX12 details:** size render targets by scissor capped by stride; clear-mode depth writes need DepthEnable, otherwise the HUD disappears.
 
 ## 10. Input and testing

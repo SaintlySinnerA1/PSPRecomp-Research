@@ -7734,6 +7734,39 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
         ++list.executed_commands;
         if (count_ge_commands) ++ge_commands_this_vblank;
         std::uint32_t next_pc = (op_pc + 4u) & 0x0FFFFFFFu;
+        // PSPRECOMP_GE_JOIN_CENSUS=<vblank>: from there on, count what stands
+        // between two draws (command numbers; * where its value changed) and
+        // print the commonest at exit. For finding draws that could be one.
+        static const std::uint64_t join_census_from = [] {
+            const char *v = std::getenv("PSPRECOMP_GE_JOIN_CENSUS");
+            return v ? std::strtoull(v, nullptr, 10) : ~0ull;
+        }();
+        if (display_vblank_index >= join_census_from) {
+            static std::unordered_map<std::string, std::uint64_t> &seen = *new std::unordered_map<std::string, std::uint64_t>;
+            static std::string between = "start";
+            static const bool registered = [] {
+                std::atexit([] {
+                    std::vector<std::pair<std::uint64_t, std::string>> all;
+                    std::uint64_t total = 0u;
+                    for (const auto &[key, n] : seen) { all.emplace_back(n, key); total += n; }
+                    std::sort(all.rbegin(), all.rend());
+                    std::fprintf(stderr, "[ge-join] %llu draws\n", static_cast<unsigned long long>(total));
+                    for (std::size_t i = 0; i < std::min<std::size_t>(all.size(), 40u); ++i)
+                        std::fprintf(stderr, "[ge-join] %5.1f%% %s\n", 100.0 * static_cast<double>(all[i].first) / static_cast<double>(total), all[i].second.c_str());
+                });
+                return true;
+            }();
+            (void)registered;
+            char word[16];
+            if (command == kGeCommandPrimitive) {
+                std::snprintf(word, sizeof word, " -> prim %u", (data >> 16u) & 7u);
+                ++seen[between + word];
+                between = "prim " + std::to_string((data >> 16u) & 7u);
+            } else if (between.size() < 90u) {
+                std::snprintf(word, sizeof word, " %02X%s", command, op != previous_command ? "*" : "");
+                between += word;
+            }
+        }
 
         switch (command) {
         case kGeCommandNop:
@@ -7843,7 +7876,44 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
             std::uint32_t logical_primitive_count = 1u;
             const std::uint32_t prim = (data >> 16u) & 7u;
             std::uint32_t total_count = data & 0xFFFFu;
-            if (prim == 3u && total_count != 0u && (total_count % 3u) == 0u) {
+            // The same for a run of indexed strips, and lists among them (nine
+            // draws in ten in MHFU): one list of all their triangles.
+            static thread_local std::vector<std::uint32_t> run;
+            run.clear();
+            if ((prim == 3u || prim == 4u) && ge_joins_draws(ge_state.commands)) {
+                std::uint32_t cursor = next_pc, corners = ge_join_corners(data);
+                bool strips = prim == 4u;
+                const auto counted = [&] {
+                    if (ge_histogram) { ++list.histogram[kGeCommandPrimitive]; ++list.primitive_commands; }
+                    ++list.executed_commands;
+                    if (count_ge_commands) ++ge_commands_this_vblank;
+                };
+                run.push_back(data);
+                std::uint32_t last = op;
+                for (;;) {
+                    const std::uint32_t merge_stall = async_stall != nullptr
+                        ? async_stall->load(std::memory_order_relaxed) : list.stall;
+                    if (merge_stall != 0u && cursor == merge_stall) break;
+                    std::uint32_t next_op{};
+                    if (!fetch_ge_command(cursor, next_op) || (next_op >> 24u) != kGeCommandPrimitive) break;
+                    const std::uint32_t next_data = next_op & 0x00FFFFFFu, next_prim = (next_data >> 16u) & 7u;
+                    if ((next_prim != 3u && next_prim != 4u) || corners + ge_join_corners(next_data) > 0xFFFFu) break;
+                    corners += ge_join_corners(next_data);
+                    strips = strips || next_prim == 4u;
+                    run.push_back(next_data);
+                    last = next_op;
+                    cursor = (cursor + 4u) & 0x0FFFFFFFu;
+                }
+                if (strips && run.size() > 1u) {
+                    for (std::size_t i = 1u; i < run.size(); ++i) counted();
+                    ge_state.commands[kGeCommandPrimitive] = last;
+                    next_pc = cursor;
+                    logical_primitive_count = static_cast<std::uint32_t>(run.size());
+                } else {
+                    run.clear();   // one draw, or lists alone: as below
+                }
+            }
+            if (run.empty() && prim == 3u && total_count != 0u && (total_count % 3u) == 0u) {
                 std::uint32_t cursor = next_pc;
                 while (total_count < 0xFFFFu) {
                     const std::uint32_t merge_stall = async_stall != nullptr
@@ -7882,12 +7952,19 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
                 std::getenv("PSPRECOMP_GE_RENDER_DIAG") != nullptr;
             GeRenderStats render_stats{};
             std::string render_error;
-            if (!render_ge_primitive(runtime.memory(), ge_state.commands, ge_state.transform,
-                                     draw_vertex_address, draw_index_address,
-                                     render_data, render_stats, render_error,
-                                     logical_primitive_count, ge_draw_state_revision,
-                                     ge_camera_state_revision, ge_lighting_state_revision,
-                                     collect_ge_render_stats)) {
+            const bool drawn = !run.empty()
+                ? render_ge_joined(runtime.memory(), ge_state.commands, ge_state.transform,
+                                   draw_vertex_address, draw_index_address, run,
+                                   render_stats, render_error, ge_draw_state_revision,
+                                   ge_camera_state_revision, ge_lighting_state_revision,
+                                   collect_ge_render_stats)
+                : render_ge_primitive(runtime.memory(), ge_state.commands, ge_state.transform,
+                                      draw_vertex_address, draw_index_address,
+                                      render_data, render_stats, render_error,
+                                      logical_primitive_count, ge_draw_state_revision,
+                                      ge_camera_state_revision, ge_lighting_state_revision,
+                                      collect_ge_render_stats);
+            if (!drawn) {
                 list.state = GeListState::Error;
                 ge_execution_stop(runtime, "GE rasterizer failed at " + psprecomp::hex32(op_pc) + ": " + render_error);
                 return false;

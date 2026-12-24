@@ -952,6 +952,23 @@
             TimeoutMin = 15
         },
         @{
+            # More than the game's 20 people in the Guild Hall: two parties more
+            # stand about, others come in; out by the dining room's door and
+            # back in, and all are freed and there again. Control:
+            # PSPRECOMP_MHFU_HALL_CROWD=0.
+            Name     = 'hall_crowd'
+            Stop     = 11500
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4332,5900;4332,6855;4332,7500;u7350;b32768;u8300;b32768;u9900;4332,6100'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_VILLAGE_LOG = '60'; PSPRECOMP_MHFU_LOG_POS = '30' }
+            ShotAt   = @(7100, 11400)
+            Expect   = @('hall: 8 more hunters, [456] standing about', 'vblank=7080 n=2[5-8] \([5-8] on our list\)', 'people: 20 on the game''s list, [5-8] on ours, all freed', 'vblank=11400 n=2[5-8] \([5-8] on our list\)')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # A hunter dies while the player is in the house, and the hours of
             # mourning pass. Outside again a beginner has the place. Control:
             # PSPRECOMP_MHFU_GUILD_TEST=2600:43200, the same without the death.
@@ -1184,6 +1201,8 @@
             # bodies leave the object groups before the game frees them on the
             # way out to the quest (it freed one into its own heap and crashed,
             # abArm1), and lobby_task's next load frees them and builds new ones.
+            # Any outfits will do: which ones changes with the dice. Control:
+            # PSPRECOMP_MHFU_VILLAGE=0.
             Name     = 'village_return'
             Stop     = 17500
             FromSave = 'save_trained'
@@ -1191,7 +1210,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(5000, 13800, 17400)
-            Expect   = @('armour: body [0-9A-F]+, male, models 101,125,130,128,112', '\[ovl\] task: game_task -> lobby_task', 'armour: [12]\d bodies freed', '\[ovl\] stage: stage098 -> stage139')
+            Expect   = @('armour: body [0-9A-F]+, (fe)?male, models \d+(,-?\d+){4}', '\[ovl\] task: game_task -> lobby_task', 'armour: [12]\d bodies freed', '\[ovl\] stage: stage098 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         }

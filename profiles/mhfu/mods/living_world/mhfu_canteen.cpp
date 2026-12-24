@@ -32,12 +32,8 @@ using namespace map;
 using psprecomp::GuestMemory;
 
 constexpr float kFront = kCanteenFrom, kBack = kCanteenTo, kLeft = 3790.0f, kRight = 6130.0f;
-constexpr float kDoor0 = 4153.0f, kDoor1 = 4511.0f, kLintel = 262.0f, kPlate = 306.0f, kEaves = 378.0f, kRidge = 640.0f;
+constexpr float kPlate = 306.0f, kEaves = 378.0f, kRidge = 640.0f;
 constexpr float kRidgeZ = (kFront + kBack) * 0.5f;
-constexpr float kSill = 104.0f;
-// The front's openings: the doorway, and two over a low wall.
-struct Opening { float a, b; };
-constexpr Opening kWindows[] = {{4990.0f, 5170.0f}, {5210.0f, 5390.0f}};
 constexpr float kOutside = kBack + 48.0f;
 constexpr float kPosts[] = {4650.0f, 5905.0f};
 

@@ -5953,3 +5953,53 @@ of the two entries above are gone.
 Regression `mods_menu` (mouse and keys, back, then CONTINUE into the village). Control
 `PSPRECOMP_MHFU_MODS_DIR=0`, which is also what every test run has: the game's six lines where they were. By hand: OPTIONS, DOWNLOAD
 and DATA INSTALL open their own screens with the seventh line there; both mods turned round and restarted; one folder missing.
+
+## 2026-12-24: More than 20 people in the Guild Hall
+
+- **The second list worked here already** (`mhfu_people.cpp` hooks lobby_task's functions, which the hall uses too); the hall's
+  own plan stopped at 20. Eight more hunters pass through now (`PSPRECOMP_MHFU_HALL_CROWD`, 0 to 12): two parties stand
+  about and talk when the player comes, the others come in later.
+- **Where they stand** was read off a plan of the hall's walls (its collision triangles, from a RAM dump, drawn from above): two of
+  the old meeting places lay in the walkways and one before the item box. Four new ones are out of the way: the corner by the hall,
+  beside the first table, before the kitchen, and off the hearth.
+- **A party that finds the board or the counter taken** talks somewhere free first. A place counts as taken in the hall
+  too when one person stands there, as in the village.
+- **One got stuck for 7 s** (run hc2): the way to the item box led through those reading the quest board. A
+  point behind their backs is on the way now, and the direct link is gone.
+- **An empty seat that would not take the player** (`hall_seat`): a party kept its seats from the moment it came in, minutes before
+  its meal. It chooses the table now when it goes there.
+- **Who is behind the wall is not drawn** (`mhfu_canteen_wall.hpp`): the box round a person, seen from the eye, is laid on the wall
+  between the two rooms, and is hidden if no doorway or window shows any of it. Unit test: of 21,213 clear lines through an opening none is hidden.
+- **Speed** was the real limit: see the next entry.
+- **The hall's dice are put back** after the eight are made: they had shifted what the whole village did, and
+  `village_lane_people` missed its woodpile.
+- **A test that named an outfit** (`village_return`) had failed unseen since the hunters' gear changed on 2026-12-23; the commit before
+  this one fails the same way. It asks for any armoured body now. A scene not run for eight commits is not known to pass.
+- **Wrong turn:** the first run "out and in again" had only gone out: `n` at its end was the village's. The regression
+  now asks for the hall's own number after the second way in.
+
+## 2026-12-24: Nine draws in ten were strips that could be one
+
+With eight more hunters the dining room's busiest view took 27 ms a picture on average, 1% of them over the 33.3 there are.
+`[ge-phase]` showed why: 21,529 draws of 7 vertices each, and the cost is per draw.
+
+- **`PSPRECOMP_GE_JOIN_CENSUS=<vblank>`** counts what stands between two draws. 91.3% were a strip straight after a strip with *nothing* between.
+  The reader joined runs of triangle lists only, which VCS has; MHFU's models are strips.
+- **Now a run of indexed strips (and lists among them) is one list** (`host/psp/ge_join.hpp`, `render_ge_joined`): the same
+  triangles with the same corners, in order, so also the same picture. Only on the hardware-transform path, not
+  for through, clear or morph draws. Shared code, on for every game; `PSPRECOMP_GE_JOIN_STRIPS=0` is the control.
+
+| Dining room, 8 more hunters, one game, vblanks 7400-8000 | One by one | Joined |
+|---|---|---|
+| Draws a picture | 21,529 | 1,823 |
+| Drawing work a picture (`ge_us`) | 29.5 ms | 7.3 ms |
+| A vblank, average / 99th percentile | 15.7 / 37.5 ms | 8.4 / 10.8 ms |
+
+Whole scenarios, three side by side: hunt 72 s for 126, aimbow 74 for 143, bigmonster 116 for 213, quest1 80 for 137.
+
+- **Exact.** Unit test `ge_join`: 20,000 random runs against the single draws. Pictures: craft and three of quest1 have no pixel different.
+  Others differ, and by as much between two joined runs (flames, birds and light follow real time). One did not at first: a Felyne in
+  `village_orbit`, 0 pixels between two joined runs, 1,709 against the old way. Two runs of the *old* way
+  then differed by 4,005 in the same place, so that is time too.
+- **Lesson:** ask what stands between the draws before making each one cheaper. The work of 2026-12-21 took a draw's cost down
+  by a third, five changes in all; this took away nine draws of ten.
