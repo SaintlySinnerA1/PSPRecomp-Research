@@ -67,8 +67,13 @@ constexpr float kLaneFootBathAt = 5010.0f, kLaneFootBathOff = -195.0f;
 // The benches under the parasols, which look south.
 struct LaneSeat { float at, off; };
 constexpr LaneSeat kLaneSeats[] = {{3480.0f, -2330.0f}, {4900.0f, -1070.0f}};
+// The hollow under the lane's first stretch: a place in it by the map's own x
+// and z, and along the stair down to it (0 its head, 1 its foot).
+LanePlace lane_hollow(float x, float z);
+LanePlace lane_down(float down);
 // In front of a house's door (0 the family's, 1 the hunters' cottage, 9 the
-// bathhouse), out from its wall.
+// bathhouse, then the hollow's), out from its wall.
+constexpr int kLaneBunkhouse = 10, kLaneGuesthouse = 11, kLaneHollowHome = 12;   // the last is the first of three
 LanePlace lane_door(int house, float out);
 
 bool make_lane(const std::vector<std::uint8_t> &pmo, Lane &out);

@@ -63,7 +63,13 @@ public:
     }
     void quad(const Material &m, const Corner &a, const Corner &b, const Corner &c, const Corner &d) {
         const float du = std::floor(std::min({a.u, b.u, c.u, d.u}) + 1e-3f), dv = std::floor(std::min({a.v, b.v, c.v, d.v}) + 1e-3f);
-        Part *part = &parts_[{m.mesh, m.number, seen_}].emplace_front_if_full();
+        // In squares of the map, so that those behind the camera can be left out.
+        // The country stays whole: each piece costs time too (squares of 2000 with
+        // the country in them made 2218, and no gain).
+        const auto square = [](float v) { return static_cast<int>(std::floor(v / kSquare)); };
+        const int cell = seen_ != 0 || mesh_ != kDrawnIn ? 0 : square((a.p.x + c.p.x) * 0.5f) * 1000 + square((a.p.z + c.p.z) * 0.5f);
+        Part *part = &parts_[{m.mesh, m.number, seen_, cell}].emplace_front_if_full();
+        last_ = part;
         const auto base = static_cast<std::uint16_t>(part->vertices.size() / 12u);
         for (const Corner &q : {a, b, c, d}) {
             const auto uv = [](float v, float s) { return static_cast<std::uint16_t>(std::clamp(std::lround(v / s * 32768.0f), 0l, 65535l)); };
@@ -81,7 +87,7 @@ public:
     }
     void triangle(const Material &m, const Corner &a, const Corner &b, const Corner &c) {
         quad(m, a, b, c, c);
-        Part &part = parts_[{m.mesh, m.number, seen_}].parts.back();
+        Part &part = *last_;
         part.vertices.resize(part.vertices.size() - 12u);
         part.indexes.resize(part.indexes.size() - 3u);
         --triangles;
@@ -119,16 +125,20 @@ public:
         }
     }
     void finish(std::vector<ExtraGroup> &out) const {
+        // What can fade comes last: half faded before the ground was drawn, it kept
+        // the ground behind it out, and one saw the sky there.
+        for (const bool fading : {false, true})
         for (const auto &[key, list] : parts_)
             for (const Part &p : list.parts) {
-                const auto &[mesh, material, seen] = key;
-                if (seen >= kScreens) {
+                const auto &[mesh, material, seen, cell] = key;
+                if ((seen >= kScreens) != fading) continue;
+                if (fading) {
                     const Screen &s = screens_[static_cast<std::size_t>(seen - kScreens)];
-                    out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, {s.a.x, s.a.z, s.b.x, s.b.z}, {s.top, 0, 0, 0}, kMarkScreen));
+                    out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, {s.a.x, s.a.z, s.b.x, s.b.z}, {s.top, s.deep, 0, 0}, kMarkScreen));
                     out.back().material_mesh = mesh;
                     continue;
                 }
-                out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, seen == kRound ? Plane{1, 0, 0, kLaneSide} : Plane{}, {}, seen == kRound ? kMarkRound : 0u));
+                out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, seen == kRound ? Plane{1, 0, 0, kLaneSide} : Plane{}, {}, seen == kRound ? kMarkRound : kMark));
                 out.back().material_mesh = mesh;
             }
     }
@@ -138,8 +148,8 @@ public:
     static constexpr float kLaneSide = 13300.0f;
     void seen(int how) { seen_ = how; }
     // Or as a screen fence from a to b (kMarkScreen).
-    void screen(const Vec &a, const Vec &b, float top) {
-        screens_.push_back({a, b, top});
+    void screen(const Vec &a, const Vec &b, float top, float deep = 0.0f) {
+        screens_.push_back({a, b, top, deep});
         seen_ = kScreens + static_cast<int>(screens_.size()) - 1;
     }
     int triangles = 0;
@@ -154,9 +164,11 @@ private:
         }
     };
     float scale_[3]{}, uv_scale_[2]{};
-    std::map<std::tuple<int, std::uint8_t, int>, Parts> parts_;
+    static constexpr float kSquare = 3000.0f;
+    std::map<std::tuple<int, std::uint8_t, int, int>, Parts> parts_;
+    Part *last_ = nullptr;   // where the last face went
     static constexpr int kScreens = 100;
-    struct Screen { Vec a, b; float top; };
+    struct Screen { Vec a, b; float top, deep; };
     std::vector<Screen> screens_;
     int seen_ = 0, mesh_;
 };
@@ -293,6 +305,9 @@ struct House {
     float porch;       // the covered entry's depth (0: none)
     int lean_to;       // -1, 1: at that end; 0: none
     bool walked;       // the hunter can come up to it
+    enum Kind { kHome, kBath, kBunk, kGuest, kFelyne } kind = kHome;
+    bool hollow = false;   // stands in the hollow: s and off are the map's x and z, turn 0 looks south
+    bool low() const { return kind == kBath || hollow; }   // between the street and the game's own camera
 };
 constexpr House kHouses[] = {
     // The first block: a family home, and the hunters' cottage by the yard.
@@ -308,8 +323,55 @@ constexpr House kHouses[] = {
     {4540, 1640, -6, 280, 205, 315, 600, 0, 0b0010, 150, 0, true},
     {5330, 1690, 3, 265, 200, 305, 580, 1, 0b0001, 0, 0, true},
     // The bathhouse, its door to the pool.
-    {3735, -665, 90, 168, 145, 250, 425, 0, 0b0010, 0, 0, true},
+    {3735, -665, 90, 168, 145, 250, 425, 0, 0b0010, 0, 0, true, House::kBath},
+    // The hollow, by the bridge: a bunkhouse for the hunters who pass through,
+    // a guesthouse for those who come to bathe, three homes, and four of Felynes.
+    {13300, 12490, 90, 340, 200, 310, 590, 0, 0b0010, 0, 1, true, House::kBunk, true},
+    {14230, 13960, -90, 330, 215, 500, 830, 2, 0b0011, 0, 0, true, House::kGuest, true},
+    {14290, 12750, -90, 280, 205, 315, 600, 0, 0b0010, 0, 0, true, House::kHome, true},
+    {13290, 13810, 90, 280, 205, 320, 640, 0, 0b0010, 150, 0, true, House::kHome, true},
+    {13390, 14680, 128, 265, 200, 300, 560, 1, 0b0001, 0, -1, true, House::kHome, true},
+    {14250, 12010, 6, 135, 110, 170, 345, 0, 0b0010, 0, 0, true, House::kFelyne, true},
+    {13330, 11680, 24, 130, 108, 165, 330, 1, 0b0001, 0, 0, true, House::kFelyne, true},
+    {14310, 14740, -78, 138, 112, 172, 350, 0, 0b0010, 0, 0, true, House::kFelyne, true},
+    {14080, 15110, 197, 128, 108, 165, 335, 1, 0b0001, 0, 0, true, House::kFelyne, true},
 };
+
+// The hollow (the plan's later pockets: "homes on the new land on the shop
+// side", "a small bunkhouse", "a modest guesthouse"): two terraces of land
+// under the lane's first stretch, south of it, where the road looked down a
+// cliff. The village's Hall side has no way out that is not a wall of the
+// game's, so the bunkhouse stands here, the nearest the lane comes to the Hall.
+// The land's own directions are the map's: x east, z south.
+constexpr float kHollowHigh = -480.0f, kHollowLow = -700.0f, kHollowNorth = 11430.0f, kHollowStep = 13270.0f, kHollowSouth = 15430.0f;
+constexpr float kDownX = 13745.0f, kDownHalf = 108.0f, kDownHead = 11474.0f, kDownFoot = 12040.0f;   // the stair to it, straight south from the lane's edge
+constexpr float kDown2X = 13770.0f, kDown2Half = 105.0f, kDown2Foot = 13640.0f;                      // and from one terrace to the other
+constexpr Vec kWell{13840, 0, 14560};
+float hollow_step(float x) { return kHollowStep + 45.0f * std::sin(x / 230.0f); }   // the edge between the two
+std::pair<float, float> hollow_sides(float z) {   // the east one runs in under the lane's own land
+    const float t = smooth(kHollowSouth - 600.0f, kHollowSouth + 250.0f, z), f = 1.0f - 0.72f * t;
+    return {13850.0f - (900.0f - 34.0f * std::sin(z / 260.0f) - 22.0f * std::sin(z / 97.0f)) * f, 13850.0f + 950.0f * f};
+}
+float hollow_only(float x, float z) {
+    const float past = std::clamp((z - hollow_step(x)) / kBatter, 0.0f, 1.0f);
+    return std::lerp(kHollowHigh, kHollowLow, past) + 8.0f * std::sin(x / 190.0f + z / 240.0f) + 5.0f * std::sin(z / 110.0f - x / 300.0f);
+}
+float hollow_y(float x, float z) {
+    float y = hollow_only(x, z);
+    for (const House &h : kHouses) {
+        if (!h.hollow || (h.off > hollow_step(h.s)) != (z > hollow_step(x) + kBatter * 0.5f)) continue;
+        const float t = h.turn * 3.14159265f / 180.0f, dx = x - h.s, dz = z - h.off;
+        const float a = std::max(0.0f, std::fabs(dx * std::cos(t) - dz * std::sin(t)) - h.half_length), b = std::max(0.0f, std::fabs(dx * std::sin(t) + dz * std::cos(t)) - h.half_width);
+        y = std::lerp(hollow_only(h.s, h.off), y, smooth(40.0f, 200.0f, std::hypot(a, b)));
+    }
+    return y;
+}
+Vec in_hollow(float x, float z) { return {x, hollow_y(x, z), z}; }
+// How far outside it a place is.
+float hollow_out(float x, float z) {
+    const auto [west, east] = hollow_sides(std::clamp(z, kHollowNorth, kHollowSouth));
+    return std::hypot(std::max({0.0f, west - x, x - east}), std::max({0.0f, kHollowNorth - z, z - kHollowSouth}));
+}
 
 // The great steps (the owner, 2026-12-22, of the basins by the stairs: "I want
 // them a lot bigger ... The proper ones, I think should be heading downwards to
@@ -439,16 +501,21 @@ public:
 
     void build(const Bytes &pmo) {
         land();
+        hollow_land();
         terrace();
         yard();
         for (const House &h : kHouses) {
-            // The bathhouse stands between the street and the game's camera: it fades like the fence.
-            const Spot p = spot(h.s, h.off, h.turn);
-            if (&h == std::end(kHouses) - 1) m_.screen(p.at(-h.half_length - 60.0f, 0, 0), p.at(h.half_length + 60.0f, 0, 0), p.o.y + h.ridge + 20.0f);
+            // The bathhouse stands between the street and the game's camera: it fades like the fence. So does the hollow.
+            const Spot p = stand_of(h);
+            if (h.hollow) {
+                veil(p, h.half_length + (h.lean_to != 0 ? 240.0f : 100.0f), h.half_width + (h.kind == House::kGuest || h.kind == House::kBunk ? 120.0f : 70.0f), h.ridge + 30.0f);
+                if (h.kind == House::kFelyne) felyne_things(p, h);
+            } else if (h.low()) m_.screen(p.at(-h.half_length - 60.0f, 0, 0), p.at(h.half_length + 60.0f, 0, 0), p.o.y + h.ridge + 20.0f);
             house(h);
             m_.seen(0);
         }
         belongings();
+        hollow();
         bath();
         grounds();
         for (const Cascade &q : kCascades) cascade(q);
@@ -577,6 +644,28 @@ private:
         for (std::size_t c = 1; c + 1u < columns; ++c) rim.emplace_back(at.back()[c], rs.back().along);
         for (std::size_t j = at.size(); j-- > 0u;) rim.emplace_back(at[j].back(), uphill(rs[j]));
         for (std::size_t c = columns - 1u; c-- > 1u;) rim.emplace_back(at.front()[c], rs.front().along * -1.0f);
+        rock_rim(rim);
+        // Where the hill's snow begins: blots over the edge, so that it is no line.
+        for (int k = 0; k < 40; ++k) {
+            const float s = length() * (static_cast<float>(k) + 0.5f) / 40.0f, o = snow_line(s) + 60.0f * hash(k + 500) - 30.0f, size = 330.0f + 130.0f * hash(k + 600);
+            if (o + size * 0.5f < north(s) && s > size * 0.5f && s < length() - size * 0.5f) patch(s, o, size);
+        }
+        // Snow lying about.
+        for (int k = 0; k < 46; ++k) {
+            const float s = 200.0f + (length() - 400.0f) * (static_cast<float>(k) + hash(k + 200)) / 46.0f;
+            const float o = std::lerp(-walk_south(s) + 90.0f, 880.0f, hash(k + 300)), size = 210.0f + 230.0f * hash(k + 400);
+            // Off the trodden lane and the yard.
+            if (std::fabs(o) < kPathHalf + size * 0.42f || std::hypot((s - kYardAt) / 1.25f, o - kYardOff) < kYardAcross + size * 0.3f || (o < 0.0f && s > 2850.0f && s < 5450.0f) || on_steps(place(s, o), 60.0f)) continue;
+            // Nor where it is trodden, or warm.
+            const auto by = [&](float a, float b, float room) { return std::hypot(s - a, o - b) < size * 0.45f + room; };
+            if (by(kSmithyAt, kSmithyOff - 60.0f, 200.0f)) continue;
+            if (std::any_of(std::begin(kStalls), std::end(kStalls), [&](const Stall &q) { return by(q.s, q.off - 45.0f, 150.0f); }) || std::any_of(std::begin(kCascades), std::end(kCascades), [&](const Cascade &q) { return by(q.s, 300.0f, 170.0f); }) ||
+                (o < 0.0f && o > -330.0f && s > kCascades[0].s - 100.0f && s < kCascades[1].s + 100.0f)) continue;
+            patch(s, o, size);
+        }
+    }
+    // Rock from the edge of the land down into the clouds: its points, and the way out from each.
+    void rock_rim(const std::vector<std::pair<Vec, Vec>> &rim) {
         struct Ring { float out, down, v, light; };
         // The texture at one size all the way: its rock (the upper half) and,
         // once, the moss under it; more of that made a layer cake.
@@ -598,44 +687,29 @@ private:
             }
             run = next;
         }
-        // Where the hill's snow begins: blots over the edge, so that it is no line.
-        for (int k = 0; k < 40; ++k) {
-            const float s = length() * (static_cast<float>(k) + 0.5f) / 40.0f, o = snow_line(s) + 60.0f * hash(k + 500) - 30.0f, size = 330.0f + 130.0f * hash(k + 600);
-            if (o + size * 0.5f < north(s) && s > size * 0.5f && s < length() - size * 0.5f) patch(s, o, size);
-        }
-        // Snow lying about.
-        for (int k = 0; k < 46; ++k) {
-            const float s = 200.0f + (length() - 400.0f) * (static_cast<float>(k) + hash(k + 200)) / 46.0f;
-            const float o = std::lerp(-walk_south(s) + 90.0f, 880.0f, hash(k + 300)), size = 210.0f + 230.0f * hash(k + 400);
-            // Off the trodden lane and the yard.
-            if (std::fabs(o) < kPathHalf + size * 0.42f || std::hypot((s - kYardAt) / 1.25f, o - kYardOff) < kYardAcross + size * 0.3f || (o < 0.0f && s > 2850.0f && s < 5450.0f) || on_steps(place(s, o), 60.0f)) continue;
-            // Nor where it is trodden, or warm.
-            const auto by = [&](float a, float b, float room) { return std::hypot(s - a, o - b) < size * 0.45f + room; };
-            if (by(kSmithyAt, kSmithyOff - 60.0f, 200.0f)) continue;
-            if (std::any_of(std::begin(kStalls), std::end(kStalls), [&](const Stall &q) { return by(q.s, q.off - 45.0f, 150.0f); }) || std::any_of(std::begin(kCascades), std::end(kCascades), [&](const Cascade &q) { return by(q.s, 300.0f, 170.0f); }) ||
-                (o < 0.0f && o > -330.0f && s > kCascades[0].s - 100.0f && s < kCascades[1].s + 100.0f)) continue;
-            patch(s, o, size);
-        }
     }
     // A sheet over the ground, a little above it.
     void patch(float s, float off, float size) {
         // Not over the terrace's edge, the stairs or the upper street.
         if (std::fabs(off - foot(s)) < size * 0.5f + 40.0f || std::fabs(off - brink(s) - 170.0f) < 100.0f + size * 0.42f || on_stair(s, off, size * 0.5f)) return;
+        // Not where the ground is snow already: its grey rim drew rings on the white.
+        blot(size, static_cast<int>(s + off), [&](float a, float b) { return place(s + a, off + b); }, [&](float a, float b) { return off + b > snow_line(s + a) + 40.0f; });
+    }
+    template <class At> void blot(float size, int seed, const At &at) { blot(size, seed, at, [](float, float) { return false; }); }
+    template <class At, class White> void blot(float size, int seed, const At &at, const White &white) {
         constexpr int n = 5;
         // One of the four blots on the texture, the big ones.
-        const bool second = hash(static_cast<int>(s + off)) > 0.5f;
+        const bool second = hash(seed) > 0.5f;
         const Rect blot = second ? Rect{0.51f, 0.02f, 0.99f, 0.46f} : Rect{0.01f, 0.5f, 0.49f, 0.98f};
         const auto corner = [&](int i, int j) {
             const float u = static_cast<float>(i) / n, v = static_cast<float>(j) / n;
-            Vec p = place(s + (u - 0.5f) * size, off + (v - 0.5f) * size);
+            Vec p = at((u - 0.5f) * size, (v - 0.5f) * size);
             p.y = on_ground(p) + 5.0f;
             return Corner{p, std::lerp(blot.u0, blot.u1, u), std::lerp(blot.v0, blot.v1, v), 1.0f};
         };
-        // Not where the ground is snow already: its grey rim drew rings on the white.
-        const auto white = [&](int i, int j) { const float at = s + (static_cast<float>(i) / n - 0.5f) * size; return off + (static_cast<float>(j) / n - 0.5f) * size > snow_line(at) + 40.0f; };
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < n; ++j)
-                if (!(white(i, j) && white(i + 1, j))) m_.quad(kSnowPatch, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
+                if (!white((static_cast<float>(i) / n - 0.5f) * size, (static_cast<float>(j) / n - 0.5f) * size) || !white((static_cast<float>(i + 1) / n - 0.5f) * size, (static_cast<float>(j) / n - 0.5f) * size)) m_.quad(kSnowPatch, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
     }
     // ---- The terrace ----
     // One row's width of a stair: the slope one walks, and the steps drawn on it.
@@ -672,16 +746,16 @@ private:
         m_.log(a + out * 4.0f - kUp * 20.0f, d + out * 4.0f + kUp * 6.0f, 11, 0.85f);
         m_.log(d + out * 6.0f, e + out * 6.0f, 13, 0.95f);
     }
+    void post_rail(const std::vector<Vec> &posts) {
+        for (std::size_t k = 0; k < posts.size(); ++k) {
+            m_.box(kWood, posts[k] + kUp * 34.0f, Vec{7, 0, 0}, kUp * 46.0f, Vec{0, 0, 7}, kBark, 0.9f);
+            if (k + 1u < posts.size())
+                for (const float y : {34.0f, 68.0f}) m_.log(posts[k] + kUp * y, posts[k + 1u] + kUp * y, 6, 0.95f);
+        }
+    }
     // The rail along its edge, the stairs' sides, and what stops the hunter.
     void terrace() {
         const auto top = [&](float s, float in) { Vec p = place(s, brink(s) + in); p.y = on_ground(p); return p; };
-        const auto rail = [&](const std::vector<Vec> &posts) {
-            for (std::size_t k = 0; k < posts.size(); ++k) {
-                m_.box(kWood, posts[k] + kUp * 34.0f, Vec{7, 0, 0}, kUp * 46.0f, Vec{0, 0, 7}, kBark, 0.9f);
-                if (k + 1u < posts.size())
-                    for (const float y : {34.0f, 68.0f}) m_.log(posts[k] + kUp * y, posts[k + 1u] + kUp * y, 6, 0.95f);
-            }
-        };
         const auto &rs = rows();
         // Open where the stairs come up.
         std::vector<std::pair<float, float>> runs;
@@ -697,7 +771,7 @@ private:
             const float first = std::max(a, 300.0f);
             const int n = std::max(1, static_cast<int>(std::lround((b - first) / 200.0f)));
             for (int k = 0; k <= n; ++k) posts.push_back(top(std::lerp(first, b, static_cast<float>(k) / static_cast<float>(n)), 12.0f));
-            rail(posts);
+            post_rail(posts);
             const int m = std::max(1, static_cast<int>(std::lround((b - a) / 125.0f)));
             for (int k = 0; k < m; ++k)
                 for (const float in : {-kBatter - 12.0f, 18.0f}) {
@@ -713,7 +787,7 @@ private:
                 std::vector<Vec> posts;
                 constexpr int n = 4;
                 for (int k = 0; k <= n; ++k) posts.push_back(low + (high - low) * (static_cast<float>(k) / n));
-                rail(posts);
+                post_rail(posts);
                 // Its side, of the wall's stone, down to the ground.
                 constexpr int m = 5;
                 for (int k = 0; k < m; ++k) {
@@ -843,10 +917,25 @@ private:
     }
 
     // The height of the land as it is drawn and walked (its triangles, not the formula).
+    mutable std::map<std::pair<int, int>, std::vector<std::uint32_t>> floor_near_;
+    mutable std::size_t indexed_ = 0;
     float on_ground(const Vec &q) const {
+        // By squares of the map, each with the triangles that reach into it: asking
+        // all 5,300 each time was more than half of what the lane took to make.
+        const auto square = [](float v) { return static_cast<int>(std::floor(v / 250.0f)); };
+        for (; indexed_ < out_.floor.size(); ++indexed_) {
+            const float *p = out_.floor[indexed_].p;
+            const auto [x0, x1] = std::minmax({p[0], p[3], p[6]});
+            const auto [z0, z1] = std::minmax({p[2], p[5], p[8]});
+            const float more = 1.0f + 0.004f * std::max(x1 - x0, z1 - z0);
+            for (int x = square(x0 - more); x <= square(x1 + more); ++x)
+                for (int z = square(z0 - more); z <= square(z1 + more); ++z) floor_near_[{x, z}].push_back(static_cast<std::uint32_t>(indexed_));
+        }
+        const auto here = floor_near_.find({square(q.x), square(q.z)});
+        if (here == floor_near_.end()) return q.y;
         float y = -1e9f;
-        for (const HitsTriangle &t : out_.floor) {
-            const float *p = t.p, d = (p[5] - p[8]) * (p[0] - p[6]) + (p[6] - p[3]) * (p[2] - p[8]);
+        for (const std::uint32_t k : here->second) {
+            const float *p = out_.floor[k].p, d = (p[5] - p[8]) * (p[0] - p[6]) + (p[6] - p[3]) * (p[2] - p[8]);
             if (std::fabs(d) < 1.0f) continue;
             const float u = ((p[5] - p[8]) * (q.x - p[6]) + (p[6] - p[3]) * (q.z - p[8])) / d, w = ((p[8] - p[2]) * (q.x - p[6]) + (p[0] - p[6]) * (q.z - p[8])) / d;
             if (u >= -1e-3f && w >= -1e-3f && u + w <= 1.002f) y = std::max(y, u * p[1] + w * p[4] + (1.0f - u - w) * p[7]);
@@ -988,7 +1077,7 @@ private:
             }
         // Woodpile, sled, ore bins.
         woodpile(kYardAt - 300.0f, kYardOff - 160.0f, 25.0f, 5, 230.0f);
-        sled(kYardAt + 40.0f, kYardOff - 270.0f, -12.0f);
+        sled(spot(kYardAt + 40.0f, kYardOff - 270.0f, -12.0f));
         ore_bin(kYardAt + 180.0f, kYardOff - 60.0f, 12.0f);
         ore_bin(kYardAt + 150.0f, kYardOff - 200.0f, -8.0f);
     }
@@ -1004,8 +1093,8 @@ private:
         o.y = on_ground(o);
         return {o, r.along * std::cos(t) + r.north * std::sin(t), r.north * -std::cos(t) + r.along * std::sin(t)};
     }
-    void woodpile(float s, float off, float turn, int across, float width) {
-        const Spot p = spot(s, off, turn);
+    void woodpile(float s, float off, float turn, int across, float width) { woodpile(spot(s, off, turn), across, width); }
+    void woodpile(const Spot &p, int across, float width) {
         constexpr float r = 15.0f;
         for (int row = 0; row < across; ++row)
             for (int k = 0; k + row < across + 1; ++k) {
@@ -1019,8 +1108,7 @@ private:
             }
         block(p.o, p.x * (width * 0.5f + 14.0f), p.z * (static_cast<float>(across) * r + 30.0f), 160);
     }
-    void sled(float s, float off, float turn) {
-        const Spot p = spot(s, off, turn);
+    void sled(const Spot &p) {
         for (const float side : {-1.0f, 1.0f}) {
             m_.box(kWood, p.at(0, 8, side * 42), p.x * 120.0f, kUp * 7.0f, p.z * 6.0f, kBark, 0.85f);
             m_.log(p.at(118, 8, side * 42), p.at(155, 42, side * 42), 7, 0.85f);
@@ -1109,7 +1197,7 @@ private:
                 }
     }
     // A wall of panels between two corners, w: how far out its trim stands.
-    void panels(const Vec &a, const Vec &b, float high, int count, unsigned windows, int door, const Vec &out) {
+    void panels(const Vec &a, const Vec &b, float high, int count, unsigned windows, int door, const Vec &out, float size = 1.0f) {   // size: of the door
         const Vec step = (b - a) * (1.0f / static_cast<float>(count)), up = kUp * high;
         for (int k = 0; k < count; ++k) {
             const Vec p = a + step * static_cast<float>(k), q = p + step;
@@ -1118,24 +1206,36 @@ private:
             const Rect r = window ? Rect{0.0f, 0.0f, 0.62f, 0.94f} : Rect{0.55f, 0.0f, 1.0f, 0.94f};
             m_.face(kPlaster, p, q, q + up, p + up, r, 0.95f, 0.5f);
             if (k == door) {
-                const Vec mid = (p + q) * 0.5f + out * 6.0f, half = unit(step) * 58.0f;
-                m_.face(kWood, mid - half, mid + half, mid + half + kUp * 200.0f, mid - half + kUp * 200.0f, kDoor, 0.95f, 0.75f);
-                for (const float side : {-1.0f, 1.0f}) m_.box(kWood, mid + half * (side * 1.12f) + kUp * 102.0f, unit(step) * 8.0f, kUp * 102.0f, out * 8.0f, kBark, 0.8f);
-                m_.box(kWood, mid + kUp * 208.0f, half * 1.25f, kUp * 9.0f, out * 9.0f, kBark, 0.8f);
+                const Vec mid = (p + q) * 0.5f + out * 6.0f, half = unit(step) * (58.0f * size), tall = kUp * (200.0f * size);
+                m_.face(kWood, mid - half, mid + half, mid + half + tall, mid - half + tall, kDoor, 0.95f, 0.75f);
+                for (const float side : {-1.0f, 1.0f}) m_.box(kWood, mid + half * (side * 1.12f) + tall * 0.51f, unit(step) * 8.0f, tall * 0.51f, out * 8.0f, kBark, 0.8f);
+                m_.box(kWood, mid + tall + kUp * 8.0f, half * 1.25f, kUp * 9.0f, out * 9.0f, kBark, 0.8f);
             }
         }
     }
     void house(const House &h) {
-        const Spot p = spot(h.s, h.off, h.turn);
-        const float L = h.half_length, W = h.half_width, over = 80.0f;
+        const Spot p = stand_of(h);
+        const bool small = h.kind == House::kFelyne;
+        const float L = h.half_length, W = h.half_width, over = small ? 46.0f : 80.0f;
         // The stone foot, down into the ground.
         m_.box(kStone, p.at(0, -25, 0), p.x * (L + 14.0f), kUp * 45.0f, p.z * (W + 14.0f), {0, 0, 4, 0.5f}, 0.85f);
         const Vec c[4] = {p.at(-L, 0, W), p.at(L, 0, W), p.at(L, 0, -W), p.at(-L, 0, -W)};
         const int along = h.half_length > 320.0f ? 3 : 2;
-        panels(c[0], c[1], h.eaves, along, h.windows, h.door, p.z);
-        panels(c[2], c[3], h.eaves, along, h.windows >> 1, -1, p.z * -1.0f);
-        panels(c[1], c[2], h.eaves, 2, h.lean_to == 1 ? 0u : 1u, -1, p.x);
-        panels(c[3], c[0], h.eaves, 2, h.lean_to == -1 ? 0u : 2u, -1, p.x * -1.0f);
+        const float storey = h.kind == House::kGuest ? h.eaves * 0.5f : h.eaves;
+        for (int floor_at = 0; static_cast<float>(floor_at) * storey < h.eaves - 1.0f; ++floor_at) {
+            const Vec up = kUp * (storey * static_cast<float>(floor_at));
+            const unsigned windows = floor_at == 0 ? h.windows : 0b101u;
+            panels(c[0] + up, c[1] + up, storey, along, windows, floor_at == 0 ? h.door : 1, p.z, small ? 0.62f : 1.0f);
+            if (h.kind == House::kBunk) panels(c[0] + up, c[1] + up, storey, along, windows, along - 1 - h.door, p.z);
+            panels(c[2] + up, c[3] + up, storey, along, h.windows >> 1, -1, p.z * -1.0f);
+            panels(c[1] + up, c[2] + up, storey, 2, h.lean_to == 1 ? 0u : 1u, -1, p.x);
+            panels(c[3] + up, c[0] + up, storey, 2, h.lean_to == -1 ? 0u : 2u, -1, p.x * -1.0f);
+            if (floor_at == 0) continue;   // the beam between two floors
+            for (const float e : {-1.0f, 1.0f}) {
+                m_.box(kWood, p.at(0, up.y, e * (W + 3.0f)), p.x * (L + 6.0f), kUp * 11.0f, p.z * 8.0f, kBark, 0.8f);
+                m_.box(kWood, p.at(e * (L + 3.0f), up.y, 0), p.x * 8.0f, kUp * 11.0f, p.z * W, kBark, 0.8f);
+            }
+        }
         for (const Vec &k : c) m_.box(kWood, k + kUp * (h.eaves * 0.5f), p.x * 13.0f, kUp * (h.eaves * 0.5f), p.z * 13.0f, kBark, 0.8f);
         // The gables: plaster up to under the roof, a post and a beam on it.
         const float wide = W + over;
@@ -1150,8 +1250,10 @@ private:
             m_.box(kWood, p.at(e * (L + 4.0f), h.eaves, 0), p.x * 9.0f, kUp * 11.0f, p.z * W, kBark, 0.75f);
             m_.box(kWood, p.at(e * (L + 4.0f), (h.eaves + h.ridge) * 0.5f - 12.0f, 0), p.x * 8.0f, kUp * ((h.ridge - h.eaves) * 0.5f - 12.0f), p.z * 11.0f, kBark, 0.75f);
         }
-        roof(p, L + over, wide, h.eaves, h.ridge, 70.0f);
+        roof(p, L + over, wide, h.eaves, h.ridge, small ? 34.0f : 70.0f);
         float front = W;
+        if (h.kind == House::kBunk) bunk_front(p, h);
+        if (h.kind == House::kGuest) guest_front(p, h);
         if (h.porch > 0.0f) {
             // The covered entry: a small roof across the big one, on two posts.
             const float width = 2.0f * L / static_cast<float>(along), x = -L + width * (static_cast<float>(h.door) + 0.5f), deep = h.porch;
@@ -1198,6 +1300,329 @@ private:
             if (h.walked) block(mid, p.x * 125.0f, p.z * (z + 10.0f), 320);
         }
         if (h.walked) block(p.o, p.x * (L + 16.0f), p.z * (front + 16.0f), 700);
+    }
+    // ---- The hollow under the lane ----
+    // A house's place and its own directions: x along its front, z out of it.
+    Spot stand_of(const House &h) const { return h.hollow ? low_spot(h.s, h.off, h.turn) : spot(h.s, h.off, h.turn); }
+    Spot low_spot(float x, float z, float turn) const {   // turn 0 looks south, 90 east
+        const float t = turn * 3.14159265f / 180.0f;
+        Vec o = in_hollow(x, z);
+        o.y = on_ground(o);
+        return {o, {std::cos(t), 0, -std::sin(t)}, {std::sin(t), 0, std::cos(t)}};
+    }
+    // The game's own camera looks from the south-east, 266 east of the hunter
+    // and 378 south, over everything here: what comes in its way fades.
+    void veil(const Spot &p, float half_x, float half_z, float high) { m_.screen(p.at(-half_x, 0, 0), p.at(half_x, 0, 0), p.o.y + high, half_z); }
+    void hollow_land() {
+        constexpr int kAcross = 17;
+        // Rows from north to south: the step between the terraces has two of its own.
+        std::vector<float> at;
+        std::size_t step = 0;
+        for (int k = 0; k <= 16; ++k) at.push_back(std::lerp(kHollowNorth, kHollowStep, static_cast<float>(k) / 16.0f));
+        step = at.size() - 1u;
+        for (int k = 0; k <= 19; ++k) at.push_back(std::lerp(kHollowStep + kBatter, kHollowSouth, static_cast<float>(k) / 19.0f));
+        const auto node = [&](std::size_t j, int i) {
+            const auto [west, east] = hollow_sides(at[j]);
+            const float x = std::lerp(west, east, static_cast<float>(i) / kAcross);
+            const float bend = (hollow_step(x) - kHollowStep) * smooth(600.0f, 70.0f, std::fabs(at[j] - kHollowStep));
+            Vec p = in_hollow(x, at[j] + bend);
+            if (j == step || j == step + 1u) p.y = hollow_only(x, hollow_step(x) + (j == step ? 0.0f : kBatter));
+            return p;
+        };
+        for (std::size_t j = 0; j + 1u < at.size(); ++j)
+            for (int i = 0; i < kAcross; ++i) {
+                const Vec a = node(j + 1u, i), b = node(j + 1u, i + 1), e = node(j, i + 1), d = node(j, i);   // a, b the south side
+                if (j == step) { retaining(a, b, e, d, a.x, b.x); continue; }
+                floor(a, b, e, d);
+                const float l = shade(a, b, d);
+                m_.quad(kGrass, planar(a, 300.0f, l), planar(b, 300.0f, l), planar(e, 300.0f, l), planar(d, 300.0f, l));
+            }
+        std::vector<std::pair<Vec, Vec>> rim;
+        const std::size_t last = at.size() - 1u;
+        for (int i = 0; i < kAcross; ++i) rim.emplace_back(node(last, i), unit(Vec{0.35f * (static_cast<float>(i) / kAcross - 0.5f), 0, 1}));
+        for (std::size_t j = last + 1u; j-- > 1u;) rim.emplace_back(node(j, kAcross), Vec{1, 0, 0});
+        for (int i = kAcross; i > 0; --i) rim.emplace_back(node(0, i), Vec{0, 0, -1});
+        for (std::size_t j = 0; j < last; ++j) rim.emplace_back(node(j, 0), unit(Vec{-1, 0, at[j] > kHollowSouth - 550.0f ? 0.5f : 0.0f}));
+        rock_rim(rim);
+    }
+    // One flight, from its head's two corners straight south to z, with a rail
+    // and a stone side to each hand.
+    void flight(const Vec &west, const Vec &east, float to, float level) {
+        const Vec a{west.x, level, to}, b{east.x, level, to};
+        steps(a, b, east, west);
+        for (const auto &[top, low, l] : {std::tuple{west, a, 0.7f}, std::tuple{east, b, 0.84f}}) {
+            std::vector<Vec> posts;
+            for (int k = 0; k <= 4; ++k) posts.push_back(low + (top - low) * (static_cast<float>(k) / 4.0f));
+            post_rail(posts);
+            constexpr int m = 5;
+            for (int k = 0; k < m; ++k) {
+                const float t0 = static_cast<float>(k) / m, t1 = static_cast<float>(k + 1) / m;
+                const Vec p0 = low + (top - low) * t0, p1 = low + (top - low) * t1, g0{p0.x, level - 25.0f, p0.z}, g1{p1.x, level - 25.0f, p1.z};
+                const auto v = [](const Vec &g, const Vec &p) { return std::max(0.02f, 0.98f - (p.y - g.y) / 260.0f * 0.6f); };
+                m_.quad(kStone, {g0, 1.9f * t0, 0.98f, l * 0.85f}, {g1, 1.9f * t1, 0.98f, l * 0.85f}, {p1 + kUp * 9.0f, 1.9f * t1, v(g1, p1), l}, {p0 + kUp * 9.0f, 1.9f * t0, v(g0, p0), l});
+            }
+            m_.log(low + kUp * 6.0f, top + kUp * 6.0f, 10, 0.95f);
+            wall(low, top);
+        }
+    }
+    // A trodden way through the grass, along these places.
+    void low_path(const std::vector<std::array<float, 2>> &line, float half) {
+        std::vector<Vec> mid;
+        for (std::size_t k = 0; k + 1u < line.size(); ++k) {   // a curve through them
+            const auto &a = line[k == 0u ? 0u : k - 1u], &b = line[k], &c = line[k + 1u], &d = line[std::min(k + 2u, line.size() - 1u)];
+            const int n = std::max(2, static_cast<int>(std::hypot(c[0] - b[0], c[1] - b[1]) / 55.0f));
+            for (int j = 0; j < n + (k + 2u == line.size() ? 1 : 0); ++j) {
+                const float t = static_cast<float>(j) / static_cast<float>(n);
+                const auto mix = [&](std::size_t i) { return 0.5f * (2.0f * b[i] + (c[i] - a[i]) * t + (2.0f * a[i] - 5.0f * b[i] + 4.0f * c[i] - d[i]) * t * t + (3.0f * b[i] - a[i] - 3.0f * c[i] + d[i]) * t * t * t); };
+                mid.push_back({mix(0), 0, mix(1)});
+            }
+        }
+        float run = 0.0f;
+        constexpr int kStrips = 5;
+        for (std::size_t k = 0; k + 1u < mid.size(); ++k) {
+            const auto edge = [&](std::size_t j, int i) {
+                const Vec d = unit(mid[std::min(j + 1u, mid.size() - 1u)] - mid[j == 0u ? 0u : j - 1u]);
+                const float w = half * (1.0f + 0.1f * std::sin(static_cast<float>(j) * 0.7f)) * (2.0f * static_cast<float>(i) / kStrips - 1.0f);
+                Vec p = mid[j] + Vec{d.z, 0, -d.x} * w;
+                p.y = on_ground(in_hollow(p.x, p.z)) + 4.0f;
+                return p;
+            };
+            const float next = run + std::hypot(mid[k + 1u].x - mid[k].x, mid[k + 1u].z - mid[k].z) / 300.0f;
+            for (int i = 0; i < kStrips; ++i) {
+                const float v0 = static_cast<float>(i) / kStrips, v1 = static_cast<float>(i + 1) / kStrips;
+                m_.quad(kPath, {edge(k, i), run, v0, 0.93f}, {edge(k + 1u, i), next, v0, 0.93f}, {edge(k + 1u, i + 1), next, v1, 0.93f}, {edge(k, i + 1), run, v1, 0.93f});
+            }
+            run = next;
+        }
+    }
+    void low_soil(float x, float z, float along, float across, const Soil &c) {
+        soil([&](float t, float r) { const float w = r * (1.0f + 0.07f * std::sin(3.0f * t + x) + 0.05f * std::sin(5.0f * t)); return in_hollow(x + along * w * std::cos(t), z + across * w * std::sin(t)); }, 18, 0.0f, 0.6f, 1.0f, c);
+    }
+    void hollow() {
+        // The way down from the lane, and on to the lower terrace.
+        const Vec west = on_land({kDownX - kDownHalf, 0, kDownHead}), east = on_land({kDownX + kDownHalf, 0, kDownHead});
+        const float mid = kDownX;
+        flight(west, east, kDownFoot, on_ground(in_hollow(mid, kDownFoot + 30.0f)) + 2.0f);
+        for (const float z : {11245.0f, 11360.0f})
+            soil([&](float a, float r) { const float w = r * (1.0f + 0.07f * std::sin(3.0f * a + z)); return on_land({kDownX + 150.0f * w * std::cos(a), 0, std::min(kDownHead, z + 125.0f * w * std::sin(a))}); }, 18, 0.0f, 0.66f, 1.0f, kWorn);
+        const auto brow = [&](float x) { return on_land(in_hollow(x, hollow_step(x) - 1.0f)); };
+        flight(brow(kDown2X - kDown2Half), brow(kDown2X + kDown2Half), kDown2Foot, on_ground(in_hollow(kDown2X, kDown2Foot + 30.0f)) + 2.0f);
+        low_path({{mid, kDownFoot - 20.0f}, {mid + 60.0f, 12330}, {mid + 80.0f, 12700}, {kDown2X + 20.0f, 13060}, {kDown2X, kHollowStep - 15.0f}}, 115.0f);
+        low_path({{kDown2X, kDown2Foot - 20.0f}, {kDown2X + 20.0f, 13960}, {kDown2X + 40.0f, 14330}}, 115.0f);
+        low_path({{kWell.x + 20.0f, 14740}, {13800, 14980}, {13800, 15200}}, 90.0f);
+        low_soil(kWell.x, kWell.z, 330.0f, 270.0f, kWorn);
+        low_soil(13610, 12490, 150.0f, 340.0f, kWorn);   // before the bunkhouse
+        low_soil(13870, 14160, 150.0f, 230.0f, kWorn);    // and the guesthouse
+        // The rail on the wall between the two, and along the open sides.
+        for (const auto &[from, to] : {std::pair{12990.0f, kDown2X - kDown2Half}, std::pair{kDown2X + kDown2Half, 14560.0f}}) {
+            const int n = std::max(1, static_cast<int>(std::lround((to - from) / 170.0f)));
+            std::vector<Vec> posts;
+            for (int k = 0; k <= n; ++k) { const float x = std::lerp(from, to, static_cast<float>(k) / static_cast<float>(n)); posts.push_back(on_land(in_hollow(x, hollow_step(x) - 14.0f))); }
+            post_rail(posts);
+            for (int k = 0; k < n; ++k)
+                for (const float in : {-20.0f, kBatter + 12.0f}) {
+                    const float x0 = std::lerp(from, to, static_cast<float>(k) / static_cast<float>(n)), x1 = std::lerp(from, to, static_cast<float>(k + 1) / static_cast<float>(n));
+                    wall(in_hollow(x0, hollow_step(x0) + in), in_hollow(x1, hollow_step(x1) + in));
+                }
+        }
+        // Where one can walk: to the rail on the open sides, and to the rock under the lane.
+        std::vector<Vec> edge;
+        for (float z = 11560.0f; z < kHollowSouth - 150.0f; z += 190.0f) edge.push_back({hollow_sides(z).first + 62.0f, 0, z});
+        const std::size_t corner = edge.size();
+        const float south = kHollowSouth - 80.0f;
+        for (int k = 0; k <= 5; ++k) edge.push_back({std::lerp(hollow_sides(south).first + 80.0f, hollow_sides(south).second - 60.0f, static_cast<float>(k) / 5.0f), 0, south});
+        const std::size_t open = edge.size() + 1u;
+        for (const auto &[x, z] : {std::pair{14400.0f, 15130.0f}, {14500.0f, 14900.0f}, {14480.0f, 14640.0f}, {14430.0f, 14360.0f}, {14425.0f, 14000.0f}, {14460.0f, 13500.0f}, {14530.0f, 13060.0f}, {14530.0f, 12560.0f}, {14470.0f, 12180.0f}, {14380.0f, 11960.0f}, {14180.0f, 11850.0f},
+                                   {13960.0f, 11740.0f}, {kDownX + kDownHalf, 11700.0f}, {kDownX - kDownHalf, 11690.0f}, {13560.0f, 11690.0f}, {13440.0f, 11530.0f}, {13110.0f, 11530.0f}}) edge.push_back({x, 0, z});
+        for (Vec &p : edge) p = on_land(in_hollow(p.x, p.z));
+        for (std::size_t k = 0; k < edge.size(); ++k)
+            if (const Vec &a = edge[k], &b = edge[(k + 1u) % edge.size()]; !(a.x == kDownX + kDownHalf && b.x == kDownX - kDownHalf)) wall(a, b);   // the stair's own sides close it there
+        std::vector<Vec> posts;
+        for (std::size_t k = 0; k < open; ++k) if (k != corner) posts.push_back(on_land(in_hollow(edge[k].x - (k < corner ? 14.0f : 0.0f), edge[k].z + (k >= corner ? 14.0f : 0.0f))));
+        // (in two pieces at the step, which it cannot follow)
+        const auto over = std::find_if(posts.begin(), posts.end(), [](const Vec &p) { return p.z > hollow_step(p.x); });
+        post_rail({posts.begin(), over});
+        post_rail({over, posts.end()});
+        post_rail({on_land(in_hollow(13030, 11520)), on_land(in_hollow(13180, 11518)), on_land(in_hollow(13330, 11520)), on_land(in_hollow(13440, 11522))});
+
+        veil(low_spot(kWell.x, kWell.z, 20.0f), 90.0f, 80.0f, 280.0f);
+        well(low_spot(kWell.x, kWell.z, 20.0f));
+        m_.seen(0);
+        // Beside the homes: wood, washing, a bench, and a sled.
+        woodpile(low_spot(13290, 14260, 0.0f), 4, 200.0f);
+        woodpile(low_spot(14400, 13170, 0.0f), 4, 170.0f);
+        washing(low_spot(14060, 14830, 24.0f));
+        sled(low_spot(13190, 13120, 6.0f));
+        veil(low_spot(13800, 15260, 0.0f), 200.0f, 90.0f, 240.0f);
+        seat_with_parasol(low_spot(13800, 15260, 0.0f));
+        m_.seen(0);
+        for (const auto &[x, z, turn] : {std::array{13590.0f, 14330.0f, 60.0f}, std::array{14010.0f, 12330.0f, -90.0f}}) {
+            const Spot p = low_spot(x, z, turn);
+            m_.box(kWood, p.at(0, 34, 0), p.x * 74.0f, kUp * 4.0f, p.z * 22.0f, kPlanks, 0.95f);
+            for (const float a : {-54.0f, 54.0f}) m_.box(kWood, p.at(a, 14, 0), p.x * 7.0f, kUp * 17.0f, p.z * 18.0f, kBark, 0.8f);
+            block(p.o, p.x * 76.0f, p.z * 24.0f, 110);
+        }
+        // Lanterns on posts, where the ways turn.
+        for (const auto &[x, z] : {std::pair{mid + 150.0f, kDownFoot + 40.0f}, {13630.0f, 13120.0f}, {13990.0f, 14400.0f}, {13680.0f, 14860.0f}}) {
+            const Spot p = low_spot(x, z, 0.0f);
+            m_.log(p.at(0, -15, 0), p.at(0, 226, 0), 7, 0.95f);
+            m_.log(p.at(-4, 214, 0), p.at(42, 214, 0), 4, 0.9f);
+            lantern(p.at(34, 188, 0));
+            block(p.o, p.x * 12.0f, p.z * 12.0f, 230);
+        }
+        for (const auto &[x, z, size] : {std::array{13120.0f, 13080.0f, 280.0f}, {13560.0f, 11860.0f, 330.0f}, {14080.0f, 12240.0f, 230.0f}, {13140.0f, 14240.0f, 300.0f}, {14330.0f, 15010.0f, 270.0f}, {13560.0f, 15130.0f, 330.0f}, {13530.0f, 13470.0f, 260.0f}, {14130.0f, 13140.0f, 200.0f}, {14300.0f, 14450.0f, 220.0f}})
+            blot(size, static_cast<int>(x + z), [&, x = x, z = z](float a, float b) { return in_hollow(x + a, z + b); });
+    }
+    Vec on_land(Vec p) const { p.y = on_ground(p); return p; }
+    // A well: a ring of stones, a little roof on two posts, the bucket on its rope.
+    void well(const Spot &p) {
+        constexpr int n = 10;
+        const auto ring = [&](int k, float r, float y) { const float t = 6.2831853f * static_cast<float>(k % n) / n; return p.at(r * std::cos(t), y, r * std::sin(t)); };
+        for (int k = 0; k < n; ++k) {
+            const float u = 0.21f * static_cast<float>(k), l = 0.74f + 0.2f * hash(k + 700);
+            m_.quad(kStone, {ring(k, 64, -15), u, 0.45f, l * 0.85f}, {ring(k + 1, 64, -15), u + 0.21f, 0.45f, l * 0.85f}, {ring(k + 1, 60, 62), u + 0.21f, 0.1f, l}, {ring(k, 60, 62), u, 0.1f, l});
+            m_.quad(kStone, {ring(k, 60, 62), u, 0.1f, 1.0f}, {ring(k + 1, 60, 62), u + 0.21f, 0.1f, 1.0f}, {ring(k + 1, 44, 62), u + 0.18f, 0.03f, 0.95f}, {ring(k, 44, 62), u + 0.03f, 0.03f, 0.95f});
+            m_.quad(kStone, {ring(k, 44, 62), u, 0.1f, 0.6f}, {ring(k + 1, 44, 62), u + 0.15f, 0.1f, 0.6f}, {ring(k + 1, 44, 24), u + 0.15f, 0.25f, 0.35f}, {ring(k, 44, 24), u, 0.25f, 0.35f});
+            tinted(ring(k, 44, 26), ring(k + 1, 44, 26), p.at(0, 26, 0), p.at(0, 26, 0), {0.16f, -0.05f, 0.12f});
+        }
+        for (const float e : {-1.0f, 1.0f}) m_.box(kWood, p.at(e * 68, 100, 0), p.x * 7.0f, kUp * 112.0f, p.z * 7.0f, kBark, 0.95f);
+        m_.log(p.at(-84, 158, 0), p.at(84, 158, 0), 8, 0.95f);
+        m_.log(p.at(6, 158, 6), p.at(6, 92, 6), 1.8f, 0.6f);
+        m_.log(p.at(6, 72, 6), p.at(6, 96, 6), 13, 1.0f);
+        roof(p, 92.0f, 74.0f, 204.0f, 268.0f, 14.0f);
+        m_.log(p.at(98, 0, 34), p.at(98, 26, 34), 16, 0.95f);   // one to carry
+        block(p.o, p.x * 74.0f, p.z * 66.0f, 280);
+    }
+    // Sheets on a line.
+    void washing(const Spot &p) {
+        for (const float e : {-1.0f, 1.0f}) {
+            m_.log(p.at(e * 135, -12, 0), p.at(e * 135, 186, 0), 7, 0.95f);
+            m_.log(p.at(e * 135, 178, -26), p.at(e * 135, 178, 26), 4, 0.9f);
+        }
+        const auto line = [&](float x) { return 176.0f - 13.0f * (1.0f - x * x / (135.0f * 135.0f)); };
+        for (int k = 0; k < 6; ++k) { const float a = -135.0f + 45.0f * static_cast<float>(k); m_.log(p.at(a, line(a), 0), p.at(a + 45, line(a + 45), 0), 1.6f, 0.6f); }
+        const Tint paints[] = {{0.96f, 0.0f, 0.0f}, {0.45f, 0.06f, 0.2f}, {0.86f, 0.06f, -0.16f}, {0.5f, 0.24f, 0.02f}};
+        float x = -118.0f;
+        for (int k = 0; k < 4; ++k) {
+            const float wide = 46.0f + 10.0f * hash(k + 40), low = 62.0f + 26.0f * hash(k + 44), blown = 9.0f + 6.0f * hash(k + 48);
+            tinted(p.at(x, low, blown), p.at(x + wide, low + 4.0f, blown), p.at(x + wide, line(x + wide), 0), p.at(x, line(x), 0), paints[k], 0.82f);
+            x += wide + 9.0f;
+        }
+        block(p.o, p.x * 140.0f, p.z * 14.0f, 190);
+    }
+    // What tells a Felyne's home: a pair of ears on the roof, a cloth over the
+    // little door, and fish drying by the wall.
+    void felyne_things(const Spot &p, const House &h) {
+        for (const float e : {-1.0f, 1.0f}) {
+            const float x = e * h.half_length * 0.5f, y = h.ridge - 12.0f;
+            for (const float z : {-9.0f, 9.0f}) {
+                m_.quad(kRoof, {p.at(x - 40, y, z), 0.3f, 0.3f, 0.9f}, {p.at(x + 40, y, z), 0.6f, 0.3f, 0.9f}, {p.at(x + e * 14.0f, y + 78, 0), 0.45f, 0.05f, 1}, {p.at(x + e * 14.0f, y + 78, 0), 0.45f, 0.05f, 1});
+                tinted(p.at(x - 21, y + 12, z * 1.1f), p.at(x + 21, y + 12, z * 1.1f), p.at(x + e * 9.0f, y + 56, z * 0.42f), p.at(x + e * 9.0f, y + 56, z * 0.42f), {0.72f, 0.2f, 0.02f});
+            }
+            for (const float a : {-40.0f, 40.0f}) m_.quad(kRoof, {p.at(x + a, y, -9), 0.3f, 0.3f, 0.75f}, {p.at(x + a, y, 9), 0.34f, 0.3f, 0.75f}, {p.at(x + e * 14.0f, y + 78, 0), 0.32f, 0.05f, 0.95f}, {p.at(x + e * 14.0f, y + 78, 0), 0.32f, 0.05f, 0.95f});
+        }
+        const float width = h.half_length, door = -h.half_length + width * (static_cast<float>(h.door) + 0.5f);
+        noren(p.at(door, 134, h.half_width + 12.0f), p.x, 36, 40, 3, h.door == 0 ? Tint{0.2f, 0.5f, -0.02f} : Tint{0.2f, -0.06f, 0.22f});
+        // The rack, by the end away from the door.
+        const float e = h.door == 0 ? 1.0f : -1.0f;
+        const Vec r = p.at(e * (h.half_length + 74.0f), 0, h.half_width * 0.3f);
+        for (const float a : {-1.0f, 1.0f}) m_.log(r + p.z * (a * 46.0f) - kUp * 12.0f, r + p.z * (a * 46.0f) + kUp * 112.0f, 5, 0.95f);
+        m_.log(r + p.z * -54.0f + kUp * 104.0f, r + p.z * 54.0f + kUp * 104.0f, 4, 0.95f);
+        for (int k = 0; k < 5; ++k) {   // each hung by its tail
+            const Vec t = r + p.z * (-34.0f + 17.0f * static_cast<float>(k)) + kUp * 101.0f;
+            const float long_ = 34.0f + 8.0f * hash(k + 60);
+            const Tint fish = k % 2 == 0 ? Tint{0.55f, 0.02f, 0.08f} : Tint{0.62f, 0.12f, -0.1f};
+            tinted(t - kUp * long_, t - kUp * (long_ * 0.6f) + p.z * 6.0f, t - kUp * (long_ * 0.2f), t - kUp * (long_ * 0.6f) - p.z * 6.0f, fish, 0.85f);
+            tinted(t - kUp * (long_ * 0.22f), t - kUp * (long_ * 0.22f), t + p.z * 5.0f, t - p.z * 5.0f, fish);
+        }
+        block(r, p.x * 12.0f, p.z * 54.0f, 120);
+    }
+    // A chimney of stone through the roof.
+    void chimney(const Spot &p, float x, float z, float from, float top) {
+        m_.box(kStone, p.at(x, (from + top) * 0.5f, z), p.x * 25.0f, kUp * ((top - from) * 0.5f), p.z * 23.0f, {0, 0, 1.6f, 0.4f}, 0.9f);
+        m_.box(kStone, p.at(x, top, z), p.x * 31.0f, kUp * 7.0f, p.z * 29.0f, {0, 0, 1.2f, 0.6f}, 1.0f);
+    }
+    // The bunkhouse: a covered porch all along its front, a second door, for it
+    // is two rooms, a rack for the guests' weapons, and hides drying at its end.
+    void bunk_front(const Spot &p, const House &h) {
+        const float L = h.half_length, W = h.half_width, deep = 130.0f, high = h.eaves - 44.0f, low = h.eaves - 108.0f;
+        for (int k = 0; k < 4; ++k) m_.box(kWood, p.at(0, 3, W + deep * (0.12f + 0.25f * static_cast<float>(k))), p.x * L, kUp * 7.0f, p.z * (deep * 0.12f), kPlanks, 0.9f);
+        const auto top = [&](float x, float t) { return p.at(x, std::lerp(high, low, t), W + (deep + 34.0f) * t); };
+        const Vec drop = kUp * 24.0f;
+        constexpr int n = 5;
+        for (int k = 0; k < n; ++k) {
+            const float x0 = std::lerp(-L - 26.0f, L + 26.0f, static_cast<float>(k) / n), x1 = std::lerp(-L - 26.0f, L + 26.0f, static_cast<float>(k + 1) / n), u0 = kRoofSnow.u0 + 0.144f * static_cast<float>(k), u1 = u0 + 0.144f;
+            for (const auto &[t0, t1] : {std::pair{0.0f, 0.5f}, std::pair{0.5f, 1.0f}}) m_.quad(kRoof, {top(x0, t0), u0, 0.1f + 0.4f * t0, 1}, {top(x1, t0), u1, 0.1f + 0.4f * t0, 1}, {top(x1, t1), u1, 0.1f + 0.4f * t1, 0.97f}, {top(x0, t1), u0, 0.1f + 0.4f * t1, 0.97f});
+            m_.face(kRoof, top(x0, 1) - drop, top(x1, 1) - drop, top(x1, 1), top(x0, 1), kEaves, 0.85f, 1.0f);
+            m_.face(kWood, top(x0, 1) - drop, top(x1, 1) - drop, top(x1, 0) - drop, top(x0, 0) - drop, kPlanks, 0.4f, 0.3f);
+        }
+        for (const float e : {-1.0f, 1.0f}) m_.face(kRoof, top(e * (L + 26.0f), 0) - drop, top(e * (L + 26.0f), 1) - drop, top(e * (L + 26.0f), 1), top(e * (L + 26.0f), 0), kEaves, 0.8f, 0.95f);
+        for (int k = 0; k < 5; ++k) {
+            const float x = std::lerp(-L + 12.0f, L - 12.0f, static_cast<float>(k) / 4.0f);
+            m_.box(kWood, p.at(x, (low - 10.0f) * 0.5f, W + deep), p.x * 9.0f, kUp * ((low - 10.0f) * 0.5f), p.z * 9.0f, kBark, 0.95f);
+            block(p.at(x, 0, W + deep), p.x * 12.0f, p.z * 12.0f, 260);
+        }
+        m_.box(kWood, p.at(0, low - 16.0f, W + deep), p.x * L, kUp * 9.0f, p.z * 8.0f, kBark, 0.85f);
+        // The rack, under the window between the doors.
+        const Tint steel{0.62f, -0.02f, 0.05f}, bone{0.86f, 0.05f, -0.12f}, iron{0.3f, 0.0f, 0.04f};
+        const Vec r = p.at(0, 10, W + 26.0f);
+        for (const float y : {22.0f, 96.0f}) m_.box(kWood, r + kUp * y, p.x * 84.0f, kUp * 4.0f, p.z * 7.0f, kBark, 0.95f);
+        for (const float a : {-82.0f, 82.0f}) m_.box(kWood, r + p.x * a + kUp * 54.0f, p.x * 5.0f, kUp * 56.0f, p.z * 9.0f, kBark, 0.9f);
+        for (int k = 0; k < 5; ++k) {
+            const Vec b = r + p.x * (-60.0f + 30.0f * static_cast<float>(k)) + p.z * 11.0f;
+            const float wide = k % 2 == 0 ? 10.0f : 5.5f, tall = 128.0f + 26.0f * hash(k + 91);
+            m_.box(kWood, b + kUp * 14.0f, p.x * 3.0f, kUp * 16.0f, p.z * 3.0f, kBark, 0.75f);
+            tinted(b - p.x * (wide + 5.0f) + kUp * 30.0f, b + p.x * (wide + 5.0f) + kUp * 30.0f, b + p.x * (wide + 5.0f) + kUp * 36.0f, b - p.x * (wide + 5.0f) + kUp * 36.0f, iron, 0.9f);
+            tinted(b - p.x * wide + kUp * 36.0f, b + p.x * wide + kUp * 36.0f, b + p.x * wide + kUp * (tall - 16.0f), b - p.x * wide + kUp * (tall - 16.0f), k == 2 ? bone : steel, 0.8f);
+            tinted(b - p.x * wide + kUp * (tall - 16.0f), b + p.x * wide + kUp * (tall - 16.0f), b + p.x * (wide * 0.3f) + kUp * tall, b + p.x * (wide * 0.3f) + kUp * tall, k == 2 ? bone : steel);
+        }
+        block(r, p.x * 90.0f, p.z * 20.0f, 140);
+        // Its sign: two blades crossed on a cloth.
+        const Tint cloth{0.22f, 0.4f, -0.04f}, white{0.95f, 0.0f, -0.04f};
+        const auto sign = [&](float x, float y, float out) { return p.at(x, low - 70.0f + y, W + deep + 13.0f + out); };
+        tinted(sign(-40, -26, 0), sign(40, -26, 0), sign(40, 44, 0), sign(-40, 44, 0), cloth, 0.85f);
+        tinted(sign(40, -26, -1), sign(-40, -26, -1), sign(-40, 44, -1), sign(40, 44, -1), cloth, 0.7f);
+        for (const float e : {-1.0f, 1.0f}) {
+            tinted(sign(-e * 24.0f - 3.0f, -16, 1.5f), sign(-e * 24.0f + 3.0f, -16, 1.5f), sign(e * 22.0f + 3.0f, 34, 1.5f), sign(e * 22.0f - 3.0f, 34, 1.5f), white);
+            tinted(sign(-e * 20.0f - 8.0f, -3, 1.6f), sign(-e * 14.0f + 2.0f, -12, 1.6f), sign(-e * 14.0f + 4.0f, -8, 1.6f), sign(-e * 20.0f - 6.0f, 1, 1.6f), white);
+        }
+        for (const float e : {-1.0f, 1.0f}) lantern(p.at(e * L * 0.5f, low - 46.0f, W + deep + 4.0f));
+        chimney(p, 0.0f, -W * 0.42f, h.eaves, h.ridge + 70.0f);
+        // Hides on a line under the lean-to.
+        if (h.lean_to != 0) {
+            const float e = static_cast<float>(h.lean_to);
+            m_.log(p.at(e * (L + 120.0f), 172, -W * 0.7f), p.at(e * (L + 120.0f), 172, W * 0.7f), 4, 0.9f);
+            for (int k = 0; k < 3; ++k) {
+                const float z = -88.0f + 84.0f * static_cast<float>(k), foot_at = 66.0f + 16.0f * hash(k + 31);
+                m_.face(kCloth, p.at(e * (L + 122.0f), foot_at, z - 30), p.at(e * (L + 122.0f), foot_at, z + 30), p.at(e * (L + 121.0f), 170, z + 30), p.at(e * (L + 121.0f), 170, z - 30), kHide, 0.8f, 0.7f);
+            }
+        }
+    }
+    // The guesthouse: a gallery along its upper floor, lanterns under it, and
+    // the hot spring's cloth over the door.
+    void guest_front(const Spot &p, const House &h) {
+        const float L = h.half_length, W = h.half_width, deep = 104.0f, up = h.eaves * 0.5f;
+        m_.box(kWood, p.at(0, up - 4.0f, W + deep * 0.5f), p.x * L, kUp * 8.0f, p.z * (deep * 0.5f), kPlanks, 0.9f);
+        for (int k = 0; k < 5; ++k) {
+            const float x = std::lerp(-L + 11.0f, L - 11.0f, static_cast<float>(k) / 4.0f);
+            m_.box(kWood, p.at(x, (h.eaves - 44.0f) * 0.5f, W + deep - 8.0f), p.x * 9.0f, kUp * ((h.eaves - 44.0f) * 0.5f), p.z * 9.0f, kBark, 0.95f);
+            block(p.at(x, 0, W + deep - 8.0f), p.x * 12.0f, p.z * 12.0f, 500);
+            if (k < 4) lantern(p.at(x + (L - 11.0f) * 0.25f, up - 40.0f, W + deep - 8.0f));
+        }
+        for (const float y : {34.0f, 66.0f}) {
+            m_.log(p.at(-L, up + y, W + deep - 8.0f), p.at(L, up + y, W + deep - 8.0f), y > 50.0f ? 6.0f : 4.0f, 0.95f);
+            for (const float e : {-1.0f, 1.0f}) m_.log(p.at(e * (L - 4.0f), up + y, W), p.at(e * (L - 4.0f), up + y, W + deep - 8.0f), y > 50.0f ? 6.0f : 4.0f, 0.9f);
+        }
+        const Tint paints[] = {{0.24f, 0.52f, -0.02f}, {0.95f, 0.0f, -0.04f}, {0.22f, -0.05f, 0.3f}};
+        for (int k = 0; k < 3; ++k) {   // bedding aired over the rail
+            const float x = -L * 0.62f + 128.0f * static_cast<float>(k);
+            tinted(p.at(x - 34, up + 14, W + deep + 2.0f), p.at(x + 34, up + 14, W + deep + 2.0f), p.at(x + 34, up + 73, W + deep - 1.0f), p.at(x - 34, up + 73, W + deep - 1.0f), paints[k], 0.82f);
+        }
+        const float x = -L + 2.0f * L / 3.0f * (static_cast<float>(h.door) + 0.5f);
+        noren(p.at(x, 212, W + 15.0f), p.x, 66, 62, 3, {0.2f, 0.5f, -0.02f});
+        bath_mark(p.at(x, 184, W + 18.0f), p.x, 27);
+        m_.box(kStone, p.at(x, 0, W + 44.0f), p.x * 70.0f, kUp * 7.0f, p.z * 30.0f, {0, 0, 0.6f, 0.25f}, 0.95f);
+        chimney(p, L * 0.55f, -W * 0.4f, h.eaves, h.ridge + 40.0f);
     }
     // What the two first homes have beside them.
     void belongings() {
@@ -1925,6 +2350,7 @@ private:
         for (int k = 0; k < 34; ++k) {
             const float s = 250.0f + 148.0f * static_cast<float>(k) + 60.0f * hash(k), up = hash(k + 90) > 0.45f ? 1.0f : -1.0f;
             const float off = up > 0.0f ? 185.0f + 120.0f * hash(k + 40) : -190.0f - 60.0f * hash(k + 40);
+            if (up < 0.0f && std::fabs(place(s, off).x - kDownX) < 190.0f) continue;
             if (std::fabs(s - kYardAt) < 520.0f && up < 0.0f) continue;
             if (on_stair(s, off, 130.0f) || (up > 0.0f && s < kSmithyAt + 230.0f)) continue;
             if (up < 0.0f && s > kCascades[0].s - 60.0f && s < kCascades[1].s + 60.0f) continue;   // the stream
@@ -1934,6 +2360,16 @@ private:
             stand(k % 4 == 0 ? reeds : tuft, s, off, 0.8f + 0.5f * hash(k + 7), 6.28f * hash(k + 3), 4.0f, false);
         }
         if (std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr) std::fprintf(stderr, "[lane] %d triangles before the woods; a pine %zu, a tall one %zu\n", m_.triangles, pine.size(), tall.size());
+        for (const auto &[x, z, size, turn] : {std::array{13080.0f, 14390.0f, 0.5f, 0.7f}, {14390.0f, 15060.0f, 0.55f, 2.2f}, {14470.0f, 12260.0f, 0.5f, 4.0f}, {13450.0f, 15240.0f, 0.46f, 1.5f}, {13070.0f, 11860.0f, 0.52f, 3.4f}, {14430.0f, 13400.0f, 0.42f, 5.1f}}) {
+            const Vec to = on_land(in_hollow(x, z)) - kUp * 40.0f;
+            stand_at(pine, to, size, turn, 1.0f);
+            block(to, Vec{34, 0, 0}, Vec{0, 0, 34}, 400);
+        }
+        for (int k = 0; k < 34; ++k) {
+            const float x = 13020.0f + 1400.0f * hash(k * 3 + 811), z = 11640.0f + 3600.0f * hash(k * 5 + 977);
+            if (std::fabs(x - 13810.0f) < 260.0f || std::fabs(z - hollow_step(x)) < 70.0f || std::any_of(std::begin(kHouses), std::end(kHouses), [&](const House &h) { return h.hollow && std::hypot(x - h.s, z - h.off) < std::hypot(h.half_length, h.half_width) + 60.0f; })) continue;
+            stand_at(k % 4 == 0 ? reeds : tuft, on_land(in_hollow(x, z)) - kUp * 4.0f, 0.8f + 0.5f * hash(k + 7), 6.28f * hash(k + 3), 1.0f);
+        }
         woods([&](const Vec &to, float high, float turn, bool other) { stand_at(other ? tall : pine, to, high / 2000.0f, turn, 0.95f); });
     }
 
@@ -1979,7 +2415,10 @@ private:
     static bool by_village(float x, float z) { return x < kApronX + kApronStep * kApronAcross && z < kApronZ + kApronStep * kApronDown && x > kApronX - 1.0f && z > kApronZ - 1.0f; }
     static float country(float x, float z) {
         const float y = wild(x, z);
-        return ground_ != nullptr ? by_the_village(x, z, y) : y;
+        // Not up through the hollow's floor, and a wooded slope down from it, not a pillar's drop.
+        const float most = hollow_y(x, std::clamp(z, kHollowNorth, kHollowSouth)) - 190.0f + 0.7f * std::max(0.0f, hollow_out(x, z) - 330.0f);
+        const float land = std::max(ground_ != nullptr ? by_the_village(x, z, y) : y, kHollowLow - 330.0f - 0.62f * hollow_out(x, z) + 45.0f * std::sin(x / 210.0f + z / 330.0f));
+        return std::min(most, land);
     }
     static float wild(float x, float z) {
         const float d = away(x, z), down = smooth(1500.0f, 15500.0f, d);
@@ -2037,6 +2476,14 @@ private:
             for (float z = 3500.0f; z < 22500.0f; z += 235.0f) {
                 ++k;
                 const Vec at{x + 200.0f * pick(0) - 100.0f, 0, z + 200.0f * pick(1) - 100.0f};
+                if (const float out = hollow_out(at.x, at.z); out < 1300.0f && at.z > 11900.0f) {   // below the hollow: near enough to see their branches, and no higher than one looks over
+                    if (out < 230.0f || pick(2) < 0.45f || over_land(at) || (at.x < 13000.0f && village_.covers(at.x - 190.0f, at.z)) || road_near(at.x, at.z).first < 330.0f) continue;
+                    Vec foot_at = at;
+                    foot_at.y = country(at.x, at.z) - 60.0f;
+                    pine_at(foot_at, std::clamp(kHollowLow - 40.0f + 330.0f * pick(5) - foot_at.y, 480.0f, 1500.0f), 6.28f * pick(6), k % 2 == 0);
+                    continue;
+                }
+                if (hollow_out(at.x, at.z) < 230.0f) continue;
                 if (by_village(at.x, at.z)) { village_tree(at, pick(2), pick(3), pick(4), pick(5), 6.28f * pick(6), k % 2 == 0, pine_at); continue; }
                 if (at.x < 13550.0f && at.z < 14300.0f) continue;
                 const float d = away(at.x, at.z), clearing = std::sin(at.x / 830.0f + 1.7f * std::sin(at.z / 1210.0f)) + 0.8f * std::sin(at.z / 690.0f - at.x / 1530.0f);
@@ -2070,6 +2517,14 @@ private:
                 const float d = away(p[0].x, p[0].z);
                 const float tile = d < 3600.0f ? 425.0f : d < 7500.0f ? 1700.0f : 3400.0f;
                 Corner c[4];
+                if (d < 7500.0f && std::fabs(unit(cross(p[2] - p[0], p[3] - p[1])).y) < 0.6f) {   // too steep for grass: it was drawn out into streaks
+                    for (int k = 0; k < 4; ++k) {
+                        const float down = p[k].y / 420.0f, part = down - 2.0f * std::floor(down * 0.5f), run = std::fabs(p[1].x - p[0].x) + std::fabs(p[3].x - p[0].x) > std::fabs(p[1].z - p[0].z) + std::fabs(p[3].z - p[0].z) ? p[k].x : p[k].z;
+                        c[k] = {p[k], run / 420.0f + 160.0f, 0.04f + 0.44f * (part < 1.0f ? part : 2.0f - part), 0.62f, 0.02f};
+                    }
+                    far_piece(kRock, c[0], c[1], c[2], c[3]);
+                    continue;
+                }
                 for (int k = 0; k < 4; ++k) {
                     const Vec &q = p[k];
                     const Vec n = unit(cross(Vec{500, country(q.x + 500, q.z) - q.y, 0}, Vec{0, country(q.x, q.z - 500) - q.y, -500}));
@@ -2424,7 +2879,7 @@ private:
     void rail() {
         const float from = 260.0f, to = length() - kPalisadeIn - 60.0f;
         std::vector<Vec> posts;
-        for (float s = from; s <= to; s += 210.0f) {
+        for (float s = from + 420.0f; s <= to; s += 210.0f) {   // from the hollow's stair on
             Vec p = place(s, -walk_south(s) - 14.0f);
             p.y = on_ground(p);
             posts.push_back(p);
@@ -2490,14 +2945,22 @@ private:
         const auto &r = rows();
         std::vector<Vec> line;
         const float end = length() - kPalisadeIn - 45.0f;   // the palisade's inner side
-        for (const Row &q : r) if (q.s < end) line.push_back(place(q.s, -walk_south(q.s)));
+        // Open at the hollow's stair, whose own sides go on down from there.
+        const auto at_x = [&](float x) { float s = 0.0f; while (s < 900.0f && place(s, -walk_south(s)).x < x) s += 4.0f; return s; };
+        const float gap_from = at_x(kDownX - kDownHalf), gap_to = at_x(kDownX + kDownHalf);
+        std::vector<Vec> west{r.front().p - r.front().north * kBridgeHalf, place(0.0f, -walk_south(0.0f))};
+        for (const Row &q : r) if (q.s > 20.0f && q.s < gap_from - 20.0f) west.push_back(place(q.s, -walk_south(q.s)));
+        west.push_back(place(gap_from, -walk_south(gap_from)));
+        west.push_back(on_land({kDownX - kDownHalf, 0, kDownHead}));
+        for (std::size_t k = 0; k + 1u < west.size(); ++k) wall(west[k], west[k + 1u]);
+        line = {on_land({kDownX + kDownHalf, 0, kDownHead}), place(gap_to, -walk_south(gap_to))};
+        for (const Row &q : r) if (q.s > gap_to + 20.0f && q.s < end) line.push_back(place(q.s, -walk_south(q.s)));
         for (float o = -walk_south(end); o < walk_north(end); o += 200.0f) line.push_back(place(end, o));
         for (std::size_t j = r.size(); j-- > 0u;) if (r[j].s < end) line.push_back(place(r[j].s, walk_north(r[j].s)));
         for (std::size_t k = 0; k + 1u < line.size(); ++k) wall(line[k], line[k + 1u]);
         // The bridge's end: closed either side of it.
         const Vec head = r.front().p;
         wall(line.back(), head + r.front().north * kBridgeHalf);
-        wall(line.front(), head - r.front().north * kBridgeHalf);
     }
 
     // ---- The bridge from the ledge beside the Farm Lift ----
@@ -2765,16 +3228,25 @@ LanePlace lane_place(float along, float off) {
     return {p.x, p.y, p.z};
 }
 float lane_length() { return length(); }
+LanePlace lane_hollow(float x, float z) { return {x, hollow_y(x, z), z}; }
+LanePlace lane_down(float out) {   // along the stair to the hollow: 0 its head, 1 its foot
+    return {kDownX, std::lerp(row_at(300.0f).p.y, kHollowHigh, out), std::lerp(kDownHead, kDownFoot, out)};
+}
+// A house's middle and its own directions.
+struct Frame { Vec o, x, z; };
+static Frame frame(const House &h) {
+    const float t = h.turn * 3.14159265f / 180.0f, c = std::cos(t), s = std::sin(t);
+    if (h.hollow) return {in_hollow(h.s, h.off), {c, 0, -s}, {s, 0, c}};
+    const Row r = row_at(h.s);
+    return {place(h.s, h.off), r.along * c + r.north * s, r.north * -c + r.along * s};
+}
 bool lane_house_between(float ax, float ay, float az, float bx, float by, float bz) {
     // Each home as two boxes a little inside its walls and its roof.
     struct Block { Vec o, x, z; float half_x, half_z, top; };
     static const std::vector<Block> blocks = [] {
         std::vector<Block> out;
         for (const House &h : kHouses) {
-            const Row r = row_at(h.s);
-            const float t = h.turn * 3.14159265f / 180.0f;
-            const Vec x = r.along * std::cos(t) + r.north * std::sin(t), z = r.north * -std::cos(t) + r.along * std::sin(t);
-            const Vec o = place(h.s, h.off);
+            const auto [o, x, z] = frame(h);
             out.push_back({o, x, z, h.half_length - 15.0f, h.half_width - 15.0f, h.eaves - 15.0f});
             out.push_back({o, x, z, h.half_length - 15.0f, h.half_width * 0.4f, std::lerp(h.eaves, h.ridge, 0.4f)});
         }
@@ -2800,10 +3272,9 @@ bool lane_house_between(float ax, float ay, float az, float bx, float by, float 
 
 LanePlace lane_door(int house, float out) {
     const House &h = kHouses[house];
-    const Row r = row_at(h.s);
-    const float t = h.turn * 3.14159265f / 180.0f, panel = 2.0f * h.half_length / (h.half_length > 320.0f ? 3.0f : 2.0f);
-    const Vec x = r.along * std::cos(t) + r.north * std::sin(t), z = r.north * -std::cos(t) + r.along * std::sin(t);
-    const Vec p = place(h.s, h.off) + x * (-h.half_length + panel * (static_cast<float>(h.door) + 0.5f)) + z * (h.half_width + out);
+    const auto [o, x, z] = frame(h);
+    const float panel = 2.0f * h.half_length / (h.half_length > 320.0f ? 3.0f : 2.0f);
+    const Vec p = o + x * (-h.half_length + panel * (static_cast<float>(h.door) + 0.5f)) + z * (h.half_width + out);
     return {p.x, p.y, p.z};
 }
 

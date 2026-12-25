@@ -1357,7 +1357,7 @@ public:
                     view.target[k] = std::bit_cast<float>(m.aot_load32(cam + 0x30u + 4u * k));
                 }
             }
-            mhfu::camera_test_view(view.eye);
+            mhfu::camera_test_view(view.eye, view.target);
             view.view_turn = mhfu::modern_controls_view_turn();
             mhfu::SlowHookTimer timer("stage edit");
             mhfu::stage_edit_vblank(*runtime_, view);
@@ -1372,7 +1372,7 @@ public:
                         m.aot_store16(hunter + field, static_cast<std::uint16_t>(m.aot_load16(hunter + field) + by));
                 }
             }
-            mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr, view.hunter ? view.hunter_pos : nullptr);
+            mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr, view.target, view.hunter ? view.hunter_pos : nullptr);
             mhfu::canteen_vblank(*runtime_, view.camera ? view.eye : nullptr, view.hunter ? view.hunter_pos : nullptr);
             if (float to[3]; mhfu::canteen_take_arrival(to)) teleport({to[0], to[1], to[2]});
         }

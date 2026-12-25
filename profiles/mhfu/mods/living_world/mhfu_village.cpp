@@ -666,7 +666,7 @@ struct Group {
 struct Actor {
     int key = -1;
     bool hunter = false;           // comes and goes by the gate or door
-    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage, 3 and 4 on its upper street, 5 to 8 bathe, 9 keeps a stall, 10 and up are visitors, who stay at the bathhouse
+    int home = 0;                  // lives on the lower lane: 1 in the family home, 2 in the hunters' cottage, 3 and 4 on its upper street, 5 to 8 bathe, 9 keeps a stall, 10 to 29 are visitors, who stay at the bathhouse or (even numbers, and pairs 21 and 23) the guesthouse; 24 are hunters from the bunkhouse, 30 to 32 live in the hollow
     LanePlace post{}, post_look{};  // home 9: where on the lane it stands, and what it looks to
     LanePlace seat{};               // home 9 with a stall: its stool
     int stall = -1;                // home 9: which stall it keeps
@@ -1668,7 +1668,7 @@ void free_seat(int key) {
 // ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
 // The village's graph with the way there and the lane added to it: from the
 // house path (10) over the ledge beside the Farm Lift and the bridge.
-struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls]; };
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4]; };
 LaneNodes g_lane_nodes{};
 Graph lane_graph(const Graph &village) {
     Graph g = village;
@@ -1686,6 +1686,7 @@ Graph lane_graph(const Graph &village) {
     for (const auto &p : {std::array{10400.0f, 10550.0f}, {10520.0f, 10880.0f}, {10380.0f, 11000.0f}, {10300.0f, 11150.0f}, {10700.0f, 11150.0f}, {11250.0f, 11130.0f},
                           {11700.0f, 11150.0f}, {12080.0f, 11060.0f}, {12600.0f, 11055.0f}, {13450.0f, 11055.0f}})
         n = add(p[0], p[1], n);
+    const int bridge_end = n;
     const int first = n = along(600.0f, 0.0f, n);
     const int family = along(1180.0f, 0.0f, n);
     g_lane_nodes.family_door = door(0, family);
@@ -1760,6 +1761,29 @@ Graph lane_graph(const Graph &village) {
     g_lane_nodes.upper_door[1] = door(7, n);
     n = along(4800.0f, 1155.0f, n);
     g_lane_nodes.bow = along(5180.0f, 1190.0f, n);
+    // The hollow: from the bridge's end down its stair, between the homes to the
+    // well, and on to the seat at its edge.
+    const auto low = [&](float x, float z, int from) { return add(x, z, from); };
+    const LanePlace over_it = lane_down(0.0f), under_it = lane_down(1.0f);
+    const int turn = low(over_it.x, 11100.0f, bridge_end);
+    join(turn, first);
+    const int down = low(under_it.x, under_it.z + 45.0f, low(over_it.x, over_it.z - 40.0f, turn));
+    const int green = low(13820.0f, 12420.0f, down), brow = low(13770.0f, 13220.0f, low(13810.0f, 12900.0f, green));
+    const LanePlace bunk = lane_door(kLaneBunkhouse, 75.0f), guest = lane_door(kLaneGuesthouse, 75.0f), homes[3] = {lane_door(kLaneHollowHome, 75.0f), lane_door(kLaneHollowHome + 1, 75.0f), lane_door(kLaneHollowHome + 2, 75.0f)};
+    g_lane_nodes.bunk_door = low(bunk.x, bunk.z, low(13720.0f, bunk.z, green));
+    g_lane_nodes.low_door[0] = low(homes[0].x, homes[0].z, green);
+    g_lane_nodes.low_chat[0] = low(13730.0f, 12330.0f, down);
+    g_lane_nodes.low_chat[1] = low(13930.0f, 13000.0f, brow - 1);
+    const int landing_low = low(13770.0f, 13690.0f, brow);
+    g_lane_nodes.low_chat[2] = low(13560.0f, 13490.0f, landing_low);
+    const int before = low(13780.0f, 14020.0f, landing_low);
+    g_lane_nodes.low_door[1] = low(homes[1].x, homes[1].z, low(13710.0f, homes[1].z, before));
+    g_lane_nodes.guest_door = low(guest.x, guest.z, before);
+    g_lane_nodes.well = low(13700.0f, 14400.0f, before);
+    g_lane_nodes.low_door[2] = low(homes[2].x, homes[2].z, g_lane_nodes.well);
+    g_lane_nodes.low_wood = low(13430.0f, 14270.0f, g_lane_nodes.well);
+    g_lane_nodes.low_chat[3] = low(14010.0f, 14540.0f, low(13880.0f, 14420.0f, g_lane_nodes.well));
+    g_lane_nodes.low_seat = low(13800.0f, 15322.0f, low(13690.0f, 15322.0f, low(13690.0f, 15200.0f, low(13745.0f, 15040.0f, low(13745.0f, 14800.0f, g_lane_nodes.well)))));
     return g;
 }
 
@@ -1821,11 +1845,44 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
             continue;
         }
         if (!now) continue;
+        if (a.home >= 30) {   // from the hollow: to the well, the wood, the seat with the view, or up to the lane
+            const int own = g_lane_nodes.low_door[a.home - 30];
+            enter(a, s, 0, note("[village] scene %d: record %d comes out of a home in the hollow", scene, record_of(k)), own);
+            const auto look = [&](int node, float x, float z, const char *what) {
+                walk_path(a, g, node);
+                stand(a, rand_in(kMinute / 4, kMinute / 2), -1, node_face(s, node, x, z), note(what, scene, record_of(k)));
+            };
+            int stop = a.been ? rand_in(0, 3) : (a.home - 30) * 2;
+            a.been = true;
+            for (int i = 0; i < 2; ++i, stop += rand_in(1, 3)) {
+                switch (stop % 4) {
+                case 0: look(g_lane_nodes.well, 13840.0f, 14560.0f, "[village] scene %d: record %d at the well"); break;
+                case 1: look(g_lane_nodes.low_wood, 13290.0f, 14260.0f, "[village] scene %d: record %d at the hollow's woodpile"); break;
+                case 2: {
+                    walk_path(a, g, g_lane_nodes.low_seat);
+                    walk_to(a, 13782.0f, 15264.0f);
+                    stand(a, rand_in(kMinute / 2, kMinute), kPoseSit, face_to(13782.0f, 15264.0f, 13782.0f, 15800.0f), note("[village] scene %d: record %d sits at the hollow's edge", scene, record_of(k)));
+                    walk_to(a, 13800.0f, 15322.0f);
+                    break;
+                }
+                default: {
+                    const LanePlace to = lane_stall(1, 0.0f);
+                    look(g_lane_nodes.stall[1], to.x, to.z, "[village] scene %d: record %d is up from the hollow, at a stall");
+                    break;
+                }
+                }
+            }
+            walk_path(a, g, own);
+            go_indoors(a);
+            continue;
+        }
         if (a.home >= 20) continue;   // in pairs, below
         if (a.home >= 10) {   // a visitor: three things to see, and back to the bathhouse
             const int i = a.home - 10;
             const float beside = static_cast<float>(i % 5 - 2);
-            enter(a, s, 0, note("[village] scene %d: visitor %d comes out of the bathhouse", scene, record_of(k)), g_lane_nodes.bath_door);
+            const bool guest = i % 2 == 0;
+            const int lodging = guest ? g_lane_nodes.guest_door : g_lane_nodes.bath_door;
+            enter(a, s, 0, note(guest ? "[village] scene %d: visitor %d comes out of the guesthouse" : "[village] scene %d: visitor %d comes out of the bathhouse", scene, record_of(k)), lodging);
             const auto sit_at = [&](int node, float at, float off, const char *what) {
                 const LanePlace seat = lane_place(at, off), front = lane_place(at, off - 200.0f);
                 walk_path(a, g, node);
@@ -1880,7 +1937,7 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
                 default: look_at(g_lane_nodes.view, 2750.0f, -600.0f, "[village] scene %d: visitor %d looks out from the upper street"); break;
                 }
             }
-            walk_path(a, g, g_lane_nodes.bath_door);
+            walk_path(a, g, lodging);
             go_indoors(a);
             continue;
         }
@@ -1944,7 +2001,10 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
         go_indoors(a);
     }
     // Two who came together: they walk down and about, and stop to talk.
-    for (int pair = 0; pair < 4; ++pair) {
+    // The last of them are hunters who sleep at the bunkhouse, and keep to the hollow.
+    for (int pair = 0; pair < 5; ++pair) {
+        const bool bunk = pair == 4;
+        const int lodging = bunk ? g_lane_nodes.bunk_door : pair % 2 == 1 ? g_lane_nodes.guest_door : g_lane_nodes.bath_door;
         std::vector<int> two;
         bool both = true;
         for (const auto &[k, a] : g_actors)
@@ -1952,18 +2012,19 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
         if (two.size() != 2u || !both) continue;
         const int group = new_group(two);
         auto as = actors_of(two);
-        for (std::size_t i = 0; i < 2u; ++i) enter(*as[i], s, static_cast<int>(i) * 80, i > 0u ? nullptr : note("[village] scene %d: records %d and %d go for a walk by the springs", scene, record_of(two[0]), record_of(two[1])), g_lane_nodes.bath_door);
-        constexpr int places = 2 * kLaneGreat + 2;
-        int at = as[0]->been ? rand_in(0, places - 1) : pair * 2 + 1;
+        for (std::size_t i = 0; i < 2u; ++i) enter(*as[i], s, static_cast<int>(i) * 80, i > 0u ? nullptr : note(bunk ? "[village] scene %d: records %d and %d come out of the bunkhouse" : "[village] scene %d: records %d and %d go for a walk by the springs", scene, record_of(two[0]), record_of(two[1])), lodging);
+        const int places = bunk ? static_cast<int>(std::size(g_lane_nodes.low_chat)) : 2 * kLaneGreat + 2;
+        const int *spots = bunk ? g_lane_nodes.low_chat : g_lane_nodes.chat;
+        int at = as[0]->been ? rand_in(0, places - 1) : bunk ? 0 : pair * 2 + 1;
         for (int n = 0; n < 3; ++n, at = (at + rand_in(1, places - 1)) % places) {
-            const Node &c = g.nodes[static_cast<std::size_t>(g_lane_nodes.chat[at])];
-            meet(s, as, group, g_lane_nodes.chat[at], ring(c.x, c.z, 2));
-            for (std::size_t i = 0; i < 2u; ++i) talk(*as[i], group, Mood::Chat, rand_in(kMinute / 2, kMinute + kMinute / 2), c.x, c.z, -1, -1, i > 0u ? nullptr : note("[village] scene %d: records %d and %d stop to talk by the springs (%d)", scene, record_of(two[0]), record_of(two[1]), at));
+            const Node &c = g.nodes[static_cast<std::size_t>(spots[at])];
+            meet(s, as, group, spots[at], ring(c.x, c.z, 2));
+            for (std::size_t i = 0; i < 2u; ++i) talk(*as[i], group, Mood::Chat, rand_in(kMinute / 2, kMinute + kMinute / 2), c.x, c.z, -1, -1, i > 0u ? nullptr : note(bunk ? "[village] scene %d: records %d and %d stop to talk in the hollow (%d)" : "[village] scene %d: records %d and %d stop to talk by the springs (%d)", scene, record_of(two[0]), record_of(two[1]), at));
         }
         for (std::size_t i = 0; i < 2u; ++i) {
             as[i]->been = true;
             stand(*as[i], 1 + static_cast<int>(i) * 70);
-            walk_path(*as[i], g, g_lane_nodes.bath_door);
+            walk_path(*as[i], g, lodging);
             go_indoors(*as[i]);
         }
     }
@@ -3646,6 +3707,49 @@ void guild_plan(GuestMemory &m, Stage &s, const Guild &g, std::vector<std::array
     }
 }
 
+// The hollow under the lane: three who live there, two hunters passing through
+// who sleep at the bunkhouse, and the Felynes of its small homes. Last of all,
+// with the dice put back, so that nobody else does anything different for them.
+void hollow_plan(GuestMemory &m) {
+    const auto dice = g_rng;
+    const auto looks = g_looks;
+    const LanePlace p = lane_hollow(13820.0f, 12900.0f);
+    static constexpr int who[] = {11, kRecordMan, 10};
+    int people = 0;
+    for (int k = 0; k < 3; ++k) {
+        const int r = append_record(m, kVillageScene, kVillageScene, who[k], kTypeChat, p.x, p.y, p.z);
+        if (r < 0) break;
+        Actor &a = add_actor(kVillageScene, r);
+        a.home = 30 + k;
+        a.hidden = true;
+        a.ready_at = g_vblank + static_cast<std::uint64_t>(150 + 330 * k);
+        ++people;
+    }
+    int hunters = 0;
+    for (int k = 0; k < 2; ++k)
+        if (Actor *a = add_hunter(m, kVillageScene, kTypeHunter, p.x, p.y, p.z)) {
+            a->home = 24;
+            a->hidden = true;
+            a->ready_at = g_vblank + 240u;
+            ++hunters;
+        }
+    // Felynes: one about the upper terrace, one about the lower, one at its door.
+    const auto round = [&](const std::vector<std::array<float, 2>> &way) {
+        std::vector<std::array<float, 3>> points;
+        for (const auto &q : way) points.push_back({q[0], lane_hollow(q[0], q[1]).y, q[1]});
+        const int r = append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, points[0][0], points[0][1], points[0][2]);
+        felyne_route(m, r, points);
+        return r >= 0 ? 1 : 0;
+    };
+    int cats = round({{13470.0f, 11890.0f}, {13700.0f, 12115.0f}, {13920.0f, 12190.0f}, {13940.0f, 12960.0f}, {13740.0f, 12620.0f}, {13700.0f, 12115.0f}});
+    cats += round({{14010.0f, 14590.0f}, {13880.0f, 14400.0f}, {13700.0f, 14380.0f}, {13720.0f, 13760.0f}, {13560.0f, 13480.0f}, {13720.0f, 13760.0f}, {13700.0f, 14380.0f}, {13880.0f, 14400.0f}});
+    const LanePlace step = lane_door(kLaneHollowHome + 5, 46.0f);
+    if (append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, step.x, step.y, step.z, kActionPause) >= 0) ++cats;
+    g_rng = dice;
+    g_looks = looks;
+    std::fprintf(stderr, "[village] the hollow: %d who live there, %d hunters at the bunkhouse, %d Felynes; village has %d records\n", people, hunters, cats, scene_count(m, kVillageScene));
+}
+
 void apply_plan(GuestMemory &m) {
     if (!plan_enabled()) return;
     std::uint32_t seed = 0u;
@@ -3908,6 +4012,7 @@ void apply_plan(GuestMemory &m) {
     std::fprintf(stderr, "[village] plan: %d hunters (2 in the plaza, %d in %d parties), %d more people; village has %d records%s\n", (s.lane ? 4 : crowd() ? 3 : 5) + in_parties, in_parties, parties, people,
                  scene_count(m, kVillageScene), s.lane ? "; two of the hunters and one more live on the lower lane" : "");
     apply_hall_plan(m);
+    if (s.lane && crowd()) hollow_plan(m);
 }
 
 // PSPRECOMP_MHFU_VILLAGE_PEOPLE="11:x,z;x,z|4.8:x,z,stand,pose,face": people
@@ -4158,7 +4263,8 @@ std::uint32_t g_line_memory = 0u;
 Talker talker(const Actor &a) {
     using Role = Talker::Role;
     Talker t;
-    t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home == kHomeKitchen ? Role::Cook : a.home == kHomeKitchen + 1 ? Role::Waiter : a.home >= 10 ? Role::Guest : Role::Resident;
+    t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home == kHomeKitchen ? Role::Cook : a.home == kHomeKitchen + 1 ? Role::Waiter : a.home >= 30 && a.home < kHomeKitchen ? Role::Resident : a.home >= 10 ? Role::Guest : Role::Resident;
+    t.hollow = !a.hunter && ((a.home >= 30 && a.home < kHomeKitchen) || (a.home >= 10 && a.home < 20 && a.home % 2 == 0) || a.home == 21 || a.home == 23);
     t.hunter = a.guild > 0 ? a.guild : a.member;
     t.armour = a.wears;
     t.gear = a.gear;

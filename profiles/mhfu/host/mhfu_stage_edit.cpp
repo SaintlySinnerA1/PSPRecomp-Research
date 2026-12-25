@@ -1301,10 +1301,12 @@ void apply(psprecomp::Runtime &rt, const Layout &layout, std::uint32_t p, std::u
     static std::uint32_t lane_for = 0;
     static bool lane_ok = false;
     if (layout.lane && lane_for != p) {
+        const auto lane_started = std::chrono::steady_clock::now();
         lane_ok = make_lane(src, g_lane);
         lane_for = p;
-        if (lane_ok) std::fprintf(stderr, "[stage] the lower lane: %d houses, %d triangles in %zu groups, %zu floor triangles, %zu walls\n", g_lane.houses,
-                                  g_lane.triangles, g_lane.groups.size(), g_lane.floor.size(), g_lane.walls.size());
+        if (lane_ok) std::fprintf(stderr, "[stage] the lower lane: %d houses, %d triangles in %zu groups, %zu floor triangles, %zu walls, made in %.0f ms\n", g_lane.houses,
+                                  g_lane.triangles, g_lane.groups.size(), g_lane.floor.size(), g_lane.walls.size(),
+                                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lane_started).count());
     }
     g_lane_up = layout.lane && lane_ok;
     g_lane_camera = false;

@@ -47,7 +47,8 @@ constexpr std::uint32_t kMarkTurned = 0x4B434142u;  // "BACK": drawn only while 
 constexpr std::uint32_t kMarkRound = 0x20444E52u;
 // "SCRN": a screen fence, which fades while it stands between the eye and the
 // hunter. Its first plane's words are its two ends (x, z, x, z), the second's
-// first its top.
+// first its top, and the next how deep it is to either side of that line (a
+// house; 0 for a fence).
 constexpr std::uint32_t kMarkScreen = 0x4E524353u;
 // "CANT": the second plane counts only while the hunter is not in the canteen.
 constexpr std::uint32_t kMarkCanteen = 0x544E4143u;

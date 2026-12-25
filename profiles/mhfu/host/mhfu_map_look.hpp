@@ -17,7 +17,7 @@ namespace psprecomp { class Runtime; }
 namespace mhfu {
 
 // Once per vblank, after stage_edit_vblank. eye: the camera's, null if none.
-void map_look_vblank(psprecomp::Runtime &runtime, const float eye[3], const float hunter[3]);
+void map_look_vblank(psprecomp::Runtime &runtime, const float eye[3], const float target[3], const float hunter[3]);
 
 // The groups to add to a town PMO (its own bytes); empty when it is not one
 // of the known maps or the switch is off. house: the record the hunter's

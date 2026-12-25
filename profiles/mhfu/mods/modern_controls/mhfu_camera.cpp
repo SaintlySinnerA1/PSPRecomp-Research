@@ -1084,10 +1084,11 @@ void mouse_camera_vblank() {
     // down); the modern controls turn mouse Y into those steps.
 }
 
-bool camera_test_view(float eye[3]) {
+bool camera_test_view(float eye[3], float *target) {
     if (test_views().empty()) return false;
     const std::lock_guard<std::mutex> hold(g_test_lock);
     if (g_test_on) std::copy_n(g_test_own.eye, 3, eye);
+    if (g_test_on && target != nullptr) for (int k = 0; k < 3; ++k) target[k] = g_test_own.eye[k] - g_test_own.a[2][k] * 1000.0f;
     return g_test_on;
 }
 

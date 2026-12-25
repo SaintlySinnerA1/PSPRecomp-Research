@@ -221,12 +221,17 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         out.push_back("We came all this way for the hot springs. It was worth every step!");
         out.push_back("I bought far too many keepsakes. How will I carry it all home?");
         out.push_back("Don't tell anyone at home, but I ate four of those eggs.");
+        if (t.hollow) out.insert(out.begin(), "My room is on the gallery of the guesthouse, down in the hollow. You wake up to the woods.");
         break;
     case Role::Family:
         out.push_back("We live down here on the lane. You fall asleep to the sound of the stream.");
         out.push_back("The fence is new. Nobody wants to be stared at in the bath, you know.");
         break;
     default:
+        if (t.hollow) {
+            out.push_back("We live down in the hollow. No wind, good water, and the bunkhouse keeps it lively!");
+            out.push_back("Four Felyne families next door. You never have a mouse, and never a fish left either.");
+        }
         if (t.lane) out.push_back("Have you been down the new lane? The springs are lovely, but mind the steps.");
         out.push_back("Popo stew tonight! The secret is to let it simmer all day.");
         out.push_back("Cold? This? You should have been here last winter.");

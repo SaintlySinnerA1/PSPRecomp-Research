@@ -6169,3 +6169,30 @@ to nothing, the lift's posts ending in the air over a green sheet, a shop's side
 the hunt (`PSPRECOMP_HUNT` 12740 to 13040, six each) on the build before and on this one: 4 of 6 pass on both. One fight that
 failed and one that passed came out line for line the same on both builds. Where it fails, the trap lies and the monster never steps on it.
 **Lesson:** starts from 12600 to 12630 all begin at vblank 12649; six runs there were not six samples.
+
+## 2026-12-25: The hollow
+
+The last pockets of the owner's plan: homes, a bunkhouse, Felyne homes, a guesthouse. The plan has the bunkhouse on the village's
+Hall side; there is no way out there but through a wall of the game's, which stays. All of it stands on two terraces
+under the lane's first stretch, down a stair beside the bridge (`mhfu_lane.cpp`, "The hollow"; map x 12950 to 14800, z 11430 to 15430).
+
+- **Room first.** The first layout had roofs almost touching; the land was made longer instead of the houses smaller.
+- **A stair in the map's directions, not the lane's.** Built along the lane's bend it was skewed and narrow, and the hunter
+  got stuck on it; then on the land's own bounding wall, which ran on under the stair. A walk with a target every
+  few hundred units found both.
+- **Houses that hide the player fade** (`kMarkScreen`, now with a depth: a box, not a line). The game's own camera looks from the south-east and up, so it
+  stands *in* the houses at the hollow's foot. A line through a house was not enough: the roof reaches past it.
+- **What fades is drawn last.** Half faded before the ground was drawn, a house kept the ground out, and one saw sky through it.
+- **What the camera cannot see is left out** (`out_of_view`, `mhfu_map_look.cpp`; `PSPRECOMP_MHFU_MAP_CULL=0` draws everything). The added land was
+  one piece a material, so all 169,000 triangles were drawn wherever one looked. Now it is in squares of 3000. Six views with and without it:
+  the same, but for 0.003% of one. Drawing on the lane, per vblank, unthrottled: 5.7 ms before the hollow, 6.6 with it, 5.6 to 6.0 in squares.
+  **Lesson:** squares of 2000 with the far country cut up as well made 2,218 pieces, and gained nothing: each piece costs too.
+- **Loading:** the hollow took the lane from 0.7 to 1.1 s at the village's first load. More than half of that was `on_ground`, which asked every floor triangle
+  for the height under each tuft and path. With the triangles sorted by squares: 0.35 s, and the same pictures.
+- **The people come last in the list, with the dice put back** (`hollow_plan`), so that nobody else does anything different for them. In the game's own view
+  the village is the same as before but for animals and people a few steps on.
+
+Regression `village_hollow` (the walk down and up, and its people); its control is the build before.
+
+**`elderquest` can fail by chance too.** It failed once in the sweep; then seven of seven passed on the new build and seven of seven on the one before,
+and the two builds had the same few fights, to the vblank. Which one a run gets differs from run to run.
