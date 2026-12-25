@@ -8,6 +8,36 @@ add_test(NAME overlay_stream COMMAND "${PSPRECOMP_NODE}" "${CMAKE_CURRENT_SOURCE
          "$<TARGET_FILE:overlay_stream>" "${PSPRECOMP_DIFFERENTIAL_OVERLAYS}")
 set_tests_properties(overlay_stream PROPERTIES TIMEOUT 60)
 
+# Optional full-corpus check. The mapping input also needs jobs and seeds
+# from prepare_recomp.js alongside the images used by the smaller tests.
+option(PSPRECOMP_TEST_MAPPED_OVERLAYS "Verify mapped MHFU data pointer functions" OFF)
+if(PSPRECOMP_TEST_MAPPED_OVERLAYS)
+    get_filename_component(map_work "${PSPRECOMP_DIFFERENTIAL_OVERLAYS}" DIRECTORY)
+    set(map_dir "${CMAKE_CURRENT_BINARY_DIR}/mapped-$<CONFIG>")
+    set(map_driver "${PSPRECOMP_PROFILE_DIR}/tests/mapped.js")
+    file(GLOB map_inputs CONFIGURE_DEPENDS "${map_work}/images/*.elf" "${map_work}/seeds/*.txt")
+    add_custom_command(OUTPUT "${map_dir}/program.hpp"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${map_dir}"
+        COMMAND "${PSPRECOMP_NODE}" "${map_driver}" "${map_work}" --header "${map_dir}"
+        DEPENDS "${map_driver}" "${map_work}/jobs.tsv" "${map_work}/overlay_table.inc" ${map_inputs}
+                "${PSPRECOMP_PROFILE_DIR}/tools/map_functions.js" "${game_spec}"
+                tools/function_map.js tests/game_differential.js
+        VERBATIM)
+    add_executable(mapped_differential tests/differential.cpp "${map_dir}/program.hpp"
+                   "${PSPRECOMP_PROFILE_DIR}/host/mhfu_overlays.cpp")
+    target_compile_definitions(mapped_differential PRIVATE DIFF_GAME DIFF_OVERLAYS)
+    target_include_directories(mapped_differential PRIVATE "${map_dir}" "${PSPRECOMP_PROFILE_DIR}/tests"
+                               "${PSPRECOMP_PROFILE_DIR}/host" "${MHFU_GENERATED_DIR}")
+    target_link_libraries(mapped_differential PRIVATE mhfu_generated_ovl)
+    set(map_check "${PSPRECOMP_NODE}" "${map_driver}" "${map_work}" --runner "$<TARGET_FILE:mapped_differential>")
+    add_test(NAME mapped_differential COMMAND ${map_check})
+    set_tests_properties(mapped_differential PROPERTIES TIMEOUT 120)
+    if(NOT PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH)
+        add_test(NAME mapped_differential_watched COMMAND ${map_check} --watched)
+        set_tests_properties(mapped_differential_watched PROPERTIES TIMEOUT 120)
+    endif()
+endif()
+
 set(overlay_dir "${CMAKE_CURRENT_BINARY_DIR}/diff-overlays-$<CONFIG>")
 set(overlay_images)
 set(overlay_sources)

@@ -275,6 +275,84 @@ stage and must fail. This checks the linked corpus and manager. It does
 not capture live RAM, independently verify constructors or compare
 against PSP hardware.
 
+## Cross-image function mapping
+
+The [mapper](../tools/function_map.js) finds similar seeded MIPS code
+ranges in separate images. The [MHFU reader](../profiles/mhfu/tools/map_functions.js)
+uses the private work directory produced by `prepare_recomp.js`. It reads
+`jobs.tsv`, `overlay_table.inc`, `images` and `seeds`. It never edits symbols,
+changes dispatch or runs a candidate. Keep reports in the private workspace.
+
+```sh
+node profiles/mhfu/tools/map_functions.js /path/to/work
+node profiles/mhfu/tools/map_functions.js /path/to/work --exact
+node profiles/mhfu/tools/map_functions.js /path/to/work --from stage139:0x09d63360 --json
+node profiles/mhfu/tools/map_functions.js /path/to/work --symbols /path/to/names.json --from lobby_task:0x09af0bb0
+node profiles/mhfu/tools/map_functions.js /path/to/work --against /path/to/other/work --from a.lobby_task:0x09af0bb0
+```
+
+A local symbol file such as `{"lobby_task:0x09af0bb0":"example_label"}`
+shows how a label could transfer to a 456-byte match in game_sub.
+The label is illustrative. For two work directories use `a.` and `b.`
+before the image names, including in the symbol file. Only groups
+spanning both sets appear. Both sets must use this prepared format.
+Tested with synthetic shifted addresses and a same-corpus control.
+A second commercial revision remains untested.
+
+**Reading a match.** Seeds can mark individual blocks. The scanner
+uses primary text only and keeps ranges ending in a return and its
+delay slot. It skips many complex functions, including tail jumps.
+The JSON groups members by signature. Each member includes its image,
+PC, byte count, original digest, number of alternatives in that image
+and any normalized references. Check those targets before using a name.
+
+| Confidence | Meaning |
+| --- | --- |
+| exact | At least 24 bytes and the same bytes in each image |
+| relocated | At least 24 bytes and the same shape after normalizing addresses |
+| short | Fewer than 24 bytes. No name suggested |
+| ambiguous | Repeated within an image or competing labels. No name suggested |
+
+Ambiguity takes priority. The 24-byte cutoff is a review heuristic.
+The scanner considers direct calls to local seeds and register-matched
+address pairs pointing into the image after primary text. It preserves
+repeated references, field offsets and unrecognized constants. A numeric
+constant could still resemble a pointer. Use `--exact` as a control.
+Identical instructions can also operate on different data.
+
+**Stage landmarks.** One pointer-returning pattern has 568 members.
+For stage images the tool checks the returned table against the
+[adapter's layout](../profiles/mhfu/host/mhfu_adapter.cpp) for spots and
+exits. It reports a hint only for a unique plausible nonempty table.
+The counts describe the explicit lists in the file. The adapter can
+also find implicit exits at runtime. Before using a hint for gameplay,
+check the live stage object's method at vtable offset 40. A good
+control is stage066 versus stage139. Their likely landmark getters
+have different PCs even though both return 0x09D63630.
+
+**Differential verification.** Configure the main and overlay tests as
+above, then enable the optional full-corpus check. Keep the standard
+`work/images` layout. Rebuild after any change to the private corpus.
+
+```sh
+cmake -S . -B build/mhfu -DPSPRECOMP_TEST_MAPPED_OVERLAYS=ON
+cmake --build build/mhfu --target mapped_differential
+ctest --test-dir build/mhfu -R '^(function_map|mapped_differential.*)$' --output-on-failure --no-tests=error
+```
+
+The [driver](../profiles/mhfu/tests/mapped.js) pins the prepared US
+v1.01 corpus, checks the three instructions independently, then runs
+the registered functions through the existing differential harness.
+It checks each entry's returned pointer, the other registers and
+scratch memory in RAM and VRAM. Watched mode checks writes too.
+Selecting the wrong owner at the same PC must fail. This verifies
+pointer returns. The table meanings remain research leads.
+
+**Credit.** The cross-version matching workflow in
+[psx-bios-decomp](https://github.com/gage-marshall/psx-bios-decomp/blob/main/tools/xmap.py)
+inspired the experiment. The implementation is independent. No code,
+BIOS contents or toolchain from that project are included.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

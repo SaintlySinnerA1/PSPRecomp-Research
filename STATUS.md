@@ -17,11 +17,16 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-24*
+*Last updated: 2026-12-25*
 
 ---
 
 ## Now
+
+**Cross-image mapping (2026-12-25).** [Find related overlay functions](docs/TESTING.md#cross-image-function-mapping)
+across 298 MHFU images. The new differential test checked 568 pointer
+returns. The 223 possible landmark-table getters still need live
+confirmation. Symbol suggestions are for review only.
 
 **Full scene verification (2026-12-24).** [Compare native builds](docs/TESTING.md#full-scenes-and-overlay-streaming)
 on the MHFU quest and hall routes and Coded Arms training. All three
@@ -324,7 +329,7 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-24. No issues or pull requests updated since
+- **Last checked:** 2026-12-25. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 
