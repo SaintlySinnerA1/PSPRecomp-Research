@@ -899,3 +899,60 @@ three stages and failed full coverage as expected. Synthetic checks
 cover both lists, the getter, signed offsets, bad logs and transitions.
 CTest passed MHFU 40/40, Coded Arms 35/35, both host builds 41/41
 each and the focused no-watch set 6/6.
+
+### 31. The 44 missing MHFU stage tables (done 2026-12-25, 21a3a8f)
+
+**For Opus.** The adapter's implicit-exit scan can mix routes from
+different quests. Consider selecting the matching group for the six
+US v1.01 overrides in `landmarks()`. Keep the upper-half flag check.
+No runtime or game changes in this item. See [the inventory](TESTING.md#all-stage-tables-and-quest-specific-exits).
+
+Main wrappers 0x088C7280 and 0x088C7298 pass the word at quest +0x284
+in a1 and the stage object in a0. Slots +44 and +48 return the exit
+pointer and count respectively. On 261 stages the default methods
+read the slot +40 table at offsets 48 and 61. The other six choose
+by the full selector word. Unmatched inputs returned null and zero.
+Each alternative starts at the following byte offset from the table.
+Read 52 bytes per exit, including when alternative starts are 56 apart.
+
+| Stage | Selector → offset → destinations |
+| --- | --- |
+| 008 | 8 → −112 → 88, 29 → −56 → 246 |
+| 089 | 9 → −232 → 90, 10 → −176 → 91, 22 → −120 → 82 |
+| 127 | 14 → −208 → 128/197, 15 → −104 → 83/125 |
+| 128 | 14 → −208 → 127/129, 15 → −104 → 125/129 |
+| 129 | 14 or 15 → −208 or −104 respectively → 130/128 |
+| 130 | 14 or 15 → −208 or −104 respectively → 123/129 |
+
+**Positive control.** In `ancient`, save_cleared55 card 12, the bot
+moved the hunter onto pads without editing exits. The selector was
+15 through 130 → 129 → 128 → 125 → 127 → 83. A redirect from 098
+under selector 11 loaded the same Tower tables but none of the four
+stages offered a matching exit group. The older bot could not leave
+127 on that route. Only 15 has this direct quest transition check.
+
+**Accounting.** Slot +40 identifies all 267 tables. Among the 44
+misses, 047/051/072/075/141/145/158/160/212/222/225 contain 22 ordinary
+and 21 flagged records in total (225 has only flagged records).
+008/127/128/129 use alternatives. The other 29 have no listed spots
+or exits. 089 and 130 already qualified in #30 from their spots.
+All 15 nonempty misses and six empty ones (080/082/088/090/091/138)
+matched live. Combined with #30 this gives 244 distinct live matches,
+including its two entry-only cases. Most used redirected travel.
+
+**Remaining 23.** Forced arrivals in 086–087, 131–137, 170–175 and
+180–183 faulted at 0x088C6E60, a halfword read at 0x1C after a null
+return. 000 faulted at 0x088623DC. In 198–200 the stage and table
+changed but the camera still followed area 098 at VBlanks 15420
+and 19620. These observations do not establish normal reachability
+or defects in ordinary gameplay. Check actual quest or scene owners
+before attempting to support those areas.
+
+**Checks.** 580 real methods passed 18,560 differential cases per
+mode, normal and watched. A wrong selector and wrong owner failed.
+Changed slots or either alternative's data also failed. CTest passed
+40/40 MHFU, 35/35 Coded Arms, 41/41 twice for host and 6/6 focused
+no-watch. In the research worktree, `node build/live31/recheck.js`
+replays 48 accepted samples and six exclusions from 17 clean runs.
+`inventory.json`, `verified.json` and `excluded.json` are private there.
+The 252 accepted samples from #30 still replay. Full dumps removed.
