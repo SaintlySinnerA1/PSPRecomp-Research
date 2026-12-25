@@ -859,3 +859,43 @@ bad inputs and missing or ambiguous evidence. CTest passed 39/39 MHFU,
 34/34 Coded Arms, both host builds 40/40 and no-watch 5/5 focused.
 The final mapper tests passed in every build and both mapped suites
 passed again with cases grouped by owner.
+### 30. Live MHFU landmark verification (done 2026-12-25, 08b56c5)
+
+**For Opus.** All 223 candidates from #29 matched active stage objects
+on the US v1.01 native build based on 11c8d16. The 252 accepted samples
+from 16 clean runs cover 197 explicit spot records and 512 explicit
+exit records counted once per stage. See [Live stage landmarks](TESTING.md#live-stage-landmarks).
+The private report is `build/live30/verified.json` in the research
+worktree. Run `node build/live30/recheck.js` there to replay the exact
+memory ranges examined. Full temporary RAM files were discarded.
+No gameplay change needed for the verified getters.
+
+**Scope.** The hall, first quest and farm regression routes covered
+046, 066, 085, 098, 099 and 139. A test unlock reached kitchen 013.
+The wider sweep used disposable saves and the existing guest test
+controls. A bot changed the current exit destination and moved the
+hunter onto the pad, then let the game stream the next overlay and
+construct its stage. Each capture preceded that visit's exit edits.
+Stage 017 used lobby door 0. Three samples were excluded while the
+previous area's pose or camera was still current. Verification covers
+the active method, table and explicit lists. It cannot show that every
+getter ran, that every area is normally reachable or that every
+interaction works. The other 44 stage overlays remain unclassified.
+
+**Two entry-only results.** 221 stages matched at least 120 VBlanks
+after their first logged position. Stage 017 matched at 4704–4706
+in `entry17` and 126 at 13380 in `third126`. Longer artificial visits
+stopped on invalid GE display-list PCs 0x05201010 (`lobby17`) and
+0x00FF708C (`retry2`, `retry7`, `fourth126`). A quest redirect to the
+lobby area 017 also faulted. None of those failed runs count. Check
+normal access and asset context before treating these as game bugs.
+
+**Controls.** A constant 188-byte vtable stride missed 53 methods.
+Constructor-derived slots matched all 223 in one hall snapshot, even
+for inactive rooms, so the checker requires the live object too.
+Substituting the village method or vtable in the house check failed,
+as did flipping the last spot byte. The hall-only command confirmed
+three stages and failed full coverage as expected. Synthetic checks
+cover both lists, the getter, signed offsets, bad logs and transitions.
+CTest passed MHFU 40/40, Coded Arms 35/35, both host builds 41/41
+each and the focused no-watch set 6/6.
