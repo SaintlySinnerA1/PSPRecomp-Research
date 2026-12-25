@@ -1,6 +1,8 @@
 #pragma once
 
 namespace mhfu {
+enum class PspButton;   // mhfu_key_caps.hpp
+enum class KeyPlace;
 // Modern keyboard and mouse controls (mhfu_controls.cpp): a third-person PC
 // layout in place of the PSP buttons, while the hunter is in the field (the
 // village, the halls and hunts). PSPRECOMP_MHFU_CONTROLS=psp turns it off.
@@ -68,4 +70,11 @@ void modern_controls_tap_square();
 // Wheel notches since the last call while the zoom has the wheel (+ away
 // from the player).
 int modern_controls_take_wheel();
+// The model viewer in the shops (mhfu_model_viewer.cpp): this list has one, it
+// is open, the back key may close it, and the wheel is for it.
+void modern_controls_set_viewer(bool there, bool open, bool closes, bool wheel);
+int modern_controls_take_viewer_wheel();
+// The key to show for one of the PSP's buttons: a virtual-key code or one of
+// mhfu_key_caps.hpp's; 0 if no key does what it did.
+int modern_controls_key(PspButton button, KeyPlace place);
 } // namespace mhfu

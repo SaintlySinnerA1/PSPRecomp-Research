@@ -289,9 +289,10 @@
             Script   = '@elderquest_buttons.txt'
             Walk     = '@keys_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_POUCH = '7:5,35:1,8:3,22:2,21:2,13:1'
+                          PSPRECOMP_INPUT_DIAG = '1'   # the bar shows the keys (E, the wheel), and the PSP's again for the pad
                           PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Wheel@-1:0;13650:3:8;13900:Q:8;14000:1:8;14130:Wheel@-1:0;14400:PadLeft:8;14440:PadRight:8;14500:PadDown:8' }
             ShotAt   = @(13630, 14100, 14940)
-            Expect   = @('item bar: step, slot 2 item 8 x3\s[\s\S]*quick key, slot 3 item 22 x2[\s\S]*pouch: item 22 2 -> 1[\s\S]*quick key, slot 0 item 7 x1[\s\S]*step, slot 2 item 8[\s\S]*pouch: item 7 1 -> 0[\s\S]*step, slot 5 item 13 x1[\s\S]*step, slot 2 item 8[\s\S]*quick key, slot 2 item 8 x3[\s\S]*pouch: item 8 3 -> 2')
+            Expect   = @('sprite 0x08845D98 button 3: key 0x45 E', 'sprite 0x08845DB4 button 4: key 0x1003', 'item bar: step, slot 2 item 8 x3\s[\s\S]*quick key, slot 3 item 22 x2[\s\S]*pouch: item 22 2 -> 1[\s\S]*quick key, slot 0 item 7 x1[\s\S]*step, slot 2 item 8[\s\S]*pouch: item 7 1 -> 0[\s\S]*step, slot 5 item 13 x1[\s\S]*step, slot 2 item 8[\s\S]*quick key, slot 2 item 8 x3[\s\S]*pouch: item 8 3 -> 2')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
@@ -1353,6 +1354,32 @@
             ShotAt   = @(7000, 7200, 7360, 7460, 7705, 7740, 7860, 7970, 8180)
             Expect   = @('hover row 2 of 3, at 0\s[\s\S]*stops at row 2\s[\s\S]*stops at row 0, taken[\s\S]*hover row 7 of 8, at 0\s[\s\S]*stops at row 7\s[\s\S]*stops at row 1\s[\s\S]*stops at row 3, taken[\s\S]*how many: nothing there[\s\S]*how many: more\s[\s\S]*how many: more\s[\s\S]*how many: fewer\s[\s\S]*page arrow 1\s[\s\S]*stops at row 7\s[\s\S]*page arrow 1')
             Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # The player's keys where the game shows a button, and the armour's
+            # model with the mouse: the Helmet list of Armorcraft; F shows the
+            # model, the left button turns it (86 pixels, 1.38 radians), a hand
+            # over the list leaves it open, the wheel makes it 1.52 times as big,
+            # Esc closes it and stays in the list, and with it open again a click
+            # on the second row goes there without buying. E asks for it; No, taken
+            # with a long F, leads back to the list and must not open the model
+            # (a third "open" fails). R sends square (Info).
+            # Controls: PSPRECOMP_MHFU_KEY_CAPS=0, PSPRECOMP_MHFU_MENU_KEYS=0 and
+            # PSPRECOMP_MHFU_MODEL_VIEWER=0 each fail.
+            Name     = 'key_caps'
+            Stop     = 10740
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6600:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000;7600:0x4000;7800:0x4000;8000:0x4000;8200:0x4000;8400:0x4000;8600:0x4000;8740:0x40;8800:0x4000;9000:0x4000;9200:0x4000'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_CONTROLS_LOG = '1'
+                          PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_BOX = '201:20,202:20,203:20,204:20,292:20,289:20,290:20,298:20'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '9700:F:6;9850:MDown@0.22,0.65:0;9860:MMove@0.30,0.65:0;9870:MMove@0.40,0.65:0;9880:MUp@0.40,0.65:0;9900:MMove@0.75,0.50:0;9920:MWheel@3:0;10050:Esc:6;10150:F:6;10330:Click@0.75,0.26:0;10400:E:6;10500:D:6;10560:F:30;10660:R:6' }
+            ShotAt   = @(9680, 10020, 10320, 10390, 10640, 10730)
+            Expect   = @('sprite 0x09A84358 button 3: key 0x52 R', 'sprite 0x09A843F8 button 5: key 0x58 X', 'text 0x08892134 button 7: key 0x46 F'
+                         'menu buttons 0x0001 \(a model to look at\)[\s\S]*\[model-viewer\] open[\s\S]*drawn turned[\s\S]*turned to 1\.38, tilted 0\.00[\s\S]*1\.52 times as big[\s\S]*\[model-viewer\] closed[\s\S]*\[model-viewer\] open[\s\S]*\[model-viewer\] closed(?![\s\S]*model-viewer\] open)[\s\S]*stops at row 1\s[\s\S]*menu buttons 0x0020[\s\S]*menu buttons 0x4000[\s\S]*menu buttons 0x8000')
+            Forbid   = @('row 1, taken', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 10
         }
         @{

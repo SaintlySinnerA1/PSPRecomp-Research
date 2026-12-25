@@ -8,7 +8,9 @@
 #include "mhfu_camera.hpp"
 #include "mhfu_controls.hpp"
 #include "mhfu_item_bar.hpp"
+#include "mhfu_key_caps.hpp"
 #include "mhfu_menu_mouse.hpp"
+#include "mhfu_model_viewer.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_mods.hpp"
 #include "mhfu_overlays.hpp"
@@ -821,6 +823,8 @@ public:
         mhfu::install_mods_menu(runtime);
         mhfu::install_field_hooks(runtime);
         mhfu::install_modern_controls();
+        mhfu::install_model_viewer(runtime);
+        mhfu::install_key_caps(runtime);
     }
 
     // Combat test switches (docs/DIAGNOSTICS.md), off unless set:

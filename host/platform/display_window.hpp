@@ -122,11 +122,43 @@ using GameplayMapper = void (*)(const GameplayKeys &keys, HostInputState &input)
 // also reads the gamepad (keys.pad), and the window adds nothing for it but
 // the right stick's look; on menus the pad works as ever.
 void display_window_set_gameplay_mapper(GameplayMapper mapper, bool takes_pad = false) noexcept;
+// A game's own keys for its menus, in place of the built-in ones; nullptr (the
+// default) goes back to those. pressed() is as above, but for the host's own
+// key (display_window_reserve_key), which is never down; the wheel and the
+// mouse buttons are the mapper's to read. The clicks that choose are not: they
+// come with display_window_take_menu_click, and a right click presses circle.
+struct MenuMapperResult {
+    bool took_wheel{};    // no Up and Down from the wheel
+    bool no_back_click{}; // a right click does nothing
+};
+using MenuMapper = MenuMapperResult (*)(const GameplayKeys &keys, HostInputState &input);
+void display_window_set_menu_mapper(MenuMapper mapper) noexcept;
+// Whether the last thing touched, on any screen, was the gamepad (and not a
+// key, a mouse button, the wheel or a real move of the mouse).
+bool display_window_pad_in_use() noexcept;
+// The pointer over a menu while its left button may be held: for turning
+// something with a drag. down_u and down_v are where the button went down.
+// Places go past 0..1 when a drag leaves the picture.
+struct HeldPointer {
+    float u{}, v{};
+    float down_u{}, down_v{};
+    bool down{};
+    std::uint32_t presses{};  // counts the presses
+};
+HeldPointer display_window_menu_pointer() noexcept;
+// While on, a press on a menu keeps the mouse until it is let go, also outside
+// the window (the pointer above).
+void display_window_set_menu_drag(bool on) noexcept;
+// For scripted tests: the pointer moves there, and its button goes down (press
+// 1), up (-1) or stays (0); and notches of the wheel.
+void display_window_test_menu_drag(float u, float v, int press) noexcept;
+void display_window_test_wheel(int notches) noexcept;
 // A key the host keeps for itself on every screen (MHFU's photo key): the menu
 // and movie keys leave it alone (START goes from P to O when it is P), and it
 // is not seen while the console is open or the window is not in front.
 void display_window_reserve_key(int virtual_key) noexcept;
 bool display_window_reserved_key_down() noexcept;
+int display_window_reserved_key() noexcept;   // 0 for none
 
 // For scripted tests of the PC controls: these virtual keys (and mouse
 // buttons) count as held, through the same path as real ones, even with

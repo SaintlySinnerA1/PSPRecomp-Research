@@ -12,7 +12,7 @@ PSPRECOMP_CALLBACK_DIAG	host/psp/vcs_profile.cpp:8922
 PSPRECOMP_CAMERA_DIAG	host/platform/vcs_camera_input.cpp:41	profiles/vcs/host/vcs_camera_input.cpp	What the host is handing over, sampled while the player reports the camera stuck. This decides between the two possible stories without another guess: values still arriving while the view refuses to move means the guest is rejecting them, and values collapsing to zero means the fault is on this side
 PSPRECOMP_CHAIN_DEPTH	src/runtime.cpp:237		
 PSPRECOMP_CHAIN_DIRECT	host/psp/vcs_profile.cpp:9236		Coded Arms runs its fixed cross-unit calls faster through the unit table (the path any instrumentation already forces) than through the inlined direct entries. Measured in the City while walking and turning: the heavy vblank of each game frame spent ~16 ms in game code on the direct path and ~3.5 ms
-PSPRECOMP_CLICK_FILE	host/platform/display_window.cpp:1511		PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click there and deleted -- for testing without a real mouse.
+PSPRECOMP_CLICK_FILE	host/platform/display_window.cpp:1613		PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click there and deleted -- for testing without a real mouse.
 PSPRECOMP_COLLISION_CHAIN_TRACE	host/psp/vcs_profile.cpp:6928	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_COLLISION_CHAIN_TRACE_END_VBLANK	host/psp/vcs_profile.cpp:6937	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_COLLISION_CHAIN_TRACE_ROOT_END	host/psp/vcs_profile.cpp:6949	profiles/vcs/host/vcs_profile.cpp	
@@ -139,8 +139,8 @@ PSPRECOMP_GUEST_PROFILE_VBLANKS	host/psp/guest_profiler.cpp:345
 PSPRECOMP_HEAP_DIAG	src/runtime.cpp:738		
 PSPRECOMP_HLE_HISTOGRAM	src/runtime.cpp:225		
 PSPRECOMP_HLE_TIME	host/psp/vcs_profile.cpp:10955	src/runtime.cpp	
-PSPRECOMP_HOST_INPUT	host/platform/display_window.cpp:499		
-PSPRECOMP_HOVER_FILE	host/platform/display_window.cpp:1552		PSPRECOMP_HOVER_FILE=<path>: like PSPRECOMP_CLICK_FILE, a pointer move.
+PSPRECOMP_HOST_INPUT	host/platform/display_window.cpp:522		
+PSPRECOMP_HOVER_FILE	host/platform/display_window.cpp:1654		PSPRECOMP_HOVER_FILE=<path>: like PSPRECOMP_CLICK_FILE, a pointer move.
 PSPRECOMP_HUNT	host/psp/vcs_profile.cpp:2893		
 PSPRECOMP_HUNT_AIM	host/psp/vcs_profile.cpp:2903		
 PSPRECOMP_HUNT_AIM_GIVEUP	host/psp/vcs_profile.cpp:3526		No damage for PSPRECOMP_HUNT_AIM_GIVEUP vblanks of aimed fire (default 1200): the shots are blocked, or the actor is not really there (MHFU lists an idle Shakalaka where none is drawn, 2026-12-16). Skip it; the skipped list is retried later.
@@ -160,19 +160,19 @@ PSPRECOMP_HUNT_ROAM	host/psp/vcs_profile.cpp:3243
 PSPRECOMP_HUNT_ROAM_WAIT	host/psp/vcs_profile.cpp:3291		PSPRECOMP_HUNT_ROAM_WAIT=N: small monsters respawn in place; wait N vblanks of an empty area before leaving.
 PSPRECOMP_HUNT_SHEATHE	host/psp/vcs_profile.cpp:2899		
 PSPRECOMP_HUNT_WARP	host/psp/vcs_profile.cpp:3142		PSPRECOMP_HUNT_WARP=1 (test bots): put the hunter on the walk-to point at the exit instead, once per exit and area visit, and let the game do its own area change from there (MHFU Tower 130: a trunk and root close the hall, 2026-12-16).
-PSPRECOMP_INPUT_DIAG	host/psp/vcs_profile.cpp:1668	profiles/codedarms/host/codedarms_adapter_moved.inc profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp	
+PSPRECOMP_INPUT_DIAG	host/psp/vcs_profile.cpp:1668	profiles/codedarms/host/codedarms_adapter_moved.inc profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/mods/modern_controls/mhfu_key_caps.cpp profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp profiles/mhfu/mods/modern_controls/mhfu_model_viewer.cpp	
 PSPRECOMP_INTERNAL_HEIGHT	host/platform/vcs_config.cpp:798	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_INTERNAL_WIDTH	host/platform/vcs_config.cpp:796	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3401	profiles/codedarms/host/codedarms_adapter_moved.inc	
 PSPRECOMP_IO_DIAG	host/psp/vcs_profile.cpp:12976	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1532		PSPRECOMP_KEY_FILE=<path>: a file naming keys ("f2", "f3 f5") is taken as those presses and deleted -- for testing without a real keyboard.
+PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1634		PSPRECOMP_KEY_FILE=<path>: a file naming keys ("f2", "f3 f5") is taken as those presses and deleted -- for testing without a real keyboard.
 PSPRECOMP_LOOK_FILE	profiles/codedarms/host/codedarms_adapter_moved.inc:511	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp	PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for testing the aiming path without a real mouse. Re-read every 6 vblanks.
 PSPRECOMP_LUA_DIR	host/lua/console_lua.cpp:777		
 PSPRECOMP_MAX_DISPATCHES	host/platform/main.cpp:105	profiles/vcs/host/main.cpp	
-PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:331		
+PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:333		
 PSPRECOMP_MHFU_BACKS_FADE	profiles/mhfu/host/mhfu_map_look.cpp:413		
-PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1059		
-PSPRECOMP_MHFU_BOX_MOUSE	profiles/mhfu/host/mhfu_adapter.cpp:173		PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
+PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1063		
+PSPRECOMP_MHFU_BOX_MOUSE	profiles/mhfu/host/mhfu_adapter.cpp:175		PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
 PSPRECOMP_MHFU_CAMERA_AIM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:536		
 PSPRECOMP_MHFU_CAMERA_FOLLOW	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:211		
 PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:783		
@@ -181,7 +181,7 @@ PSPRECOMP_MHFU_CAMERA_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:
 PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1184		
 PSPRECOMP_MHFU_CAPTURES	profiles/mhfu/mods/living_world/mhfu_world.cpp:846		
 PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp profiles/mhfu/tests/mods_test.cpp	
-PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:603		PSPRECOMP_MHFU_CONTROLS_LOG=1: what the keys press, on each change.
+PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:636		PSPRECOMP_MHFU_CONTROLS_LOG=1: what the keys press, on each change.
 PSPRECOMP_MHFU_DRAW_ROOM	profiles/mhfu/host/mhfu_draw_room.cpp:110		
 PSPRECOMP_MHFU_EDIT_LOG	profiles/mhfu/host/mhfu_stage_edit.cpp:2003		PSPRECOMP_MHFU_EDIT_LOG=N: every N vblanks, where the hunter and the selected piece are on the picture (480 x 272), and each pointer press's ray, to check the projection against a shot.
 PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/mods/living_world/mhfu_field.cpp:1082		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
@@ -199,7 +199,7 @@ PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:1828
 PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/mods/living_world/mhfu_field.cpp:1053		
 PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/mods/living_world/mhfu_field.cpp:1622		
 PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/mods/living_world/mhfu_field.cpp:1734		
-PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:858		
+PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:862		
 PSPRECOMP_MHFU_GRID_GROW	profiles/mhfu/host/mhfu_stage_edit.cpp:1363		
 PSPRECOMP_MHFU_GROUND_DUMP	profiles/mhfu/host/mhfu_ground.cpp:505		Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
 PSPRECOMP_MHFU_GROUND_MERGE	profiles/mhfu/host/mhfu_ground.cpp:470		
@@ -211,34 +211,37 @@ PSPRECOMP_MHFU_HALL_ARRIVE	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:744
 PSPRECOMP_MHFU_HALL_CROWD	profiles/mhfu/mods/living_world/mhfu_village.cpp:886		
 PSPRECOMP_MHFU_HALL_ROOM	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_HALL_SEATS	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:643		PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
-PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1206		
-PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1268		
+PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1210		
+PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1272		
 PSPRECOMP_MHFU_ITEM_BAR	profiles/mhfu/mods/modern_controls/mhfu_item_bar.cpp:37		PSPRECOMP_MHFU_ITEM_BAR=0: the wheel presses L and circle, 1 to 4 do nothing.
-PSPRECOMP_MHFU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:236		
+PSPRECOMP_MHFU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:262		
+PSPRECOMP_MHFU_KEY_CAPS	profiles/mhfu/mods/modern_controls/mhfu_key_caps.cpp:438		
 PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_mods.cpp:134	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp	
 PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_world.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
-PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1230	profiles/mhfu/host/mhfu_map_look.cpp profiles/mhfu/mods/living_world/mhfu_lane.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
-PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:838		
+PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1234	profiles/mhfu/host/mhfu_map_look.cpp profiles/mhfu/mods/living_world/mhfu_lane.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
+PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:842		
 PSPRECOMP_MHFU_MAP_CULL	profiles/mhfu/host/mhfu_map_look.cpp:481		
 PSPRECOMP_MHFU_MAP_LOOK	profiles/mhfu/host/mhfu_map_look.cpp:44	profiles/mhfu/host/mhfu_mods_rules.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_MENU_ANSWER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:656		
-PSPRECOMP_MHFU_MENU_MOUSE	profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp:288		PSPRECOMP_MHFU_MENU_MOUSE=0: the navigator does all of it, as before 2026-12-25 (a control).
+PSPRECOMP_MHFU_MENU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:987		PSPRECOMP_MHFU_MENU_KEYS=0: the window's own menu keys, as before 2026-12-25 (a control).
+PSPRECOMP_MHFU_MENU_MOUSE	profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp:292		PSPRECOMP_MHFU_MENU_MOUSE=0: the navigator does all of it, as before 2026-12-25 (a control).
+PSPRECOMP_MHFU_MODEL_VIEWER	profiles/mhfu/mods/modern_controls/mhfu_model_viewer.cpp:241		
 PSPRECOMP_MHFU_MODS_DIR	profiles/mhfu/host/mhfu_mods.cpp:37		
-PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1269		
+PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1273		
 PSPRECOMP_MHFU_MOUSE_CAMERA	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/tests/mods_test.cpp	
-PSPRECOMP_MHFU_MOUSE_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:791		
+PSPRECOMP_MHFU_MOUSE_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:900		
 PSPRECOMP_MHFU_ORBIT_CLEAR	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:189		
 PSPRECOMP_MHFU_PHOTOS_DIR	profiles/mhfu/host/mhfu_photo.cpp:42		
-PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:1028		
-PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:964		
-PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:932		
-PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:936		
-PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1250		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
+PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:1032		
+PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:968		
+PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:936		
+PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:940		
+PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1254		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
 PSPRECOMP_MHFU_ROUND	profiles/mhfu/mods/living_world/mhfu_lane.cpp:2734		
 PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17		
-PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1296		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
-PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1312		=vblanks in this area first
-PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1311		=area: only there
+PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1300		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
+PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1316		=vblanks in this area first
+PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1315		=area: only there
 PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:676		
 PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/mods/living_world/mhfu_village.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/mods/living_world/mhfu_village.cpp:227		
@@ -272,7 +275,7 @@ PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/mods/living_world/mhfu_village.cpp:450
 PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/mods/living_world/mhfu_village.cpp:80		
 PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/mods/living_world/mhfu_village.cpp:4339		
 PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:398	profiles/mhfu/mods/living_world/mhfu_village.cpp	PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
-PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:737		
+PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:739		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:273		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/mods/living_world/mhfu_world.cpp:664		
 PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/mods/living_world/mhfu_field.cpp:1870		
@@ -282,7 +285,7 @@ PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/mods/living_world/mhfu_world.cpp:70
 PSPRECOMP_MHFU_WORLD_LOG	profiles/mhfu/mods/living_world/mhfu_world.cpp:925		PSPRECOMP_MHFU_WORLD_LOG=N: every monster in the list each N vblanks.
 PSPRECOMP_MHFU_WORLD_POPULATIONS	profiles/mhfu/mods/living_world/mhfu_world.cpp:597		
 PSPRECOMP_MHFU_WORLD_TEST	profiles/mhfu/mods/living_world/mhfu_world.cpp:699		
-PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:857		
+PSPRECOMP_MHFU_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:861		
 PSPRECOMP_MODCAM_DIAG	host/mod/mod_render_dx12.inl:445		
 PSPRECOMP_MODERN_AMMO	profiles/codedarms/host/game_tweaks.cpp:43		
 PSPRECOMP_MODS_DIR	host/lua/console_lua.cpp:733		
@@ -353,7 +356,7 @@ PSPRECOMP_STRICT_PC_PROGRESS	src/runtime.cpp:749
 PSPRECOMP_SYMBOLS_DIR	host/psp/guest_symbols.cpp:133		
 PSPRECOMP_THREAD_DIAG	host/psp/vcs_profile.cpp:9365	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_TIME_TICK_DISPATCHES	host/psp/vcs_profile.cpp:13808	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_TITLE_STATUS	host/platform/display_window.cpp:708		Players see a plain title (plus how to aim with the mouse); PSPRECOMP_TITLE_STATUS=1 restores the runtime counters.
+PSPRECOMP_TITLE_STATUS	host/platform/display_window.cpp:755		Players see a plain title (plus how to aim with the mouse); PSPRECOMP_TITLE_STATUS=1 restores the runtime counters.
 PSPRECOMP_TRACE	host/psp/vcs_profile.cpp:5776	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
 PSPRECOMP_TRACE_MEM	src/runtime.cpp:1133		
 PSPRECOMP_TRACE_ON_ERROR	src/runtime.cpp:730		
@@ -375,9 +378,9 @@ PSPRECOMP_WATCH_DIRECT	host/psp/vcs_profile.cpp:1989
 PSPRECOMP_WATCH_EVERY	host/psp/vcs_profile.cpp:1990		
 PSPRECOMP_WATCH_WRITE	src/guest_memory.cpp:37		
 PSPRECOMP_WATCH_WRITE_SIZE	src/guest_memory.cpp:44		
-PSPRECOMP_WINDOW	host/platform/display_window.cpp:934	profiles/vcs/host/display_window.cpp	
-PSPRECOMP_WINDOW_HOLD	host/platform/display_window.cpp:1628	profiles/vcs/host/display_window.cpp	
-PSPRECOMP_WINDOW_SCALE	host/platform/display_window.cpp:385	profiles/vcs/host/display_window.cpp	
+PSPRECOMP_WINDOW	host/platform/display_window.cpp:981	profiles/vcs/host/display_window.cpp	
+PSPRECOMP_WINDOW_HOLD	host/platform/display_window.cpp:1730	profiles/vcs/host/display_window.cpp	
+PSPRECOMP_WINDOW_SCALE	host/platform/display_window.cpp:408	profiles/vcs/host/display_window.cpp	
 PSPRECOMP_WORLD_STREAM_DIAG	src/runtime.cpp:731		
 PSPRECOMP_WORLD_STREAM_MANAGER	src/runtime.cpp:735		
 PSPRECOMP_WORLD_STREAM_STOP_AT_CALLBACK	src/runtime.cpp:733		

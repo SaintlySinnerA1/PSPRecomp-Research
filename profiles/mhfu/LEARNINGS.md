@@ -6293,3 +6293,32 @@ The owner clicked a language on the first screen and the choice went down one in
 
 Regressions `language_click` (control: the build before), `list_mouse` (control `PSPRECOMP_MHFU_MENU_MOUSE=0`) and `mouse_camera` (controls `PSPRECOMP_MHFU_MOUSE_SMOOTH=1` and
 `PSPRECOMP_MHFU_CAMERA_HOLD=0`).
+
+## 2026-12-25: The player's keys on the screen, and models that turn
+
+The owner chose light, chunky keys in the game's own pixel style, "E as select and F as model viewer", a drag to turn the model and the wheel to zoom.
+
+- **Where the game draws a button.** Its button pictures come from one sheet, by a few functions: a sprite (0x0882BBE8 and the coloured 0x0882A9DC), a
+  code in a text (`~Bnn`: 0x08895220 queues the picture, 0x08892A88 draws them) and words ("the SELECT button", 0x08827918). `mhfu_key_caps.cpp` puts
+  our own small texture in for the call and the game's back after it, so place, size, blinking and fading stay the game's. The return address says what
+  the button is for there: on a hunt square is "use the item" in one place and nothing in another.
+- **Drawn by us, on a grid of half pixels.** 32 x 32 cells in the place of 16 x 16. No game art is in the program. The letters come from Windows' own small
+  font. The DX12 renderer masks a texture's address with 0x001FFFF0 to tell the screen's own memory, so a texture must not lie in the first MB of its 2 MB.
+- **Two sets of keys.** What a key does in a menu had been fixed in the window's code (F, Enter and Space chose). Now nine `menu_` lines in keys.ini say it,
+  and a key may mean one thing in the field and another in a menu. An older file gets the lines at its end, without the keys the player already
+  moves with: with E, S, D, F for walking, F must not choose.
+- **A gamepad brings the PSP's buttons back**, the mouse or keyboard brings the keys. Mouse motion counts only from 60 counts on: a table that shakes is not a hand.
+- **Turning the model.** The shop's viewer (0x09AB5890) makes the model's place and turn afresh each picture and writes them to the skeleton's roots. Turning a
+  matrix argument before that did nothing for models of several parts; turning the roots (node + 0x150) just before the bones are worked out
+  (0x088640F8) turns everything and leaves nothing behind. Armour turns round where it stands. A weapon stands on its grip and swung out of the
+  window, so it turns round the middle of its window.
+- **The same list also asks questions.** "Buy it anyway?", the hunter's own box and the hair salon's first menu run in the same state as the lists with a model.
+  There F did nothing and Esc could not leave. The test is now the game's own for whether SELECT does anything (step 6 and kind 1 in the shops; 6 and 2, or 7, at
+  the smith's).
+- **A key's meaning is settled as it goes down.** "No" with F led back to the list with F still held, where F opens the model, and it did. Any key whose meaning
+  goes with the screen needs this.
+- All from a review of the code before it was saved; every one of these was found by reading, none by the first test runs.
+- What has no viewer in the game still has none: the equipment box, selling and decorations.
+
+Regressions `key_caps` (controls `PSPRECOMP_MHFU_KEY_CAPS=0`, `PSPRECOMP_MHFU_MENU_KEYS=0`, `PSPRECOMP_MHFU_MODEL_VIEWER=0`) and `item_bar` (the keys on a hunt). With the PSP
+layout the pictures are the same to the byte as the build's before. Unit test `mhfu_key_caps`.

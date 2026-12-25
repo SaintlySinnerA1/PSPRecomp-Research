@@ -130,6 +130,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_CONTROLS=psp` *(MHFU)* | The PSP layout instead of the modern keyboard and mouse one (right-drag turns the camera) |
 | `PSPRECOMP_MHFU_MOUSE_SMOOTH=1` *(MHFU)* | The view glides after the mouse, as before 2026-12-25. With `PSPRECOMP_INPUT_DIAG=1` the log says after each move whether the view is with the mouse or how far behind |
 | `PSPRECOMP_MHFU_MENU_MOUSE=0` *(MHFU)* | The pointer finds the menus' rows by their green bar in the picture, as before 2026-12-25. With `PSPRECOMP_INPUT_DIAG=1` the new way logs `[menu-mouse]` lines |
+| `PSPRECOMP_MHFU_KEY_CAPS=0` *(MHFU)* | The game's own PSP buttons instead of the player's keys. With `PSPRECOMP_INPUT_DIAG=1` each place that draws a button logs one `[key-caps]` line (its return address, the button, the key) |
+| `PSPRECOMP_MHFU_MENU_KEYS=0` *(MHFU)* | The menu keys of before 2026-12-25 instead of the `menu_` lines of keys.ini |
+| `PSPRECOMP_MHFU_MODEL_VIEWER=0` *(MHFU)* | The smith's model viewer as the game has it: no turning or zooming with the mouse. With `PSPRECOMP_INPUT_DIAG=1` the new one logs `[model-viewer]` lines |
 | `PSPRECOMP_MHFU_KEYS=<path>` *(MHFU)* | The key file to use instead of `mods/modern_controls/keys.ini` beside the executable (written with the defaults if missing) |
 | `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. `vblank:Click@u,v:0` and `vblank:Hover@u,v:0` are a mouse click or pointer move on the picture (u, v 0..1). The wheel cannot be scripted |
 | `PSPRECOMP_MHFU_CONTROLS_LOG=1` *(MHFU)* | The PSP buttons and stick the modern layout sends, on each change |

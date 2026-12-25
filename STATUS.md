@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-24*
+*Last updated: 2026-12-25*
 
 ---
 
@@ -145,9 +145,11 @@ everything added to Pokke and its hunters (off until chosen), and
   turn (`mods/modern_controls/mhfu_camera.cpp`). Since 2026-12-25 the view
   goes with the mouse at once and stays where it was left (on hunts the game
   used to turn it back near walls), and the pointer takes the row under it in
-  the game's lists (`mhfu_menu_mouse.cpp`). Next, the owner's idea: PC keys
-  and mouse buttons in place of the PSP's in the game's prompts (mock-up made;
-  the look is the owner's to choose; `Info`, square, has no key in menus yet).
+  the game's lists (`mhfu_menu_mouse.cpp`). The game shows the player's own keys
+  where it drew PSP buttons (chunky light keys, the owner's choice; the PSP's again
+  with a gamepad), menus have keys of their own (E chooses, R is Info), and at the
+  smith's F shows the model, a drag turns it and the wheel zooms (`mhfu_key_caps.cpp`,
+  `mhfu_model_viewer.cpp`; play test open).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
   04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
@@ -262,7 +264,9 @@ change to shared code is checked against it.
 ## Next up (in order)
 
 **The road to the end of MHFU** (the owner, 2026-12-25: the whole project is finished before a third game starts): play
-test and fixes at any time; then hunters on the other maps (only the Snowy Mountains and the Desert, six monsters, so
+test and fixes at any time; attacks and shield towards the camera (the owner: as in Black Desert; a held shield turns
+with the mouse, no walking) and a more modern camera (smoother turning, distance and field of view, things in the way fade;
+no lock-on); then hunters on the other maps (only the Snowy Mountains and the Desert, six monsters, so
 far), roaming without a quest, an economy, quests that come out of the world, and cinematic lighting.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
@@ -316,7 +320,8 @@ far), roaming without a quest, an economy, quests that come out of the world, an
 5. **Controls:** the leftovers are done (2026-12-24: wheel and 1-4 for items,
    gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
    box; 2026-12-25: a click takes the row or language under it, and the view goes
-   with the mouse at once; play test open). The equipment box and the smithy's info pages were
+   with the mouse at once; the player's keys in the game's prompts, keys for menus, and the
+   smith's models with the mouse; play test open). The equipment box and the smithy's info pages were
    not tried with the pointer.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"
@@ -325,7 +330,7 @@ far), roaming without a quest, an economy, quests that come out of the world, an
 ## Waiting on a person
 
 - Play MHFU with the modern keyboard and mouse controls and say how they
-  feel (mouse speed, key spots), and now the direct mouse and the camera's weight (trail,
+  feel (mouse speed, key spots), and now the key pictures, the smith's models, the direct mouse and the camera's weight (trail,
   swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
 - Try MODS in the Game Menu, items on 1-4 and the wheel, and a gamepad.

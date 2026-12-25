@@ -23,6 +23,7 @@
 
 #include "mhfu_menu_mouse.hpp"
 
+#include "mhfu_model_viewer.hpp"
 #include "mhfu_mods.hpp"
 #include "mhfu_overlays.hpp"
 #include "psprecomp/guest_memory.hpp"
@@ -81,6 +82,7 @@ const MenuWindow *walked_list() {
 
 void pad_was_read(GuestMemory &m) {
     ++g_frame;
+    model_viewer_frame(m);
     if (g_arrow_rows > 0) {   // it listened: over whatever else is drawn
         if (MenuWindow menu; menu_of_slabs(g_slabs, g_arrow_row, g_arrow_rows, menu)) g_drawing.push_back(menu);
         g_arrow_rows = 0;
@@ -247,7 +249,8 @@ bool list_pointer(float x, float y, bool click) {
         if (waits || !g_sense.has_row(*w, row) || (g_walk.confirming() && !click)) return true;
         if (g_walk.active() && !g_walked.same_place(*w)) g_walk.stop();
         g_walked = *w;
-        g_walk.start(row, click);
+        // With a model open a click on another row goes there; the next takes it.
+        g_walk.start(row, click && !(model_viewer_stays() && row != w->cursor));
         return true;
     }
     for (const MenuWindow &w : g_drawn)
@@ -280,6 +283,7 @@ bool menu_mouse_choosing() { return g_press != 0u || (g_pressed_at != 0u && g_fr
 
 bool menu_mouse_pointer(GuestMemory &memory, float x, float y, bool click) {
     if (g_runtime == nullptr) return false;
+    if (model_viewer_pointer(x, y, click)) return true;
     return language_pointer(memory, x, y, click) || mods_menu_pointer(memory, x, y, click) || quantity_pointer(x, y, click) || list_pointer(x, y, click);
 }
 

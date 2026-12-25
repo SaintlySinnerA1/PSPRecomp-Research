@@ -54,6 +54,9 @@ psprecomp_add_game(
         mods/modern_controls/mhfu_controls.cpp   # modern keyboard, mouse and gamepad layout
         mods/modern_controls/mhfu_item_bar.cpp   # the item bar from the keys: steps and quick items
         mods/modern_controls/mhfu_item_bar_rules.cpp # its rules, without the game
+        mods/modern_controls/mhfu_key_caps.cpp   # the player's keys where the game shows a PSP button
+        mods/modern_controls/mhfu_key_caps_rules.cpp # how they look, without the game
+        mods/modern_controls/mhfu_model_viewer.cpp # the shops' model, turned with the mouse
         mods/modern_controls/mhfu_menu_mouse.cpp # the pointer in the game's own lists
         mods/modern_controls/mhfu_menu_mouse_rules.cpp # its rules, without the game
         mods/living_world/mhfu_world.cpp      # Living World mode (regions, travel)

@@ -27,9 +27,13 @@
 //   A cross, B circle, X square, Y triangle           right stick camera, aim
 //   D-pad on a hunt: left and right along the item bar, up and down use the
 //   first and second item                             R3 camera behind (L)
-// With a menu or dialogue box open the window's menu keys apply instead (the
-// pointer is freed and the camera holds still): WASD or arrows move, Enter,
-// Space or F confirm (cross), Esc, Backspace or I go back (circle).
+// With a menu or dialogue box open the menu_ keys apply instead (the pointer
+// is freed and the camera holds still): WASD or arrows move, E, Enter, Space or
+// F choose (cross), right click, Esc, Backspace or I go back (circle), R is
+// square (Info), C triangle, Z and X the shoulder buttons, O START, Tab SELECT.
+// Where a piece of armour or a weapon can be looked at, F shows it instead of
+// choosing (mhfu_model_viewer.cpp). The game's pictures of its buttons show
+// these keys (mhfu_key_caps.cpp).
 // On a hunt a sword swing goes where the camera looks: an attack started with
 // no movement key held pushes the stick forward for a moment, so the hunter
 // turns to the view first (face_camera = off in the ini turns that off).
@@ -43,6 +47,7 @@
 
 #include "display_window.hpp"
 #include "mhfu_item_bar.hpp"
+#include "mhfu_key_caps.hpp"
 #include "mhfu_overlays.hpp"
 
 #include <algorithm>
@@ -57,6 +62,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -81,17 +87,18 @@ constexpr std::uint32_t kUp = 0x0010u, kRight = 0x0020u, kDown = 0x0040u, kLeft 
 constexpr std::uint32_t kL = 0x0100u, kR = 0x0200u;
 constexpr std::uint32_t kTriangle = 0x1000u, kCircle = 0x2000u, kCross = 0x4000u, kSquare = 0x8000u;
 
-// Pseudo keys for the wheel, outside the virtual-key range.
-constexpr int kWheelUp = 0x1001;
-constexpr int kWheelDown = 0x1002;
-
 enum Action : int {
     MoveForward, MoveBack, MoveLeft, MoveRight, Walk, Sprint,
     Attack, Special, Attack2, Roll, Interact, UseItem, Sheathe, ItemNext, ItemPrev,
     Recenter, Map, Menu, DpadUp, DpadDown, DpadLeft, DpadRight, Cursor,
     Quick1, Quick2, Quick3, Quick4,
+    // In menus.
+    MenuSelect, MenuBack, MenuInfo, MenuExtra, MenuPrev, MenuNext, MenuStart, MenuMap, MenuView,
     kActionCount
 };
+// A key may mean one thing in the field and another in a menu.
+constexpr bool in_menus(int action) { return action >= MenuSelect; }
+constexpr bool moves_in_menus(int action) { return action <= MoveRight || (action >= DpadUp && action <= DpadRight); }
 
 struct ActionInfo {
     const char *name;
@@ -126,11 +133,21 @@ constexpr std::array<ActionInfo, kActionCount> kActions{{
     {"quick_2", "2", "the second item on the bar"},
     {"quick_3", "3", "the third item on the bar"},
     {"quick_4", "4", "the fourth item on the bar"},
+    {"menu_select", "E, Enter, Space, F", "in menus: choose, cross (so does a click; the move and dpad keys move)"},
+    {"menu_back", "Mouse2, Esc, Backspace, I", "in menus: back, circle"},
+    {"menu_info", "R", "in menus: square (Info, and the like)"},
+    {"menu_extra", "C", "in menus: triangle"},
+    {"menu_prev", "Z, Q", "in menus: L (the page before)"},
+    {"menu_next", "X", "in menus: R (the next page)"},
+    {"menu_start", "O, P", "in menus: START (P takes a photo where that is on)"},
+    {"menu_map", "Tab, M", "in menus: SELECT"},
+    {"menu_view", "F", "in the shops: look at the armour or weapon, SELECT (elsewhere F chooses)"},
 }};
 
 std::array<std::vector<int>, kActionCount> g_keys;
 bool g_enabled = false;
 std::atomic<bool> g_on_hunt{false};
+std::atomic<bool> g_field{false};   // the game's camera runs
 std::atomic<bool> g_bowgun_drawn{false};
 std::atomic<bool> g_ranged_ready{false};
 std::atomic<bool> g_weapon_drawn{false};
@@ -140,7 +157,11 @@ std::atomic<bool> g_weapon_drawn{false};
 float g_mouse_speed = 1.0f;
 bool g_mouse_smooth = false;
 enum class Swing { Pad, On, Off } g_swing = Swing::Pad;
-std::atomic<bool> g_pad_in_use{false};   // the last thing touched was the gamepad
+// The model viewer (mhfu_model_viewer.cpp): this list has one; it is open; Back
+// may close it. And the wheel's notches meant for it.
+std::atomic<bool> g_viewer_there{false}, g_viewer_open{false}, g_viewer_closes{false}, g_viewer_takes_wheel{false};
+bool g_menu_keys = false;   // the menu_ actions are in use
+std::atomic<int> g_viewer_wheel{0};
 std::atomic<bool> g_aiming{false};
 std::atomic<bool> g_aim_held{false};
 std::atomic<bool> g_ranged_drawn{false};
@@ -215,15 +236,20 @@ int parse_key(const std::string &raw) {
     return 0;
 }
 
-std::vector<int> parse_keys(const std::string &list, const char *where) {
+// The keys a list names. With `kept`: only those it says yes to, and `text` gets their names.
+std::vector<int> parse_keys(const std::string &list, const char *where, const std::function<bool(int)> &kept = {}, std::string *text = nullptr) {
     std::vector<int> keys;
     std::size_t start = 0;
     while (start <= list.size()) {
         const std::size_t comma = list.find(',', start);
         const std::string part = list.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
         if (!lower_trimmed(part).empty() && lower_trimmed(part) != "none") {
-            if (const int key = parse_key(part)) keys.push_back(key);
-            else std::fprintf(stderr, "[mhfu] controls: unknown key \"%s\" in %s\n", lower_trimmed(part).c_str(), where);
+            if (const int key = parse_key(part)) {
+                if (!kept || kept(key)) {
+                    keys.push_back(key);
+                    if (text != nullptr) *text += (text->empty() ? "" : ", ") + part.substr(part.find_first_not_of(' '));
+                }
+            } else std::fprintf(stderr, "[mhfu] controls: unknown key \"%s\" in %s\n", lower_trimmed(part).c_str(), where);
         }
         if (comma == std::string::npos) break;
         start = comma + 1;
@@ -305,6 +331,8 @@ void load_keys() {
                ";   F2-F9 F12, Num0-Num9, Comma Period Slash Semicolon Quote LBracket RBracket\n"
                ";   Backslash Minus Equals Grave, Mouse1-Mouse5 (Mouse1 left, Mouse2 right,\n"
                ";   Mouse3 middle), WheelUp WheelDown.\n"
+               "; The menu_ lines are for menus: a key can be used there and in the field.\n"
+               "; There the wheel moves the bar and the left button points, whatever these lines say.\n"
                "; Delete this file to get the defaults back.\n\n";
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
         out << "face_camera = on    ; on a hunt, an attack with no movement key turns the hunter to the view\n";
@@ -367,18 +395,27 @@ void load_keys() {
         g_keys[static_cast<std::size_t>(found - kActions.begin())] = parse_keys(line.substr(equals + 1), where.c_str());
     }
     file.close();
+    // In menus the wheel moves the bar and the left button is the pointer's (it chooses).
+    for (int a = MenuSelect; a < kActionCount; ++a)
+        if (std::erase_if(g_keys[a], [&](int key) { return key == kWheelUp || key == kWheelDown || (key == kLeftClick && a != MenuSelect); }) != 0u)
+            std::fprintf(stderr, "[mhfu] controls: %s cannot be the wheel or the left button; left out\n", kActions[a].name);
     // What the file does not name yet works by its default; add its line, so
     // it can be changed there too. The player's own lines stay as they are.
     std::string added;
     for (int a = 0; a < kActionCount; ++a) {
         if (named[a]) continue;
-        // Not a key the player has given to something else.
-        std::erase_if(g_keys[a], [&](int key) {
-            for (int b = 0; b < kActionCount; ++b)
-                if (named[b] && std::find(g_keys[b].begin(), g_keys[b].end(), key) != g_keys[b].end()) return true;
-            return false;
-        });
-        added += std::string(kActions[a].name) + " = " + (g_keys[a].empty() ? "none" : kActions[a].defaults) + "    ; " + kActions[a].what + "\n";
+        // Not a key the player has given to something else. The movement keys move in
+        // menus too; and F both chooses and shows a model.
+        std::string left;
+        g_keys[a] = parse_keys(kActions[a].defaults, "the defaults", [&](int key) {
+            for (int b = 0; b < kActionCount; ++b) {
+                if (!named[b] || (in_menus(a) != in_menus(b) && !(in_menus(a) && moves_in_menus(b)))) continue;
+                if ((a == MenuSelect && b == MenuView) || (a == MenuView && b == MenuSelect)) continue;
+                if (std::find(g_keys[b].begin(), g_keys[b].end(), key) != g_keys[b].end()) return false;
+            }
+            return true;
+        }, &left);
+        added += std::string(kActions[a].name) + " = " + (left.empty() ? "none" : left) + "    ; " + kActions[a].what + "\n";
     }
     if (!pad_named) added += kPadLine;
     if (!speed_named) added += kMouseSpeedLine;
@@ -477,10 +514,6 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
         // Down as an action, so that a bow aims with the right stick here too.
         down[Special] = true;
     }
-    if (pad.connected && (pad.buttons != 0u || pad_lt || pad_rt || pad.left_x != 0 || pad.left_y != 0 || pad.right_x != 0 || pad.right_y != 0))
-        g_pad_in_use.store(true, std::memory_order_relaxed);
-    else if (std::any_of(down.begin(), down.end(), [](bool d) { return d; }))
-        g_pad_in_use.store(false, std::memory_order_relaxed);
     const auto started = [&](Action a) { return down[a] && !was_down[a]; };
     const auto queue_tap = [&](std::uint32_t buttons) {
         if (queue.size() < kMaxQueuedTaps) queue.push_back({buttons});
@@ -611,6 +644,64 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     last_stick = stick;
 }
 
+// The keys while a menu or a dialogue is open, and before and after play.
+vcs::MenuMapperResult map_menu_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
+    std::array<bool, kActionCount> down{};
+    // Whether F shows the model or chooses is settled as it goes down: a question
+    // answered with F leads back to the list while F is still held.
+    static bool view_was_down = false, viewer = false;
+    const bool view_down = std::any_of(g_keys[MenuView].begin(), g_keys[MenuView].end(), [&](int key) { return keys.pressed(key); });
+    if (!view_down || !view_was_down) viewer = g_viewer_there.load(std::memory_order_relaxed);
+    view_was_down = view_down;
+    const auto has = [](Action a, int key) { return std::find(g_keys[a].begin(), g_keys[a].end(), key) != g_keys[a].end(); };
+    const auto is_menu_key = [&](int key) {
+        for (int a = MenuSelect; a < kActionCount; ++a)
+            if (has(static_cast<Action>(a), key)) return true;
+        return false;
+    };
+    for (int a = 0; a < kActionCount; ++a) {
+        const bool moves = moves_in_menus(a);
+        if (!in_menus(a) && !moves) continue;
+        for (const int key : g_keys[a]) {
+            // The left button is the pointer's. A movement key that also has a
+            // meaning of its own in menus has only that one.
+            if (key == kWheelUp || key == kWheelDown || key == kLeftClick || !keys.pressed(key)) continue;
+            if (moves && is_menu_key(key)) continue;
+            if (a != MenuView && has(MenuView, key) && viewer) continue;
+            down[a] = true;
+        }
+    }
+    std::uint32_t b = 0u;
+    // Back closes an open model first, and only that as long as it is held.
+    static bool back_was_down = false, back_closes = false;
+    if (down[MenuBack] && !back_was_down)
+        back_closes = g_viewer_open.load(std::memory_order_relaxed) && g_viewer_closes.load(std::memory_order_relaxed);
+    back_was_down = down[MenuBack];
+    if (down[MenuBack]) b |= back_closes ? kSelect : kCircle;
+    if (down[MenuView] && viewer) b |= kSelect;
+    if (down[MenuSelect]) b |= kCross;
+    if (down[MenuInfo]) b |= kSquare;
+    if (down[MenuExtra]) b |= kTriangle;
+    if (down[MenuPrev]) b |= kL;
+    if (down[MenuNext]) b |= kR;
+    if (down[MenuStart]) b |= kStart;
+    if (down[MenuMap]) b |= kSelect;
+    if (down[MoveForward] || down[DpadUp]) b |= kUp;
+    if (down[MoveBack] || down[DpadDown]) b |= kDown;
+    if (down[MoveLeft] || down[DpadLeft]) b |= kLeft;
+    if (down[MoveRight] || down[DpadRight]) b |= kRight;
+    input.buttons |= b;
+    vcs::MenuMapperResult result;
+    result.no_back_click = true;   // the right button is a key above
+    result.took_wheel = g_viewer_takes_wheel.load(std::memory_order_relaxed);
+    if (result.took_wheel) g_viewer_wheel.fetch_add(keys.wheel, std::memory_order_relaxed);
+    static const bool log = [] { const char *v = std::getenv("PSPRECOMP_MHFU_CONTROLS_LOG"); return v && *v == '1'; }();
+    static std::uint32_t last = 0u;
+    if (log && b != last) std::fprintf(stderr, "[mhfu] controls: menu buttons 0x%04X%s%s\n", b, viewer ? " (a model to look at)" : "", result.took_wheel ? " (open)" : "");
+    last = b;
+    return result;
+}
+
 // PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;...": holds PC keys (names
 // as in keys.ini) from a vblank for a number of vblanks, through the
 // window's real key path (display_window_set_test_keys). For testing the
@@ -620,12 +711,14 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
 // "Up@u,v" and "Move@u,v" drive the edit pointer (the village editor's).
 // "vblank:Wheel@n:0" turns the wheel n notches (+ away) where the camera has
 // it (the zoom), after the window's wheel reading; on a hunt the item bar gets
-// them. "vblank:PadRT:vblanks" holds one gamepad button (PadA, PadLB, PadUp,
+// them. "MWheel@n" turns it on a menu, and "MDown@u,v", "MMove@u,v" and
+// "MUp@u,v" drag there with the left button.
+// "vblank:PadRT:vblanks" holds one gamepad button (PadA, PadLB, PadUp,
 // PadR3...), "vblank:PadLS@x,y:vblanks" a stick (PadRS the right one).
 struct ScriptedKeys {
     std::uint64_t start, end;
     std::vector<int> keys;
-    int pointer{0};  // 1 click, 2 hover, 3 edit down, 4 edit up, 5 edit move, 6 wheel (u notches)
+    int pointer{0};  // 1 click, 2 hover, 3 edit down, 4 edit up, 5 edit move, 6 wheel (u notches), 7 the wheel on a menu, 8 to 10 as 3 to 5 on a menu
     float u{}, v{};
     std::uint16_t pad_buttons{};
     bool left_trigger{}, right_trigger{};
@@ -658,6 +751,18 @@ const std::vector<ScriptedKeys> &key_script() {
             if (names.rfind("Wheel@", 0) == 0) {
                 entry.pointer = 6;
                 entry.u = static_cast<float>(std::atoi(names.c_str() + 6));
+                out.push_back(entry);
+                continue;
+            }
+            if (names.rfind("MWheel@", 0) == 0) {
+                entry.pointer = 7;
+                entry.u = static_cast<float>(std::atoi(names.c_str() + 7));
+                out.push_back(entry);
+                continue;
+            }
+            if (names.rfind("MDown@", 0) == 0 || names.rfind("MUp@", 0) == 0 || names.rfind("MMove@", 0) == 0) {
+                entry.pointer = names[1] == 'D' ? 8 : names[1] == 'U' ? 9 : 10;
+                if (std::sscanf(names.c_str() + names.find('@') + 1, "%f,%f", &entry.u, &entry.v) != 2) continue;
                 out.push_back(entry);
                 continue;
             }
@@ -716,13 +821,17 @@ void run_key_script(std::uint64_t vblank) {
         }
         if (entry.pointer != 0) {
             if (vblank == entry.start) {
-                static const char *const kinds[] = {"", "click", "hover", "edit down", "edit up", "edit move", "wheel"};
+                static const char *const kinds[] = {"", "click", "hover", "edit down", "edit up", "edit move", "wheel", "menu wheel", "menu down", "menu up", "menu move"};
                 std::fprintf(stderr, "[mhfu] key script: %s at %.3f,%.3f, vblank %llu\n", kinds[entry.pointer], entry.u, entry.v,
                              static_cast<unsigned long long>(vblank));
                 if (entry.pointer == 6) {
                     if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(static_cast<int>(entry.u), std::memory_order_relaxed);
                     else g_script_wheel.fetch_add(static_cast<int>(entry.u), std::memory_order_relaxed);
-                } else if (entry.pointer <= 2)
+                } else if (entry.pointer == 7)
+                    vcs::display_window_test_wheel(static_cast<int>(entry.u));
+                else if (entry.pointer >= 8)
+                    vcs::display_window_test_menu_drag(entry.u, entry.v, entry.pointer == 8 ? 1 : entry.pointer == 9 ? -1 : 0);
+                else if (entry.pointer <= 2)
                     vcs::display_window_test_pointer(entry.u, entry.v, entry.pointer == 1);
                 else
                     vcs::display_window_test_edit_pointer(entry.u, entry.v, entry.pointer == 3 ? 1 : entry.pointer == 4 ? -1 : 0);
@@ -792,7 +901,78 @@ bool modern_controls_mouse_smooth() {
     return forced || g_mouse_smooth;
 }
 bool modern_controls_camera_swing() {
-    return g_swing == Swing::On || (g_swing == Swing::Pad && g_pad_in_use.load(std::memory_order_relaxed));
+    return g_swing == Swing::On || (g_swing == Swing::Pad && vcs::display_window_pad_in_use());
+}
+
+void modern_controls_set_viewer(bool there, bool open, bool closes, bool wheel) {
+    g_viewer_takes_wheel.store(wheel, std::memory_order_relaxed);
+    g_viewer_there.store(there, std::memory_order_relaxed);
+    g_viewer_closes.store(closes, std::memory_order_relaxed);
+    if (g_viewer_open.exchange(open, std::memory_order_relaxed) != open) g_viewer_wheel.store(0, std::memory_order_relaxed);
+}
+int modern_controls_take_viewer_wheel() { return g_viewer_wheel.exchange(0, std::memory_order_relaxed); }
+
+int modern_controls_key(PspButton button, KeyPlace place) {
+    // The one to show: the first, but a mouse's side button only if there is no other.
+    const auto first = [](Action a) {
+        for (const int key : g_keys[a]) if (key != kSideButton1 && key != kSideButton2) return key;
+        return g_keys[a].empty() ? 0 : g_keys[a].front();
+    };
+    const bool hunt = g_on_hunt.load(std::memory_order_relaxed);
+    if (place == KeyPlace::Now) place = g_field.load(std::memory_order_relaxed) && !g_menu_open.load(std::memory_order_relaxed) ? KeyPlace::Field : KeyPlace::Menu;
+    if (place == KeyPlace::Field) place = hunt ? KeyPlace::Hunt : KeyPlace::Town;
+    const auto four = [&](Action up, Action down, Action left, Action right) {
+        if (first(up) == kArrowUp && first(down) == kArrowDown && first(left) == kArrowLeft && first(right) == kArrowRight) return kArrowKeys;
+        if (first(up) == 'W' && first(down) == 'S' && first(left) == 'A' && first(right) == 'D') return kWasdKeys;
+        return 0;
+    };
+    if (button == PspButton::Stick) return place == KeyPlace::Menu ? 0 : four(MoveForward, MoveBack, MoveLeft, MoveRight);
+    if (button == PspButton::Dpad) return four(DpadUp, DpadDown, DpadLeft, DpadRight);
+    if (place == KeyPlace::Menu) {
+        if (!g_menu_keys) return 0;
+        const bool viewer = g_viewer_there.load(std::memory_order_relaxed);
+        // As map_menu_keys has it: not the photo key, and where there is a model to
+        // look at its key does only that.
+        const auto works = [&](Action a) {
+            int side = 0;
+            for (const int key : g_keys[a]) {
+                if (key == vcs::display_window_reserved_key()) continue;
+                if (viewer && a != MenuView && std::find(g_keys[MenuView].begin(), g_keys[MenuView].end(), key) != g_keys[MenuView].end()) continue;
+                if (key != kSideButton1 && key != kSideButton2) return key;
+                if (side == 0) side = key;
+            }
+            return side;
+        };
+        switch (button) {
+        case PspButton::Cross: return works(MenuSelect);
+        case PspButton::Circle: return works(MenuBack);
+        case PspButton::Square: return works(MenuInfo);
+        case PspButton::Triangle: return works(MenuExtra);
+        case PspButton::L: return works(MenuPrev);
+        case PspButton::R: return works(MenuNext);
+        case PspButton::Start: return works(MenuStart);
+        case PspButton::Select: {
+            const int view = viewer ? works(MenuView) : 0;
+            return view != 0 ? view : works(MenuMap);
+        }
+        default: return 0;
+        }
+    }
+    const bool gun = g_bowgun_drawn.load(std::memory_order_relaxed);
+    switch (button) {
+    case PspButton::Cross: return first(place == KeyPlace::Town ? Interact : Roll);
+    case PspButton::Circle: return first(place == KeyPlace::Town ? Attack2 : gun ? Attack : Interact);
+    case PspButton::Square: return first(place == KeyPlace::Town ? Interact : UseItem);
+    case PspButton::Triangle: return first(place == KeyPlace::Hunt && gun ? Attack2 : Attack);
+    case PspButton::L: return first(Recenter);
+    case PspButton::R: return first(place == KeyPlace::Town ? Sprint : Special);
+    case PspButton::Start: return first(Menu);
+    case PspButton::Select: return first(Map);
+    case PspButton::NextItem: return first(ItemNext);
+    case PspButton::PreviousItem: return first(ItemPrev);
+    case PspButton::ItemBar: return first(ItemNext) == kWheelDown && first(ItemPrev) == kWheelUp ? kWheelBoth : first(ItemNext);
+    default: return 0;
+    }
 }
 
 void install_modern_controls() {
@@ -803,6 +983,11 @@ void install_modern_controls() {
     }
     load_keys();
     vcs::display_window_set_gameplay_mapper(&map_keys, true);
+    // PSPRECOMP_MHFU_MENU_KEYS=0: the window's own menu keys, as before 2026-12-25 (a control).
+    if (const char *e = std::getenv("PSPRECOMP_MHFU_MENU_KEYS"); e == nullptr || *e != '0') {
+        vcs::display_window_set_menu_mapper(&map_menu_keys);
+        g_menu_keys = true;
+    }
     g_enabled = true;
 }
 
@@ -811,6 +996,7 @@ void modern_controls_test_keys() { run_key_script(g_vblank.fetch_add(1u, std::me
 void modern_controls_vblank(bool field, float pitch) {
     if (!g_enabled) return;
     modern_controls_test_keys();
+    g_field.store(field, std::memory_order_relaxed);
     g_on_hunt.store(std::strstr(resident_overlay(0), "game_task") != nullptr, std::memory_order_relaxed);
     // In the field the window grabs the mouse (it turns the camera) and the
     // modern layout applies; elsewhere (title, Game Menu, loading) and while a

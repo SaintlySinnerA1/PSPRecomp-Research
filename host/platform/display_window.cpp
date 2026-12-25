@@ -175,6 +175,19 @@ struct WindowState {
     std::atomic<int> reserved_key{0};
     std::atomic<bool> reserved_down{false};
     std::atomic<bool> mapper_takes_pad{false};
+    // A game's own menu keys (display_window_set_menu_mapper).
+    std::atomic<MenuMapper> menu_mapper{nullptr};
+    // display_window_pad_in_use, and the mouse's motion since the pad was touched.
+    std::atomic<bool> pad_in_use{false};
+    std::atomic<std::int32_t> moved_since_pad{0};
+    // display_window_menu_pointer.
+    std::atomic<bool> menu_drag{false};
+    std::atomic<bool> menu_down{false};
+    std::atomic<std::uint32_t> menu_presses{0u};
+    std::atomic<float> menu_u{0.0f};
+    std::atomic<float> menu_v{0.0f};
+    std::atomic<float> menu_down_u{0.0f};
+    std::atomic<float> menu_down_v{0.0f};
     // The in-game map is up (display_window_set_map).
     std::atomic<bool> map{false};
     // Options > Control type, 0..3, and Free look > Invert Y-axis
@@ -229,6 +242,16 @@ struct WindowState {
 };
 
 constexpr UINT_PTR kStatusTimer = 1u;
+
+void hands_on_keys(WindowState &state) { state.pad_in_use.store(false, std::memory_order_relaxed); }
+void menu_pointer_down(WindowState &state, float u, float v) {
+    state.menu_u.store(u, std::memory_order_relaxed);
+    state.menu_v.store(v, std::memory_order_relaxed);
+    state.menu_down_u.store(u, std::memory_order_relaxed);
+    state.menu_down_v.store(v, std::memory_order_relaxed);
+    state.menu_presses.fetch_add(1u, std::memory_order_relaxed);
+    state.menu_down.store(true, std::memory_order_release);
+}
 
 WindowState &window_state() {
     static WindowState state;
@@ -539,6 +562,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
     case WM_KILLFOCUS:
         state.focused.store(false, std::memory_order_relaxed);
         state.mouse_captured.store(false, std::memory_order_relaxed);
+        state.menu_down.store(false, std::memory_order_relaxed);
         ClipCursor(nullptr);
         return 0;
     case kMessageCapture:
@@ -558,6 +582,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         }
         return 0;
     case WM_LBUTTONDOWN:
+        hands_on_keys(state);
         // The edit pointer: a press for the tool, the mouse stays free.
         if (state.edit_pointer.load(std::memory_order_relaxed) && state.gameplay.load(std::memory_order_relaxed) &&
             !state.mouse_captured.load(std::memory_order_relaxed)) {
@@ -585,6 +610,8 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
             } else {
                 float u = 0.0f, v = 0.0f;
                 if (client_to_picture(window, lparam, u, v)) {
+                    menu_pointer_down(state, u, v);
+                    if (state.menu_drag.load(std::memory_order_relaxed)) SetCapture(window);
                     state.click_u.store(u, std::memory_order_relaxed);
                     state.click_v.store(v, std::memory_order_relaxed);
                     state.click_pending.store(true, std::memory_order_release);
@@ -593,6 +620,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         }
         return 0;
     case WM_LBUTTONUP:
+        if (state.menu_down.exchange(false, std::memory_order_relaxed) && GetCapture() == window) ReleaseCapture();
         if (state.edit_down.exchange(false, std::memory_order_relaxed)) {
             ReleaseCapture();
             return 0;
@@ -614,14 +642,22 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
             state.gameplay.load(std::memory_order_relaxed) || state.aspect_lock.load(std::memory_order_relaxed))
             break;
         float u = 0.0f, v = 0.0f;
-        if (client_to_picture(window, lparam, u, v)) {
+        const bool inside = client_to_picture(window, lparam, u, v);
+        state.menu_u.store(u, std::memory_order_relaxed);
+        state.menu_v.store(v, std::memory_order_relaxed);
+        if (inside) {
             state.hover_u.store(u, std::memory_order_relaxed);
             state.hover_v.store(v, std::memory_order_relaxed);
             state.hover_pending.store(true, std::memory_order_release);
         }
         break;
     }
+    case WM_MBUTTONDOWN:
+    case WM_XBUTTONDOWN:
+        hands_on_keys(state);
+        break;
     case WM_RBUTTONDOWN:
+        hands_on_keys(state);
         if (!state.mouse_captured.load(std::memory_order_relaxed) &&
             !state.mouse_look.load(std::memory_order_relaxed) &&
             !state.gameplay.load(std::memory_order_relaxed))
@@ -641,6 +677,8 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         if ((wparam & 0xFFF0u) == SC_KEYMENU) return 0;
         break;
     case WM_KEYDOWN:
+        // (Not the gamepad's buttons, which newer Windows also reports as keys.)
+        if (wparam < 0xC3u || wparam > 0xDAu) hands_on_keys(state);
         if (wparam == VK_F11 && (lparam & (1 << 30)) == 0) toggle_borderless_fullscreen(window, state);
         if (((wparam >= VK_F2 && wparam <= VK_F9) || wparam == VK_F12) && (lparam & (1 << 30)) == 0)
             state.function_keys.fetch_or(1u << (wparam - VK_F1), std::memory_order_relaxed);
@@ -662,6 +700,14 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
                     (raw->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
                     state.mouse_dx.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
                     state.mouse_dy.fetch_add(raw->data.mouse.lLastY, std::memory_order_relaxed);
+                    // A knock on the desk is not a hand on the mouse.
+                    constexpr std::int32_t kRealMove = 60;
+                    const std::int32_t moved = std::abs(raw->data.mouse.lLastX) + std::abs(raw->data.mouse.lLastY);
+                    if (state.focused.load(std::memory_order_relaxed) &&
+                        state.moved_since_pad.fetch_add(moved, std::memory_order_relaxed) + moved >= kRealMove) {
+                        state.moved_since_pad.store(kRealMove, std::memory_order_relaxed);
+                        hands_on_keys(state);
+                    }
                     if (state.mouse_captured.load(std::memory_order_relaxed) ||
                         (state.mouse_look.load(std::memory_order_relaxed) && key_down(VK_RBUTTON))) {
                         state.look_dx.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
@@ -679,6 +725,7 @@ LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPAR
         partial += GET_WHEEL_DELTA_WPARAM(wparam);
         const int notches = partial / WHEEL_DELTA;
         partial -= notches * WHEEL_DELTA;
+        hands_on_keys(state);
         if (notches != 0) state.wheel.fetch_add(notches, std::memory_order_relaxed);
         return 0;
     }
@@ -1218,6 +1265,13 @@ HostInputState display_window_input() {
         if ((key == VK_RETURN || key == VK_TAB) && key_down(VK_MENU)) latched[key] = true;
         return !latched[key & 0xFF];
     };
+    const GameplayPad pad = read_pad(test_keys);
+    if (pad.connected && (pad.buttons != 0u || pad.left_trigger > 64u || pad.right_trigger > 64u || pad.left_x != 0 ||
+                          pad.left_y != 0 || pad.right_x != 0 || pad.right_y != 0)) {
+        state.moved_since_pad.store(0, std::memory_order_relaxed);
+        state.pad_in_use.store(true, std::memory_order_relaxed);
+    }
+    MenuMapperResult menu_result;
     const GameplayMapper mapper = gameplay ? state.gameplay_mapper.load(std::memory_order_relaxed) : nullptr;
     if (gameplay && mapper == nullptr) {
         for (const KeyBinding &binding : kGameplayBindings)
@@ -1229,6 +1283,13 @@ HostInputState display_window_input() {
         // back key do it (clicks are handled with the pulses below).
         for (const int key : {VK_RETURN, VK_SPACE, VK_ESCAPE, VK_BACK, int{'P'}})
             if (key != reserved && pressed(key)) input.buttons |= kPspStart;
+    } else if (const MenuMapper menu_mapper = state.menu_mapper.load(std::memory_order_relaxed);
+               !console && menu_mapper != nullptr) {
+        GameplayKeys keys;
+        keys.wheel = wheel;
+        keys.pad = pad;
+        keys.pressed = [&](int key) { return key != reserved && pressed(key); };
+        menu_result = menu_mapper(keys, input);
     } else if (!console) {
         const bool map = state.map.load(std::memory_order_relaxed);
         for (const KeyBinding &binding : kMenuBindings) {
@@ -1238,7 +1299,6 @@ HostInputState display_window_input() {
                 input.buttons |= map && binding.virtual_key == VK_ESCAPE ? kPspSelect : binding.psp_button;
         }
     }
-    const GameplayPad pad = read_pad(test_keys);
     const bool captured = state.mouse_captured.load(std::memory_order_relaxed);
     if (state.swallow_left_button.load(std::memory_order_relaxed) && !key_down(VK_LBUTTON))
         state.swallow_left_button.store(false, std::memory_order_relaxed);
@@ -1298,13 +1358,13 @@ HostInputState display_window_input() {
         pending_wheel = 0;
     }
     constexpr int kMaxPendingNotches = 3;
-    if (mapper == nullptr)
+    if (mapper == nullptr && !menu_result.took_wheel)
         pending_wheel = std::clamp(pending_wheel + wheel, -kMaxPendingNotches, kMaxPendingNotches);
     const int clicks = state.menu_clicks.exchange(0, std::memory_order_relaxed);
     const int back_clicks = state.menu_back_clicks.exchange(0, std::memory_order_relaxed);
     std::uint32_t pulse = 0u;
     if (!gameplay && clicks != 0) pulse = movie ? kPspStart : kPspCross;
-    if (!gameplay && back_clicks != 0) pulse = movie ? kPspStart : kPspCircle;
+    if (!gameplay && back_clicks != 0 && !menu_result.no_back_click) pulse = movie ? kPspStart : kPspCircle;
     if (pulse == 0u && pending_wheel != 0 && pulse_hold == 0 && pulse_gap == 0) {
         const bool up = pending_wheel > 0;
         pulse = gameplay ? (up ? kPspLeft : kPspRight) : (up ? kPspUp : kPspDown);
@@ -1404,6 +1464,7 @@ void display_window_set_test_keys(std::span<const int> keys, bool active) noexce
     for (const int key : keys)
         if (key > 0 && key < 256) g_test_keys[static_cast<std::size_t>(key)].store(true, std::memory_order_relaxed);
     g_test_keys_active.store(active, std::memory_order_relaxed);
+    if (!keys.empty()) hands_on_keys(window_state());
     g_test_keys_set.fetch_add(1u, std::memory_order_release);
 }
 
@@ -1413,11 +1474,52 @@ void display_window_set_test_pad(const GameplayPad &pad) noexcept {
 }
 
 void display_window_reserve_key(int key) noexcept { window_state().reserved_key.store(key, std::memory_order_relaxed); }
+int display_window_reserved_key() noexcept { return window_state().reserved_key.load(std::memory_order_relaxed); }
 bool display_window_reserved_key_down() noexcept { return window_state().reserved_down.load(std::memory_order_relaxed); }
 
 void display_window_set_gameplay_mapper(GameplayMapper mapper, bool takes_pad) noexcept {
     window_state().mapper_takes_pad.store(takes_pad, std::memory_order_relaxed);
     window_state().gameplay_mapper.store(mapper, std::memory_order_relaxed);
+}
+
+void display_window_set_menu_mapper(MenuMapper mapper) noexcept {
+    window_state().menu_mapper.store(mapper, std::memory_order_relaxed);
+}
+
+bool display_window_pad_in_use() noexcept { return window_state().pad_in_use.load(std::memory_order_relaxed); }
+
+HeldPointer display_window_menu_pointer() noexcept {
+    const WindowState &state = window_state();
+    HeldPointer out;
+    out.down = state.menu_down.load(std::memory_order_acquire);
+    out.presses = state.menu_presses.load(std::memory_order_relaxed);
+    out.u = state.menu_u.load(std::memory_order_relaxed);
+    out.v = state.menu_v.load(std::memory_order_relaxed);
+    out.down_u = state.menu_down_u.load(std::memory_order_relaxed);
+    out.down_v = state.menu_down_v.load(std::memory_order_relaxed);
+    return out;
+}
+
+void display_window_set_menu_drag(bool on) noexcept { window_state().menu_drag.store(on, std::memory_order_relaxed); }
+
+void display_window_test_menu_drag(float u, float v, int press) noexcept {
+    if (!display_window_enabled()) return;
+    WindowState &state = window_state();
+    hands_on_keys(state);
+    if (press > 0) {
+        menu_pointer_down(state, u, v);
+        display_window_test_pointer(u, v, true);
+        return;
+    }
+    state.menu_u.store(u, std::memory_order_relaxed);
+    state.menu_v.store(v, std::memory_order_relaxed);
+    if (press < 0) state.menu_down.store(false, std::memory_order_relaxed);
+    else if (u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f) display_window_test_pointer(u, v, false);
+}
+
+void display_window_test_wheel(int notches) noexcept {
+    hands_on_keys(window_state());
+    window_state().wheel.fetch_add(notches, std::memory_order_relaxed);
 }
 
 void display_window_set_mouse_look(bool mouse_look) noexcept {
@@ -1658,8 +1760,15 @@ HostInputState display_window_input() { return {}; }
 void display_window_set_gameplay(bool) noexcept {}
 void display_window_set_mouse_look(bool) noexcept {}
 void display_window_set_gameplay_mapper(GameplayMapper, bool) noexcept {}
+void display_window_set_menu_mapper(MenuMapper) noexcept {}
+bool display_window_pad_in_use() noexcept { return false; }
+HeldPointer display_window_menu_pointer() noexcept { return {}; }
+void display_window_set_menu_drag(bool) noexcept {}
+void display_window_test_menu_drag(float, float, int) noexcept {}
+void display_window_test_wheel(int) noexcept {}
 void display_window_reserve_key(int) noexcept {}
 bool display_window_reserved_key_down() noexcept { return false; }
+int display_window_reserved_key() noexcept { return 0; }
 void display_window_set_test_pad(const GameplayPad &) noexcept {}
 void display_window_set_test_keys(std::span<const int>, bool) noexcept {}
 void display_window_set_map(bool) noexcept {}
