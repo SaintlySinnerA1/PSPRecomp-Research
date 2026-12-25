@@ -1668,7 +1668,7 @@ void free_seat(int key) {
 // ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
 // The village's graph with the way there and the lane added to it: from the
 // house path (10) over the ledge beside the Farm Lift and the bridge.
-struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4]; };
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4], top_door[2], top_seat, top_yard; };
 LaneNodes g_lane_nodes{};
 Graph lane_graph(const Graph &village) {
     Graph g = village;
@@ -1784,6 +1784,21 @@ Graph lane_graph(const Graph &village) {
     g_lane_nodes.low_wood = low(13430.0f, 14270.0f, g_lane_nodes.well);
     g_lane_nodes.low_chat[3] = low(14010.0f, 14540.0f, low(13880.0f, 14420.0f, g_lane_nodes.well));
     g_lane_nodes.low_seat = low(13800.0f, 15322.0f, low(13690.0f, 15322.0f, low(13690.0f, 15200.0f, low(13745.0f, 15040.0f, low(13745.0f, 14800.0f, g_lane_nodes.well)))));
+    // The top street: up the third stair, along it both ways, and down the slope
+    // at its west end, round behind the first home to the upper street.
+    const auto top = [&](float s, float in, int from) { const LanePlace p = lane_top(s, in); return add(p.x, p.z, from); };
+    const int third = climb(2, 0.0f, head);
+    int up_there = climb(2, 1.0f, third);
+    const LanePlace doors[2] = {lane_door(kLaneTopHome[0], 75.0f), lane_door(kLaneTopHome[1], 75.0f)};
+    g_lane_nodes.top_door[1] = add(doors[1].x, doors[1].z, top(5100.0f, 170.0f, top(4650.0f, 170.0f, up_there)));
+    for (const float s : {3750.0f, 3250.0f}) up_there = top(s, 170.0f, up_there);
+    g_lane_nodes.top_door[0] = add(doors[0].x, doors[0].z, up_there);
+    up_there = g_lane_nodes.top_seat = top(kLaneTopSeat, 185.0f, up_there);
+    g_lane_nodes.top_yard = add(15800.0f, 9330.0f, up_there);
+    for (const float s : {2000.0f, 1500.0f, 1050.0f}) up_there = top(s, 170.0f, up_there);
+    up_there = along(880.0f, 2200.0f, up_there);
+    up_there = along(1270.0f, 1700.0f, along(1130.0f, 1985.0f, along(930.0f, 2020.0f, up_there)));
+    join(along(1270.0f, 1155.0f, up_there), g_lane_nodes.upper_door[0]);
     return g;
 }
 
@@ -1845,6 +1860,32 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
             continue;
         }
         if (!now) continue;
+        if (a.home >= 35 && a.home < 40) {   // from the top street: its yard and its bench, or down to a stall
+            const int own = g_lane_nodes.top_door[a.home - 35];
+            enter(a, s, 0, note("[village] scene %d: record %d comes out of a home on the top street", scene, record_of(k)), own);
+            int stop = a.been ? rand_in(0, 2) : a.home - 35;
+            a.been = true;
+            for (int i = 0; i < 2; ++i, stop += rand_in(1, 2)) {
+                if (stop % 3 == 0) {
+                    const LanePlace seat = lane_top(kLaneTopSeat, 66.0f), out = lane_top(kLaneTopSeat, -300.0f);
+                    const Node &by = g.nodes[static_cast<std::size_t>(g_lane_nodes.top_seat)];
+                    walk_path(a, g, g_lane_nodes.top_seat);
+                    walk_to(a, seat.x, seat.z);
+                    stand(a, rand_in(kMinute / 2, kMinute), kPoseSit, face_to(seat.x, seat.z, out.x, out.z), note("[village] scene %d: record %d sits at the top street's edge", scene, record_of(k)));
+                    walk_to(a, by.x, by.z);
+                    continue;
+                }
+                const bool yard = stop % 3 == 1;
+                const LanePlace stall = lane_stall(4, 0.0f);
+                const int node = yard ? g_lane_nodes.top_yard : g_lane_nodes.stall[4];
+                walk_path(a, g, node);
+                stand(a, rand_in(kMinute / 4, kMinute / 2), -1, yard ? node_face(s, node, 15850.0f, 9210.0f) : node_face(s, node, stall.x, stall.z),
+                      note(yard ? "[village] scene %d: record %d looks at the snowman" : "[village] scene %d: record %d is down from the top street, at a stall", scene, record_of(k)));
+            }
+            walk_path(a, g, own);
+            go_indoors(a);
+            continue;
+        }
         if (a.home >= 30) {   // from the hollow: to the well, the wood, the seat with the view, or up to the lane
             const int own = g_lane_nodes.low_door[a.home - 30];
             enter(a, s, 0, note("[village] scene %d: record %d comes out of a home in the hollow", scene, record_of(k)), own);
@@ -3745,6 +3786,25 @@ void hollow_plan(GuestMemory &m) {
     cats += round({{14010.0f, 14590.0f}, {13880.0f, 14400.0f}, {13700.0f, 14380.0f}, {13720.0f, 13760.0f}, {13560.0f, 13480.0f}, {13720.0f, 13760.0f}, {13700.0f, 14380.0f}, {13880.0f, 14400.0f}});
     const LanePlace step = lane_door(kLaneHollowHome + 5, 46.0f);
     if (append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, step.x, step.y, step.z, kActionPause) >= 0) ++cats;
+    // The top street's: one from each home, and a Felyne up and down the slope.
+    int above = 0;
+    static constexpr int them[] = {10, kRecordMan};
+    for (int k = 0; k < 2; ++k) {
+        const LanePlace at = lane_top(3250.0f, 170.0f);
+        const int r = append_record(m, kVillageScene, kVillageScene, them[k], kTypeChat, at.x, at.y, at.z);
+        if (r < 0) break;
+        Actor &a = add_actor(kVillageScene, r);
+        a.home = 35 + k;
+        a.hidden = true;
+        a.ready_at = g_vblank + static_cast<std::uint64_t>(180 + 420 * k);
+        ++above;
+    }
+    std::vector<std::array<float, 3>> slope;
+    for (const float s : {1050.0f, 1500.0f, 2000.0f, 2500.0f, 3300.0f, 3900.0f}) { const LanePlace q = lane_top(s, 200.0f); slope.push_back({q.x, q.y, q.z}); }
+    const int up = append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, slope[0][0], slope[0][1], slope[0][2]);
+    for (std::size_t k = slope.size() - 1u; k-- > 1u;) slope.push_back(slope[k]);
+    felyne_route(m, up, slope);
+    std::fprintf(stderr, "[village] the top street: %d who live there, %d Felyne\n", above, up >= 0 ? 1 : 0);
     g_rng = dice;
     g_looks = looks;
     std::fprintf(stderr, "[village] the hollow: %d who live there, %d hunters at the bunkhouse, %d Felynes; village has %d records\n", people, hunters, cats, scene_count(m, kVillageScene));
@@ -4264,7 +4324,8 @@ Talker talker(const Actor &a) {
     using Role = Talker::Role;
     Talker t;
     t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home == kHomeKitchen ? Role::Cook : a.home == kHomeKitchen + 1 ? Role::Waiter : a.home >= 30 && a.home < kHomeKitchen ? Role::Resident : a.home >= 10 ? Role::Guest : Role::Resident;
-    t.hollow = !a.hunter && ((a.home >= 30 && a.home < kHomeKitchen) || (a.home >= 10 && a.home < 20 && a.home % 2 == 0) || a.home == 21 || a.home == 23);
+    t.top = a.home == 35 || a.home == 36;
+    t.hollow = !a.hunter && ((a.home >= 30 && a.home < 35) || (a.home >= 10 && a.home < 20 && a.home % 2 == 0) || a.home == 21 || a.home == 23);
     t.hunter = a.guild > 0 ? a.guild : a.member;
     t.armour = a.wears;
     t.gear = a.gear;

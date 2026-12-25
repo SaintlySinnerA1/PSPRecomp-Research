@@ -179,9 +179,11 @@ everything added to Pokke and its hunters (off until chosen), and
   watchtower and a great bow guard it; woods, hills and mountains lie all
   round. **The hollow** (2026-12-25), two terraces under the lane's first stretch and down
   a stair: three homes, a bunkhouse for visiting hunters, a guesthouse, four Felyne homes, a well.
+  **The top street** (2026-12-25), a third terrace behind the upper street, up a stair or round
+  by a slope: two homes, a hunters' cottage, two Felyne homes, a yard, a bench at the edge.
   Some fifty people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
   "The lower lane", "The upper street", "The hot spring", "More hot springs,
-  visitors and clothes", "Basins down the stairs, and a stream", "The great steps", "Room at the springs", "The hollow").
+  visitors and clothes", "Basins down the stairs, and a stream", "The great steps", "Room at the springs", "The hollow", "The top street").
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
@@ -258,13 +260,15 @@ change to shared code is checked against it.
    nothing else is open here.
    Round the village (2026-12-24, LEARNINGS "The village's open edges"): the valley, the
    bridge's piers, the lift's posts, two shops' walls and guard rails; play test open.
-2. **The lower lane** (the owner's Pokke expansion): nineteen houses on three
+2. **The lower lane** (the owner's Pokke expansion): twenty-four houses on four
    levels, their defences, the country round them, seven hot spring
    pools one can wade into, basins and a stream, visitors and eight stalls are built (2026-12-22);
    play test open. The plan's
    later pockets: the smithy is built (2026-12-24, `village_smith`; the game's own forging
    menu); the homes, the bunkhouse, the Felyne homes and the guesthouse are built (2026-12-25, `village_hollow`), all in the
-   hollow under the lane: the village's Hall side has no way out but through a wall of the game's. Every pocket of the plan has its first houses now. The stalls
+   hollow under the lane: the village's Hall side has no way out but through a wall of the game's. Every pocket of the plan has its first houses now, and the top street (2026-12-25, `village_top`)
+   brings it to the plan's twelve family roofs, three hunters' cottages and six Felyne homes. Two of the cottages
+   have no hunters of their own yet. The stalls
    sell (2026-12-24, `village_stall`): the store's and the trader's goods of the day, by counter; play test open.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More

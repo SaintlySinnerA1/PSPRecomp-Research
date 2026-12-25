@@ -508,7 +508,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14950,11640;15500,11930;16200,11930;16900,11660;17600,11460;18200,11480;16900,11660;15500,11930;14420,11285;13450,11055;12600,11055;12080,11060;11700,11150'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(5500, 6600, 7300, 9600)
-            Expect   = @('the lower lane: 19 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
+            Expect   = @('the lower lane: 24 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'stuck at', 'camera eye \(11088, 138, 12611\)')
             TimeoutMin = 15
         },
@@ -525,7 +525,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15440,11560;15574,10798;15901,10827;16183,10769;16563,10636;17040,10433;17665,10311;18272,10334;17040,10433;16563,10636;16570,11091;16577,11541;17828,11450;18677,11583;18814,11611;18677,11583;17828,11450;16577,11541;16570,11091;16563,10636;16183,10769;15912,10827;15884,11180;15912,10827;15872,10530;15940,9400'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6500, 7300, 9400)
-            Expect   = @('the lower lane: 19 houses', '\[walk\] vblank=\d+ reached 17 \(18272,10334\)', '\[walk\] vblank=\d+ reached 24 \(18814,11611\)', '\[walk\] vblank=\d+ stuck at 158\d\d[^ ]* before 32 \(15884,11180\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 35 \(15940,9400\)')
+            Expect   = @('the lower lane: 24 houses', '\[walk\] vblank=\d+ reached 17 \(18272,10334\)', '\[walk\] vblank=\d+ reached 24 \(18814,11611\)', '\[walk\] vblank=\d+ stuck at 158\d\d[^ ]* before 32 \(15884,11180\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 35 \(15940,9400\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (32|35) ', 'stuck at [^ ]* before ([1-9]|1\d|2\d|3[01]) ')
             TimeoutMin = 15
         },
@@ -542,7 +542,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14839,11512;15090,11675;15160,11501;15227,11199;15160,11501;15427,11635;15574,10798;15901,10827;15907,10752'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(6150, 6800, 7500)
-            Expect   = @('the lower lane: 19 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', '= scene 1 record 12 \(type 0C[^\n]* at 15200,-165,11173', '= scene 1 record 12 \(type 0C[^\n]* at 16383,6,11057')
+            Expect   = @('the lower lane: 24 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', '= scene 1 record 12 \(type 0C[^\n]* at 15200,-165,11173', '= scene 1 record 12 \(type 0C[^\n]* at 16383,6,11057')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached 11 ', 'stuck at [^ ]* before ([1-9]|10|1[2-6]) ')
             TimeoutMin = 15
         },
@@ -562,7 +562,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16862,11677;17333,11513;17429,11943;17333,11513;16862,11677;16200,11960;16085,12100;16230,12565;16305,12695;16112,12889;15865,13052;15415,13312;15865,13052;16112,12889;15980,12732;15244,13157;15464,13538;16200,13113;16112,12889;16305,12695;16585,13180;16865,13664;17125,14034;17444,13827;17651,13546;17354,13071;17421,12524;17540,12574;17647,12643;17682,12830;17735,13115;17647,12643'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(7500, 8400, 9200, 9700, 10900)
-            Expect   = @('the lower lane: 19 houses', '\[map\] hot spring: 4 groups added', '\[map\] the cloud wall: 60 points', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(15865,13052\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15415,13312\)', '\[walk\] vblank=\d+ reached 28 \(15464,13538\)', '\[walk\] vblank=\d+ reached 34 \(17125,14034\)', '\[walk\] vblank=\d+ reached 41 \(17682,12830\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 42 \(17735,13115\)', '\[walk\] vblank=\d+ reached 43 \(17647,12643\)', 'keeper \d+ gets up for a customer', 'keeper \d+ sits down', 'stop to talk by the springs')
+            Expect   = @('the lower lane: 24 houses', '\[map\] hot spring: 4 groups added', '\[map\] the cloud wall: 60 points', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(15865,13052\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15415,13312\)', '\[walk\] vblank=\d+ reached 28 \(15464,13538\)', '\[walk\] vblank=\d+ reached 34 \(17125,14034\)', '\[walk\] vblank=\d+ reached 41 \(17682,12830\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 42 \(17735,13115\)', '\[walk\] vblank=\d+ reached 43 \(17647,12643\)', 'keeper \d+ gets up for a customer', 'keeper \d+ sits down', 'stop to talk by the springs')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (14|23|42) ', 'stuck at [^ ]* before ([1-9]|1[0-35-9]|2[0-24-9]|3[0-9]|4[013]) ')
             TimeoutMin = 15
         },
@@ -580,6 +580,23 @@
             ShotAt   = @(6050, 6900, 12000)
             Expect   = @('the hollow: 3 who live there, 2 hunters at the bunkhouse, 3 Felynes', '\[walk\] vblank=\d+ reached 15 \(13800,15120\)', '\[walk\] vblank=\d+ reached 24 \(14420,11285\)', 'come out of the bunkhouse', 'comes out of the guesthouse', 'comes out of a home in the hollow', 'stop to talk in the hollow', 'sits at the hollow''s edge', 'at the hollow''s woodpile|at the well')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', '\[walk\] [^\n]*stuck', 'record (72|73|74|75|76) stuck')
+            TimeoutMin = 15
+        },
+        @{
+            # The lane's top street: up the third stair, to its east end and back
+            # west past the bench, whose rail holds, down the slope at its west
+            # end and round behind the first home, while its people go about.
+            # Control: the build before it (6d47056) stops at the palisade.
+            Name     = 'village_top'
+            Stop     = 14000
+            FromSave = 'save_trained'
+            # Not the file: its presses from 9800 on open a talk with whoever is by.
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15440,11560;15574,10798;15901,10827;16183,10769;16563,10636;17040,10433;17298,10126;17317,9271;17990,9234;18514,9259;19000,9285;17990,9234;17317,9271;16792,9356;16407,9508;15995,9690;15689,9640;15822,10049;15689,9640;15427,9388;14963,9037;14756,9069;14776,9270;14983,9410;15078,9776;14954,10307;15160,10440;15359,10590;15574,10740'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30'; PSPRECOMP_MHFU_LOG_POS = '30' }
+            ShotAt   = @(8000, 9500, 11500)
+            Expect   = @('the lower lane: 24 houses', 'the top street: 2 who live there, 1 Felyne', '\[walk\] vblank=\d+ reached 20 \(19000,9285\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 27 \(15822,10049\)', '\[walk\] vblank=\d+ reached 38 \(15574,10740\)', 'comes out of a home on the top street', 'sits at the top street''s edge', 'looks at the snowman')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'reached 27 ', 'stuck at [^ ]* before ([1-9]|1\d|2[0-68-9]|3\d) ', 'record (77|78|79|80|81|82) stuck')
             TimeoutMin = 15
         },
         @{

@@ -232,6 +232,10 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
             out.push_back("We live down in the hollow. No wind, good water, and the bunkhouse keeps it lively!");
             out.push_back("Four Felyne families next door. You never have a mouse, and never a fish left either.");
         }
+        if (t.top) {
+            out.push_back("We live on the top street. More snow to shovel, but sit on our bench and you look right down the lane.");
+            out.push_back("Have you met our snowman? The children gave him my good bucket.");
+        }
         if (t.lane) out.push_back("Have you been down the new lane? The springs are lovely, but mind the steps.");
         out.push_back("Popo stew tonight! The secret is to let it simmer all day.");
         out.push_back("Cold? This? You should have been here last winter.");

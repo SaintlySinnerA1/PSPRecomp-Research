@@ -6196,3 +6196,25 @@ Regression `village_hollow` (the walk down and up, and its people); its control 
 
 **`elderquest` can fail by chance too.** It failed once in the sweep; then seven of seven passed on the new build and seven of seven on the one before,
 and the two builds had the same few fights, to the vblank. Which one a run gets differs from run to run.
+
+## 2026-12-25: The top street
+
+A third terrace behind the upper street (`mhfu_lane.cpp`, `top_foot`, `top_brink`, `top_street`), for the plan's families "uphill on sheltered ground".
+With it the lane has the plan's twelve family roofs, three hunters' cottages and six Felyne homes: twenty-four houses in all. One home moved
+up from the upper street's crowded east end, where the third cottage stands now.
+
+- **A step along the lane is not a step on the map up there.** The streets are laid out along the lane, which bends; 1650 units along it in the bend are 780
+  of land on the top street. The first layout had two roofs in one another and a stair squeezed to 140 wide. A small script
+  that turned every roof, stair and trunk into a rectangle on the map and listed what touched settled it in one go; pictures alone had not.
+- **The slope at the west end** lets one round behind the first house, so the street is a loop and not a dead end. The game's own camera
+  would stand in that house there: it fades (`House::fades`).
+- **Grass edges on snow looked mown.** The path's and the bare ground's textures end in grass. Small snow patches along their edges, only where
+  those edges are, hide it.
+- **"The last house" was the bathhouse until the hollow came after it.** Its door cloth, sign and lantern had gone to a Felyne home's
+  numbers, off the land, and a patch of bare ground ran up the springs' wall. No test looks at them; reading the code found it. It has a name now
+  (`kBathhouse`, with a `static_assert`). **Lesson:** never take a thing in a list by its place from the end.
+- **Checked:** 21 views of the village by the game's own camera are the same as before to the pixel. Drawing per vblank, the build before and this one:
+  on the lane 5.4 and 5.6 ms, in the village 5.2 and 4.9.
+
+Regression `village_top` (up, along, against the rail, down the slope and round, and its people); its control is the build before. It does not use the
+buttons file, whose later presses open a talk with whoever is by.

@@ -262,7 +262,12 @@ float south_of(float s) { return 260.0f + 170.0f * ends(s) + 480.0f * smooth(750
 // And wide enough for the great steps' pools, east of the yard.
 float south(float s) { return std::max(south_of(s), 430.0f + 2400.0f * smooth(1700.0f, 2400.0f, s) * smooth(4250.0f, 3850.0f, s)); }
 // To the north it stays wide to its east end, where the palisade closes it.
-float north(float s) { return 420.0f + 1780.0f * smooth(-250.0f, 700.0f, s) + 70.0f * std::sin(s / 420.0f); }
+float two_streets(float s) { return 420.0f + 1780.0f * smooth(-250.0f, 700.0f, s) + 70.0f * std::sin(s / 420.0f); }
+constexpr float kTopDeep = 1130.0f;   // and the top street's land behind that
+float north(float s) {   // (deeper in the lane's bend, whose dip the palisade would follow)
+    const float bend = (s - 2700.0f) / 800.0f;
+    return two_streets(s) + kTopDeep * smooth(600.0f, 1400.0f, s) + 420.0f * std::exp(-bend * bend);
+}
 float walk_south(float s) { return south(s) - 90.0f; }
 float walk_north(float s) { return north(s) - 150.0f; }
 // The upper street (the owner, 2026-12-22: "the new map should have a 2nd
@@ -271,20 +276,33 @@ float walk_north(float s) { return north(s) - 150.0f; }
 // foot is, and its edge.
 constexpr float kRise = 380.0f, kBatter = 35.0f;
 float rise(float s) { return kRise * smooth(120.0f, 520.0f, s); }
-float foot(float s) { return std::min(950.0f, north(s) - 260.0f); }
+float foot(float s) { return std::min(950.0f, two_streets(s) - 260.0f); }
 float brink(float s) { return foot(s) + kBatter; }
-// The stairs up to it: along the lane, how many rows of the land wide.
-struct Stair { float s; int cells; };
-constexpr Stair kStairs[] = {{2125, 3}, {3450, 2}};
+// The top street (the owner's plan: families "uphill on sheltered ground",
+// "Start with 12 visible family roofs", three hunters' cottages): one more
+// terrace behind the upper street's homes. At its west end it comes down to
+// that street's level as a slope, the way up behind the houses.
+float top_rise(float s) { return kRise * smooth(800.0f, 1800.0f, s); }
+float top_foot(float s) { return brink(s) + (two_streets(s) - brink(s)) * 0.9f; }
+float top_brink(float s) { return top_foot(s) + std::min(kBatter, (north(s) - top_foot(s)) * 0.4f); }
+// Which street's land a place is on: 0 the lane's, 1 the upper, 2 the top.
+int street(float s, float off) { return off > top_foot(s) + kBatter * 0.5f ? 2 : off > foot(s) + kBatter * 0.5f ? 1 : 0; }
+// The stairs: along the lane, how many rows of the land wide, and from which
+// street they go up (0 the lane, 1 the upper).
+struct Stair { float s; int cells, from; };
+constexpr Stair kStairs[] = {{2125, 3, 0}, {3450, 2, 0}, {4170, 2, 1}};
 std::pair<int, int> stair_rows(const Stair &q) {
     const int from = static_cast<int>(std::lround(q.s / length() * static_cast<float>(rows().size() - 1u) - static_cast<float>(q.cells) * 0.5f));
     return {from, from + q.cells};
 }
 float stair_foot(float s) { return kPathHalf + (foot(s) - kPathHalf) * 0.275f; }
+float stair_foot(const Stair &q, float s) { return q.from == 0 ? stair_foot(s) : top_foot(s) - (top_foot(s) - brink(s)) * 0.555f; }
+float stair_wall(const Stair &q, float s) { return q.from == 0 ? foot(s) : top_foot(s); }
+float stair_head(const Stair &q, float s) { return q.from == 0 ? brink(s) : top_brink(s); }
 bool on_stair(float s, float off, float room) {
     return std::any_of(std::begin(kStairs), std::end(kStairs), [&](const Stair &q) {
         const auto [a, b] = stair_rows(q);
-        return s > rows()[static_cast<std::size_t>(a)].s - room && s < rows()[static_cast<std::size_t>(b)].s + room && off > stair_foot(s) - room && off < brink(s) + room;
+        return s > rows()[static_cast<std::size_t>(a)].s - room && s < rows()[static_cast<std::size_t>(b)].s + room && off > stair_foot(q, s) - room && off < stair_head(q, s) + room;
     });
 }
 // The palisade and its gate, this far from the lane's east end.
@@ -305,23 +323,24 @@ struct House {
     float porch;       // the covered entry's depth (0: none)
     int lean_to;       // -1, 1: at that end; 0: none
     bool walked;       // the hunter can come up to it
-    enum Kind { kHome, kBath, kBunk, kGuest, kFelyne } kind = kHome;
+    enum Kind { kHome, kBath, kBunk, kGuest, kFelyne, kCottage } kind = kHome;
     bool hollow = false;   // stands in the hollow: s and off are the map's x and z, turn 0 looks south
+    bool fades = false;    // one can walk behind it, where the game's own camera has it in the way
     bool low() const { return kind == kBath || hollow; }   // between the street and the game's own camera
 };
 constexpr House kHouses[] = {
     // The first block: a family home, and the hunters' cottage by the yard.
     {1180, 600, 4, 330, 225, 330, 650, 1, 0b0100, 190, 0, true},
-    {2705, 640, -4, 212, 195, 285, 540, 0, 0b0010, 0, 0, true},
+    {2705, 640, -4, 212, 195, 285, 540, 0, 0b0010, 0, 0, true, House::kCottage},
     // More homes along the lane.
     {3965, 600, 3, 270, 205, 315, 600, 0, 0b0010, 160, 0, true},
     {4985, 520, -4, 260, 200, 300, 570, 1, 0b0001, 0, 0, true},
     // The upper street.
-    {800, 1640, 8, 270, 205, 315, 600, 1, 0b0001, 0, 0, true},
+    {800, 1640, 8, 270, 205, 315, 600, 1, 0b0001, 0, 0, true, House::kHome, false, true},
     {1880, 1700, 4, 300, 215, 325, 630, 0, 0b0010, 0, 0, true},
-    {3600, 1690, 0, 290, 210, 320, 620, 1, 0b0001, 0, -1, true},
-    {4540, 1640, -6, 280, 205, 315, 600, 0, 0b0010, 150, 0, true},
-    {5330, 1690, 3, 265, 200, 305, 580, 1, 0b0001, 0, 0, true},
+    {3560, 1690, 0, 290, 210, 320, 620, 1, 0b0001, 0, -1, true},
+    {4680, 1640, -6, 280, 205, 315, 600, 0, 0b0010, 150, 0, true},
+    {4990, 2740, 3, 265, 200, 305, 580, 1, 0b0001, 0, 0, true},   // (on the top street)
     // The bathhouse, its door to the pool.
     {3735, -665, 90, 168, 145, 250, 425, 0, 0b0010, 0, 0, true, House::kBath},
     // The hollow, by the bridge: a bunkhouse for the hunters who pass through,
@@ -335,7 +354,17 @@ constexpr House kHouses[] = {
     {13330, 11680, 24, 130, 108, 165, 330, 1, 0b0001, 0, 0, true, House::kFelyne, true},
     {14310, 14740, -78, 138, 112, 172, 350, 0, 0b0010, 0, 0, true, House::kFelyne, true},
     {14080, 15110, 197, 128, 108, 165, 335, 1, 0b0001, 0, 0, true, House::kFelyne, true},
+    // The top street: a family's home, a hunters' cottage and two Felyne homes
+    // by the slope; and the third cottage, at the upper street's east end.
+    // (In the lane's bend a step along is far less up here: 1650 of them are 780.)
+    {3120, 2930, 8, 290, 210, 325, 640, 0, 0b0010, 170, 0, true},
+    {4150, 2730, -5, 212, 195, 285, 540, 1, 0b0001, 0, 0, true, House::kCottage},
+    {5430, 1690, 4, 205, 190, 280, 560, 0, 0b0010, 120, 0, true, House::kCottage},
+    {1050, 2730, 12, 134, 110, 168, 345, 1, 0b0001, 0, 0, true, House::kFelyne},
+    {1470, 2760, -9, 130, 108, 165, 330, 0, 0b0010, 0, 0, true, House::kFelyne},
 };
+constexpr std::size_t kBathhouse = 9;
+static_assert(kHouses[kBathhouse].kind == House::kBath);
 
 // The hollow (the plan's later pockets: "homes on the new land on the shop
 // side", "a small bunkhouse", "a modest guesthouse"): two terraces of land
@@ -418,7 +447,8 @@ float dell(float s, float off) {
 float ground_only(float s, float off) {
     const float lane = row_at(s).p.y, edge = std::fabs(off);
     float y = lane - 5.0f;
-    y += rise(s) * std::clamp((off - foot(s)) / kBatter, 0.0f, 1.0f);                       // the terrace
+    y += rise(s) * std::clamp((off - foot(s)) / kBatter, 0.0f, 1.0f);                       // the terraces
+    y += top_rise(s) * std::clamp((off - top_foot(s)) / (top_brink(s) - top_foot(s)), 0.0f, 1.0f);
     y -= smooth(220.0f, 520.0f, -off) * 25.0f * smooth(500.0f, 900.0f, std::fabs(s - kYardAt));  // falls away to the south
     y += smooth(kPathHalf, 420.0f, edge) * smooth(600.0f, 900.0f, std::fabs(s - kYardAt) + (off > 0.0f ? 600.0f : 0.0f)) * (12.0f * std::sin(s / 170.0f + off / 260.0f) + 8.0f * std::sin(off / 130.0f - s / 330.0f));
     y -= dell(s, off);
@@ -435,7 +465,7 @@ float bath_water(const Pool &q) { return bath_rim(q) - 15.0f; }
 float ground_at(float s, float off) {
     float y = ground_only(s, off);
     for (const House &h : kHouses) {
-        if ((h.off > foot(h.s)) != (off > foot(s) + kBatter * 0.5f)) continue;
+        if (h.hollow || street(h.s, h.off) != street(s, off)) continue;
         const float ds = std::max(0.0f, std::fabs(s - h.s) - h.half_length), da = std::max(0.0f, std::fabs(off - h.off) - h.half_width);
         y = std::lerp(ground_only(h.s, h.off), y, smooth(40.0f, 230.0f, std::hypot(ds, da)));
     }
@@ -510,12 +540,15 @@ public:
             if (h.hollow) {
                 veil(p, h.half_length + (h.lean_to != 0 ? 240.0f : 100.0f), h.half_width + (h.kind == House::kGuest || h.kind == House::kBunk ? 120.0f : 70.0f), h.ridge + 30.0f);
                 if (h.kind == House::kFelyne) felyne_things(p, h);
-            } else if (h.low()) m_.screen(p.at(-h.half_length - 60.0f, 0, 0), p.at(h.half_length + 60.0f, 0, 0), p.o.y + h.ridge + 20.0f);
+            } else if (h.fades) veil(p, h.half_length + 100.0f, h.half_width + 100.0f, h.ridge + 30.0f);
+            else if (h.low()) m_.screen(p.at(-h.half_length - 60.0f, 0, 0), p.at(h.half_length + 60.0f, 0, 0), p.o.y + h.ridge + 20.0f);
+            if (!h.hollow && h.kind == House::kFelyne) felyne_things(p, h);
             house(h);
             m_.seen(0);
         }
         belongings();
         hollow();
+        top_street();
         bath();
         grounds();
         for (const Cascade &q : kCascades) cascade(q);
@@ -596,17 +629,23 @@ private:
             o.push_back(-(w + kPathHalf) * 0.5f);
             o.push_back(-kPathHalf);
             o.push_back(kPathHalf);
-            const float f = stair_foot(s), e = foot(s), top = brink(s), left = b - top;
+            const float f = stair_foot(s), e = foot(s), top = brink(s), left = two_streets(s) - top;
             for (int k = 0; k <= 5; ++k) o.push_back(std::lerp(f, e, static_cast<float>(k) / 5.0f));
             o.push_back(top);
-            const float in = std::min(50.0f, left * 0.2f), out = std::min(290.0f, left * 0.75f);
+            const float in = std::min(50.0f, left * 0.2f), out = std::min(290.0f, left * 0.3f);
             o.push_back(top + in);
-            for (int k = 0; k <= 6; ++k) o.push_back(std::lerp(top + out, b, static_cast<float>(k) / 6.0f));
+            o.push_back(top + out);
+            const float f2 = stair_foot(kStairs[2], s), e2 = top_foot(s), top2 = top_brink(s), left2 = b - top2;
+            for (int k = 0; k <= 5; ++k) o.push_back(std::lerp(f2, e2, static_cast<float>(k) / 5.0f));
+            o.push_back(top2);
+            o.push_back(top2 + std::min(50.0f, left2 * 0.2f));
+            for (int k = 0; k <= 6; ++k) o.push_back(std::lerp(top2 + std::min(290.0f, left2 * 0.5f), b, static_cast<float>(k) / 6.0f));
             return o;
         };
         constexpr std::size_t kPathColumn = kSouth, kStairColumn = kSouth + 2u, kWallColumn = kSouth + 7u, kUpperPath = kSouth + 9u;
-        const auto stair_at = [](std::size_t j) {
-            return std::any_of(std::begin(kStairs), std::end(kStairs), [&](const Stair &q) { const auto [a, b] = stair_rows(q); return static_cast<int>(j) >= a && static_cast<int>(j) < b; });
+        constexpr std::size_t kStair2 = kSouth + 11u, kWall2 = kSouth + 16u, kTopPath = kSouth + 18u;
+        const auto stair_at = [](std::size_t j, int from) {
+            return std::any_of(std::begin(kStairs), std::end(kStairs), [&](const Stair &q) { const auto [a, b] = stair_rows(q); return q.from == from && static_cast<int>(j) >= a && static_cast<int>(j) < b; });
         };
         std::vector<std::vector<Vec>> at;
         for (const Row &r : rs) {
@@ -618,16 +657,21 @@ private:
         for (std::size_t j = 0; j + 1u < at.size(); ++j)
             for (std::size_t c = 0; c + 1u < columns; ++c) {
                 const Vec &a = at[j][c], &b = at[j + 1u][c], &d = at[j][c + 1u], &e = at[j + 1u][c + 1u];
-                if (c >= kStairColumn && c <= kWallColumn && stair_at(j)) {
+                if (c >= kStairColumn && c <= kWallColumn && stair_at(j, 0)) {
                     if (c == kStairColumn) steps(a, b, at[j + 1u][kWallColumn + 1u], at[j][kWallColumn + 1u]);
                     continue;
                 }
-                if (c == kWallColumn && e.y - b.y > 30.0f) { retaining(a, b, e, d, rs[j].s, rs[j + 1u].s); continue; }
+                if (c >= kStair2 && c <= kWall2 && stair_at(j, 1)) {
+                    if (c == kStair2) steps(a, b, at[j + 1u][kWall2 + 1u], at[j][kWall2 + 1u]);
+                    continue;
+                }
+                if ((c == kWallColumn || c == kWall2) && e.y - b.y > 30.0f) { retaining(a, b, e, d, rs[j].s, rs[j + 1u].s); continue; }
                 if (c == kBankColumn && std::max(d.y - a.y, e.y - b.y) > 30.0f) { retaining(a, b, e, d, rs[j].s, rs[j + 1u].s); continue; }
                 const auto covered = [](const Vec &p) { const auto [u, v] = on_way(p); return u > 5.0f && u < kTierLong * kGreat - 8.0f && v > kPadOut + 8.0f && v < kTerraceOut - 8.0f; };
                 if (!(c < kBankColumn && covered(a) && covered(b) && covered(d) && covered(e))) floor(a, b, e, d);
-                const float l = shade(a, b, d);
-                if (c == kPathColumn || (c == kUpperPath && rs[j].s > 480.0f && rs[j + 1u].s < length() - 200.0f)) {
+                float l = shade(a, b, d);
+                if (c > kWall2) l = std::lerp(l, 0.98f, 0.6f);   // the slope's snow: lit cell by cell it was all facets
+                if (c == kPathColumn || ((c == kUpperPath || (c == kTopPath && rs[j].s > 1000.0f)) && rs[j].s > 480.0f && rs[j + 1u].s < length() - 200.0f)) {
                     const float u0 = rs[j].s / 300.0f, u1 = rs[j + 1u].s / 300.0f;
                     m_.quad(kPath, {a, u0, 1, l}, {b, u1, 1, l}, {e, u1, 0, l}, {d, u0, 0, l});
                     continue;
@@ -691,10 +735,11 @@ private:
     // A sheet over the ground, a little above it.
     void patch(float s, float off, float size) {
         // Not over the terrace's edge, the stairs or the upper street.
-        if (std::fabs(off - foot(s)) < size * 0.5f + 40.0f || std::fabs(off - brink(s) - 170.0f) < 100.0f + size * 0.42f || on_stair(s, off, size * 0.5f)) return;
+        if (std::fabs(off - foot(s)) < size * 0.5f + 40.0f || std::fabs(off - brink(s) - 170.0f) < 100.0f + size * 0.42f || std::fabs(off - top_foot(s)) < size * 0.5f + 40.0f || on_stair(s, off, size * 0.5f)) return;
         // Not where the ground is snow already: its grey rim drew rings on the white.
         blot(size, static_cast<int>(s + off), [&](float a, float b) { return place(s + a, off + b); }, [&](float a, float b) { return off + b > snow_line(s + a) + 40.0f; });
     }
+    float blot_light_ = 1.0f;
     template <class At> void blot(float size, int seed, const At &at) { blot(size, seed, at, [](float, float) { return false; }); }
     template <class At, class White> void blot(float size, int seed, const At &at, const White &white) {
         constexpr int n = 5;
@@ -705,7 +750,7 @@ private:
             const float u = static_cast<float>(i) / n, v = static_cast<float>(j) / n;
             Vec p = at((u - 0.5f) * size, (v - 0.5f) * size);
             p.y = on_ground(p) + 5.0f;
-            return Corner{p, std::lerp(blot.u0, blot.u1, u), std::lerp(blot.v0, blot.v1, v), 1.0f};
+            return Corner{p, std::lerp(blot.u0, blot.u1, u), std::lerp(blot.v0, blot.v1, v), blot_light_};
         };
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < n; ++j)
@@ -754,13 +799,17 @@ private:
         }
     }
     // The rail along its edge, the stairs' sides, and what stops the hunter.
-    void terrace() {
-        const auto top = [&](float s, float in) { Vec p = place(s, brink(s) + in); p.y = on_ground(p); return p; };
+    void terrace() { terrace_edge(0); terrace_edge(1); }
+    void terrace_edge(int from_street) {
+        const float starts = from_street == 0 ? 300.0f : 1080.0f;   // where it is high enough for a rail
+        const auto edge = [&](float s) { return from_street == 0 ? brink(s) : top_brink(s); };
+        const auto top = [&](float s, float in) { Vec p = place(s, edge(s) + in); p.y = on_ground(p); return p; };
         const auto &rs = rows();
         // Open where the stairs come up.
         std::vector<std::pair<float, float>> runs;
-        float from = rs.front().s;
+        float from = from_street == 0 ? rs.front().s : 1000.0f;
         for (const Stair &q : kStairs) {
+            if (q.from != from_street) continue;
             const auto [a, b] = stair_rows(q);
             runs.emplace_back(from, rs[static_cast<std::size_t>(a)].s);
             from = rs[static_cast<std::size_t>(b)].s;
@@ -768,7 +817,7 @@ private:
         runs.emplace_back(from, length() - kPalisadeIn);
         for (const auto &[a, b] : runs) {
             std::vector<Vec> posts;
-            const float first = std::max(a, 300.0f);
+            const float first = std::max(a, starts);
             const int n = std::max(1, static_cast<int>(std::lround((b - first) / 200.0f)));
             for (int k = 0; k <= n; ++k) posts.push_back(top(std::lerp(first, b, static_cast<float>(k) / static_cast<float>(n)), 12.0f));
             post_rail(posts);
@@ -776,14 +825,16 @@ private:
             for (int k = 0; k < m; ++k)
                 for (const float in : {-kBatter - 12.0f, 18.0f}) {
                     const float s0 = std::lerp(a, b, static_cast<float>(k) / static_cast<float>(m)), s1 = std::lerp(a, b, static_cast<float>(k + 1) / static_cast<float>(m));
-                    wall(place(s0, brink(s0) + in), place(s1, brink(s1) + in));
+                    wall(place(s0, edge(s0) + in), place(s1, edge(s1) + in));
                 }
         }
         for (const Stair &q : kStairs) {
+            if (q.from != from_street) continue;
             const auto [a, b] = stair_rows(q);
             for (const int side : {a, b}) {
                 const float s = rs[static_cast<std::size_t>(side)].s;
-                const Vec low = place(s, stair_foot(s)), high = place(s, brink(s));
+                const float at_foot = stair_foot(q, s), at_wall = stair_wall(q, s), at_head = stair_head(q, s);
+                const Vec low = place(s, at_foot), high = place(s, at_head);
                 std::vector<Vec> posts;
                 constexpr int n = 4;
                 for (int k = 0; k <= n; ++k) posts.push_back(low + (high - low) * (static_cast<float>(k) / n));
@@ -792,15 +843,15 @@ private:
                 constexpr int m = 5;
                 for (int k = 0; k < m; ++k) {
                     const float t0 = static_cast<float>(k) / m, t1 = static_cast<float>(k + 1) / m;
-                    const auto ground = [&](float t) { Vec p = place(s, std::lerp(stair_foot(s), foot(s), t)); p.y -= 15.0f; return p; };
-                    const auto slope = [&](float t) { const Vec g = ground(t); Vec p = low + (high - low) * ((std::lerp(stair_foot(s), foot(s), t) - stair_foot(s)) / (brink(s) - stair_foot(s))); return Vec{g.x, p.y + 9.0f, g.z}; };
+                    const auto ground = [&](float t) { Vec p = place(s, std::lerp(at_foot, at_wall, t)); p.y -= 15.0f; return p; };
+                    const auto slope = [&](float t) { const Vec g = ground(t); Vec p = low + (high - low) * ((std::lerp(at_foot, at_wall, t) - at_foot) / (at_head - at_foot)); return Vec{g.x, p.y + 9.0f, g.z}; };
                     const Vec g0 = ground(t0), g1 = ground(t1), p0 = slope(t0), p1 = slope(t1);
                     const float u0 = 2.2f * t0, u1 = 2.2f * t1, l = side == a ? 0.72f : 0.84f;
                     const auto v = [](const Vec &g, const Vec &p) { return std::max(0.02f, 0.5f - (p.y - g.y) / 520.0f); };
                     m_.quad(kStone, {g0, u0, 0.5f, l * 0.85f}, {g1, u1, 0.5f, l * 0.85f}, {p1, u1, v(g1, p1), l}, {p0, u0, v(g0, p0), l});
                 }
                 m_.log(low + kUp * 6.0f, high + kUp * 6.0f, 10, 0.95f);
-                wall(low, place(s, brink(s) + 18.0f));
+                wall(low, place(s, at_head + 18.0f));
             }
         }
     }
@@ -1016,14 +1067,15 @@ private:
         for (const Stall &q : kStalls) trodden(q.s, q.off - 45.0f, 185.0f, 125.0f, kWorn);
         for (const Stair &q : kStairs) {
             const float s = (rows()[static_cast<std::size_t>(stair_rows(q).first)].s + rows()[static_cast<std::size_t>(stair_rows(q).second)].s) * 0.5f;
-            trodden(s, stair_foot(s) - 118.0f, 62.5f * static_cast<float>(q.cells) + 45.0f, 112.0f, kWorn);
+            trodden(s, stair_foot(q, s) - 118.0f, 62.5f * static_cast<float>(q.cells) + 45.0f, 112.0f, kWorn);
         }
-        for (std::size_t k = 0; k + 1u < std::size(kHouses); ++k) {   // from each door to its street
-            const House &h = kHouses[k];
+        for (const House &h : kHouses) {   // from each door to its street
+            if (h.low()) continue;
             const float panel = 2.0f * h.half_length / (h.half_length > 320.0f ? 3.0f : 2.0f);
             const float s = h.s - h.half_length + panel * (static_cast<float>(h.door) + 0.5f), front = h.off - h.half_width - h.porch;
-            const float street = h.off > 1000.0f ? brink(s) + 270.0f : kPathHalf;
-            trodden(s, (front + street) * 0.5f, 100.0f, std::max(90.0f, (front - street) * 0.5f + 60.0f), kWorn);
+            const int on = street(h.s, h.off);
+            const float way_by = on == 2 ? top_brink(s) + 270.0f : on == 1 ? brink(s) + 270.0f : kPathHalf;
+            trodden(s, (front + way_by) * 0.5f, 100.0f, std::max(90.0f, (front - way_by) * 0.5f + 60.0f), kWorn);
         }
         for (int k = 0; k < 2; ++k) {   // the stream's banks
             const std::vector<Vec> line = stream_line(k);
@@ -1630,13 +1682,17 @@ private:
         const House &f = kHouses[0], &k = kHouses[1];
         woodpile(f.s - f.half_length - 70.0f, f.off - 10.0f, f.turn + 90.0f, 6, 260.0f);
         // The hunters' gear bench by the wall, and the drying rail towards the yard.
-        const Spot b = spot(k.s - 10.0f, k.off - k.half_width - 50.0f, k.turn);
+        gear_bench(spot(k.s - 10.0f, k.off - k.half_width - 50.0f, k.turn));
+        drying_rail(spot(2390.0f, -700.0f, 12.0f));   // on the yard's far side
+    }
+    void gear_bench(const Spot &b) {
         m_.box(kWood, b.at(0, 52, 0), b.x * 95.0f, kUp * 5.0f, b.z * 26.0f, kPlanks, 1.0f);
         for (const float x : {-78.0f, 78.0f}) m_.box(kWood, b.at(x, 24, 0), b.x * 7.0f, kUp * 24.0f, b.z * 22.0f, kBark, 0.8f);
         m_.box(kCloth, b.at(-40, 64, 0), b.x * 26.0f, kUp * 8.0f, b.z * 15.0f, kSheet, 0.95f);
         m_.log(b.at(10, 62, -8), b.at(78, 62, 6), 5, 0.7f);
         block(b.o, b.x * 100.0f, b.z * 30.0f, 140);
-        const Spot d = spot(2390.0f, -700.0f, 12.0f);   // on the yard's far side
+    }
+    void drying_rail(const Spot &d) {
         for (const float x : {-120.0f, 120.0f}) {
             m_.log(d.at(x, -10, 0), d.at(x, 165, 0), 8, 0.9f);
             m_.log(d.at(x, 0, 45), d.at(x, 130, 0), 6, 0.8f);
@@ -1648,6 +1704,82 @@ private:
             m_.face(kCloth, d.at(x - 30, low, 5), d.at(x + 30, low, 5), d.at(x + 30, 158, 2), d.at(x - 30, 158, 2), kHide, 0.95f, 0.85f);
         }
         block(d.o, d.x * 135.0f, d.z * 24.0f, 200);
+    }
+    // ---- The top street ----
+    // A place by a house, by the house's own directions.
+    Spot beside(const Spot &p, float x, float z, float turn) const {
+        const float t = turn * 3.14159265f / 180.0f;
+        return {on_land(p.at(x, 0, z)), p.x * std::cos(t) - p.z * std::sin(t), p.x * std::sin(t) + p.z * std::cos(t)};
+    }
+    void bench(const Spot &p) {
+        m_.box(kWood, p.at(0, 34, 0), p.x * 74.0f, kUp * 4.0f, p.z * 22.0f, kPlanks, 0.95f);
+        for (const float a : {-54.0f, 54.0f}) m_.box(kWood, p.at(a, 14, 0), p.x * 7.0f, kUp * 17.0f, p.z * 18.0f, kBark, 0.8f);
+        block(p.o, p.x * 76.0f, p.z * 24.0f, 110);
+    }
+    void lamp(const Spot &p) {
+        m_.log(p.at(0, -15, 0), p.at(0, 226, 0), 7, 0.95f);
+        m_.log(p.at(-4, 214, 0), p.at(42, 214, 0), 4, 0.9f);
+        lantern(p.at(34, 188, 0));
+        block(p.o, p.x * 12.0f, p.z * 12.0f, 230);
+    }
+    void snowball(const Vec &c, float r) {
+        constexpr int nu = 9, nv = 6;
+        const auto at = [&](int i, int j) {
+            const float u = 6.2831853f * static_cast<float>(i) / nu, v = 3.14159265f * static_cast<float>(j) / nv;
+            const Vec n{std::sin(v) * std::cos(u), std::cos(v), std::sin(v) * std::sin(u)};
+            return Corner{c + Vec{n.x * r, n.y * r * 0.92f, n.z * r}, 0.1f + 0.03f * static_cast<float>(i), 0.1f + 0.03f * static_cast<float>(j), 0.78f + 0.22f * std::max(0.0f, dot(n, unit({0.35f, 0.85f, 0.4f}))), 0.04f * (1.0f - n.y)};
+        };
+        for (int i = 0; i < nu; ++i)
+            for (int j = 0; j < nv; ++j) m_.quad(kSnow, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    void snowman(const Spot &p) {
+        snowball(p.at(0, 28, 0), 40.0f);
+        snowball(p.at(0, 82, 0), 28.0f);
+        snowball(p.at(0, 122, 0), 19.0f);
+        for (const float x : {-7.0f, 7.0f}) m_.box(kWood, p.at(x, 127, 17), p.x * 2.4f, kUp * 2.4f, p.z * 2.0f, kBark, 0.12f);
+        for (const float y : {72.0f, 84.0f, 95.0f}) m_.box(kWood, p.at(0, y, 27), p.x * 2.6f, kUp * 2.6f, p.z * 2.0f, kBark, 0.12f);
+        const Tint carrot{0.9f, 0.25f, -0.4f};
+        for (const float a : {-3.0f, 3.0f}) tinted(p.at(a, 118, 17), p.at(-a, 122, 17), p.at(0, 119, 38), p.at(0, 119, 38), carrot);
+        for (const float e : {-1.0f, 1.0f}) {
+            m_.log(p.at(e * 24, 88, 2), p.at(e * 62, 112, 8), 2.4f, 0.8f);
+            m_.log(p.at(e * 52, 106, 7), p.at(e * 60, 96, 12), 1.8f, 0.8f);
+        }
+        m_.box(kWood, p.at(0, 140, 0), p.x * 21.0f, kUp * 2.0f, p.z * 21.0f, kPlanks, 0.7f);   // its hat, a bucket's lid and the bucket
+        m_.box(kWood, p.at(0, 153, 0), p.x * 13.0f, kUp * 13.0f, p.z * 13.0f, kPlanks, 0.8f);
+        block(p.o, p.x * 32.0f, p.z * 32.0f, 170);
+    }
+    void top_street() {
+        const Spot family = stand_of(kHouses[19]), other = stand_of(kHouses[8]), cottage = stand_of(kHouses[20]), east = stand_of(kHouses[21]);
+        woodpile(beside(family, -372.0f, -20.0f, 90.0f), 6, 260.0f);
+        woodpile(beside(other, 345.0f, -30.0f, 90.0f), 5, 240.0f);
+        washing(beside(other, -470.0f, 60.0f, 8.0f));
+        gear_bench(beside(cottage, -100.0f, 245.0f, 0.0f));
+        drying_rail(beside(cottage, -390.0f, 20.0f, 84.0f));
+        gear_bench(beside(east, 105.0f, 240.0f, 0.0f));
+        snowman(low_spot(15850.0f, 9210.0f, -24.0f));
+        sled(low_spot(16010.0f, 8720.0f, 14.0f));
+        bench(spot(kLaneTopSeat, top_brink(kLaneTopSeat) + 66.0f, 0.0f));
+        for (const auto &[s, in] : {std::pair{1000.0f, 330.0f}, {2480.0f, 330.0f}, {4040.0f, 45.0f}, {5480.0f, 330.0f}}) lamp(spot(s, top_brink(s) + in, 0.0f));
+        // Snow over the path's edges, whose grass looked mown out of the white.
+        int seed = 4100;
+        blot_light_ = 0.98f;
+        for (const float in : {50.0f, 290.0f})
+            for (float s = 1040.0f; s < length() - 230.0f; s += 125.0f, ++seed) {
+                const float o = top_brink(s) + in + 26.0f * hash(seed) - 13.0f;
+                blot(150.0f + 60.0f * hash(seed + 700), seed, [&](float a, float b) { return place(s + a, o + b); }, [&](float a, float b) { const float d = o + b - top_brink(s + a); return d < 34.0f || d > 306.0f; });
+            }
+        // And round the trodden ground before each door.
+        for (const House &h : kHouses) {
+            if (h.hollow || street(h.s, h.off) != 2) continue;
+            const float panel = 2.0f * h.half_length / (h.half_length > 320.0f ? 3.0f : 2.0f), s = h.s - h.half_length + panel * (static_cast<float>(h.door) + 0.5f);
+            const float front = h.off - h.half_width - h.porch, way_by = top_brink(s) + 270.0f, off = (front + way_by) * 0.5f, across = std::max(90.0f, (front - way_by) * 0.5f + 60.0f);
+            for (int k = 0; k < 12; ++k, ++seed) {
+                const float t = 6.2831853f * (static_cast<float>(k) + 0.4f * hash(seed)) / 12.0f, a = s + 100.0f * std::cos(t), o = off + across * std::sin(t);
+                if (o < top_brink(a) + 235.0f || o > front - 30.0f) continue;
+                blot(95.0f + 40.0f * hash(seed + 700), seed, [&](float x, float y) { return place(a + x, o + y); }, [&](float x, float y) { return std::hypot((a + x - s) / 100.0f, (o + y - off) / across) > 1.16f; });
+            }
+        }
+        blot_light_ = 1.0f;
     }
 
     // ---- The hot spring ----
@@ -1758,7 +1890,7 @@ private:
         for (int k = 0; k < 3; ++k) m_.box(kSnow, b.at(-40.0f + 24.0f * static_cast<float>(k), 50, 0), b.x * 10.0f, kUp * 5.0f, b.z * 14.0f, {0.1f, 0.1f, 0.3f, 0.3f}, 0.95f);   // towels
         block(b.o, b.x * 90.0f, b.z * 26.0f, 120);
         // The bathhouse's cloth, and a lantern by its door.
-        const House &h = kHouses[std::size(kHouses) - 1u];
+        const House &h = kHouses[kBathhouse];
         const Spot d = spot(h.s, h.off, h.turn);
         noren(d.at(-h.half_length * 0.5f, 212, h.half_width + 16.0f), d.x, 52, 74, 3, red);
         m_.log(d.at(-h.half_length * 0.5f - 62.0f, 214, h.half_width + 14.0f), d.at(-h.half_length * 0.5f + 62.0f, 214, h.half_width + 14.0f), 4, 0.9f);
@@ -2342,10 +2474,10 @@ private:
         const std::vector<ModelTriangle> pine = find({11500, 12620, 9180, 10390, -1120, 1000}), tall = find({10255, 11245, 8240, 9030, -790, 1180});
         const std::vector<ModelTriangle> tuft = find({10225, 10360, 10490, 10680, -535, -385}), reeds = find({9130, 9285, 9725, 10090, -735, -595});
         struct Tree { float s, off, size, turn; bool tall, walked; };
-        for (const Tree &t : {Tree{465, 720, 0.62f, 0.4f, false, true}, {1310, 1810, 0.8f, 5.4f, true, true}, {2690, 1560, 0.72f, 3.6f, false, true}, {2770, 1960, 0.8f, 1.2f, true, true},
-                              {4060, 1900, 0.72f, 0.9f, false, true},
-                              {430, 1330, 0.7f, 1.9f, false, true}, {240, 860, 0.6f, 3.1f, true, true}, {4100, 1500, 0.6f, 2.4f, false, true}, {4960, 1930, 0.75f, 4.4f, true, true},
-                              {4460, 1960, 0.55f, 5.2f, false, true}, {3240, 1970, 0.55f, 1.0f, false, true}})
+        for (const Tree &t : {Tree{465, 720, 0.62f, 0.4f, false, true}, {470, 1880, 0.8f, 5.4f, true, true}, {4570, 2990, 0.75f, 1.2f, true, true},
+                              {5400, 3020, 0.7f, 0.9f, false, true},
+                              {430, 1330, 0.7f, 1.9f, false, true}, {240, 860, 0.6f, 3.1f, true, true}, {1700, 3130, 0.6f, 2.4f, false, true}, {900, 2940, 0.72f, 4.4f, true, true},
+                              {3830, 3030, 0.55f, 5.2f, false, true}})
             stand(t.tall ? tall : pine, t.s, t.off, t.size, t.turn, 45.0f, t.walked);
         for (int k = 0; k < 34; ++k) {
             const float s = 250.0f + 148.0f * static_cast<float>(k) + 60.0f * hash(k), up = hash(k + 90) > 0.45f ? 1.0f : -1.0f;
@@ -3174,7 +3306,7 @@ std::vector<ExtraGroup> spring_groups(const std::vector<std::uint8_t> &second) {
 float stair_middle(int k) { const auto [a, b] = stair_rows(kStairs[k]); return (rows()[static_cast<std::size_t>(a)].s + rows()[static_cast<std::size_t>(b)].s) * 0.5f; }
 LanePlace lane_stair(int k, float up) {
     const float s = stair_middle(k);
-    const Vec p = place(s, std::lerp(stair_foot(s) - 60.0f, brink(s) + 170.0f, up));
+    const Vec p = place(s, std::lerp(stair_foot(kStairs[k], s) - 60.0f, stair_head(kStairs[k], s) + 170.0f, up));
     return {p.x, p.y, p.z};
 }
 LanePool lane_cascade(int k, int tier) { return {kCascades[k].s, tier == 0 ? kTierFront[0] : (kTierFront[tier] + kTierFront[tier + 1]) * 0.5f + 6.0f, kCascades[k].half, 0}; }
@@ -3228,6 +3360,7 @@ LanePlace lane_place(float along, float off) {
     return {p.x, p.y, p.z};
 }
 float lane_length() { return length(); }
+LanePlace lane_top(float along, float in) { return lane_place(along, top_brink(along) + in); }
 LanePlace lane_hollow(float x, float z) { return {x, hollow_y(x, z), z}; }
 LanePlace lane_down(float out) {   // along the stair to the hollow: 0 its head, 1 its foot
     return {kDownX, std::lerp(row_at(300.0f).p.y, kHollowHigh, out), std::lerp(kDownHead, kDownFoot, out)};
