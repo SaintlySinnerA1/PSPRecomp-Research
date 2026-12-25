@@ -822,3 +822,40 @@ reject missing captures on both sides and a console echo without a
 response. CTest passed 35/35 MHFU, 32/32 Coded Arms, 38/38 twice
 for the host, and 4/4 focused tests without write watching. All five
 builds passed the affected checks again after tightening landmarks.
+
+### 29. Cross-image function and symbol mapping (done 2026-12-25, 0998806)
+
+**For Opus.** [Commands and limitations](TESTING.md#cross-image-function-mapping).
+Use the private `build/map29/landmarks.tsv` in the research worktree
+to look up a stage, then check the live method at vtable offset 40
+before relying on its meaning. The adjacent `candidates.json` records
+the full map. No symbol files, game code or runtime dispatch changed.
+
+**Finding on 6d47056.** The 298 prepared overlays contain 55,805
+primary-code seeds. The scanner kept 12,006 return-terminated ranges.
+5,306 belong to 321 cross-image groups, 105 ambiguous. An exact-byte
+control found 4,043 candidates. These counts describe seeded ranges,
+which can be fragments. An example label propagated between lobby_task
+0x09AF0BB0 and game_sub 0x09C23528, a 456-byte exact match. A synthetic
+revision test and two copies of the US corpus exercised cross-set
+matching. No other retail version has been tested.
+
+**Helpful distinction.** The shared three-instruction getter has 568
+instances across the 267 stages and lobby_task, returning 172 distinct
+addresses. The known stage066 and stage139 functions at 0x09D63360
+return different pointers. The likely landmark method in stage066
+is instead at 0x09D63348. It returns the same numeric address as the
+one at 0x09D63360 in stage139, with five versus six explicit spots.
+Only 223 stages gave a unique plausible record layout. Moving every
+pointer by +4 or -4 gave zero hints in both controls. Empty lists,
+implicit exits and unfamiliar layouts can be missed. These hints do
+not prove that a particular method runs in the game.
+
+**Validation.** All 568 mapped pointer returns matched the independent
+reference over 18,176 cases per mode, normal and watched. Selecting
+the wrong owner failed at gpr[2] in both modes. Fixtures check changed
+constants, field offsets, call targets, delay slots, duplicate names,
+bad inputs and missing or ambiguous evidence. CTest passed 39/39 MHFU,
+34/34 Coded Arms, both host builds 40/40 and no-watch 5/5 focused.
+The final mapper tests passed in every build and both mapped suites
+passed again with cases grouped by owner.
