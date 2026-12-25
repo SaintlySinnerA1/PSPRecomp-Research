@@ -956,3 +956,46 @@ no-watch. In the research worktree, `node build/live31/recheck.js`
 replays 48 accepted samples and six exclusions from 17 clean runs.
 `inventory.json`, `verified.json` and `excluded.json` are private there.
 The 252 accepted samples from #30 still replay. Full dumps removed.
+
+### 32. Are the last 23 MHFU stages used? (done 2026-12-25, e62260a)
+
+**For Opus.** Retain all 267 registrations. Treat the remaining 23 as
+a reset value and likely unused slots in the US v1.01 release. No
+quest or Gallery owner turned up. Do not treat failed forced visits
+as ordinary gameplay regressions. [Repeat the usage checks](TESTING.md#stage-usage-and-unused-slots).
+No game or runtime changes.
+
+| Stage IDs | Evidence |
+| --- | --- |
+| 000 | The stage field is cleared in edit_task at 0x09A5F894 and game_task at 0x09A61BD8. On newgame at VBlanks 2400 through 8400, four samples showed ID 0 without a loaded stage. At 10400 and 12400 the house had ID 66 and overlay index 98. |
+| 086–087, 131–137, 170–175, 180–183 | All 19 share the same six-part scenery directory with zero offsets and sizes. This explains the null resource observed in #31. |
+| 198–200 | All three scenery packs match stage001 byte for byte. The Jungle quest control selected map 20, stage001. These copies have none of 001's map, scene or exit references. |
+
+**Independent evidence.** Only these 23 have identical 432-byte
+primary code after normalizing three address loads. None has listed
+landmarks or incoming exits, even counting flagged records and all
+selector alternatives. The standard field path at game_task
+0x09A62DDC adds 0x16B0 to the stage ID. For zero this would select
+the stage266 code overlay. There are exceptions to the ordinary pack
+path. Stage017 shares the empty pack but belongs to lobby row zero.
+Stage126 lacks a map entry but has distinct code, an exit and its own
+scenery. Neither is in this group.
+
+**Scope and controls.** game_sub 0x09CE4808 has 32 map rows covering
+243 distinct stages. The 403 quest records in archive entries 5342–5352
+select 29 maps covering 237 stages via record +0x1C. Gallery records
+at 0x09A61080 have stride 12. Kind at +4 separates 15 videos from 46
+in-engine scenes. The two stage fields at +8/+10 cover 44 stages.
+Gallery code at 0x09A5FDB8 selects one and writes GameSys+0x484.
+The main path at 0x0886A288 reads it. A video played without loading
+a stage. Three rendered scenes loaded 100, 096 and 117. Two normal
+quest starts selected 140 and 001. No forced redirects in these tests.
+
+The 5,456 historical logs containing overlay transitions covered 160
+distinct stages and none of the 23. Those logs include incomplete runs
+and are corroboration only. Downloads, unlisted script paths and other
+revisions remain outside the scan. Live coverage remains 244/267.
+Private reports in the research worktree are `build/live32/final.json`
+and `build/live32/controls.json`. The local corpus tests and five fresh
+headless runs passed. CTest passed MHFU 41/41, Coded Arms 36/36,
+both host builds 42/42 and focused no-watch 7/7.
