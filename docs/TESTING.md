@@ -442,6 +442,41 @@ before using those predictions for routing. A forced visit under an
 unrelated quest can supply a valid stage and the wrong selector.
 A loaded overlay alone never qualifies as a gameplay match.
 
+### Stage usage and unused slots
+
+The [stage usage checker](../profiles/mhfu/tools/stage_usage.js) compares
+the main executable, prepared overlays and matching US v1.01 archive.
+Set `$data` to the local DATA.BIN. Keep the detailed report private.
+
+```powershell
+node profiles/mhfu/tools/stage_usage.js $work $boot $data
+node profiles/mhfu/tools/stage_usage.js $work $boot $data --json
+node profiles/mhfu/tests/stage_usage.js $work $boot $data
+ctest --test-dir build/mhfu -R '^stage_usage$' --no-tests=error
+```
+
+The first command summarizes the evidence. The JSON adds one row per
+stage with map membership, packaged quest count, Gallery scene IDs,
+incoming exit references, scenery matches and the code comparison.
+The last two commands exercise the private corpus and synthetic
+fixtures respectively. The tool checks the exact input versions.
+It uses the profile's existing archive reader and writes no assets.
+
+A quest counts when its map lists the stage, even if that quest
+only uses part of the map. The Gallery has two possible stage fields
+per in-engine entry. Zero padding and prerecorded films contribute
+no stage references. Incoming references include flagged exits
+and selector alternatives as a conservative check.
+
+The checker compares stage code after masking only the address
+operands of two vtable loads and a table getter. It reports a
+placeholder only for the minimal template with no listed landmarks,
+incoming references, maps or Gallery scenes and corroborating
+resource evidence. The archive index uses the standard field loader.
+Other paths can choose different resources. The labels describe the
+packaged US game. They cannot exclude custom content, downloads or
+other code paths. Keep all overlays in the build.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Stage usage (2026-12-25).** [Check stage references and resources](docs/TESTING.md#stage-usage-and-unused-slots).
+The remaining 23 MHFU stages share a minimal code template. ID zero
+is used during reset, 19 have empty packs and three reuse stage 001
+scenery. No packaged quest map or Gallery scene references them.
+Keep the entries for compatibility. See research queue #32.
+
 **Stage inventory (2026-12-25).** [Identify all 267 MHFU tables](docs/TESTING.md#all-stage-tables-and-quest-specific-exits)
 using the main executable. Of the 44 missed by the layout scan, 11
 have flagged records, four use quest-specific exits and 29 have no
