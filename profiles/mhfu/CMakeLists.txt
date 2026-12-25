@@ -75,6 +75,7 @@ psprecomp_add_game(
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village
         mods/living_world/mhfu_lane.cpp       # the lower lane: homes on land of their own
+        mods/living_world/mhfu_village_ground.cpp # where the village's own ground stops
         mods/living_world/mhfu_canteen.cpp    # the Guild Hall's dining room, south of it
         host/mhfu_map_look.cpp   # the town maps' unbuilt sides, for the free camera
         host/mhfu_house_backs.cpp # the backs of Pokke's houses, for it

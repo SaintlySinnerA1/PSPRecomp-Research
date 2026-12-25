@@ -13,7 +13,7 @@
 //    for its per-frame state function (the PTMF at obj+0x68, called by
 //    ObjMgr_Update). Other objects of the class are untouched.
 //  * Mod memory: a heap in guest RAM above everything the game uses
-//    (0x0B000000-0x0BEBFFFF) for vectors, vtable copies and mod data.
+//    (0x0A400000-0x0BEBFFFF) for vectors, vtable copies and mod data.
 //
 // Everything here runs on the emulation thread.
 
@@ -70,6 +70,7 @@ void object_hooks_frame(psprecomp::Runtime &runtime);
 void remove_all_hooks(psprecomp::Runtime &runtime);
 
 // Mod memory in guest RAM: 16-byte aligned, zero-filled. 0 when full.
+inline constexpr std::uint32_t kModMemoryBase = 0x0A400000u;   // nothing of a game's is at or above this
 std::uint32_t mod_alloc(psprecomp::Runtime &runtime, std::uint32_t size);
 void mod_free(std::uint32_t address);
 std::uint32_t mod_memory_used();

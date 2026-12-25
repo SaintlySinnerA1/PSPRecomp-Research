@@ -537,7 +537,7 @@ private:
 bool floor_height(const GuestMemory &m, float x, float z, float near_y, float &out) {
     const std::uint32_t hits = m.load32(kFloorHitsPointer) - 8u;
     // A layout's own floor (mhfu_stage_edit.cpp) is in mod memory.
-    if (hits < 0x08800000u || (hits >= 0x0A000000u && (hits < 0x0B000000u || hits >= 0x0C000000u)) || m.load32(hits) != 0x53544948u) return false;
+    if (hits < 0x08800000u || (hits >= 0x0A000000u && (hits < 0x0A400000u || hits >= 0x0C000000u)) || m.load32(hits) != 0x53544948u) return false;
     const std::uint32_t mesh = m.load32(hits + 0x24u), end = hits + m.load32(hits + 4u);
     if (mesh <= hits || end <= mesh || (end - mesh) / kTriangleSize > 20000u) return false;
     // East of the village's wall is only the lower lane, and the village's
@@ -3041,7 +3041,7 @@ float wall_distance(const GuestMemory &m, float x, float y, float z) {
     static TriangleGrid grid(kWallsNear);
     float best = 1e9f;
     const std::uint32_t hits = m.load32(kWallHitsPointer) - 8u;
-    if (hits < 0x08800000u || hits >= 0x0C000000u || (hits >= 0x0A000000u && hits < 0x0B000000u) || m.load32(hits) != 0x53544948u) return best;
+    if (hits < 0x08800000u || hits >= 0x0C000000u || (hits >= 0x0A000000u && hits < 0x0A400000u) || m.load32(hits) != 0x53544948u) return best;
     const std::uint32_t first = m.load32(hits + 0x24u), end = hits + m.load32(hits + 4u);
     if (first <= hits || end <= first || (end - first) / kTriangleSize > 20000u) return best;
     if (end - first < kTriangleSize) return best;

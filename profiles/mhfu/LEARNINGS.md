@@ -6139,3 +6139,33 @@ The owner: "Pokke farm crashed the game". Every trip by the lift did, with the L
   each place the player can go needs a visit with the mods on. Now visited: the Farm and back, home, the kitchen, the hall and the Training School.
 
 Regression `village_farm`; its control is the build before the fix (five runs, all stopped).
+
+## 2026-12-24: The village's open edges
+
+Six photos of the owner's (the P key; the text beside each has the eye): a gap in the hills behind the pond, a bridge from nothing
+to nothing, the lift's posts ending in the air over a green sheet, a shop's side wall off its corner, no rails at the drops.
+
+- **Where the ground stops** is read from the model: `mhfu_village_ground.cpp` takes the edges of meshes 1 and 9 that only one
+  triangle has, as chains with their outward side. Round them `mhfu_lane.cpp` builds rock down from the edge (`skirt`), a valley floor
+  650 under it (`country`, `valley`), woods, the pond's far shore, the road past the sign and a spur of snow behind the two shops.
+  All of it is added; nothing of the game's own is moved or hidden.
+- **One mark for all that, `kMarkRound`:** drawn from the lane, and from the village once the camera is turned. Before, such
+  pieces were stored twice, once a side. **The rails, the lift's posts and the bridge's piers are always drawn.**
+- **Mod memory ran out, twice.** A village model of 9.96 MB found no room, and then *none* of the added pieces is there ("no mod
+  memory for the village model"). At 4.9 MB it did fit, and run `va3` ended in the read of 0x250 at 0x09ADB96C
+  as the village loaded: a person's record found no room (9.3 MB in armour, 5 in the model, of 14.75). The same run passes with the change (its control). Mod memory now has a
+  second part, 0x0A400000 to 0x0B000000, where blocks of 512 KB and more go (`host/mod/mod_heap.hpp`, unit test
+  `host_mod_heap`); below it is the renderer's patch scratch. **Lesson:** "it fits" is not enough; what comes after it must fit too.
+- **Test cameras:** `PSPRECOMP_MHFU_VIEWS=<file>`, lines "vblank ex ey ez tx ty tz". The owner's photos can be taken again from the
+  same eye. People the game's own camera does not see are left out.
+- `PSPRECOMP_MHFU_ROUND=0` leaves all of it out, to compare. With the game's own camera (`PSPRECOMP_MHFU_MOUSE_CAMERA=0`), 21
+  pictures on a walk through the village: on against off differs as much as two runs with it on (the crowd), but for the rails.
+- **Cost:** 142,000 triangles in the added model (123,600 before). Unthrottled, with the camera turned, a vblank takes 8.1 and 8.2 ms
+  against 7.5 without; loading 0.67 to 0.73 s against 0.70.
+- **Photos "NOT written":** Windows' Controlled folder access keeps programs it does not know out of Documents (event 1123) until the user allows them. Not ours to fix.
+- The red mark over some heads is the game's own pointer for whoever can be talked to.
+
+**`field_capture` is a matter of luck.** It failed in the sweep and twice after it, having passed in the sweeps before. The same starts of
+the hunt (`PSPRECOMP_HUNT` 12740 to 13040, six each) on the build before and on this one: 4 of 6 pass on both. One fight that
+failed and one that passed came out line for line the same on both builds. Where it fails, the trap lies and the monster never steps on it.
+**Lesson:** starts from 12600 to 12630 all begin at vblank 12649; six runs there were not six samples.

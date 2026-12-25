@@ -6,10 +6,12 @@
 #include "mhfu_lane.hpp"
 
 #include "mhfu_map_parts.hpp"
+#include "mhfu_village_ground.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -77,6 +79,13 @@ public:
         for (const int k : {0, 1, 2, 0, 2, 3}) part->indexes.push_back(static_cast<std::uint16_t>(base + k));
         triangles += 2;
     }
+    void triangle(const Material &m, const Corner &a, const Corner &b, const Corner &c) {
+        quad(m, a, b, c, c);
+        Part &part = parts_[{m.mesh, m.number, seen_}].parts.back();
+        part.vertices.resize(part.vertices.size() - 12u);
+        part.indexes.resize(part.indexes.size() - 3u);
+        --triangles;
+    }
     // A flat face with a part of a texture on it: a at (u0, v1), b along u, d along v.
     void face(const Material &m, const Vec &a, const Vec &b, const Vec &c, const Vec &d, const Rect &r, float low, float high) {
         quad(m, {a, r.u0, r.v1, low}, {b, r.u1, r.v1, low}, {c, r.u1, r.v0, high}, {d, r.u0, r.v0, high});
@@ -119,15 +128,13 @@ public:
                     out.back().material_mesh = mesh;
                     continue;
                 }
-                const Plane side = seen == kFromLane ? Plane{1, 0, 0, kLaneSide} : seen == kFromVillage ? Plane{-1, 0, 0, -kLaneSide} : Plane{};
-                out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, side, {}, seen == 0 ? 0u : seen == kFromLane ? kMark : kMarkTurned));
+                out.push_back(faced_group(mesh_, material, p.vertices, p.indexes, seen == kRound ? Plane{1, 0, 0, kLaneSide} : Plane{}, {}, seen == kRound ? kMarkRound : 0u));
                 out.back().material_mesh = mesh;
             }
     }
-    // What is made from here on is drawn: always (0), only while the eye is on
-    // the lane's side, or from the village's side only while the player has
-    // turned the camera from the game's own view.
-    static constexpr int kFromLane = 1, kFromVillage = 2;
+    // What is made from here on is drawn always (0), or from the village's side
+    // only while the player has turned the camera from the game's own view.
+    static constexpr int kRound = 1;
     static constexpr float kLaneSide = 13300.0f;
     void seen(int how) { seen_ = how; }
     // Or as a screen fence from a to b (kMarkScreen).
@@ -427,7 +434,8 @@ constexpr int kWayWares[] = {3, 4, 2};   // of the stalls down the great steps
 
 class Builder {
 public:
-    Builder(const Bytes &pmo, Lane &out) : m_(pmo), out_(out) {}
+    Builder(const Bytes &pmo, Lane &out) : m_(pmo), out_(out), village_(pmo) { ground_ = &village_; }
+    ~Builder() { ground_ = nullptr; }
 
     void build(const Bytes &pmo) {
         land();
@@ -458,6 +466,12 @@ public:
         bridge();
         edge_walls();
         below();
+        valley();
+        spur();
+        if (with_round()) guard_rails();
+        road_on();
+        if (with_round()) lift_posts();
+        if (std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr) std::fprintf(stderr, "[lane] %d triangles before the range\n", m_.triangles);
         range(pmo);
         m_.finish(out_.groups);
         out_.houses = static_cast<int>(std::size(kHouses));
@@ -564,7 +578,9 @@ private:
         for (std::size_t j = at.size(); j-- > 0u;) rim.emplace_back(at[j].back(), uphill(rs[j]));
         for (std::size_t c = columns - 1u; c-- > 1u;) rim.emplace_back(at.front()[c], rs.front().along * -1.0f);
         struct Ring { float out, down, v, light; };
-        static constexpr Ring rings[] = {{0, 0, 0.02f, 0.85f}, {45, 150, 0.45f, 0.7f}, {70, 420, 0.98f, 0.5f}, {60, 420, 0.3f, 0.5f}, {110, 900, 0.75f, 0.32f}, {60, 1700, 0.35f, 0.16f}, {0, 2700, 0.7f, 0.05f}};
+        // The texture at one size all the way: its rock (the upper half) and,
+        // once, the moss under it; more of that made a layer cake.
+        static constexpr Ring rings[] = {{0, 0, 0.02f, 0.85f}, {45, 150, 0.42f, 0.72f}, {72, 280, 0.8f, 0.62f}, {66, 400, 0.46f, 0.58f}, {105, 560, 0.04f, 0.52f}, {90, 720, 0.46f, 0.46f}, {130, 890, 0.04f, 0.4f}, {112, 1070, 0.48f, 0.34f}, {120, 1300, 0.03f, 0.27f}, {80, 1700, 0.48f, 0.17f}, {0, 2700, 0.03f, 0.05f}};
         float run = 0.0f;
         for (std::size_t k = 0; k < rim.size(); ++k) {
             const auto &[p, outward] = rim[k];
@@ -576,7 +592,6 @@ private:
             };
             const float close = k + 1u == rim.size() ? 0.0f : next;
             for (std::size_t r = 0; r + 1u < std::size(rings); ++r) {
-                if (r == 2u) continue;  // the texture starts again
                 Corner a = point(p, outward, rings[r], run), b = point(q, outward2, rings[r], close), c = point(q, outward2, rings[r + 1u], close), d = point(p, outward, rings[r + 1u], run);
                 b.u = c.u = next;
                 m_.quad(kRock, a, b, c, d);
@@ -1890,7 +1905,7 @@ private:
                     const float x = (c.x - foot.x) * size, z = (c.z - foot.z) * size;
                     q[k] = {{to.x + x * cs + z * sn, to.y + (c.y - low) * size, to.z - x * sn + z * cs}, c.u, c.v, light * static_cast<float>(c.colour & 15u) / 15.0f};
                 }
-                m_.quad(kTree, q[0], q[1], q[2], q[2]);
+                m_.triangle(kTree, q[0], q[1], q[2]);
             }
         };
         const auto stand = [&](const std::vector<ModelTriangle> &plant, float s, float off, float size, float turn, float sink, bool walked) {
@@ -1918,6 +1933,7 @@ private:
             if (std::any_of(std::begin(kHouses), std::end(kHouses), [&](const House &h) { return std::fabs(s - h.s) < h.half_length + 60.0f && off > h.off - h.half_width - h.porch - 40.0f; })) continue;
             stand(k % 4 == 0 ? reeds : tuft, s, off, 0.8f + 0.5f * hash(k + 7), 6.28f * hash(k + 3), 4.0f, false);
         }
+        if (std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr) std::fprintf(stderr, "[lane] %d triangles before the woods; a pine %zu, a tall one %zu\n", m_.triangles, pine.size(), tall.size());
         woods([&](const Vec &to, float high, float turn, bool other) { stand_at(other ? tall : pine, to, high / 2000.0f, turn, 0.95f); });
     }
 
@@ -1950,13 +1966,22 @@ private:
         bool own_sky = false;
         for (const Corner *q : {&a, &b, &c, &d}) {
             const float w = std::atan2(q->p.x - 10500.0f, 10000.0f - q->p.z) * 57.29578f;
-            own_sky |= w > -85.0f && w < 88.0f;
+            own_sky |= (w > -85.0f && w < 88.0f) || by_village(q->p.x, q->p.z);
         }
         if (!own_sky) { m_.quad(m, a, b, c, d); return; }
-        for (const int how : {Maker::kFromLane, Maker::kFromVillage}) { m_.seen(how); m_.quad(m, a, b, c, d); }
+        m_.seen(Maker::kRound);
+        m_.quad(m, a, b, c, d);
         m_.seen(0);
     }
+    // The village's own surroundings: its views keep what the game shows there.
+    static constexpr float kApronX = 6600.0f, kApronZ = 5400.0f, kApronStep = 175.0f;
+    static constexpr int kApronAcross = 41, kApronDown = 52;
+    static bool by_village(float x, float z) { return x < kApronX + kApronStep * kApronAcross && z < kApronZ + kApronStep * kApronDown && x > kApronX - 1.0f && z > kApronZ - 1.0f; }
     static float country(float x, float z) {
+        const float y = wild(x, z);
+        return ground_ != nullptr ? by_the_village(x, z, y) : y;
+    }
+    static float wild(float x, float z) {
         const float d = away(x, z), down = smooth(1500.0f, 15500.0f, d);
         const float rough = std::min(1.0f, 0.12f + d / 7000.0f) * (1.0f - 0.55f * smooth(14000.0f, 19000.0f, d));
         // Far out it rises again: a ridge behind the range's copies, so that no
@@ -2012,7 +2037,8 @@ private:
             for (float z = 3500.0f; z < 22500.0f; z += 235.0f) {
                 ++k;
                 const Vec at{x + 200.0f * pick(0) - 100.0f, 0, z + 200.0f * pick(1) - 100.0f};
-                if (at.x < 13550.0f && at.z < 14300.0f) continue;   // the village's own valley
+                if (by_village(at.x, at.z)) { village_tree(at, pick(2), pick(3), pick(4), pick(5), 6.28f * pick(6), k % 2 == 0, pine_at); continue; }
+                if (at.x < 13550.0f && at.z < 14300.0f) continue;
                 const float d = away(at.x, at.z), clearing = std::sin(at.x / 830.0f + 1.7f * std::sin(at.z / 1210.0f)) + 0.8f * std::sin(at.z / 690.0f - at.x / 1530.0f);
                 if (pick(2) < 0.12f + smooth(1500.0f, 7000.0f, d) * 0.72f || clearing > 1.7f || d > 11500.0f || over_land(at)) continue;
                 Vec foot_at = at;
@@ -2028,7 +2054,8 @@ private:
     }
     void below() {
         // Rings round the bridge's end, from the bearing the village's views end at.
-        constexpr int nr = 39, nb = 84;
+        // On round behind the village as well, out to where its own mountains stand.
+        constexpr int nr = 39, nb = 84, round = 112;
         constexpr float from = 0.197f, to = 4.92f;   // clockwise from north
         const auto node = [&](int r, int b) {
             const float w = std::lerp(from, to, static_cast<float>(b) / nb), d = 350.0f * static_cast<float>(r) + 33.0f * static_cast<float>(r * r) + (r == 0 ? 0.0f : 60.0f * std::sin(5.0f * w + static_cast<float>(r)));
@@ -2036,8 +2063,10 @@ private:
             return Vec{x, country(x, z), z};
         };
         for (int r = 0; r < nr; ++r)
-            for (int b = 0; b < nb; ++b) {
+            for (int b = 0; b < round; ++b) {
+                if (b >= nb && r >= 18) continue;
                 const Vec p[4] = {node(r, b), node(r + 1, b), node(r + 1, b + 1), node(r, b + 1)};
+                if (std::all_of(std::begin(p), std::end(p), [](const Vec &q) { return by_village(q.x, q.z); })) continue;   // valley() has it
                 const float d = away(p[0].x, p[0].z);
                 const float tile = d < 3600.0f ? 425.0f : d < 7500.0f ? 1700.0f : 3400.0f;
                 Corner c[4];
@@ -2060,6 +2089,311 @@ private:
                     far_piece(kMountain, c[0], c[1], c[2], c[3]);
                 } else far_piece(kGrass, c[0], c[1], c[2], c[3]);
             }
+    }
+    // ---- Under and round the village ----
+    // Its ground stops at cut edges, with sky under them (the owner's photos,
+    // 2026-12-24). From each edge rock goes on down, to a valley floor that
+    // follows the edges some way under them and runs out into the country.
+    static constexpr float kValleyDeep = 650.0f;
+    // The road past the sign ended at a cliff: on it goes, down the hill.
+    static constexpr Vec kRoad[] = {{10640, 6, 12770}, {10690, -34, 13120}, {10790, -120, 13520}, {10960, -250, 13960}, {11060, -420, 14460}};
+    static std::pair<float, float> road_near(float x, float z) {   // how far, and its height there
+        float near = 1e9f, y = 0.0f;
+        for (std::size_t k = 0; k + 1u < std::size(kRoad); ++k) {
+            const Vec a = kRoad[k], d = kRoad[k + 1u] - a;
+            const float t = std::clamp(((x - a.x) * d.x + (z - a.z) * d.z) / (d.x * d.x + d.z * d.z), 0.0f, 1.0f), h = std::hypot(x - a.x - d.x * t, z - a.z - d.z * t);
+            if (h < near) { near = h; y = a.y + d.y * t; }
+        }
+        return {near, y};
+    }
+    // The pond under the hunter's house (the second model's, at -880): how far
+    // out of its water, inside it less than 0.
+    static float pond_out(float x, float z) {
+        static constexpr float shore[][2] = {{7655, 10431}, {7749, 9988}, {8158, 9955}, {8444, 9871}, {8617, 9993}, {8877, 10057}, {9125, 10072}, {9534, 10141}, {9902, 10070}, {9996, 10217}, {10105, 10522}, {9552, 10682}, {9490, 11223}, {8999, 11156}, {8533, 11036}, {7980, 10736}};
+        float near = 1e9f;
+        bool in = false;
+        for (std::size_t k = 0, j = std::size(shore) - 1u; k < std::size(shore); j = k++) {
+            const float *a = shore[k], *b = shore[j], dx = b[0] - a[0], dz = b[1] - a[1];
+            const float t = std::clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0.0f, 1.0f);
+            near = std::min(near, std::hypot(x - a[0] - dx * t, z - a[1] - dz * t));
+            if ((a[1] > z) != (b[1] > z) && x < dx * (z - a[1]) / dz + a[0]) in = !in;
+        }
+        return in ? -near : near;
+    }
+    static float by_the_village(float x, float z, float y) {
+        const auto [near, edge] = ground_->edge_near(x, z);
+        if (near < 2600.0f) {
+            const float rough = 60.0f * std::sin(x / 210.0f + 1.3f * std::sin(z / 330.0f)) + 45.0f * std::sin(z / 170.0f - x / 390.0f);
+            y = std::lerp(edge - kValleyDeep + rough * smooth(0.0f, 400.0f, near), y, smooth(250.0f, 2600.0f, near));
+        }
+        // Wooded hills beyond the pond, where the village's own hillsides leave a gap.
+        struct Hill { float x, z, high, wide; };
+        static constexpr Hill hills[] = {{8850, 12500, 1500, 620}, {7150, 12250, 1700, 720}, {8050, 13300, 1250, 800}, {6500, 7000, 900, 900}};
+        for (const Hill &h : hills) {
+            const float a = (x - h.x) / h.wide, b = (z - h.z) / h.wide;
+            y += h.high * (1.0f + 0.12f * std::sin(x / 260.0f + z / 410.0f)) * std::exp(-a * a - b * b);
+        }
+        if (const float out = pond_out(x, z); out < 700.0f) y = out < 0.0f ? std::min(y, -900.0f + out) : std::lerp(-868.0f + 0.12f * out, y, smooth(60.0f, 700.0f, out));
+        if (const auto [far, road] = road_near(x, z); far < 900.0f) y = std::lerp(road - 14.0f, y, smooth(230.0f, 900.0f, far));
+        // Never up through the ground that is there.
+        for (const float d : {0.0f, 90.0f})
+            for (const auto &[i, j] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}})
+                if (const float low = ground_->lowest(x + i * d, z + j * d); low < 1e8f) y = std::min(y, low - 90.0f);
+        return y;
+    }
+    // Drawn from the lane, and from the village once the camera is turned.
+    // PSPRECOMP_MHFU_ROUND=0: without what stands round the game's village (to compare).
+    static bool with_round() {
+        static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_ROUND"); return v == nullptr || *v != '0'; }();
+        return on;
+    }
+    template <class Draw> void round_the_village(const Draw &draw) {
+        if (!with_round()) return;
+        m_.seen(Maker::kRound);
+        draw();
+        m_.seen(0);
+    }
+    float apron(int i, int j) const { return apron_[static_cast<std::size_t>(j * (kApronAcross + 1) + i)]; }
+    float apron_y(float x, float z) const {
+        const float a = std::clamp((x - kApronX) / kApronStep, 0.0f, kApronAcross - 0.001f), b = std::clamp((z - kApronZ) / kApronStep, 0.0f, kApronDown - 0.001f);
+        const int i = static_cast<int>(a), j = static_cast<int>(b);
+        const float u = a - static_cast<float>(i), v = b - static_cast<float>(j), p = apron(i, j), q = apron(i + 1, j), r = apron(i + 1, j + 1), s = apron(i, j + 1);
+        return u >= v ? p + u * (q - p) + v * (r - q) : p + v * (s - p) + u * (r - s);
+    }
+    static Vec outward(const VillageGround::Point &p, float out, float y) { return {p.x + p.out_x * out, y, p.z + p.out_z * out}; }
+    // Rock from an edge down to the floor.
+    void skirt(const std::vector<VillageGround::Point> &line, float light = 0.8f) {
+        struct Row { float out, down, v, light; };
+        static constexpr Row rows[] = {{-3, 0, 0.02f, 1.0f}, {24, 110, 0.32f, 0.86f}, {58, 270, 0.75f, 0.72f}, {62, 390, 0.44f, 0.64f}, {100, 550, 0.04f, 0.56f}, {112, 720, 0.47f, 0.48f}, {150, 900, 0.04f, 0.42f}, {180, 1300, 0.6f, 0.34f}};
+        float run = 0.0f;
+        for (std::size_t k = 0; k + 1u < line.size(); ++k) {
+            const auto &a = line[k], &b = line[k + 1u];
+            const float next = run + std::hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 406.0f;
+            const auto at = [&](const VillageGround::Point &p, const Row &r, float along) {
+                const float wave = r.down == 0.0f ? 0.0f : 20.0f * std::sin(p.x / 71.0f + r.down * 0.013f) + 16.0f * std::sin(p.z / 53.0f - r.down * 0.021f);
+                return Corner{outward(p, r.out + wave, p.y - r.down), along, r.v, light * r.light * (0.92f + 0.08f * std::sin(along * 7.0f))};
+            };
+            for (std::size_t r = 0; r + 1u < std::size(rows); ++r) {
+                if (rows[r].down > a.y - country(a.x + 150.0f * a.out_x, a.z + 150.0f * a.out_z) + 260.0f) break;   // under the floor
+                m_.quad(kRock, at(a, rows[r], run), at(b, rows[r], next), at(b, rows[r + 1u], next), at(a, rows[r + 1u], run));
+            }
+            run = next;
+        }
+    }
+    void boulder(const Vec &c, float size, int seed, float light = 0.85f) {
+        constexpr int round = 8, up = 5;
+        const float tall = 0.8f + 0.35f * hash(seed * 3 + 1), turn = 6.28f * hash(seed + 8);
+        const auto at = [&](int i, int j) {   // a dented ball, a third of it in the ground
+            const float t = turn + 6.2831853f * static_cast<float>(i % round) / round, h = -0.6f + 2.17f * static_cast<float>(j) / up;
+            const float k = j == up ? 0.95f : 0.8f + 0.36f * hash(seed * 131 + (i % round) * 977 + j * 4001);
+            const Vec n{std::cos(t) * std::cos(h), std::sin(h), std::sin(t) * std::cos(h)};
+            return Corner{c + Vec{n.x * k, n.y * k * tall, n.z * k} * size, static_cast<float>(i) / round * std::max(0.5f, size / 90.0f), 0.46f - 0.42f * static_cast<float>(j) / up, light * std::clamp(0.56f + 0.44f * dot(n, unit({0.35f, 0.85f, 0.4f})), 0.3f, 1.0f)};
+        };
+        for (int j = 0; j < up; ++j)
+            for (int i = 0; i < round; ++i) m_.quad(kRock, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    void valley() {
+        apron_.resize(static_cast<std::size_t>((kApronAcross + 1) * (kApronDown + 1)));
+        std::vector<char> on(apron_.size());
+        for (int j = 0; j <= kApronDown; ++j)
+            for (int i = 0; i <= kApronAcross; ++i) {
+                const float x = kApronX + kApronStep * static_cast<float>(i), z = kApronZ + kApronStep * static_cast<float>(j);
+                apron_[static_cast<std::size_t>(j * (kApronAcross + 1) + i)] = country(x, z);
+                on[static_cast<std::size_t>(j * (kApronAcross + 1) + i)] = village_.covers(x, z) ? 1 : 0;
+            }
+        // Boulders and snow lie where the hash says, and never on the pond or the road.
+        struct Lying { Vec at; float size; int seed; };
+        std::vector<Lying> stones, snow;
+        for (int k = 0; k < 420; ++k) {
+            const float x = kApronX + 300.0f + 6500.0f * hash(k * 5 + 9001), z = kApronZ + 300.0f + 8500.0f * hash(k * 7 + 12011);
+            const float near = village_.edge_near(x, z).first;
+            if (near < 60.0f || near > 1700.0f || pond_out(x, z) < 90.0f || road_near(x, z).first < 330.0f) continue;
+            if (k % 3 == 0) {   // (not on a slope)
+                const float size = 320.0f + 420.0f * hash(k + 77), h = size * 0.5f, y[4] = {apron_y(x - h, z - h), apron_y(x + h, z - h), apron_y(x - h, z + h), apron_y(x + h, z + h)};
+                if (*std::max_element(y, y + 4) - *std::min_element(y, y + 4) < size * 0.4f) snow.push_back({{x, 0, z}, size, k});
+            }
+            else stones.push_back({{x, apron_y(x, z), z}, 45.0f + 110.0f * hash(k + 55) * hash(k + 56), k});
+        }
+        round_the_village([&] {
+            for (int j = 0; j < kApronDown; ++j)
+                for (int i = 0; i < kApronAcross; ++i) {
+                    const auto n = static_cast<std::size_t>(j * (kApronAcross + 1) + i), w = static_cast<std::size_t>(kApronAcross + 1);
+                    if (on[n] && on[n + 1u] && on[n + w] && on[n + w + 1u]) continue;
+                    const auto corner = [&](int a, int b) {
+                        const Vec p{kApronX + kApronStep * static_cast<float>(i + a), apron(i + a, j + b), kApronZ + kApronStep * static_cast<float>(j + b)};
+                        const auto y = [&](int c, int d) { return apron(std::clamp(i + a + c, 0, kApronAcross), std::clamp(j + b + d, 0, kApronDown)); };
+                        const Vec up = unit({y(-1, 0) - y(1, 0), 2.0f * kApronStep, y(0, -1) - y(0, 1)});
+                        const float woods = std::sin(p.x / 370.0f + 1.3f * std::sin(p.z / 510.0f)) * std::sin(p.z / 430.0f - p.x / 990.0f);
+                        return std::pair{Corner{p, p.x / 425.0f, p.z / 425.0f, std::clamp(0.4f + 0.42f * dot(up, unit({0.5f, 0.7f, 0.5f})), 0.3f, 1.0f) * (0.9f + 0.1f * woods), 0.02f}, up.y};
+                    };
+                    const std::pair<Corner, float> q[4] = {corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)};
+                    const bool steep = (q[0].second + q[1].second + q[2].second + q[3].second) * 0.25f < 0.62f;
+                    Corner c[4];
+                    for (std::size_t k = 0; k < 4u; ++k) {
+                        c[k] = q[k].first;
+                        if (steep) {   // along the slope and down it, the rock's half of the texture
+                            const float down = c[k].p.y / 420.0f, part = down - 2.0f * std::floor(down * 0.5f);
+                            c[k].u = (std::fabs(q[0].first.p.y - q[1].first.p.y) > std::fabs(q[0].first.p.y - q[3].first.p.y) ? c[k].p.z : c[k].p.x) / 420.0f;
+                            c[k].v = 0.04f + 0.44f * (part < 1.0f ? part : 2.0f - part);
+                        }
+                    }
+                    m_.quad(steep ? kRock : kGrass, c[0], c[1], c[2], c[3]);
+                }
+            for (const auto &line : village_.edges()) skirt(line);
+            for (const Lying &s : stones) boulder(s.at, s.size, s.seed);
+            for (const Lying &s : snow) {
+                constexpr int n = 5;
+                const Rect blot = s.seed % 2 == 0 ? Rect{0.51f, 0.02f, 0.99f, 0.46f} : Rect{0.01f, 0.5f, 0.49f, 0.98f};
+                const auto corner = [&](int i, int j) {
+                    const float u = static_cast<float>(i) / n, v = static_cast<float>(j) / n, x = s.at.x + (u - 0.5f) * s.size, z = s.at.z + (v - 0.5f) * s.size;
+                    return Corner{{x, apron_y(x, z) + 9.0f, z}, std::lerp(blot.u0, blot.u1, u), std::lerp(blot.v0, blot.v1, v), 0.95f};
+                };
+                for (int i = 0; i < n; ++i)
+                    for (int j = 0; j < n; ++j) m_.quad(kSnowPatch, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1));
+            }
+        });
+    }
+    // One of the woods' trees, if there is room for it here: below the edges
+    // its top stays about as high as they are, but for one in five.
+    template <class Stand> void village_tree(const Vec &at, float thin, float size, float peak, float more, float turn, bool other, const Stand &pine_at) {
+        const auto [near, edge] = village_.edge_near(at.x, at.z);
+        if (thin < 0.1f + 0.45f * smooth(1200.0f, 4500.0f, near) || pond_out(at.x, at.z) < 120.0f || road_near(at.x, at.z).first < 330.0f) return;
+        for (const auto &[i, j] : {std::pair{0.0f, 0.0f}, {-190.0f, 0.0f}, {190.0f, 0.0f}, {0.0f, -190.0f}, {0.0f, 190.0f}})
+            if (village_.covers(at.x + i, at.z + j)) return;
+        if (at.x > 10650.0f && at.x < 12050.0f && at.z > 7950.0f && at.z < 9500.0f) return;   // spur()
+        Vec foot_at = at;
+        foot_at.y = country(at.x, at.z) - 50.0f;
+        float high = 900.0f + 700.0f * size;
+        if (near < 1500.0f) high = std::clamp(edge + (peak < 0.2f ? 700.0f : -60.0f + 240.0f * more) - foot_at.y, 480.0f, high);
+        // Under the bridge.
+        if (at.x > 12400.0f && std::fabs(at.z - 11055.0f) < 330.0f) { high = std::min(high, -330.0f - foot_at.y); if (high < 300.0f) return; }
+        round_the_village([&] {
+            if (near < 420.0f && peak < 0.75f) pine_at(foot_at, high, turn, other);
+            else fir(foot_at, high, turn, 0.9f);
+        });
+    }
+    // The ground north of the two shops stopped under them: a spur of rock,
+    // with snow on it, from the campfire to the smithy's back.
+    static constexpr Vec kSpurOut[] = {{10410, -796, 7755}, {10620, -793, 7780}, {10745, -792, 7990}, {10850, -790, 8200}, {10985, -782, 8420}, {11180, -755, 8600}, {11400, -716, 8760}, {11620, -700, 8930}, {11820, -700, 9110}, {11930, -722, 9280}, {11950, -770, 9430}};
+    static constexpr Vec kSpurIn[] = {{10420, -802, 7850}, {10430, -802, 8060}, {10620, -800, 8120}, {10640, -802, 8260}, {10700, -802, 8480}, {10780, -800, 8660}, {10990, -774, 8850}, {11390, -704, 9010}, {11390, -704, 9200}, {11420, -712, 9430}, {11860, -744, 9430}};
+    void spur() {
+        round_the_village([&] {
+            // Over the old snow's rolled green edge and a little way on to it.
+            constexpr int along = 4, across = 9;
+            const auto at = [&](std::size_t k, int i, int j) {
+                const float s = static_cast<float>(i) / along, t = static_cast<float>(j) / across;
+                const Vec out = kSpurOut[k] + (kSpurOut[k + 1u] - kSpurOut[k]) * s, in = kSpurIn[k] + (kSpurIn[k + 1u] - kSpurIn[k]) * s;
+                Vec p = out + (in + unit(Vec{in.x - out.x, 0, in.z - out.z}) * 150.0f - out) * t;
+                p.y += 5.0f * std::sin(3.14159f * t);
+                if (const float y = village_.under(p.x, p.z, p.y + 90.0f); j > 0 && y > p.y - 60.0f) p.y = std::max(p.y, y + (j == across ? -5.0f : 9.0f));
+                return Corner{p, p.x / 260.0f, p.z / 260.0f, 0.94f + 0.04f * std::sin(p.x / 90.0f + p.z / 130.0f)};
+            };
+            for (std::size_t k = 0; k + 1u < std::size(kSpurOut); ++k)
+                for (int i = 0; i < along; ++i)
+                    for (int j = 0; j < across; ++j) m_.quad(kSnow, at(k, i, j), at(k, i + 1, j), at(k, i + 1, j + 1), at(k, i, j + 1));
+            std::vector<VillageGround::Point> line;
+            for (std::size_t k = 0; k < std::size(kSpurOut); ++k) {
+                const Vec d = kSpurOut[std::min(k + 1u, std::size(kSpurOut) - 1u)] - kSpurOut[k == 0u ? 0u : k - 1u], o = unit({d.z, 0, -d.x});
+                line.push_back({kSpurOut[k].x, kSpurOut[k].y, kSpurOut[k].z, o.x, o.z});
+            }
+            skirt(line, 0.85f);
+            // Snow against the two shops' laid stone (footing() in mhfu_house_backs.cpp).
+            struct Shop { Vec at, r; float gable, west, east; };
+            for (const Shop &h : {Shop{{10922, 0, 8549}, {0.143f, 0, -0.990f}, -300, -206, 262}, Shop{{11722, 0, 9078}, {0.461f, 0, -0.887f}, -289, -256, 262}}) {
+                const Vec a{-h.r.z, 0, h.r.x};
+                const auto place = [&](float s, float w) { return h.at + h.r * s + a * w; };
+                snow_against(place(h.gable, h.west - 10.0f), place(h.gable, h.east), h.r);
+                snow_against(place(h.gable + 10.0f, h.west), place(-560.0f, h.west), a * -1.0f);
+            }
+        });
+    }
+    // A drift along a wall's foot, from `a` to `b`.
+    void snow_against(const Vec &a, const Vec &b, const Vec &out) {
+        constexpr int n = 10;
+        static constexpr float lift[] = {46, 30, 12, -7}, away[] = {-3, 28, 64, 114};
+        const auto ground = [&](const Vec &p) {
+            float y = -760.0f, best = 1e9f;
+            for (std::size_t k = 0; k < std::size(kSpurIn); ++k)
+                for (const Vec &q : {kSpurIn[k], kSpurOut[k]})
+                    if (const float d = std::hypot(q.x - p.x, q.z - p.z); d < best) { best = d; y = q.y; }
+            const float own = village_.under(p.x, p.z, -680.0f);
+            return own > -860.0f ? own : y + 5.0f;
+        };
+        const auto at = [&](int i, int j) {
+            const float t = static_cast<float>(i) / n, end = std::min(1.0f, 5.0f * std::min(t, 1.0f - t) + 0.35f), wave = 0.75f + 0.35f * std::sin(a.x + 9.0f * t);
+            Vec p = a + (b - a) * t + out * (away[j] * (j < 2 ? 1.0f : wave));
+            p.y = std::min(ground(p) + lift[j] * end * (j == 3 ? 1.0f : wave), -700.0f);
+            return Corner{p, p.x / 260.0f, p.z / 260.0f, 0.97f - 0.05f * static_cast<float>(j == 1)};
+        };
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < 3; ++j) m_.quad(kSnow, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    // Rails where the ground stops (the owner, 2026-12-24: "how about adding
+    // guard rails on edges? Unsafe smh"), as the village's own are: posts and
+    // one board. Always there; nobody reached these edges before either.
+    void guard_rail(std::vector<Vec> way) {
+        std::vector<Vec> posts;
+        for (std::size_t k = 0; k + 1u < way.size(); ++k) {
+            const Vec d = way[k + 1u] - way[k];
+            const int n = std::max(1, static_cast<int>(std::lround(std::hypot(d.x, d.z) / 185.0f)));
+            for (int j = k == 0u ? 0 : 1; j <= n; ++j) posts.push_back(way[k] + d * (static_cast<float>(j) / static_cast<float>(n)));
+        }
+        for (Vec &p : posts)
+            if (const float y = village_.under(p.x, p.z, p.y + 60.0f); y > p.y - 60.0f) p.y = std::max(p.y - 8.0f, y);
+        for (std::size_t k = 0; k < posts.size(); ++k) {
+            const Vec d = unit(posts[std::min(k + 1u, posts.size() - 1u)] - posts[k == 0u ? 0u : k - 1u]), flat = unit({d.x, 0, d.z}), side = cross(kUp, flat);
+            const float lean = 5.0f * hash(static_cast<int>(posts[k].x) + 3) - 2.5f;
+            m_.box(kWood, posts[k] + kUp * 30.0f, flat * 8.0f, kUp * 56.0f + side * lean, side * 8.0f, kBark, 0.75f);
+            if (k + 1u == posts.size()) break;
+            const Vec a = posts[k] + kUp * (58.0f + 5.0f * hash(static_cast<int>(k) + 11)) - side * 10.0f, b = posts[k + 1u] + kUp * (58.0f + 5.0f * hash(static_cast<int>(k) + 23)) - side * 10.0f;
+            m_.box(kWood, (a + b) * 0.5f, (b - a) * 0.53f, kUp * 12.0f, side * 3.5f, kPlanks, 0.8f);
+        }
+    }
+    void guard_rails() {
+        std::vector<Vec> north{{9930, -786, 7830}, {10080, -786, 7780}, {10250, -790, 7810}, {10420, -790, 7800}};
+        for (std::size_t k = 1; k + 1u < std::size(kSpurOut); ++k) north.push_back(kSpurOut[k] + unit(kSpurIn[k] - kSpurOut[k]) * 42.0f);
+        guard_rail(north);
+        guard_rail({{10880, 34, 12765}, {11100, 30, 12765}, {11330, 34, 12765}, {11485, 34, 12765}, {11560, 8, 12598}, {11770, 4, 12545}});
+        // The ledge to the bridge, both sides, just outside where one can walk.
+        guard_rail({{12040, -60, 11480}, {12052, -60, 11365}, {12128, -80, 11248}, {12330, -100, 11215}, {12540, -120, 11192}, {12660, -130, 11170}});
+        guard_rail({{12090, -80, 10893}, {12330, -100, 10893}, {12540, -120, 10896}, {12660, -130, 10940}});
+    }
+    void road_on() {
+        round_the_village([&] {
+            constexpr int n = 5;
+            constexpr float half = 215.0f;
+            std::vector<Vec> line;
+            for (std::size_t k = 0; k + 1u < std::size(kRoad); ++k)
+                for (int j = 0; j < 4; ++j) line.push_back(kRoad[k] + (kRoad[k + 1u] - kRoad[k]) * (static_cast<float>(j) / 4.0f));
+            line.push_back(kRoad[std::size(kRoad) - 1u]);
+            float run = 0.0f;
+            for (std::size_t k = 0; k + 1u < line.size(); ++k) {
+                const auto across_at = [&](std::size_t q) { const Vec d = line[std::min(q + 1u, line.size() - 1u)] - line[q == 0u ? 0u : q - 1u]; return unit({d.z, 0, -d.x}); };
+                const float next = run + std::hypot(line[k + 1u].x - line[k].x, line[k + 1u].z - line[k].z) / 300.0f;
+                const auto at = [&](std::size_t q, int i, float along) {
+                    const float t = static_cast<float>(i) / n * 2.0f - 1.0f;
+                    return Corner{line[q] + across_at(q) * (t * half * (0.94f + 0.06f * std::sin(along * 4.0f + t))) - kUp * (std::fabs(t) > 0.9f ? 16.0f : 0.0f), along, (t + 1.0f) * 0.5f, 0.85f};
+                };
+                for (int i = 0; i < n; ++i) m_.quad(kPath, at(k, i, run), at(k + 1u, i, next), at(k + 1u, i + 1, next), at(k, i + 1, run));
+                run = next;
+            }
+        });
+    }
+    // The lift's outer posts stopped in the air: down to the ground, on stones.
+    void lift_posts() {
+        struct Post { float x0, x1, z0, z1, low; };
+        static constexpr Post posts[] = {{12173, 12229, 11901, 11960, -330}, {12736, 12785, 11617, 11669, -417}, {12173, 12229, 11591, 11662, -342}, {12524, 12590, 11305, 11364, -490}, {12902, 12952, 11617, 11669, -414}, {12918, 12952, 11934, 11976, -414}, {12751, 12785, 11934, 11976, -417},
+                                         {11814, 11844, 11946, 11988, -194}, {11931, 11965, 11927, 11965, -203}, {12281, 12324, 12064, 12099, -327}, {12529, 12558, 12080, 12118, -413}, {12540, 12573, 11917, 11960, -387}, {12398, 12429, 12080, 12125, -354}, {12109, 12152, 12052, 12097, -270}};
+        round_the_village([&] {
+            for (const Post &p : posts) {
+                const float x = (p.x0 + p.x1) * 0.5f, z = (p.z0 + p.z1) * 0.5f, ground = std::max(village_.under(x, z, p.low + 30.0f), apron_y(x, z));
+                if (ground > p.low + 4.0f) continue;
+                const float top = p.low + 6.0f, foot = ground - 30.0f;
+                // (They lean a little: the measures are of the whole post, half as wide again as it is.)
+                m_.box(kWood, {x, (top + foot) * 0.5f, z}, Vec{(p.x1 - p.x0) * 0.28f, 0, 0}, kUp * ((top - foot) * 0.5f), Vec{0, 0, (p.z1 - p.z0) * 0.28f}, kPlanks, 0.7f);
+                boulder({x, ground - 6.0f, z}, 46.0f, static_cast<int>(x), 0.8f);
+            }
+        });
     }
     void range(const Bytes &pmo) {
         const std::vector<ModelTriangle> own = model_triangles(pmo, kMountain.mesh);
@@ -2191,6 +2525,34 @@ private:
             // The village's walls end at 12800.
             wall(Vec{12760, -90, 11055 + side * kBridgeHalf}, to + Vec{0, 0, side * kBridgeHalf});
         }
+        // What it stands on: a pier of laid stone at either end, down into the rock.
+        const auto pier = [&](float x0, float x1, float top, float low) {
+            const float half = kBridgeHalf + 26.0f;
+            const Vec k[4] = {{x0, 0, 11055 - half}, {x1, 0, 11055 - half}, {x1, 0, 11055 + half}, {x0, 0, 11055 + half}};
+            for (std::size_t j = 0; j < 4u; ++j) {
+                const Vec a = k[j], d = k[(j + 1u) % 4u];
+                const float w = std::hypot(d.x - a.x, d.z - a.z) / 260.0f, l = j == 1u ? 0.7f : 0.62f;
+                for (float y = top; y > low; y -= 220.0f) {
+                    const float y1 = std::max(low, y - 220.0f), out = 1.0f + (top - y) * 0.00016f, out1 = 1.0f + (top - y1) * 0.00016f, dark = 1.0f - (top - y) * 0.0006f, dark1 = 1.0f - (top - y1) * 0.0006f;
+                    const Vec c{(x0 + x1) * 0.5f, 0, 11055};
+                    const auto at = [&](const Vec &q, float o, float h) { Vec r = c + (q - c) * o; r.y = h; return r; };
+                    m_.quad(kStone, {at(a, out, y), 0, 0.02f, l * dark}, {at(d, out, y), w, 0.02f, l * dark}, {at(d, out1, y1), w, 0.02f + (y - y1) / 260.0f, l * dark1}, {at(a, out1, y1), 0, 0.02f + (y - y1) / 260.0f, l * dark1});
+                }
+            }
+            m_.quad(kStone, {k[0] + kUp * top, 0, 0, 0.9f}, {k[1] + kUp * top, 0.5f, 0, 0.9f}, {k[2] + kUp * top, 0.5f, 1, 0.9f}, {k[3] + kUp * top, 0, 1, 0.9f});
+            m_.box(kWood, {(x0 + x1) * 0.5f, top + 6.0f, 11055}, Vec{0, 0, half + 10.0f}, kUp * 8.0f, Vec{14, 0, 0}, kBark, 0.75f);
+        };
+        if (with_round()) pier(from.x - 60.0f, from.x + 95.0f, from.y - 24.0f, -760.0f);
+        if (with_round()) pier(to.x - 60.0f, to.x + 70.0f, to.y - 24.0f, -760.0f);
+        // Boards from the snow up on to it, and stones by the corners.
+        for (int k = 0; k < 4; ++k) {
+            const float x = from.x - 26.0f - 34.0f * static_cast<float>(k);
+            m_.box(kWood, {x, from.y - 5.0f - 3.5f * static_cast<float>(k + 1), 11055}, Vec{15.5f, -1.6f, 0}, kUp * 5.0f, Vec{0, 0, kBridgeHalf + 4.0f + 9.0f * hash(k + 60)}, kPlanks, 0.85f + 0.1f * hash(k + 61));
+        }
+        for (const auto &[x, z, size] : {std::array{12640.0f, 11055.0f - 165.0f, 58.0f}, {12720.0f, 11055.0f - 172.0f, 74.0f}, {12630.0f, 11055.0f + 172.0f, 64.0f}, {12715.0f, 11055.0f + 180.0f, 80.0f}}) {
+            const float y = village_.under(x, z, 20.0f);
+            boulder({x, y > -1e8f ? std::max(y, -230.0f) : -190.0f, z}, size, static_cast<int>(x + z), 0.9f);
+        }
         // One walks the ledge's own floor to kLaneFrom, and this from there.
         const Vec a = deck(kLaneFrom - 2.0f), half{0, 0, 230};
         floor(a - half, a + half, to + half + Vec{30, 0, 0}, to - half + Vec{30, 0, 0});
@@ -2198,6 +2560,9 @@ private:
 
     Maker m_;
     Lane &out_;
+    VillageGround village_;
+    static inline const VillageGround *ground_ = nullptr;   // while one is building
+    std::vector<float> apron_;
 };
 
 // The pool's water and steam, as pieces of the game's own second model of the

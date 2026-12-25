@@ -444,7 +444,7 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
 std::vector<std::uint32_t> find_pieces(const Bytes &model, std::uint32_t at) {
     std::vector<std::uint32_t> out;
     for (std::size_t p = kStreamWords * 4u; p + kMarkWords * 4u <= model.size(); p += 4u)
-        if ((r32(model, p) == kMark || r32(model, p) == kMarkCanteen || r32(model, p) == kMarkTurned || r32(model, p) == kMarkScreen) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
+        if ((r32(model, p) == kMark || r32(model, p) == kMarkCanteen || r32(model, p) == kMarkTurned || r32(model, p) == kMarkRound || r32(model, p) == kMarkScreen) && r32(model, p - 4u) == 0x0B000000u && r32(model, p - kStreamWords * 4u) == 0x14000000u)
             out.push_back(at + static_cast<std::uint32_t>(p));
     return out;
 }
@@ -549,9 +549,9 @@ void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
             drawn += now != 0u ? 1 : 0;
             continue;
         }
-        const bool back = m.load32(mark) == kMarkTurned;
+        const bool round = m.load32(mark) == kMarkRound, back = m.load32(mark) == kMarkTurned || (round && eye[0] <= std::bit_cast<float>(m.load32(mark + 16u)));
         bool seen = !back || level != 0u;
-        for (std::uint32_t s = 0; s < 2u; ++s) {
+        for (std::uint32_t s = 0; s < 2u && !round; ++s) {
             float p[4];
             for (std::uint32_t k = 0; k < 4u; ++k) p[k] = std::bit_cast<float>(m.load32(mark + 4u + s * 16u + k * 4u));
             if (p[0] != 0.0f || p[1] != 0.0f || p[2] != 0.0f) seen = seen && p[0] * eye[0] + p[1] * eye[1] + p[2] * eye[2] > p[3];
@@ -559,10 +559,10 @@ void face_pieces(GuestMemory &m, Record &r, const float eye[3]) {
         drawn += seen ? 1 : 0;
         const std::uint32_t block = mark - kStreamWords * 4u;
         put(block + kPrimWord * 4u, seen ? m.load32(mark + 36u) : 0x04030000u);
-        if (!back) continue;
+        if (!back && !round) continue;
         for (std::uint32_t k = 0; k < kFadeWords; ++k) {
-            put(block + (kFadeOn + k) * 4u, on[k]);
-            put(block + (kFadeOff + k) * 4u, off[k]);
+            put(block + (kFadeOn + k) * 4u, back ? on[k] : 0u);
+            put(block + (kFadeOff + k) * 4u, back ? off[k] : 0u);
         }
     }
     static const bool log = std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr;

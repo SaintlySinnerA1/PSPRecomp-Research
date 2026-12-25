@@ -1,6 +1,7 @@
 // Hooks into the game's code for mods. See mod_hooks.hpp.
 
 #include "mod_hooks.hpp"
+#include "mod_heap.hpp"
 #include "game_adapter.hpp"
 
 #include "codedarms_game.hpp"
@@ -26,6 +27,9 @@ constexpr std::uint32_t kObjectTrampolineBase = 0x00001000u;
 constexpr std::uint32_t kObjectTrampolineCount = 2048u;
 
 constexpr std::uint32_t kModHeapBase = 0x0B000000u;
+// Large blocks (whole maps) go below it, over the renderer's patch scratch
+// (0x0A000000, 4 MB): they left no room for the rest.
+constexpr std::uint32_t kLargeBlock = 512u * 1024u;
 constexpr std::uint32_t kModHeapEnd = 0x0BEC0000u;  // then the host-call stack (vcs_profile.cpp); 0x0BF00000+ is the console's scratch
 
 constexpr std::uint32_t kVtableOffset = 0xC0u;
@@ -67,8 +71,7 @@ struct ObjectOverrides {
 };
 std::map<std::uint32_t, ObjectOverrides> g_objects;
 
-std::map<std::uint32_t, std::uint32_t> g_heap_used;  // address -> size
-std::map<std::uint32_t, std::uint32_t> g_heap_free{{kModHeapBase, kModHeapEnd - kModHeapBase}};
+ModHeap g_heap{kModMemoryBase, kModHeapBase, kModHeapEnd, kLargeBlock};
 
 struct BaseGuard {
     psprecomp::AllegrexContext *saved;
@@ -372,53 +375,18 @@ void remove_all_hooks(psprecomp::Runtime &runtime) {
     std::vector<std::uint32_t> objects;
     for (const auto &[object, o] : g_objects) objects.push_back(object);
     for (const std::uint32_t object : objects) restore_object(runtime, object, -1, true);
-    g_heap_used.clear();
-    g_heap_free = {{kModHeapBase, kModHeapEnd - kModHeapBase}};
+    g_heap.clear();
 }
 
 std::uint32_t mod_alloc(psprecomp::Runtime &runtime, std::uint32_t size) {
-    size = std::max<std::uint32_t>(16u, (size + 15u) & ~15u);
-    for (auto it = g_heap_free.begin(); it != g_heap_free.end(); ++it) {
-        if (it->second < size) continue;
-        const std::uint32_t address = it->first;
-        const std::uint32_t remaining = it->second - size;
-        g_heap_free.erase(it);
-        if (remaining != 0u) g_heap_free.emplace(address + size, remaining);
-        g_heap_used.emplace(address, size);
-        for (std::uint32_t i = 0; i < size; i += 4u) runtime.memory().store32(address + i, 0u);
-        return address;
-    }
-    return 0u;
+    const std::uint32_t address = g_heap.take(size);
+    if (address == 0u) return 0u;
+    for (std::uint32_t i = 0, n = ModHeap::rounded(size); i < n; i += 4u) runtime.memory().store32(address + i, 0u);
+    return address;
 }
 
-void mod_free(std::uint32_t address) {
-    const auto used = g_heap_used.find(address);
-    if (used == g_heap_used.end()) return;
-    std::uint32_t start = address;
-    std::uint32_t size = used->second;
-    g_heap_used.erase(used);
-    // Merge with free neighbours.
-    auto next = g_heap_free.lower_bound(start);
-    if (next != g_heap_free.end() && start + size == next->first) {
-        size += next->second;
-        next = g_heap_free.erase(next);
-    }
-    if (next != g_heap_free.begin()) {
-        auto previous = std::prev(next);
-        if (previous->first + previous->second == start) {
-            start = previous->first;
-            size += previous->second;
-            g_heap_free.erase(previous);
-        }
-    }
-    g_heap_free.emplace(start, size);
-}
-
-std::uint32_t mod_memory_used() {
-    std::uint32_t total = 0u;
-    for (const auto &[address, size] : g_heap_used) total += size;
-    return total;
-}
+void mod_free(std::uint32_t address) { g_heap.give_back(address); }
+std::uint32_t mod_memory_used() { return g_heap.used(); }
 
 void install_mod_hooks(psprecomp::Runtime &runtime) {
     runtime.register_function(kHookReturn, hook_return, "mod_hook_return");

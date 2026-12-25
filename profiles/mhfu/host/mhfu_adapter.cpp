@@ -1357,6 +1357,7 @@ public:
                     view.target[k] = std::bit_cast<float>(m.aot_load32(cam + 0x30u + 4u * k));
                 }
             }
+            mhfu::camera_test_view(view.eye);
             view.view_turn = mhfu::modern_controls_view_turn();
             mhfu::SlowHookTimer timer("stage edit");
             mhfu::stage_edit_vblank(*runtime_, view);

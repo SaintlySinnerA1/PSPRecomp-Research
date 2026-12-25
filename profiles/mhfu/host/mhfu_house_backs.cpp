@@ -152,7 +152,8 @@ struct Panel {
     float s0, a0, s1, a1;
     float floor, eaves, apex;        // kNoGable: the wall under the eaves only
     float out_s, out_a;              // which way it faces
-    float light = 1.0f;
+    float ridge = 0.5f;              // where its top is, from the first corner to the second
+    float eaves1 = kNoGable;         // the second corner's eaves, if they are not as high
 };
 
 const std::vector<House> &houses() {
@@ -184,8 +185,11 @@ const std::vector<Panel> &panels() {
     static const std::vector<Panel> list = {
         {0, 664, -315, 664, 312, -205, 135, 431, 1, 0},        // the hunter's house: north end
         {0, 667, -312, -70, -312, -205, 135, kNoGable, 0, -1},      //   and the back
-        {2, -308, -255, -308, 255, -705, -385, -45, 1, 0},     // the west shop: north end
-        {3, -303, -250, -303, 250, -692, -372, -30, 1, 0},     // the east shop: north end
+        // (The west shop's north end went out to its eaves and stood 50 past its
+        // west wall, which is that much nearer the ridge than the east one; the
+        // east shop's let the smithy's own hearth through.  The owner's photos 5 and 6.)
+        {2, -299, -206, -299, 262, -708, -292, -45, 1, 0, 0.44f, -388},     // the west shop: north end
+        {3, -288, -250, -288, 262, -695, -372, -30, 1, 0, 0.488f, -380},    // the east shop: north end
         {2, -308, -176, -805, -176, -705, -385, kNoGable, 0, -1},  // behind the doors of its west side
         {4, -200, -292, -850, -292, -700, -375, kNoGable, 0, -1},   // the house with the porch: north wall
         {5, -212, -275, -900, -275, -700, -375, kNoGable, 0, -1},   // south of it: west wall
@@ -223,7 +227,7 @@ public:
     explicit Builder(const Bytes &pmo) {
         for (std::size_t k = 0; k < 3u; ++k) scale_[k] = rf(pmo, 0x10u + 4u * k);
         for (std::size_t k = 0; k < 2u; ++k) uv_scale_[k] = rf(pmo, r32(pmo, 0x20u) + kDrawnLast * 0x18u + 4u * k);
-        for (const int m : {1, 4, 6, 7, 9}) meshes_[m] = read_mesh(pmo, m);
+        for (const int m : {1, 3, 4, 6, 7, 9}) meshes_[m] = read_mesh(pmo, m);
     }
 
     // The height of a roof's outside at a place along and across the ridge (-1e9: none there).
@@ -365,13 +369,64 @@ public:
                 if (along < 0.07f) along = 0.0f;
                 if (along > 0.93f) along = 1.0f;
                 const float lean = ((c.p.x - x0) * -(z1 - z0) + (c.p.z - z0) * (x1 - x0)) / width;
-                const float y = c.p.y <= eaves + 2.0f ? std::lerp(p.floor, p.eaves, std::min(1.0f, (c.p.y - foot) / (eaves - foot))) : std::lerp(p.eaves, p.apex, (c.p.y - eaves) / (top - eaves));
-                c.p = from + (to - from) * (flip ? 1.0f - along : along) + out * lean;
+                float across = flip ? 1.0f - along : along;
+                across = across < 0.5f ? 2.0f * across * p.ridge : std::lerp(p.ridge, 1.0f, 2.0f * across - 1.0f);
+                const float under = std::lerp(p.eaves, p.eaves1 > kNoGable ? p.eaves1 : p.eaves, across);
+                const float y = c.p.y <= eaves + 2.0f ? std::lerp(p.floor, under, std::min(1.0f, (c.p.y - foot) / (eaves - foot))) : std::lerp(under, p.apex, (c.p.y - eaves) / (top - eaves));
+                c.p = from + (to - from) * across + out * lean;
                 c.p.y = y;
             }
             if (dot(t.normal(), out) < 0.0f) std::swap(t.c[1], t.c[2]);
             t.material = h.wall;
             add(h.mesh, t, {out.x, 0.0f, out.z, dot(out, from)});
+        }
+    }
+
+    // Laid stone from under a house's floor down into the snow, round these
+    // corners in its frame. (The snow against it: snow_against(), mhfu_lane.cpp.)
+    void footing(int house, const std::vector<std::array<float, 2>> &corners, float top, float ground) {
+        const Frame f(houses()[static_cast<std::size_t>(house)]);
+        for (std::size_t k = 0; k + 1u < corners.size(); ++k) {
+            const Vec a = f.at(corners[k][0], corners[k][1]), b = f.at(corners[k + 1u][0], corners[k + 1u][1]), d = unit(b - a);
+            Vec out{d.z, 0, -d.x};
+            if (dot(out, a - f.at(-560.0f, 0.0f)) + dot(out, b - f.at(-560.0f, 0.0f)) < 0.0f) out = out * -1.0f;
+            const float wide = std::sqrt(dot(b - a, b - a)) / 260.0f;
+            const auto at = [&](const Vec &p, float o, float y, float u, float v, float light) { const bool corner = &p == &a ? k > 0u : k + 2u < corners.size();
+                Vec q = p + out * o + d * (!corner ? 0.0f : &p == &a ? -o : o);
+                q.y = y; return Point{q, u, v, light}; };
+            sheet(14, 6, {{at(a, 0, top, 0, 0.02f, 0.8f), at(b, 0, top, wide, 0.02f, 0.8f)}, {at(a, 4, top, 0, 0.07f, 0.8f), at(b, 4, top, wide, 0.07f, 0.8f)}, {at(a, 5, ground - 60.0f, 0, 0.07f + (top - ground + 60.0f) / 260.0f, 0.5f), at(b, 5, ground - 60.0f, wide, 0.07f + (top - ground + 60.0f) / 260.0f, 0.5f)}}, a + out * 2000.0f + Vec{0, 900, 0});
+        }
+    }
+
+    // Firs that are one flat card, seen edge-on from where no camera went:
+    // a second card across each.
+    void trees() {
+        const Mesh &m = meshes_[3];
+        struct Card { Vec lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}, n; bool flat = true; };
+        std::map<int, Card> cards;
+        for (const Triangle &t : m.triangles) {
+            const auto [it, fresh] = cards.try_emplace(t.piece);
+            Card &c = it->second;
+            const Vec n = t.normal();
+            if (fresh) c.n = n;
+            else if (std::fabs(dot(n, c.n)) < 0.97f) c.flat = false;
+            for (const Corner &q : t.c) {
+                c.lo = {std::min(c.lo.x, q.p.x), std::min(c.lo.y, q.p.y), std::min(c.lo.z, q.p.z)};
+                c.hi = {std::max(c.hi.x, q.p.x), std::max(c.hi.y, q.p.y), std::max(c.hi.z, q.p.z)};
+            }
+        }
+        for (const Triangle &t : m.triangles) {
+            const Card &c = cards[t.piece];
+            const Vec mid = (c.lo + c.hi) * 0.5f;
+            if (!c.flat || c.hi.y - c.lo.y < 900.0f || std::hypot(c.hi.x - c.lo.x, c.hi.z - c.lo.z) < 350.0f) continue;
+            const bool crossed = std::any_of(cards.begin(), cards.end(), [&](const auto &q) {
+                const Vec o = (q.second.lo + q.second.hi) * 0.5f;
+                return q.second.hi.y - q.second.lo.y > 700.0f && std::hypot(o.x - mid.x, o.z - mid.z) < 160.0f && std::fabs(dot(q.second.n, c.n)) < 0.8f;
+            });
+            if (crossed) continue;
+            Triangle o = t;
+            for (Corner &q : o.c) q.p = {mid.x - (q.p.z - mid.z), q.p.y, mid.z + (q.p.x - mid.x)};
+            add(3, o, {});
         }
     }
 
@@ -593,6 +648,9 @@ void house_backs(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &
     Builder b(pmo);
     for (const House &h : houses()) b.mirror(h);
     for (const Panel &p : panels()) b.panel(p);
+    b.footing(2, {{-299, 250}, {-299, -203}}, -704, -790);
+    b.footing(3, {{-288, 250}, {-288, -250}}, -690, -760);
+    b.trees();
     b.hunters_house();
     b.ground();
     b.hills();

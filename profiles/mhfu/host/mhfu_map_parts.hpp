@@ -42,6 +42,9 @@ struct Plane { float x = 0, y = 0, z = 0, d = 0; };  // in front: x*ex + y*ey + 
 // vblank.
 constexpr std::uint32_t kStreamWords = 15u, kPrimWord = 9u, kMark = 0x4B4F4F4Cu;  // "LOOK"
 constexpr std::uint32_t kMarkTurned = 0x4B434142u;  // "BACK": drawn only while the free camera is turned from the game's own view
+// "RND ": as BACK, but there too, at once and always, for an eye on the lower
+// lane's side (its first plane's front).
+constexpr std::uint32_t kMarkRound = 0x20444E52u;
 // "SCRN": a screen fence, which fades while it stands between the eye and the
 // hunter. Its first plane's words are its two ends (x, z, x, z), the second's
 // first its top.

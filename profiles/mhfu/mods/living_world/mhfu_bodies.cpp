@@ -51,7 +51,7 @@ constexpr std::uint32_t kGameBlock = 0x08A62D7Cu;      // *: object groups, part
 constexpr std::uint32_t kHeapAlloc = 0x08859B44u;      // (heap, size, align)
 constexpr std::uint32_t kHeapFree = 0x08859C40u;       // (heap, address)
 constexpr std::uint32_t kFreeGroups = 0x088665A8u;     // (block): every grouped object destroyed (+0x8) and freed
-constexpr std::uint32_t kModMemory = 0x0B000000u, kModMemoryEnd = 0x0C000000u;
+constexpr std::uint32_t kModMemory = vcs::mod::kModMemoryBase, kModMemoryEnd = 0x0C000000u;
 constexpr std::uint32_t kGroupHead = 0x80028u, kGroupTail = 0x80064u, kGroupCount = 0x800A0u;  // + group * 4
 constexpr std::uint32_t kHunterGroup = 2u;             // only grouped objects are updated and drawn
 constexpr std::uint32_t kObjGroup = 0x1C0u, kObjNext = 0x1C4u, kObjPrev = 0x1C8u;
@@ -487,7 +487,7 @@ bool install_body_hooks(psprecomp::Runtime &rt) {
     static const psprecomp::Runtime::RecompiledFunction read_gear = rt.function_at(kReadGear), core_set_up = rt.function_at(kCoreSetUp);
     if (read_gear != nullptr && core_set_up != nullptr) {
         rt.register_function(kReadGear, [](psprecomp::Runtime &r, psprecomp::AllegrexContext &ctx) {
-            if (ctx.gpr[4] < 0x0B000000u) read_gear(r, ctx);
+            if (ctx.gpr[4] < kModMemory) read_gear(r, ctx);
             else ctx.pc = ctx.gpr[31];
         }, "mhfu_body_read_gear");
         rt.set_guest_hook(kReadGear, true);
@@ -495,7 +495,7 @@ bool install_body_hooks(psprecomp::Runtime &rt) {
             // (It has to run: without it they lie in the ground, run mo_d.)
             GuestMemory &m = r.memory();
             const std::uint32_t obj = ctx.gpr[4];
-            const bool ours = obj >= 0x0B000000u && m.load32(obj + kObjMotions) != 0u;
+            const bool ours = obj >= kModMemory && m.load32(obj + kObjMotions) != 0u;
             const std::uint16_t model = ours ? m.load16(obj + kObjWeaponModel) : std::uint16_t{0};
             const std::uint8_t kind = ours ? m.load8(obj + kObjWeaponClass) : std::uint8_t{0};
             core_set_up(r, ctx);

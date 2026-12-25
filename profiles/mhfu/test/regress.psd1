@@ -580,7 +580,7 @@
             ShotAt   = @(8000, 14400)
             # Control for the shadows: PSPRECOMP_MHFU_VILLAGE_SHADOWS=0.
             Expect   = @('\[village\] shadows: [1-9]\d* put under their owners', 'two of the hunters and one more live on the lower lane', 'record 18 comes out of the family home', 'record 19 and 1 more leave the cottage', 'record 18 at the woodpile', 'record 18 at the ore bins', 'record 18 goes indoors', 'comes out of a home on the upper street', 'looks out from the upper street|at the great bow|at the lane''s gate', 'record 19 takes a quest from the Elder \(2 in the party\)', 'record 19 out on a quest', 'record 20 out on a quest')
-            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'record (18|19|20) stuck')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (18|19|20) stuck')
             TimeoutMin = 20
         },
         @{
@@ -1148,6 +1148,9 @@
             # to sleep. The hunters hold back then, the game counts a capture,
             # and that is the party's win. Control: PSPRECOMP_MHFU_CAPTURES=0,
             # a hunter's next blow wakes it and nothing is caught.
+            # About one fight in three the monster never steps on the trap (LEARNINGS
+            # 2026-12-24, "field_capture is a matter of luck"): on a failure, run it with
+            # other starts (-Env @{PSPRECOMP_HUNT='13040'}) before looking for a fault.
             Name     = 'field_capture'
             Stop     = 17500
             FromSave = 'save_trained'

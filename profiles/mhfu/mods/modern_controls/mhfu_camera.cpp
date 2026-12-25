@@ -70,6 +70,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <unordered_map>
 #include <vector>
@@ -645,13 +646,92 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
     return std::bit_cast<float>(m.aot_load32(address));
 }
 
+// ---- A test's own views ----
+// PSPRECOMP_MHFU_VIEWS=<file>: lines "from ex ey ez tx ty tz": from that vblank
+// the picture is taken from that eye towards that point (both as in a photo's
+// text), whatever the hunter does; "from" alone ends it. Only what is drawn
+// changes: the game goes on with its own camera, and leaves out who that does
+// not see.
+struct TestView { std::uint64_t from = 0u; bool on = false; float eye[3]{}, to[3]{}; };
+const std::vector<TestView> &test_views() {
+    static const std::vector<TestView> views = [] {
+        std::vector<TestView> out;
+        const char *path = std::getenv("PSPRECOMP_MHFU_VIEWS");
+        if (path == nullptr) return out;
+        std::ifstream file(path);
+        for (std::string text; std::getline(file, text);) {
+            std::istringstream in(text);
+            TestView v;
+            if (!(in >> v.from)) continue;
+            v.on = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2] >> v.to[0] >> v.to[1] >> v.to[2]);
+            out.push_back(v);
+        }
+        return out;
+    }();
+    return views;
+}
+// Rows: right, up, back; and the eye.
+struct Axes { float a[3][3], eye[3]; };
+Axes axes_of(const float eye[3], const float to[3]) {
+    Axes r{};
+    float back[3] = {eye[0] - to[0], eye[1] - to[1], eye[2] - to[2]};
+    const float l = std::max(1e-3f, std::sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]));
+    for (float &v : back) v /= l;
+    const float flat = std::max(1e-4f, std::hypot(back[0], back[2]));
+    const float right[3] = {back[2] / flat, 0.0f, -back[0] / flat};
+    const float up[3] = {back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]};
+    std::copy_n(right, 3, r.a[0]);
+    std::copy_n(up, 3, r.a[1]);
+    std::copy_n(back, 3, r.a[2]);
+    std::copy_n(eye, 3, r.eye);
+    return r;
+}
+std::mutex g_test_lock;
+bool g_test_on = false;
+Axes g_test_game{}, g_test_own{};   // the game's view, and ours
+void test_view_vblank(psprecomp::GuestMemory &m) {
+    if (test_views().empty()) return;
+    const TestView *now = nullptr;
+    for (const TestView &v : test_views()) if (g_vblank >= v.from) now = &v;
+    const std::uint32_t block = m.aot_load32(kActiveCamera);
+    const std::lock_guard<std::mutex> hold(g_test_lock);
+    g_test_on = now != nullptr && now->on && in_ram(block);
+    if (!g_test_on) return;
+    float eye[3], to[3];
+    for (std::uint32_t k = 0; k < 3u; ++k) {
+        eye[k] = load_float(m, block + kEye + 4u * k);
+        to[k] = load_float(m, block + kTarget + 4u * k);
+    }
+    g_test_game = axes_of(eye, to);
+    g_test_own = axes_of(now->eye, now->to);
+}
+void adjust_for_test(std::array<float, 12> &w) {
+    const std::lock_guard<std::mutex> hold(g_test_lock);
+    if (!g_test_on) return;
+    // Out of the game's camera into the world, and into ours.
+    float turn[3][3], moved[3];
+    for (int row = 0; row < 3; ++row) {
+        moved[row] = 0.0f;
+        for (int k = 0; k < 3; ++k) moved[row] += g_test_own.a[row][k] * (g_test_game.eye[k] - g_test_own.eye[k]);
+        for (int col = 0; col < 3; ++col) {
+            turn[row][col] = 0.0f;
+            for (int k = 0; k < 3; ++k) turn[row][col] += g_test_own.a[row][k] * g_test_game.a[col][k];
+        }
+    }
+    const std::array<float, 12> from = w;
+    for (std::size_t c = 0; c < 4u; ++c)
+        for (std::size_t row = 0; row < 3u; ++row)
+            w[c * 3u + row] = turn[row][0] * from[c * 3u] + turn[row][1] * from[c * 3u + 1u] + turn[row][2] * from[c * 3u + 2u] + (c == 3u ? moved[row] : 0.0f);
+}
+
 // A GE world matrix is 4x3, column-major: entry c * 3 + r is row r, column c
 // of the rotation, and 9..11 the translation. Here it maps a model straight
 // to camera space. The new matrix is A * W, A = turn about the hunter.
 void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &projection) {
-    if (!g_view_on.load(std::memory_order_relaxed)) return;
     // Only perspective draws (the 3D scene); flat overlays keep their place.
     if (projection[15] != 0.0f) return;
+    if (!test_views().empty()) adjust_for_test(w);
+    if (!g_view_on.load(std::memory_order_relaxed)) return;
     const float yaw = g_view_yaw.load(std::memory_order_relaxed);
     const float pitch = g_view_pitch.load(std::memory_order_relaxed);
     if (yaw == 0.0f && pitch == 0.0f) return;
@@ -829,6 +909,7 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
 void mouse_camera_vblank() {
     if (g_original == nullptr || g_runtime == nullptr) return;
     ++g_vblank;
+    test_view_vblank(g_runtime->memory());
     // On while the game's camera is running (hunts; the village too).
     const bool active = g_vblank - g_last_update < 10u;
     // With the modern controls the mouse is grabbed in the field and always
@@ -1003,7 +1084,15 @@ void mouse_camera_vblank() {
     // down); the modern controls turn mouse Y into those steps.
 }
 
+bool camera_test_view(float eye[3]) {
+    if (test_views().empty()) return false;
+    const std::lock_guard<std::mutex> hold(g_test_lock);
+    if (g_test_on) std::copy_n(g_test_own.eye, 3, eye);
+    return g_test_on;
+}
+
 TownView town_view(const float eye[3]) {
+    if (float test[3]; camera_test_view(test)) return TownView::Turned;
     if (g_runtime == nullptr || !g_orbit_on) return TownView::Other;
     psprecomp::GuestMemory &m = g_runtime->memory();
     const FollowCamera *c = active_follow(m);

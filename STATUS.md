@@ -254,6 +254,8 @@ change to shared code is checked against it.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.
+   Round the village (2026-12-24, LEARNINGS "The village's open edges"): the valley, the
+   bridge's piers, the lift's posts, two shops' walls and guard rails; play test open.
 2. **The lower lane** (the owner's Pokke expansion): nine homes on two
    levels, their defences, the country round them, seven hot spring
    pools one can wade into, basins and a stream, visitors and eight stalls are built (2026-12-22);

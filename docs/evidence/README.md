@@ -81,6 +81,7 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | <a href="mhfu/gallery_movies.jpg"><img src="mhfu/gallery_movies.jpg" alt="gallery movies" width="320"></a><br>`mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
 | <a href="mhfu/gather_tools.jpg"><img src="mhfu/gather_tools.jpg" alt="gather tools" width="320"></a><br>`mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
 | <a href="mhfu/aim_bow.jpg"><img src="mhfu/aim_bow.jpg" alt="aim bow" width="320"></a><br>`mhfu/aim_bow.jpg` | `aim_bow_a` | The ranged aim bot: a bow (Hunter's Bow I) held on a Popo every frame by `aim_at`, arrows landing from one spot (`PSPRECOMP_HUNT_AIM`) |
+| <a href="mhfu/pokke_photo_fixes.jpg"><img src="mhfu/pokke_photo_fixes.jpg" alt="Six places in Pokke before and after" width="320"></a><br>`mhfu/pokke_photo_fixes.jpg` | left: photos from a play session, 2026-12-24; right: the same eyes, `PSPRECOMP_MHFU_VIEWS` | The background behind the pond, the bridge, the Farm Lift from two sides, a shop's wall, and guard rails on the open edge |
 
 ## Coded Arms (ULUS-10019)
 

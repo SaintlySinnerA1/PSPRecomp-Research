@@ -1654,7 +1654,7 @@ void test_poses(psprecomp::Runtime &rt, const WorldFrame &f) {
 }
 
 bool ours(std::uint32_t obj) {
-    return obj >= 0x0B000000u && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &h) { return h.body.obj == obj; });
+    return obj >= 0x0A400000u && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &h) { return h.body.obj == obj; });
 }
 
 // The monsters' code is loaded with each quest: hooked again then.
