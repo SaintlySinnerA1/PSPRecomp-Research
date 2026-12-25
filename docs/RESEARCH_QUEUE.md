@@ -999,3 +999,65 @@ Private reports in the research worktree are `build/live32/final.json`
 and `build/live32/controls.json`. The local corpus tests and five fresh
 headless runs passed. CTest passed MHFU 41/41, Coded Arms 36/36,
 both host builds 42/42 and focused no-watch 7/7.
+
+### 33. Automatic world navigation (done 2026-12-25, 026798c)
+
+[Plan a route](TESTING.md#automatic-world-navigation) with the US
+v1.01 quest selector and stage ID. The offline tool reads 29 quest
+maps covering 237 distinct stages. From camp, 228 of 249 map and
+stage combinations are reachable through listed exits. We found
+545 directed links on 559 pads after setting aside 21 flagged records
+and the three returns below. Preserve one-way links. Use the selector
+overrides from #31 before searching. Tower 128 leads straight to 127
+on map 14. Map 15 needs 125 in between, confirmed in gameplay.
+
+**Three shared-room exits.** Each destination belongs only to the day
+map of the pair. Neither night camp has a listed path to the shared
+room. The room still contains its day exits under the night selector.
+
+| Field | Day / night | Exit | Day test | Night walk control |
+| --- | --- | --- | --- | --- |
+| Jungle | 6 / 20 | 120 → 113 | Walked from 110 via 114 and 113, and separately via 111, 112 and 113 | 4 had no exit to 120 |
+| Volcano | 5 / 19 | 169 → 167 | Walked from the arrival point inside 169 after entering from 167 | 64 had no exit to 169 |
+| Volcano | 5 / 19 | 169 → 168 | Walked from the arrival point inside 169 after entering from 168 | Same night control |
+
+In three separate night runs we redirected the **first camp exit**
+to 120 or 169, then placed the hunter on the unchanged return pad.
+The game loaded 113, 167 and 168 respectively, with both the quest
+and GameSys selectors still set to night. This tests what happens
+after artificial entry. It gives no evidence of ordinary night access.
+Exclude those three links at night. Keep them during the day.
+
+**Walking limits.** The two Volcano return runs moved the hunter to
+earlier pads up to entry into 169. From there the walker took each
+exit using controller input alone. Full walks from camp stalled at
+162 → 163, 166 → 163 or 167 → 169. The night walker also stalled at
+59 → 60. Approaching 167 from both 162 and 164 via 166 reproduced the
+failure. Climb attempts at 162 and 167 failed. We saw a later walk
+token report success while still in the source area. Check actual
+overlay and hunter changes before crediting progress. Use `--avoid`
+for a local retry. A failure from one approach cannot justify dropping
+the exit from the graph.
+
+**Evidence.** 21 isolated headless runs with copied regression saves
+and the HP diagnostic reached all requested stops (472,500 VBlanks).
+101 samples matched the live stage object, camera, quest selector,
+GameSys, methods, table and lists. The 74 in-map crossings cover 44
+distinct links. Of these crossings, 33 were walked (23 distinct links).
+Others used position controls. Excluding the three redirected entries,
+all 77 tested crossings had a logged hunter position within the source
+pad radius and first destination X/Z within 7 units of the record.
+Later returns from 83 to 127 and 4 to 3 fell outside the sampled routes
+and receive no credit. Private replay in the research checkout with
+`node build/live33/recheck.js` uses retained ranges and logs. See
+`build/live33/final.json`. Synthetic and private controls passed,
+including alternate selectors, unreachable members and invalid targets.
+CTest passed 42/42 MHFU, 37/37 Coded Arms, 43/43 twice on the host
+and 8/8 with write watching disabled.
+
+**For Opus.** The `--field` output for selectors 11 and 3 matched all
+35 directed links in both existing Guild tables, including order.
+Use this to check new fields locally. Keep quest selector and Guild
+index separate. The tool changes no gameplay. A useful next test
+is to track the arrival pad when reproducing the Volcano stalls and
+require the walker to confirm its destination before advancing.
