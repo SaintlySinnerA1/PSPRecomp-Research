@@ -44,7 +44,7 @@ hide MESH
   with new ground behind them open, and the
   camera follows the hunter over it. The cloud bank that rings the
   village is pushed out to stay beyond the new ground.
-- **`lane`**: the lower lane: a street of homes with a work yard, hot springs and a hollow with more homes, on
+- **`lane`**: the lower lane: a street of homes with a work yard, hot springs, a hollow and a top street with more homes, on
   land of its own south-east of the village, over a bridge from the ledge
   beside the Farm Lift. It takes no numbers, and does not go together with
   `ground`. The village itself stays as it is, but for the one wall that

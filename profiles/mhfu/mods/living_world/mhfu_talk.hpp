@@ -25,6 +25,7 @@ struct Talker {
     int gear{0};                // that set's level and look, as the guild counts them
     std::uint32_t look{0};
     bool hollow{false};         // lives, or stays, in the hollow under the lane
+    bool top{false};            // lives on the lane's top street
     int wares{-1};              // a keeper's: 0, 2 food, 1 keepsakes, 3 eggs, 4 milk, 5 the smith
     bool sells{false};          // the store's list opens after its words
     bool soaked{false};         // a bather who has been in a pool

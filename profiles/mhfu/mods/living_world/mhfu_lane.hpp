@@ -34,9 +34,12 @@ bool lane_opens(const float *corners);
 struct LanePlace { float x, y, z; };
 LanePlace lane_place(float along, float off);
 float lane_length();
-// Up the first (0) or second (1) stair to the upper street: 0 on the lane
-// before it, 1 on the street above.
+// Up the first (0) or second (1) stair to the upper street, or the third (2)
+// from there to the top one: 0 before it, 1 on the street above.
 LanePlace lane_stair(int stair, float up);
+// On the top street, so far in from its edge; the third stair (2) goes up to it.
+LanePlace lane_top(float along, float in);
+constexpr float kLaneTopSeat = 2600.0f;   // a bench at its edge, 66 in, which looks out over the lane
 // The great steps, down from the road to the springs: so far down them, and to
 // their open side, where the pools are. A landing begins every 560.
 LanePlace lane_way(float down, float aside);
@@ -74,6 +77,7 @@ LanePlace lane_down(float down);
 // In front of a house's door (0 the family's, 1 the hunters' cottage, 9 the
 // bathhouse, then the hollow's), out from its wall.
 constexpr int kLaneBunkhouse = 10, kLaneGuesthouse = 11, kLaneHollowHome = 12;   // the last is the first of three
+constexpr int kLaneTopHome[] = {19, 8}, kLaneTopFelyne = 22;   // on the top street
 LanePlace lane_door(int house, float out);
 
 bool make_lane(const std::vector<std::uint8_t> &pmo, Lane &out);
