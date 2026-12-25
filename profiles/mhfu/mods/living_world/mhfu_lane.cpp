@@ -1753,9 +1753,9 @@ private:
         woodpile(beside(family, -372.0f, -20.0f, 90.0f), 6, 260.0f);
         woodpile(beside(other, 345.0f, -30.0f, 90.0f), 5, 240.0f);
         washing(beside(other, -470.0f, 60.0f, 8.0f));
-        gear_bench(beside(cottage, -100.0f, 245.0f, 0.0f));
+        gear_bench(beside(cottage, kLaneCottageGear[0], 245.0f, 0.0f));
         drying_rail(beside(cottage, -390.0f, 20.0f, 84.0f));
-        gear_bench(beside(east, 105.0f, 240.0f, 0.0f));
+        gear_bench(beside(east, kLaneCottageGear[1], 240.0f, 0.0f));
         snowman(low_spot(15850.0f, 9210.0f, -24.0f));
         sled(low_spot(16010.0f, 8720.0f, 14.0f));
         bench(spot(kLaneTopSeat, top_brink(kLaneTopSeat) + 66.0f, 0.0f));
@@ -3403,12 +3403,16 @@ bool lane_house_between(float ax, float ay, float az, float bx, float by, float 
     return false;
 }
 
-LanePlace lane_door(int house, float out) {
+LanePlace lane_front(int house, float along, float out) {
     const House &h = kHouses[house];
     const auto [o, x, z] = frame(h);
-    const float panel = 2.0f * h.half_length / (h.half_length > 320.0f ? 3.0f : 2.0f);
-    const Vec p = o + x * (-h.half_length + panel * (static_cast<float>(h.door) + 0.5f)) + z * (h.half_width + out);
+    const Vec p = o + x * along + z * (h.half_width + out);
     return {p.x, p.y, p.z};
+}
+LanePlace lane_door(int house, float out) {
+    const House &h = kHouses[house];
+    const float panel = 2.0f * h.half_length / (h.half_length > 320.0f ? 3.0f : 2.0f);
+    return lane_front(house, -h.half_length + panel * (static_cast<float>(h.door) + 0.5f), out);
 }
 
 bool make_lane(const std::vector<std::uint8_t> &pmo, Lane &out) {

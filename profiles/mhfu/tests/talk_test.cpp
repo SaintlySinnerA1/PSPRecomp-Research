@@ -44,6 +44,7 @@ Talker hunter(const GuildHunter &h, bool newest) {
     t.gear = newest ? h.armour : h.armour - 1;
     t.look = h.look;
     t.lane = true;
+    t.cottage = h.party == 0 ? 0 : h.party == 2 ? 1 : h.party == 1 ? 2 : 3;
     return t;
 }
 
@@ -94,6 +95,7 @@ int main(int argc, char **) {
                 check(has(on, "I owe you one") + has(on, "Thank you!") + has(on, "Hunt with us again") <= (fresh && h.last.won && h.last.player == Company::Helped ? 1 : 0), "thanks only for help");
                 check(!has(on, "You left us") || (fresh && !h.last.won && h.last.player == Company::Left), "only who was left says so");
                 check(has(on, "I'm leaving Pokke") == (h.fate == Fate::Moved), "only who goes says so");
+                check(has(on, "first cottage on the lane") == (h.party == 2) && has(on, "live on the top street") == (h.party == 1) && has(on, "by the great bow") == (h.party == 3), "each speaks of its own cottage");
                 const auto lost = std::find_if(g.gone.rbegin(), g.gone.rend(), [&](const GuildGone &o) { return o.party == h.party; });
                 const bool mourns = has(on, "I keep a seat free") || has(on, "would still be here") || has(on, "would want us");
                 check(!mourns || (lost != g.gone.rend() && lost->how == Fate::Died && g.time - lost->at <= guild::kMourned), "only a dead friend is mourned");

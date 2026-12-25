@@ -133,6 +133,9 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
         out.push_back(tally + (h.won >= 3 * h.lost ? "Not bad, eh?" : h.won >= h.lost ? "I'm getting better at this." : "Don't tell anyone, okay?"));
     }
     if (turn != 0 && p->state == PartyState::Home && party_size(g, h.party) > 1) out.push_back("We'll be off again soon. Someone still has to pack the potions.");
+    if (t.cottage == 1) out.push_back("The first cottage on the lane is ours. Come by any time, but knock the snow off your boots!");
+    else if (t.cottage == 2) out.push_back("We live on the top street now. It's a long way up after a hunt, but what a view!");
+    else if (t.cottage == 3) out.push_back("The cottage by the great bow is ours. If anything comes over that wall, we hear it first.");
     if (t.lane && turn != 2) out.push_back("After a hunt there's nothing like the springs down the lane. Every bruise just melts away.");
 }
 

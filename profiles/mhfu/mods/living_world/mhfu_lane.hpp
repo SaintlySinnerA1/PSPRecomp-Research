@@ -79,6 +79,11 @@ LanePlace lane_down(float down);
 constexpr int kLaneBunkhouse = 10, kLaneGuesthouse = 11, kLaneHollowHome = 12;   // the last is the first of three
 constexpr int kLaneTopHome[] = {19, 8}, kLaneTopFelyne = 22;   // on the top street
 LanePlace lane_door(int house, float out);
+// The two newer hunters' cottages, on the top street and at the upper street's
+// east end: a place before one's front, so far along it and out from its wall.
+constexpr int kLaneCottage[] = {20, 21};
+constexpr float kLaneCottageGear[] = {-100.0f, 105.0f};   // the bench with their gear, along the front, 50 out
+LanePlace lane_front(int house, float along, float out);
 
 bool make_lane(const std::vector<std::uint8_t> &pmo, Lane &out);
 // The hot spring's water and steam, to add to the village's second model.

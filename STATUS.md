@@ -183,7 +183,7 @@ everything added to Pokke and its hunters (off until chosen), and
   by a slope: two homes, a hunters' cottage, two Felyne homes, a yard, a bench at the edge.
   Some fifty people live, work or visit there (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, LEARNINGS
   "The lower lane", "The upper street", "The hot spring", "More hot springs,
-  visitors and clothes", "Basins down the stairs, and a stream", "The great steps", "Room at the springs", "The hollow", "The top street").
+  visitors and clothes", "Basins down the stairs, and a stream", "The great steps", "Room at the springs", "The hollow", "The top street", "The cottages have their hunters").
 
 **Pick up here (new session):** read this file, `git log -8`, and the last
 LEARNINGS sections ("The village camera turns like a hunt's", "Village
@@ -256,6 +256,10 @@ change to shared code is checked against it.
 
 ## Next up (in order)
 
+**The road to the end of MHFU** (the owner, 2026-12-25: the whole project is finished before a third game starts): play
+test and fixes at any time; then hunters on the other maps (only the Snowy Mountains and the Desert, six monsters, so
+far), roaming without a quest, an economy, quests that come out of the world, and cinematic lighting.
+
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.
    Round the village (2026-12-24, LEARNINGS "The village's open edges"): the valley, the
@@ -267,8 +271,9 @@ change to shared code is checked against it.
    later pockets: the smithy is built (2026-12-24, `village_smith`; the game's own forging
    menu); the homes, the bunkhouse, the Felyne homes and the guesthouse are built (2026-12-25, `village_hollow`), all in the
    hollow under the lane: the village's Hall side has no way out but through a wall of the game's. Every pocket of the plan has its first houses now, and the top street (2026-12-25, `village_top`)
-   brings it to the plan's twelve family roofs, three hunters' cottages and six Felyne homes. Two of the cottages
-   have no hunters of their own yet. The stalls
+   brings it to the plan's twelve family roofs, three hunters' cottages and six Felyne homes. All three
+   cottages have hunters of the guild's: two pairs of Pokke's nine live in the two newer ones (2026-12-25, `village_cottages`,
+   `village_cottage_home`, `village_cottage_alone`). The stalls
    sell (2026-12-24, `village_stall`): the store's and the trader's goods of the day, by counter; play test open.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More

@@ -600,6 +600,54 @@
             TimeoutMin = 15
         },
         @{
+            # The two who live in the cottage by the great bow, while they are at
+            # home (lodgers): out of the door, one sees to the gear while the other
+            # looks on, they talk, and in again; the hunter stands before it.
+            # Control: the build before (11c8d16), where nobody has it.
+            Name     = 'village_cottages'
+            Stop     = 11700
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15440,11560;15574,10798;15901,10827;16183,10769;16563,10636;17040,10433;17326,10362;17664,10310;18035,10303;18420,10330'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '20'; PSPRECOMP_MHFU_GUILD_TEST = '0:4200'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
+            ShotAt   = @(9800, 11000)
+            Expect   = @('party 3: home, at its cottage, 2 of 2 fit', 'record 23 comes out of the cottage by the great bow \(2\)', 'record 2[34] sees to the gear before the cottage', 'record 23 and 1 more talk before the cottage by the great bow', 'record 23 goes indoors', 'record 24 goes indoors', '\[walk\] vblank=\d+ reached 19 \(18420,10330\)')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (23|24) stuck', 'record (23|24): no one left')
+            TimeoutMin = 15
+        },
+        @{
+            # Home from a hunt to the cottage on the top street: in by the gate, the
+            # Elder hears of it, then all the way up the lane, a word before the
+            # door, and in. Control: the build before; there they stay in the plaza.
+            Name     = 'village_cottage_home'
+            Stop     = 16800
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '823'; PSPRECOMP_MHFU_GUILD_TEST = '0:1200'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
+            ShotAt   = @(7000)
+            Expect   = @('party 1: back, won, 2 of 2 fit', 'record (19|20) tells the Elder of a quest done \(2 in the party\)', 'record (19|20) and 1 more talk before the cottage on the top street', 'record 19 goes indoors', 'record 20 goes indoors')
+            Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (19|20) stuck', 'record (19|20): no one left')
+            TimeoutMin = 15
+        },
+        @{
+            # One of the pair by the great bow is in bed for 170 s: the other comes
+            # out to the gear and rests indoors for half a minute or more in between;
+            # then both come out and go on their quest. Control: the build before the
+            # review's fixes had it out again after 3 s, five times and more.
+            Name     = 'village_cottage_alone'
+            Stop     = 15600
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '25'; PSPRECOMP_MHFU_GUILD_TEST = '0:6100'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
+            ShotAt   = @(7000)
+            Expect   = @('party 3: home, at its cottage, 1 of 2 fit', 'record 23 sees to the gear before the cottage', 'record 23 goes indoors', 'record 23 comes out of the cottage by the great bow \(2\)', 'record 23 (takes a quest from the Elder|goes into the Guild Hall) \(2 in the party\)')
+            Forbid   = @('/(sunk|above)\d+', '(comes out of the cottage by the great bow \(1\)[\s\S]*?){5}', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (23|24) stuck')
+            TimeoutMin = 15
+        },
+        @{
             # The lane's people (mods/living_world/mhfu_village.cpp, lane_people): the one in
             # the family home goes to the yard and back in, the cottage's two
             # hunters meet in the yard, cross the bridge, take a quest from the

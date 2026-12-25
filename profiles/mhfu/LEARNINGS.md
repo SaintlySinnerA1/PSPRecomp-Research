@@ -6218,3 +6218,26 @@ up from the upper street's crowded east end, where the third cottage stands now.
 
 Regression `village_top` (up, along, against the rail, down the slope and round, and its people); its control is the build before. It does not use the
 buttons file, whose later presses open a talk with whoever is by.
+
+## 2026-12-25: The cottages have their hunters
+
+Two of the guild's parties, a pair each, live in the lane's two newer cottages (`mhfu_village.cpp`, `lodgers`, `home_to_lodge`): party 1 on the top street,
+party 3 by the great bow. Nobody was added: they are four of Pokke's nine.
+
+- **The way is long, their rest is short.** A villager walks 1.5 a vblank, so from the plaza to the top street takes about 100 s, and a party rests 120 to
+  360 s between hunts. A round trip would be all they did. So at a load one of the two pairs is at its cottage and the other in the plaza, by
+  turns of 20 minutes; and home from a hunt, once the Elder has heard, they go to the cottage only if 170 s or more are left.
+- **The hunters before the Guild Hall are fewer for it:** with everyone at home five stand in the plaza at a load where seven did (three of party 0 and one pair).
+- **Who waits needs something to do.** A meeting waits ten seconds at most; the one at the gear takes longer, so the other gave up, talked to no one and
+  went in. Now it looks on for just as long.
+- **They are ordinary hunters otherwise** (`home` stays 0, `lodge` says which cottage), so the plaza's rules and `parties_due` have them while they are about.
+  Only while `indoors` does the director leave them alone. One laid up is in bed there; its friend is there too if the village loads in their turn or it comes
+  from the hunt, else about the plaza, where the other joins it once well.
+- **A plan that skips someone must still roll for them.** The pair at its cottage first took no place in the plaza and so no dice; the Guild Hall is planned
+  after the village with the same dice, and two of its scenes (`hall_talk`, `hall_box`) came out different and failed. The full sweep found it, not the village's own scenes.
+- **A review found what 78 passing scenes had not:** with one of a pair laid up, the other took over its partner's waiting time ("not yet") and was
+  out of the door again after 3 s, every time; and one well again waited indoors for a friend who was talking in the plaza. No scene had a pair with one in
+  bed. Regression `village_cottage_alone`.
+- **Pictures need the player there:** from afar the village's culling does not draw them, and a camera moved on its own shows an empty yard.
+
+Regressions `village_cottages` (at home), `village_cottage_home` (home from a hunt) and `village_cottage_alone` (one in bed); their control is the build before.

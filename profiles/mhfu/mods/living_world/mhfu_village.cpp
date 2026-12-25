@@ -675,6 +675,8 @@ struct Actor {
     int try_hair = -1;             // the line-up of hair (a test)
     int outfit = -1;               // clothes from the wardrobe (kOutfits) over the villager's own look
     bool out = false;              // home > 0 and hidden: by the gate, not indoors
+    int lodge = -1;                // one of a party that lives in this one of the two newer cottages (lodgers)
+    bool indoors = false;          // hidden, and in there
     bool been = false;             // a bather: has soaked once this visit
     int party = -1;                // hunters who go out and come back together (-1: on its own)
     bool quest = false;            // took a quest from the Elder: reports to him on its return
@@ -1352,6 +1354,10 @@ bool visit(Stage &s, int scene, const std::vector<int> &keys, int group) {
     return true;
 }
 
+// The hunters of the two newer cottages go there (below, "The hunters of the two newer cottages").
+constexpr std::uint64_t kLodgeWay = 170u * 60u;   // from the gate by the Elder up to the cottage, and a moment there
+void home_to_lodge(Stage &s, int scene, const std::vector<int> &keys, int group);
+
 // A party comes in.
 void arrival(Stage &s, int scene, std::vector<int> keys) {
     const int group = new_group(keys);
@@ -1379,6 +1385,10 @@ void arrival(Stage &s, int scene, std::vector<int> keys) {
         for (Actor *a : as) { back = back || a->quest; a->quest = false; }
         const Node &e = s.graph->nodes[static_cast<std::size_t>(s.quest)];
         if (back && as.front()->guild == 0 && !place_busy(scene, e.x, e.z)) report(s, scene, keys, group);
+        if (const GuildParty *p = guild_party(*as.front()); back && p != nullptr && as.front()->lodge >= 0 && (keys.size() == 1u || guild_due(*p) > g_vblank + kLodgeWay)) {   // (one alone does not set off again before its friend is well)
+            home_to_lodge(s, scene, keys, group);
+            return;
+        }
     }
     if (scene == kVillageScene) {
         if (n > 1) {
@@ -1668,7 +1678,7 @@ void free_seat(int key) {
 // ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
 // The village's graph with the way there and the lane added to it: from the
 // house path (10) over the ledge beside the Farm Lift and the bridge.
-struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4], top_door[2], top_seat, top_yard; };
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4], top_door[2], top_seat, top_yard, lodge_door[2], lodge_yard[2], lodge_gear[2]; };
 LaneNodes g_lane_nodes{};
 Graph lane_graph(const Graph &village) {
     Graph g = village;
@@ -1759,7 +1769,7 @@ Graph lane_graph(const Graph &village) {
     n = head;
     for (const float s : {3950.0f, 4420.0f}) n = along(s, 1155.0f, n);
     g_lane_nodes.upper_door[1] = door(7, n);
-    n = along(4800.0f, 1155.0f, n);
+    const int by_bow = n = along(4800.0f, 1155.0f, n);
     g_lane_nodes.bow = along(5180.0f, 1190.0f, n);
     // The hollow: from the bridge's end down its stair, between the homes to the
     // well, and on to the seat at its edge.
@@ -1788,7 +1798,8 @@ Graph lane_graph(const Graph &village) {
     // at its west end, round behind the first home to the upper street.
     const auto top = [&](float s, float in, int from) { const LanePlace p = lane_top(s, in); return add(p.x, p.z, from); };
     const int third = climb(2, 0.0f, head);
-    int up_there = climb(2, 1.0f, third);
+    const int stair_top = climb(2, 1.0f, third);
+    int up_there = stair_top;
     const LanePlace doors[2] = {lane_door(kLaneTopHome[0], 75.0f), lane_door(kLaneTopHome[1], 75.0f)};
     g_lane_nodes.top_door[1] = add(doors[1].x, doors[1].z, top(5100.0f, 170.0f, top(4650.0f, 170.0f, up_there)));
     for (const float s : {3750.0f, 3250.0f}) up_there = top(s, 170.0f, up_there);
@@ -1799,6 +1810,15 @@ Graph lane_graph(const Graph &village) {
     up_there = along(880.0f, 2200.0f, up_there);
     up_there = along(1270.0f, 1700.0f, along(1130.0f, 1985.0f, along(930.0f, 2020.0f, up_there)));
     join(along(1270.0f, 1155.0f, up_there), g_lane_nodes.upper_door[0]);
+    // The two newer cottages: where they stand and talk before the door, and the bench with their gear.
+    const int by[2] = {stair_top, along(5110.0f, 1270.0f, by_bow)};
+    static constexpr float yard_at[2][2] = {{100.0f, 185.0f}, {-70.0f, 190.0f}};
+    for (int k = 0; k < 2; ++k) {
+        const LanePlace yard = lane_front(kLaneCottage[k], yard_at[k][0], yard_at[k][1]), gear = lane_front(kLaneCottage[k], kLaneCottageGear[k], 118.0f);
+        g_lane_nodes.lodge_yard[k] = add(yard.x, yard.z, by[k]);
+        g_lane_nodes.lodge_door[k] = door(kLaneCottage[k], g_lane_nodes.lodge_yard[k]);
+        g_lane_nodes.lodge_gear[k] = add(gear.x, gear.z, g_lane_nodes.lodge_yard[k]);
+    }
     return g;
 }
 
@@ -2092,6 +2112,84 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
     }
 }
 
+// ---- The hunters of the two newer cottages --------------------------------------
+// Two of the guild's parties live on the lane: one on the top street, one at
+// the upper street's east end. It is a long way (100 s from the plaza), so they
+// do not go to and fro: at a load one of the two is at its cottage, the other
+// about the village, by turns; and home from a hunt, once the Elder has heard,
+// they go there if there is time. There they see to their gear and talk before
+// the door, until they set off again. The hunters before the Guild Hall stay
+// the most.
+constexpr int kLodgers[2] = {1, 3};   // the guild's parties
+int lodge_of(int party) { return party == kLodgers[0] ? 0 : party == kLodgers[1] ? 1 : -1; }
+bool lodge_first(const Guild &g, int lodge) { return (g.time / 1200 + lodge) % 2 == 0; }
+void home_to_lodge(Stage &s, int scene, const std::vector<int> &keys, int group) {
+    auto as = actors_of(keys);
+    const int k = as.front()->lodge, yard = g_lane_nodes.lodge_yard[k];
+    const Node &c = s.graph->nodes[static_cast<std::size_t>(yard)];
+    if (as.size() > 1u) {
+        meet(s, as, group, yard, ring(c.x, c.z, static_cast<int>(as.size())));
+        const int time = rand_style(kMinute / 3, kMinute * 2 / 3);
+        for (Actor *a : as)
+            talk(*a, group, Mood::Chat, time, c.x, c.z, -1, -1,
+                 a != as.front() ? nullptr : note(k == 0 ? "[village] scene %d: record %d and %d more talk before the cottage on the top street" : "[village] scene %d: record %d and %d more talk before the cottage by the great bow", scene, record_of(keys[0]), static_cast<int>(as.size()) - 1));
+    }
+    for (std::size_t i = 0; i < as.size(); ++i) {
+        stand(*as[i], 1 + static_cast<int>(i) * 70);
+        walk_path(*as[i], *s.graph, g_lane_nodes.lodge_door[k]);
+        go_indoors(*as[i]);
+    }
+}
+void lodgers(Stage &s, int scene) {
+    const Guild *g = guild_live();
+    if (g == nullptr) return;
+    for (const GuildParty &p : g->parties) {
+        const int k = lodge_of(p.id);
+        if (k < 0 || p.state != PartyState::Home) continue;
+        std::vector<int> in;
+        bool busy = false;   // the other is still on its way in
+        for (const auto &[key, a] : g_actors) {
+            if (scene_of(key) != scene || a.lodge != k || a.npc == 0u || laid_up(a)) continue;
+            if (a.hidden && a.indoors && a.tasks.empty()) in.push_back(key);
+            else busy = true;
+        }
+        if (in.empty() || busy) continue;
+        const bool off = in.size() > 1u && guild_due(p) <= g_vblank + 600u;
+        if (!off && std::any_of(in.begin(), in.end(), [](int key) { return g_actors[key].ready_at > g_vblank; })) continue;
+        const int group = new_group(in), yard = g_lane_nodes.lodge_yard[k], n = static_cast<int>(in.size());
+        auto as = actors_of(in);
+        for (int i = 0; i < n; ++i) {
+            as[static_cast<std::size_t>(i)]->indoors = false;
+            enter(*as[static_cast<std::size_t>(i)], s, i * 80,
+                  i > 0 ? nullptr : note(k == 0 ? "[village] scene %d: record %d comes out of the cottage on the top street (%d)" : "[village] scene %d: record %d comes out of the cottage by the great bow (%d)", scene, record_of(in[0]), n),
+                  g_lane_nodes.lodge_door[k]);
+        }
+        const Node &c = s.graph->nodes[static_cast<std::size_t>(yard)];
+        if (off) {
+            meet(s, as, group, yard, ring(c.x, c.z, n));
+            const int time = rand_style(kMinute / 10, kMinute / 6);
+            for (Actor *a : as) talk(*a, group, Mood::Chat, time, c.x, c.z);
+            depart(s, scene, in, group);
+            continue;
+        }
+        // One sees to the gear on the bench, by turns; then they talk.
+        const std::size_t who = as.size() > 1u ? static_cast<std::size_t>(rand_style(0, 1)) : 0u;
+        const int bench = g_lane_nodes.lodge_gear[k];
+        const LanePlace on = lane_front(kLaneCottage[k], kLaneCottageGear[k], 0.0f);
+        const Node &b = s.graph->nodes[static_cast<std::size_t>(bench)];
+        const int work = rand_style(kMinute / 6, kMinute / 3);
+        for (std::size_t i = 0; i < as.size(); ++i) {   // the other looks on, from where they will talk
+            if (i == who) continue;
+            walk_path(*as[i], *s.graph, yard);
+            stand(*as[i], work, -1, node_face(s, yard, on.x, on.z));
+        }
+        walk_path(*as[who], *s.graph, bench, false, true, b.x, b.z);
+        stand(*as[who], 40, -1, node_face(s, bench, on.x, on.z));
+        stand(*as[who], work, kKneel, node_face(s, bench, on.x, on.z), note("[village] scene %d: record %d sees to the gear before the cottage", scene, record_of(in[who])));
+        home_to_lodge(s, scene, in, group);
+    }
+}
+
 // ---- The background hunters come and go ----------------------------------------
 // The guild says who is out and for how long; the village's hunters follow it:
 // one out hunting stays away until the hunt is over, a party that is back
@@ -2108,7 +2206,10 @@ void follow_guild(Stage &s, int scene) {
             if (scene_of(k) != scene || a.guild == 0 || a.guild_party != p.id || a.npc == 0u) continue;
             guild_watched();
             if (!laid_up(a)) fit.push_back(&a);
-            else if (a.hidden) a.ready_at = g_vblank + kNotYet;
+            else if (a.hidden) {
+                a.ready_at = g_vblank + kNotYet;
+                if (a.lodge >= 0 && p.state == PartyState::Home && guild_hunter(a) != nullptr) { a.indoors = true; a.out = false; }   // in bed there
+            }
         }
         if (fit.empty()) continue;
         if (p.state == PartyState::Home && fit.front()->party >= 0) g_party_due[fit.front()->party] = guild_due(p);
@@ -2117,10 +2218,17 @@ void follow_guild(Stage &s, int scene) {
             if (!guild_set_off(*g, p.id, guild_note())) for (Actor *a : fit) a->out = false;   // back in, then
         }
         // The scene was built again: they come in together, not one by one.
-        if (p.state == PartyState::Home && gone && fit.front()->home != 2 && std::none_of(fit.begin(), fit.end(), [](const Actor *a) { return a->out; }))
+        if (p.state == PartyState::Home && gone && fit.front()->home != 2 && std::none_of(fit.begin(), fit.end(), [](const Actor *a) { return a->out || a->indoors; }))
             for (Actor *a : fit) a->ready_at = fit.front()->ready_at;
+        // Well again, and the friend is about the village, not at the cottage or on
+        // the way there: it comes in by the gate to the friend, as anyone does.
+        const bool about = std::any_of(fit.begin(), fit.end(), [](const Actor *o) {
+            return !o->hidden && std::none_of(o->tasks.begin(), o->tasks.end(), [](const Task &t) { return t.what == Do::Leave && t.time == 1; });
+        });
         for (Actor *a : fit) {
             if (!a->hidden) continue;
+            if (about && a->tasks.empty()) a->indoors = false;
+            if (p.state != PartyState::Home) a->indoors = false;
             if (p.state == PartyState::Out) {
                 a->ready_at = g_vblank + kNotYet;
                 a->out = true;
@@ -2163,13 +2271,13 @@ void direct(GuestMemory &m, int scene) {
         g_opening = 0;
     }
     if (scene == kVillageScene) follow_guild(s, scene);
-    if (scene == kVillageScene && s.lane) lane_people(m, s, scene);
+    if (scene == kVillageScene && s.lane) { lane_people(m, s, scene); lodgers(s, scene); }
     if (scene == kVillageScene) parties_due(s, scene, m);
     if (scene == kHallScene) packers_due(s, scene);
     std::vector<int> idle, ready, soon, idle_hunters;
     int hunters_here = 0;
     for (auto &[k, a] : g_actors) {
-        if (scene_of(k) != scene || a.npc == 0u || a.home != 0 || a.packing >= 0 || !a.loop.empty()) continue;
+        if (scene_of(k) != scene || a.npc == 0u || a.home != 0 || a.packing >= 0 || a.indoors || !a.loop.empty()) continue;
         if (g_opening != 0 && std::find(g_opening_pair.begin(), g_opening_pair.end(), k) != g_opening_pair.end()) continue;
         if (!a.hidden && a.hunter) ++hunters_here;
         if (!a.tasks.empty()) { a.idle_since = 0u; continue; }
@@ -2375,6 +2483,8 @@ void reset_actor(Actor &a) {
     a.out = false;
     a.redress = a.guild > 0 || a.hall_slot >= 0;
     if ((a.hunter || a.home != 0) && a.home != 9 && !a.hidden) { a.hidden = true; a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(60, 900)); }
+    a.indoors = false;
+    if (const GuildParty *p = guild_party(a); a.lodge >= 0 && p != nullptr) a.indoors = p->state == PartyState::Home && lodge_first(*guild_live(), a.lodge);
 }
 
 void run_actor(psprecomp::Runtime &rt, Actor &a) {
@@ -2439,6 +2549,7 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
             // facing the way it goes
             if (a.tasks.size() > 1 && a.tasks[1].what == Do::Walk) set_facing(m, npc, face_to(t.x, t.z, a.tasks[1].x, a.tasks[1].z));
             a.hidden = false;
+            a.indoors = false;
             a.walking = false;
             a.moved = false;
             a.claimed = false;
@@ -2662,9 +2773,11 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         std::fprintf(stderr, a.out ? "[village] scene %d record %d out on a quest\n" : "[village] scene %d record %d goes indoors\n", scene_of(a.key), record_of(a.key));
         a.hidden = true;
         a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_in(g_stage[scene_of(a.key)].away_min, g_stage[scene_of(a.key)].away_max));
+        a.indoors = a.lodge >= 0 && t.time == 1;
+        if (a.indoors) a.ready_at = g_vblank + static_cast<std::uint64_t>(rand_style(kMinute / 2, kMinute));
         if (a.party >= 0)   // back when the ones ahead of it are
             for (const auto &[k, o] : g_actors)
-                if (k != a.key && scene_of(k) == scene_of(a.key) && o.party == a.party && o.hidden && o.tasks.empty()) a.ready_at = o.ready_at;
+                if (k != a.key && scene_of(k) == scene_of(a.key) && o.party == a.party && o.hidden && o.tasks.empty() && !laid_up(o)) a.ready_at = o.ready_at;
         a.walking = false;
         a.moved = false;
         a.claimed = false;
@@ -3704,11 +3817,13 @@ void apply_hall_plan(GuestMemory &m) {
 }
 
 // The background hunters as the guild has them now: a party at home stands
-// about the plaza (the cottage's is indoors), one out hunting is away, one that
+// about the plaza (one with a cottage may be there), one out hunting is away, one that
 // is back comes in with its news, and who is laid up is not to be seen.
 void guild_plan(GuestMemory &m, Stage &s, const Guild &g, std::vector<std::array<float, 2>> &taken) {
     for (const GuildParty &p : g.parties) {
         const bool cottage = s.lane && p.id == 2;
+        const int lodge = s.lane ? lodge_of(p.id) : -1;
+        const bool lodged = lodge >= 0 && p.state == PartyState::Home && lodge_first(g, lodge);   // at its own cottage now
         std::vector<const GuildHunter *> members;
         for (const GuildHunter &h : g.hunters) if (h.party == p.id) members.push_back(&h);
         const int fit = static_cast<int>(std::count_if(members.begin(), members.end(), [&](const GuildHunter *h) { return guild_fit(g, *h); }));
@@ -3725,7 +3840,7 @@ void guild_plan(GuestMemory &m, Stage &s, const Guild &g, std::vector<std::array
         if (c != nullptr) taken.push_back({c->x, c->z});
         std::vector<int> here;
         for (const GuildHunter *h : members) {
-            const bool stands = c != nullptr && guild_fit(g, *h);
+            const bool stands = c != nullptr && !lodged && guild_fit(g, *h);
             const auto spot = stands ? places[here.size()] : Spots::value_type{9640.0f, 8300.0f};
             Actor *a = add_hunter(m, kVillageScene, kTypeHunter, spot[0], stands ? -704.0f : -959.0f, spot[1]);
             if (a == nullptr) continue;
@@ -3737,14 +3852,18 @@ void guild_plan(GuestMemory &m, Stage &s, const Guild &g, std::vector<std::array
             a->node = stands ? at : kVillageGate;
             a->hidden = !stands;
             a->ready_at = g_vblank + 200u;
+            a->lodge = lodge;
+            a->indoors = lodged;
             a->out = p.state != PartyState::Home;
             if (stands) here.push_back(a->key);
         }
         if (!here.empty()) {
             const int group = new_group(here);
             for (int k : here) talk(g_actors[k], group, Mood::Chat, chat_length(), c->x, c->z);
+        } else if (c != nullptr) {   // at its cottage: the dice fall all the same, so that whoever is planned next, and the hall, stay as they are
+            for (int k = 0; k < fit; ++k) chat_length();
         }
-        std::fprintf(stderr, "[village] party %d: %s, %d of %zu fit\n", p.id, p.state == PartyState::Home ? "home" : p.state == PartyState::Out ? "out hunting" : p.won ? "back, won" : "back, lost", fit, members.size());
+        std::fprintf(stderr, "[village] party %d: %s, %d of %zu fit\n", p.id, lodged ? "home, at its cottage" : p.state == PartyState::Home ? "home" : p.state == PartyState::Out ? "out hunting" : p.won ? "back, won" : "back, lost", fit, members.size());
     }
 }
 
@@ -4324,6 +4443,7 @@ Talker talker(const Actor &a) {
     using Role = Talker::Role;
     Talker t;
     t.role = a.hunter ? Role::Hunter : a.home == 1 ? Role::Family : a.home >= 5 && a.home <= 8 ? Role::Bather : a.home == 9 ? Role::Keeper : a.home == kHomeKitchen ? Role::Cook : a.home == kHomeKitchen + 1 ? Role::Waiter : a.home >= 30 && a.home < kHomeKitchen ? Role::Resident : a.home >= 10 ? Role::Guest : Role::Resident;
+    t.cottage = a.home == 2 ? 1 : a.lodge >= 0 ? a.lodge + 2 : 0;
     t.top = a.home == 35 || a.home == 36;
     t.hollow = !a.hunter && ((a.home >= 30 && a.home < 35) || (a.home >= 10 && a.home < 20 && a.home % 2 == 0) || a.home == 21 || a.home == 23);
     t.hunter = a.guild > 0 ? a.guild : a.member;
