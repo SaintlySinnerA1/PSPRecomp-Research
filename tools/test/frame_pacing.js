@@ -98,7 +98,7 @@ function geSummary(pictures) {
   };
 }
 
-function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6 / 60), top = 5, ge = false, reserveOnly = false } = {}) {
+function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6 / 60), top = 5, ge = false, workload = false, reserveOnly = false } = {}) {
   const rows = parse(log);
   const keys = [...rows.keys()].sort((x, y) => x - y);
   end ??= keys.at(-1);
@@ -109,7 +109,7 @@ function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6
   const { events, reserve } = reserveSummary(rows, keys, start, end);
   const pictures = [];
   if (reserveOnly) {
-    if (ge) throw Error("--ge requires frame timing, incompatible with --reserve-only");
+    if (ge || workload) throw Error("--ge and --workload require frame timing, incompatible with --reserve-only");
     if (!reserve) throw Error("No reserve events in range");
     return { summary: { start, end, reserve }, pictures, events };
   }
@@ -124,7 +124,7 @@ function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6
       "frame-time": ["frame_us", "ge_us", "ge_async_wait_us", "present_us", "io_us", "hooks_us", "ge_calls"],
       "ge-phase": ["draws", "texupload_us", "setup_us", "accum_us", "list_us",
         "verts", "ge_commands", "vdecode_us", "stage_us", "triprep_us", "pixel_us"],
-      "gpu-time": ["tex_uploads", "tex_evictions", "fence_us"]
+      "gpu-time": ["tex_uploads", "tex_evictions", "fence_us", "game_draws", "game_tris"]
     })) {
       for (const field of fields) {
         if (group.every(r => Number.isSafeInteger(r[kind]?.[field])))
@@ -153,6 +153,15 @@ function analyze(log, { span = 1, start = 1, end, budget = Math.floor(span * 1e6
     worst: pictures.slice().sort((a, b) => b.frame_us - a.frame_us).slice(0, top)
   };
   if (ge) summary.ge = geSummary(pictures);
+  if (workload) {
+    // Timing and GPU counters can be enabled independently. Require all
+    // vblanks of a picture for each field and report its own sample count.
+    summary.workload = {};
+    for (const field of ["hooks_us", "ge_us", "ge_async_wait_us", "present_us",
+      "game_draws", "game_tris", "tex_uploads", "tex_evictions"]) {
+      summary.workload[field] = distribution(pictures.map(p => p[field]).filter(Number.isSafeInteger));
+    }
+  }
   return { summary, pictures, events };
 }
 
@@ -163,6 +172,7 @@ if (require.main === module) {
       options: {
         "reserve-only": { type: "boolean" },
         ge: { type: "boolean" },
+        workload: { type: "boolean" },
         ...Object.fromEntries(["span", "start", "end", "budget", "top"].map(k => [k, { type: "string" }]))
       },
       allowPositionals: true
@@ -170,7 +180,7 @@ if (require.main === module) {
     if (!positionals.length) throw Error("Expected one or more .err files");
     const options = Object.fromEntries(Object.entries(values).map(([k, v]) => {
       if (k === "reserve-only") return ["reserveOnly", v];
-      if (k === "ge") return [k, v];
+      if (k === "ge" || k === "workload") return [k, v];
       if (!/^\d+$/.test(v)) throw Error("Invalid --" + k);
       return [k, Number(v)];
     }));

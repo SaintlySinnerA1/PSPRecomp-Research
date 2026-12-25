@@ -662,3 +662,163 @@ For Opus, review the shared backend and rebuild both games after
 merging. No regeneration needed. Consider separating the incoming-hit
 assertion from the kill scenario now that hunters defend themselves.
 No profile changes on this branch for #23.
+
+### 24. NPC rendering and crowd scaling (done 2026-12-24, 085e2e6)
+
+[Measurements and recipe](FRAMEWORK_RESEARCH.md#npc-rendering-and-crowd-scaling)
+on 61310dd compare the normal plan to plan off, weapons off, and
+four or eight extra standing villagers in Pokke and the Guild Hall.
+Each row of four added 6,352 and 4,768 triangles per picture
+respectively. All weapons together added 719 and 1,672. No texture
+uploads in the 1,500 measured pictures. Keep carried weapons.
+
+Ten additional runs measured pacing without GE phase and GPU
+diagnostics. After excluding three overlapping pairs, the median
+rose by 3.0 ms in Pokke and 4.0 ms in the Hall with eight more.
+One clean pair per view. Both GE suites passed 28/28 and both
+profile suites passed 20/20 after building the missing moves test.
+The new `--workload` option passed checks on ten diagnostic logs
+and a frame-only log. No runtime or game changes.
+
+For Opus, use these as historical controls. Repeat the Hall view
+with the larger party plan and strip joining in 0ef9b56 before
+deciding a limit. No regeneration or rebuild needed for this tool.
+
+### 25. Differential verification (done 2026-12-24, 907777c)
+
+**For Opus.** Review the [test recipe](TESTING.md#differential-verification).
+Reconfigure CMake and build `differential`. No regeneration of either
+game is needed. Save a runner before AOT changes and compare the new
+runner to it with `tools/test/differential.js --baseline`. Check normal
+and watched modes. Keep the existing game regressions.
+
+Eleven synthetic functions run through the real decoder and generated
+dispatch in two units, with 16 vectors each in RAM and VRAM. Both builds
+must independently match the reference state. This covers selected
+inputs only. It does not replay arbitrary game functions. The design
+takes the idea of comparing functions across builds from
+[f4_decomp](https://github.com/momusdigital/f4_decomp/tree/754ec8de9d7c7e55dc678baaffac2baeb86efade).
+The implementation and fixtures are original.
+
+**Control.** In an ignored build directory, compile a copy of unit zero
+with the first store in `overwrite` omitted. Link the unchanged registry,
+second unit, runner and core. Normal comparison passed because the
+second store wrote the final value. Watched comparison exited 1 with
+exactly 32 differences, all at `writes[0]` for PC `0x08804080`.
+The automated controls also reject a changed operand, a defect shared
+by both builds, altered register and memory bits and incomplete logs.
+
+**Results.** The diagnostic and production builds agreed in both
+modes at seeds 0, 1, 25, 65535, 123456789 and 4294967295. The MHFU and
+Coded Arms builds agreed at seed 25. CTest passed 36/36 in each host
+build and 27/27 in each profile. A fresh production build with write
+watching compiled out passed both applicable differential tests and
+agreed with the diagnostic runner in normal mode. No runtime or profile
+source changes for this item.
+
+### 26. Real game function verification (done 2026-12-24, fb43a07)
+
+**For Opus.** [Configure and run](TESTING.md#differential-verification-of-game-functions)
+with each profile's own local BOOT.BIN. Keep the existing generated main
+library to compare with the new isolated build. CMake builds both
+runners with the `game_differential` target. No runtime changes or full
+regeneration needed. Keep the game regressions for integration coverage.
+
+**Results.** The existing main libraries, freshly generated functions
+and JS expectations agreed for seven MHFU and six Coded Arms entries.
+Each seed covered 224 and 192 cases respectively in normal and watched
+modes. Seeds 0, 1, 25, 65535, 123456789 and 4294967295 gave 4,992 case
+comparisons across both modes. This covers isolated calls using
+controlled inputs, including return slots, signed arithmetic and VFPU
+stores. It cannot certify a whole game or the source of a prebuilt
+library.
+
+**Controls.** In separate ignored builds, omitting the return-slot
+halfword store at the end of MHFU's `store_pair` changed memory word 2
+in all 32 cases in each mode. Swapping the middle two Coded Arms
+quaternion stores passed final-state comparison but changed write 1
+(zero-based) in all 32 watched cases. Each report isolated the affected
+function. The wrong BOOT.BIN failed before generation, and swapped
+runners rejected the fixture ID.
+
+Both full host suites passed 37/37. Both profile suites passed 30/30.
+The production build without write watching passed the three applicable
+focused tests. Both freshly generated units also passed normal comparison
+at seed 25 when compiled with production fast paths and no write watch.
+
+### 27. Gameplay and overlay verification (done 2026-12-24, 303ba7b)
+
+**For Opus.** [Build and run the checks](TESTING.md#gameplay-sequences-and-overlays).
+Rebuild the main runners. For MHFU also point
+`PSPRECOMP_DIFFERENTIAL_OVERLAYS` at the prepared `work/images`
+directory and build `overlay_differential`. Keep game-derived files
+local. No full regeneration or gameplay changes needed for this item.
+
+**What passed.** Coded Arms adds five functions. Two sequences carry
+the observed scratch memory into each subsequent call, checking a
+limited reload through dry fire and eviction of the oldest hit ID.
+Six functions across five MHFU overlays exercise conditional updates,
+a halfword adjustment and two stage functions at the same PC. The
+production registration manager switches images in one runtime.
+The fixtures provide header fields and scratch inputs. They do not
+exercise disc streaming, constructors or an entire scene.
+
+**Controls.** In an ignored Coded Arms test build, removing the store
+that caps a reload to the reserve produced exactly 18 differences in
+each mode, all in Weapon_Reload. Both MHFU runners detected the
+single incorrect return when stage066 stayed selected in place of
+stage139 at 0x09D63360. The task ID with a stage address was rejected.
+A mislabeled game_task ELF was refused before code generation.
+
+**Validation on 4e492b1 plus this change.** Six seeds as in #26,
+normal and watched, 768 cases per seed per mode, 9,216 comparisons.
+Both host suites passed 37/37, MHFU 33/33, Coded Arms 31/31. The
+no-watch build passed 3/3 focused tests and all three sets of fresh
+translations matched the linked libraries at seed 25 with production
+fast paths enabled. Opus's f494806 arrived after this build.
+
+### 28. Full scenes and overlay streaming (done 2026-12-24, e2bc8d0)
+
+**For Opus.** See [the commands](TESTING.md#full-scenes-and-overlay-streaming).
+Build `overlay_stream` alongside #27, with the full MHFU overlay corpus
+and matching prepared images. Use the same INI and scratch seed on
+both sides. Exact mode is the default. Keep the JSON when using
+`--checkpoints-only`. No game or runtime modification in this change.
+
+**Evidence.** Compared 350caed against 482c4e7 (including f494806).
+Eleven complete headless DX12 runs totalled 159,500 vblanks and 56
+captures. Both MHFU builds ran each route twice. Training ran twice
+on the baseline and once on the candidate. All eleven passed the
+scenario checks. All three pairs passed checkpoint comparison.
+Training also matched all seven probe records and four captures exactly.
+
+The two MHFU routes streamed twelve distinct images in 14 quest and
+eight hall transitions. The game logs agreed on the complete sequence,
+including the return to camp and village. Replaying each sequence once
+in a separate process checked 840,106 and 304,966 resident registrations
+respectively, counted again at each step. Every aligned slot across
+the four regions matched a fresh registration after each swap. These
+are dispatch checks against the same corpus. They cannot establish
+PSP equivalence or byte identity of live streamed RAM.
+
+**Open observation.** Exact mode returned 1 on both MHFU routes.
+All 28 hall samples matched. On the quest 15 of 203 hunter positions
+differed from vblank 17640 through 19320 in area 99. Peak distance
+was 124.91 game units between builds and 128.16 on the baseline
+repeat. The return to camp and the final village position matched.
+Five quest shots and both hall shots differed between builds and on
+the baseline repeat. The same candidate differed from itself by
+24,513 pixels at quest 16590 and 19,997 at hall 5700, against 24,514
+and 21,529 across builds. Keep hall 5700 and 6900 for visual review.
+Two runs per build cannot attribute the differences to a specific
+change. Local reports and captures remain under ignored build/scene28.
+
+**Controls and tests.** Reinstalling the evicted stage over its
+replacement failed the dispatch comparison. A stage139 ELF under the
+stage066 name failed its fingerprint. Mutations of the quest log
+caught a missing scratch save write, wrong return stage, bad area 99
+position, skipped waypoint 48 and incomplete GE work. Fixtures also
+reject missing captures on both sides and a console echo without a
+response. CTest passed 35/35 MHFU, 32/32 Coded Arms, 38/38 twice
+for the host, and 4/4 focused tests without write watching. All five
+builds passed the affected checks again after tightening landmarks.

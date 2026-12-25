@@ -99,7 +99,8 @@ function report(base, run, repeat) {
   return { shots: rows.length, differences, unstable, rows };
 }
 
-try {
+module.exports = { report };
+if (require.main === module) try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     expected: { type: "string" }, repeat: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean" }
   } });

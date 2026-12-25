@@ -20,6 +20,261 @@ script plus what it must see.
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
+## Differential verification
+
+Use this before and after a change to the decoder, code generator or
+runtime. It needs a native C++20 build and Node 18 or newer. No game,
+profile, display or save files are involved.
+
+```sh
+cmake -S . -B build/ref -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_BUILD_TESTS=ON
+cmake --build build/ref --target differential
+ctest --test-dir build/ref -R "^differential" --output-on-failure --no-tests=error
+```
+
+Keep that runner. Build the changed revision in a second directory
+with the same guest fixture. For a local comparison of build modes,
+use the same revision and change only the production option.
+
+```sh
+cmake -S . -B build/next -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSPRECOMP_BUILD_TESTS=ON -DPSPRECOMP_AOT_PRODUCTION_FASTPATHS=ON
+cmake --build build/next --target differential
+node tools/test/differential.js --baseline build/ref/differential build/next/differential
+node tools/test/differential.js --watched --seed 25 --json --baseline build/ref/differential build/next/differential
+```
+
+Use the actual runner paths, with `.exe` on Windows. Omit `--baseline`
+to check one build. Both runners must support the same protocol and
+synthetic program. The script checks a program ID and requires exactly
+one complete, ordered result per input. A missing or stale runner,
+malformed trace, runtime error or timeout fails verification.
+
+**Reading the report.** Both builds receive identical input bits.
+Each must also agree with the independent JS expectations. Exit 0
+means all comparisons passed, 1 means differences, and 2 means the
+comparison could not be completed. `changed` lists functions differing
+between builds. It can be empty when both have the same defect.
+Each failing case identifies its function, entry PC, region and vector.
+`candidate` and `baseline` show the first difference from the reference
+for each build. `change` compares the two builds directly, with the
+baseline as expected. Use `--json` for every failing case. Reuse the
+same unsigned 32-bit seed to reproduce the inputs. The default is 25.
+
+**Coverage.** The [fixture](../tests/differential_cases.js) builds a
+synthetic ELF. The actual `psp_recomp --auto` generates two units.
+The [runner](../tests/differential.cpp) executes 11 entries × 16 inputs
+× RAM and VRAM. They exercise integer wrap and signed comparison,
+signed multiply, subword memory access, delay slots and annulment,
+overwritten stores, a cross-unit call and return, scalar float math,
+a VFPU dot product and an in-place VSOCP with a pending prefix.
+
+Compare the return PC, HI, LO, FCR31, all 32 GPRs including return
+values, 32 FPRs, 128 VFPU lanes, 16 VFPU controls and eight words
+starting eight bytes before the data pointer. The comparison uses
+raw bits, including signed zero. In normal mode the memory check
+covers only the final window. `--watched` also checks the sequence of
+address, width, old value and new value for writes logged by the
+existing guest watch over the two test regions. Fixture setup is
+excluded. Omit that mode if either build uses
+`PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH=ON`.
+
+**Adding cases.** Add an aligned entry with its own PC, instruction
+words and reference calculation. Keep the calculation independent of
+the recompiler. Set up inputs in `cases()`, update the ELF size and
+CMake unit list if the program grows, then rebuild both runners.
+`differential_controls` checks a deliberately changed operand, common
+failures, altered state, reordered writes and incomplete reports.
+These tests cover the listed synthetic inputs. They do not establish
+equivalence for arbitrary game functions or validate hardware accuracy.
+
+## Differential verification of game functions
+
+The optional game tests run selected functions from a local main
+executable on controlled data. They compare three results per case.
+
+- `game_corpus` registers the same compiled main library as the game.
+- `game_differential` uses this build's `psp_recomp --auto` on the
+  selected entries in the local BOOT.BIN, with their original PCs
+  and relocations. It builds one separate unit under a private prefix.
+- A profile test calculates expected effects from the inputs. Both
+  compiled results must agree with it, even when they match each other.
+
+### Running the game tests
+
+Start with a native profile build configured with its usual generated
+sources and Node 18 or newer. Use the matching local BOOT.BIN. Here
+`build/mhfu` stands for an existing MHFU build directory.
+
+```sh
+cmake -S . -B build/mhfu -DPSPRECOMP_DIFFERENTIAL_BOOT="/path/to/PSP_GAME/SYSDIR/BOOT.BIN"
+cmake --build build/mhfu --target game_differential
+ctest --test-dir build/mhfu -R "^game_differential" --output-on-failure --no-tests=error
+node tools/test/differential.js --game mhfu --seed 25 --watched --json --baseline build/mhfu/game_corpus build/mhfu/game_differential
+```
+
+Use `codedarms` and its own build directory and image for Coded Arms.
+Use the actual executable paths on Windows, including `.exe` and any
+configuration subdirectory. With a multi-config generator specify
+`--config Release` when building and `-C Release` for CTest.
+The watched test requires write watching in both builds. For cross-revision
+checks, pass the older runner from the same game as `--baseline`.
+
+The option defaults to empty. Set `-DPSPRECOMP_DIFFERENTIAL_BOOT=`
+to turn it off again. The default `game_reference` test checks input
+generation and replays the reference writes without running game code.
+Keep the image, generated files, linked executables and detailed output
+local. Never commit the build directory.
+
+### Coverage and limits
+
+| Profile | Functions | Cases per seed and mode |
+| --- | --- | ---: |
+| [MHFU ULUS-10391](../profiles/mhfu/tests/differential.js) | Set and clear bits, copy bytes, store a pair, split a halfword, bounded lookup and member pointer test | 224 |
+| [Coded Arms ULUS-10019](../profiles/codedarms/tests/differential.js) | Member pointer test, grid address, vector store, quaternion and VFPU matrix identity, motion control update, firing, reloading, reload eligibility and two hit-history operations | 352 |
+
+Each entry has 16 inputs in RAM and VRAM. The tests compare the
+[register banks and ordered writes](#differential-verification) and
+20 memory words starting eight bytes before the scratch address.
+Examples include negative bit indices, lookup boundaries, signed
+zero, a NaN payload and stores in return delay slots.
+
+The generator checks the SHA-256 of the entire BOOT.BIN against the
+profile fixture before generating any code. A different revision
+needs a separate review of its addresses, ranges and expected effects.
+The runner checks the fixture ID and accepts only listed entry PCs.
+This identifies the test plan. It does not authenticate the provenance
+of a previously generated main library. Use the matching corpus.
+
+These main-image tests use isolated calls and controlled inputs.
+Normal mode can miss a transient write inside the window. Use
+watched mode as well when available.
+
+### Gameplay sequences and overlays
+
+The Coded Arms [sequence test](../profiles/codedarms/tests/gameplay.js)
+runs against both main runners. It passes observed memory into the
+next call, with fresh register arguments, and checks each step. A
+three-round clip runs empty, reloads its single remaining round, then
+runs dry. Firing again must preserve the empty state. A separate case
+adds a hit ID and checks that the ten-entry history drops the oldest.
+The per-function tests also cover unlimited ammunition, no reserve
+pointer, weapon ID 15 and signed clip values.
+
+For MHFU use a matching main build, the normal overlay library and
+the private `images` folder produced by `prepare_recomp.js`. Keep
+`PSPRECOMP_DIFFERENTIAL_BOOT` set as above. Rebuild existing runners
+for this fixture revision. Use the platform-specific paths and
+configuration flags described above.
+
+```sh
+ctest --test-dir build/codedarms -R "^game_sequences$" --output-on-failure --no-tests=error
+cmake -S . -B build/mhfu -DPSPRECOMP_DIFFERENTIAL_OVERLAYS="/path/to/work/images"
+cmake --build build/mhfu --target overlay_differential
+ctest --test-dir build/mhfu -R "^overlay_(differential|controls)" --output-on-failure --no-tests=error
+node tools/test/differential.js --game mhfu --overlays --watched --seed 25 --json --baseline build/mhfu/overlay_corpus build/mhfu/overlay_differential
+```
+
+The [overlay fixtures](../profiles/mhfu/tests/overlays.js) add six
+entries and 192 cases per seed and mode. The generator checks all five
+prepared ELF fingerprints before compiling with BOOT.BIN as context.
+Turn off `PSPRECOMP_DIFFERENTIAL_OVERLAYS` by setting it to an empty
+value when disabling the main tests.
+
+| Overlay | Expected effect |
+| --- | --- |
+| game_task | Two conditional flag updates, including paths that must leave memory alone |
+| lobby_task | Accept a low byte in the range 0 through 4 |
+| stage066 and stage139 | At the same PC 0x09D63360, return 0x09D636C0 and 0x09D63630 respectively |
+| stage210 | Adjust a halfword by 182 in either direction, including wraparound |
+
+The two runners use the real MHFU registration manager. One links
+the existing overlay library. The other registers fresh translations
+of just these entries. Each keeps one runtime across the batch. The
+fixture supplies the identifying header words and selects the task
+and stage images in turn. A second sync must leave the resident
+unchanged. Each entry must belong to the selected image. The tests
+also track four scratch words beyond the usual window, at offsets
+0x480, 0x564, 0x688 and 0x111C from the data pointer.
+
+`overlay_controls` holds the other inputs fixed for stage066 →
+stage139 → stage066. Using stage066 for all three must produce exactly
+one return-register difference. A task ID paired with the stage PC
+must be rejected. This exercises dispatch and selected functions.
+Overlay file streaming, constructors, full scenes, saves and PSP
+hardware behaviour remain outside this check.
+
+## Full scenes and overlay streaming
+
+Use [scene_differential.js](../tools/test/scene_differential.js) for a
+headless DX12 comparison between two native builds. Each run must
+independently complete the scenario. The tool compares the selected
+log records and all requested RGB captures. This complements the
+register and memory checks above. Two native builds may share a bug.
+
+| Game | Scenario | Local scratch seed | Evidence |
+| --- | --- | --- | --- |
+| mhfu | quest1 | save_village | Village, training camp, area 99, camp, scratch save write, village. 14 swaps, 203 hunter samples, nine shots |
+| mhfu | hall | save_cleared1 | Village through stage066 to stage085. Eight swaps, 28 samples, two shots |
+| codedarms | training | save_main | Level entry and health, two enemies, console response, 32.5 units walked, four shots |
+
+Use the [local game list](#setting-up-a-machine) and the same seed,
+script and renderer settings for both builds. Keep the matching INI
+and DLLs beside each executable. A bare executable can default to
+software rendering. Choose fresh tags and keep all outputs private.
+For MHFU configure the overlay tests above and build the replay tool.
+The example assumes a single-configuration build and PowerShell.
+
+```powershell
+cmake --build build/mhfu --target overlay_stream
+ctest --test-dir build/mhfu -R '^(overlay_stream|scene_differential)$' --output-on-failure --no-tests=error
+$env:RECOMP_LOCAL = 'C:\local\games.psd1'
+$game = 'mhfu'
+$scene = 'quest1'
+$before = 'C:\local\before\MHFUNative.exe'
+$after = 'C:\local\after\MHFUNative.exe'
+$runs = (Import-PowerShellDataFile $env:RECOMP_LOCAL)[$game].Runs
+$settings = @{ PSPRECOMP_WINDOW = '0' }
+$options = @()
+if ($game -eq 'mhfu') {
+    $settings.PSPRECOMP_MHFU_LOG_POS = '120'
+    $options = @('--runner','build/mhfu/overlay_stream.exe','--images','C:\local\work\images')
+}
+foreach ($tag in 'base','repeat','candidate') {
+    $exe = if ($tag -eq 'candidate') { $after } else { $before }
+    ./tools/test/regress.ps1 -Game $game -Only $scene -Exe $exe -Tag $tag -Env $settings
+}
+node tools/test/scene_differential.js $game $scene $runs base candidate --repeat repeat @options
+```
+
+Check each regression result too. For Coded Arms set the game, scene
+and both executable paths accordingly. The harness uses its training
+Lua probe. Keep the repeat for a same-build control or omit both the
+repeat run and `--repeat repeat`.
+
+- Exit 0 means exact agreement by default. Exit 1 reports differences
+  in selected records or captures, including any baseline repeat drift.
+  JSON includes the first record difference, peak hunter distance in
+  game units and changed pixel counts and bounds per capture.
+- `--checkpoints-only` allows these differences and still reports them
+  with `exact: false`. Use it to check scene completion separately.
+  A noisy baseline does not establish the cause of a candidate difference.
+- Exit 2 means the comparison failed a required check in either mode.
+  Examples include missing shots, wrong boot hash, incomplete frames,
+  wrong area timeline, missed landmarks, stale owner or failed replay.
+  The profile expectations are specific to the listed routes and seeds.
+
+During play the game streams its own overlays. The MHFU profile checks
+every logged transition against the previous owner, route events and
+the order of area changes. Once the streams agree, a separate process
+replays their common order once, loading the twelve possible prepared
+ELFs as needed. Each file must match the expected SHA-256 and header.
+After each swap, every aligned dispatch slot in all four regions must
+match direct registration of the current images in a fresh runtime.
+A second sync must be a no-op. The control reinstalls the evicted
+stage and must fail. This checks the linked corpus and manager. It does
+not capture live RAM, independently verify constructors or compare
+against PSP hardware.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at
@@ -284,6 +539,7 @@ node tools/test/frame_pacing.js --span 2 --start 3651 --end 3790 village.err
 node tools/test/frame_pacing.js --span 3 --start 4500 --end 11999 --budget 33333 training.err
 node tools/test/frame_pacing.js --reserve-only field_ledge.err
 node tools/test/frame_pacing.js --ge --span 2 --start 3701 --end 3844 village.err
+node tools/test/frame_pacing.js --workload --span 2 --start 3901 --end 4200 village.err
 ```
 
 The JSON report gives microseconds. `--span` is the observed number
@@ -305,6 +561,13 @@ last observed event. A missing trace yields `null` and cannot establish
 that the reserve was disabled. `within_budget_if_subtracted` counts
 overruns no larger than the measured preparation time, a screening
 test only. Use a control run to establish an effect.
+
+Add `--workload` to compare per-picture host hook, GE, wait and present
+times from frame timing alone. With `PSPRECOMP_GPU_TIMING_DIAG=1` it
+also reports game draws, triangles, texture uploads and evictions.
+Each counter has its own complete-picture count or `null` if absent.
+These timings overlap. Draw and triangle counts describe the work
+sent to the backend. They do not measure GPU time or batch count.
 
 Add `--ge` to summarize draw counts, vertex counts, command words and
 phase timings across complete pictures. Enable frame timing and GE

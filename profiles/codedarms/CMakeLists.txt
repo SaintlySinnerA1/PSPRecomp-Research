@@ -29,6 +29,7 @@ endif()
 add_library(codedarms_generated STATIC ${CODEDARMS_GENERATED})
 target_include_directories(codedarms_generated PRIVATE "${CODEDARMS_GENERATED_DIR}")
 target_link_libraries(codedarms_generated PUBLIC psprecomp_core)
+set(PSPRECOMP_TEST_CORPUS codedarms_generated PARENT_SCOPE)
 
 add_executable(codedarms_link_check host/link_check.cpp)
 target_link_libraries(codedarms_link_check PRIVATE codedarms_generated)

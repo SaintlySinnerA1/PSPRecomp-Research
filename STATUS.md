@@ -23,6 +23,29 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Full scene verification (2026-12-24).** [Compare native builds](docs/TESTING.md#full-scenes-and-overlay-streaming)
+on the MHFU quest and hall routes and Coded Arms training. All three
+passed checkpoints. Training matched exactly. MHFU positions and
+captures varied on repeated runs. Replay checks dispatch across 22
+overlay transitions. See [research #28](docs/RESEARCH_QUEUE.md) for controls.
+
+**Gameplay and overlay verification (2026-12-24).** [Run the tests](docs/TESTING.md#gameplay-sequences-and-overlays)
+to compare 18 main entries and six entries in five MHFU overlays.
+Coded Arms covers firing, reloading and hit history. A stage swap
+checks two different results at the same PC. Use matching private
+images and rebuild the runners. No runtime or gameplay change.
+
+**Differential verification (2026-12-24).** [Build and compare](docs/TESTING.md#differential-verification)
+checks 352 synthetic cases against independent results and optionally
+a second build. Use both normal and watched modes when changing AOT
+code. The watched control detected a missing store even when the final
+memory matched. No game files or runtime changes needed.
+
+**Crowd scaling (2026-12-24).** [Pokke and Hall controls](docs/FRAMEWORK_RESEARCH.md#npc-rendering-and-crowd-scaling)
+favour keeping carried weapons. Use `frame_pacing.js --workload`
+to repeat the 61310dd baseline after the Hall and GE changes in
+0ef9b56. No runtime change here.
+
 **DX12 skin record reuse (2026-12-23).** [Validation](docs/FRAMEWORK_RESEARCH.md#dx12-skin-record-reuse)
 covers both index paths, frame reset and camera replay. The backend
 now shares byte-identical records within a frame by default. Set
@@ -296,7 +319,7 @@ change to shared code is checked against it.
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-23. No issues or pull requests updated since
+- **Last checked:** 2026-12-24. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 
