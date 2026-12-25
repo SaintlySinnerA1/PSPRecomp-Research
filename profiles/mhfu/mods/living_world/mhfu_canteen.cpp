@@ -164,10 +164,12 @@ void push_flames(GuestMemory &m, const float *eye, const float *hunter) {
     if (model != known) {
         known = model;
         block[0] = block[1] = 0u;
-        if (model < 0x08800000u || (model & 3u) != 0u) return;
+        // Another stage's program stands here at the Farm, and any number with it:
+        // it was taken for an address (0x4604A03C) and the game stopped.
+        if (model < 0x08800000u || (model & 3u) != 0u || !m.contains(model, 0x3DA60u)) return;   // (ours is in mod memory, past 0x0A000000)
         const std::uint32_t size = m.load32(model + 8u), lists = m.load32(0x09D63AE0u + 0x24u), count = m.load32(0x09D63AE0u + 0x28u);
         if (m.load32(model) != 0x006F6D70u) return;
-        if (size < 0x3DA60u || size > 0x400000u || count != 29u || lists < 0x08800000u || lists >= 0x0A000000u) return;
+        if (size < 0x3DA60u || size > 0x400000u || !m.contains(model, size) || count != 29u || lists < 0x08800000u || lists >= 0x0A000000u) return;
         Bytes all(size);
         m.copy_out(model, all);
         for (std::size_t p = 0; p + kFwCount * 4u <= all.size(); p += 16u)
@@ -700,13 +702,13 @@ void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunte
     // Another stage's walls are looked at again only now and then.
     static std::uint32_t looked = 0u;
     static unsigned wait = 0u;
-    if (pointer < 0x08800008u || pointer == ours || (pointer == looked && wait-- != 0u)) return;
+    if (pointer < 0x08800008u || (pointer & 3u) != 0u || pointer == ours || (pointer == looked && wait-- != 0u)) return;
     looked = pointer;
     wait = 10u;
     const std::uint32_t at = pointer - 8u;
-    if (at >= 0x0A000000u || m.load32(at) != kHits) return;
+    if (!m.contains(at, 8u) || m.load32(at) != kHits) return;
     const std::uint32_t size = m.load32(at + 4u);
-    if (size < 0x28u || size > 0x100000u) return;
+    if (size < 0x28u || size > 0x100000u || !m.contains(at, size)) return;
     std::vector<std::uint8_t> block(size);
     m.copy_out(at, block);
     int opened = 0;

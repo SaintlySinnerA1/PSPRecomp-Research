@@ -1,12 +1,20 @@
 #include "psprecomp/guest_memory.hpp"
 #include "psprecomp/common.hpp"
 
+#include <cstdio>
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace psprecomp {
 
@@ -94,6 +102,25 @@ std::size_t GuestMemory::vram_offset(std::uint32_t canonical_address) const noex
     return static_cast<std::size_t>((canonical_address - kVramPhysicalBase) & (kVramSize - 1u));
 }
 
+namespace {
+// Where the host code was that asked: return addresses within the program, for
+// `llvm-symbolizer --relative-address -e <exe> <addresses>`. The first time only.
+[[noreturn]] void outside(std::uint32_t address) {
+#ifdef _WIN32
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) {
+        void *frames[24];
+        const USHORT n = CaptureStackBackTrace(1, 24, frames, nullptr);
+        const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+        std::fprintf(stderr, "[guest-memory] outside at 0x%08X, asked from", static_cast<unsigned>(address));
+        for (USHORT k = 0; k < n; ++k) std::fprintf(stderr, " 0x%llX", static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(frames[k]) - base));
+        std::fputc('\n', stderr);
+    }
+#endif
+    throw Error("Guest memory access outside PSP RAM/EDRAM at " + hex32(address));
+}
+} // namespace
+
 bool GuestMemory::contains(std::uint32_t address, std::size_t length) const noexcept {
     const std::uint32_t c = canonical(address);
     const std::uint64_t end = static_cast<std::uint64_t>(c) + static_cast<std::uint64_t>(length);
@@ -106,7 +133,7 @@ bool GuestMemory::contains(std::uint32_t address, std::size_t length) const noex
 
 GuestMemory::ResolvedAddress GuestMemory::resolve(std::uint32_t address, std::size_t length) const {
     if (!contains(address, length)) {
-        throw Error("Guest memory access outside PSP RAM/EDRAM at " + hex32(address));
+        outside(address);
     }
     const std::uint32_t c = canonical(address);
     if (is_vram_window(c))
@@ -375,7 +402,7 @@ void GuestMemory::memory_barrier() const noexcept {
 }
 void GuestMemory::copy_in(std::uint32_t address, std::span<const std::uint8_t> source) {
     if (!contains(address, source.size()))
-        throw Error("Guest memory access outside PSP RAM/EDRAM at " + hex32(address));
+        outside(address);
     log_write_watch(address, source.size(), "copy_in", 0u, 0u);
     std::size_t copied = 0u;
     while (copied < source.size()) {
@@ -390,7 +417,7 @@ void GuestMemory::copy_in(std::uint32_t address, std::span<const std::uint8_t> s
 }
 void GuestMemory::copy_out(std::uint32_t address, std::span<std::uint8_t> destination) const {
     if (!contains(address, destination.size()))
-        throw Error("Guest memory access outside PSP RAM/EDRAM at " + hex32(address));
+        outside(address);
     std::size_t copied = 0u;
     while (copied < destination.size()) {
         const std::uint32_t current = address + static_cast<std::uint32_t>(copied);
@@ -404,7 +431,7 @@ void GuestMemory::copy_out(std::uint32_t address, std::span<std::uint8_t> destin
 }
 void GuestMemory::zero(std::uint32_t address, std::size_t length) {
     if (!contains(address, length))
-        throw Error("Guest memory access outside PSP RAM/EDRAM at " + hex32(address));
+        outside(address);
     log_write_watch(address, length, "zero", 0u, 0u);
     std::size_t cleared = 0u;
     while (cleared < length) {

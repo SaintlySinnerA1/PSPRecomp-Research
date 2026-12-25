@@ -6124,3 +6124,18 @@ Regressions `hall_room` (in twice, both times by the new door) and `hall_quest`.
 
 **`field_read` was too tight.** It failed once in a sweep with 10 hits, the limit being "fewer than ten". Six other runs gave 0 to 8 (three
 masters who read the monster), the control 23 twice. The limit is 15 now.
+
+## 2026-12-24: The Farm crash
+
+The owner: "Pokke farm crashed the game". Every trip by the lift did, with the Living World on; no scene went there with it.
+
+- The dining room's code (`push_flames`) reads the hall's model record at 0x09D63AE0 every vblank. That is the **stage's**
+  overlay: at the Farm (stage046) other bytes stand there, 0x4604A03C came out as the model's address, and only its
+  lower bound was checked. A guest read outside the RAM ends the game. All reads there are now checked against the RAM.
+- lobby_task stays in while the stage changes, so "is lobby_task there?" would not have helped.
+- **The report names the asker now.** The error's text only had the guest's last call (sceAudio), which had nothing to do with
+  it. The first read outside prints `[guest-memory] outside at …, asked from …`: return addresses for `llvm-symbolizer --relative-address --functions -e <exe>`. It named the function at once.
+- **Lesson:** an address read from an overlay's data needs both bounds and the thing's own mark before it is followed, and
+  each place the player can go needs a visit with the mods on. Now visited: the Farm and back, home, the kitchen, the hall and the Training School.
+
+Regression `village_farm`; its control is the build before the fix (five runs, all stopped).

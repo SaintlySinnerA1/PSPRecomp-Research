@@ -206,10 +206,10 @@ PSPRECOMP_MHFU_GUILD_BOARD	profiles/mhfu/mods/living_world/mhfu_guild_board.cpp:
 PSPRECOMP_MHFU_GUILD_LIVES	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:49		PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
 PSPRECOMP_MHFU_GUILD_SEED	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:67		PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).
 PSPRECOMP_MHFU_GUILD_TEST	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:80		
-PSPRECOMP_MHFU_HALL_ARRIVE	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:742		
+PSPRECOMP_MHFU_HALL_ARRIVE	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:744		
 PSPRECOMP_MHFU_HALL_CROWD	profiles/mhfu/mods/living_world/mhfu_village.cpp:884		
 PSPRECOMP_MHFU_HALL_ROOM	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
-PSPRECOMP_MHFU_HALL_SEATS	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:641		PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
+PSPRECOMP_MHFU_HALL_SEATS	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:643		PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
 PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1200		
 PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1262		
 PSPRECOMP_MHFU_ITEM_BAR	profiles/mhfu/mods/modern_controls/mhfu_item_bar.cpp:37		PSPRECOMP_MHFU_ITEM_BAR=0: the wheel presses L and circle, 1 to 4 do nothing.
@@ -367,8 +367,8 @@ PSPRECOMP_WATCH	host/psp/vcs_profile.cpp:1979
 PSPRECOMP_WATCH_COUNT	host/psp/vcs_profile.cpp:1988		
 PSPRECOMP_WATCH_DIRECT	host/psp/vcs_profile.cpp:1986		
 PSPRECOMP_WATCH_EVERY	host/psp/vcs_profile.cpp:1987		
-PSPRECOMP_WATCH_WRITE	src/guest_memory.cpp:29		
-PSPRECOMP_WATCH_WRITE_SIZE	src/guest_memory.cpp:36		
+PSPRECOMP_WATCH_WRITE	src/guest_memory.cpp:37		
+PSPRECOMP_WATCH_WRITE_SIZE	src/guest_memory.cpp:44		
 PSPRECOMP_WINDOW	host/platform/display_window.cpp:933	profiles/vcs/host/display_window.cpp	
 PSPRECOMP_WINDOW_HOLD	host/platform/display_window.cpp:1622	profiles/vcs/host/display_window.cpp	
 PSPRECOMP_WINDOW_SCALE	host/platform/display_window.cpp:384	profiles/vcs/host/display_window.cpp	
