@@ -958,6 +958,24 @@
             TimeoutMin = 15
         },
         @{
+            # Out on a Guild Hall quest (1001, gathering: cleared when its 15
+            # seconds are up) and home by the quest gate, the game's own place:
+            # HALL_ARRIVE must leave that alone. Control: PSPRECOMP_MHFU_HALL_ARRIVE=0
+            # (no new door on the way in).
+            Name     = 'hall_quest'
+            Stop     = 17700
+            FromSave = 'save_hall1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4332,6855;4332,5900;4350,5340;4200,5340;u8950;g4450,4700;g5300,4520;b32768;b32768'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_QUEST_TIME = '15'
+                          PSPRECOMP_CTRL_STEPS = '@7300:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;+150:0x4000;@15000:0x40;+60:0x40;+60:0x4000;+100:0x80;+60:0x4000;@15800:0x4000;+200:0x4000;@16250:0x80;+60:0x4000' }
+            ShotAt   = @(16200, 16900, 17300, 17600)
+            Expect   = @('comes in by the new door[\s\S]*stage085 -> stage098[\s\S]*stage098 -> stage085[\s\S]*area 85 \(5412, 5, 4460\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # The dining room's cook: two things to say, the box closes, and the
             # hunter walks on. Control: PSPRECOMP_MHFU_VILLAGE_TALK=0, where the
             # cook speaks the rival hunter's words.

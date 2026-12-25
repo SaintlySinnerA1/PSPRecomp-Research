@@ -6112,12 +6112,15 @@ Regression `village_smith`: a Buster Sword out of 3 Iron Ore and back out. Contr
 the dining room's south end, and whoever came in still stood at (4322, 5698), now the opening between the two rooms.
 
 - Where one arrives is in lobby_task's own data, 20 bytes each (stage, x, y, z, heading), from +0xA4ECC of the image. All
-  three entries for the hall (stage 85) have that one place, those for coming back from a quest among them, as far as the
-  table shows. Coming back from a hall quest was not played.
+  three entries for the hall (stage 85) have that one place.
+- **Home from a hall quest is another place:** (5412, 4460), the quest gate, with the back to it (`hall_quest`: 1001 is
+  cleared when its time is up). It is the gate one left by, so it stays. **Lesson:** I had read the table as covering this
+  too and said so; the run said otherwise.
+- `PSPRECOMP_CTRL_STEPS`: in `N|cond:buttons` nothing may stand before `N`; `@T&&300|...` presses from the start.
 - He is moved once, when the game first puts him there: 139 before the new door, as he was before the old one, under
   the black of the fade. `PSPRECOMP_MHFU_HALL_ARRIVE=0` leaves him in the old place: there square does nothing, for the way out is not there.
 
-Regression `hall_room` (in twice, both times by the new door). Scenes that walk from the old place have the switch at 0.
+Regressions `hall_room` (in twice, both times by the new door) and `hall_quest`. Scenes that walk from the old place have the switch at 0.
 
 **`field_read` was too tight.** It failed once in a sweep with 10 hits, the limit being "fewer than ten". Six other runs gave 0 to 8 (three
 masters who read the monster), the control 23 twice. The limit is 15 now.
