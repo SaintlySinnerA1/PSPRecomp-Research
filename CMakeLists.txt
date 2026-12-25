@@ -312,6 +312,8 @@ if(PSPRECOMP_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/stage_usage.js")
         add_test(NAME world_navigation COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/world_navigation.js")
+        add_test(NAME navigation_report COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/navigation_report.js")
         add_test(NAME scene_differential COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_differential.js")
         add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"

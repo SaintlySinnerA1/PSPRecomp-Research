@@ -23,6 +23,11 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Navigation reports (2026-12-25).** [Replay and compare walks](docs/TESTING.md#navigation-regression-reports)
+with copied saves. The reporter checks stage loads and hunter positions
+against the script and flags unsupported success messages. See #34
+for the two reproducible Volcano stalls and the night control.
+
 **World navigation (2026-12-25).** The [offline route planner](docs/TESTING.md#automatic-world-navigation)
 builds 29 MHFU quest graphs. It reproduces both Guild maps and
 excludes three daytime returns from night routes. The hunter walked

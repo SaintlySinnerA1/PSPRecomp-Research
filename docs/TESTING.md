@@ -519,6 +519,58 @@ A failed waypoint can advance the script without crossing. Exit lists
 cannot establish that the walker can traverse the terrain inside a room.
 See research queue #33 for the Volcano failures and night controls.
 
+### Navigation regression reports
+
+Use [navigation.ps1](../profiles/mhfu/test/navigation.ps1) in a child
+PowerShell with the usual private `RECOMP_LOCAL` configuration. It runs
+headless DX12 with copied saves, controller scripts and the HP diagnostic.
+No position edits or RAM captures are needed. Supply the build to test
+with `-Exe` or it uses the executable in the game list. Use a fresh tag.
+The examples assume `$runs` is the configured MHFU runs directory.
+
+```powershell
+$probe = 'profiles/mhfu/test/navigation.ps1'
+$cases = 'jungshort,walkv,voleast,nojump'
+pwsh -NoProfile -File $probe -Tag before -Cases $cases -Exe $beforeExe
+pwsh -NoProfile -File $probe -Tag after -Baseline before -Cases $cases -Exe $afterExe
+node profiles/mhfu/tools/navigation_report.js $runs --tag after --baseline before --case voleast --json
+ctest --test-dir build/mhfu -R '^navigation_report$' --no-tests=error
+```
+
+Omit `-Cases` to run all eleven cases sequentially. The four above cover
+a completed Jungle round trip, two known Volcano stalls and an intentionally
+absent night exit. See [case definitions](../profiles/mhfu/test/navigation_cases.js)
+for detours and climb controls. Day Jungle uses save_cleared11 card 12.
+Day Volcano uses save_cleared36 card 1. Night uses card 10 on each save.
+The map number describes the chosen quest. The reporter verifies the
+starting camp but cannot read the live quest selector from these logs.
+
+The Node command reads existing log pairs and their input records. Repeat
+`--case` to select several. Without tags it reads the original #33 files
+by case name for inspection only. Comparisons require two distinct tags,
+matching controller scripts, settings, starting save hashes and render
+configuration. Both runs must pass the scene harness checks for the boot
+image, exact stop, presents and completed GE work.
+
+The test starts at the hunter sample just before VBlank 13000. It checks
+every 30th VBlank through the stop. Each crossing needs a chained overlay
+load, two consecutive hunter samples in the destination and a corresponding
+walker message from 30 VBlanks before the first sample through 180 after.
+The overlay may lead the hunter by up to 90 VBlanks from the next sample.
+A denial control must reach the source, report the requested exit missing
+and stay there. An unexpected return also fails. These bounds apply to
+these scripts and logging intervals.
+
+Read the confirmed prefix and first failed crossing before interpreting
+later messages. A stalled walker may already be aiming for a subsequent
+waypoint. JSON includes arrival and last positions, diagnostic frames and
+unconfirmed claims. The failure frame for a stall is the observation
+deadline. `advanced` means a longer confirmed prefix. Only completing a
+previously failing case yields `fixed`. Repeat to check variability.
+Exit 0 means every selected candidate case passed, 1 means at least one
+route failed even if unchanged, and 2 from the Node tool means invalid or
+incomparable evidence. Keep logs, input records and reports private.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at
