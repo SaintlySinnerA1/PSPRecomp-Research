@@ -73,3 +73,50 @@ for (const [address, offset, reason] of [
     return b;
   }, c), reason);
 }
+
+// Upper-half flags describe separate records. Do not strip them into
+// normal exits, even when a flagged record has the same destination.
+const { destinations, variants, stageInfo } = require("../tools/stage_exits");
+const exits = Buffer.alloc(104);
+exits.writeUInt32LE(12);
+exits.writeUInt32LE(0x1000c, 52);
+assert.deepEqual(destinations(exits), { exits: [12], flagged: [12] });
+assert.throws(() => destinations(exits.subarray(4)), /Incomplete/);
+for (const invalid of [0, 267, 0x2000c]) {
+  exits.writeUInt32LE(invalid);
+  assert.throws(() => destinations(exits), /encoding/);
+}
+
+const choices = variants(128, table);
+assert.deepEqual(choices.map(x => [x.key, x.address, x.count]),
+  [[14, table - 208, 2], [15, table - 104, 2]]);
+assert.deepEqual(variants(8, table).map(x => x.key), [8, 29]);
+assert.deepEqual(variants(89, table).map(x => x.key), [9, 10, 22]);
+assert.deepEqual(variants(131, table), []);
+const special = { ...c, pointer: pc + 16, count: pc + 72,
+  choices: [{ key: 14, exits: [1] }, { key: 15, exits: [2] }] };
+ram.set(vtable + 44, words(special.pointer));
+ram.set(vtable + 48, words(special.count));
+for (const [selector, expected] of [[14, [1]], [15, [2]], [11, []], [0x1000e, []]]) {
+  ram.set(0x08820284, words(selector));
+  const sample = {};
+  verify(read, special, sample);
+  assert.deepEqual(sample, { selector, selectedExits: expected });
+}
+assert.throws(() => verify(read, { ...special, pointer: special.pointer + 4 }), /pair/);
+
+// A zero-filled table qualifies only through the constructor and slot.
+// A stale pointer with a zero count must never cause a record read.
+const start = overlay + 64, code = Buffer.alloc(256), data = Buffer.alloc(64);
+words(0x3c02089c, 0x24421000, 0xae020000).copy(code, 0x54);
+words(0x3c0209d6, 0x03e00008, 0x24423240).copy(code, pc - start);
+data.writeUInt32LE(0xdeadbeef, 16);
+const image = { name: "stage000", index: 32, start, code, data, seeds: new Set([pc]) };
+const slots = new Map([[vtable + 40, pc], [vtable + 44, 0x088cab34], [vtable + 48, 0x088cab64]]);
+const info = () => stageInfo(image, a => slots.get(a));
+assert.deepEqual(info().lists, []);
+data[62] = 1;
+assert.throws(info, /outside stage/);
+data[62] = 0;
+slots.set(vtable + 40, pc + 4);
+assert.throws(info, /method/);

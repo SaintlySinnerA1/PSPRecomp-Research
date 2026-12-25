@@ -18,8 +18,8 @@ if(PSPRECOMP_TEST_MAPPED_OVERLAYS)
     file(GLOB map_inputs CONFIGURE_DEPENDS "${map_work}/images/*.elf" "${map_work}/seeds/*.txt")
     add_custom_command(OUTPUT "${map_dir}/program.hpp"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${map_dir}"
-        COMMAND "${PSPRECOMP_NODE}" "${map_driver}" "${map_work}" --header "${map_dir}"
-        DEPENDS "${map_driver}" "${map_work}/jobs.tsv" "${map_work}/overlay_table.inc" ${map_inputs}
+        COMMAND "${PSPRECOMP_NODE}" "${map_driver}" "${map_work}" --boot "${PSPRECOMP_DIFFERENTIAL_BOOT}" --header "${map_dir}"
+        DEPENDS "${map_driver}" "${PSPRECOMP_DIFFERENTIAL_BOOT}" "${PSPRECOMP_PROFILE_DIR}/tools/stage_exits.js" "${map_work}/jobs.tsv" "${map_work}/overlay_table.inc" ${map_inputs}
                 "${PSPRECOMP_PROFILE_DIR}/tools/map_functions.js" "${game_spec}"
                 tools/function_map.js tests/game_differential.js
         VERBATIM)
@@ -29,7 +29,7 @@ if(PSPRECOMP_TEST_MAPPED_OVERLAYS)
     target_include_directories(mapped_differential PRIVATE "${map_dir}" "${PSPRECOMP_PROFILE_DIR}/tests"
                                "${PSPRECOMP_PROFILE_DIR}/host" "${MHFU_GENERATED_DIR}")
     target_link_libraries(mapped_differential PRIVATE mhfu_generated_ovl)
-    set(map_check "${PSPRECOMP_NODE}" "${map_driver}" "${map_work}" --runner "$<TARGET_FILE:mapped_differential>")
+    set(map_check "${PSPRECOMP_NODE}" "${map_driver}" "${map_work}" --boot "${PSPRECOMP_DIFFERENTIAL_BOOT}" --runner "$<TARGET_FILE:mapped_differential>")
     add_test(NAME mapped_differential COMMAND ${map_check})
     set_tests_properties(mapped_differential PROPERTIES TIMEOUT 120)
     if(NOT PSPRECOMP_AOT_ASSUME_NO_WRITE_WATCH)

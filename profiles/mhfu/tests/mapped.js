@@ -1,4 +1,4 @@
-// Only run a reviewed straight-line leaf shape from the private US v1.01
+// Run reviewed getters and exit selectors from the private US v1.01
 // corpus. No CLI-supplied matches or inferred symbol names become code.
 "use strict";
 const { parseArgs } = require("node:util");
@@ -19,7 +19,7 @@ function loadCorpus(work) {
 
 module.exports = { loadCorpus };
 
-function fixture(work) {
+function fixture(work, bootFile) {
   const images = loadCorpus(work);
   const indexed = indexImages(images);
   // This is the known stage066_data entry in overlays.js.
@@ -43,6 +43,25 @@ function fixture(work) {
     return { name: m.image + ":" + m.pc, pc, size: m.size, overlay: m.image,
       check(s) { s.gpr[2] = address; } };
   });
+  if (bootFile) {
+    const { mainWords, stageInfo } = require("../tools/stage_exits");
+    const word = mainWords(bootFile);
+    const getters = new Set(entries.map(e => e.overlay + ":" + e.pc));
+    const keys = [0, 1, 7, 8, 9, 10, 11, 13, 14, 15, 16, 22, 29, 30, 0x1000e, 0xffffffff];
+    for (const image of images.filter(i => i.region === 3)) {
+      const { pointer, count, choices, pc } = stageInfo(image, word);
+      if (!getters.has(image.name + ":" + pc)) throw Error("Untested stage getter " + image.name);
+      if (!choices.length) continue;
+      for (const [field, address, size] of [["address", pointer, count - pointer],
+        ["count", count, 12 * choices.length + 12]]) {
+        entries.push({ name: image.name + ":exit_" + field, pc: address, size, overlay: image.name,
+          setup(s, i) { s.gpr[5] = keys[i]; },
+          check(s) { s.gpr[2] = choices.find(c => c.key === s.gpr[5])?.[field] ?? 0; } });
+      }
+    }
+    if (entries.length !== 580) throw Error("Expected six exit selector pairs");
+    entries.sort((a, b) => a.overlay.localeCompare(b.overlay) || a.pc - b.pc);
+  }
   return makeProgram("mhfu", require("./differential")({}).image, { entries, overlays });
 }
 
@@ -70,15 +89,23 @@ function verify(p, runner, watched) {
   if (bad.length !== 1 || bad[0].overlay !== "stage139" || bad[0].candidate.field !== "gpr[2]")
     throw Error("Missed the wrong-owner control");
   console.log("Wrong owner detected at " + bad[0].name);
+  if (p.entries.length === 580) {
+    const selected = vectors.find(v => v.name.startsWith("stage128:exit_address") && v.input.gpr[5] === 15);
+    const other = structuredClone(selected);
+    other.input.gpr[5] = other.expected.gpr[5] = 14;
+    const diff = compare([other], run(runner, [other], watched, p), null, watched, p).failures;
+    if (diff.length !== 1 || diff[0].candidate.field !== "gpr[2]") throw Error("Missed wrong selector");
+    console.log("Wrong selector detected at stage128");
+  }
 }
 
 if (require.main === module) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    header: { type: "string" }, runner: { type: "string" }, watched: { type: "boolean" }
+    boot: { type: "string" }, header: { type: "string" }, runner: { type: "string" }, watched: { type: "boolean" }
   } });
   if (positionals.length !== 1 || !!values.header === !!values.runner)
-    throw Error("Expected WORK and either --header DIR or --runner EXE [--watched]");
-  const p = fixture(positionals[0]);
+    throw Error("Expected WORK [--boot BOOT.BIN] and either --header DIR or --runner EXE [--watched]");
+  const p = fixture(positionals[0], values.boot);
   if (values.header) writeHeader(values.header, p);
   else verify(p, values.runner, !!values.watched);
 }

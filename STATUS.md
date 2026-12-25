@@ -23,6 +23,13 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Stage inventory (2026-12-25).** [Identify all 267 MHFU tables](docs/TESTING.md#all-stage-tables-and-quest-specific-exits)
+using the main executable. Of the 44 missed by the layout scan, 11
+have flagged records, four use quest-specific exits and 29 have no
+listed landmarks. Gameplay confirmed 21 more tables (244 total).
+The Ancient Tower quest selected the route through 125 and 83. See
+research queue #31 for the two exit methods and 23 unconfirmed visits.
+
 **Live landmark verification (2026-12-25).** All 223 MHFU candidate
 tables matched the active object's method and records in
 [headless gameplay captures](docs/TESTING.md#live-stage-landmarks).

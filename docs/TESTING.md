@@ -387,7 +387,7 @@ diagnostic stop. Exit 1 means missing coverage, unless `--partial`
 was requested. Exit 2 means unusable evidence or a failed comparison.
 Use `--json` for individual run names, frames and observed area ages.
 
-The checker regenerates the 223 hints and extracts each stage's vtable
+By default the checker regenerates the 223 hints and extracts each stage's vtable
 from its constructor. It checks the load log and resident overlay header,
 camera target's area, active object's vtable, slot +40 and the live
 getter instructions. It compares the entire 64-byte header and every
@@ -405,6 +405,42 @@ active object exposes. Normal reachability, implicit exits, observed
 calls to each getter and PSP hardware behavior need separate evidence.
 Run `ctest --test-dir build/mhfu -R '^live_landmarks$' --no-tests=error`
 for synthetic controls without a game image.
+
+### All stage tables and quest-specific exits
+
+For US v1.01, supply the private main executable to include stages
+that lack a unique nonempty hint. With the same `$work` and scratch
+capture setup, set `$boot` to the path of the matching BOOT.BIN.
+
+```powershell
+node profiles/mhfu/tools/live_landmarks.js $work --boot $boot --inventory
+node profiles/mhfu/tools/live_landmarks.js $work $root hall_pilot --boot $boot --partial --json
+```
+
+The [inventory](../profiles/mhfu/tools/stage_exits.js) uses the pinned
+main image and prepared corpus. It reads the vtable pointed to by each
+constructor, then follows slot +40 to identify all 267 table getters.
+`hint` marks the original 223 layout matches. The other 44 include
+11 tables containing flagged exit records, four with selector methods
+and 29 with no listed spots or exits. A zero count makes the pointer
+irrelevant, even if it appears to reference valid data.
+
+Inventory arrays separate unflagged destinations from `flagged`
+records with upper halfword 1. Live reports count all explicit records
+in `exits` and show how many are flagged. Neither count includes
+selector alternatives. The optional full-corpus differential tests
+exercise 568 pointer getters and 12 additional methods from slots
++44 (exit list) and +48 (count). Using a deliberately wrong selector
+must fail at the returned pointer.
+
+The quest wrappers pass the word at quest +0x284 as the second
+argument. For stages 008, 089 and 127–130, the live checker verifies
+both method slots and every alternative's bytes. The per-sample
+`selectedExits` are predictions from the observed `selector`.
+An unmatched selector yields an empty list. Check actual transitions
+before using those predictions for routing. A forced visit under an
+unrelated quest can supply a valid stage and the wrong selector.
+A loaded overlay alone never qualifies as a gameplay match.
 
 ## Compiled branch and delay-slot tests
 
