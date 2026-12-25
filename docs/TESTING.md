@@ -477,6 +477,48 @@ Other paths can choose different resources. The labels describe the
 packaged US game. They cannot exclude custom content, downloads or
 other code paths. Keep all overlays in the build.
 
+### Automatic world navigation
+
+The [MHFU route planner](../profiles/mhfu/tools/world_navigation.js)
+reads the same prepared US v1.01 overlays and BOOT.BIN as the stage
+inventory. It runs offline. The first command summarizes all quest maps.
+Add `--json` for the full local report with exit pads and arrival points.
+Keep this output private.
+
+```powershell
+node profiles/mhfu/tools/world_navigation.js $work $boot
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 6 --to 120
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 5 --to 169 --avoid 162-163
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 3 --field
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 15 --from 128 --to 127
+node profiles/mhfu/tests/world_navigation.js $work $boot
+ctest --test-dir build/mhfu -R '^world_navigation$' --no-tests=error
+```
+
+Use the quest selector as the map number. The planner selects the
+appropriate exit list before checking membership. It groups pads by
+destination within one source area, keeps one-way links and reports
+flagged or out-of-map records separately. Empty rows and the lobby are
+outside field routing. The summary counts links and pads per selector.
+`unreached` means no path from camp through the listed exits. Scripts,
+alternate spawns and special access could still place a hunter there.
+
+With `--to`, breadth-first search minimizes area changes. The start
+defaults to camp. `--field` keeps only camp-reachable rooms and removes
+camp before routing, so supply `--from` for field routes. Repeat
+`--avoid A-B` to omit specific directed crossings for this search.
+An unreachable member returns a null path and exit code 1. Unknown
+maps, endpoints outside the selected graph and bad input return 2.
+
+The Jungle example yields `x114;x113;x120`. Append the walk tokens
+to a `PSPRECOMP_WALK` script once the hunter is in the starting area.
+For the private cleared-11 regression save, elder card 12, we used
+`;u13000;x114;x113;x120;x113` after the quest departure script.
+Require the actual overlay changes and settled hunter areas in order.
+A failed waypoint can advance the script without crossing. Exit lists
+cannot establish that the walker can traverse the terrain inside a room.
+See research queue #33 for the Volcano failures and night controls.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

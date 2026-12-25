@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**World navigation (2026-12-25).** The [offline route planner](docs/TESTING.md#automatic-world-navigation)
+builds 29 MHFU quest graphs. It reproduces both Guild maps and
+excludes three daytime returns from night routes. The hunter walked
+all three returns. Volcano still needs help reaching the exits from
+camp. See research queue #33 for controls and handoff.
+
 **Stage usage (2026-12-25).** [Check stage references and resources](docs/TESTING.md#stage-usage-and-unused-slots).
 The remaining 23 MHFU stages share a minimal code template. ID zero
 is used during reset, 19 have empty packs and three reuse stage 001
