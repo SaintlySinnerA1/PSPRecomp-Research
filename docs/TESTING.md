@@ -346,12 +346,65 @@ the registered functions through the existing differential harness.
 It checks each entry's returned pointer, the other registers and
 scratch memory in RAM and VRAM. Watched mode checks writes too.
 Selecting the wrong owner at the same PC must fail. This verifies
-pointer returns. The table meanings remain research leads.
+pointer returns. For runtime evidence, see [Live stage landmarks](#live-stage-landmarks).
 
 **Credit.** The cross-version matching workflow in
 [psx-bios-decomp](https://github.com/gage-marshall/psx-bios-decomp/blob/main/tools/xmap.py)
 inspired the experiment. The implementation is independent. No code,
 BIOS contents or toolchain from that project are included.
+
+## Live stage landmarks
+
+[Verify the landmark hints](../profiles/mhfu/tools/live_landmarks.js)
+in private MHFU US v1.01 RAM captures. Use a scratch game list with
+`mhfu.Runs` set to an absolute `CAPTURE_ROOT/mhfu` and the regression
+saves there. Keep snapshots, logs and reports out of Git. Each dump
+takes 64 MiB. The following small control uses the standard hall route.
+
+```powershell
+$root = Split-Path (Import-PowerShellDataFile $env:RECOMP_LOCAL).mhfu.Runs
+$settings = @{
+    PSPRECOMP_WINDOW='0'
+    PSPRECOMP_AUDIO='0'
+    PSPRECOMP_HOST_INPUT='0'
+    PSPRECOMP_MHFU_LOG_POS='60'
+    PSPRECOMP_RAM_DUMP_DIR=(Join-Path $root 'hall_pilot')
+    PSPRECOMP_RAM_DUMP_START_VBLANK='4200'
+    PSPRECOMP_RAM_DUMP_END_VBLANK='6600'
+    PSPRECOMP_RAM_DUMP_INTERVAL='400'
+}
+./tools/test/regress.ps1 -Game mhfu -Only hall -Tag pilot -Env $settings
+node profiles/mhfu/tools/live_landmarks.js $work $root hall_pilot --partial
+```
+
+Set `$work` to the prepared overlay directory used by the mapper.
+For multiple routes pass their run names together. Keep logs at
+`CAPTURE_ROOT/mhfu/NAME.out` and `.err` and RAM in `CAPTURE_ROOT/NAME/`
+at the paths recorded in the log. Triggered dumps work too. Use a
+fresh name each time. The verifier expects position logging at least
+every 60 VBlanks, an active candidate at each dump and a clean headless
+diagnostic stop. Exit 1 means missing coverage, unless `--partial`
+was requested. Exit 2 means unusable evidence or a failed comparison.
+Use `--json` for individual run names, frames and observed area ages.
+
+The checker regenerates the 223 hints and extracts each stage's vtable
+from its constructor. It checks the load log and resident overlay header,
+camera target's area, active object's vtable, slot +40 and the live
+getter instructions. It compares the entire 64-byte header and every
+explicit 24-byte spot and 52-byte exit against the prepared image.
+The previous area can linger while loading. Such samples are listed
+separately and earn no coverage. `entryOnly` flags areas without a
+match at least 120 VBlanks after their first logged position in that
+visit. This is a sampling threshold. It does not establish stability.
+
+For the broad sweep, the test bot redirected existing exits on a scratch
+quest and moved the hunter onto a departure pad. It captured each
+destination before changing that area's exit. Lobby rooms used lobby
+routes. These are artificial visits. They establish which records the
+active object exposes. Normal reachability, implicit exits, observed
+calls to each getter and PSP hardware behavior need separate evidence.
+Run `ctest --test-dir build/mhfu -R '^live_landmarks$' --no-tests=error`
+for synthetic controls without a game image.
 
 ## Compiled branch and delay-slot tests
 

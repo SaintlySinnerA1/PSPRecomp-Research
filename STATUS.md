@@ -23,10 +23,16 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Live landmark verification (2026-12-25).** All 223 MHFU candidate
+tables matched the active object's method and records in
+[headless gameplay captures](docs/TESTING.md#live-stage-landmarks).
+Most visits used redirected travel. 221 matched after 120 VBlanks or
+more. Stages 017 and 126 matched only on entry and hit display-list
+errors on longer redirected runs. See research queue #30.
+
 **Cross-image mapping (2026-12-25).** [Find related overlay functions](docs/TESTING.md#cross-image-function-mapping)
-across 298 MHFU images. The new differential test checked 568 pointer
-returns. The 223 possible landmark-table getters still need live
-confirmation. Symbol suggestions are for review only.
+across 298 MHFU images. The differential test checked 568 pointer
+returns. Symbol suggestions are for review only.
 
 **Full scene verification (2026-12-24).** [Compare native builds](docs/TESTING.md#full-scenes-and-overlay-streaming)
 on the MHFU quest and hall routes and Coded Arms training. All three

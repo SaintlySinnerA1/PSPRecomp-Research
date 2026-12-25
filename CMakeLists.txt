@@ -306,6 +306,8 @@ if(PSPRECOMP_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_reference.js")
         add_test(NAME function_map COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/function_map.js")
+        add_test(NAME live_landmarks COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/live_landmarks.js")
         add_test(NAME scene_differential COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_differential.js")
         add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"

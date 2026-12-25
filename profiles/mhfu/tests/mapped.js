@@ -10,10 +10,17 @@ const { run, compare } = require("../../../tools/test/differential");
 // SHA-256 of sorted [image name, prepared ELF SHA-256] pairs.
 const corpus = "1781031a3f62e90d367f00d00f2f909c11f92f2b582c686da372bfe71271ddfa";
 
-function fixture(work) {
+function loadCorpus(work) {
   const images = load(work);
   if (digest(JSON.stringify(images.map(i => [i.name, i.sha]).sort())) !== corpus)
     throw Error("Expected the complete prepared ULUS-10391 overlay corpus");
+  return images;
+}
+
+module.exports = { loadCorpus };
+
+function fixture(work) {
+  const images = loadCorpus(work);
   const indexed = indexImages(images);
   // This is the known stage066_data entry in overlays.js.
   const group = report(indexed, { from: "stage066:0x09d63360" }).matches[0];
