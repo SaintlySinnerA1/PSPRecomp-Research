@@ -1061,3 +1061,45 @@ Use this to check new fields locally. Keep quest selector and Guild
 index separate. The tool changes no gameplay. A useful next test
 is to track the arrival pad when reproducing the Volcano stalls and
 require the walker to confirm its destination before advancing.
+
+### 34. Automatic navigation regression reports (done 2026-12-25, f1c1b09)
+
+[Run the probes](TESTING.md#navigation-regression-reports) before
+and after a walker change. Pass the two local executables explicitly
+and choose fresh tags. The four-case example takes the same route
+scripts as #33 without editing positions or reading guest RAM.
+The other seven cases cover alternate approaches, climbs and negative
+controls. The runner checks input fingerprints. The reporter validates
+complete headless logs, the actual stage sequence, hunter samples and
+walker messages. It leaves the gameplay implementation alone.
+
+**Controls for Opus.** Two runs on the same research build for each
+case below reached the exact stops, 212,000 VBlanks in all. Both sides
+had identical route outcomes. Final positions varied on stalled walks.
+This measures repeatability. No gameplay fix was under test.
+
+| Case | Observed on both runs | Useful check |
+| --- | --- | --- |
+| jungshort | All four crossings through 114, 113, 120 and back to 113 | A transient missing-exit message can precede a successful crossing. |
+| walkv | 161 → 162 at 14190, then no arrival in 163 | First no-progress report at 15352. Check this leg before interpreting later waypoint targets. |
+| voleast | 161 → 162 → 166 → 167, then no arrival in 169 | The walker reported success for 167 again at 18971, without another load or area change. |
+| nojump | Four crossings from 58 to 64. The request for 169 was denied. | Expected refusal on map 19. No unintended crossing. |
+
+**Earlier logs.** Of the eleven #33 controller walks, two completed
+their full routes, one held at the expected missing exit, seven stalled
+and one went off route. The last was night Jungle. It denied 120 in 4,
+then returned to 3 at 18690. This is a failed stay-in-place control.
+It does not establish access to 120. Three logs had unmatched claims
+for area 167. Recheck the historical inputs and map membership locally
+with `node profiles/mhfu/tests/navigation_report.js RUNS WORK BOOT.BIN`.
+
+**Verification.** Synthetic controls cover false and missing claims,
+unexpected loads, missing or repeated poses, altered inputs, incomplete
+runs, fixes and regressions. The CLI rejected invalid comparisons
+and returned 1 for unchanged failures. CTest passed 43/43 MHFU, 38/38
+Coded Arms, 44/44 twice on the host and 9/9 without write watching.
+Private evidence in the research worktree is under `build/live33` in
+`nav34-original.json` and `nav34-comparison.json`. The corresponding
+log pairs and input records are under `mhfu` with tags `nav34a` and
+`nav34b`. To isolate an issue, select its case and read the first
+failed leg and diagnostic frames, then compare against a fresh run.
