@@ -149,7 +149,8 @@ everything added to Pokke and its hunters (off until chosen), and
   the great steps (three big hot pools, each on a terrace of its own, beside a
   wide stone stairway with a stall and a bench on each landing) down to three
   old pools with a bathhouse, all behind a tall fence with one gate; basins for
-  Felynes beside both stairs, a stream, a foot bath and eight stalls in all,
+  Felynes beside both stairs, a stream, a foot bath and eight stalls in all
+  (each sells what lies on its counter, through the game's own store menu),
   south-east of the village, over a bridge from the ledge beside the Farm
   Lift. Stairs lead to the upper street; a palisade with a gate, a
   watchtower and a great bow guard it; woods, hills and mountains lie all
@@ -236,7 +237,7 @@ change to shared code is checked against it.
    play test open. The plan's
    later pockets are not started: the smithy annex and homes on the shop
    side, a bunkhouse on the Hall side, Felyne homes, a guesthouse. The stalls
-   sell nothing yet.
+   sell (2026-12-24, `village_stall`): the store's and the trader's goods of the day, by counter; play test open.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
    than 20 people in the village"); play test open. Hunters stop at the

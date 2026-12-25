@@ -192,7 +192,12 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         else if (t.wares == 4) out.push_back("Cold milk! Hand on your hip, head back, and all in one go. That's how you do it after a bath.");
         else if (t.wares == 1) out.push_back("Keepsakes from Pokke! The little figures are carved by hand. No two are alike.");
         else out.push_back("Steam, snow, and something hot to eat. Can you think of anything better?");
-        out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
+        if (!t.sells) out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
+        else if (t.wares == 3) out.push_back("Off into the snow? Take something warm along. You'll thank me up there.");
+        else if (t.wares == 4) out.push_back("Milk for the bathers, and potions for the hunters. The Guild has no quarrel with that!");
+        else if (t.wares == 1) out.push_back("Nets, bait, a flute, a fang or two. Everything a trip needs, and a bit it doesn't.");
+        else if (t.wares == 2) out.push_back("Fresh this morning! Some of it was still kicking, I tell you.");
+        else out.push_back("Herbs, seeds, mushrooms! The trader brings me new ones, so come back tomorrow.");
         out.push_back("Sitting here all day, you see everyone go by. It's a good spot.");
         break;
     case Role::Cook:
@@ -231,6 +236,16 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
     if (g != nullptr) rumours(heard, *g);
     out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + 1, heard.begin(), heard.end());
     return out;
+}
+
+std::string talk_goodbye(int wares) {
+    switch (wares) {
+    case 1: return "Come back any time! And don't lose that little figure in the snow.";
+    case 2: return "Eat well, hunt well! See you.";
+    case 3: return "Stay warm out there, won't you?";
+    case 4: return "Bye now! And mind the steps, they're wet.";
+    default: return "Thank you! Come again tomorrow.";
+    }
 }
 
 std::string talk_rows(const std::string &text) {

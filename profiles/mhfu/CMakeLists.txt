@@ -56,6 +56,7 @@ psprecomp_add_game(
         mods/living_world/mhfu_world.cpp      # Living World mode (regions, travel)
         mods/living_world/mhfu_guild.cpp      # the village's hunters and their quests, unseen
         mods/living_world/mhfu_talk.cpp       # what people say about their lives
+        mods/living_world/mhfu_stalls.cpp     # what the lower lane's stalls sell
         mods/living_world/mhfu_guild_host.cpp # the same, run by the game's clock and saved
         mods/living_world/mhfu_guild_board.cpp # their list on the Guild Hall's wall, and their names
         host/mhfu_letters.cpp    # letters for what is drawn over the picture

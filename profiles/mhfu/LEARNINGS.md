@@ -6070,3 +6070,26 @@ today's changes taken out, and not in the builds of some days before.
 
 Regressions `village_draw_room` (control `PSPRECOMP_MHFU_DRAW_ROOM=0`: the crash), and new lines in `village_lane_people`, `hall_room`, `village_orbit`.
 With the game's own camera (`PSPRECOMP_MHFU_VILLAGE_ORBIT=0`) the hall's pictures with and without all this have no pixel different.
+
+## 2026-12-24: The stalls are open
+
+The Lower Lane's eight stalls sell. No menu of ours was needed: a villager's number (object +0x480, "Type also decides
+the talk") opens the game's own. Tried on a keeper: 1 is the store (Buy, Sell, Buy to Box), 2 the shop for finished weapons and
+armour, 3 the smith (Weaponcraft, Armorcraft, Decorations). Only 1 is used; 2 and 3 are there for a smith's place in the lane.
+
+- **What a shop sells** is a list of u16 item numbers up to 0xFFFF. `0x09A7FD50` puts its address at +0x14 of the shop object
+  (+4 is the villager): number 1's by progress (`0x09A802A0`, eight lists at `0x09B070A8`), number 4's, the trader with the big pack,
+  by the day (`0x09A803C0`, five lists at `0x09B070D0`, the day at +0x44BD of the game's data), the hall's by `0x09A803F8`. Prices
+  are the items' (24 bytes each from `0x0899D2C4`, the price first). A new list needs only its address there.
+- **A stall sells what the store and, when she is in, the trader have that day and that fits its counter** (`mhfu_stalls.cpp`):
+  herbs and seeds, things for a trip, meat and fish, warm food, drinks. So nothing comes earlier or cheaper than in the game.
+- **The shopkeeper's news was used up.** Her talk (`0x09A98F20`: talk, villager, only looking) marks each piece of news as told
+  in the player's save (bits from +0x508 of the game's data). A first talk at a stall set bit 0x13, her first meeting, and she
+  would never have told it. At a stall the routine is now asked to look only. Checked with two memory dumps, before and after
+  a talk: no bit changed; without the hook +0x50A went from 0 to 8.
+- A keeper has number 1 only while the player is within 220 of its counter: the game finds its own people by number.
+- The keeper says one thing of its own before the list, and a goodbye after it (the talk's line 2).
+
+Regression `village_stall`: a Herb bought for 20z. Control `PSPRECOMP_MHFU_VILLAGE_STALLS=0`: the same presses only talk. The real
+store, with the mod on, keeps her whole list and her first story (run sreal). All five kinds of counter opened by hand-made runs; three of
+the eight stalls (4, 5 and 7, the second of their kind) were not visited.

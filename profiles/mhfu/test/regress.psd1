@@ -860,16 +860,34 @@
             # A cat splashes in a basin near by: its sound's owner was once taken
             # for the one talked to, and the keeper kept the game's own story.
             # Control PSPRECOMP_MHFU_VILLAGE_TALK=0: that story, no "says".
+            # Its stall is closed: an open one says one thing and shows its list.
             Name     = 'village_talk'
             Stop     = 8400
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820;b16384;u6900;b16384;u7050;b16384;u7200;b16384;u7350;b16384;u7500;b16384;u7700;b16384;u7850;b16384'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_VILLAGE_STALLS = '0' }
             ShotAt   = @(7100)
             Expect   = @('record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 stops to talk[\s\S]*record \1 says: ', 'has (?:lost to|slain) a \w+ rank ([\w ]+) in the ([\w ]+): [\s\S]*says: (?:The hunters came back from the \2 without the \1\.|Did you hear\? Our hunters brought down a \1 in the \2!)')
             Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The lane's stalls sell (LEARNINGS 2026-12-24 "The stalls are open"):
+            # a word from the keeper, the store's own list with what lies on this
+            # counter, a Herb for 20z, and a goodbye as the list is closed.
+            # Control PSPRECOMP_MHFU_VILLAGE_STALLS=0: only talk, no zenny spent.
+            Name     = 'village_stall'
+            Stop     = 8900
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6900:0x4000;7100:0x4000;7300:0x4000;7500:0x4000;7700:0x4000;7900:0x4000;8100:0x4000;8300:0x2000;8450:0x2000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_LOG_ZENNY = '1' }
+            ShotAt   = @(7650, 8200, 8580)
+            Expect   = @('stall 0 \(wares 0\) sells ([1-9]|[1-3]\d) of \d+: 163 [\s\S]*record \d+ says: [\s\S]*zenny: 257 -> 237[\s\S]*says: Thank you! Come again')
+            Forbid   = @('zenny: 237 ->', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{

@@ -2,6 +2,7 @@
 // box, and what is said is what the guild has on record.
 
 #include "../../../tests/host_check.hpp"
+#include "mhfu_stalls.hpp"
 #include "mhfu_talk.hpp"
 
 #include <algorithm>
@@ -105,6 +106,13 @@ int main(int argc, char **) {
                     t.wares = w;
                     t.soaked = w % 2 == 0;
                     t.lane = w != 1;
+                    if (r == Role::Keeper) {   // who sells does not say it may not
+                        Talker open = t;
+                        open.sells = true;
+                        const std::vector<std::string> offers = talk_lines(open, &g);
+                        for (const std::string &l : offers) said.insert(l);
+                        check(!has(offers, "not allowed") && has(talk_lines(t, &g), "not allowed"), "only a closed stall says it may not sell");
+                    }
                     const std::vector<std::string> lines = talk_lines(t, &g);
                     for (const std::string &l : lines) said.insert(l);
                     check(has(lines, "is dead") == (!g.gone.empty() && g.gone.back().how == Fate::Died && g.time - g.gone.back().at <= guild::kMourned), "the village speaks of its dead");
@@ -118,10 +126,27 @@ int main(int argc, char **) {
                 }
         }
     }
+    // What the stalls sell: only what was on offer, in its order, once, and never nothing.
+    const std::vector<std::uint16_t> store{163, 7, 11, 153, 21, 22, 144, 145, 148, 149, 137, 82, 83, 77, 42, 57, 154, 151, 96, 1}, trader{43, 162, 164, 22, 175, 48, 230, 327, 24};
+    std::vector<std::uint16_t> both = store;
+    both.insert(both.end(), trader.begin(), trader.end());
+    for (int w = 0; w < 5; ++w) {
+        const std::vector<std::uint16_t> alone = stall_stock(w, store), all = stall_stock(w, both);
+        check(!alone.empty() && all.size() > alone.size(), "each stall has something, and more when the trader is in");
+        check(std::set<std::uint16_t>(all.begin(), all.end()).size() == all.size(), "nothing twice");
+        auto from = both.begin();
+        for (const std::uint16_t item : all) {
+            from = std::find(from, both.end(), item);
+            check(from != both.end(), "only what is on offer, in that order");
+            check(item != 153 && item != 96 && item != 1 && item != 42, "no whetstones, shot, books or bomb tools at a food stall or among keepsakes");
+        }
+    }
+    check(stall_stock(-1, both).empty() && stall_stock(5, both).empty() && stall_stock(0, {}).empty(), "no wares, no stock");
     Talker lone;
     lone.role = Role::Hunter;
     lone.armour = "Kut-Ku";
     for (const std::string &l : talk_lines(lone, nullptr)) said.insert(l);
+    for (int w = -1; w < 5; ++w) said.insert(talk_goodbye(w));
     for (const std::string &l : said) fits(l);
     if (argc > 1) for (const std::string &l : said) std::printf("%s\n", l.c_str());
     std::printf("%zu different lines\n", said.size());

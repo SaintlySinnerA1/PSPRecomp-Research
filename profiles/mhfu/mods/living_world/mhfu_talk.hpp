@@ -25,12 +25,15 @@ struct Talker {
     int gear{0};                // that set's level and look, as the guild counts them
     std::uint32_t look{0};
     int wares{-1};              // a keeper's: 0, 2 food, 1 keepsakes, 3 eggs, 4 milk
+    bool sells{false};          // the store's list opens after its words
     bool soaked{false};         // a bather who has been in a pool
     bool lane{false};           // the lower lane is there
 };
 
 // Everything true of it now, what matters most first. guild may be null.
 std::vector<std::string> talk_lines(const Talker &who, const Guild *guild);
+// What a keeper says as the player closes its list.
+std::string talk_goodbye(int wares);
 // Broken into rows for the box. Rows past the last are left out (none of ours has any).
 std::string talk_rows(const std::string &text);
 // "Kut-Ku Vest" to "Kut-Ku", "Hunter's Mail S" to "Hunter's S"; "" for a name
