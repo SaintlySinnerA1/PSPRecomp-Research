@@ -12,6 +12,7 @@
 
 #include "mhfu_mods.hpp"
 
+#include "mhfu_menu_mouse.hpp"
 #include "mhfu_overlays.hpp"
 #include "lua/console_lua.hpp"
 #include "mod/mod_hooks.hpp"
@@ -55,11 +56,14 @@ constexpr std::uint32_t kUp = 0x10u, kRight = 0x20u, kDown = 0x40u, kLeft = 0x80
 constexpr std::uint32_t kWhite = 0u, kGreen = 3u, kGrey = 9u;
 
 constexpr std::uint32_t kFirstRow = 58u, kRowStep = 29u;
+constexpr std::uint32_t kPageRow = 66u, kPageStep = 26u;
 std::uint32_t row_y(int row) { return kFirstRow + kRowStep * static_cast<std::uint32_t>(row); }
 
 Runtime *g_runtime = nullptr;
 Runtime::RecompiledFunction g_menu = nullptr, g_line_text = nullptr, g_bar = nullptr;
 bool g_open = false, g_going = false;
+std::uint64_t g_listened = 0u;       // the frame the menu last listened (menu_mouse_frame)
+std::uint32_t g_task = 0u;           // and its task
 int g_at = 0;                        // among the installed ones
 std::uint32_t g_words_before = 0u;   // the painted word's list while ours is there
 
@@ -166,7 +170,7 @@ void draw_page(Runtime &rt) {
     for (std::size_t i = 0; i < list.size(); ++i) {
         const ModInfo &mod = mod_list()[static_cast<std::size_t>(list[i])];
         const bool active = mod_works(mods_now(), list[i]), here = static_cast<int>(i) == g_at;
-        const std::uint32_t y = 66u + 26u * static_cast<std::uint32_t>(i);
+        const std::uint32_t y = kPageRow + kPageStep * static_cast<std::uint32_t>(i);
         if (here) bar(rt, 22u, y - 5u, 436u, 229u);
         print(rt, 58u, y, kWhite, capitals(mod.name));
         const std::string state = active ? "ACTIVE" : "INACTIVE";
@@ -205,6 +209,8 @@ void menu_hook(Runtime &rt, AllegrexContext &ctx) {
     GuestMemory &m = rt.memory();
     const std::uint32_t object = m.load32(kGameObject);
     if (memory_ready(rt) && object != 0u && m.load32(ctx.gpr[4] + kStep) == kListening) {
+        g_listened = menu_mouse_frame();
+        g_task = ctx.gpr[4];
         const std::uint32_t held = m.load32(kHeld), pressed = m.load32(kPressed), cursor = m.load32(object + kCursor);
         bool take = g_open;
         if (g_open) page_buttons(rt, held, pressed);
@@ -273,6 +279,32 @@ void install_mods_menu(Runtime &rt) {
         if (g_open && g_runtime != nullptr) close_page(g_runtime->memory());
         g_memory = 0u;
     });
+}
+
+bool mods_menu_pointer(GuestMemory &memory, float x, float y, bool click) {
+    if (g_runtime == nullptr || g_listened == 0u || menu_mouse_frame() - g_listened > 3u || std::strstr(resident_overlay(0), "demo_task") == nullptr) return false;
+    const std::uint32_t object = memory.load32(kGameObject);
+    if (object == 0u || g_going) return false;
+    // Chosen: the game reads the cursor once more when it has faded out, and a
+    // seventh line there would keep it in the dark.
+    if (menu_mouse_choosing() || memory.load32(g_task + kStep) != kListening) return true;
+    MenuWindow rows;
+    rows.bar_h = 24;
+    if (g_open) {
+        rows.bar_x = 22, rows.bar_w = 436, rows.bar_y = static_cast<int>(kPageRow) - 5, rows.step = static_cast<int>(kPageStep);
+        rows.rows = static_cast<int>(installed().size());
+    } else {
+        rows.bar_x = 96, rows.bar_w = 288, rows.bar_y = static_cast<int>(kFirstRow) - 2, rows.step = static_cast<int>(kRowStep);
+        rows.rows = static_cast<int>(kModsLine) + 1;
+    }
+    const int row = menu_row_at(rows, x, y);
+    if (row < 0) return true;   // beside the lines: nothing
+    if (g_open) g_at = row;
+    else
+        for (std::uint32_t cursor = 0; cursor <= kModsLine; ++cursor)
+            if (menu_row(cursor) == row) memory.store32(object + kCursor, cursor);
+    if (click) menu_mouse_press(kCross);
+    return true;
 }
 
 void mods_menu_overlay_loaded(GuestMemory &memory, std::uint32_t) {

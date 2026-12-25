@@ -1591,6 +1591,9 @@ HighlightBox find_highlight(const std::vector<std::byte> &rgba, std::uint32_t wi
     const Group best = *std::max_element(groups.begin(), groups.end(),
                                          [](const Group &a, const Group &b) { return a.weight < b.weight; });
     if (best.weight < 12u) return box;  // a few stray pixels are not a highlight
+    // Nor is a line one cell high along the picture's edge (MHFU's language
+    // screen has one of its green; the click went for it).
+    if (color != nullptr && best.min_y == best.max_y && (best.min_y == 0u || best.max_y + 1u == rows)) return box;
     // The selected item is the whole highlighted row: a pause-menu entry is
     // an orange label plus an orange scrolling description beside it.
     Group row = best;

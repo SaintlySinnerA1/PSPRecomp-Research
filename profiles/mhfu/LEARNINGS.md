@@ -6241,3 +6241,55 @@ party 3 by the great bow. Nobody was added: they are four of Pokke's nine.
 - **Pictures need the player there:** from afar the village's culling does not draw them, and a camera moved on its own shows an empty yard.
 
 Regressions `village_cottages` (at home), `village_cottage_home` (home from a hunt) and `village_cottage_alone` (one in bed); their control is the build before.
+
+## 2026-12-25: A mouse that is a mouse
+
+The owner clicked a language on the first screen and the choice went down one instead; and the camera "still doesn't feel like a mouse".
+
+- **Why the click went down.** The shared navigator looks for the highlight's colour in the picture and steps the D-pad towards the pointer. The language
+  screen has no highlight, but it has a green line along its edge, which was taken for one. A click on Italiano pressed Down, then Cross: French.
+- **Ask the game, not the picture** (`mhfu_menu_mouse.cpp`). One function draws most lists (0x0882F580, 81 callers) and is told the window, the rows' step
+  and the cursor. The shops' first menu is an arrow and slabs (0x08830FAC), moved by lobby_task's 0x09A7BF60. The language screen's choice is a word
+  in its task. So the row under the pointer is known, and the presses go in right after the pad is read, one row a frame, checked against the cursor.
+  The navigator took a sixth of a second a row and remains for the screens this does not know.
+- **A hook on a function that waits comes back early.** The pad's reading (0x08868F50) yields half way for its system call. The hook's code after it ran before the
+  pad was read, and the presses were overwritten. The start of the next call in the main loop (0x08890BBC, ra 0x0888FD70) is the place.
+- **A list that is drawn does not always listen.** While the shop asks how many, its list is still there, and Down changes the number instead: moving the pointer
+  over the list bought more. Who reads the pad tells them apart (0x0884FB6C's callers that frame, `ListSense`): once a list has moved under one set of
+  callers, another set means it waits.
+- **What a review found that the first scenes had not** (all reproduced or read in the code, all fixed): clicks passed the check above, so a double click in the
+  shop answered "How many" and then "OK?"; the Game Menu and the language screen read their cursor again after the fade, so moving off a line just after
+  clicking it opened another one (or, on MODS, stayed dark for good); a menu under an open one is drawn with a grey bar (colour 0x80808080 at +0x18) and took
+  clicks for the one on top; blank rows on a shop's last page made the list deaf; a hover lost a click whose walk was still under way. And seen in the pictures after:
+  a pointer beside a list walked the bar and turned the pages, and a click on a page arrow bought the first item. Beside the rows there is now nothing but the arrows.
+- **On a hunt the game turned the view back.** The mouse's turn was put into the game's own yaw, but near a wall the game takes it an eighth of the way back
+  behind the hunter each update (flag +0x89), so at the camp a full circle of mouse got the view about 35 degrees round and no further (now all 360). It had been like
+  this since the mouse camera was built; no scene had asked whether the view was where the mouse had left it. The game has a better rule for the same case, for a hunter who faces along the view:
+  pull the eye in before the wall (0x0888FCE4). With these controls it always does that. Regression `mouse_camera` checks the yaw to the unit.
+  **Lesson:** measure the result of an input at its far end, not that it was passed on.
+- **And then the eye was in his back.** A view that stays, with a wall close behind the hunter, is pulled in to 20 or 30 units from him and shows his
+  shoulder blades. Found because `quest1` failed and its pictures were looked at. Below 240 units the eye now goes up to 190 over him and looks at
+  the ground in front of him, on hunts only, and not in an aim: there the mouse turns the hunter and could not raise the view again (`aim_wall`). Its lowest
+  camera height has the eye at 198 without any wall, so the bound goes with the distance the game wants. Only the copy that is used is changed (parent + 0 and
+  + 0x10, at 0x0888D1BC): the camera's own fields (parent + 0xA0) go on from what the game made. There +0x40 is the eye as it would be
+  without walls and +0x50 the hunter's shoulders; +0x10, the point looked at, is pushed on past him when the eye is pulled in, so it is not where he
+  is. The mouse's tilt was held in bounds against the game's own angle each vblank, and the lifted eye ate it for good (0.71 to 0.38 past three walls): now
+  only the mouse changes it, and only what is shown is held in bounds. Regression `camera_wall`.
+- **`quest1` had passed by luck.** Its points led into the camp's rocks, and the turns the game gave the view there steered the walker round them. It also
+  takes the point looked at for the hunter, which is wrong at a wall. Planned steps (`x99`, `g…`) use his position and pass with the hold and without.
+- **A long aim lost the view.** The camera's +0x91 (follow the hunter's turn) is only for aiming a bow or bowgun (0x09A6F7B0), and a first version held it off
+  as well. Its count at +0x92 then ran round, so the view followed for 4 seconds and stood still for the next 4. `aim_keys` aims for one
+  second and saw nothing. It is left alone now, but for the start of an aim: there the game's recentre (0x0888E494) is held back until the hunter has
+  turned to the view, which used to swing away and come back. Regression `aim_long`, ten seconds of it.
+- **Scripted keys could vanish in a fast run.** The window's reading of the keyboard is kept for 4 ms, and a test run alone can pass 4 vblanks in that: `mods_menu`
+  passed three wide and failed by itself, on the build from before as well (and "closed by the user" was the game starting again with a mod left switched).
+  New test keys now make a new reading. In play, 4 vblanks are 66 ms.
+- **A shop's "How many"** (lobby_task 0x09A7F600) has an arrow over its number and one under it: a click there is Up or Down, one on the window takes the
+  number, one beside it does nothing.
+- **The camera's ease.** The view eased after the mouse on purpose (2026-12-20, "weight"): a flick took 10 to 13 vblanks to arrive. Now it is there on the
+  game's next frame. The swing in behind a running hunter also turned the view when the hand did not, so it is for the gamepad only. Monster Hunter: World's PC version
+  had the same complaint at release (a mouse like a stick) and got mouse options in an update. What stays: the game draws 30 pictures a second, so a turn has
+  30 steps a second.
+
+Regressions `language_click` (control: the build before), `list_mouse` (control `PSPRECOMP_MHFU_MENU_MOUSE=0`) and `mouse_camera` (controls `PSPRECOMP_MHFU_MOUSE_SMOOTH=1` and
+`PSPRECOMP_MHFU_CAMERA_HOLD=0`).

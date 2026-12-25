@@ -23,14 +23,26 @@
 // the way is clear (PSPRECOMP_MHFU_ORBIT_CLEAR=0 turns that off).
 //
 // The feel (2026-12-20, after a play test found the camera "weird" and asked
-// for one like Black Desert, Final Fantasy XIV or The Witcher 3): the view
-// eases after the mouse instead of jumping with it (on hunts too); in the
+// for one like Black Desert, Final Fantasy XIV or The Witcher 3): in the
 // village, the house and the hall the camera trails the hunter a little, swings
-// in behind a running hunter after a moment without the mouse, zooms with the
-// wheel, and lets thin things (a post, a trunk) pass without pulling in
+// in behind a running hunter after a moment (since 2026-12-25 only with the
+// gamepad, unless keys.ini says otherwise), zooms with the wheel, and lets thin things (a post, a trunk) pass without pulling in
 // (PSPRECOMP_MHFU_CAMERA_SMOOTH=0 and PSPRECOMP_MHFU_CAMERA_FOLLOW=0 turn the
 // ease and lag, and the swing, off; PSPRECOMP_MHFU_CAMERA_ZOOM=f starts the
-// zoom at f).
+// zoom at f). The view eased after the mouse too until 2026-12-25, when the
+// owner found it did not feel like a mouse: now it goes with it at once
+// (mouse_smooth in keys.ini or PSPRECOMP_MHFU_MOUSE_SMOOTH=1 for the glide).
+//
+// On a hunt the game turns the view by itself in two cases, against the mouse
+// (found 2026-12-25; a turn into a wall came back by most of its way):
+//   - the way from the hunter to the eye's place is blocked: a flag (+0x89)
+//     takes the target an eighth of the way back behind the hunter each update.
+//     When he faces along the view, or has the weapon the game does it for, it
+//     pulls the eye in before the wall instead (0x0888FCE4 says which, and
+//     +0x8C goes on with it). With these controls it always does that.
+//   - a follow state (+0x91, -1 for none) turns it behind him.
+// +0x8D counts updates in which the player turns the view: the eye then goes to
+// its place at once, as with the D-pad (PSPRECOMP_MHFU_CAMERA_HOLD=0: all as it was).
 //
 // Where a stage has no follow cameras the free camera turns the picture
 // instead (PSPRECOMP_MHFU_VILLAGE_ORBIT=0 forces that, for control runs).
@@ -53,6 +65,7 @@
 #include "mhfu_stage_edit.hpp"
 
 #include "mhfu_controls.hpp"
+#include "mhfu_menu_mouse.hpp"
 #include "mhfu_overlays.hpp"
 
 #include "display_window.hpp"
@@ -179,8 +192,8 @@ bool orbit_clear_allowed() {
     return on;
 }
 
-// PSPRECOMP_MHFU_CAMERA_SMOOTH=0: the view follows the mouse at once and the
-// camera sits on the hunter (as before 2026-12-20; the control for the feel).
+// PSPRECOMP_MHFU_CAMERA_SMOOTH=0: the camera sits on the hunter, without trail
+// or glide (as before 2026-12-20; the control for the feel).
 bool smooth_allowed() {
     static const bool on = [] {
         const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_SMOOTH");
@@ -188,6 +201,9 @@ bool smooth_allowed() {
     }();
     return on;
 }
+
+// Whether the view glides after the mouse; it goes with it unless asked for (keys.ini).
+bool turn_eased() { return smooth_allowed() && modern_controls_mouse_smooth(); }
 
 // PSPRECOMP_MHFU_CAMERA_FOLLOW=0: no swing in behind a running hunter.
 bool follow_allowed() {
@@ -606,8 +622,8 @@ bool g_orbit_wanted = false;
 bool g_orbit_on = false;
 float g_orbit_elevation = 0.0f;   // the camera in use's own elevation (for the tilt's limits)
 std::uint32_t g_zone_record = 0;  // the camera record in use last update
-// The shown turn and tilt (easing after g_free_yaw and g_free_pitch, which
-// follow the mouse), the zoom, and the camera's trailing place.
+// The shown turn and tilt (g_free_yaw and g_free_pitch, which follow the
+// mouse; behind them only with mouse_smooth), the zoom, and the camera's trailing place.
 float g_shown_yaw = 0.0f, g_shown_pitch = 0.0f;
 float g_zoom = 1.0f, g_zoom_target = 1.0f;
 bool g_trail_on = false;
@@ -631,7 +647,8 @@ bool hunter_position(psprecomp::GuestMemory &m, float out[3]) {
 // on the START menu and lists, (15, 100, 15) on Yes/No buttons (screenshots
 // free_cam2, interact_f2). Village grass is a yellower green with much more
 // red (64..96), so it does not count.
-bool menu_highlight(int r, int g, int b) { return g >= 85 && r < 60 && g - r >= 60 && g - b >= 30; }
+// A list that waits behind a question keeps its bar, which is not the answer.
+bool menu_highlight(int r, int g, int b) { return !menu_mouse_list_waits() && g >= 85 && r < 60 && g - r >= 60 && g - b >= 30; }
 
 // The chosen answer of a question, "[Yes] - No": red letters, (255, 65, 80).
 // PSPRECOMP_MHFU_MENU_ANSWER=0: not looked for, as before 2026-12-24 (a control).
@@ -761,12 +778,145 @@ void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &project
     }
 }
 
+// The hunt's view is the mouse's (or the stick's), not the game's.
+bool view_held() {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_HOLD"); return !(e != nullptr && *e == '0'); }();
+    return on && modern_controls_enabled();
+}
+constexpr std::uint32_t kPullsIn = 0x0888FCE4u;   // (parent): whether a blocked eye is pulled in
+constexpr std::uint32_t kBlocked = 0x89u, kPulledIn = 0x8Cu, kPlayerTurns = 0x8Du, kFollows = 0x91u, kFollowsIn = 0x92u, kRecentres = 0x8Eu, kCameraButtons = 0x84u;
+psprecomp::Runtime::RecompiledFunction g_pulls_in = nullptr;
+void pulls_in_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (!view_held()) {
+        g_pulls_in(runtime, ctx);
+        return;
+    }
+    ctx.gpr[2] = 1u;
+    ctx.pc = ctx.gpr[31];
+}
+// With a wall close behind him the pulled-in eye is in the hunter's back, and a
+// view that stays where the mouse left it stays there (the game's own turned
+// away from the wall). So it goes up over his shoulders instead, the more the
+// closer the wall is. This is the call after the game has copied the eye it
+// worked out (parent + 0xA0) to where it is used (parent): only that one is
+// lifted, its next update goes on from its own.
+constexpr std::uint32_t kEyeCopied = 0x0888D1BCu;   // (parent): the shake to add
+psprecomp::Runtime::RecompiledFunction g_eye_copied = nullptr;
+bool g_lifts_eye = false;   // on a hunt: the village's own views are left alone
+float g_lifted = 0.0f;      // 0..1 of the way up
+void lift_eye(psprecomp::GuestMemory &m, std::uint32_t parent) {
+    constexpr float kClose = 240.0f, kUp = 190.0f, kFlat = 60.0f, kAhead = 110.0f, kShare = 0.3f;
+    float &shown = g_lifted;
+    const std::uint32_t camera = parent + kCameraFromParent;
+    float eye[3], look[3], at[3], wanted[3];
+    for (std::uint32_t k = 0u; k < 3u; ++k) {
+        eye[k] = load_float(m, parent + 4u * k);
+        look[k] = load_float(m, parent + 0x10u + 4u * k);   // a pulled-in eye looks past him
+        at[k] = load_float(m, camera + 0x50u + 4u * k);       // the hunter's shoulders
+        wanted[k] = load_float(m, camera + 0x40u + 4u * k);   // where it would be without walls
+        if (!std::isfinite(eye[k]) || !std::isfinite(look[k]) || !std::isfinite(at[k]) || !std::isfinite(wanted[k])) return;
+    }
+    const float away = std::sqrt((eye[0] - at[0]) * (eye[0] - at[0]) + (eye[1] - at[1]) * (eye[1] - at[1]) + (eye[2] - at[2]) * (eye[2] - at[2]));
+    const float meant = std::sqrt((wanted[0] - at[0]) * (wanted[0] - at[0]) + (wanted[1] - at[1]) * (wanted[1] - at[1]) + (wanted[2] - at[2]) * (wanted[2] - at[2]));
+    if (meant < 1.0f) return;
+    // Its lowest camera height has the eye at 198 without a wall. An aim's view
+    // is the game's: the mouse turns the hunter then, and could not raise it.
+    const float reach = std::min(kClose, meant * 0.9f);
+    const bool aims = modern_controls_aim_held() && modern_controls_ranged_drawn();
+    const float close = aims ? 0.0f : std::clamp(1.0f - away / reach, 0.0f, 1.0f);
+    shown += (close - shown) * kShare;
+    if (shown < 0.01f) return;
+    const float x = wanted[0] - at[0], z = wanted[2] - at[2], far = std::hypot(x, z), flat = std::hypot(eye[0] - at[0], eye[2] - at[2]);
+    if (far < 1.0f) return;
+    if (flat < kFlat) {
+        eye[0] += (at[0] + x / far * kFlat - eye[0]) * shown;
+        eye[2] += (at[2] + z / far * kFlat - eye[2]) * shown;
+    }
+    eye[1] += kUp * shown;
+    const float ahead[3] = {at[0] - x / far * kAhead, at[1], at[2] - z / far * kAhead};
+    for (std::uint32_t k = 0u; k < 3u; ++k) {
+        look[k] += (ahead[k] - look[k]) * shown;
+        m.store32(parent + 4u * k, std::bit_cast<std::uint32_t>(eye[k]));
+        m.store32(parent + 0x10u + 4u * k, std::bit_cast<std::uint32_t>(look[k]));
+    }
+    if (static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr; log && g_vblank % 10u < 2u)
+        std::fprintf(stderr, "[camera] vblank %llu: the eye is %.0f from him and goes up %.0f\n", static_cast<unsigned long long>(g_vblank), away, kUp * shown);
+}
+void eye_copied_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (g_lifts_eye && view_held() && !g_orbit_on && ctx.gpr[4] >= 0x08800000u && ctx.gpr[4] < 0x0A000000u) lift_eye(runtime.memory(), ctx.gpr[4]);
+    g_eye_copied(runtime, ctx);
+}
+// The motions in which the game recentres a pulled-in view (0x088DA324).
+bool recentres_pulled_in(const psprecomp::GuestMemory &m) {
+    const std::uint32_t hunter = m.load32(kHunterPointer);
+    if (hunter < 0x08800000u || hunter >= 0x0A000000u) return true;
+    const std::uint32_t kind = m.load8(hunter + 0x298u), motion = m.load8(hunter + 0x299u);
+    return kind == 0u && ((motion >= 0x27u && motion <= 0x2Bu) || motion == 0x77u || motion == 0x78u);
+}
+
+constexpr std::uint32_t kRecentre = 0x0888E494u;   // (parent): whether L asks for the view behind him, and does it
+psprecomp::Runtime::RecompiledFunction g_recentre = nullptr;
+bool g_waits_for_aim = false;
+void recentre_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (!g_waits_for_aim || !view_held()) {
+        g_recentre(runtime, ctx);
+        return;
+    }
+    ctx.gpr[2] = 0u;
+    ctx.pc = ctx.gpr[31];
+}
+
+// The start of an aim. The hunter turns to where the camera looks over a few
+// frames (the adapter's turn_aim), but the game swings the view behind his old
+// heading at the press and then follows him round: away and back. The view
+// waits for him instead. Each update, before the game's; `yaw` is the turn just
+// given, `gap` that there were no updates for a while (a load).
+constexpr std::uint32_t kCameraFollows = 0x089CBD04u;   // its +0xA84: the hunter the camera follows
+void wait_for_aim(psprecomp::GuestMemory &m, std::uint32_t camera, std::int32_t yaw, bool gap) {
+    static std::uint16_t view = 0u;   // as it was left before the press
+    static bool was_held = false;
+    static int updates = 0;
+    bool &waiting = g_waits_for_aim;
+    const bool held = modern_controls_aim_held();
+    if (gap) {
+        was_held = held;
+        waiting = false;
+    }
+    if (held && !was_held) {
+        waiting = modern_controls_ranged_drawn() && modern_controls_aim_to_view();
+        updates = 0;
+    }
+    was_held = held;
+    if (!held || !waiting) {
+        waiting = false;
+        view = m.load16(camera + kYawCurrent);
+        return;
+    }
+    view = static_cast<std::uint16_t>(view + yaw);
+    const std::uint32_t followed = m.load32(kCameraFollows);
+    const std::uint32_t hunter = followed >= 0x08800000u && followed < 0x0A000000u ? m.load32(followed + 0xA84u) : 0u;
+    constexpr int kLongest = 30;
+    if (hunter < 0x08800000u || hunter >= 0x0A000000u || ++updates > kLongest) {
+        waiting = false;
+        return;
+    }
+    const auto off = static_cast<std::int16_t>((m.load16(hunter + 0x1F4u) ^ 0x8000u) - view);
+    if (off > -1100 && off < 1100) waiting = false;   // he is there (turn_aim leaves up to 1000)
+    m.store16(camera + kYawTarget, view);
+    m.store16(camera + kYawCurrent, view);
+    // Not following him yet: it begins when this count, taken down an update, is out (0x0888FBD4).
+    m.store8(camera + kFollows, 0xFFu);
+    m.store8(camera + kFollowsIn, 3u);
+}
+
 void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    const bool gap = g_vblank - g_last_update > 12u;
     g_last_update = g_vblank;
+    if (gap) g_lifted = 0.0f;   // another area, or out of the scope
     const std::uint32_t camera = ctx.gpr[4] + kCameraFromParent;
     // The turn still to apply goes in over a few updates (an eased turn), all
     // at once without the ease or when little is left.
-    const float share = smooth_allowed() && std::fabs(g_pending) > 24.0f ? g_pending * 0.35f : g_pending;
+    const float share = turn_eased() && std::fabs(g_pending) > 24.0f ? g_pending * 0.35f : g_pending;
     const float whole = std::trunc(share);
     if (whole != 0.0f && camera >= 0x08800000u && camera < 0x0A000000u) {
         psprecomp::GuestMemory &m = runtime.memory();
@@ -815,7 +965,27 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
             g_orbit_on = false;
         }
     }
+    const bool held = view_held() && !g_orbit_on && camera >= 0x08800000u && camera < 0x0A000000u;
+    std::uint16_t target = 0u;
+    if (held) {
+        psprecomp::GuestMemory &m = runtime.memory();
+        const bool blocked = m.load8(camera + kBlocked) != 0u || m.load8(camera + kPulledIn) != 0u;
+        m.store8(camera + kBlocked, 0u);
+        m.store8(camera + kPulledIn, blocked && !recentres_pulled_in(m) ? 1u : 0u);
+        if (whole != 0.0f) m.store8(camera + kPlayerTurns, 8u);
+        // Its following (kFollows) is an aim's only, and stays: the mouse turns the hunter then.
+        wait_for_aim(m, camera, static_cast<std::int32_t>(whole), gap);
+        target = m.load16(camera + kYawTarget);
+    }
     g_original(runtime, ctx);
+    if (held) {
+        psprecomp::GuestMemory &m = runtime.memory();
+        static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
+        const auto turned = static_cast<std::int16_t>(m.load16(camera + kYawTarget) - target);
+        if (diag && turned != 0 && (m.load16(camera + kCameraButtons) & 0xA0u) == 0u && m.load8(camera + kRecentres) == 0u)
+            std::fprintf(stderr, "[camera] vblank %llu: the game turned the view by %d\n", static_cast<unsigned long long>(g_vblank), turned);
+    } else if (static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr; diag && !g_orbit_on && camera >= 0x08800000u && camera < 0x0A000000u && runtime.memory().load8(camera + kBlocked) != 0u)
+        std::fprintf(stderr, "[camera] vblank %llu: the game turns the view back from a wall\n", static_cast<unsigned long long>(g_vblank));
     // The aim. The game's follow camera keeps its look heading until the
     // hunter is more than 6.4 degrees off it, and then drags it along (a dead
     // zone): the game never turns the eye, so it never shows there, but
@@ -879,11 +1049,17 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
             g_pivot_z.store(-distance, std::memory_order_relaxed);
         }
     }
-    static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
-    if (log && g_vblank % 60u == 0u && camera >= 0x08800000u && camera < 0x0A000000u) {
-        std::fprintf(stderr, "[camera] vblank=%llu obj=0x%08X yaw target %u current %u; free yaw %.2f pitch %.2f\n",
+    // =1: each 60 vblanks; =N: each N.
+    static const std::uint64_t log = [] {
+        const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG");
+        const std::uint64_t n = e != nullptr ? std::strtoull(e, nullptr, 10) : 0u;
+        return e == nullptr ? 0u : n > 1u ? n : 60u;
+    }();
+    static std::uint64_t logged = 0u;
+    if (log != 0u && g_vblank / log != logged && (logged = g_vblank / log, true) && camera >= 0x08800000u && camera < 0x0A000000u) {
+        std::fprintf(stderr, "[camera] vblank=%llu obj=0x%08X yaw target %u current %u; free yaw %.2f pitch %.2f tilt %.2f\n",
                      static_cast<unsigned long long>(g_vblank), ctx.gpr[4], m.aot_load16(camera + kYawTarget),
-                     m.aot_load16(camera + kYawCurrent), g_free_yaw, g_free_pitch);
+                     m.aot_load16(camera + kYawCurrent), g_free_yaw, g_free_pitch, g_hunt_pitch);
     }
 }
 
@@ -900,8 +1076,24 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     runtime.register_function(kCameraUpdate, &camera_update_hook, "mhfu_camera_update_hook");
     // Callers in the same generated unit must leave it to reach the hook.
     runtime.set_guest_hook(kCameraUpdate, true);
+    g_pulls_in = runtime.function_at(kPullsIn);
+    if (g_pulls_in != nullptr) {
+        runtime.register_function(kPullsIn, &pulls_in_hook, "mhfu_camera_pulls_in_hook");
+        runtime.set_guest_hook(kPullsIn, true);
+    }
+    g_eye_copied = runtime.function_at(kEyeCopied);
+    if (g_eye_copied != nullptr) {
+        runtime.register_function(kEyeCopied, &eye_copied_hook, "mhfu_camera_eye_hook");
+        runtime.set_guest_hook(kEyeCopied, true);
+    }
+    g_recentre = runtime.function_at(kRecentre);
+    if (g_recentre != nullptr) {
+        runtime.register_function(kRecentre, &recentre_hook, "mhfu_camera_recentre_hook");
+        runtime.set_guest_hook(kRecentre, true);
+    }
     vcs::ge_set_world_adjust(&adjust_world);
-    // Point-and-click menus: the shared navigator finds the green bar and
+    // Point-and-click menus that mhfu_menu_mouse.cpp does not know: the shared
+    // navigator finds the green bar and
     // steps the D-pad to the item under the pointer (click = also confirm).
     vcs::host_set_menu_highlight(&menu_highlight, &menu_answer);
 }
@@ -916,7 +1108,7 @@ void mouse_camera_vblank() {
     // turns the camera (right click guards); without them, right-drag turns it.
     vcs::display_window_set_mouse_look(active && !modern_controls_enabled());
     float yaw = 0.0f, pitch = 0.0f;
-    vcs::display_window_take_look(yaw, pitch);
+    vcs::display_window_take_look(yaw, pitch, modern_controls_mouse_speed());
     // PSPRECOMP_LOOK_FILE=<path>: "yaw pitch [until [from]]" radians added
     // every vblank (as in Coded Arms), for testing without a real mouse; with
     // "until", only up to that vblank, and with "from", only from that one.
@@ -962,6 +1154,7 @@ void mouse_camera_vblank() {
     // On hunts the game turns the camera, and the picture is only tilted
     // (smooth up/down instead of the game's fixed heights).
     const bool hunt_tilt = active && hunt && modern_controls_enabled();
+    g_lifts_eye = hunt;
     g_view_on.store((free_camera && !orbit) || hunt_tilt, std::memory_order_relaxed);
     // A menu or dialogue over the field frees the pointer; the view stays.
     const bool menu = modern_controls_menu_open();
@@ -1008,7 +1201,7 @@ void mouse_camera_vblank() {
         // The swing in behind a running hunter: after a moment without the
         // mouse, the turn closes on the one that puts the eye behind the way
         // the hunter runs, gently, and only while that is roughly ahead.
-        if (known && g_hunter_known && orbit && follow_allowed() && !menu && g_mouse_still > kFollowAfter) {
+        if (known && g_hunter_known && orbit && follow_allowed() && modern_controls_camera_swing() && !menu && g_mouse_still > kFollowAfter) {
             const float vx = at[0] - g_hunter_at[0], vz = at[2] - g_hunter_at[2], speed = std::hypot(vx, vz);
             if (const FollowCamera *c = active_follow(mem); c != nullptr && speed > 0.8f && speed < 40.0f) {
                 const float base = std::atan2(c->original[0], c->original[2]);
@@ -1035,6 +1228,17 @@ void mouse_camera_vblank() {
         return;
     }
     g_mouse_still = std::fabs(yaw) + std::fabs(pitch) > 1e-5f ? 0u : g_mouse_still + 1u;
+    // For tests: how far the view still is from where the mouse left it, once
+    // the game has had a frame of its own to take the last of it.
+    static const bool diag = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
+    if (diag && g_mouse_still >= 3u) {
+        const float behind = free_camera ? std::fabs(std::remainder(g_free_yaw - g_shown_yaw, 2.0f * kPi)) + std::fabs(g_free_pitch - g_shown_pitch)
+                                         : std::fabs(g_pending) / kUnitsPerRadian;
+        if (behind > 0.01f)
+            std::fprintf(stderr, "[camera] vblank %llu: the view is %.3f behind the mouse\n", static_cast<unsigned long long>(g_vblank), behind);
+        else if (g_mouse_still == 3u)
+            std::fprintf(stderr, "[camera] vblank %llu: the view is with the mouse\n", static_cast<unsigned long long>(g_vblank));
+    }
     if (free_camera) {
         // The same senses as the hunt camera: the view follows the mouse, and
         // moving the mouse down raises the camera.
@@ -1044,7 +1248,7 @@ void mouse_camera_vblank() {
         // The shown turn and tilt ease after the mouse's (a heavier, smoother
         // camera); without the ease they are the mouse's at once.
         const auto ease = [&] {
-            const float k = smooth_allowed() ? kTurnEase : 1.0f;
+            const float k = turn_eased() ? kTurnEase : 1.0f;
             g_shown_yaw = std::remainder(g_shown_yaw + std::remainder(g_free_yaw - g_shown_yaw, 2.0f * kPi) * k, 2.0f * kPi);
             g_shown_pitch += (g_free_pitch - g_shown_pitch) * k;
         };
@@ -1073,10 +1277,19 @@ void mouse_camera_vblank() {
     if (aiming) modern_controls_add_aim(yaw, pitch);
     if (!aiming) g_pending += yaw * kUnitsPerRadian;
     if (hunt_tilt) {
+        // Only the mouse changes the tilt. Where the game's own view is steeper
+        // (the eye over him at a wall) what is shown is held in bounds, and the
+        // tilt is back as it was when the wall is behind.
         const float game = g_game_elevation.load(std::memory_order_relaxed);
-        if (!aiming) g_hunt_pitch = std::clamp(g_hunt_pitch + pitch, kMinElevation - game, kMaxElevation - game);
-        static float shown = 0.0f;
-        shown += ((aiming ? 0.0f : g_hunt_pitch) - shown) * 0.2f;
+        const auto in_bounds = [&](float tilt) { return std::clamp(tilt, kMinElevation - game, kMaxElevation - game); };
+        if (!aiming && pitch != 0.0f) g_hunt_pitch = in_bounds(in_bounds(g_hunt_pitch) + pitch);
+        const float tilt = in_bounds(g_hunt_pitch);
+        static float shown = 0.0f, level = 0.0f;   // level: how far an aim has it off the mouse's tilt; eases in and out
+        level += ((aiming ? -tilt : 0.0f) - level) * 0.2f;
+        if (turn_eased()) {
+            shown += ((aiming ? 0.0f : tilt) - shown) * 0.2f;
+            level = shown - tilt;
+        } else shown = tilt + level;
         g_view_yaw.store(0.0f, std::memory_order_relaxed);
         g_view_pitch.store(kFreePitchSign * shown, std::memory_order_relaxed);
     }

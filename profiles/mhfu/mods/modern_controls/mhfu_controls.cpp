@@ -57,6 +57,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -133,8 +134,16 @@ std::atomic<bool> g_on_hunt{false};
 std::atomic<bool> g_bowgun_drawn{false};
 std::atomic<bool> g_ranged_ready{false};
 std::atomic<bool> g_weapon_drawn{false};
+// The mouse as a mouse (the owner, 2026-12-25): the view goes where the hand
+// goes, at once and by as much. Monster Hunter: World's PC version was faulted
+// at first for a mouse that felt like a stick, and got new mouse options.
+float g_mouse_speed = 1.0f;
+bool g_mouse_smooth = false;
+enum class Swing { Pad, On, Off } g_swing = Swing::Pad;
+std::atomic<bool> g_pad_in_use{false};   // the last thing touched was the gamepad
 std::atomic<bool> g_aiming{false};
 std::atomic<bool> g_aim_held{false};
+std::atomic<bool> g_ranged_drawn{false};
 // The mouse's motion not yet given to the aim (radians; the game's thread
 // only), and aim_speed in the ini: 1 aims as fast as the camera turns.
 float g_aim_yaw = 0.0f, g_aim_pitch = 0.0f;
@@ -244,6 +253,25 @@ constexpr const char *kLayoutMark = "; MHFU keys, layout 3";
 
 constexpr const char *kPadLine =
     "pad = modern    ; the gamepad: modern (RT attack, LT guard/aim, RB run or second attack, D-pad items) or psp\n";
+constexpr const char *kMouseSpeedLine = "mouse_speed = 1    ; how fast the mouse turns the camera (0.5 half, 2 double)\n";
+constexpr const char *kMouseSmoothLine = "mouse_smooth = off    ; on: the camera glides after the mouse instead of moving with it\n";
+constexpr const char *kSwingLine = "camera_swing = pad    ; the camera swings in behind a running hunter in town: pad (gamepad only), on or off\n";
+
+// A setting's number, with a point or a comma; 0 (and a word in the log) if it is none above 0.
+float setting_number(const std::string &name, std::string value) {
+    std::replace(value.begin(), value.end(), ',', '.');
+    const float number = static_cast<float>(std::atof(value.c_str()));
+    if (number > 0.0f && number < 1000.0f) return number;
+    std::fprintf(stderr, "[mhfu] controls: %s = %s is not a number above 0; left as it was\n", name.c_str(), value.c_str());
+    return 0.0f;
+}
+// On, off, or neither (with a word in the log).
+std::optional<bool> setting_switch(const std::string &name, const std::string &value) {
+    if (value == "on" || value == "1" || value == "yes" || value == "true") return true;
+    if (value == "off" || value == "0" || value == "no" || value == "false") return false;
+    std::fprintf(stderr, "[mhfu] controls: %s = %s is not on or off; left as it was\n", name.c_str(), value.c_str());
+    return std::nullopt;
+}
 
 void load_keys() {
     for (int a = 0; a < kActionCount; ++a) g_keys[a] = parse_keys(kActions[a].defaults, "the defaults");
@@ -281,7 +309,7 @@ void load_keys() {
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
         out << "face_camera = on    ; on a hunt, an attack with no movement key turns the hunter to the view\n";
         out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
-        out << kPadLine;
+        out << kPadLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -290,7 +318,7 @@ void load_keys() {
     std::string line;
     int line_number = 0;
     std::array<bool, kActionCount> named{};
-    bool pad_named = false;
+    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false;
     while (std::getline(file, line)) {
         ++line_number;
         if (const std::size_t comment = line.find_first_of(";#"); comment != std::string::npos) line.resize(comment);
@@ -298,8 +326,24 @@ void load_keys() {
         if (equals == std::string::npos) continue;
         const std::string name = lower_trimmed(line.substr(0, equals));
         if (name == "aim_speed") {
-            const float value = static_cast<float>(std::atof(lower_trimmed(line.substr(equals + 1)).c_str()));
-            if (value > 0.0f) g_aim_speed = value;
+            if (const float value = setting_number(name, lower_trimmed(line.substr(equals + 1))); value > 0.0f) g_aim_speed = value;
+            continue;
+        }
+        if (name == "mouse_speed") {
+            if (const float value = setting_number(name, lower_trimmed(line.substr(equals + 1))); value > 0.0f) g_mouse_speed = std::min(value, 20.0f);
+            speed_named = true;
+            continue;
+        }
+        if (name == "mouse_smooth") {
+            if (const auto on = setting_switch(name, lower_trimmed(line.substr(equals + 1)))) g_mouse_smooth = *on;
+            smooth_named = true;
+            continue;
+        }
+        if (name == "camera_swing") {
+            const std::string value = lower_trimmed(line.substr(equals + 1));
+            if (value == "pad") g_swing = Swing::Pad;
+            else if (const auto on = setting_switch(name, value)) g_swing = *on ? Swing::On : Swing::Off;
+            swing_named = true;
             continue;
         }
         if (name == "pad") {
@@ -337,6 +381,9 @@ void load_keys() {
         added += std::string(kActions[a].name) + " = " + (g_keys[a].empty() ? "none" : kActions[a].defaults) + "    ; " + kActions[a].what + "\n";
     }
     if (!pad_named) added += kPadLine;
+    if (!speed_named) added += kMouseSpeedLine;
+    if (!smooth_named) added += kMouseSmoothLine;
+    if (!swing_named) added += kSwingLine;
     if (!added.empty()) {
         std::ofstream out(path, std::ios::app);
         out << "\n; Added by a newer version:\n" << added;
@@ -430,6 +477,10 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
         // Down as an action, so that a bow aims with the right stick here too.
         down[Special] = true;
     }
+    if (pad.connected && (pad.buttons != 0u || pad_lt || pad_rt || pad.left_x != 0 || pad.left_y != 0 || pad.right_x != 0 || pad.right_y != 0))
+        g_pad_in_use.store(true, std::memory_order_relaxed);
+    else if (std::any_of(down.begin(), down.end(), [](bool d) { return d; }))
+        g_pad_in_use.store(false, std::memory_order_relaxed);
     const auto started = [&](Action a) { return down[a] && !was_down[a]; };
     const auto queue_tap = [&](std::uint32_t buttons) {
         if (queue.size() < kMaxQueuedTaps) queue.push_back({buttons});
@@ -732,6 +783,17 @@ void modern_controls_take_aim(float &yaw, float &pitch) {
     pitch = std::exchange(g_aim_pitch, 0.0f);
 }
 bool modern_controls_aim_to_view() { return g_face_camera; }
+void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
+bool modern_controls_ranged_drawn() { return g_ranged_drawn.load(std::memory_order_relaxed); }
+float modern_controls_mouse_speed() { return g_mouse_speed; }
+// PSPRECOMP_MHFU_MOUSE_SMOOTH=1: the eased view of before 2026-12-25 (a control).
+bool modern_controls_mouse_smooth() {
+    static const bool forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_MOUSE_SMOOTH"); return e != nullptr && *e == '1'; }();
+    return forced || g_mouse_smooth;
+}
+bool modern_controls_camera_swing() {
+    return g_swing == Swing::On || (g_swing == Swing::Pad && g_pad_in_use.load(std::memory_order_relaxed));
+}
 
 void install_modern_controls() {
     const char *mode = std::getenv("PSPRECOMP_MHFU_CONTROLS");

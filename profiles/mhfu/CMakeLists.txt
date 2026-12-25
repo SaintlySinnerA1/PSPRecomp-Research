@@ -54,6 +54,8 @@ psprecomp_add_game(
         mods/modern_controls/mhfu_controls.cpp   # modern keyboard, mouse and gamepad layout
         mods/modern_controls/mhfu_item_bar.cpp   # the item bar from the keys: steps and quick items
         mods/modern_controls/mhfu_item_bar_rules.cpp # its rules, without the game
+        mods/modern_controls/mhfu_menu_mouse.cpp # the pointer in the game's own lists
+        mods/modern_controls/mhfu_menu_mouse_rules.cpp # its rules, without the game
         mods/living_world/mhfu_world.cpp      # Living World mode (regions, travel)
         mods/living_world/mhfu_guild.cpp      # the village's hunters and their quests, unseen
         mods/living_world/mhfu_talk.cpp       # what people say about their lives

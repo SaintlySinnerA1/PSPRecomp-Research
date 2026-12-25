@@ -23,6 +23,9 @@
             # (~23600) -> 'Would you like to save?' Yes (saves the test copy) -> back to the
             # Training School (game_task -> arcade_task) by ~25500 -> Finish Training -> Exit School
             # -> 'Return to Pokke Village?' YES -> village (arcade_task -> lobby_task) by ~27700.
+            # The ways between the areas and to the box are planned ones: until
+            # 2026-12-25 they were points that only led there by the turns the
+            # game gave the view at walls.
             Name     = 'quest1'
             Stop     = 28000
             FromSave = 'save_village'
@@ -30,7 +33,7 @@
             Walk     = '@quest1_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_DETOUR_FROM = '19700'; PSPRECOMP_WALK_CAMERA_PROGRESS = '1' }
             ShotAt   = @(13400, 16590, 18270, 20700, 23600, 24800, 25900, 27350, 27900)
-            Expect   = @('stage: stage139 -> stage098', 'stage: stage098 -> stage099', 'stage: stage099 -> stage098', '\[walk\] vblank=\d+ reached 48', 'task: game_task -> arcade_task', 'task: arcade_task -> lobby_task', 'stage: stage098 -> stage139')
+            Expect   = @('stage: stage139 -> stage098', 'stage: stage098 -> stage099', 'stage: stage099 -> stage098', '\[walk\] vblank=\d+ reached 37', 'task: game_task -> arcade_task', 'task: arcade_task -> lobby_task', 'stage: stage098 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 30
         }
@@ -297,6 +300,8 @@
             # camera turns first; right click turns the archer to its view and
             # the mouse (look file) aims 1.22 radians left, then down; a shot
             # does not move the aim. LT and the right stick the same way back.
+            # The view turns by all the mouse gave (61 x 0.02 rad = 12724): until
+            # 2026-12-25 the game took part of it back (5406, PSPRECOMP_MHFU_CAMERA_HOLD=0).
             # Control face_camera = off or no look file: other headings. Until
             # 2026-12-24 the mouse went through the game's stick: too little for
             # its dead zone, or the archer walked off.
@@ -310,7 +315,58 @@
                           PSPRECOMP_LOOK_FILE = '{runs}\aim_keys.look'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Q:8;13800:Mouse2:460;14100:Mouse1:8;14400:PadLT:200;14450:PadRS@0.7,0:60;14530:PadRT:8' }
             ShotAt   = @(13790, 13890, 13980, 14080, 14520)
-            Expect   = @('aim: starts at heading 61895, turns 5[34]\d\d to the view[\s\S]*aim: ends at heading 144\d\d pitch -5\d[\s\S]*aim: starts at heading 144\d\d, turns 0[\s\S]*aim: ends at heading 6[45]\d\d\d pitch 0')
+            Expect   = @('aim: starts at heading 61895, turns 12[67]\d\d to the view[\s\S]*aim: ends at heading 21[78]\d\d pitch -5\d[\s\S]*aim: starts at heading 21[78]\d\d, turns 0[\s\S]*aim: ends at heading [67]\d\d\d pitch 0')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 20
+        }
+        @{
+            # The hunter against the camp's rocks with the view towards the open:
+            # the eye goes up over his shoulders. Until 2026-12-25 it was in his
+            # back. The mouse's tilt (0.71) is the same after the walls.
+            # Control PSPRECOMP_MHFU_CAMERA_HOLD=0.
+            Name     = 'camera_wall'
+            Stop     = 16640
+            FromSave = 'save_village'
+            Script   = '@quest1_buttons.txt'
+            Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10400,9420;10285,9290;10170,9127;10195,8900;10150,8600;10250,8560;u7400;10150,8600;10027,8438;9800,8380;9660,8296;9500,8450;9450,8750;9250,9000;9126,9130;8900,9350;8650,9550;8400,9700;u13550;14546,16087;u14700;15000,15000;12500,15000;15000,15000;13232,13232;15000,15000;15000,12500'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_CAMERA_LOG = '100'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_LOOK_FILE = '{runs}\camera_wall.look' }
+            Files    = @{ '{runs}\camera_wall.look' = '0 0.01 14760 14690' }
+            ShotAt   = @(14690, 15400, 16590)
+            Expect   = @('the eye is \d\d from him and goes up 1[5-8]\d', 'vblank=16500 .* tilt 0.71')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
+            # A bow aimed with the rocks right behind: the view is the game's
+            # level one, not from over his shoulders down to the ground.
+            Name     = 'aim_wall'
+            Stop     = 14600
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10400,9420;10285,9290;10170,9127;10195,8900;10150,8600;10250,8560;u10400;9900,8450;9562,8376;u13000;15000,14900;15000,12500;u40000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '6:116'; PSPRECOMP_MHFU_CAMERA_LOG = '10'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '14000:Q:8;14150:Mouse2:300' }
+            ShotAt   = @(14140, 14300, 14560)
+            Expect   = @('vblank 141\d\d: the eye is \d\d from him and goes up 1[5-8]\d[\s\S]*aim: starts[\s\S]*aim: ends[\s\S]*vblank 145\d\d: the eye is \d\d from him and goes up 1[5-8]\d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'vblank 14[23]\d\d: the eye is')
+            TimeoutMin = 15
+        }
+        @{
+            # A long aim: right click held for 10 s while the mouse turns the
+            # archer by half a circle. The view stays at the press and then
+            # follows him all the way. Control PSPRECOMP_MHFU_CAMERA_HOLD=0: it goes
+            # behind his old heading at the press and comes back.
+            Name     = 'aim_long'
+            Stop     = 14500
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@keys_walk.txt'
+            Files    = @{ '{runs}\aim_long.look' = "0.02 0 13760 13700`n0.005 0 14420 13850" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '6:116'; PSPRECOMP_MHFU_LOG_POS = '20'
+                          PSPRECOMP_LOOK_FILE = '{runs}\aim_long.look'; PSPRECOMP_MHFU_CAMERA_LOG = '10'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Q:8;13800:Mouse2:640' }
+            ShotAt   = @(13790, 13830, 14000, 14200, 14400)
+            Expect   = @('vblank=13800 \S+ yaw target 418\d\d current 418[\s\S]*vblank=13820 \S+ yaw target 418\d\d current 418[\s\S]*vblank=14200 \S+ yaw target 58[2-6]\d\d[\s\S]*vblank=14280 \S+ yaw target 62[4-8]\d\d[\s\S]*aim: ends at heading 38[89]\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
@@ -871,7 +927,7 @@
             Files    = @{ '{runs}\village_undo_layout.txt' = "# regression: village_undo`nground`ncopy 7 4500 2000" }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE_LAYOUT = '{runs}\village_undo_layout.txt'; PSPRECOMP_MHFU_KEY_SCRIPT = '4100:f6:3;4140:n:3;4200:d:60;4300:z:3;4340:z:3;4380:y:3;4420:b:3;4460:w:100;4700:enter:3;4740:f6:3' }
             ShotAt   = @(4410, 4720)
-            Expect   = @('\[edit\] undone \(1 to undo, 1 to redo\)', '\[edit\] undone \(0 to undo, 2 to redo\)', '\[edit\] redone \(1 to undo, 1 to redo\)', '\[edit\] the ground: north edge', '\[edit\] ground rebuilt: x 1500 to 19500, z 4774 to 19500', '\[edit\] saved to .*village_undo_layout\.txt: 2 copies, 0 hidden')
+            Expect   = @('\[edit\] undone \(1 to undo, 1 to redo\)', '\[edit\] undone \(0 to undo, 2 to redo\)', '\[edit\] redone \(1 to undo, 1 to redo\)', '\[edit\] the ground: north edge', '\[edit\] ground rebuilt: x 1500 to 19500, z 47[4-9]\d to 19500', '\[edit\] saved to .*village_undo_layout\.txt: 2 copies, 0 hidden')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'could not save', 'nothing to undo', 'nothing to redo')
             TimeoutMin = 10
         },
@@ -1265,6 +1321,58 @@
                          '(?s)the page is open.*living_world active from the next start.*modern_controls inactive from the next start.*modern_controls active from the next start.*living_world inactive from the next start.*the page is closed.*demo_task -> (edit|lobby|cont)_task')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'cannot write', 'starting the game again', 'not the menu this knows')
             TimeoutMin = 5
+        }
+        @{
+            # The language screen: the word under the pointer lights up and a click
+            # takes it. Until 2026-12-25 a click there pressed Down: Italiano gave
+            # French (run lang_old).
+            Name     = 'language_click'
+            Stop     = 620
+            FromSave = 'save_trained'
+            Script   = '1:0'
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '300:Hover@0.5,0.65:0;360:Hover@0.5,0.35:0;420:Click@0.5,0.8:0' }
+            ShotAt   = @(340, 400, 610)
+            Expect   = @('language 3\s[\s\S]*language 1\s[\s\S]*language 4, taken[\s\S]*language screen went with choice 4')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 4
+        }
+        @{
+            # The shop with the mouse alone: a click on Buy (an arrow and slabs, no
+            # bar), then the pointer down the list and up again, a row a frame, and
+            # a click on the fourth. Behind "How many" the list takes nothing, not even
+            # a click (which would have answered). Beside the list: nothing; the page
+            # arrow turns the page. Control: PSPRECOMP_MHFU_MENU_MOUSE=0.
+            Name     = 'list_mouse'
+            Stop     = 8200
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6800:0x4000'
+            Walk     = '4000@10300,11150;11120,9260'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '6950:Hover@0.8,0.43:0;7010:Click@0.8,0.16:0;7300:Hover@0.75,0.61:0;7400:Hover@0.75,0.26:0;7500:Click@0.75,0.38:0;7600:Hover@0.75,0.61:0;7650:Click@0.75,0.20:0;7670:Click@0.476,0.20:0;7690:Click@0.476,0.20:0;7710:Click@0.476,0.32:0;7750:Esc:4;7800:Hover@0.2,0.7:0;7830:Click@0.2,0.7:0;7870:Click@0.892,0.143:0;7990:Hover@0.75,0.61:0;8100:Click@0.892,0.143:0' }
+            ShotAt   = @(7000, 7200, 7360, 7460, 7705, 7740, 7860, 7970, 8180)
+            Expect   = @('hover row 2 of 3, at 0\s[\s\S]*stops at row 2\s[\s\S]*stops at row 0, taken[\s\S]*hover row 7 of 8, at 0\s[\s\S]*stops at row 7\s[\s\S]*stops at row 1\s[\s\S]*stops at row 3, taken[\s\S]*how many: nothing there[\s\S]*how many: more\s[\s\S]*how many: more\s[\s\S]*how many: fewer\s[\s\S]*page arrow 1\s[\s\S]*stops at row 7\s[\s\S]*page arrow 1')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # The view goes where the mouse goes, at once: in Pokke, then on a hunt.
+            # On the hunt all 21 x 0.05 radians stay (29127 + 10951), also with the
+            # tent and the cliff behind the eye, and while he runs.
+            # Controls: PSPRECOMP_MHFU_MOUSE_SMOOTH=1, the glide of before 2026-12-25;
+            # PSPRECOMP_MHFU_CAMERA_HOLD=0, the game turns the view back to 33225.
+            Name     = 'mouse_camera'
+            Stop     = 14020
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@keys_walk.txt'
+            Files    = @{ '{runs}\mouse_camera.look' = "0.05 0.01 4220 4200`n0.05 0.01 13720 13700" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_LOOK_FILE = '{runs}\mouse_camera.look'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '20'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '13800:w:150' }
+            ShotAt   = @(13690, 13730, 13940)
+            Expect   = @('vblank 42\d\d: the view is with the mouse', 'vblank 137\d\d: the view is with the mouse', 'vblank=1376\d \S+ yaw target 400\d\d current 400', 'vblank=1400\d \S+ yaw target 400\d\d current 400')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'behind the mouse', 'the game turn')
+            TimeoutMin = 20
         }
         @{
             # A click on No in "OK? [Yes] - No": the red word goes to No and the

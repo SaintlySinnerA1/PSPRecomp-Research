@@ -140,9 +140,14 @@ everything added to Pokke and its hunters (off until chosen), and
 - **Modern controls** (2026-12-18): keyboard and mouse layout 3, mouse
   menus, mouse aim (`mods/modern_controls/mhfu_controls.cpp`); since 2026-12-20 the
   camera in the village, the house and the hall turns like a hunt's, and
-  the camera has weight: eased turns, a trail, a swing in behind a running
-  hunter, wheel zoom in town, and the view stays on the hunter after a
-  turn (`mods/modern_controls/mhfu_camera.cpp`).
+  the camera has weight: a trail, a swing in behind a running hunter (with
+  the gamepad), wheel zoom in town, and the view stays on the hunter after a
+  turn (`mods/modern_controls/mhfu_camera.cpp`). Since 2026-12-25 the view
+  goes with the mouse at once and stays where it was left (on hunts the game
+  used to turn it back near walls), and the pointer takes the row under it in
+  the game's lists (`mhfu_menu_mouse.cpp`). Next, the owner's idea: PC keys
+  and mouse buttons in place of the PSP's in the game's prompts (mock-up made;
+  the look is the owner's to choose; `Info`, square, has no key in menus yet).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
   04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
@@ -310,7 +315,8 @@ far), roaming without a quest, an economy, quests that come out of the world, an
    the player can sit at its tables and comes in by its door; `hall_room`, `hall_cook`, `hall_seat`, play test open).
 5. **Controls:** the leftovers are done (2026-12-24: wheel and 1-4 for items,
    gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
-   box; play test open). The equipment box and the smithy's info pages were
+   box; 2026-12-25: a click takes the row or language under it, and the view goes
+   with the mouse at once; play test open). The equipment box and the smithy's info pages were
    not tried with the pointer.
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"
@@ -319,7 +325,7 @@ far), roaming without a quest, an economy, quests that come out of the world, an
 ## Waiting on a person
 
 - Play MHFU with the modern keyboard and mouse controls and say how they
-  feel (mouse speed, key spots), and now the camera's weight (ease, trail,
+  feel (mouse speed, key spots), and now the direct mouse and the camera's weight (trail,
   swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
 - Try MODS in the Game Menu, items on 1-4 and the wheel, and a gamepad.

@@ -238,6 +238,7 @@ WindowState &window_state() {
 // display_window_set_test_keys.
 std::array<std::atomic<bool>, 256> g_test_keys{};
 std::atomic<bool> g_test_keys_active{false};
+std::atomic<std::uint32_t> g_test_keys_set{0u};   // how often they were set
 
 bool key_down(int virtual_key) noexcept {
     // A scripted test sees only its own keys, never the real keyboard.
@@ -1157,12 +1158,16 @@ HostInputState display_window_input() {
     static std::mutex cache_mutex;
     static HostInputState cached{};
     static std::chrono::steady_clock::time_point cached_at{};
+    // A test runs many frames in those milliseconds: new test keys are read at once.
+    static std::uint32_t cached_set = 0u;
     const std::lock_guard<std::mutex> guard(cache_mutex);
     const auto now = std::chrono::steady_clock::now();
-    if (cached_at.time_since_epoch().count() != 0 &&
+    const std::uint32_t keys_set = g_test_keys_set.load(std::memory_order_acquire);
+    if (cached_at.time_since_epoch().count() != 0 && keys_set == cached_set &&
         now - cached_at < std::chrono::milliseconds(4))
         return cached;
     cached_at = now;
+    cached_set = keys_set;
     cached = HostInputState{};
 
     HostInputState input{};
@@ -1399,6 +1404,7 @@ void display_window_set_test_keys(std::span<const int> keys, bool active) noexce
     for (const int key : keys)
         if (key > 0 && key < 256) g_test_keys[static_cast<std::size_t>(key)].store(true, std::memory_order_relaxed);
     g_test_keys_active.store(active, std::memory_order_relaxed);
+    g_test_keys_set.fetch_add(1u, std::memory_order_release);
 }
 
 void display_window_set_test_pad(const GameplayPad &pad) noexcept {
@@ -1561,7 +1567,7 @@ bool display_window_take_menu_hover(float &u, float &v) noexcept {
     return true;
 }
 
-bool display_window_take_look(float &yaw, float &pitch) noexcept {
+bool display_window_take_look(float &yaw, float &pitch, float mouse_scale) noexcept {
     yaw = 0.0f;
     pitch = 0.0f;
     // A test's pad looks too, a vblank's worth each call; its real mouse does not.
@@ -1583,7 +1589,7 @@ bool display_window_take_look(float &yaw, float &pitch) noexcept {
     const ControlsConfiguration &controls = vcs_configuration().controls;
     // MouseSensitivity 12 (the default) turns 0.0018 rad (about 0.1 degree)
     // per mouse count: a full turn in roughly 11 cm at 800 DPI.
-    const float per_count = 0.00015f * static_cast<float>(std::max(1u, controls.mouse_sensitivity));
+    const float per_count = mouse_scale * 0.00015f * static_cast<float>(std::max(1u, controls.mouse_sensitivity));
     // Mouse right turns right, which is a falling yaw in Coded Arms; mouse
     // down looks down, which is a rising pitch.
     yaw -= static_cast<float>(dx) * per_count;
@@ -1667,7 +1673,7 @@ bool display_window_edit_pointer(EditPointer &) noexcept { return false; }
 void display_window_test_edit_pointer(float, float, int) noexcept {}
 bool display_window_take_menu_hover(float &, float &) noexcept { return false; }
 std::uint32_t display_window_take_function_keys() noexcept { return 0u; }
-bool display_window_take_look(float &yaw, float &pitch) noexcept { yaw = pitch = 0.0f; return false; }
+bool display_window_take_look(float &yaw, float &pitch, float) noexcept { yaw = pitch = 0.0f; return false; }
 bool display_window_close_requested() { return false; }
 void display_window_request_close() {}
 void display_window_shutdown() {}

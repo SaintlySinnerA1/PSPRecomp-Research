@@ -88,5 +88,7 @@ bool mods_restart();
 // ---- The Game Menu (mhfu_mods_menu.cpp) ----
 void install_mods_menu(psprecomp::Runtime &runtime);
 void mods_menu_overlay_loaded(psprecomp::GuestMemory &memory, std::uint32_t base);
+// The pointer over the Game Menu or the page (480 x 272). False: neither is there.
+bool mods_menu_pointer(psprecomp::GuestMemory &memory, float x, float y, bool click);
 
 } // namespace mhfu

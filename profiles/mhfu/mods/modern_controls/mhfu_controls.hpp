@@ -20,6 +20,9 @@ void modern_controls_set_bowgun_drawn(bool drawn);
 // The followed hunter stands with a bow or bowgun up (right click then aims;
 // a bow also walks while it is held, and the mouse turns the camera then).
 void modern_controls_set_ranged_ready(bool ready);
+// A bow or bowgun is out (ready: and can aim, which begins some frames after the press).
+void modern_controls_set_ranged_drawn(bool drawn);
+bool modern_controls_ranged_drawn();
 // The followed hunter has any weapon out (Q then puts it away).
 void modern_controls_set_weapon_drawn(bool drawn);
 // A key (Windows virtual-key code) held at the last gameplay poll; false off
@@ -38,6 +41,11 @@ void modern_controls_add_aim(float yaw, float pitch);
 void modern_controls_take_aim(float &yaw, float &pitch);
 // An aim starts where the camera looks (face_camera in the ini).
 bool modern_controls_aim_to_view();
+// The camera's part of keys.ini: how fast the mouse turns it, whether it glides
+// after the mouse, and whether it may swing in behind a running hunter now.
+float modern_controls_mouse_speed();
+bool modern_controls_mouse_smooth();
+bool modern_controls_camera_swing();
 // The modern layout is on.
 bool modern_controls_enabled();
 // A menu or dialogue box is open over the field (set by the adapter from RAM).

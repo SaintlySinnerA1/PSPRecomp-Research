@@ -8,6 +8,7 @@
 #include "mhfu_camera.hpp"
 #include "mhfu_controls.hpp"
 #include "mhfu_item_bar.hpp"
+#include "mhfu_menu_mouse.hpp"
 #include "mhfu_hle.hpp"
 #include "mhfu_mods.hpp"
 #include "mhfu_overlays.hpp"
@@ -190,9 +191,11 @@ std::uint32_t start_menu_pointer(float u, float v, bool click) {
     if (m == nullptr) return vcs::kMenuPointerUnknown;
     if (const std::uint32_t box = box_grid_pointer(*m, u, v, click); box != vcs::kMenuPointerUnknown) return box;
     const std::uint32_t sys = m->aot_load32(kGameSysPointer);
-    if (!in_ram(sys) || m->aot_load8(sys + kStartMenuOpen) == 0u) return vcs::kMenuPointerUnknown;
+    if (!in_ram(sys) || m->aot_load8(sys + kStartMenuOpen) == 0u)
+        return mhfu::menu_mouse_pointer(*m, u * 480.0f, v * 272.0f, click) ? 0u : vcs::kMenuPointerUnknown;
     const std::uint32_t menu = m->aot_load32(kStartMenuBlock);
-    if (!in_ram(menu) || m->aot_load8(menu + kStartMenuScreen) != 0u) return vcs::kMenuPointerUnknown;
+    if (!in_ram(menu) || m->aot_load8(menu + kStartMenuScreen) != 0u)
+        return mhfu::menu_mouse_pointer(*m, u * 480.0f, v * 272.0f, click) ? 0u : vcs::kMenuPointerUnknown;
     const int now = m->aot_load8(menu + kStartMenuRow);
     if (now >= 2 * kStartMenuPageRows) return vcs::kMenuPointerUnknown;
     const float x = u * 1440.0f, y = v * 816.0f;
@@ -806,12 +809,14 @@ public:
         mhfu::set_overlay_loaded_callback([](psprecomp::GuestMemory &memory, std::uint32_t base) {
             mhfu::village_overlay_loaded(memory, base);
             mhfu::mods_menu_overlay_loaded(memory, base);
+            mhfu::menu_mouse_overlay_loaded(memory);
         });
     }
     void install(psprecomp::Runtime &runtime) override {
         runtime_ = &runtime;
         mhfu::install_hle(runtime);
         mhfu::install_mouse_camera(runtime);
+        mhfu::install_menu_mouse(runtime);
         mhfu::install_village_hooks(runtime);
         mhfu::install_mods_menu(runtime);
         mhfu::install_field_hooks(runtime);
@@ -1178,6 +1183,7 @@ public:
             const bool drawn = hunter != 0u && (m.aot_load32(hunter + kWeaponState) & kWeaponDrawnBit) != 0u;
             mhfu::modern_controls_set_bowgun_drawn(drawn && (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass));
             mhfu::modern_controls_set_weapon_drawn(drawn);
+            mhfu::modern_controls_set_ranged_drawn(drawn && (weapon == kBowClass || weapon == kLightBowgunClass || weapon == kHeavyBowgunClass));
             const std::uint16_t action = hunter != 0u ? m.aot_load16(hunter + kAction) : 0u;
             mhfu::modern_controls_set_ranged_ready(
                 drawn && (weapon == kBowClass ? action >= kBowActions && action < kBowActionsEnd

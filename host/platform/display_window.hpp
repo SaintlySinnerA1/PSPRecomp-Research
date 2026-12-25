@@ -193,7 +193,8 @@ std::uint32_t display_window_take_function_keys() noexcept;
 // Camera turn requested since the last call, in radians: mouse motion while
 // captured plus the right stick. The guest's own yaw/pitch are written
 // directly with it, since the PSP game only knows four look buttons.
-bool display_window_take_look(float &yaw, float &pitch) noexcept;
+// mouse_scale is for the mouse's part alone, not the stick's.
+bool display_window_take_look(float &yaw, float &pitch, float mouse_scale = 1.0f) noexcept;
 
 // True once the user closed the window or pressed Escape.
 [[nodiscard]] bool display_window_close_requested();

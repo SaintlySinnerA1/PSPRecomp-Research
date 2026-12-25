@@ -124,9 +124,12 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_PHOTOS_DIR=<folder>` | MHFU: where P saves its photos (default `photos` beside the executable). `=0`: no photo key, and P is START on menus again |
 | `PSPRECOMP_MHFU_BACKS_FADE=0` | MHFU: the backs of the houses come in at once when the camera turns, not over 0.4 s: the control for the fade |
 | `PSPRECOMP_LOOK_FILE=<path>` | "yaw pitch" radians added to the mouse look every vblank, re-read every 6 vblanks: tests the mouse camera without a mouse (Coded Arms; MHFU: pitch steps the fixed camera tilts on hunts, and MHFU also reads "yaw pitch until from": only between those vblanks) |
-| `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks: the hunt camera's yaw and the village free camera's turn and tilt |
+| `PSPRECOMP_MHFU_CAMERA_HOLD=0` *(MHFU)* | On a hunt the game turns the view back from walls and behind the hunter, as before 2026-12-25, and the eye does not go up over him at a wall |
+| `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks (`=N`: every N): the hunt camera's yaw and the village free camera's turn and tilt |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |
 | `PSPRECOMP_MHFU_CONTROLS=psp` *(MHFU)* | The PSP layout instead of the modern keyboard and mouse one (right-drag turns the camera) |
+| `PSPRECOMP_MHFU_MOUSE_SMOOTH=1` *(MHFU)* | The view glides after the mouse, as before 2026-12-25. With `PSPRECOMP_INPUT_DIAG=1` the log says after each move whether the view is with the mouse or how far behind |
+| `PSPRECOMP_MHFU_MENU_MOUSE=0` *(MHFU)* | The pointer finds the menus' rows by their green bar in the picture, as before 2026-12-25. With `PSPRECOMP_INPUT_DIAG=1` the new way logs `[menu-mouse]` lines |
 | `PSPRECOMP_MHFU_KEYS=<path>` *(MHFU)* | The key file to use instead of `mods/modern_controls/keys.ini` beside the executable (written with the defaults if missing) |
 | `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. `vblank:Click@u,v:0` and `vblank:Hover@u,v:0` are a mouse click or pointer move on the picture (u, v 0..1). The wheel cannot be scripted |
 | `PSPRECOMP_MHFU_CONTROLS_LOG=1` *(MHFU)* | The PSP buttons and stick the modern layout sends, on each change |
