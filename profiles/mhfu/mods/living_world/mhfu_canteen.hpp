@@ -30,5 +30,8 @@ void canteen_taken(std::uint32_t taken);
 // Once per vblank: its flames, its walls, the way out at its far end, and the zone the
 // game's camera follows in. hunter: where the player stands, or null.
 void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunter);
+// Once, as the player comes into the hall: where to stand instead of the game's
+// own way in, which is now the opening between the two rooms.
+bool canteen_take_arrival(float to[3]);
 
 }  // namespace mhfu

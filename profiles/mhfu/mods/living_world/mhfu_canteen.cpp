@@ -346,6 +346,22 @@ constexpr std::uint32_t kHallRecord = 0x09D63AE0u, kWallPointer = 0x09D19A90u, k
 constexpr std::uint32_t kZones = 0x09999900u;
 constexpr std::uint32_t kExit = 0x09D63518u + 5u * 24u;
 constexpr float kExitZ = 5837.0f, kExitNow = kBack - 60.0f;
+// Where the game puts whoever comes in: 139 before that spot, looking into the
+// hall. With the door moved he comes in as far before the new one (the owner,
+// 2026-12-24). PSPRECOMP_MHFU_HALL_ARRIVE=0 leaves him in the old place (a control).
+constexpr Vec kArrival{4322.0f, 5.0f, 5698.0f};
+bool g_arrival_open = false, g_arrival_ready = false;
+Vec g_arrival{};
+void arrive(const float *hunter) {
+    if (!g_arrival_open || hunter == nullptr) return;
+    // Until the game has placed him he still has the village's numbers.
+    if (hunter[0] < 2800.0f || hunter[0] > 7500.0f || hunter[2] < 2000.0f || hunter[2] > 8000.0f || std::fabs(hunter[1]) > 60.0f) return;
+    g_arrival_open = false;   // the first place he has in the hall decides
+    if (std::hypot(hunter[0] - kArrival.x, hunter[2] - kArrival.z) > 60.0f) return;
+    g_arrival = {hunter[0], hunter[1], hunter[2] + kExitNow - kExitZ};
+    g_arrival_ready = true;
+    std::fprintf(stderr, "[canteen] comes in by the new door: (%.0f, %.0f) -> (%.0f, %.0f)\n", hunter[0], hunter[2], g_arrival.x, g_arrival.z);
+}
 
 // The game's camera follows the hunter inside a zone (mhfu_stage_edit.cpp,
 // widen_camera_zone): four corners' x, then their z. The hall's reaches a
@@ -650,6 +666,13 @@ void push_seats(GuestMemory &m, const float *hunter) {
 
 void canteen_taken(std::uint32_t taken) { g_taken = taken; }
 
+bool canteen_take_arrival(float to[3]) {
+    if (!g_arrival_ready) return false;
+    g_arrival_ready = false;
+    to[0] = g_arrival.x, to[1] = g_arrival.y, to[2] = g_arrival.z;
+    return true;
+}
+
 void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunter) {
     if (!canteen_on()) return;
     GuestMemory &m = rt.memory();
@@ -672,7 +695,7 @@ void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunte
     if (inside || was_inside) camera_zone(m, inside);
     was_inside = inside;
     if (model == 0u) return;
-    if (ours != 0u && m.load32(kWallPointer) == ours) push_seats(m, hunter);
+    if (ours != 0u && m.load32(kWallPointer) == ours) { push_seats(m, hunter); arrive(hunter); }
     const std::uint32_t pointer = m.load32(kWallPointer);
     // Another stage's walls are looked at again only now and then.
     static std::uint32_t looked = 0u;
@@ -716,6 +739,10 @@ void canteen_vblank(psprecomp::Runtime &rt, const float *eye, const float *hunte
         m.store32(kExit + 12u, std::bit_cast<std::uint32_t>(kExitNow));
         exit = true;
     }
+    static const bool by_new_door = [] { const char *v = std::getenv("PSPRECOMP_MHFU_HALL_ARRIVE"); return v == nullptr || *v != '0'; }();
+    g_arrival_open = by_new_door && exit;
+    g_arrival_ready = false;
+    arrive(hunter);
     std::fprintf(stderr, "[canteen] open: %d walls of the hall gone, %zu new, the way out %s\n", gone, walls.size(), exit ? "moved" : "not found");
 }
 

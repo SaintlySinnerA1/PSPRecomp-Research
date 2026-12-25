@@ -24,7 +24,7 @@ struct Talker {
     std::string armour;         // the name of the set it has on, "" unknown
     int gear{0};                // that set's level and look, as the guild counts them
     std::uint32_t look{0};
-    int wares{-1};              // a keeper's: 0, 2 food, 1 keepsakes, 3 eggs, 4 milk
+    int wares{-1};              // a keeper's: 0, 2 food, 1 keepsakes, 3 eggs, 4 milk, 5 the smith
     bool sells{false};          // the store's list opens after its words
     bool soaked{false};         // a bather who has been in a pool
     bool lane{false};           // the lower lane is there

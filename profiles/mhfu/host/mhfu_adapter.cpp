@@ -1373,6 +1373,7 @@ public:
             }
             mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr, view.hunter ? view.hunter_pos : nullptr);
             mhfu::canteen_vblank(*runtime_, view.camera ? view.eye : nullptr, view.hunter ? view.hunter_pos : nullptr);
+            if (float to[3]; mhfu::canteen_take_arrival(to)) teleport({to[0], to[1], to[2]});
         }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {

@@ -6091,5 +6091,33 @@ armour, 3 the smith (Weaponcraft, Armorcraft, Decorations). Only 1 is used; 2 an
 - The keeper says one thing of its own before the list, and a goodbye after it (the talk's line 2).
 
 Regression `village_stall`: a Herb bought for 20z. Control `PSPRECOMP_MHFU_VILLAGE_STALLS=0`: the same presses only talk. The real
-store, with the mod on, keeps her whole list and her first story (run sreal). All five kinds of counter opened by hand-made runs; three of
-the eight stalls (4, 5 and 7, the second of their kind) were not visited.
+store, with the mod on, keeps her whole list and her first story (run sreal). All eight stalls opened by hand-made runs; Buy (to Box)
+sends a Herb to the box, and Sell opens (with an empty pouch: nothing was sold).
+
+## 2026-12-24: A smithy in the lane, and the hall's new way in
+
+**The smithy** is the first building over the bridge (`smithy()`, one of the plan's later pockets): a workshop open to the lane with
+a forge, a chimney that smokes, an anvil, and a smith whose number is 3 while the player is near. The menu is the game's.
+
+- **His story has its own routine**, `0x09A99D28`, called like the shopkeeper's by the villager's number (the switch at
+  `0x09A95E24` has one for each). The guard on hers did nothing for him: a first talk set bit 0x51 (+0x512, 1 to 3), the village
+  smith's first meeting. Both only look now; two dumps show no bit changed, and with `PSPRECOMP_MHFU_VILLAGE_STALLS=0` and the
+  number set by hand it still goes from 1 to 3. **Lesson:** a guard found for one villager says nothing about the next: dump again.
+- **The smith's window says more than a greeting.** Our talk would have put village gossip in its place, so there only the
+  greeting (the first text after the story routine is asked) and the goodbye (line 3) are ours.
+
+Regression `village_smith`: a Buster Sword out of 3 Iron Ore and back out. Control `PSPRECOMP_MHFU_VILLAGE_STALLS=0`: only talk.
+
+**The hall's way in** (the owner: "you teleport on the vanilla entrance... which is not the entrance anymore"). The way out had moved to
+the dining room's south end, and whoever came in still stood at (4322, 5698), now the opening between the two rooms.
+
+- Where one arrives is in lobby_task's own data, 20 bytes each (stage, x, y, z, heading), from +0xA4ECC of the image. All
+  three entries for the hall (stage 85) have that one place, those for coming back from a quest among them, as far as the
+  table shows. Coming back from a hall quest was not played.
+- He is moved once, when the game first puts him there: 139 before the new door, as he was before the old one, under
+  the black of the fade. `PSPRECOMP_MHFU_HALL_ARRIVE=0` leaves him in the old place: there square does nothing, for the way out is not there.
+
+Regression `hall_room` (in twice, both times by the new door). Scenes that walk from the old place have the switch at 0.
+
+**`field_read` was too tight.** It failed once in a sweep with 10 hits, the limit being "fewer than ten". Six other runs gave 0 to 8 (three
+masters who read the monster), the control 23 twice. The limit is 15 now.

@@ -100,7 +100,7 @@ int main(int argc, char **) {
                 if (h.last.target >= 0) check(h.last.fell <= 3 && h.last.minutes <= 51, "what it remembers makes sense");
             }
             for (const Role r : {Role::Resident, Role::Family, Role::Keeper, Role::Bather, Role::Guest, Role::Cook, Role::Waiter})
-                for (int w = 0; w < 5; ++w) {
+                for (int w = 0; w < 6; ++w) {
                     Talker t;
                     t.role = r;
                     t.wares = w;
@@ -146,7 +146,7 @@ int main(int argc, char **) {
     lone.role = Role::Hunter;
     lone.armour = "Kut-Ku";
     for (const std::string &l : talk_lines(lone, nullptr)) said.insert(l);
-    for (int w = -1; w < 5; ++w) said.insert(talk_goodbye(w));
+    for (int w = -1; w < 6; ++w) said.insert(talk_goodbye(w));
     for (const std::string &l : said) fits(l);
     if (argc > 1) for (const std::string &l : said) std::printf("%s\n", l.c_str());
     std::printf("%zu different lines\n", said.size());

@@ -46,8 +46,9 @@ LanePlace lane_way_bench(int tier, float along);   // where one sits by its stal
 // A stall's counter, this far out from its middle and aside: five by the lane,
 // then one on each of the great steps' landings.
 constexpr int kLaneStalls = 5 + kLaneGreat;
+constexpr int kLaneSmithy = kLaneStalls;   // the smithy by the bridge, kept like a stall
 LanePlace lane_stall(int stall, float out, float aside = 0.0f);
-int lane_wares(int stall);   // 0, 2 food, 1 keepsakes, 3 hot spring eggs, 4 cold milk
+int lane_wares(int stall);   // 0, 2 food, 1 keepsakes, 3 hot spring eggs, 4 cold milk, 5 the smith's work
 // Whether a home's walls stand between two points.
 bool lane_house_between(float ax, float ay, float az, float bx, float by, float bz);
 // The hot springs: a pool's middle along the lane and off it, and half its size.

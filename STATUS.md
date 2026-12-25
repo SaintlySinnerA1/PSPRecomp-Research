@@ -256,10 +256,10 @@ change to shared code is checked against it.
    nothing else is open here.
 2. **The lower lane** (the owner's Pokke expansion): nine homes on two
    levels, their defences, the country round them, seven hot spring
-   pools one can wade into, basins and a stream, visitors and nine stalls are built (2026-12-22);
+   pools one can wade into, basins and a stream, visitors and eight stalls are built (2026-12-22);
    play test open. The plan's
-   later pockets are not started: the smithy annex and homes on the shop
-   side, a bunkhouse on the Hall side, Felyne homes, a guesthouse. The stalls
+   later pockets: the smithy is built (2026-12-24, `village_smith`; the game's own forging
+   menu); not started are homes on the shop side, a bunkhouse on the Hall side, Felyne homes, a guesthouse. The stalls
    sell (2026-12-24, `village_stall`): the store's and the trader's goods of the day, by counter; play test open.
 3. **Lively Pokke:** the limit of 20 people, the busier crowd, the quest loop
    and the rule that keeps people apart are done (2026-12-22, LEARNINGS "More
@@ -293,7 +293,7 @@ change to shared code is checked against it.
    near by in the hall (`village_newcomer`, `hall_list`; play test open).
    The hall's south side opens into a dining room with a hearth, three tables, a
    kitchen with two Felynes, and the way out (2026-12-23, the owner's idea;
-   the player can sit at its tables; `hall_room`, `hall_cook`, `hall_seat`, play test open).
+   the player can sit at its tables and comes in by its door; `hall_room`, `hall_cook`, `hall_seat`, play test open).
 5. **Controls:** the leftovers are done (2026-12-24: wheel and 1-4 for items,
    gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
    box; play test open). The equipment box and the smithy's info pages were

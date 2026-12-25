@@ -1767,14 +1767,14 @@ Graph lane_graph(const Graph &village) {
 // number 1's is the store's Buy, Sell, Buy (to Box). A keeper has it only
 // while the player is at its stall, for the game looks its own people up by it.
 // PSPRECOMP_MHFU_VILLAGE_STALLS=0 leaves them to chat (a control).
-constexpr unsigned kTypeChat = 0x0Au, kTypeHunter = kTypeChat, kTypeStore = 1u;
+constexpr unsigned kTypeChat = 0x0Au, kTypeHunter = kTypeChat, kTypeStore = 1u, kTypeSmith = 3u;
 bool stalls_sell() {
     static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_STALLS"); return v == nullptr || *v != '0'; }();
     return on;
 }
 void keep_shop(GuestMemory &m, const Actor &a, bool buyer) {
     if (!stalls_sell() || talk_target(m) == a.npc) return;
-    m.store8(a.npc + kNpcNumber, static_cast<std::uint8_t>(buyer ? kTypeStore : kTypeChat));
+    m.store8(a.npc + kNpcNumber, static_cast<std::uint8_t>(!buyer ? kTypeChat : a.stall == kLaneSmithy ? kTypeSmith : kTypeStore));
 }
 
 // Who lives there: one at the family home, who goes to the yard for wood and
@@ -3893,6 +3893,18 @@ void apply_plan(GuestMemory &m) {
         }
         felyne_route(m, felyne, cat);
     }
+    if (s.lane && crowd()) {   // the smith by the bridge; last, so that all the others keep their numbers
+        const LanePlace p = lane_stall(kLaneSmithy, -46.0f, -26.0f);
+        if (const int r = append_record(m, kVillageScene, kVillageScene, kRecordMan, kTypeChat, p.x, p.y, p.z); r >= 0) {
+            Actor &a = add_actor(kVillageScene, r);
+            a.home = 9;
+            a.post = p;
+            a.post_look = lane_stall(kLaneSmithy, 154.0f, -26.0f);
+            a.seat = lane_stall(kLaneSmithy, -55.0f, 44.0f);
+            a.stall = kLaneSmithy;
+            a.post_pose = kPoseSit;
+        }
+    }
     std::fprintf(stderr, "[village] plan: %d hunters (2 in the plaza, %d in %d parties), %d more people; village has %d records%s\n", (s.lane ? 4 : crowd() ? 3 : 5) + in_parties, in_parties, parties, people,
                  scene_count(m, kVillageScene), s.lane ? "; two of the hunters and one more live on the lower lane" : "");
     apply_hall_plan(m);
@@ -4137,6 +4149,7 @@ void village_vblank(psprecomp::Runtime &runtime) {
 // PSPRECOMP_MHFU_VILLAGE_TALK=0 leaves the game's own (a control).
 constexpr std::uint32_t kShowText = 0x0883095Cu, kTalkText = 0x09B100F0u;
 constexpr std::uint32_t kTalk = 0x09B22E70u;   // points at the talk; the number of its line is the u16 at +0x3C
+constexpr unsigned kLineSmithGoodbye = 3u;
 constexpr unsigned kLineGoodbye = 2u;          // the store's, once its list is closed (set at 0x09A7E7FC)
 constexpr std::uint32_t kLineRoom = 256u, kLines = 4u;   // by turns, so each new line has a new address
 psprecomp::Runtime::RecompiledFunction g_show_text = nullptr;
@@ -4223,10 +4236,11 @@ void hook_line_kind(psprecomp::Runtime &rt) {
 // routine at 0x09A7FD50, the list it sells from (+0x14): u16 item numbers up to
 // 0xFFFF, which list by the player's progress; prices are the items' own. The
 // trader's five lists go by the day (the byte at +0x44BD of the game's data).
-constexpr std::uint32_t kStoreList = 0x09A7FD50u, kStoreStory = 0x09A98F20u, kTraderLists = 0x09B070D0u;
+constexpr std::uint32_t kStoreList = 0x09A7FD50u, kStoreStory = 0x09A98F20u, kSmithStory = 0x09A99D28u, kTraderLists = 0x09B070D0u;
 constexpr unsigned kTypeTrader = 4u;
 constexpr std::size_t kStockRoom = 128u;   // items; the store's longest list has 86
-psprecomp::Runtime::RecompiledFunction g_store_list = nullptr, g_store_story = nullptr;
+psprecomp::Runtime::RecompiledFunction g_store_list = nullptr, g_store_story = nullptr, g_smith_story = nullptr;
+std::uint32_t g_smith_greets = 0u;   // the smith whose talk has just been opened
 std::uint32_t g_stock_memory = 0u;
 
 const Actor *stall_keeper(std::uint32_t npc) {
@@ -4274,13 +4288,17 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
 // What the shopkeeper has to tell (talk, villager, only looking): it marks each
 // piece of news as told in the player's save. At a stall it only looks, so she
 // still tells it herself; and no keeper wears her "!" for it.
-void store_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+void only_look(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx, psprecomp::Runtime::RecompiledFunction story) {
     const std::uint32_t npc = ctx.gpr[5];
-    const bool ours = stall_keeper(npc) != nullptr;
-    if (ours) ctx.gpr[6] = 1u;
-    g_store_story(rt, ctx);
-    if (ours) rt.memory().store8(npc + 0x484u, 0u);
+    const Actor *ours = stall_keeper(npc);
+    if (ours != nullptr && ours->stall == kLaneSmithy && ctx.gpr[6] == 0u) g_smith_greets = npc;
+    if (ours != nullptr) ctx.gpr[6] = 1u;
+    story(rt, ctx);
+    if (ours != nullptr) rt.memory().store8(npc + 0x484u, 0u);
 }
+void store_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, g_store_story); }
+// The village smith's, the same way: his first meeting is bit 0x51.
+void smith_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, g_smith_story); }
 
 // After every lobby_task load, like the line's above.
 void hook_stalls(psprecomp::Runtime &rt) {
@@ -4294,6 +4312,7 @@ void hook_stalls(psprecomp::Runtime &rt) {
     };
     put(kStoreList, &store_list_hook, g_store_list, "mhfu_store_list_hook");
     put(kStoreStory, &store_story_hook, g_store_story, "mhfu_store_story_hook");
+    put(kSmithStory, &smith_story_hook, g_smith_story, "mhfu_smith_story_hook");
 }
 
 void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
@@ -4312,11 +4331,18 @@ void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
             while (own != nullptr) {
                 Actor &a = *own;
                 const Talker t = talker(a);
+                // At the forge the game has much to say itself: only the greeting and the goodbye are ours.
+                const bool forge = t.sells && a.stall == kLaneSmithy;
+                const unsigned line = m.load16(m.load32(kTalk) + 0x3Cu);
+                if (forge && std::exchange(g_smith_greets, 0u) != npc && line != kLineSmithGoodbye) {
+                    std::fprintf(stderr, "[village] vblank=%llu the smith's own line %u\n", static_cast<unsigned long long>(g_vblank), line);
+                    break;
+                }
                 const std::vector<std::string> lines = talk_lines(t, guild_live());
                 if (lines.empty()) break;
                 // The next after what it said last; the first if that is no longer true.
                 const auto last = std::find(lines.begin(), lines.end(), a.told);
-                const bool leaving = t.sells && m.load16(m.load32(kTalk) + 0x3Cu) == kLineGoodbye;
+                const bool leaving = t.sells && line == (forge ? kLineSmithGoodbye : kLineGoodbye);
                 if (!leaving) a.told = last == lines.end() || last + 1 == lines.end() ? lines.front() : *(last + 1);
                 const std::string words = leaving ? talk_goodbye(t.wares) : a.told;
                 if (g_line_memory == 0u) g_line_memory = vcs::mod::mod_alloc(rt, kLineRoom * kLines);
