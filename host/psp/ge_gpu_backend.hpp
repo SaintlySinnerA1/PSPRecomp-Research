@@ -669,7 +669,8 @@ using GePictureTurn = bool (*)(bool between, std::array<float, 16> &turn);
 void ge_gpu_backend_set_picture_turn(GePictureTurn turn) noexcept;
 // What stands between the camera and the one it looks at, drawn see-through:
 // the 3D scene's draws within an ellipse on the screen round him, nearer than he
-// is and above his feet. By leaving out samples and pixels, so nothing has to be
+// is, above his feet and over them on the screen (what is below them there, the
+// ground of a slope or a stair before him, hides nothing). By leaving out samples and pixels, so nothing has to be
 // sorted. In the space the draws arrive in (the camera at 0, looking down -z).
 struct GeViewFade {
     float centre[3]{};

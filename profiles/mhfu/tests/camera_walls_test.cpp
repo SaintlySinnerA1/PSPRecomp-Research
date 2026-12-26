@@ -92,6 +92,33 @@ int main() {
         const float eye[3] = {300, 300, 0};
         check(std::fabs(soft.step({}, at, eye, 200.0f) - 200.0f) < 0.1f, "nor beyond the game's when zooming in");
     }
+    // Pushed out of a monster's body by the game, further than wanted: there at
+    // once and back at once, standing, turning and running, with a wall about.
+    for (const float turn : {0.0f, 0.02f})
+        for (const float speed : {0.0f, 10.0f}) {
+            Walls away;
+            wall(away, 700.0f, -3000.0f, 700.0f, 3000.0f);
+            mhfu::SoftWalls soft;
+            for (int i = 0; i < 40; ++i) {
+                const float h = 3.0f + turn * static_cast<float>(i), at[3] = {0, 300, speed * static_cast<float>(i)};
+                const float eye[3] = {kLength * std::sin(h), 300, at[2] + kLength * std::cos(h)};
+                const float has = i >= 10 && i < 30 ? kLength + 120.0f : kLength;
+                check(soft.step(away, at, eye, has) == has && !soft.nearer(), "out of a monster's body at once");
+            }
+        }
+    // The same while the eye still comes out from a wall: the last of it is not
+    // waited for; far in, it comes out as ever.
+    {
+        mhfu::SoftWalls soft;
+        const float at[3] = {0, 300, 0}, eye[3] = {0, 300, kLength};
+        soft.step({}, at, eye, 200.0f);
+        const float far = soft.step({}, at, eye, kLength + 90.0f);
+        check(far < 260.0f && soft.nearer(), "far in, still gently");
+        float out = far;
+        for (int i = 0; i < 100 && out < kLength - 60.0f; ++i) out = soft.step({}, at, eye, kLength);
+        check(out < kLength, "on the way");
+        check(soft.step({}, at, eye, kLength + 90.0f) == kLength + 90.0f, "nearly out, and a body there: out");
+    }
     if (failures == 0) std::printf("camera walls: ok\n");
     return failures == 0 ? 0 : 1;
 }

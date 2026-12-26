@@ -190,6 +190,8 @@ std::vector<FollowCamera> g_follow;
 // zoomed the view since coming there (then the camera is his until he goes),
 // and how many updates the eye still comes in softly at something in the way.
 bool g_own_view = false;
+float g_zoom = 1.0f, g_zoom_target = 1.0f;   // the wheel's: the view's distance as it is, and as it is asked for
+float g_zoom_brought = 1.0f;   // the wheel's, as he came there: from Pokke, not a wish for another view here
 int g_soft_in = 0;
 bool own_view_stage() { return std::any_of(g_follow.begin(), g_follow.end(), [](const FollowCamera &c) { return c.matrix_look; }); }
 bool follows(std::uint32_t record) { return std::any_of(g_follow.begin(), g_follow.end(), [record](const FollowCamera &c) { return c.record == record; }); }
@@ -321,6 +323,7 @@ bool find_follow_cameras(psprecomp::GuestMemory &m) {
                 std::memcpy(c.look_saved, c.look_original, sizeof c.look_saved);
                 for (int k = 0; k < 3; ++k) c.look_original[k] = load_float(m, r + kMatrixLook + 4u * k);
                 g_own_view = false;   // just loaded
+                g_zoom_brought = g_zoom_target;
                 std::fprintf(stderr, "[camera] vblank %llu: follow camera 0x%08X looks by the hunter's matrix, height %.0f\n",
                              static_cast<unsigned long long>(g_vblank), r, c.look_original[1]);
             }
@@ -693,7 +696,6 @@ std::uint32_t g_zone_record = 0;  // the camera record in use last update
 // The shown turn and tilt (g_free_yaw and g_free_pitch, which follow the
 // mouse; behind them only with mouse_smooth), the zoom, and the camera's trailing place.
 float g_shown_yaw = 0.0f, g_shown_pitch = 0.0f;
-float g_zoom = 1.0f, g_zoom_target = 1.0f;
 bool g_trail_on = false;
 float g_trail_at[3] = {};
 float g_hunter_at[3] = {};
@@ -1282,7 +1284,7 @@ void fade_for_picture(psprecomp::GuestMemory &m, std::uint32_t cameras, const fl
     constexpr float kMost = 0.85f, kMiddle = 85.0f;
     const std::uint32_t kind = m.load8(cameras + kDrawnCamera), record = m.load32(cameras + kRecordInUse);
     const bool hunt = g_lifts_eye && !g_orbit_on && kind == 0u;
-    const bool town = g_orbit_on && kind == 2u && in_ram(record) && m.load8(record + kRecordKind) == 3u &&
+    const bool town = g_orbit_on && kind == 2u && in_ram(record) && m.load8(record + kRecordKind) == 3u && !(own_view_stage() && !g_own_view) &&
         (std::fabs(g_shown_yaw) >= 0.01f || std::fabs(g_shown_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f);
     float at[3], test[3];
     const bool known = hunter_position(m, at);
@@ -1624,7 +1626,7 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         }
         const bool found = g_orbit_wanted && orbit_allowed() && find_follow_cameras(m), own_stage = found && own_view_stage();
         if (!own_stage) g_own_view = false;
-        else if (!g_own_view && (std::fabs(g_free_yaw) >= 0.01f || std::fabs(g_free_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f)) {
+        else if (!g_own_view && (std::fabs(g_free_yaw) >= 0.01f || std::fabs(g_free_pitch) >= 0.01f || std::fabs(g_zoom_target - g_zoom_brought) >= 0.02f)) {
             g_own_view = true;
             g_soft_in = 20;
             g_trail_on = false;
@@ -1662,11 +1664,11 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         psprecomp::GuestMemory &m = runtime.memory();
         // Pulled in: the game then looks from his shoulders to the wanted place.
         // Without it, it looks from the last eye first, and at the end of a wall
-        // one picture was drawn from behind it. Only by a wall: pulled in, the
-        // game does not keep the eye out of monsters (0x09C36D30).
+        // one picture was drawn from behind it. (It takes this back itself where
+        // nothing is in the way, 0x08887F18, and keeps the eye out of monsters.)
         const bool blocked = m.load8(camera + kBlocked) != 0u || m.load8(camera + kPulledIn) != 0u;
         m.store8(camera + kBlocked, 0u);
-        m.store8(camera + kPulledIn, (blocked || (soft_walls_allowed() && g_soft_walls.nearer())) && !recentres_pulled_in(m) ? 1u : 0u);
+        m.store8(camera + kPulledIn, (blocked || soft_walls_allowed()) && !recentres_pulled_in(m) ? 1u : 0u);
         if (whole != 0.0f) m.store8(camera + kPlayerTurns, 8u);
         // Its following (kFollows) is an aim's only, and stays: the mouse turns the hunter then.
         wait_for_aim(m, camera, static_cast<std::int32_t>(whole), gap);
@@ -1961,7 +1963,7 @@ void mouse_camera_vblank() {
         // The swing in behind a running hunter: after a moment without the
         // mouse, the turn closes on the one that puts the eye behind the way
         // the hunter runs, gently, and only while that is roughly ahead.
-        if (known && g_hunter_known && orbit && follow_allowed() && modern_controls_camera_swing() && !menu && g_mouse_still > kFollowAfter) {
+        if (known && g_hunter_known && orbit && follow_allowed() && !(own_view_stage() && !g_own_view) && modern_controls_camera_swing() && !menu && g_mouse_still > kFollowAfter) {
             const float vx = at[0] - g_hunter_at[0], vz = at[2] - g_hunter_at[2], speed = std::hypot(vx, vz);
             if (const FollowCamera *c = active_follow(mem); c != nullptr && speed > 0.8f && speed < 40.0f) {
                 const float base = std::atan2(c->original[0], c->original[2]);

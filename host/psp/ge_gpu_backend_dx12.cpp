@@ -1204,7 +1204,7 @@ cbuffer DrawPixelState : register(b1) {
     uint FogControlPacked;
     uint FramebufferFormat;
     float3 FadeScreen;    // PSMainFade: the ellipse's middle in pixels; the distance it ends at
-    float4 FadeShape;     // 1 / its half width and height; where it is full; the strength
+    float4 FadeShape;     // 1 / its half width and height; his feet, in half heights under the middle; the strength
     float4 FadeGround;    // a pixel's height over his feet: dot(xy, pixel) + z, times its distance, + w
 };
 struct VSIn {
@@ -1564,8 +1564,9 @@ float4 PSMainFade(VSOut input, out uint coverage : SV_Coverage) : SV_TARGET {
     const float left = 1.0 - dot(off, off), before = FadeScreen.z - input.position.w;
     coverage = 0xFFFFFFFFu;
     [branch] if (left > 0.0 && before > 0.0) {
-        float inside = saturate(left / (1.0 - FadeShape.z));
+        float inside = saturate(left / 0.7);
         inside *= inside * (3.0 - 2.0 * inside);
+        inside *= saturate((FadeShape.z - off.y) / 0.12 + 0.5);
         const float height = input.position.w * (dot(FadeGround.xy, input.position.xy) + FadeGround.z) + FadeGround.w;
         const float keep = 1.0 - FadeShape.w * inside * saturate(before / 60.0) * saturate((height - 20.0) / 40.0);
         const uint2 at = uint2(input.position.xy);
@@ -4778,7 +4779,10 @@ bool fade_constants(const Dx12Batch &batch, const GeViewFade &f, std::uint32_t l
     out.screen[2] = away - f.before;
     out.shape[0] = 2.0f / static_cast<float>(box.right - box.left);
     out.shape[1] = 2.0f / static_cast<float>(box.bottom - box.top);
-    out.shape[2] = 0.3f;
+    // His feet: straight down from the middle by as much as that is over them.
+    const float over = f.centre[0] * f.up[0] + f.centre[1] * f.up[1] + f.centre[2] * f.up[2] - f.ground;
+    const float feet[3] = {f.centre[0] - over * f.up[0], f.centre[1] - over * f.up[1], f.centre[2] - over * f.up[2]};
+    out.shape[2] = feet[2] < -1.0f ? ((1.0f - (d * feet[1] + c * feet[2]) / -feet[2]) * height * 0.5f - out.screen[1]) * out.shape[1] : 1.0f;
     out.shape[3] = f.strength;
     // x = distance * (screen x + b) / a, and y alike.
     out.ground[0] = 2.0f * f.up[0] / (width * a);

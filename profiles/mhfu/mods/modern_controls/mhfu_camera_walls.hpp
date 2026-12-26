@@ -21,9 +21,9 @@ float wall_sweep(const std::vector<WallTriangle> &walls, const float from[3], co
 class SoftWalls {
 public:
     // One update of the camera (every second vblank). at: his shoulders;
-    // wanted: the eye's place without walls; free: how far the game has it out
-    // now, along that line. Returns how far out it goes, never more than free.
-    float step(const std::vector<WallTriangle> &walls, const float at[3], const float wanted[3], float free);
+    // wanted: the eye's place without walls; has: how far the game has it out
+    // now, along that line. Returns how far out it goes, never more than that.
+    float step(const std::vector<WallTriangle> &walls, const float at[3], const float wanted[3], float has);
     void restart() { known_ = false; }
     bool nearer() const { return nearer_; }   // than the game has it
     float limit() const { return limit_; }    // the last step's, for the log

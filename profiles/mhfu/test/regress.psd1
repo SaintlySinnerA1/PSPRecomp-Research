@@ -1319,6 +1319,53 @@
             TimeoutMin = 15
         }
         @{
+            # To the Farm with the view's distance changed in Pokke, and nothing touched
+            # there: the game's own view, and its fixed camera at the second place.
+            Name     = 'farm_brought_zoom'
+            Stop     = 8300
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5800:0x4000;5920:0x4000;6040:0x4000;6160:0x4000;6280:0x4000;6400:0x4000;6520:0x4000;6640:0x4000;6760:0x4000;6880:0x4000;7000:0x4000;7120:0x4000;7240:0x4000;7360:0x4000;7480:0x4000;7600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11600,11500;11758,11792;11940,11900;12050,12090;12404,12117;u5600;b32768'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_KEY_SCRIPT = '4500:Wheel@1:0'; PSPRECOMP_MHFU_PUT = '8000:5800,40,10400' }
+            ShotAt   = @(7950, 8240)
+            Expect   = @('zoom 0\.90', 'vblank=7950 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(11426, 310, 5940\)', 'vblank=8240 drawn: camera 2, record 0x[0-9A-F]+ kind 2,')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'the view is the player.s now')
+            TimeoutMin = 15
+        }
+        @{
+            # At the Farm with a gamepad, only running: the view does not swing in
+            # behind him there until the player has turned it himself.
+            Name     = 'farm_pad_run'
+            Stop     = 8200
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5800:0x4000;5920:0x4000;6040:0x4000;6160:0x4000;6280:0x4000;6400:0x4000;6520:0x4000;6640:0x4000;6760:0x4000;6880:0x4000;7000:0x4000;7120:0x4000;7240:0x4000;7360:0x4000;7480:0x4000;7600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11600,11500;11758,11792;11940,11900;12050,12090;12404,12117;u5600;b32768'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_KEY_SCRIPT = '7800:PadLS@0.5,-0.85:300' }
+            ShotAt   = @(7790, 8100)
+            Expect   = @('looks by the hunter.s matrix, height 185')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'the view is the player.s now')
+            TimeoutMin = 15
+        }
+        @{
+            # On the lane's first stair with the eye low and uphill of him: the stair
+            # under him on the screen stays solid (look at the picture at 6800: before the fix the
+            # steps below his feet were grass). Control PSPRECOMP_MHFU_FADE=0: the same there.
+            Name     = 'fade_stair'
+            Stop     = 6850
+            FromSave = 'save_trained'
+            Script   = '@village_buttons.txt'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15440,11560;15507,11163'
+            Files    = @{ '{runs}\fade_stair.look' = '0.02 0 6718 6600' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_CAMERA_LOG = '2'
+                          PSPRECOMP_LOOK_FILE = '{runs}\fade_stair.look'; PSPRECOMP_DX12_FRAME_TRACE = '6800' }
+            ShotAt   = @(6500, 6800)
+            Expect   = @('vblank=6800 fades: strength 0\.85')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
             # Through the house into the Kitchen: the game's own view, then once round
             # the hunter (0.02 for 314 vblanks) at its own distance, 410, nearer only
             # by the walls. Control PSPRECOMP_MHFU_FARM_ORBIT=0.

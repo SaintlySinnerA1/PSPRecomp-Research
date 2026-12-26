@@ -63,19 +63,23 @@ float wall_sweep(const std::vector<WallTriangle> &walls, const float from[3], co
     return best;
 }
 
-float SoftWalls::step(const std::vector<WallTriangle> &walls, const float at[3], const float wanted[3], float free) {
+float SoftWalls::step(const std::vector<WallTriangle> &walls, const float at[3], const float wanted[3], float has) {
     constexpr float kPi = 3.14159265f, kRadius = 30.0f, kIn = 0.5f, kOut = 0.08f, kThere = 4.0f;
     constexpr float kMostTurn = 0.35f, kMostWay = 30.0f, kJump = 200.0f, kBeside = 0.175f;   // radians and units an update; 10 degrees
     constexpr float kQuick = 0.03f;   // a turn from which on the side it goes to counts in full
+    constexpr float kBody = 60.0f;
     constexpr int kAhead = 10, kBesides = 4;
     float line[3], way[3] = {};
     minus(wanted, at, line);
     const float length = std::sqrt(dot(line, line)), heading = std::atan2(line[0], line[2]);
+    // Further out than wanted: the game has pushed the eye out of a monster's
+    // body. No wall's doing, so not eased.
+    const float free = std::min(has, length);
     nearer_ = false;
     limit_ = free;
-    if (!(length > 1.0f) || !std::isfinite(length) || !std::isfinite(free)) {
+    if (!(length > 1.0f) || !std::isfinite(length) || !std::isfinite(has)) {
         known_ = false;
-        return free;
+        return has;
     }
     float turn = 0.0f;
     if (known_) {
@@ -91,7 +95,7 @@ float SoftWalls::step(const std::vector<WallTriangle> &walls, const float at[3],
     if (!known_) {
         known_ = true;
         reach_ = free;
-        return free;
+        return has;
     }
     turn = std::clamp(turn, -kMostTurn, kMostTurn);
     if (const float far = std::sqrt(dot(way, way)); far > kMostWay) for (float &v : way) v *= kMostWay / far;
@@ -131,8 +135,10 @@ float SoftWalls::step(const std::vector<WallTriangle> &walls, const float at[3],
         }
     }
     reach_ = std::min(reach_ + (limit_ - reach_) * (limit_ < reach_ ? kIn : kOut), free);
-    if (limit_ >= free && free - reach_ <= kThere) reach_ = free;
+    // Nearly out again and a monster's body there: the eye would be in it.
+    const float rest = has > length + kThere ? kBody : kThere;
+    if (limit_ >= free && free - reach_ <= rest) reach_ = free;
     nearer_ = reach_ < free;
-    return reach_;
+    return nearer_ ? reach_ : has;
 }
 } // namespace mhfu

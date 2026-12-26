@@ -193,6 +193,10 @@ everything added to Pokke and its hunters (off until chosen), and
   `mhfu_model_viewer.cpp`; play test open). Since the same day every blow goes where
   the camera looks, whichever way he walks, and a held guard turns with the mouse
   (`turn_to_view` in the adapter; the owner's wish, as in Black Desert Online).
+  The camera itself is a modern one since 2026-12-26: a wider view, sixty pictures a second while it turns,
+  V and the wheel for its distance on hunts, a step back in a sprint, the Farm and the Kitchen like the village,
+  walls that bring it in softly, and what stands in the way drawn see-through (LEARNINGS "Soft walls" and
+  "Things in the way, see-through"; each with a setting in `keys.ini` or a test switch; play test open).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
   04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,
@@ -311,9 +315,8 @@ change to shared code is checked against it.
 ## Next up (in order)
 
 **The road to the end of MHFU** (the owner, 2026-12-25: the whole project is finished before a third game starts): play
-test and fixes at any time; attacks and shield towards the camera (the owner: as in Black Desert; a held shield turns
-with the mouse, no walking) and a more modern camera (smoother turning, distance and field of view, things in the way fade;
-no lock-on); then hunters on the other maps (only the Snowy Mountains and the Desert, six monsters, so
+test and fixes at any time; attacks and shield towards the camera and a more modern camera (both built 2026-12-26,
+no lock-on); now hunters on the other maps (only the Snowy Mountains and the Desert, six monsters, so
 far), roaming without a quest, an economy, quests that come out of the world, and cinematic lighting.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
@@ -377,8 +380,8 @@ far), roaming without a quest, an economy, quests that come out of the world, an
 ## Waiting on a person
 
 - Play MHFU with the modern keyboard and mouse controls and say how they
-  feel (mouse speed, key spots), and now the key pictures, the smith's models, the direct mouse and the camera's weight (trail,
-  swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
+  feel (mouse speed, key spots), and now the key pictures, the smith's models, the direct mouse and the camera (distance, Farm and
+  Kitchen, walls, see-through; its weight: trail, swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
   save folder for that.
 - Try MODS in the Game Menu, items on 1-4 and the wheel, and a gamepad.
 - Walk the lower lane: its look, the houses' spacing, and the people there.

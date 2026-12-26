@@ -6430,6 +6430,8 @@ turns, 1 fixed, 2 rail, 3 follows) but how the look point is made: 0 fixed, 1 th
 how many places it is for. Pokke's word is 0x102, theirs 0x101, with only a height at +0x3C (185 and 135, the Kitchen 145). While the player has turned the view they are
 made the other kind, with that height.
 - Until the mouse moves nothing is written: 2,511 and 2,018 logged views and steps of a walk at either place are the game's own to the last figure.
+  A distance brought along from Pokke, or a run with a gamepad (the swing in behind him), is not the player turning the view there (both were taken for it at first;
+  scenes `farm_brought_zoom` and `farm_pad_run`).
 - The Farm has five places: two with a camera that follows, one with a rail, two with a fixed one. The game asks 0x08815108 whether he is still in the place of the camera in
   use, and 0x08815024 for a new one. Once the view is the player's, a camera that follows is never left and any other always; the game takes the eye there itself (15
   updates), and the turn is set so that the view keeps its heading.
@@ -6478,15 +6480,18 @@ is moving, and starts in early: half the way left an update in, 0.08 of it out, 
 - What the player does himself is not held back: when the wanted distance grows (zoom, sprint) the shown one grows with it. The first version eased the zoom twice.
 - The "reach" of the log is to the look point, which the game puts further ahead when it is pulled in: it jumps without the eye moving. Compare eyes, and the tilt.
   There the tilt goes 10 degrees in an update at most, 28 before.
-- Not for an aim. The camera's "pulled in" (+0x8C) is set while a wall has the eye nearer, but for the states in which the game recentres such a view: without it the game
-  sweeps from the last eye first, which is not where the picture was drawn from. Never set it in the open: the game then does not push the eye out of monsters'
-  bodies (0x09C36D30, skipped at 0x08887F20), and in a fight the picture is drawn from inside one (the first version did, 2026-12-26).
+- Not for an aim. The camera's "pulled in" (+0x8C) is always set while these are on, but for the states in which the game recentres such a view: without it the game
+  sweeps from the last eye first, which is not where the picture was drawn from. Where nothing is in the way the game clears it itself (0x08887F18).
+- The game pushes the eye out of monsters' bodies (0x09C36D30, after its walls), often further out than wanted. That is not eased: the first version did, and drew
+  from inside a Giadrome for a second after it (the "game" of the log well over the "of", "shown" under it). In the scene `bigmonster` that was so in 117 of 122 pushed updates, now in 16 of 91, where a
+  wall is there too or the eye still far in.
 
 **Things in the way, see-through** (2026-12-26; `fade_for_picture` in mhfu_camera.cpp, `GeViewFade` in host/psp/ge_gpu_backend.hpp). Within an ellipse on the screen
 round the hunter (115 by 150 units each way), what is over 100 nearer than he is and over 20 above his feet is drawn with 15 percent of its samples. Leaving out samples needs
 no sorting, and depth goes with them.
+- Only over his feet on the screen: the ground of a stair or slope he comes down is nearer and higher than he is, but shows below him and hides nothing.
 - What fades: the solid draws (they test and write depth: tent, posts, trees, monsters, people), and the layers over them, which do not write it but let alpha pass by >= (7).
-  Smoke, shadows and signs have > (6), the sky compares nothing (1). The ground is spared by its height over his feet, also on stairs and slopes.
+  Smoke, shadows and signs have > (6), the sky compares nothing (1). Level ground is spared by its height over his feet.
 - His own draws are marked in the display list with a NOP, whose data the hardware ignores (0x4D4600 + mark). A character's draw is method +0xC of its table, and differs by
   class (in town 0x088CEC84, on a quest 0x09A92028, a villager 0x09AB84B0); all of them call 0x08860EC0 (a1 is the character) before and 0x08860C54 after, so the marks go
   there. Only the hunter the camera follows is marked: another one in the way does fade.
@@ -6495,4 +6500,4 @@ no sorting, and depth goes with them.
   (but dots to see), 1.70 as it is: such a draw is made twice, once all but the ellipse's box, once clipped to it with SV_Coverage. The box is on whole pixels, so the two meet.
 - Without a mark written, or off, the pictures are the same to the pixel as before it.
 
-Regressions `fade_in_way` (control `PSPRECOMP_MHFU_FADE=0`), `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `farm_orbit` and `kitchen_orbit` (control `PSPRECOMP_MHFU_FARM_ORBIT=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0`, `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+Regressions `fade_stair` (the picture at 6800: solid steps under him), `fade_in_way` (control `PSPRECOMP_MHFU_FADE=0`), `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `farm_orbit` and `kitchen_orbit` (control `PSPRECOMP_MHFU_FARM_ORBIT=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0`, `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
