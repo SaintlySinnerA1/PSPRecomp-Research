@@ -44,6 +44,14 @@
 // +0x8D counts updates in which the player turns the view: the eye then goes to
 // its place at once, as with the D-pad (PSPRECOMP_MHFU_CAMERA_HOLD=0: all as it was).
 //
+// Corners of 50 stages have a camera of their own (a fixed eye, or one on a
+// rail): while he stands there the game draws from that one, which no mouse
+// turns, and the hunt camera's update returns at once. On a hunt the stage's
+// main camera, the one that turns, now stays in charge everywhere
+// (PSPRECOMP_MHFU_CAMERA_ZONES=1: as the game has it). And an eye that a wall
+// had brought in goes back out over a second, not in one picture
+// (PSPRECOMP_MHFU_CAMERA_EASE_OUT=0: at once).
+//
 // Where a stage has no follow cameras the free camera turns the picture
 // instead (PSPRECOMP_MHFU_VILLAGE_ORBIT=0 forces that, for control runs).
 // MHFU sends the GE an identity view and bakes its camera
@@ -842,8 +850,46 @@ void lift_eye(psprecomp::GuestMemory &m, std::uint32_t parent) {
     if (static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr; log && g_vblank % 10u < 2u)
         std::fprintf(stderr, "[camera] vblank %llu: the eye is %.0f from him and goes up %.0f\n", static_cast<unsigned long long>(g_vblank), away, kUp * shown);
 }
+// The game brings the eye in before a wall and puts it back the moment the way
+// is clear: past each post and corner the picture jumps in and out. In stays at
+// once (or the wall would be between them); out it goes by a share of what is
+// left. Along the line from his shoulders to the game's own eye, so never
+// further out than the game found clear.
+bool g_comes_out = false;
+float g_shown_reach = 0.0f;
+void ease_out(psprecomp::GuestMemory &m, std::uint32_t parent) {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_EASE_OUT"); return !(e != nullptr && *e == '0'); }();
+    if (!on) return;
+    constexpr float kShare = 0.08f, kBlockedAt = 0.97f, kThere = 4.0f;
+    const std::uint32_t camera = parent + kCameraFromParent;
+    float at[3], out[3], away = 0.0f, meant = 0.0f;
+    for (std::uint32_t k = 0u; k < 3u; ++k) {
+        at[k] = load_float(m, camera + 0x50u + 4u * k);
+        out[k] = load_float(m, parent + 4u * k) - at[k];
+        const float want = load_float(m, camera + 0x40u + 4u * k) - at[k];
+        away += out[k] * out[k];
+        meant += want * want;
+    }
+    away = std::sqrt(away);
+    meant = std::sqrt(meant);
+    if (!std::isfinite(away) || !std::isfinite(meant) || away < 1.0f) {
+        g_comes_out = false;
+        return;
+    }
+    const bool blocked = away < meant * kBlockedAt;
+    if (!g_comes_out && !blocked) return;
+    if (!g_comes_out || away <= g_shown_reach) g_shown_reach = away;
+    else g_shown_reach += (away - g_shown_reach) * kShare;
+    g_comes_out = blocked || away - g_shown_reach > kThere;
+    if (!g_comes_out || g_shown_reach >= away) return;
+    for (std::uint32_t k = 0u; k < 3u; ++k)
+        m.store32(parent + 4u * k, std::bit_cast<std::uint32_t>(at[k] + out[k] * g_shown_reach / away));
+}
 void eye_copied_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
-    if (g_lifts_eye && view_held() && !g_orbit_on && ctx.gpr[4] >= 0x08800000u && ctx.gpr[4] < 0x0A000000u) lift_eye(runtime.memory(), ctx.gpr[4]);
+    if (g_lifts_eye && view_held() && !g_orbit_on && ctx.gpr[4] >= 0x08800000u && ctx.gpr[4] < 0x0A000000u) {
+        ease_out(runtime.memory(), ctx.gpr[4]);
+        lift_eye(runtime.memory(), ctx.gpr[4]);
+    }
     g_eye_copied(runtime, ctx);
 }
 // The motions in which the game recentres a pulled-in view (0x088DA324).
@@ -852,6 +898,29 @@ bool recentres_pulled_in(const psprecomp::GuestMemory &m) {
     if (hunter < 0x08800000u || hunter >= 0x0A000000u) return true;
     const std::uint32_t kind = m.load8(hunter + 0x298u), motion = m.load8(hunter + 0x299u);
     return kind == 0u && ((motion >= 0x27u && motion <= 0x2Bu) || motion == 0x77u || motion == 0x78u);
+}
+
+// Which of the stage's cameras is in use, by where he stands. With its byte
+// 0xB14 set the game answers "the main one" itself, but clears that byte
+// at each update; this gives the same answer.
+constexpr std::uint32_t kPicksCamera = 0x08815024u;   // (cameras): 1 when he is in a zone; the record goes to +0xA90
+constexpr std::uint32_t kDrawnCamera = 0xA8Du, kStageCameras = 0xAACu, kRecordInUse = 0xA90u, kMainRecord = 0x28u, kRecordKind = 0x2u;
+psprecomp::Runtime::RecompiledFunction g_picks_camera = nullptr;
+void picks_camera_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    static const bool zones = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_ZONES"); return e != nullptr && *e == '1'; }();
+    const std::uint32_t cameras = ctx.gpr[4];
+    if (!zones && view_held() && in_ram(cameras) && std::strstr(resident_overlay(0), "game_task") != nullptr) {
+        psprecomp::GuestMemory &m = runtime.memory();
+        const std::uint32_t part = m.load32(cameras + kStageCameras);
+        const std::uint32_t main = in_ram(part) ? m.load32(part + kMainRecord) : 0u;
+        if (in_ram(main) && m.load8(main + kRecordKind) == 0u) {   // 0: the camera that turns
+            m.store32(cameras + kRecordInUse, main);
+            ctx.gpr[2] = 0u;
+            ctx.pc = ctx.gpr[31];
+            return;
+        }
+    }
+    g_picks_camera(runtime, ctx);
 }
 
 constexpr std::uint32_t kRecentre = 0x0888E494u;   // (parent): whether L asks for the view behind him, and does it
@@ -912,7 +981,10 @@ void wait_for_aim(psprecomp::GuestMemory &m, std::uint32_t camera, std::int32_t 
 void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     const bool gap = g_vblank - g_last_update > 12u;
     g_last_update = g_vblank;
-    if (gap) g_lifted = 0.0f;   // another area, or out of the scope
+    if (gap) {   // another area, or out of the scope
+        g_lifted = 0.0f;
+        g_comes_out = false;
+    }
     const std::uint32_t camera = ctx.gpr[4] + kCameraFromParent;
     // The turn still to apply goes in over a few updates (an eased turn), all
     // at once without the ease or when little is left.
@@ -1060,6 +1132,17 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         std::fprintf(stderr, "[camera] vblank=%llu obj=0x%08X yaw target %u current %u; free yaw %.2f pitch %.2f tilt %.2f\n",
                      static_cast<unsigned long long>(g_vblank), ctx.gpr[4], m.aot_load16(camera + kYawTarget),
                      m.aot_load16(camera + kYawCurrent), g_free_yaw, g_free_pitch, g_hunt_pitch);
+        // What is drawn (of the update before): the yaw above says nothing about it.
+        if (const std::uint32_t c = m.load32(kActiveCamera); in_ram(c)) {
+            const float x = load_float(m, c + 0xB40u), y = load_float(m, c + 0xB44u), z = load_float(m, c + 0xB48u);
+            const float dx = x - load_float(m, c + 0xB50u), dz = z - load_float(m, c + 0xB58u);
+            const std::uint32_t record = m.load32(c + kRecordInUse);
+            std::fprintf(stderr, "[camera] vblank=%llu drawn: camera %u, record 0x%08X kind %u, eye (%.0f, %.0f, %.0f), heading %u, reach %.0f\n",
+                         static_cast<unsigned long long>(g_vblank), m.load8(c + kDrawnCamera), record,
+                         in_ram(record) ? m.load8(record + kRecordKind) : 255u, x, y, z,
+                         static_cast<unsigned>(static_cast<std::uint16_t>(static_cast<std::int32_t>(std::atan2(dx, dz) * kUnitsPerRadian))),
+                         std::hypot(dx, dz));
+        }
     }
 }
 
@@ -1085,6 +1168,11 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     if (g_eye_copied != nullptr) {
         runtime.register_function(kEyeCopied, &eye_copied_hook, "mhfu_camera_eye_hook");
         runtime.set_guest_hook(kEyeCopied, true);
+    }
+    g_picks_camera = runtime.function_at(kPicksCamera);
+    if (g_picks_camera != nullptr) {
+        runtime.register_function(kPicksCamera, &picks_camera_hook, "mhfu_camera_picks_hook");
+        runtime.set_guest_hook(kPicksCamera, true);
     }
     g_recentre = runtime.function_at(kRecentre);
     if (g_recentre != nullptr) {

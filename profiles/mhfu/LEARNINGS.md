@@ -6382,6 +6382,22 @@ The owner's wish, as in Black Desert Online: attack and block in the camera's di
   degrees). Some land from ahead (202, 205), also with the game's guard alone: not every attack can be blocked.
 - **R is sprint and guard in one.** With LShift held where he could not yet sprint (uphill in the camp), a click took the weapon out behind a guard (1412), and
   with it out LShift raised the guard. The sprint key sends R only with the weapon away and no attack pressed.
-- Seen on the way, not mended here: with a wall behind the eye the camera's yaw goes with the mouse, but the picture stands still (runs `b_sns`, `b_gl`).
+- Seen on the way: in a corner of the camp the camera's yaw goes with the mouse, but the picture stands still (runs `b_sns`, `b_gl`). See the next section.
 
 Regression `attack_view` (control `PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0`).
+
+## 2026-12-25: The camera that stood still, and walls
+
+- **It was not the wall.** 50 of 266 stages have corners with a camera of their own. 0x08815024 (cameras = [0x089CBD04]) picks the record for where he stands
+  (+0xA90; the stage's cameras at +0xAAC, the main record at their +0x28). Its byte +2 is the kind: 0 the camera that turns, 1 a fixed eye, 2 an eye on a rail,
+  3 one that follows (village, house, hall). For 1 to 3 the picture is made from camera 2 (+0xA8D), and the hunt camera's update (0x08886E50) returns at once.
+  Our hook had written the yaw before that, and logged it: **the yaw in the log says nothing about the picture.** The log now gives what is drawn too.
+- On a hunt the function now answers with the main record, as the game itself does when +0xB14 is set (cleared at each update, so it cannot be set from
+  outside). In the corner by the camp's tent (15106, 15606) the picture goes all the way round with the mouse; in the control it does not move at all.
+- The town under siege (179) has such cameras over nearly half its floor; it plays with the turning one too. Not looked at in play.
+- **Out from a wall.** The game takes the eye in before a wall and puts it back in one picture. It now goes out by 8% of what is left at each update, on the line
+  from his shoulders to the game's own eye, so never further than the game found clear. The largest step out in that turn: 217 units before, 71 now.
+  In is still at once (349 units at the tent's edge): slower, the wall would be between them.
+- Measure how far the eye moves, not its distance to the look point: with a wall near, the game looks past him, and that distance jumps while the view does not.
+
+Regression `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).

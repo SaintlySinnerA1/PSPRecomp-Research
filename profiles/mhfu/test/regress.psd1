@@ -369,6 +369,27 @@
             TimeoutMin = 15
         }
         @{
+            # The corner of the camp by the tent has a camera of its own, on a rail
+            # (kind 2). It stood still under the mouse (found 2026-12-25); now the
+            # turning camera (0) stays, and the picture goes round with the mouse
+            # while he stands in that corner. Then the eye, clear of a wall at 14710,
+            # comes out bit by bit. Controls PSPRECOMP_MHFU_CAMERA_ZONES=1 (one heading
+            # throughout) and PSPRECOMP_MHFU_CAMERA_EASE_OUT=0 (out in one picture).
+            Name     = 'camera_corner'
+            Stop     = 14760
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '4000@10300,11150;10380,11000;10520,10880;10400,10550;10330,10250;10320,9850;10310,9560;10400,9420;10285,9290;10170,9127;10195,8900;10150,8600;10250,8560;u10400;9900,8450;9562,8376;u13000;u13600;g15106,15606'
+            Files    = @{ '{runs}\camera_corner.look' = '0.02 0 14714 14400' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '10'; PSPRECOMP_MHFU_CAMERA_LOG = '2'
+                          PSPRECOMP_LOOK_FILE = '{runs}\camera_corner.look' }
+            ShotAt   = @(14390, 14480, 14560, 14640, 14715)
+            Expect   = @('pos frame 14390 area 98 \(151\d\d, \d+, 155\d\d\)[\s\S]*vblank=14420 drawn: camera 0,[^\n]*heading 33\d\d\d[\s\S]*vblank=14500 drawn: camera 0,[^\n]*heading 49\d\d\d[\s\S]*vblank=14660 drawn: camera 0,[^\n]*heading 17\d\d\d'
+                         'vblank=14712 drawn: camera 0,[^\n]*eye \(15\d\d\d, \d+, 15[23]\d\d\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
             # A bow aimed with the rocks right behind: the view is the game's
             # level one, not from over his shoulders down to the ground.
             Name     = 'aim_wall'
