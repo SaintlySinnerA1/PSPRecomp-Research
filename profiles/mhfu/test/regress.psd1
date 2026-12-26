@@ -373,7 +373,8 @@
             # (kind 2). It stood still under the mouse (found 2026-12-25); now the
             # turning camera (0) stays, and the picture goes round with the mouse
             # while he stands in that corner. Then the eye, clear of a wall at 14710,
-            # comes out bit by bit. Controls PSPRECOMP_MHFU_CAMERA_ZONES=1 (one heading
+            # comes out bit by bit, and comes in before the wall is there (soft walls, 14540).
+            # Controls PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0, PSPRECOMP_MHFU_CAMERA_ZONES=1 (one heading
             # throughout) and PSPRECOMP_MHFU_CAMERA_EASE_OUT=0 (out in one picture).
             Name     = 'camera_corner'
             Stop     = 14760
@@ -386,7 +387,8 @@
             ShotAt   = @(14390, 14480, 14560, 14640, 14715)
             Expect   = @('pos frame 14390 area 98 \(151\d\d, \d+, 155\d\d\)[\s\S]*vblank=14420 drawn: camera 0,[^\n]*heading 33\d\d\d[\s\S]*vblank=14500 drawn: camera 0,[^\n]*heading 49\d\d\d[\s\S]*vblank=14660 drawn: camera 0,[^\n]*heading 17\d\d\d'
                          'vblank=14712 drawn: camera 0,[^\n]*eye \(15\d\d\d, \d+, 15[23]\d\d\)'
-                         'vblank=14500 sent: turned on by -0\.040')
+                         'vblank=14500 sent: turned on by -0\.040'
+                         'vblank=14540 walls: the game 491, ahead 1\d\d, shown 2\d\d of 491')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }

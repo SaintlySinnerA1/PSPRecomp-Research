@@ -68,6 +68,7 @@
 // show gaps where it dropped objects behind its camera.
 
 #include "mhfu_camera.hpp"
+#include "mhfu_camera_walls.hpp"
 #include "mhfu_field.hpp"
 #include "mhfu_map_look.hpp"
 #include "mhfu_stage_edit.hpp"
@@ -946,16 +947,52 @@ void lift_eye(psprecomp::GuestMemory &m, std::uint32_t parent) {
 // further out than the game found clear.
 bool g_comes_out = false;
 float g_shown_reach = 0.0f;
+// And in before it has to (mhfu_camera_walls.hpp), by the area's own walls: the
+// mesh the game's test uses, without the triangles its cameras go through.
+// PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0: at the wall, all at once.
+bool soft_walls_allowed() {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_SOFT_WALLS"); return !(e != nullptr && *e == '0'); }();
+    return on;
+}
+SoftWalls g_soft_walls;
+struct HuntWalls {
+    std::uint32_t block = 0u, size = 0u, mask = 0u;
+    std::vector<WallTriangle> list;
+} g_hunt_walls;
+const std::vector<WallTriangle> &hunt_walls(psprecomp::GuestMemory &m) {
+    constexpr std::uint32_t kWallMesh = 0x09D19A90u, kMagic = 0x53544948u, kTriangle = 56u;   // "HITS"
+    HuntWalls &h = g_hunt_walls;
+    const std::uint32_t block = m.load32(kWallMesh), game = m.load32(0x089CC558u);
+    if (!in_ram(block) || m.load32(block - 8u) != kMagic) {
+        h = {};
+        return h.list;
+    }
+    const std::uint32_t size = m.load32(block - 4u), mask = 0x8009u | (in_ram(game) && (m.load32(game + 0x6AF14u) & 2u) != 0u ? 0x4000u : 0u);
+    if (block == h.block && size == h.size && mask == h.mask) return h.list;
+    h = {block, size, mask, {}};
+    const std::uint32_t first = m.load32(block + 0x1Cu), end = block - 8u + size;
+    if (!in_ram(first) || !in_ram(end) || first >= end || (end - first) / kTriangle > 20000u) return h.list;
+    for (std::uint32_t t = first; t + kTriangle <= end; t += kTriangle) {
+        if ((m.load16(t + 2u) & mask) != 0u) continue;
+        WallTriangle w;
+        for (std::uint32_t k = 0u; k < 9u; ++k) w.corner[k / 3u][k % 3u] = load_float(m, t + 4u + 4u * k);
+        for (std::uint32_t k = 0u; k < 3u; ++k) w.normal[k] = load_float(m, t + 0x28u + 4u * k);
+        h.list.push_back(w);
+    }
+    std::fprintf(stderr, "[camera] vblank %llu: %zu walls round here\n", static_cast<unsigned long long>(g_vblank), h.list.size());
+    return h.list;
+}
 void ease_out(psprecomp::GuestMemory &m, std::uint32_t parent) {
     static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_EASE_OUT"); return !(e != nullptr && *e == '0'); }();
     if (!on) return;
     constexpr float kShare = 0.08f, kBlockedAt = 0.97f, kThere = 4.0f;
     const std::uint32_t camera = parent + kCameraFromParent;
-    float at[3], out[3], away = 0.0f, meant = 0.0f;
+    float at[3], out[3], wanted[3], away = 0.0f, meant = 0.0f;
     for (std::uint32_t k = 0u; k < 3u; ++k) {
         at[k] = load_float(m, camera + 0x50u + 4u * k);
         out[k] = load_float(m, parent + 4u * k) - at[k];
-        const float want = load_float(m, camera + 0x40u + 4u * k) - at[k];
+        wanted[k] = load_float(m, camera + 0x40u + 4u * k);
+        const float want = wanted[k] - at[k];
         away += out[k] * out[k];
         meant += want * want;
     }
@@ -963,8 +1000,21 @@ void ease_out(psprecomp::GuestMemory &m, std::uint32_t parent) {
     meant = std::sqrt(meant);
     if (!std::isfinite(away) || !std::isfinite(meant) || away < 1.0f) {
         g_comes_out = false;
+        g_soft_walls.restart();
         return;
     }
+    // Not for an aim: the mouse turns the hunter then, and the view is the game's.
+    if (soft_walls_allowed() && !(modern_controls_aim_held() && modern_controls_ranged_drawn())) {
+        const float reach = g_soft_walls.step(hunt_walls(m), at, wanted, away);
+        g_comes_out = g_soft_walls.nearer();
+        g_shown_reach = reach;
+        if (static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr; log)
+            std::fprintf(stderr, "[camera] vblank=%llu walls: the game %.0f, ahead %.0f, shown %.0f of %.0f\n", static_cast<unsigned long long>(g_vblank), away, g_soft_walls.limit(), reach, meant);
+        if (g_comes_out) for (std::uint32_t k = 0u; k < 3u; ++k)
+            m.store32(parent + 4u * k, std::bit_cast<std::uint32_t>(at[k] + out[k] * reach / away));
+        return;
+    }
+    g_soft_walls.restart();
     const bool blocked = away < meant * kBlockedAt;
     if (!g_comes_out && !blocked) return;
     if (!g_comes_out || away <= g_shown_reach) g_shown_reach = away;
@@ -1445,6 +1495,8 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         g_sprint_back = 1.0f;
         g_lifted = 0.0f;
         g_comes_out = false;
+        g_soft_walls.restart();
+        g_hunt_walls = {};
     }
     const std::uint32_t camera = ctx.gpr[4] + kCameraFromParent;
     // The turn still to apply goes in over a few updates (an eased turn), all
@@ -1515,9 +1567,12 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
     std::uint16_t target = 0u;
     if (held) {
         psprecomp::GuestMemory &m = runtime.memory();
+        // Pulled in: the game then looks from his shoulders to the wanted place.
+        // Without it, it looks from the last eye first, and at the end of a wall
+        // one picture was drawn from behind it.
         const bool blocked = m.load8(camera + kBlocked) != 0u || m.load8(camera + kPulledIn) != 0u;
         m.store8(camera + kBlocked, 0u);
-        m.store8(camera + kPulledIn, blocked && !recentres_pulled_in(m) ? 1u : 0u);
+        m.store8(camera + kPulledIn, (blocked || soft_walls_allowed()) && !recentres_pulled_in(m) ? 1u : 0u);
         if (whole != 0.0f) m.store8(camera + kPlayerTurns, 8u);
         // Its following (kFollows) is an aim's only, and stays: the mouse turns the hunter then.
         wait_for_aim(m, camera, static_cast<std::int32_t>(whole), gap);

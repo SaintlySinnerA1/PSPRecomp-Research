@@ -172,27 +172,28 @@ PSPRECOMP_MAX_DISPATCHES	host/platform/main.cpp:105	profiles/vcs/host/main.cpp
 PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:334		
 PSPRECOMP_MHFU_ATTACKS_TO_VIEW	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:955		
 PSPRECOMP_MHFU_BACKS_FADE	profiles/mhfu/host/mhfu_map_look.cpp:413		
-PSPRECOMP_MHFU_BETWEEN	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1319		(2 is the check)
+PSPRECOMP_MHFU_BETWEEN	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1369		(2 is the check)
 PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1064		
 PSPRECOMP_MHFU_BOX_MOUSE	profiles/mhfu/host/mhfu_adapter.cpp:176		PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
-PSPRECOMP_MHFU_CAMERA_AIM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:583		
+PSPRECOMP_MHFU_CAMERA_AIM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:584		
 PSPRECOMP_MHFU_CAMERA_DISTANCE	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:969		
-PSPRECOMP_MHFU_CAMERA_EASE_OUT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:950		
-PSPRECOMP_MHFU_CAMERA_FOLLOW	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:241		
+PSPRECOMP_MHFU_CAMERA_EASE_OUT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:986		
+PSPRECOMP_MHFU_CAMERA_FOLLOW	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:242		
 PSPRECOMP_MHFU_CAMERA_FOV	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:963		
-PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:880		
-PSPRECOMP_MHFU_CAMERA_LATE	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1218		
-PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:939		
-PSPRECOMP_MHFU_CAMERA_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:229		
+PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:881		
+PSPRECOMP_MHFU_CAMERA_LATE	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1268		
+PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:940		
+PSPRECOMP_MHFU_CAMERA_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:230		
+PSPRECOMP_MHFU_CAMERA_SOFT_WALLS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:954		
 PSPRECOMP_MHFU_CAMERA_SPRINT	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:973		
-PSPRECOMP_MHFU_CAMERA_ZONES	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1073		
-PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1775		
+PSPRECOMP_MHFU_CAMERA_ZONES	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1123		
+PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1830		
 PSPRECOMP_MHFU_CAPTURES	profiles/mhfu/mods/living_world/mhfu_world.cpp:858		
 PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_adapter.cpp:1210	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp	
 PSPRECOMP_MHFU_DRAW_ROOM	profiles/mhfu/host/mhfu_draw_room.cpp:110		
 PSPRECOMP_MHFU_EDIT_LOG	profiles/mhfu/host/mhfu_stage_edit.cpp:2003		PSPRECOMP_MHFU_EDIT_LOG=N: every N vblanks, where the hunter and the selected piece are on the picture (480 x 272), and each pointer press's ray, to check the projection against a shot.
-PSPRECOMP_MHFU_FARM_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:197		
+PSPRECOMP_MHFU_FARM_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:198		
 PSPRECOMP_MHFU_FIELD_AGAIN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1694		
 PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/mods/living_world/mhfu_field.cpp:1164		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
 PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/mods/living_world/mhfu_field.cpp:692		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
@@ -234,7 +235,7 @@ PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1303	profiles/mhfu/ho
 PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:843		
 PSPRECOMP_MHFU_MAP_CULL	profiles/mhfu/host/mhfu_map_look.cpp:481		
 PSPRECOMP_MHFU_MAP_LOOK	profiles/mhfu/host/mhfu_map_look.cpp:44	profiles/mhfu/host/mhfu_mods_rules.cpp profiles/mhfu/tests/mods_test.cpp	
-PSPRECOMP_MHFU_MENU_ANSWER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:722		
+PSPRECOMP_MHFU_MENU_ANSWER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:723		
 PSPRECOMP_MHFU_MENU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:1066		PSPRECOMP_MHFU_MENU_KEYS=0: the window's own menu keys, as before 2026-12-25 (a control).
 PSPRECOMP_MHFU_MENU_MOUSE	profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp:292		PSPRECOMP_MHFU_MENU_MOUSE=0: the navigator does all of it, as before 2026-12-25 (a control).
 PSPRECOMP_MHFU_MODEL_VIEWER	profiles/mhfu/mods/modern_controls/mhfu_model_viewer.cpp:241		
@@ -242,7 +243,7 @@ PSPRECOMP_MHFU_MODS_DIR	profiles/mhfu/host/mhfu_mods.cpp:37
 PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1342		
 PSPRECOMP_MHFU_MOUSE_CAMERA	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_MOUSE_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:979		
-PSPRECOMP_MHFU_ORBIT_CLEAR	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:219		
+PSPRECOMP_MHFU_ORBIT_CLEAR	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:220		
 PSPRECOMP_MHFU_PHOTOS_DIR	profiles/mhfu/host/mhfu_photo.cpp:42		
 PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:1033		
 PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:969		
@@ -256,7 +257,7 @@ PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1369		PSPRECOMP_MHFU_S
 PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1385		=vblanks in this area first
 PSPRECOMP_MHFU_SUMMON_AT	profiles/mhfu/host/mhfu_adapter.cpp:1413		
 PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1384		=area: only there
-PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:742		
+PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:743		
 PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/mods/living_world/mhfu_village.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/mods/living_world/mhfu_village.cpp:228		
 PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/mods/living_world/mhfu_village.cpp:3295		
@@ -276,7 +277,7 @@ PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/m
 PSPRECOMP_MHFU_VILLAGE_LAYOUT	profiles/mhfu/host/mhfu_stage_edit.cpp:2366		
 PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/mods/living_world/mhfu_village.cpp:4406		
 PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/mods/living_world/mhfu_village.cpp:4013		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
-PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:209		
+PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:210		
 PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/mods/living_world/mhfu_village.cpp:4224		
 PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/mods/living_world/mhfu_village.cpp:4336		
 PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/mods/living_world/mhfu_village.cpp:125		

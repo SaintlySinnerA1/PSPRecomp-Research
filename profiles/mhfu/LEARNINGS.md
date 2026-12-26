@@ -6467,4 +6467,18 @@ on a last time where their commands are recorded, so each picture has the mouse 
 - A sign over a head stands nearer to the camera than it looks, and is made for the camera the list was built with: in a fast turn it is a few pixels off, and by
   another few in the picture between.
 
-Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `farm_orbit` and `kitchen_orbit` (control `PSPRECOMP_MHFU_FARM_ORBIT=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+**Soft walls** (2026-12-26, `mhfu_camera_walls.cpp`, tried without the game in `tests/camera_walls_test.cpp`). The game sweeps a ball of 28 from the hunter to the eye it wants
+(0x09C3ABA8) and brings the eye in in one step. The host makes the same sweep over the same wall triangles for the next ten updates, as the view is turning and he
+is moving, and starts in early: half the way left an update in, 0.08 of it out, never further out than the game has it.
+- The walls: the block at [0x09D19A90] ("HITS" 8 before it, its size 4 before), triangles of 56 bytes from [block + 0x1C] on: flags u16 at +2 (0x8009 set: not for
+  the camera), corners at +4, normal at +0x28; from behind they are not felt. 194 in the snowy camp, read once a map.
+- Biggest step of the eye in a turn past the tent: 349 before, 42 now; at the distance 1.4, 517 and 57. Along walls 470, 362 and 203 are now 139, spread over four
+  updates (a wall that comes up right at his back gives no more time), and less.
+- Beside a wall the side the view turns to is felt too (10 degrees), but only as much as the turn is quick: a run along a cliff with the mouse hardly moving stays out.
+- What the player does himself is not held back: when the wanted distance grows (zoom, sprint) the shown one grows with it. The first version eased the zoom twice.
+- The "reach" of the log is to the look point, which the game puts further ahead when it is pulled in: it jumps without the eye moving. Compare eyes, and the tilt.
+  There the tilt goes 10 degrees in an update at most, 28 before.
+- Not for an aim. The camera's "pulled in" (+0x8C) is always set while these are on, but for the states in which the game recentres such a view: without it the game
+  sweeps from the last eye first, which is not where the picture was drawn from.
+
+Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `farm_orbit` and `kitchen_orbit` (control `PSPRECOMP_MHFU_FARM_ORBIT=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0`, `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).

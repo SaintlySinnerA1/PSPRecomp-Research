@@ -139,6 +139,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_SHOT_BETWEEN=<v1,v2,...>` | The first picture between two of the game's at or after each vblank, as `between_<v>.ppm` in `PSPRECOMP_SHOT_DIR`; `[shot] between <v>: none` when there is none within 8 vblanks |
 | `PSPRECOMP_MHFU_BETWEEN=0/1/2` *(MHFU)* | Pictures between the game's, over `smooth_camera` in keys.ini: none; also without the frame limiter (tests); 2: every picture once more as it was (must be the same to the pixel) |
 | `PSPRECOMP_MHFU_CAMERA_LATE=0` *(MHFU)* | Pictures are drawn as the game built them, not turned on by what the mouse did since (two vblanks more behind the hand) |
+| `PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0` *(MHFU)* | On a hunt a wall brings the eye in all at once, when it is there, as the game does; with it, `walls:` log lines (`CAMERA_LOG`) give the game's distance, the look-ahead's and the one shown |
 | `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0` *(MHFU)* | On a hunt an eye that a wall had brought in goes back out in one picture |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |
 | `PSPRECOMP_MHFU_CONTROLS=psp` *(MHFU)* | The PSP layout instead of the modern keyboard and mouse one (right-drag turns the camera) |
