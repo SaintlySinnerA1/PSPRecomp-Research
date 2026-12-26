@@ -62,6 +62,7 @@ psprecomp_add_game(
         mods/modern_controls/mhfu_menu_mouse_rules.cpp # its rules, without the game
         mods/living_world/mhfu_world.cpp      # Living World mode (regions, travel)
         mods/living_world/mhfu_guild.cpp      # the village's hunters and their quests, unseen
+        mods/living_world/mhfu_maps.cpp       # the hunting maps: areas, exits, camp, day and night
         mods/living_world/mhfu_talk.cpp       # what people say about their lives
         mods/living_world/mhfu_stalls.cpp     # what the lower lane's stalls sell
         mods/living_world/mhfu_guild_host.cpp # the same, run by the game's clock and saved

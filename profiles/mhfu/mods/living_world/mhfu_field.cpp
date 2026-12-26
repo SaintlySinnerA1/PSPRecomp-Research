@@ -4,6 +4,7 @@
 
 #include "mhfu_bodies.hpp"
 #include "mhfu_guild_host.hpp"
+#include "mhfu_maps.hpp"
 #include "mhfu_moves.hpp"
 #include "mhfu_world.hpp"
 #include "mod_hooks.hpp"
@@ -325,10 +326,8 @@ int between(int least, int most) {
     return least + static_cast<int>((g_dice >> 8) % static_cast<std::uint32_t>(most - least + 1));
 }
 
-// The guild counts areas by day. The Snowy Mountains' night areas lie nine on;
-// the Desert's 94 back, its camp 45 for 140 (the exits are the same to the unit).
-int by_day(int area) { return area >= 101 && area <= 109 ? area - 9 : area == 45 ? 140 : area >= 47 && area <= 56 ? area + 94 : area; }
-int map_of(int area) { return by_day(area) >= 92 && by_day(area) <= 100 ? 0 : by_day(area) >= 140 && by_day(area) <= 150 ? 1 : -1; }
+// The guild counts areas by day (the exits are the same to the unit).
+int by_day(int area) { return map_by_day(area); }
 
 // The area the player is in: its floor, to stand on, and a grid of where one
 // can walk (the test autopilot's own).
@@ -679,7 +678,7 @@ void build_bodies(psprecomp::Runtime &rt, Guild &g, int map) {
         if (p.state != PartyState::Out || guild_targets()[static_cast<std::size_t>(p.hunt.target)].map != map) continue;
         for (const GuildHunter &o : g.hunters) {
             if (o.party != p.id || !o.along || std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &h) { return h.guild == o.id; })) continue;
-            const GuildOutfit outfit = guild_outfit(o, map == 0);
+            const GuildOutfit outfit = guild_outfit(o, hunt_maps()[static_cast<std::size_t>(map)].cold);
             const ArmourSet *set = set_called(o.female, outfit.name, outfit.rank, outfit.gunner);
             if (set == nullptr) continue;
             const auto began = std::chrono::steady_clock::now();
@@ -1578,7 +1577,10 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
         case Do::Cheer:
             if (h.t >= h.wait && weapon(h, false, Do::Cheer)) break;
             h.motion = h.t < h.wait ? (h.in_hand ? kReady : kIdle) : h.t < h.wait + 192 ? kCheers : kIdle;
-            if (h.t > h.wait + 700) leave(f, h, map_of(f.area) == 1 ? 140 : 98);   // to the camp
+            if (h.t > h.wait + 700) {
+                leave(f, h, map_toward_camp(f.area));
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d goes back to camp from area %d, to area %d at (%.0f, %.0f)\n", g_vblank, h.guild, f.area, map_toward_camp(f.area), h.to_x, h.to_z);
+            }
             break;
         case Do::Leave:
             if (weapon(h, false, Do::Leave)) break;
@@ -1627,7 +1629,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
             here.crossing = here.monster == 0u;
             int shown = 0;
             host::Vec3 door{}, out{};
-            const std::vector<int> &links = guild_links(map_of(f.area), hunt.area);
+            const std::vector<int> &links = map_links(map_of(f.area), hunt.area);
             const int next = links[static_cast<std::size_t>(between(0, static_cast<int>(links.size()) - 1))];
             static const bool by_door = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_DOOR"); return v != nullptr && *v == '1'; }();   // test
             const bool walked_in = by_door || g_area_for > 600 || here.crossing;   // the player was here first

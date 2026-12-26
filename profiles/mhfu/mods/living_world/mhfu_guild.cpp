@@ -2,6 +2,8 @@
 
 #include "mhfu_guild.hpp"
 
+#include "mhfu_maps.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -147,9 +149,7 @@ struct Pass {
         h.rank = pick.second;
         h.health = kFull;
         h.started = g.time;
-        const int map = targets[static_cast<std::size_t>(h.target)].map;
-        static constexpr int starts[2][4] = {{94, 96, 97, 100}, {142, 144, 145, 150}};
-        h.area = starts[map][between(g, 0, 3)];
+        h.area = hunt_maps()[static_cast<std::size_t>(targets[static_cast<std::size_t>(h.target)].map)].starts[static_cast<std::size_t>(between(g, 0, 3))];
         h.found_at = g.time + between(g, 60, 210);
         h.moves_at = h.found_at + between(g, 150, 420);
         members(p, [&](GuildHunter &m) {
@@ -274,7 +274,7 @@ struct Pass {
             return;
         }
         if (h.by == GuildHunt::By::Guild && g.time >= h.moves_at) {
-            const std::vector<int> &to = guild_links(t.map, h.area);
+            const std::vector<int> &to = map_links(t.map, h.area);
             const int from = h.area;
             h.area = to[static_cast<std::size_t>(between(g, 0, static_cast<int>(to.size()) - 1))];
             h.found_at = g.time + between(g, 20, 70);
@@ -335,18 +335,7 @@ const std::vector<GuildTarget> &guild_targets() {
     return all;
 }
 
-const char *guild_map_name(int map) { return map == 0 ? "Snowy Mountains" : "Desert"; }
-
-// As the game's own exit lists have them (logged by the hunt autopilot, runs
-// khezu4 and on; Desert in LEARNINGS 2026-12-13). The camps, 98 and 140, are left out.
-const std::vector<int> &guild_links(int map, int area) {
-    static const std::map<int, std::vector<int>> links[2] = {
-        {{92, {93, 99}}, {93, {92, 94, 100}}, {94, {93, 95}}, {95, {94, 96, 99}}, {96, {95, 97, 100}}, {97, {96, 100}}, {99, {92, 95}}, {100, {93, 96, 97}}},
-        {{141, {147}}, {142, {143, 144, 150}}, {143, {141, 142}}, {144, {142, 145, 147}}, {145, {144, 150}}, {147, {141, 144}}, {150, {145, 142}}}};
-    const auto &m = links[map == 0 ? 0 : 1];
-    const auto it = m.find(area);
-    return it != m.end() ? it->second : m.begin()->second;
-}
+const char *guild_map_name(int map) { return hunt_maps()[static_cast<std::size_t>(map)].name; }
 
 bool guild_fit(const Guild &g, const GuildHunter &h) { return h.fate == Fate::None && h.hurt_until <= g.time; }
 bool guild_laid_up(const Guild &g, const GuildHunter &h) { return h.fate == Fate::None && h.hurt_until > g.time; }
@@ -620,7 +609,10 @@ bool guild_read(const std::string &text, Guild &g) {
         } else if (tag == "sets") {
             GuildHunter h;
             if (!(in >> h.id >> h.set) || h.set < -1 || h.set >= static_cast<int>(h.parts.size())) return false;
-            for (int &n : h.parts) if (!(in >> n) || n < 0) return false;
+            for (int &n : h.parts) {   // fewer in a save from when there were fewer monsters
+                if ((in >> std::ws).eof()) break;
+                if (!(in >> n) || n < 0) return false;
+            }
             for (GuildHunter &o : read.hunters) if (o.id == h.id) { o.set = h.set; o.parts = h.parts; }
             sets = true;
         } else if (tag == "company") {
@@ -644,7 +636,7 @@ bool guild_read(const std::string &text, Guild &g) {
         } else if (tag == "gone") {
             GuildGone o;
             int female = 0, how = 0;
-            if (!(in >> o.id >> o.party >> female >> how >> o.at >> o.target >> o.won >> o.armour >> o.slain >> o.best >> o.name) || o.best < -1 || o.best >= 18 || how < 1 || how > 3 || o.target < -1 || o.target >= static_cast<int>(guild_targets().size())) return false;
+            if (!(in >> o.id >> o.party >> female >> how >> o.at >> o.target >> o.won >> o.armour >> o.slain >> o.best >> o.name) || o.best < -1 || o.best >= static_cast<int>(GuildHunter{}.parts.size()) || how < 1 || how > 3 || o.target < -1 || o.target >= static_cast<int>(guild_targets().size())) return false;
             o.female = female != 0;
             o.how = static_cast<Fate>(how);
             read.gone.push_back(o);

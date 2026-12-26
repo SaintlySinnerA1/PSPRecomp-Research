@@ -1865,6 +1865,24 @@
             TimeoutMin = 20
         },
         @{
+            # The same with a Monoblos that one hit fells: the party cheers and goes home by
+            # the exit on the way to the camp (mhfu_maps). Before 2026-12-26 they looked for one
+            # straight to the camp and, where there is none, took the farthest from the player
+            # (here the same one: the rule itself is checked in guild_test).
+            Name     = 'field_return'
+            Stop     = 30000
+            FromSave = 'save_cleared36'
+            Script   = '@monoblos_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,300,9'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26300)
+            Expect   = @('party 0 has slain a low rank Monoblos in the Desert', 'hunter \d goes back to camp from area 48, to area 144 at \(4344, 16584\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
             # The player watches for a while and goes back to camp: the
             # background finishes the hunt on the same health, the quest's
             # monster falls with it, and the hunters remember who left.

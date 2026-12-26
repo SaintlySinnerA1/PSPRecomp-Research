@@ -164,14 +164,12 @@ struct Guild {
 struct GuildTarget {
     const char *name;
     int kind;        // the game's species number
-    int map;         // 0 Snowy Mountains, 1 Desert
+    int map;         // in hunt_maps() (mhfu_maps.hpp)
     int level;       // within a rank
     int work;        // minutes for one even hunter
 };
 const std::vector<GuildTarget> &guild_targets();
 const char *guild_map_name(int map);
-// The areas a map's area leads to (not the camp). Snowy Mountains by day.
-const std::vector<int> &guild_links(int map, int area);
 
 // The guild's list of its hunters: who is here first, the best on top, then
 // who is gone, the latest first.

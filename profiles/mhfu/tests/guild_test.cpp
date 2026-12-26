@@ -2,6 +2,7 @@
 
 #include "../../../tests/host_check.hpp"
 #include "mhfu_guild.hpp"
+#include "mhfu_maps.hpp"
 
 #include <algorithm>
 #include <map>
@@ -78,13 +79,43 @@ void skill_is_the_hunters() {
 }
 
 void maps_hold() {
-    for (const GuildTarget &t : guild_targets())
-        for (int area = 0; area < 200; ++area)
-            for (const int to : guild_links(t.map, area)) {
-                check(to != 98, "no monster goes to the camp");
-                check(!guild_links(t.map, to).empty(), "every area leads on");
-                check(to != 98 && to != 140, "no monster in the camp");
+    std::set<int> days, nights;
+    for (std::size_t k = 0; k < hunt_maps().size(); ++k) {
+        const HuntMap &m = hunt_maps()[k];
+        const int map = static_cast<int>(k);
+        check(map_of(m.camp) == map && m.links.count(m.camp) == 0, "the camp is on its map, and no hunt goes there");
+        for (const auto &[area, links] : m.links) {
+            check(days.insert(area).second && map_of(area) == map, "an area is on one map");
+            check(!links.empty() && links == map_links(map, area), "every area leads on");
+            for (const int to : links) check(m.links.count(to) != 0 && to != area, "to an area of the map, not the camp");
+            // To the camp by the exits there are, and no way round.
+            int at = area, steps = 0;
+            for (; at != m.camp && steps < 20; ++steps) {
+                const int next = map_toward_camp(at);
+                check(next == m.camp ? std::find(m.by_camp.begin(), m.by_camp.end(), at) != m.by_camp.end() : std::find(m.links.at(at).begin(), m.links.at(at).end(), next) != m.links.at(at).end(), "one exit at a time");
+                at = next;
             }
+            check(at == m.camp && steps < 8, "from everywhere there is a way back to the camp");
+        }
+        for (const int a : m.starts) {   // from any start a hunt can go anywhere
+            std::set<int> seen{a};
+            std::vector<int> open{a};
+            while (!open.empty()) {
+                const int from = open.back();
+                open.pop_back();
+                for (const int to : map_links(map, from)) if (seen.insert(to).second) open.push_back(to);
+            }
+            check(m.links.count(a) != 0 && seen.size() == m.links.size(), "every area can be reached");
+        }
+        for (const auto &[night, day] : m.nights) {
+            check(nights.insert(night).second && days.count(night) == 0 && map_by_day(night) == day && map_of(night) == map, "a night area is one day area's");
+            if (day == m.camp || m.links.count(day) != 0) check(map_toward_camp(night) == map_toward_camp(day), "and leads the same way");
+        }
+        for (const int to : map_links(map, 0)) check(m.links.count(to) != 0, "an unknown area leads to where a hunt starts");
+    }
+    check(map_of(0) == -1 && map_of(139) == -1 && map_of(46) == -1, "Pokke and the Farm are no hunting maps");
+    check(map_toward_camp(99) == 98 && map_toward_camp(94) == 95 && map_toward_camp(51) == 144 && map_toward_camp(47) == 140, "the ways as they are in the game");
+    for (const GuildTarget &t : guild_targets()) check(t.map >= 0 && t.map < static_cast<int>(hunt_maps().size()), "every monster has a map");
     Guild g;
     guild_found(g, 9u, kSizes);
     std::vector<int> area(4, -1);
@@ -95,7 +126,7 @@ void maps_hold() {
             const GuildParty &party = g.parties[p];
             if (party.state != PartyState::Out) { area[p] = -1; continue; }
             if (area[p] >= 0 && area[p] != party.hunt.area) {
-                const auto &links = guild_links(guild_targets()[static_cast<std::size_t>(party.hunt.target)].map, area[p]);
+                const auto &links = map_links(guild_targets()[static_cast<std::size_t>(party.hunt.target)].map, area[p]);
                 check(std::find(links.begin(), links.end(), party.hunt.area) != links.end(), "a monster goes only where the map leads");
                 ++moves;
             }
@@ -377,7 +408,41 @@ void lives() {
     check(guild_read(without, old) && !old.hunters[0].name.empty() && old.hunters[0].slain == old.hunters[0].won, "an old save's hunters get names");
 }
 
+// The guild of a seed is the same from build to build, unless its rules are changed on purpose: then
+// these are written anew (recorded 2026-12-26, before the maps had a table of their own).
+void same_as_ever() {
+    for (const auto &[seed, wanted] : std::initializer_list<std::pair<std::uint32_t, std::uint64_t>>{{1u, 0x450F4DC76A4E28F7ull}, {7u, 0xDAE0E9CB85A8FDFEull}, {2026u, 0x3954A2E92ABB558Dull}}) {
+        Guild g;
+        guild_found(g, seed, kSizes);
+        guild_pass(g, 40 * 3600, false, kQuiet);
+        std::uint64_t h = 1469598103934665603ull;
+        for (const char c : guild_write(g)) { h ^= static_cast<unsigned char>(c); h *= 1099511628211ull; }
+        check(h == wanted, "a seed's guild after 40 hours is what it was");
+    }
+}
+
+// A save from when there were fewer monsters: its lines have fewer numbers.
+void fewer_monsters() {
+    Guild g, back;
+    guild_found(g, 11u, kSizes);
+    guild_pass(g, 90000, false, kQuiet);
+    std::string text = guild_write(g), shorter;
+    for (std::size_t at = 0, end = 0; at < text.size(); at = end + 1) {
+        end = text.find('\n', at);
+        std::string line = text.substr(at, end - at);
+        if (line.rfind("sets", 0) == 0) for (int k = 0; k < 3; ++k) line.resize(line.rfind(' '));
+        shorter += line + "\n";
+    }
+    check(guild_read(shorter, back) && back.hunters.size() == g.hunters.size() && back.gone.size() == g.gone.size(), "it is read");
+    for (std::size_t k = 0; k < g.hunters.size(); ++k)
+        for (std::size_t n = 0; n < g.hunters[k].parts.size(); ++n)
+            check(back.hunters[k].parts[n] == (n + 3 < g.hunters[k].parts.size() ? g.hunters[k].parts[n] : 0), "what it does not have is none");
+    check(!guild_read("mhfu-guild 1\ntime 5 1\nsets 1 0 4 x\n" + text.substr(text.find("party")), back), "but no nonsense");
+}
+
 int main() {
+    same_as_ever();
+    fewer_monsters();
     lives();
     who_was_there();
     shared_with_the_game();
