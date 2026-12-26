@@ -43,6 +43,9 @@ void modern_controls_add_aim(float yaw, float pitch);
 void modern_controls_take_aim(float &yaw, float &pitch);
 // An aim starts where the camera looks (face_camera in the ini).
 bool modern_controls_aim_to_view();
+// Every swing goes where the camera looks, and a held guard turns with it
+// (attacks_to_view in the ini; keyboard and mouse only, a stick points for itself).
+bool modern_controls_attacks_to_view();
 // The camera's part of keys.ini: how fast the mouse turns it, whether it glides
 // after the mouse, and whether it may swing in behind a running hunter now.
 float modern_controls_mouse_speed();

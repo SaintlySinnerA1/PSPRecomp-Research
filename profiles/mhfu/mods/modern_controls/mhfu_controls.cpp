@@ -34,9 +34,9 @@
 // Where a piece of armour or a weapon can be looked at, F shows it instead of
 // choosing (mhfu_model_viewer.cpp). The game's pictures of its buttons show
 // these keys (mhfu_key_caps.cpp).
-// On a hunt a sword swing goes where the camera looks: an attack started with
-// no movement key held pushes the stick forward for a moment, so the hunter
-// turns to the view first (face_camera = off in the ini turns that off).
+// On a hunt every swing goes where the camera looks, whichever way the hunter
+// walks, and a held guard turns with the mouse (attacks_to_view in the ini; the
+// adapter's turn_to_view). An aim starts there too (face_camera).
 //
 // Every key can be changed in mods/modern_controls/keys.ini beside the executable (or the
 // file PSPRECOMP_MHFU_KEYS names): lines like "attack = Mouse1, Ctrl". The file
@@ -182,6 +182,12 @@ std::atomic<bool> g_acted{false};
 std::atomic<int> g_square_taps{0};
 // face_camera in the ini: attacks begin toward the view on a hunt.
 bool g_face_camera = true;
+// attacks_to_view: every swing goes where the camera looks, the movement keys
+// held or not, and a held guard turns with the view.
+bool g_attacks_to_view = true;
+// A blow or guard has come from the keyboard or the mouse. The test bots press
+// the PSP's buttons and aim with the stick: their blows go where that points.
+std::atomic<bool> g_keys_fight{false};
 // Vblanks the stick is held forward after such an attack starts.
 constexpr std::uint64_t kFaceVblanks = 8u;
 
@@ -281,6 +287,8 @@ constexpr const char *kPadLine =
     "pad = modern    ; the gamepad: modern (RT attack, LT guard/aim, RB run or second attack, D-pad items) or psp\n";
 constexpr const char *kMouseSpeedLine = "mouse_speed = 1    ; how fast the mouse turns the camera (0.5 half, 2 double)\n";
 constexpr const char *kMouseSmoothLine = "mouse_smooth = off    ; on: the camera glides after the mouse instead of moving with it\n";
+constexpr const char *kAttacksLine = "attacks_to_view = on    ; with keyboard and mouse every swing goes where the camera looks and a held guard turns with it; off: where you walk\n";
+constexpr const char *kAttacksOffLine = "attacks_to_view = off    ; on: with keyboard and mouse every swing goes where the camera looks and a held guard turns with it\n";
 constexpr const char *kSwingLine = "camera_swing = pad    ; the camera swings in behind a running hunter in town: pad (gamepad only), on or off\n";
 
 // A setting's number, with a point or a comma; 0 (and a word in the log) if it is none above 0.
@@ -335,9 +343,9 @@ void load_keys() {
                "; There the wheel moves the bar and the left button points, whatever these lines say.\n"
                "; Delete this file to get the defaults back.\n\n";
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
-        out << "face_camera = on    ; on a hunt, an attack with no movement key turns the hunter to the view\n";
+        out << "face_camera = on    ; an aim, and a weapon taken out standing still, start toward the view (swings: attacks_to_view)\n";
         out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
-        out << kPadLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
+        out << kAttacksLine << kPadLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -346,7 +354,7 @@ void load_keys() {
     std::string line;
     int line_number = 0;
     std::array<bool, kActionCount> named{};
-    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false;
+    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false;
     while (std::getline(file, line)) {
         ++line_number;
         if (const std::size_t comment = line.find_first_of(";#"); comment != std::string::npos) line.resize(comment);
@@ -377,6 +385,11 @@ void load_keys() {
         if (name == "pad") {
             g_pad_modern = lower_trimmed(line.substr(equals + 1)) != "psp";
             pad_named = true;
+            continue;
+        }
+        if (name == "attacks_to_view") {
+            if (const auto on = setting_switch(name, lower_trimmed(line.substr(equals + 1)))) g_attacks_to_view = *on;
+            attacks_named = true;
             continue;
         }
         if (name == "face_camera") {
@@ -416,6 +429,11 @@ void load_keys() {
             return true;
         }, &left);
         added += std::string(kActions[a].name) + " = " + (left.empty() ? "none" : left) + "    ; " + kActions[a].what + "\n";
+    }
+    // Who had switched face_camera off did not want attacks to turn him.
+    if (!attacks_named) {
+        g_attacks_to_view = g_face_camera;
+        added += g_attacks_to_view ? kAttacksLine : kAttacksOffLine;
     }
     if (!pad_named) added += kPadLine;
     if (!speed_named) added += kMouseSpeedLine;
@@ -557,6 +575,7 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     g_aiming.store(aiming, std::memory_order_relaxed);
     g_aim_held.store(down[Special], std::memory_order_relaxed);
 
+    if (down[Attack] || down[Attack2] || down[Special]) g_keys_fight.store(true, std::memory_order_relaxed);
     // Movement: the stick, full or (walking) half way.
     int move_x = (down[MoveRight] ? 1 : 0) - (down[MoveLeft] ? 1 : 0);
     int move_y = (down[MoveBack] ? 1 : 0) - (down[MoveForward] ? 1 : 0);
@@ -566,8 +585,10 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     // An attack started standing still turns the hunter to the view first:
     // the stick points forward for a moment (the game turns attacks toward
     // the stick).
+    // With attacks_to_view the adapter turns him for a swing, and the stick stays
+    // as it is (some moves change with it); taking the weapon out still needs this.
     static std::uint64_t face_until = 0u;
-    if (g_face_camera && hunt && !gun && !aiming && move_x == 0 && move_y == 0 && attack_started)
+    if (g_face_camera && hunt && !gun && !aiming && (!g_weapon_drawn.load(std::memory_order_relaxed) || g_ranged_drawn.load(std::memory_order_relaxed) || !modern_controls_attacks_to_view()) && move_x == 0 && move_y == 0 && attack_started)
         face_until = now + kFaceVblanks;
     const bool facing = move_x == 0 && move_y == 0 && now < face_until;
     if (facing) move_y = -1;
@@ -596,7 +617,11 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
     // A drawn bowgun fires with circle and reloads with triangle: left click
     // fires and E reloads.
     if (down[Attack]) b |= gun ? kCircle : kTriangle;
-    if (down[Special] || down[Sprint]) b |= kR;
+    // Sprinting is R with the weapon away. With it out R is the guard, the charge or
+    // the recital, and with a blow it takes the weapon out behind a guard: the
+    // sprint key does neither.
+    const bool sprint = down[Sprint] && !(hunt && (down[Attack] || down[Sheathe] || g_weapon_drawn.load(std::memory_order_relaxed)));
+    if (down[Special] || sprint) b |= kR;
     if (down[Attack2]) b |= gun ? kTriangle : kCircle;
     if (down[Roll]) b |= kCross;
     if (down[UseItem]) b |= kSquare;
@@ -892,6 +917,11 @@ void modern_controls_take_aim(float &yaw, float &pitch) {
     pitch = std::exchange(g_aim_pitch, 0.0f);
 }
 bool modern_controls_aim_to_view() { return g_face_camera; }
+// PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0: as with the ini's line off (a control).
+bool modern_controls_attacks_to_view() {
+    static const bool off = [] { const char *e = std::getenv("PSPRECOMP_MHFU_ATTACKS_TO_VIEW"); return e != nullptr && *e == '0'; }();
+    return g_enabled && !off && g_attacks_to_view && g_keys_fight.load(std::memory_order_relaxed) && !vcs::display_window_pad_in_use();
+}
 void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
 bool modern_controls_ranged_drawn() { return g_ranged_drawn.load(std::memory_order_relaxed); }
 float modern_controls_mouse_speed() { return g_mouse_speed; }

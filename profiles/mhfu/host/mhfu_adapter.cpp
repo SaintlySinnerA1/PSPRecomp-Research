@@ -66,6 +66,7 @@ constexpr std::uint32_t kFollowedHunter = 2692u;
 constexpr std::uint32_t kWeaponClass = 488u;
 constexpr std::uint32_t kFacing = 500u;
 constexpr std::uint32_t kAimHeading = 800u;
+constexpr std::uint32_t kMotionTime = 0x90u;   // a float: frames into the motion, back at its start when it is done again
 constexpr std::uint32_t kAction = 804u;
 constexpr std::uint32_t kAimPitch = 1662u;
 constexpr std::uint16_t kBowgunAction = 1001u;  // drawn and standing; melee weapons use it too
@@ -1165,6 +1166,53 @@ public:
         }
     }
 
+    // The blow goes where the camera looks: for the first moments of every swing
+    // the hunter turns to the view, whichever way the movement keys point. A
+    // raised shield or blade turns with the view on the spot for as long as
+    // it is up. Both headings are written: the game sets the body's (+0x1F4) from
+    // the hunter's (+0x320) each frame, except while he turns with the stick.
+    void turn_to_view(GuestMemory &m, std::uint32_t hunter, bool drawn) {
+        static std::uint32_t last = 0u;
+        static float last_time = 0.0f;
+        static int left = 0;
+        if (hunter == 0u || !drawn || !mhfu::modern_controls_attacks_to_view()) { last = 0u; left = 0; return; }
+        const std::uint32_t weapon = m.aot_load8(hunter + kWeaponClass), action = m.aot_load16(hunter + kAction);
+        const bool blade_up = weapon == 0u && (action == 1412u || action == 1414u);
+        const bool guard = weapon == 0u ? action == 1412u : (weapon == 3u || weapon == 4u || weapon == 9u) && (action == 1005u || action == 1006u);
+        const bool ranged = static_cast<std::int32_t>(weapon) == kBowClass || static_cast<std::int32_t>(weapon) == kLightBowgunClass || static_cast<std::int32_t>(weapon) == kHeavyBowgunClass;
+        // These take the weapon out on the run and go over into the first swing.
+        const bool out = action == 1010u || (weapon == 8u && action == 1006u);
+        const bool swing = !ranged && !blade_up && ((action >= 1400u && action < 1500u) || out);
+        // The same swing again (a lance's thrusts) is the same motion from its start.
+        // Not so what goes round by itself: the hammer's spin and the lance's charge,
+        // which the player steers with the keys, the horn's recital, the wyvern fire's wait.
+        const bool loops = (weapon == 2u && action == 1403u) || (weapon == 3u && action == 1402u) || (weapon == 8u && action == 1405u) || (weapon == 9u && action == 1418u);
+        const float time = std::bit_cast<float>(m.aot_load32(hunter + kMotionTime));
+        const bool began = action != last || (time < last_time && !loops);
+        last = action;
+        last_time = time;
+        if (swing && began) left = 10;
+        if (!swing) left = 0;
+        if (!guard && left == 0) return;
+        if (left > 0) --left;
+        const std::uint32_t camera = m.aot_load32(kActiveCamera);
+        if (!in_ram(camera)) return;
+        const auto f = [&](std::uint32_t at) { return std::bit_cast<float>(m.aot_load32(camera + at)); };
+        const float x = f(kCameraTarget) - f(kCameraEye), z = f(kCameraTarget + 8u) - f(kCameraEye + 8u);
+        if (std::hypot(x, z) < 1.0f) return;
+        const float view = std::atan2(x, z) * 65536.0f / 6.28318530718f;
+        const std::uint16_t facing = m.aot_load16(hunter + kFacing);
+        const float off = std::remainder(view - static_cast<float>(facing), 65536.0f);
+        const float turn = std::fabs(off) < 200.0f ? off : guard ? std::clamp(off * 0.25f, -1600.0f, 1600.0f) : off * 0.35f;
+        const std::uint16_t to = static_cast<std::uint16_t>(static_cast<std::int32_t>(facing) + static_cast<std::int32_t>(std::lround(turn)));
+        m.aot_store16(hunter + kFacing, to);
+        m.aot_store16(hunter + kAimHeading, to);
+        static const bool log = [] { const char *v = std::getenv("PSPRECOMP_MHFU_CONTROLS_LOG"); return v != nullptr && *v == '1'; }();
+        if (log && (began || (guard && std::fabs(off) > 200.0f)))
+            std::fprintf(stderr, "[mhfu] to view: %s %u, facing %u, view %d, off %d\n", guard ? "guard" : "swing", action, facing,
+                         static_cast<int>(std::lround(view)) & 0xFFFF, static_cast<int>(std::lround(off)));
+    }
+
     void on_vblank(GuestMemory &m) override {
         g_vblank_memory = &m;
         mhfu::SlowHookTimer whole_timer("whole on_vblank");
@@ -1193,6 +1241,26 @@ public:
                 drawn && (weapon == kBowClass ? action >= kBowActions && action < kBowActionsEnd
                                               : (weapon == kLightBowgunClass || weapon == kHeavyBowgunClass) && action == kBowgunAction));
             turn_aim(m, hunter);
+            turn_to_view(m, hunter, drawn);
+            // PSPRECOMP_MHFU_CONTROLS_LOG=1: every motion of a hunter with the weapon out.
+            static const bool log_motions = [] { const char *v = std::getenv("PSPRECOMP_MHFU_CONTROLS_LOG"); return v != nullptr && *v == '1'; }();
+            static std::uint16_t motion = 0u, faced = 0u;   // (a blow that lands turns him at once: where he faced before it)
+            if (log_motions && drawn && action != motion) {
+                // Where the nearest monster is, in degrees from straight ahead: did a blow come from the front?
+                const auto at = [&](std::uint32_t o) { return std::bit_cast<float>(m.aot_load32(o)); };
+                float nearest = 1.0e9f, side = 0.0f;
+                for (const std::uint32_t o : monster_objects(m)) {
+                    if (m.aot_load8(o + kMonsterArea) != m.aot_load8(hunter + kMonsterArea)) continue;
+                    const float x = at(o + kMonsterPosition) - at(hunter + kMonsterPosition), z = at(o + kMonsterPosition + 8u) - at(hunter + kMonsterPosition + 8u);
+                    if (std::hypot(x, z) >= nearest) continue;
+                    nearest = std::hypot(x, z);
+                    side = std::remainder(std::atan2(x, z) * 57.29578f - static_cast<float>(faced) * 360.0f / 65536.0f, 360.0f);
+                }
+                std::fprintf(stderr, "[mhfu] motion %u -> %u, facing %u, frame %llu, a monster %.0f away at %.0f degrees\n", motion, action,
+                             faced, static_cast<unsigned long long>(display_frame_), nearest < 1.0e8f ? nearest : -1.0f, side);
+            }
+            motion = action;
+            if (log_motions && hunter != 0u) faced = m.aot_load16(hunter + kFacing);
             mhfu::item_bar_vblank(m, hunter, drawn, mhfu::modern_controls_menu_open());
         }
         log_zenny(m);
@@ -1338,8 +1406,14 @@ public:
                     for (std::uint32_t i = 0; i < 3u; ++i)
                         m.aot_store32(monster + kMonsterPosition + i * 4u,
                                       m.aot_load32(hunter + kHunterPosition + i * 4u));
-                    m.aot_store32(monster + kMonsterPosition, std::bit_cast<std::uint32_t>(
-                        std::bit_cast<float>(m.aot_load32(hunter + kHunterPosition)) + 800.0f));
+                    // PSPRECOMP_MHFU_SUMMON_AT=dx,dz: how far from him (800,0).
+                    static const std::pair<float, float> off = [] {
+                        float dx = 800.0f, dz = 0.0f;
+                        if (const char *v = std::getenv("PSPRECOMP_MHFU_SUMMON_AT")) std::sscanf(v, "%f,%f", &dx, &dz);
+                        return std::pair{dx, dz};
+                    }();
+                    for (const auto &[o, d] : {std::pair{0u, off.first}, std::pair{8u, off.second}})
+                        m.aot_store32(monster + kMonsterPosition + o, std::bit_cast<std::uint32_t>(std::bit_cast<float>(m.aot_load32(hunter + kHunterPosition + o)) + d));
                     std::fprintf(stderr, "[mhfu] test summon: kind %d moved from area %d to %d\n", kind, there,
                                  static_cast<int>(here));
                 }

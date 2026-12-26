@@ -405,14 +405,15 @@
         @{
             # The pad in Pokke: the right stick turns the camera and the left
             # one runs the hunter into the turned view. Control: without the
-            # right stick he runs another way.
+            # right stick he runs another way (z about 11870). Where he ends varies
+            # by some 30 units with how often the stick is read (12117 to 12150 seen).
             Name     = 'pad_village'
             Stop     = 4640
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '4200:PadRS@-0.6,0:60;4400:PadLS@0,-1:200' }
             ShotAt   = @(4320, 4630)
-            Expect   = @('pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4520 area 139 \(10[78]\d\d, -?\d+, 121[0-4]\d\)')
+            Expect   = @('pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4520 area 139 \(10[78]\d\d, -?\d+, 121[0-6]\d\)')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 10
         }
@@ -1519,6 +1520,26 @@
             ShotAt   = @(13690, 13730, 13940)
             Expect   = @('vblank 42\d\d: the view is with the mouse', 'vblank 137\d\d: the view is with the mouse', 'vblank=1376\d \S+ yaw target 400\d\d current 400', 'vblank=1400\d \S+ yaw target 400\d\d current 400')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'behind the mouse', 'the game turn')
+            TimeoutMin = 20
+        }
+        @{
+            # Blows go where the camera looks. He runs at the camera, LShift
+            # held, and a click brings the sword out half a circle round, toward the view;
+            # the next blow goes a quarter off, with A held. Then the shield: it
+            # turns with the mouse while it is up, on the spot. LShift with the weapon out does nothing.
+            # Control PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0: he strikes where he ran.
+            Name     = 'attack_view'
+            Stop     = 18000
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@elderquest_walk.txt'
+            Files    = @{ '{runs}\attack_view.look' = "0.02 0 17660 17600" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '5:158'; PSPRECOMP_MHFU_CONTROLS_LOG = '1'
+                          PSPRECOMP_LOOK_FILE = '{runs}\attack_view.look'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '16660:s:100;16680:LShift:80;16730:Mouse1:6;16950:a:120;17000:Mouse1:6;17200:LShift:60;17400:Mouse2:400' }
+            ShotAt   = @(16725, 16760, 17500, 17760)
+            Expect   = @('to view: swing 1010, facing 16384, view 49152[\s\S]*motion 1010 -> 1404, facing 49\d\d\d[\s\S]*to view: swing 1401, facing (0|65\d\d\d|\d{1,3}), view 49152[\s\S]*motion 1401 -> 1001, facing 49\d\d\d[\s\S]*motion 1005 -> 1006, facing 49152[\s\S]*motion 1006 -> 1007, facing 61877')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'motion 1001 -> 1005, facing \d+, frame 172')
             TimeoutMin = 20
         }
         @{

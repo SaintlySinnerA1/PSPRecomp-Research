@@ -5672,8 +5672,8 @@ itself carries the weapon from the hand to the back.
 
 - The player goes on 60 to 80 units during 1002 and 1003, about 190 during the
   running ones.
-- From a sprint (42) most weapons come out with a blow (1010, 1012, 1413, 1415,
-  1431); not used by the hunters yet.
+- From a sprint (42) most weapons come out with a blow (1010, 1413, 1415, 1431, the
+  bow's 1012); not used by the hunters yet.
 - **The bit is a state, not the motion's.** The first version set it whenever the
   motion was 1000 or more, so a hunter who was hit (201, 208, 216) had the weapon
   jump to its back and into its hand again as it got up.
@@ -6358,3 +6358,30 @@ A second pair of eyes on these fixes found more, all fixed the same day:
 
 Regressions `save_gone`, `field_dead` (control `PSPRECOMP_MHFU_FIELD_HUNTS=0`), `hall_seats`; `save_lost` (control: the build before makes a new character), `field_again` and `field_regions` (control `PSPRECOMP_MHFU_FIELD_HUNTS=0`),
 `field_end` (control `PSPRECOMP_MHFU_FIELD_END=0`). Unit tests `safe_file` and `mhfu_guild`.
+
+## 2026-12-25: Blows and the shield go where the camera looks
+
+The owner's wish, as in Black Desert Online: attack and block in the camera's direction, not where the hunter happens to walk.
+
+- **Two headings.** The game sets the body's facing (+0x1F4) from the hunter's (+0x320) on every frame, but for the frames where the stick turns him. Written
+  alone, +0x1F4 was back at the next frame (run `a_la`). Both are written now.
+- **A swing begins** when the motion changes to one of 1400 to 1499, or when the motion's clock (a float at +0x90, in frames) goes back: a lance's three
+  thrusts are three times motion 1405 (at 13857, 13917 and 13977 in `a_la`). For ten vblanks from there he turns to the view, 35% of what is left each time.
+- **Drawn on the run** the first blow starts in another motion: 1010 (lance, sword and shield, hammer, gunlance), 1006 (horn), 1415 (long sword), 1413 (dual
+  blades), 1431 (great sword). They turn too, so he does not swing away from the view first.
+- The great sword's charged blow is a motion of its own (1428) at the release, and so goes where the view is then; the hammer's too.
+- **Not every motion that starts again is a new blow.** The lance's charge (1402) and the hammer's spin (1403) go round by themselves while the game lets the
+  stick steer them a little; turned to the view at each round, the keys could not steer. The same with the horn's recital (1405) and the wyvern fire's wait
+  (1418). They turn once, at their start. Motion 1012 (and 1013) with a blade is the side hop after a blow, not a draw: it goes where the keys say. (A review
+  found these in the generated code; no run had shown them.)
+- **The bots are not the mouse.** The hunt bot and the button scripts press the PSP's own buttons and aim with the stick. The turn to the view took their
+  blows off the monster: `quest1` failed 3 of 3 and `elderquest` 2 of 2, and both passed with PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0. It now waits for a first
+  blow or guard from the keyboard or mouse. `elderquest` had been listed as a matter of luck; a second scene failing beside it is what gave the fault away.
+- **The guard's side.** Seven fights with the game's guard alone and five with the shield turning with the view, 64 blows by a Giadrome: all 19 blocked ones
+  (1413, 1415) but one came from the front half (that one from 98 degrees, measured to the monster's middle), and nearly all of motion 204 from behind (two of 77
+  degrees). Some land from ahead (202, 205), also with the game's guard alone: not every attack can be blocked.
+- **R is sprint and guard in one.** With LShift held where he could not yet sprint (uphill in the camp), a click took the weapon out behind a guard (1412), and
+  with it out LShift raised the guard. The sprint key sends R only with the weapon away and no attack pressed.
+- Seen on the way, not mended here: with a wall behind the eye the camera's yaw goes with the mouse, but the picture stands still (runs `b_sns`, `b_gl`).
+
+Regression `attack_view` (control `PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0`).

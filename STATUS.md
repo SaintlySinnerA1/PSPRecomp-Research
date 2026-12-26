@@ -184,7 +184,9 @@ everything added to Pokke and its hunters (off until chosen), and
   where it drew PSP buttons (chunky light keys, the owner's choice; the PSP's again
   with a gamepad), menus have keys of their own (E chooses, R is Info), and at the
   smith's F shows the model, a drag turns it and the wheel zooms (`mhfu_key_caps.cpp`,
-  `mhfu_model_viewer.cpp`; play test open).
+  `mhfu_model_viewer.cpp`; play test open). Since the same day every blow goes where
+  the camera looks, whichever way he walks, and a held guard turns with the mouse
+  (`turn_to_view` in the adapter; the owner's wish, as in Black Desert Online).
 - **Living World** (milestones 01 and 02, 2026-12-19; 03 and the first part of
   04, 2026-12-22; a party met on a quest, 2026-12-23): four
   regions on the Snowy Mountains with camp travel, persistent large monsters,

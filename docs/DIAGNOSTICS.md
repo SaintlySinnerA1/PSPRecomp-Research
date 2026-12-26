@@ -57,6 +57,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_HUNTER_HP=max|N`, `PSPRECOMP_MHFU_MONSTER_HP=N` *(MHFU)* | Combat test switches: hold the hunter's HP at max (or N) every vblank (0 faints once, then the game ignores it; 1 lets every monster hit faint, `cart`); cap every monster's HP at N (1 = one-hit kills). AI, collision and damage code still run. Fixed-time button scripts desync when a fight ends early |
 | `PSPRECOMP_MHFU_SUMMON=kind` *(MHFU)* | When a monster of that kind is in another area, move it into the hunter's area, 800 units away (experimental; for fights where the way there is not walkable yet). Logs `[mhfu] test summon` |
 | `PSPRECOMP_MHFU_SUMMON_AFTER=N` *(MHFU)* | With `_SUMMON`: only once the hunter has been in this area for N vblanks, so it does not land where they came in (a lake, a wall) |
+| `PSPRECOMP_MHFU_SUMMON_AT=dx,dz` *(MHFU)* | With `_SUMMON`: that far from the hunter instead of 800,0 (where that is a lake or a wall) |
 | `PSPRECOMP_MHFU_SUMMON_IN=area` *(MHFU)* | With `_SUMMON`: bring it only while the hunter is in that area, not into the camp as well |
 | `PSPRECOMP_MHFU_FIELD_PARTY="target,area,health,gear[,wounds]"` *(MHFU, Living World)* | The first party of the background hunters is out after that target (0 = Giadrome, 1 = Daimyo Hermitaur, 2 = Blangonga, ...) in that area as the first quest begins; health of the monster and of the hunters in thousandths, gear a level |
 | `PSPRECOMP_MHFU_FIELD_TEST="V:x,z,facing,class,rarity,motion/N;..."` *(MHFU)* | From vblank V of a quest a hunter with a weapon of that class stands there and plays that motion, then the next one every N vblanks: to film what a motion is |
@@ -137,7 +138,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_MODEL_VIEWER=0` *(MHFU)* | The smith's model viewer as the game has it: no turning or zooming with the mouse. With `PSPRECOMP_INPUT_DIAG=1` the new one logs `[model-viewer]` lines |
 | `PSPRECOMP_MHFU_KEYS=<path>` *(MHFU)* | The key file to use instead of `mods/modern_controls/keys.ini` beside the executable (written with the defaults if missing) |
 | `PSPRECOMP_MHFU_KEY_SCRIPT="vblank:Key+Key:vblanks;..."` *(MHFU)* | Holds PC keys (names as in `keys.ini`, e.g. `W`, `Mouse1`, `Space`) through the window's real key path, without the real keyboard; needs `PSPRECOMP_WINDOW=1`. Tests the modern layout. `vblank:Click@u,v:0` and `vblank:Hover@u,v:0` are a mouse click or pointer move on the picture (u, v 0..1). The wheel cannot be scripted |
-| `PSPRECOMP_MHFU_CONTROLS_LOG=1` *(MHFU)* | The PSP buttons and stick the modern layout sends, on each change |
+| `PSPRECOMP_MHFU_CONTROLS_LOG=1` *(MHFU)* | The PSP buttons and stick the modern layout sends, on each change; each turn of a swing or a guard to the view; and with the weapon out every motion of the hunter, where he faced before it and where the nearest monster is (motions 1413 and 1415 are blocked blows, 201 to 208 blows that landed) |
+| `PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0` *(MHFU)* | Control: blows go where the hunter walks and a guard stays as it was raised, as on the PSP |
 | `PSPRECOMP_MHFU_HUNTER_DUMP=v1,v2,...` *(MHFU)* | The followed hunter's first 0x800 bytes as hex at those vblanks, for RAM diffs |
 | `PSPRECOMP_INPUT_DIAG=1` | Pad state the game reads |
 
