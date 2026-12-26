@@ -104,6 +104,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_RAM_DUMP_ON_ERROR=file`, `PSPRECOMP_RAM_DUMP_TRIGGER=path` | Dump user RAM on an error, or when a file appears (diff two dumps to find a variable) |
 | `PSPRECOMP_WATCH="ptr+off"` (+ `_EVERY`, `_COUNT`, `_DIRECT`) *(MHFU)* | Log floats at [ptr]+off every N vblanks, e.g. the MHFU camera `89CBD04+20` with count 7 = eye and hunter |
 | `PSPRECOMP_RAM_DUMP_DIR=dir` (+ `_START_VBLANK`, `_END_VBLANK`, `_INTERVAL`) | Dump user RAM (64 MiB from 0x08000000) at intervals. Dump while standing, moving, stopped, and search for values that change only while moving: that is how the MHFU camera and positions were found |
+| `PSPRECOMP_MHFU_PUT=vblank:x,y,z;...` *(MHFU)* | Puts the hunter there at that vblank (tests of places a save cannot walk to). Logs `[mhfu] test: the hunter is put at` |
 | `PSPRECOMP_POKE_FILE=path` | Write "address value" lines into guest memory (try a fix live) |
 
 ## Subsystems
@@ -132,6 +133,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_CAMERA_ZONES=1` *(MHFU)* | On a hunt the corners with a camera of their own use it, as in the game (it does not turn with the mouse) |
 | `PSPRECOMP_MHFU_CAMERA_FOV=<degrees>` *(MHFU)* | How wide the view is on a hunt, up and down, over `camera_fov` in keys.ini (50 to 75; 0: the game's own, 50) |
 | `PSPRECOMP_MHFU_CAMERA_DISTANCE=<factor>` *(MHFU)* | How far the camera stands on a hunt at the start, over `camera_distance` in keys.ini (0.5 to 1.4; 1: the game's own) |
+| `PSPRECOMP_MHFU_FARM_ORBIT=0` *(MHFU)* | At the Farm and in the Kitchen the picture is turned, not the camera, as before 2026-12-26 |
 | `PSPRECOMP_MHFU_CAMERA_SPRINT=0` *(MHFU)* | The camera does not go back in a sprint, over `camera_sprint` in keys.ini |
 | `PSPRECOMP_PRESENT_LOG=1` | `[shown] vblank= us= kind=` for each picture given to the window: `game` drawn this vblank, `flip` an older finished buffer flipped to, `cpu` a CPU one. With `PSPRECOMP_FRAME_LIMIT=1` it shows how evenly they come |
 | `PSPRECOMP_SHOT_BETWEEN=<v1,v2,...>` | The first picture between two of the game's at or after each vblank, as `between_<v>.ppm` in `PSPRECOMP_SHOT_DIR`; `[shot] between <v>: none` when there is none within 8 vblanks |

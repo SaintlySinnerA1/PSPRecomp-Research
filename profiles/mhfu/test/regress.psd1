@@ -1277,6 +1277,45 @@
             TimeoutMin = 15
         }
         @{
+            # The Farm's camera. Put at a place with a camera on a rail, the game's is
+            # used; at the mouse's first move there the camera that follows comes to him,
+            # with the heading the picture had (23027), and stays with him where the
+            # game has another camera. Turning, it has pictures between the game's.
+            # Control PSPRECOMP_MHFU_FARM_ORBIT=0: the picture is turned, the eye stays.
+            Name     = 'farm_orbit'
+            Stop     = 8700
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5800:0x4000;5920:0x4000;6040:0x4000;6160:0x4000;6280:0x4000;6400:0x4000;6520:0x4000;6640:0x4000;6760:0x4000;6880:0x4000;7000:0x4000;7120:0x4000;7240:0x4000;7360:0x4000;7480:0x4000;7600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11600,11500;11758,11792;11940,11900;12050,12090;12404,12117;u5600;b32768'
+            Files    = @{ '{runs}\farm_orbit.look' = "0.0002 0 8101 8100`n0.01 0 8280 8250`n0.02 0 8657 8500" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_BETWEEN = '1'; PSPRECOMP_LOOK_FILE = '{runs}\farm_orbit.look'
+                          PSPRECOMP_MHFU_PUT = '8000:5800,40,10400;8400:15200,60,4100;8450:11700,20,6500' }
+            ShotAt   = @(7950, 8240, 8300, 8490, 8580, 8690)
+            Expect   = @('looks by the hunter.s matrix, height 185', 'vblank=7950 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(11426, 310, 5940\)'
+                         'vblank=8240 drawn: camera 2, record 0x[0-9A-F]+ kind 2,[^\n]*heading 23027[\s\S]*the view is the player.s now[\s\S]*vblank=8254 drawn: camera 2, record 0x[0-9A-F]+ kind 3,[^\n]*heading 230\d\d[\s\S]*vblank=8300 drawn: camera 2, record 0x[0-9A-F]+ kind 3,[^\n]*reach 63\d'
+                         'vblank=8440 drawn: camera 2, record 0x[0-9A-F]+ kind 3', 'vblank=85[4-9]\d between: turned on by -0\.020')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'vblank=8[34]\d\d drawn: camera 2, record 0x[0-9A-F]+ kind [12]')
+            TimeoutMin = 15
+        }
+        @{
+            # Through the house into the Kitchen: the game's own view, then once round
+            # the hunter (0.02 for 314 vblanks) at its own distance, 410, nearer only
+            # by the walls. Control PSPRECOMP_MHFU_FARM_ORBIT=0.
+            Name     = 'kitchen_orbit'
+            Stop     = 7350
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;u6400;b32768'
+            Files    = @{ '{runs}\kitchen_orbit.look' = '0.02 0 7314 7000' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_LOOK_FILE = '{runs}\kitchen_orbit.look' }
+            ShotAt   = @(6990, 7060, 7240, 7340)
+            Expect   = @('stage066 -> stage013', 'vblank=6990 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=7060 drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=7120 drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
             # The dining room's cook: two things to say, the box closes, and the
             # hunter walks on. Control: PSPRECOMP_MHFU_VILLAGE_TALK=0, where the
             # cook speaks the rival hunter's words.

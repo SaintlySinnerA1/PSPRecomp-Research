@@ -6425,6 +6425,19 @@ all six cameras). So the game's own wall tests, the 20 updates out of an aim and
 - States 0x3B, 0x3C, 0x3D are the crouch: a roll or a talk script that ends on cross leaves him in it, and LShift then only sneaks. In a test take the weapon out and
   put it away first.
 
+**The Farm's and the Kitchen's cameras** (2026-12-26). They follow him like Pokke's, but were left out by one word: a camera record's +4 is not its kind (that is +2: 0
+turns, 1 fixed, 2 rail, 3 follows) but how the look point is made: 0 fixed, 1 the offset at +0x38 through the hunter's matrix, 2 his place and the offset at +0x44. +5 is
+how many places it is for. Pokke's word is 0x102, theirs 0x101, with only a height at +0x3C (185 and 135, the Kitchen 145). While the player has turned the view they are
+made the other kind, with that height.
+- Until the mouse moves nothing is written: 2,511 and 2,018 logged views and steps of a walk at either place are the game's own to the last figure.
+- The Farm has five places: two with a camera that follows, one with a rail, two with a fixed one. The game asks 0x08815108 whether he is still in the place of the camera in
+  use, and 0x08815024 for a new one. Once the view is the player's, a camera that follows is never left and any other always; the game takes the eye there itself (15
+  updates), and the turn is set so that the view keeps its heading.
+- On that way the game's look point is between the two cameras' (byte +0x48C of the block): the aim's correction waits, or it would wind up and swing the view after.
+- The dead zone of the look point goes with the angle seen: 6.4 degrees in Pokke and at the Farm, 5.4 in the Kitchen (record +0x50, 1.065 and 0.89).
+- The names over the Felynes in the Kitchen now go with a turn. Its fourth wall is not there: from the front one sees the sky and a black panel, as before.
+- With `save_test` the Farm's west is still shut; `PSPRECOMP_MHFU_PUT` sets the hunter down there.
+
 **The mouse, up to the moment a picture is drawn.** The main loop (0x088590B0) waits for the GE, shows the last picture, sleeps to the next even vblank and sends
 the list built in the pass before (0x08859728); then the pad, the logic and the next list. So a list is drawn two vblanks after its camera took the mouse. At the
 send the picture is now turned on by what the mouse did since: on a hunt what is still waiting for the game's yaw, in town the change of the orbit's turn and
@@ -6447,12 +6460,11 @@ on a last time where their commands are recorded, so each picture has the mouse 
   way, holding the game's pictures to fixed times, was worse than 30 wherever the game needs over 20 ms (a simulation of both; nothing is ever moved for it now).
 - Measured at the game's speed, in a steady turn: crowded Pokke 548 between for 585 of the game's, 17.3 ms apart, 0.56 to 0.65 mrad a ms, 1.2 ms of work more for
   each of the game's; a hunt 345 for 345, 14.9 to 17.9 ms apart; the lower lane 360 for 385. The game's own come as evenly as without, and no time is lost. In 5,300 pictures (Pokke, hall, lower lane, a hunt) none was drawn ahead of its flip, so one kept picture is enough.
-- Only what the mouse turns: the swing behind a runner and the ease after an aim stay at 30. None in menus, aims, scenes, with the glide, or with the mouse still;
-  nor yet at the Farm and in the Kitchen, whose pictures are turned another way.
+- Only what the mouse turns: the swing behind a runner and the ease after an aim stay at 30. None in menus, aims, scenes, with the glide, or with the mouse still.
 - A picture goes no further than 15 degrees from the camera its list was built with (8 up or down), as nothing stands far beside that view. In a flick the game's
   own picture stops a step short of it, so the one between has its room and the steps stay even; the rest comes with the next list. Even steps up to about 290 degrees a second; with one limit
   of 10 degrees for all of it they were uneven from 130, and from 165 there was no picture between.
 - A sign over a head stands nearer to the camera than it looks, and is made for the camera the list was built with: in a fast turn it is a few pixels off, and by
   another few in the picture between.
 
-Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `farm_orbit` and `kitchen_orbit` (control `PSPRECOMP_MHFU_FARM_ORBIT=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).

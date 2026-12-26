@@ -1460,6 +1460,17 @@ public:
             mhfu::map_look_vblank(*runtime_, view.camera ? view.eye : nullptr, view.target, view.hunter ? view.hunter_pos : nullptr);
             mhfu::canteen_vblank(*runtime_, view.camera ? view.eye : nullptr, view.hunter ? view.hunter_pos : nullptr);
             if (float to[3]; mhfu::canteen_take_arrival(to)) teleport({to[0], to[1], to[2]});
+            // PSPRECOMP_MHFU_PUT=vblank:x,y,z;...: puts the hunter there (tests of
+            // places a save cannot walk to).
+            static const char *put = std::getenv("PSPRECOMP_MHFU_PUT");
+            for (const char *p = put; p != nullptr && *p != 0;) {
+                unsigned long long when = 0u;
+                float x = 0.0f, y = 0.0f, z = 0.0f;
+                if (std::sscanf(p, "%llu:%f,%f,%f", &when, &x, &y, &z) == 4 && when == display_frame_ && teleport({x, y, z}))
+                    std::fprintf(stderr, "[mhfu] test: the hunter is put at (%.0f, %.0f, %.0f), vblank %llu\n", x, y, z, when);
+                p = std::strchr(p, ';');
+                if (p != nullptr) ++p;
+            }
         }
         // Living World mode (off unless PSPRECOMP_MHFU_LIVING_WORLD=1).
         if (mhfu::world_enabled()) {

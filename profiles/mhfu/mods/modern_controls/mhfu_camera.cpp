@@ -165,6 +165,12 @@ constexpr std::uint32_t kFollowLookHeight = 0x48u;
 // in every record seen (village, house, hall). The camera's trail moves the
 // look-at with the eye.
 constexpr std::uint32_t kFollowLook = 0x44u;
+// The Farm's and the Kitchen's follow cameras make the look point another way
+// (+0x04 is 1, not 2): the offset at +0x38 through the hunter's matrix, of
+// which only the height (+0x3C) is not 0. While the player has turned the view
+// they are made the other kind, with that height as the offset; until then,
+// and after, they are as the game has them.
+constexpr std::uint32_t kLookMode = 0x4u, kMatrixLook = 0x38u, kAngleFactor = 0x50u;
 constexpr std::uint32_t kPmoMagic = 0x006F6D70u, kPmoVersion = 0x00302E31u;  // "pmo", "1.0"
 struct FollowCamera {
     std::uint32_t record = 0;
@@ -173,9 +179,24 @@ struct FollowCamera {
     float look_height = 0.0f;
     float look_original[3] = {};  // the game's look-at offset
     float look_written[3] = {};
+    bool matrix_look = false;     // the Farm's and the Kitchen's kind
+    float look_saved[3] = {};     // what stood at +0x44 there
     float reach = 1.0f;  // how much of its distance the eye is out (less where something is in the way)
 };
 std::vector<FollowCamera> g_follow;
+// At the Farm and in the Kitchen: whether the player has turned, tilted or
+// zoomed the view since coming there (then the camera is his until he goes),
+// and how many updates the eye still comes in softly at something in the way.
+bool g_own_view = false;
+int g_soft_in = 0;
+bool own_view_stage() { return std::any_of(g_follow.begin(), g_follow.end(), [](const FollowCamera &c) { return c.matrix_look; }); }
+bool follows(std::uint32_t record) { return std::any_of(g_follow.begin(), g_follow.end(), [record](const FollowCamera &c) { return c.record == record; }); }
+// PSPRECOMP_MHFU_FARM_ORBIT=0: there the picture is turned, not the camera, as
+// before 2026-12-26 (the control).
+bool farm_orbit_allowed() {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_FARM_ORBIT"); return !(e != nullptr && *e == '0'); }();
+    return on;
+}
 // Which way the orbit turns the eye for a rising free yaw: a falling free
 // yaw (the mouse moving left) must turn the view left, as the picture turn
 // does. With +1 the eye's heading (atan2(x, z) of the offset) fell with the
@@ -244,8 +265,17 @@ void restore_follow_camera(psprecomp::GuestMemory &m, FollowCamera &c) {
     float look[3];
     for (int k = 0; k < 3; ++k) look[k] = load_float(m, c.record + kFollowLook + 4u * k);
     if (std::memcmp(look, c.look_written, sizeof look) != 0) return;
-    for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowLook + 4u * k, std::bit_cast<std::uint32_t>(c.look_original[k]));
-    std::memcpy(c.look_written, c.look_original, sizeof c.look_original);
+    const float *game = c.matrix_look ? c.look_saved : c.look_original;
+    for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowLook + 4u * k, std::bit_cast<std::uint32_t>(game[k]));
+    std::memcpy(c.look_written, game, sizeof c.look_written);
+    if (c.matrix_look && m.aot_load8(c.record + kLookMode) == 2u) m.aot_store8(c.record + kLookMode, 1u);
+}
+
+// Kind 3 (follows), its look point an offset in x, y and z (+3 is 2) made by
+// the hunter's matrix (+4 is 1), straight above him.
+bool looks_by_matrix(psprecomp::GuestMemory &m, std::uint32_t r) {
+    return farm_orbit_allowed() && (m.aot_load32(r) >> 16u) == 0x203u && m.aot_load32(r + kLookMode) == 0x101u &&
+           load_float(m, r + kMatrixLook) == 0.0f && load_float(m, r + kMatrixLook + 8u) == 0.0f;
 }
 
 // The follow cameras of the stage loaded now, each with the game's own
@@ -264,7 +294,7 @@ bool find_follow_cameras(psprecomp::GuestMemory &m) {
             if (count > 0u && count <= 32u && inside(array, 4u * count))
                 for (std::uint32_t k = 0; k < count; ++k) {
                     const std::uint32_t r = m.aot_load32(array + 4u * k);
-                    if (inside(r, kFollowLookHeight + 4u) && (r & 3u) == 0u && m.aot_load32(r + 4u) == kFollowType) found.push_back(r);
+                    if (inside(r, kAngleFactor + 4u) && (r & 3u) == 0u && (m.aot_load32(r + 4u) == kFollowType || looks_by_matrix(m, r))) found.push_back(r);
                 }
         }
     }
@@ -282,9 +312,17 @@ bool find_follow_cameras(psprecomp::GuestMemory &m) {
             c.record = r;
             std::memcpy(c.original, now, sizeof now);
             std::memcpy(c.written, now, sizeof now);
-            c.look_height = load_float(m, r + kFollowLookHeight);
             for (int k = 0; k < 3; ++k) c.look_original[k] = load_float(m, r + kFollowLook + 4u * k);
             std::memcpy(c.look_written, c.look_original, sizeof c.look_original);
+            if (looks_by_matrix(m, r)) {
+                c.matrix_look = true;
+                std::memcpy(c.look_saved, c.look_original, sizeof c.look_saved);
+                for (int k = 0; k < 3; ++k) c.look_original[k] = load_float(m, r + kMatrixLook + 4u * k);
+                g_own_view = false;   // just loaded
+                std::fprintf(stderr, "[camera] vblank %llu: follow camera 0x%08X looks by the hunter's matrix, height %.0f\n",
+                             static_cast<unsigned long long>(g_vblank), r, c.look_original[1]);
+            }
+            c.look_height = c.look_original[1];
         }
         next.push_back(c);
     }
@@ -546,6 +584,11 @@ bool aim_allowed() {
     return on;
 }
 
+// Whether the town's camera is on its way from another one's place (15 to 31
+// updates): object 2's byte +0x9C.
+bool glides(psprecomp::GuestMemory &m, std::uint32_t block) { return m.aot_load8(block + 0x48Cu) != 0u; }
+bool hunter_position(psprecomp::GuestMemory &m, float out[3]);
+
 // Each follow camera's eye, turned round the hunter from its own heading by
 // the turn; each keeps its own distance, and its own height plus the tilt.
 // Where something drawn is between the hunter and the eye of the camera in
@@ -558,10 +601,20 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt, flo
     // The game's look-at point (last frame's), for the camera in use.
     const std::uint32_t block = m.aot_load32(kActiveCamera);
     const bool have_target = in_ram(block);
-    const float target[3] = {have_target ? load_float(m, block + kTarget) : 0.0f, have_target ? load_float(m, block + kTarget + 4u) : 0.0f,
-                             have_target ? load_float(m, block + kTarget + 8u) : 0.0f};
+    float target[3] = {have_target ? load_float(m, block + kTarget) : 0.0f, have_target ? load_float(m, block + kTarget + 4u) : 0.0f,
+                       have_target ? load_float(m, block + kTarget + 8u) : 0.0f};
     constexpr float kClearance = 40.0f, kNearest = 0.15f, kEaseOut = 0.08f, kRaySide = 28.0f;
     for (FollowCamera &c : g_follow) {
+        if (c.matrix_look && !g_own_view) {   // the game's own view, all of it
+            restore_follow_camera(m, c);
+            c.reach = 1.0f;
+            stage_blocks(m);   // read now, not at the mouse's first move
+            continue;
+        }
+        // On the way from another camera's place the game's look point is
+        // between the two.
+        if (float at[3]; have_target && c.record == in_use && glides(m, block) && hunter_position(m, at))
+            for (int k = 0; k < 3; ++k) target[k] = at[k] + c.look_original[k] + trail[k];
         const float vx = c.original[0], vy = c.original[1] - c.look_height, vz = c.original[2];
         const float distance = std::sqrt(vx * vx + vy * vy + vz * vz) * zoom;
         if (distance < 1.0f) continue;
@@ -587,7 +640,8 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt, flo
             const float hit = smooth_allowed() ? hits[1] : centre;
             if (hit < 1.0f) reach = std::max(kNearest, hit - kClearance / distance);
         }
-        c.reach = reach < c.reach ? reach : c.reach + (reach - c.reach) * (smooth_allowed() ? kEaseOut : 0.12f);
+        const bool soft = c.matrix_look && g_soft_in > 0 && reach < c.reach;   // the first move of the mouse is no jump
+        c.reach = soft ? c.reach + (reach - c.reach) * 0.25f : reach < c.reach ? reach : c.reach + (reach - c.reach) * (smooth_allowed() ? kEaseOut : 0.12f);
         // The trail: the camera's own place lags the hunter's, both its eye
         // and its look-at, so starts and stops ease in and out.
         const float out[3] = {full[0] * c.reach + trail[0], full[1] * c.reach + c.look_height + trail[1], full[2] * c.reach + trail[2]};
@@ -609,7 +663,8 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt, flo
             if (g_aim_side != 0) {
                 // from the eye to the look point, turned by the zone
                 const float vx = c.look_original[0] - full[0] * c.reach, vz = c.look_original[2] - full[2] * c.reach;
-                const float a = kDeadZone * static_cast<float>(g_aim_side), ca = std::cos(a), sa = std::sin(a);
+                const float zone = c.matrix_look ? kDeadZone * load_float(m, c.record + kAngleFactor) / 1.065f : kDeadZone;   // it goes with the angle seen
+                const float a = zone * static_cast<float>(g_aim_side), ca = std::cos(a), sa = std::sin(a);
                 lead[0] = vx * ca + vz * sa - vx;
                 lead[1] = vz * ca - vx * sa - vz;
             }
@@ -618,7 +673,9 @@ void orbit_follow_cameras(psprecomp::GuestMemory &m, float turn, float tilt, flo
                                c.look_original[2] + trail[2] + (fix ? lead[1] + g_look_fix[2] : 0.0f)};
         for (int k = 0; k < 3; ++k) m.aot_store32(c.record + kFollowLook + 4u * k, std::bit_cast<std::uint32_t>(look[k]));
         std::memcpy(c.look_written, look, sizeof look);
+        if (c.matrix_look) m.aot_store8(c.record + kLookMode, 2u);
     }
+    if (g_soft_in > 0) --g_soft_in;
 }
 
 // The game's offsets back (the orbit switched off while the stage is loaded).
@@ -993,6 +1050,25 @@ void scale_levels(psprecomp::GuestMemory &m) {
 // at each update; this gives the same answer.
 constexpr std::uint32_t kPicksCamera = 0x08815024u;   // (cameras): 1 when he is in a zone; the record goes to +0xA90
 psprecomp::Runtime::RecompiledFunction g_picks_camera = nullptr;
+// Once the player has turned the view at the Farm, the camera that follows
+// him stays with him everywhere there. The game asks whether he has left the
+// place of the camera in use (kLeft), and if so picks anew: a camera that
+// follows is never left, any other always, and the nearest that follows is
+// picked. The game takes the eye there itself.
+constexpr std::uint32_t kKeepsCamera = 0x08815108u;   // (cameras, record, 1 to enter or 2 to stay): 0 if he is in its place
+psprecomp::Runtime::RecompiledFunction g_keeps_camera = nullptr;
+bool keeps_own_view(psprecomp::GuestMemory &m, std::uint32_t cameras) {
+    return g_own_view && in_ram(cameras) && in_ram(m.load32(cameras + kStageCameras)) && own_view_stage() &&
+           m.load32(kCameraZones + kCameraZonesPart) == m.load32(cameras + kStageCameras) && g_vblank - g_last_update < 12u;
+}
+void keeps_camera_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (ctx.gpr[6] == 2u && keeps_own_view(runtime.memory(), ctx.gpr[4])) {
+        ctx.gpr[2] = follows(ctx.gpr[5]) ? 0u : 2u;
+        ctx.pc = ctx.gpr[31];
+        return;
+    }
+    g_keeps_camera(runtime, ctx);
+}
 void picks_camera_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     static const bool zones = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_ZONES"); return e != nullptr && *e == '1'; }();
     const std::uint32_t cameras = ctx.gpr[4];
@@ -1006,6 +1082,21 @@ void picks_camera_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &
             ctx.pc = ctx.gpr[31];
             return;
         }
+    }
+    if (keeps_own_view(runtime.memory(), cameras)) {
+        psprecomp::GuestMemory &m = runtime.memory();
+        std::uint32_t nearest = 0u;
+        float at[3], least = 0.0f;
+        const bool known = hunter_position(m, at);
+        for (const FollowCamera &c : g_follow) {
+            const std::uint32_t place = m.load32(c.record + 0x18u);   // its corner
+            const float away = known && in_ram(place) ? std::hypot(load_float(m, place + 0x20u) - at[0], load_float(m, place + 0x28u) - at[2]) : 1.0e9f;
+            if (nearest == 0u || away < least) { nearest = c.record; least = away; }
+        }
+        m.store32(cameras + kRecordInUse, nearest);
+        ctx.gpr[2] = 1u;
+        ctx.pc = ctx.gpr[31];
+        return;
     }
     g_picks_camera(runtime, ctx);
 }
@@ -1331,6 +1422,21 @@ void wait_for_aim(psprecomp::GuestMemory &m, std::uint32_t camera, std::int32_t 
     m.store8(camera + kFollowsIn, 3u);
 }
 
+// The camera comes to him from another one's place (a rail, a fixed one): the
+// view keeps the heading and the tilt it has on the screen.
+void keep_heading(psprecomp::GuestMemory &m, std::uint32_t record) {
+    const std::uint32_t block = m.aot_load32(kActiveCamera);
+    const auto c = std::find_if(g_follow.begin(), g_follow.end(), [record](const FollowCamera &f) { return f.record == record; });
+    if (!in_ram(block) || c == g_follow.end()) return;
+    const float x = load_float(m, block + 0xB40u) - load_float(m, block + 0xB50u), y = load_float(m, block + 0xB44u) - load_float(m, block + 0xB54u),
+                z = load_float(m, block + 0xB48u) - load_float(m, block + 0xB58u);
+    if (!(std::hypot(x, z) > 1.0f)) return;
+    const float more = kOrbitYawSign * (std::atan2(x, z) - std::atan2(c->original[0], c->original[2])), up = std::atan2(y, std::hypot(x, z)) - follow_elevation(*c);
+    g_free_yaw = std::remainder(g_free_yaw + more, 2.0f * kPi);
+    g_shown_yaw = std::remainder(g_shown_yaw + more, 2.0f * kPi);
+    g_free_pitch += up;
+    g_shown_pitch += up;
+}
 void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     const bool gap = g_vblank - g_last_update > 12u;
     g_last_update = g_vblank;
@@ -1363,20 +1469,31 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         // camera starts again from the game's view, as a hunt's does in a
         // new area.
         if (const std::uint32_t zone = m.aot_load32(kCameraZones); zone != g_zone_record) {
-            if (g_zone_record != 0u) g_free_yaw = g_free_pitch = g_shown_yaw = g_shown_pitch = 0.0f;
+            if (g_own_view && follows(zone)) keep_heading(m, zone);
+            else if (g_zone_record != 0u) g_free_yaw = g_free_pitch = g_shown_yaw = g_shown_pitch = 0.0f;
             g_zone_record = zone;
             g_trail_on = false;
             g_look_fix[0] = g_look_fix[2] = 0.0f;
             g_aim_have = false;
             g_aim_side = 0;
         }
-        if (g_orbit_wanted && orbit_allowed() && find_follow_cameras(m)) {
+        const bool found = g_orbit_wanted && orbit_allowed() && find_follow_cameras(m), own_stage = found && own_view_stage();
+        if (!own_stage) g_own_view = false;
+        else if (!g_own_view && (std::fabs(g_free_yaw) >= 0.01f || std::fabs(g_free_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f)) {
+            g_own_view = true;
+            g_soft_in = 20;
+            g_trail_on = false;
+            std::fprintf(stderr, "[camera] vblank %llu: the view is the player's now\n", static_cast<unsigned long long>(g_vblank));
+        }
+        // The Farm has places with a camera on a rail or a fixed one: there the
+        // picture is turned until the camera has come to him (keeps_camera_hook).
+        if (found && (!own_stage || follows(m.aot_load32(kCameraZones)))) {
             g_orbit_on = true;
             g_orbit_elevation = follow_elevation(*active_follow(m));
             // The camera's place trails the hunter's (smooth only).
             float trail[3] = {0.0f, 0.0f, 0.0f};
             float at[3];
-            if (smooth_allowed() && hunter_position(m, at)) {
+            if (smooth_allowed() && !(own_stage && !g_own_view) && hunter_position(m, at)) {
                 const float jump = std::hypot(at[0] - g_trail_at[0], at[2] - g_trail_at[2]);
                 if (!g_trail_on || jump > kTrailJump || std::fabs(at[1] - g_trail_at[1]) > kTrailJump) std::memcpy(g_trail_at, at, sizeof at);
                 g_trail_on = true;
@@ -1444,7 +1561,7 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         const std::uint32_t block = m.aot_load32(kActiveCamera);
         const FollowCamera *c = active_follow(m);
         float at[3];
-        if (c != nullptr && c->record == m.aot_load32(kCameraZones) && in_ram(block) && hunter_position(m, at)) {
+        if (c != nullptr && c->record == m.aot_load32(kCameraZones) && !(c->matrix_look && !g_own_view) && in_ram(block) && !glides(m, block) && hunter_position(m, at)) {
             for (int k = 0; k < 3; k += 2) {   // across the ground: the height is right
                 const float want = at[k] + c->look_original[k] + g_trail_used[k];   // the hunter, as the game should aim
                 const float got = load_float(m, block + kTarget + 4u * k);
@@ -1530,6 +1647,11 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     if (g_eye_copied != nullptr) {
         runtime.register_function(kEyeCopied, &eye_copied_hook, "mhfu_camera_eye_hook");
         runtime.set_guest_hook(kEyeCopied, true);
+    }
+    g_keeps_camera = runtime.function_at(kKeepsCamera);
+    if (g_keeps_camera != nullptr) {
+        runtime.register_function(kKeepsCamera, &keeps_camera_hook, "mhfu_camera_keeps_hook");
+        runtime.set_guest_hook(kKeepsCamera, true);
     }
     g_picks_camera = runtime.function_at(kPicksCamera);
     if (g_picks_camera != nullptr) {
