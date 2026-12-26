@@ -571,6 +571,79 @@ Exit 0 means every selected candidate case passed, 1 means at least one
 route failed even if unchanged, and 2 from the Node tool means invalid or
 incomparable evidence. Keep logs, input records and reports private.
 
+### Camera regression and projection coverage
+
+Use the MHFU [camera probes](../profiles/mhfu/test/camera_probes.ps1)
+from a child PowerShell. Set up the private `RECOMP_LOCAL` game list as for
+other regressions. Set `$runs` to its MHFU runs directory and `$work` to
+the matching prepared US v1.01 workspace. Use a fresh tag per case. Pass
+`-Exe` to select a build or use the executable in the game list.
+
+```powershell
+$probe = 'profiles/mhfu/test/camera_probes.ps1'
+pwsh -NoProfile -File $probe -Case corner -Tag check
+pwsh -NoProfile -File $probe -Case wide -Tag check
+pwsh -NoProfile -File $probe -Case moon -Tag check -Work $work -Trace
+pwsh -NoProfile -File $probe -Case moon -Tag original -Work $work -Trace -Control
+node profiles/mhfu/tools/camera_report.js $runs --corner check-camera_corner --wide check-wide_view
+node profiles/mhfu/tools/projection_coverage.js $work $runs check-field_monoblos original-field_monoblos
+ctest --test-dir build/mhfu -R 'camera_report|projection_coverage' --no-tests=error
+```
+
+The runner copies the test saves, disables the window, audio and real
+input, and reuses the profile scenarios. Corner and wide need
+`save_trained`. For the bow it replaces the window-only key script with
+Triangle and R at the same times, so use the original windowed regression
+to exercise PC bindings. Moon uses `save_cleared36` and the field_monoblos
+hunt bot with its existing movement assists. These are camera tests.
+The runner does not evaluate the original combat assertions. Keep all
+logs and reports private, especially PC traces with guest memory strings.
+
+**Reading the camera report.** Either tag can be used alone. Both the
+windowed and headless DX12 log pairs must have a matching US boot hash,
+exact stop, full present count and complete GE work. Exit 0 means pass,
+1 means a camera check failed and 2 means invalid evidence or arguments.
+The thresholds below are regression tolerances for these specific shots.
+
+- Corner requires a stationary hunter by the tent in area 98 and paired
+  yaw and drawn samples every two VBlanks from 14390 through 14758.
+  Unwrap the 16-bit angles over the scripted turn from 14400 to 14714.
+  Flag camera takeover, three nearly still steps in a row, over 10°
+  of net mismatch, any heading step over 6° or an outward eye move
+  over 100 world units. Classify inward motion by horizontal distance
+  to the hunter and measure the full 3D step. Fast inward moves can
+  keep the wall out of view. The `release` field is the step at 14710.
+- Wide checks every ten VBlanks from 13700 through 14390. The hunt
+  should start at 65°, settle to 50° during aim and return to 65°.
+  Use `--fov 58` for a 58° recording. Check the stable intervals within
+  0.2°, transition direction, at least 50 units of eye travel during aim,
+  and return within ten units and 1° of the original view. `-Control`
+  disables the wider angle or, for corner, disables easing. Those two
+  controls should fail their respective checks.
+
+The camera log describes the previous game update. It can catch a frozen
+drawn heading behind a changing yaw. It cannot establish final pixel
+placement, crosshair alignment, presentation-time turns or input latency.
+
+**Reading the coverage report.** Pass just `$work` for a static inventory
+or append a runs directory and one or more log names without extensions.
+The tool checks the 298 prepared images and finds direct calls to the
+projection builder. Reports separate a loaded image, an observed caller
+and a logged FOV override. An absent marker cannot rule out execution.
+The projection hook logs only the first override per return address.
+
+For dispatch evidence, `-Trace` sets `PSPRECOMP_TRACE_PC` and
+`PSPRECOMP_COUNT_PC` to `0x088144B4` and `PSPRECOMP_COUNT_PC_ARGS` to
+100000. This is slower. `trace` counts ordinary dispatch records and
+`chain` counts chained attempts. One call can appear in both. The main
+executable's usual projection is separate. `unattributed` is the counter
+remainder without caller records, or null without a counter. Same-unit
+jumps can be invisible. Stage names are the overlays resident at the
+event. An observed address does not establish how the effect looked.
+The default command reports gaps with exit 0. Use `--require-all` for
+exit 1 when any overlay caller is still unobserved. Invalid evidence
+returns 2. See research queue #35 and #36 for controls and limitations.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

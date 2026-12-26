@@ -23,6 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Camera verification (2026-12-25).** [Check a turn, aim and effect coverage](docs/TESTING.md#camera-regression-and-projection-coverage)
+with recorded or headless MHFU runs. The corner and bow controls
+distinguish frozen views, wall jumps and missed FOV changes. The
+Monoblos probe reached one of seven overlay projection sites at both
+50° and 58°. See research queue #35 and #36.
+
 **Navigation reports (2026-12-25).** [Replay and compare walks](docs/TESTING.md#navigation-regression-reports)
 with copied saves. The reporter checks stage loads and hunter positions
 against the script and flags unsupported success messages. See #34

@@ -1103,3 +1103,81 @@ Private evidence in the research worktree is under `build/live33` in
 log pairs and input records are under `mhfu` with tags `nav34a` and
 `nav34b`. To isolate an issue, select its case and read the first
 failed leg and diagnostic frames, then compare against a fresh run.
+
+### 35. Camera regression analyzer (done 2026-12-25, 457513e)
+
+[Run the camera probes](TESTING.md#camera-regression-and-projection-coverage)
+against a private MHFU build or point the analyzer at existing regression
+logs. It checks the heading and eye actually reported by the camera,
+including the previous update's view when the requested yaw changes.
+No changes to gameplay, camera hooks, presenting or the original scenarios.
+
+**Turn control.** The tent turn requested 359.82° and drew 358.68°.
+Restoring zone cameras left the input turn intact but the drawn view
+turned 0°. The 3D step at VBlank 14710 was 23.43 units with easing
+and 217.33 without. A 349.41-unit inward correction at 14548 passed
+in both. Classify inward versus outward by the horizontal radius about
+the stationary hunter, then measure displacement in three dimensions.
+This is a different measurement from the eye's distance to the moving
+look point.
+
+**Aim control.** The 65° hunt view settled at 50° during aim and
+returned to 65°. The 58° recording also passed with its own expectation.
+Disabling widening held all three readings at 50°. A separate control
+kept the key script but disabled the window. The log showed key presses
+without the bow moving. The headless runner sends Triangle and R to the
+guest instead. In the passing test the eye moved 187.19 units during
+aim and returned to the original coordinates. Keep the PC regression
+for window input. Neither test proves crosshair placement or final
+presentation timing. The report should not be used to measure the
+late turn in the renderer.
+
+**For Opus.** Use `-Case corner` for changes to wall handling and
+`-Case wide` after aim or FOV changes. Both commands run without a
+window. To replay the original windowed controls use
+`node profiles/mhfu/tests/camera_report.js RUNS`. Private examples
+are in `build/live35/camera.json` in the research checkout.
+
+### 36. Effect projection coverage (done 2026-12-25, 457513e)
+
+[Inventory and trace](TESTING.md#camera-regression-and-projection-coverage)
+direct overlay calls to 0x088144B4. Of 298 prepared US v1.01 images,
+two have matching calls. The log uses the return address, eight bytes
+after the call. The regular main return at 0x088145DC is separate.
+
+| Resident image | Return addresses | Evidence |
+| --- | --- | --- |
+| lobby_task | 0x09AF9374 | Literal angle. The lobby task gives way to game_task on departure. |
+| game_sub | 0x09C6CF9C, 0x09CBD48C, 0x09CC2BF4, 0x09CCAFD8 | Literal angle. No confirmed dispatch in the probes. |
+| game_sub | 0x09CC0E3C | Angle via f23. Confirmed in stage 047 during field_monoblos. |
+| game_sub | 0x09CC1118 | Alternate path through the same routine. No confirmed dispatch. |
+
+**Matched control.** The effect identified by Opus as the moon's glow
+reached 0x09CC0E3C at both 58° and 50°. Only the wide run logged an
+override at VBlank 17130, matching two earlier recordings. Each traced
+run gave 2,144 chained attempts and 2,144 ordinary trace records for
+the site. These can be the same work. Count the site once. The other
+six remain unobserved. A resident image, the main return or a counter
+without a return address cannot establish coverage.
+
+**A lead for the second branch.** In game_sub at 0x09CC0D98 the routine
+loads 50° into f23. The loop reads a flags word at 0x09CC0DE8.
+Bit 0 takes an earlier path. With that clear, bit 1 selects the
+observed call at 0x09CC0E34. With both clear, bit 2 selects 0x09CC1110.
+I checked all eight low-bit combinations against the branch instructions,
+including their delay slots. Values 2 and 6 take the observed path.
+These calls are mutually exclusive in one iteration. For a targeted replay,
+look for an effect record whose low three bits equal 4. Its visual
+identity is still unknown. No effect flags were edited.
+
+**Verification.** Eighteen fresh headless diagnostic runs reached
+343,800 VBlanks across 47e783b and f545e60. This includes deliberate
+failures and early runs before the projection hook was available.
+The three reusable commands reproduced all expected positive cases.
+The six runs on 47e783b predate the hook. The other twelve used f545e60.
+Run `node profiles/mhfu/tests/projection_coverage.js WORK RUNS ON OFF`
+with two traced Monoblos tags, wider first. See `build/live35/moon.json`,
+`coverage.json` and `earlier.json` locally. Strict coverage returned 1
+for the six gaps. Tests reject wrong overlay owners and malformed or
+incomplete evidence. CTest passed 48/48 MHFU, 43/43 Coded Arms,
+49/49 twice on the host and 11/11 focused tests without write watching.
