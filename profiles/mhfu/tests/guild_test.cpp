@@ -232,6 +232,15 @@ void shared_with_the_game() {
     field.parties[0].hunt.health = 700;
     guild_release(field, 0);
     check(field.parties[0].hunt.by == GuildHunt::By::Guild && field.parties[0].hunt.found_at > field.time && field.parties[0].hunt.health == 700, "the background goes on from there");
+    // Seen at home (in the Guild Hall), nobody of theirs sets off; after that they do.
+    Guild seen = out(11u);
+    guild_end(seen, 0, true, "a test", kQuiet);
+    guild_told(seen, 0);
+    seen.parties[0].seen_until = seen.time + 40000;
+    guild_pass(seen, 39990, false, kQuiet);
+    check(seen.parties[0].state == PartyState::Home, "nobody is on a quest and at the table at once");
+    guild_pass(seen, 60, false, kQuiet);
+    check(seen.parties[0].state == PartyState::Out, "and once out of sight they go");
     // Three carts end it, whoever they were.
     Guild lost = out(12u);
     lost.parties[0].hunt.by = GuildHunt::By::Field;

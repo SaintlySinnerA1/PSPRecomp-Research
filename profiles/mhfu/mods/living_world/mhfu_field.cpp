@@ -10,6 +10,7 @@
 #include "nav/nav_grid.hpp"
 #include "psprecomp/guest_memory.hpp"
 #include "psprecomp/runtime.hpp"
+#include "safe_file.hpp"
 #include "vcs_profile.hpp"
 
 #include <algorithm>
@@ -20,7 +21,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <future>
 #include <map>
 #include <set>
@@ -292,6 +292,10 @@ struct PartyHere {
     float pace = 1.0f;            // 1 its slowest, less in a rage
     bool on_screen = false;
     bool crossing = false;        // seen looking for it, theirs is not on this quest
+    // Which hunt of theirs this is, and in which of the world's regions.
+    long long started = -1;
+    int target = -1, region = 0;
+    bool left_behind = false;     // the player went to another region, and their monster stayed in this one
 };
 
 struct Blow { std::uint32_t victim, owner, attack; float x, z; };
@@ -303,6 +307,9 @@ std::vector<Blow> g_blows;
 std::vector<Shot> g_shots;                // theirs, in the air
 std::vector<std::uint32_t> g_seen;        // who the monsters see beside the player, three at most
 std::map<std::uint32_t, int> g_known;     // monsters: vblanks since first seen alive
+std::map<std::uint32_t, int> g_most;      // and the most health each has had
+int g_region = -1;
+bool g_torn = false;                      // the quest's objects are freed, though its program still runs
 bool g_watching = false;                  // the camera is on one of them (test)
 float g_watch_yaw = 0;
 long long g_vblank = 0;                   // on this quest
@@ -656,6 +663,7 @@ GuildHunter *guild_hunter(Guild &g, int id) {
     for (GuildHunter &h : g.hunters) if (h.id == id) return &h;
     return nullptr;
 }
+void out_of_sight(Guild &g, PartyHere &here);
 GuildParty *guild_party(Guild &g, int id) {
     for (GuildParty &p : g.parties) if (p.id == id) return &p;
     return nullptr;
@@ -731,6 +739,8 @@ void quest_over(GuestMemory &m) {
     g_shots.clear();
     g_seen.clear();
     g_known.clear();
+    g_most.clear();
+    g_region = -1;
     g_ground.revision = 0u;
     g_vblank = 0;
     g_area = -1;
@@ -739,29 +749,92 @@ void quest_over(GuestMemory &m) {
 // ---- The hunt, shared with the guild --------------------------------------
 int health_of(const GuestMemory &m, std::uint32_t monster) { return static_cast<std::int16_t>(m.load16(monster + kObjHp)); }
 
+// PSPRECOMP_MHFU_FIELD_HUNTS=0 (a control, as it was before 2026-12-25): a party
+// keeps the monster it first had, whatever it hunts now and wherever the player
+// has gone, and a wounded monster's health counts as all it has.
+bool hunts_kept_apart() {
+    static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_HUNTS"); return v != nullptr && *v == '0'; }();
+    return !off;
+}
+// Another region: other animals in the same objects. The parties and theirs
+// stay behind; the background goes on with their hunts.
+void region_left(GuestMemory &m, Guild &g) {
+    for (PartyHere &here : g_parties) {
+        out_of_sight(g, here);
+        if (here.monster == 0u) continue;
+        here.left_behind = here.health > 0;   // not if it is dead or caught already
+        here.monster = 0u;
+        here.area = -1;
+        here.coming = here.part = 0;
+        guild_release(g, here.party);
+        std::fprintf(stderr, "[field] vblank %lld: party %d and its monster stay in the region the player left\n", g_vblank, here.party);
+    }
+    for (FieldHunter &h : g_here) if (h.doing != Do::Pose) away(m, h);
+    g_most.clear();
+    g_known.clear();
+}
+int all_health(const GuestMemory &m, std::uint32_t o) {
+    return hunts_kept_apart() ? std::max({world_monster_max(o), g_most[o], health_of(m, o), 1}) : std::max(1, health_of(m, o));
+}
+
 // Which parties are on this map, and whose monster this quest has.
 void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
-    for (const std::uint32_t o : f.monsters) if (health_of(m, o) > 0) ++g_known[o];
+    const auto gone = [&](const auto &e) { return std::find(f.monsters.begin(), f.monsters.end(), e.first) == f.monsters.end(); };
+    std::erase_if(g_most, gone);   // another one may come to lie at the same place
+    std::erase_if(g_known, gone);
+    for (const std::uint32_t o : f.monsters)
+        if (const int hp = health_of(m, o); hp > 0) {
+            ++g_known[o];
+            g_most[o] = std::max(g_most[o], hp);
+        }
+    if (const int region = world_region(); hunts_kept_apart() && region != g_region) {
+        if (g_region >= 0) region_left(m, g);
+        g_region = region;
+    }
+    // Home since, and out again: another hunt, and not the monster of the last.
+    for (PartyHere &here : g_parties) {
+        const GuildParty *p = guild_party(g, here.party);
+        if (!hunts_kept_apart() || p == nullptr || p->state != PartyState::Out || (here.started == p->hunt.started && here.target == p->hunt.target)) continue;
+        std::fprintf(stderr, "[field] vblank %lld: party %d is on another hunt now, after %s\n", g_vblank, here.party, guild_hunt_text(p->hunt).c_str());
+        const int party = here.party;
+        here = PartyHere{};
+        here.party = party;
+        here.started = p->hunt.started;
+        here.target = p->hunt.target;
+        here.region = g_region;
+    }
     for (const GuildParty &p : g.parties) {
         if (p.state != PartyState::Out || guild_targets()[static_cast<std::size_t>(p.hunt.target)].map != map) continue;
         if (std::none_of(g_parties.begin(), g_parties.end(), [&](const PartyHere &o) { return o.party == p.id; })) {
             PartyHere here;
             here.party = p.id;
+            here.started = p.hunt.started;
+            here.target = p.hunt.target;
+            here.region = g_region;
             g_parties.push_back(here);
             std::fprintf(stderr, "[field] party %d is on this map, after %s, in area %d\n", p.id, guild_hunt_text(p.hunt).c_str(), p.hunt.area);
         }
     }
     for (PartyHere &here : g_parties) {
         GuildParty *p = guild_party(g, here.party);
-        if (p == nullptr || p->state != PartyState::Out || here.monster != 0u) continue;
-        const int kind = guild_targets()[static_cast<std::size_t>(p->hunt.target)].kind;
+        if (p == nullptr || here.monster != 0u || here.region != g_region) continue;
+        // Slain by them while the player was in another region: so it is on the way back.
+        const bool slain = here.left_behind && p->state != PartyState::Out && p->won && here.started == p->hunt.started;
+        const GuildTarget &target = guild_targets()[static_cast<std::size_t>(std::max(0, p->hunt.target))];
+        if ((p->state != PartyState::Out && !slain) || target.map != map) continue;
+        const int kind = target.kind;
         for (const std::uint32_t o : f.monsters) {
             if (m.load8(o + kObjKind) != kind || g_known[o] < 120 || health_of(m, o) <= 0) continue;
             if (std::find(f.captured.begin(), f.captured.end(), o) != f.captured.end()) continue;
+            if (hunts_kept_apart() && m.load8(o + kObjArea) == 255u) continue;   // kept out of the field: this region's is dead
             if (std::any_of(g_parties.begin(), g_parties.end(), [&](const PartyHere &q) { return q.monster == o; })) continue;
             here.monster = o;
-            here.full = health_of(m, o);
+            here.full = all_health(m, o);
             here.area = -1;
+            here.left_behind = false;
+            if (slain) { here.health = 1; break; }   // share_hunt does the rest
+            // One animal: it has the wounds of both, not the one's on top of the other's.
+            if (hunts_kept_apart()) p->hunt.health = std::clamp(health_of(m, o) * guild::kFull / here.full, 1, p->hunt.health);
             here.health = p->hunt.health;
             const int now = std::max(1, here.full * p->hunt.health / guild::kFull);
             m.store16(o + kObjHp, static_cast<std::uint16_t>(now));
@@ -883,7 +956,15 @@ void take_blows(GuestMemory &m, Guild &g) {
                 h.pushed = lance(h.weapon->kind) ? 6 : 14;
                 h.safe = 40;
                 h.counters = true;
-                if (!out) continue;
+                if (out) {   // too much for it: carted, once
+                    h.pushed = 0;
+                    h.counters = false;
+                    start(h, Do::Fallen);
+                    play(h, kThrown);
+                    h.facing = std::atan2(-dx, -dz);
+                    h.safe = 1000;
+                }
+                continue;
             }
             // A glancing one leaves no wound: the better the hunter, the more of
             // them, but for a monster it can read (then it is up to its feet).
@@ -1073,6 +1154,7 @@ struct Watched {
 };
 std::map<std::uint32_t, Watched> g_watched;
 
+bool g_book_held = false;
 std::filesystem::path book_file() { return world_save_folder() / "moves.txt"; }
 void open_book() {
     static bool open = false;
@@ -1083,26 +1165,17 @@ void open_book() {
         moves_read(
 #include "mhfu_moves.inc"
             , g_book);
-        if (std::ifstream in(book_file(), std::ios::binary); in) {
-            std::ostringstream text;
-            text << in.rdbuf();
-            moves_read(text.str(), g_book);
-        }
+        g_book_held = vcs::read_kept(book_file(), [](const std::string &text) { return moves_read(text, g_book); }) == vcs::Kept::Held;
     }
     g_book.changed = false;
     std::fprintf(stderr, "[moves] %zu attacks known\n", g_book.moves.size());
 }
 void save_book() {
-    if (!g_book.changed) return;
-    std::error_code ec;
-    std::filesystem::create_directories(book_file().parent_path(), ec);
-    const std::filesystem::path temp = book_file().string() + ".tmp";
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        out << moves_write(g_book);
-        if (!out) return;
+    if (!g_book.changed || g_book_held) return;
+    if (std::string why; !vcs::write_kept(book_file(), moves_write(g_book), &why)) {
+        std::fprintf(stderr, "[moves] moves.txt was not written: %s\n", why.c_str());
+        return;
     }
-    std::filesystem::rename(temp, book_file(), ec);
     g_book.changed = false;
     std::fprintf(stderr, "[moves] %zu attacks known, saved\n", g_book.moves.size());
 }
@@ -1546,7 +1619,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
             if (!any) out_of_sight(g, here);
             continue;
         }
-        const bool same = by_day(f.area) == hunt.area;
+        const bool same = by_day(f.area) == hunt.area && here.region == g_region;
         const bool now = same && g.time >= hunt.found_at && (here.monster == 0u || here.area == f.area);
         if (now && !here.on_screen) {
             here.on_screen = true;
@@ -1613,6 +1686,24 @@ void test_party(Guild &g) {
             h.potions = own < guild::kFull ? 0 : guild::kPotions;
             h.back_at = h.hurt_until = 0;
         }
+}
+
+// PSPRECOMP_MHFU_FIELD_AGAIN="V,target,area" (test): at vblank V of the quest that
+// party has lost, and is out again after another.
+void test_again(Guild &g) {
+    static const char *text = std::getenv("PSPRECOMP_MHFU_FIELD_AGAIN");
+    int when = 0, target = 0, area = 0;
+    if (text == nullptr || std::sscanf(text, "%d,%d,%d", &when, &target, &area) != 3 || g_vblank != when || target < 0 || target >= static_cast<int>(guild_targets().size())) return;
+    GuildParty &p = g.parties.front();
+    guild_end(g, p.id, false, "a test", guild_note());
+    p.state = PartyState::Out;
+    p.hunt = GuildHunt{};
+    p.hunt.target = target;
+    p.hunt.area = area;
+    p.hunt.health = guild::kFull;
+    p.hunt.started = p.hunt.found_at = g.time;
+    p.hunt.moves_at = g.time + 100000;
+    for (GuildHunter &h : g.hunters) if (h.party == p.id) h.along = true;
 }
 
 // PSPRECOMP_MHFU_FIELD_TEST="V:x,z,facing,class,rarity,motion/N;...": from vblank
@@ -1897,7 +1988,17 @@ void install_field_hooks(psprecomp::Runtime &rt) {
         }, "mhfu_field_hunter_at");
         rt.set_guest_hook(kHunterAt, true);
     }
-    before_objects_are_freed([](GuestMemory &m) { for (const FieldHunter &h : g_here) unlink_body(m, h.body.obj); });
+    // At a quest's end the game frees its objects and motions while its program
+    // still runs for the results: nothing of ours may look at them after that.
+    // PSPRECOMP_MHFU_FIELD_END=0 (a control): we go on, as before 2026-12-25.
+    before_objects_are_freed([](GuestMemory &m) {
+        for (const FieldHunter &h : g_here) unlink_body(m, h.body.obj);
+        static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_END"); return v == nullptr || *v != '0'; }();
+        if (!on || g_vblank <= 0) return;
+        std::fprintf(stderr, "[field] vblank %lld: the game frees the quest's objects\n", g_vblank);
+        g_torn = true;
+        quest_over(m);
+    });
 }
 
 void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
@@ -1905,8 +2006,10 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     GuestMemory &m = rt.memory();
     if (!f.hunt) {
         if (g_vblank > 0) quest_over(m);
+        g_torn = false;
         return;
     }
+    if (g_torn) return;
     if (f.hunter == 0u || f.area < 0) return;
     ++g_vblank;
     g_player = f.hunter + 0x40u;
@@ -1929,6 +2032,7 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     const int map = map_of(f.area);
     if (g != nullptr) {
         test_party(*g);
+        test_again(*g);
         if (map >= 0) build_bodies(rt, *g, map);
         meet_parties(m, f, *g, map);
         share_hunt(m, f, *g);
@@ -1938,7 +2042,7 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     const bool wanted = std::any_of(g_here.begin(), g_here.end(), [](const FieldHunter &h) { return h.doing != Do::Away; }) ||
                         (g != nullptr && std::any_of(g_parties.begin(), g_parties.end(), [&](const PartyHere &p) {
                             const GuildParty *q = guild_party(*g, p.party);
-                            return q != nullptr && q->state == PartyState::Out && q->hunt.area == by_day(f.area);
+                            return q != nullptr && q->state == PartyState::Out && q->hunt.area == by_day(f.area) && p.region == g_region;
                         }));
     if (g_here.empty() || g_area_for < 45 || !wanted || !look_at_ground(f)) return;
     hook_blows(rt);

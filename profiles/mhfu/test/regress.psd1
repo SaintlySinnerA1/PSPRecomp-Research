@@ -131,6 +131,37 @@
             TimeoutMin = 20
         }
         @{
+            # Files the disk lost (save_lost: the game's save all zeros, the
+            # hunters' and the world's histories cut after 200 bytes; the copies
+            # before, .old, are whole): everything comes back from the copies, and
+            # the quest's end saves as ever. Control: the build of 2026-12-25
+            # before host/platform/safe_file.cpp starts with making a new character.
+            Name     = 'save_lost'
+            Stop     = 18000
+            FromSave = 'save_lost'
+            Script   = '@timeup_buttons.txt'
+            Walk     = '@abandon_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_QUEST_TIME = '20'; PSPRECOMP_MHFU_LIVING_WORLD = '1' }
+            ShotAt   = @(4500, 17900)
+            Expect   = @('MHP2NDG.BIN is empty; the save before it is used', 'read from the copy before \(guild.txt was lost or damaged\): 9 hunters', 'world save loaded \(1 monsters\) from the copy before',
+                         'wrote MHP2NDG.BIN \(1483008 bytes\)', '\[ovl\] task: game_task -> lobby_task')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'edit_task', 'NOT written', 'was not written')
+            TimeoutMin = 20
+        }
+        @{
+            # The game's save is not there at all, only the copy before it
+            # (save_gone): that one is put back in its place. Control: the build
+            # before finds no save and makes a new character.
+            Name     = 'save_gone'
+            Stop     = 5000
+            FromSave = 'save_gone'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            ShotAt   = @(4950)
+            Expect   = @('MHP2NDG.BIN is gone; the save before it is used', '\[ovl\] task: cont_task -> lobby_task')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'edit_task')
+            TimeoutMin = 10
+        }
+        @{
             # Time up: the Elder quest with 20 s left (test switch) fails in
             # camp: QUEST FAILED, two score pages (cross each), save Yes, village.
             Name     = 'timeup'
@@ -1060,6 +1091,25 @@
             TimeoutMin = 15
         },
         @{
+            # Who sits in the Guild Hall is at home. A party that left between
+            # the load and the player's first step in here is not at the table
+            # (6 and 7 are, in the place of 4 and 5), and one whose next quest is
+            # due waits while the player is here. Control: the build before
+            # 2026-12-25's saves, hunters 4 and 5 sit there and are in the
+            # Desert, and party 0 sets off from its seats at 3620 s.
+            Name     = 'hall_seats'
+            Stop     = 20000
+            FromSave = 'save_cleared1'
+            Script   = '@hall_lively_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4640,5460'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+            ShotAt   = @(8150, 19950)
+            Expect   = @('at 3510 s: party 1 \(2\) sets off[\s\S]*record 8 in the hall is hunter 6,[\s\S]*record 9 in the hall is hunter 7,[\s\S]*party 0 would go now, but sits in the hall')
+            Forbid   = @('at 36\d\d s: party 0 \(3\) sets off', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # The guild's list on the hall's wall after 100 hours: square opens
             # it, right turns to those who left and those who died, cross closes
             # it. Control: PSPRECOMP_MHFU_GUILD_LIVES=0, where nobody goes.
@@ -1278,6 +1328,76 @@
                          'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there.*the player watched',
                          "(?s)(hunter \d puts the weapon away.*?){3}")
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The quest is given up with a party on screen. The game frees its
+            # objects and motions while its program still runs for the results;
+            # ours must be gone by then. Control: PSPRECOMP_MHFU_FIELD_END=0,
+            # they end only once the program has changed (it read freed motions).
+            Name     = 'field_end'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@field_end_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,900,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+            ShotAt   = @(14700, 16900)
+            Expect   = @("party 0 in area 99, 3 of them, fighting[\s\S]*the game frees the quest's objects[\s\S]*the quest is over: \d bodies freed[\s\S]*task: game_task -> arcade_task")
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'task: game_task -> arcade_task[\s\S]*the quest is over: \d')
+            TimeoutMin = 15
+        },
+        @{
+            # A party that has lost to this quest's Giadrome is out again after
+            # a Tigrex: the Giadrome is no longer theirs, and its death is not
+            # their win. Control: PSPRECOMP_MHFU_FIELD_HUNTS=0, "party 0 has
+            # slain a low rank Tigrex", which is not even on the map.
+            Name     = 'field_again'
+            Stop     = 15500
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,900,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
+                          PSPRECOMP_MHFU_FIELD_AGAIN = '3000,5,92'; PSPRECOMP_MHFU_WORLD_TEST = '15200:kill=77' }
+            ShotAt   = @(15400)
+            Expect   = @("this quest's monster is party 0's: health 216 of 240", 'party 0 is on another hunt now, after a low rank Tigrex', 'Giadrome #1 was slain')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'slain a low rank Tigrex')
+            TimeoutMin = 15
+        },
+        @{
+            # A party after a Giadrome where this region's is dead: the game's
+            # own is kept out of the field, and is not theirs to slay there.
+            # Control: PSPRECOMP_MHFU_FIELD_HUNTS=0, it is, out of anyone's sight.
+            Name     = 'field_dead'
+            Stop     = 12700
+            FromSave = 'save_lwdead'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,900,3' }
+            ShotAt   = @(12600)
+            Expect   = @('Giadrome of Snowy Mountains North is dead: none in the field here', 'party 0 is on this map, after a low rank Giadrome')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', "this quest's monster is party 0's")
+            TimeoutMin = 15
+        },
+        @{
+            # The player goes through the four regions while a party is at
+            # North's Giadrome (40% left): the others' have all their health,
+            # and back in North it is theirs again, of 240. Control:
+            # PSPRECOMP_MHFU_FIELD_HUNTS=0, every region's Giadrome is cut down
+            # to the party's figure.
+            Name     = 'field_regions'
+            Stop     = 13100
+            FromSave = 'save_trained'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,400,3'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6;12100:T:6;12140:Enter:6;12300:T:6;12340:Enter:6' }
+            ShotAt   = @(13000)
+            Expect   = @("this quest's monster is party 0's: health 96 of 240[\s\S]*party 0 and its monster stay in the region the player left[\s\S]*travelled from Snowy Mountains West to Snowy Mountains North[\s\S]*this quest's monster is party 0's: health \d\d of 240")
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'Giadrome #[234] wounded')
             TimeoutMin = 15
         },
         @{

@@ -102,6 +102,8 @@ The power callback is notified with 0x1084 (from the Pokee notes).
 | New game insists a save exists, or the save flow loops | SIZES answered "OK" for a missing save | Return 0x801103C7 (no data) when the save is absent. Read `gameName` / `saveName` from the msData block (+0, +16), not only from params. LOAD of a missing save returns 0x80110307 |
 | `filesystem error: create_directories ... ULUS10391<>` and the game dies on SAVE | `saveName` `"<>"` is the PSP placeholder for "no suffix", and `<>` is illegal on Windows | Treat `"<>"` as empty; strip `<>:"/\|?*` from path parts. A save that fails to write must return an error to the game, not crash (`write_guest_file`) |
 | A scripted test overwrote the player's real save (CA incident, 2026-12-07) | Test runs used the real `SAVEDATA` | Tests always set `PSPRECOMP_SAVEDATA_DIR` to a copy |
+| A crash or power cut during a save loses it | The host wrote the new save over the only copy | `write_file_safely` (`host/platform/safe_file.cpp`): beside it, to the disk, then in its place, the one before kept as `.old`. Use it for a mod's own files too (`write_kept`, `read_kept`) |
+| The program stops at start in a folder with letters like Ł or 狩 | `path.string()` throws outside Windows' own code page | `host/platform/utf8_paths.rc`, linked by `host/host.cmake`; never build a path from another's `string()` |
 
 Dialog lifecycle the game polls: INIT → VISIBLE → QUIT → FINISHED → NONE (from the Pokee notes). MHFU save layout: folder `ULUS10391`, file `MHP2NDG.BIN` (1.48 MB), plus `ICON0.PNG` / `PIC1.PNG`. On boot MHFU also probes `ULUS10266/MHP2ND.BIN`, a Freedom 2 save it can import.
 

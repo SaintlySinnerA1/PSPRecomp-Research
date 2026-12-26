@@ -6,6 +6,7 @@ const fs = require('fs'), path = require('path');
 const book = new Map();
 for (const file of process.argv.slice(2)) {
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  if (lines[0].startsWith('whole-file ')) lines.shift();   // the seal (host/platform/safe_file.cpp)
   if (lines[0] !== 'mhfu-moves 1') throw new Error(`${file}: not a book of moves`);
   for (const line of lines.slice(1).filter(Boolean)) {
     const f = line.split(' ');

@@ -70,6 +70,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_MOVES=1` *(MHFU)* | Each move of a party's monster, when its attacks can hit in it, and where the hunters stood |
 | `PSPRECOMP_MHFU_FIELD_HANDS=0` or `1` *(MHFU)* | 0 (control): the hunters' weapons are in the hand or on the back at once, without the motions. 1, with `_FIELD_RUN`: they take them out at one end and put them away at the other |
 | `PSPRECOMP_MHFU_FIELD_BOOK=0` *(MHFU)* | The hunters in the field begin knowing no monster's moves and learn all of them by watching (`LivingWorld/moves.txt` next to the save) |
+| `PSPRECOMP_MHFU_FIELD_AGAIN="V,target,area"` *(MHFU)* | Test: at vblank V of the quest the first party has lost, and is out again after another target |
+| `PSPRECOMP_MHFU_FIELD_HUNTS=0`, `PSPRECOMP_MHFU_FIELD_END=0` *(MHFU)* | Controls: a party keeps the monster it first had, whatever it hunts now and in any region; the hunters in the field go on after the game has freed the quest's objects |
 | `PSPRECOMP_MHFU_FIELD_LOG=N` *(MHFU)* | Every N vblanks: where each hunter in the field is, and what they do |
 | `PSPRECOMP_MHFU_FIELD_DOOR=1` *(MHFU)* | A party always comes into the area by its exit, not already at the monster (to test the way in: on the snowy peak it ends below a cliff). Logs `[field] ... climbs from` |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

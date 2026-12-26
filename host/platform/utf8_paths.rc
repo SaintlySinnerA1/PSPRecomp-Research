@@ -1,0 +1,4 @@
+// The program's narrow strings are UTF-8 (Windows 10 1903 and later), so a
+// folder may have any name. Without it a path's string() stopped the program in
+// a folder with letters outside Windows' own code page, or named another one.
+1 24 "utf8_paths.manifest"

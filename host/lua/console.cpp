@@ -213,7 +213,10 @@ void paint_overlay(HWND overlay) {
     int y = log_bottom - static_cast<int>(lines.size()) * line_height;
     for (const std::string &text : lines) {
         SetTextColor(dc, line_color(text));
-        TextOutA(dc, pad, y, text.c_str(), static_cast<int>(text.size()));
+        // (UTF-8, as all our text; TextOutA would take Windows' own code page.)
+        std::wstring wide(text.size(), L'\0');
+        wide.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), wide.data(), static_cast<int>(wide.size()))));
+        TextOutW(dc, pad, y, wide.c_str(), static_cast<int>(wide.size()));
         y += line_height;
     }
     if (state.scroll > 0u) {

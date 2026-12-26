@@ -99,7 +99,8 @@ inline HRESULT cached_d3d_compile(const void *source, SIZE_T source_size, const 
     ++g_shader_cache_misses;
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
-    const std::filesystem::path temporary = file.string() + ".tmp" + std::to_string(GetCurrentProcessId());
+    std::filesystem::path temporary = file;   // not through string(): see safe_file.cpp
+    temporary += ".tmp" + std::to_string(GetCurrentProcessId());
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         const std::uint32_t header[2] = {kMagic, kVersion};

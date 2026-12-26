@@ -2274,6 +2274,17 @@ void direct(GuestMemory &m, int scene) {
     if (scene == kVillageScene && s.lane) { lane_people(m, s, scene); lodgers(s, scene); }
     if (scene == kVillageScene) parties_due(s, scene, m);
     if (scene == kHallScene) packers_due(s, scene);
+    // Whoever of Pokke's own is about in here is at home: their party waits with
+    // its next quest until the player has gone.
+    if (Guild *g = scene == kHallScene ? guild_live() : nullptr; g != nullptr)
+        for (const auto &[k, a] : g_actors)
+            if (const GuildHunter *h = scene_of(k) == scene && a.member > 0 && a.npc != 0u ? guild_hunter(a) : nullptr; h != nullptr)
+                for (GuildParty &p : g->parties)
+                    if (p.id == h->party && p.state == PartyState::Home) {
+                        static std::map<int, long long> told;
+                        if (g->time >= p.due && std::exchange(told[p.id], p.due) != p.due) std::fprintf(stderr, "[village] party %d would go now, but sits in the hall\n", p.id);
+                        p.seen_until = g->time + 20;
+                    }
     std::vector<int> idle, ready, soon, idle_hunters;
     int hunters_here = 0;
     for (auto &[k, a] : g_actors) {
@@ -3377,6 +3388,10 @@ void run_actors(psprecomp::Runtime &rt) {
         if (it == live.end()) { a.npc = 0u; continue; }
         if (a.npc != it->second) {
             if (a.seen) reset_actor(a);   // a new object: the scene was built again
+            else if (a.hall_slot >= 0 && wear(a)) {   // planned at the load: who is at home may have changed since
+                drop_body(m, a);
+                a.body = -1;
+            }
             g_groups_freed = false;
             a.npc = it->second;
             a.seen = true;

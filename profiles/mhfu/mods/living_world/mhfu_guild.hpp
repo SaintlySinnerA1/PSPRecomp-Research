@@ -148,6 +148,7 @@ struct GuildParty {
     bool won{false};         // of the last one
     bool caught{false};      // and by a capture, the player's
     long long opening{0};    // a place is free: when a beginner may take it, 0 none
+    long long seen_until{0}; // at home before the player's eyes (the Guild Hall): nobody goes before then; not saved
 };
 
 struct Guild {

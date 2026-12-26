@@ -6322,3 +6322,39 @@ The owner chose light, chunky keys in the game's own pixel style, "E as select a
 
 Regressions `key_caps` (controls `PSPRECOMP_MHFU_KEY_CAPS=0`, `PSPRECOMP_MHFU_MENU_KEYS=0`, `PSPRECOMP_MHFU_MODEL_VIEWER=0`) and `item_bar` (the keys on a hunt). With the PSP
 layout the pictures are the same to the byte as the build's before. Unit test `mhfu_key_caps`.
+
+## 2026-12-25: Saves that cannot be lost, and hunts that do not mix
+
+From a look back over older work: ten readers on saving, the background hunters and the kind of crash the Pokke Farm had.
+
+- **One write over the only copy.** The game keeps all three characters in one file, MHP2NDG.BIN, and the host wrote it straight over the old one. A
+  crash or a cut of the power in that moment lost everyone. Now (`host/platform/safe_file.cpp`, for every game) the new file is written beside the old one,
+  forced to the disk, and then takes its place; the one before stays as `.old`, and a file that is empty or all zeros is answered with it. If a write
+  fails, the game is told so and the old file is as it was. Names with small letters do not show in the PSP's list of a save's files.
+- **"good()" before the file is closed says little.** The last piece is written at the close: a full disk gave a whole-looking result and a cut file.
+- **Our own histories carry their length and a sum** in a first line, so a file cut short is known for one, and the copy before is read. Older files
+  without the line are read as they are. A file that another program holds is not "no save yet": nothing is written over it then.
+- **A folder with other letters stopped the program.** `path.string()` throws when a letter is not in Windows' own code page (Ł, Ж, 狩). The program now
+  asks Windows for UTF-8 (a manifest, `host/platform/utf8_paths.rc`; Windows 10 1903 and later).
+- **A party was tied to a monster, not to a hunt.** It lost to the quest's Giadrome, went home, set off after a Tigrex, and the Giadrome's death was its Tigrex.
+  A hunt is now known by when it began and what for.
+- **The regions share the game's monster objects.** After a trip the same object is another animal: the party's wounds went onto each region's
+  Giadrome in turn (240 to 83, three times). The party and its monster stay in their region now, and the background goes on with the hunt.
+- **A wounded monster's health was taken for all it has**, so the party's share came off a second time at each quest's start.
+- **The quest's objects are freed before its program goes.** For some seconds, through the results, the field module went on with freed motions: the
+  same kind of fault as the Pokke Farm's crash. It ends at the freeing now.
+- A blow too much for a guard carted a hunter twice. A party seated in the Guild Hall no longer sets off meanwhile.
+
+A second pair of eyes on these fixes found more, all fixed the same day:
+
+- **An old copy is only worth something if it is on the disk.** Two quick saves within seconds pushed out the last flushed copy, and a power cut could then
+  take both. The old copy is renewed at most once a minute now, with a file that was flushed first.
+- **A replace fails while any other program has the file open**, even one that shares it (a cloud folder, a virus scanner). The world's file was tried once
+  at a quest's end, and the next quest read the older one. It is tried again each second now, and what is in memory wins over an older file.
+- **Installed data is not a save**: 183 files of 2.2 to 3.6 MB. Copies are kept only for files up to 2 MB.
+- **A region's dead monster still has an object** (area 255, out of the field). A party took it for theirs and slew it there. Not bound any more.
+- **The hall's seats were given out at the load**, and a party that left before the player's first step in was still at the table.
+- GDI's `TextOutA` does not follow a program's UTF-8 code page: the console draws with `TextOutW`.
+
+Regressions `save_gone`, `field_dead` (control `PSPRECOMP_MHFU_FIELD_HUNTS=0`), `hall_seats`; `save_lost` (control: the build before makes a new character), `field_again` and `field_regions` (control `PSPRECOMP_MHFU_FIELD_HUNTS=0`),
+`field_end` (control `PSPRECOMP_MHFU_FIELD_END=0`). Unit tests `safe_file` and `mhfu_guild`.

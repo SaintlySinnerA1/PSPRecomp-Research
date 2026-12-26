@@ -23,6 +23,7 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_ecology.hpp"
 #include "mod_render.hpp"
+#include "safe_file.hpp"
 #include "vcs_profile.hpp"
 
 #include <algorithm>
@@ -34,11 +35,11 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
-#include <fstream>
 #include <sstream>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -205,7 +206,10 @@ constexpr const char *kSaveMagic = "mhfu-living-world";
 
 std::filesystem::path save_path() { return world_save_folder() / "world.txt"; }
 
-void save_world() {
+bool g_held = false;     // world.txt could not be read: this quest's world is not written over it
+bool g_unsaved = false;  // the last write failed: tried again, and the next quest does not read the older file
+void save_world(vcs::Write how = vcs::Write::Quick) {
+    if (g_held) return;
     World &w = world();
     std::ostringstream out;
     out << kSaveMagic << ' ' << kSaveVersion << '\n';
@@ -226,45 +230,23 @@ void save_world() {
         out << '\n';
     }
     for (const std::string &line : w.journal) out << "journal " << line << '\n';
-    const std::filesystem::path path = save_path();
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    const std::filesystem::path temp = path.string() + ".tmp";
-    {
-        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-        file << out.str();
-        if (!file) {
-            std::fprintf(stderr, "[world] could not write %s\n", temp.string().c_str());
-            return;
-        }
-    }
-    std::filesystem::rename(temp, path, ec);
-    if (ec) std::fprintf(stderr, "[world] could not replace %s: %s\n", path.string().c_str(), ec.message().c_str());
+    std::string why;
+    const bool was_unsaved = std::exchange(g_unsaved, !vcs::write_kept(save_path(), out.str(), &why, how));
+    if (g_unsaved != was_unsaved) std::fprintf(stderr, "[world] world.txt was %s%s\n", g_unsaved ? "not written, tried again soon: " : "written after all", why.c_str());
 }
 
-// Reads the save into the fresh regions. Returns what happened, for the log.
-std::string load_world() {
+// The save's text into the fresh regions; false if it is not ours or of a version
+// this build does not read.
+bool read_world(const std::string &text, int &monsters) {
     World &w = world();
-    const std::filesystem::path path = save_path();
-    if (const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH"); fresh != nullptr && *fresh == '1')
-        return "fresh world (PSPRECOMP_MHFU_WORLD_FRESH)";
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return "fresh world (no save yet)";
+    std::istringstream file(text);
     std::string magic;
     int version = 0;
     file >> magic >> version;
-    if (magic != kSaveMagic || version != kSaveVersion) {
-        // Not ours, or a version this build does not read: kept aside, never lost.
-        file.close();
-        std::error_code ec;
-        const std::filesystem::path aside = path.string() + ".v" + std::to_string(version) + ".bak";
-        std::filesystem::rename(path, aside, ec);
-        return "fresh world (save of another version kept as " + aside.filename().string() + ")";
-    }
+    if (magic != kSaveMagic || version != kSaveVersion) return false;
     std::string line;
     std::getline(file, line);
     Region *region = nullptr;
-    int monsters = 0;
     while (std::getline(file, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::istringstream in(line);
@@ -325,12 +307,31 @@ std::string load_world() {
         }
     }
     while (w.journal.size() > 40u) w.journal.pop_front();
-    return "world save loaded (" + std::to_string(monsters) + " monsters)";
+    return true;
+}
+// Returns what happened, for the log.
+std::string load_world() {
+    g_held = false;
+    if (const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH"); fresh != nullptr && *fresh == '1')
+        return "fresh world (PSPRECOMP_MHFU_WORLD_FRESH)";
+    int monsters = 0;
+    const vcs::Kept kept = vcs::read_kept(save_path(), [&](const std::string &text) { return read_world(text, monsters); });
+    const std::string loaded = "world save loaded (" + std::to_string(monsters) + " monsters)";
+    switch (kept) {
+    case vcs::Kept::File: return loaded;
+    case vcs::Kept::OldCopy: return loaded + " from the copy before; world.txt was lost or damaged";
+    case vcs::Kept::Unreadable: return "fresh world (a save this build cannot read is kept as world.txt.bak)";
+    case vcs::Kept::Held: g_held = true; return "world.txt is held by another program; nothing is written this time";
+    default: return "fresh world (no save yet)";
+    }
 }
 
 void reset(GuestMemory &m) {
     World &w = world();
     const bool inspector = w.inspector;
+    static bool known = false;   // this run has a world already
+    if (known && g_unsaved) save_world(vcs::Write::Sure);
+    World before = std::move(w);
     w = World{};
     w.inspector = inspector;
     // Four regions on the Snowy Mountains map (milestone 01: two, then four).
@@ -341,7 +342,18 @@ void reset(GuestMemory &m) {
         w.regions[r].key = names[r][0];
         w.regions[r].name = names[r][1];
     }
-    w.save_note = load_world();
+    const bool newer = known && g_unsaved;   // what we have is newer than the file
+    if (!newer) w.save_note = load_world();
+    if (newer || (known && g_held)) {
+        g_held = false;
+        g_unsaved = true;
+        w.regions = std::move(before.regions);
+        w.eco = std::move(before.eco);
+        w.next_id = before.next_id;
+        w.journal = std::move(before.journal);
+        w.save_note = "world.txt is held by another program; the world goes on from memory";
+    }
+    known = !g_held;
     std::fprintf(stderr, "[world] %s: %s\n", w.save_note.c_str(), save_path().string().c_str());
     ++w.regions[0].visits;  // the expedition starts in the first region
     for (std::size_t k = 0; k < w.slain_seen.size(); ++k)
@@ -882,6 +894,15 @@ std::vector<std::uint32_t> captured_monsters(GuestMemory &m, const std::vector<s
     return caught;
 }
 
+int world_region() { return world().current; }
+int world_monster_max(std::uint32_t monster) {
+    World &w = world();
+    const auto it = w.bound.find(monster);
+    if (it == w.bound.end() || w.current < 0 || w.current >= static_cast<int>(w.regions.size())) return 0;
+    const Individual *i = find_individual(w.regions[static_cast<std::size_t>(w.current)], it->second);
+    return i != nullptr ? i->max_hp : 0;
+}
+
 void world_vblank(const WorldFrame &f) {
     if (!world_enabled() || f.memory == nullptr) return;
     GuestMemory &m = *f.memory;
@@ -898,8 +919,10 @@ void world_vblank(const WorldFrame &f) {
             save_world();
             if (w.phase == Phase::Menu) modern_controls_capture_keys(false);
             w.phase = Phase::Idle;
+            w.bound.clear();   // the next map's monsters may lie at the same places
         }
         in_world = false;
+        if (g_unsaved && vblank % 60u == 0u) save_world();
         return;
     }
     if (!in_world) {
@@ -920,7 +943,7 @@ void world_vblank(const WorldFrame &f) {
         note(m, text);
     }
     w.regions[static_cast<std::size_t>(w.current)].areas.insert(f.area);
-    if (vblank % 3600u == 0u) save_world();  // once a minute, so a crash loses little
+    if (vblank % 3600u == 0u || (g_unsaved && vblank % 60u == 0u)) save_world();  // once a minute, so a crash loses little
     // PSPRECOMP_MHFU_WORLD_LOG=N: every monster in the list each N vblanks.
     static const unsigned log_every = [] { const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_LOG"); return v ? static_cast<unsigned>(std::atoi(v)) : 0u; }();
     track(m, f.monsters, f.area);

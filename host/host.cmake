@@ -29,6 +29,8 @@ set(PSPRECOMP_HOST_SOURCES
     platform/vcs_camera_input.cpp
     platform/framebuffer_capture.cpp
     platform/precise_sleep.cpp
+    platform/safe_file.cpp     # saves: written beside the old one, then in its place
+    platform/utf8_paths.rc     # folders with any letters
     # psp: the PSP's OS (HLE), GPU (GE) and media
     psp/vcs_profile.cpp
     psp/ge_renderer.cpp

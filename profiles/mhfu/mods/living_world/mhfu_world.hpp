@@ -43,6 +43,10 @@ bool captures_on();
 std::vector<std::uint32_t> captured_monsters(psprecomp::GuestMemory &m, const std::vector<std::uint32_t> &monsters);
 // Where the mode keeps its own saves (SAVEDATA/LivingWorld, beside the game's).
 std::filesystem::path world_save_folder();
+// The region the hunter is in, and all the health of the animal that is this
+// monster in the game now (0: not one of the regions').
+int world_region();
+int world_monster_max(std::uint32_t monster);
 // Once per vblank, after the adapter's own work. Draws the world's on-screen
 // parts (region banner, travel menu, inspector) into the mod HUD.
 void world_vblank(const WorldFrame &frame);

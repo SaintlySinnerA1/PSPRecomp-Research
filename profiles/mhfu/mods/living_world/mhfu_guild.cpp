@@ -453,7 +453,7 @@ void guild_pass(Guild &g, int seconds, bool watched, const GuildNote &note) {
         for (GuildParty &p : g.parties) {
             if (p.state == PartyState::Out) pass.hunt(p);
             else if (!watched && p.state == PartyState::Back && g.time >= p.due) pass.home(p);
-            else if (!watched && p.state == PartyState::Home) {
+            else if (!watched && p.state == PartyState::Home && g.time >= p.seen_until) {
                 pass.come_and_go(p);
                 if (g.time >= p.due) pass.set_off(p);
             }

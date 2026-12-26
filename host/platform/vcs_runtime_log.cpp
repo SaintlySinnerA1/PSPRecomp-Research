@@ -52,7 +52,11 @@ void runtime_log_initialize(const VcsConfiguration &configuration) {
     s.path.clear();
     if (s.file.is_open()) s.file.close();
     if (!s.enabled) return;
-    std::filesystem::path file_name = configuration.diagnostics.log_file;
+    std::filesystem::path file_name;
+    try {
+        file_name = configuration.diagnostics.log_file;
+    } catch (const std::exception &) {   // letters of an old code page: the usual name then
+    }
     if (file_name.empty()) file_name = "VCSNative.log";
     s.path = configuration.executable_directory / file_name;
     s.file.open(s.path, std::ios::out | std::ios::trunc);

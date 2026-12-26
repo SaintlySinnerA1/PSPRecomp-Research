@@ -159,6 +159,10 @@ everything added to Pokke and its hunters (off until chosen), and
   the people there when you talk to them, its own world
   save (`PSPRECOMP_MHFU_LIVING_WORLD=1`;
   [LIVING_WORLD.md](profiles/mhfu/LIVING_WORLD.md)).
+- **Saves that cannot be lost** (2026-12-25): a save is written beside the old one and then takes its place, the one
+  before stays as `.old` and is used if the last is empty or gone; the same for the mods' own files
+  (`host/platform/safe_file.cpp`, for every game). With it, the guild's hunts no longer mix up (a party keeps to its
+  hunt and its region, and stops when the quest's objects are freed).
 - **Lively Pokke** (2026-12-19): villagers and NPC hunters in the game's real
   armour sets act out scenes in the village and the Guild Hall
   (`PSPRECOMP_MHFU_VILLAGE=1`); since 2026-12-20 they keep apart, take

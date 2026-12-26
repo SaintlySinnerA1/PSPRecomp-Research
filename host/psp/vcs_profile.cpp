@@ -16,6 +16,7 @@
 #include "ge_gpu_backend.hpp"
 #include "vcs_project2dfx.hpp"
 #include "precise_sleep.hpp"
+#include "safe_file.hpp"
 
 namespace psprecomp {
 // runtime.cpp, PSPRECOMP_HLE_TIME: per-import wall time since the last call.
@@ -5144,20 +5145,27 @@ bool write_guest_file(psprecomp::Runtime &runtime, const std::filesystem::path &
     return written;
 }
 
+// Never over the only copy: the new file is whole and on the disk before it takes
+// the old one's place, and the old one stays beside it as <name>.old. MHFU keeps
+// all three characters in one file of 1.4 MB. Not for installed data, which can be
+// made again: 183 files there, each above 2 MB. If it fails the game is told, and
+// the run goes on.
+bool write_save_bytes(const std::filesystem::path &path, const std::vector<std::uint8_t> &data) {
+    constexpr std::size_t kMostKept = 2u << 20u;
+    std::string why;
+    if (write_file_safely(path, data, data.size() <= kMostKept, &why)) return true;
+    std::cerr << "[savedata] " << path.filename().string() << " was NOT written, the one before is untouched: " << why << "\n";
+    return false;
+}
+
 bool write_guest_file_now(psprecomp::Runtime &runtime, const std::filesystem::path &path,
                           std::uint32_t buffer, std::uint32_t size) {
     if (size == 0u) return true;
     if (buffer == 0u || !runtime.memory().contains(buffer, size)) return false;
-    std::error_code directory_error;
-    std::filesystem::create_directories(path.parent_path(), directory_error);
-    if (directory_error) return false;  // the save fails; the game is told, the run goes on
-    std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output) return false;
     std::vector<std::uint8_t> data(size);
     for (std::uint32_t index = 0u; index < size; ++index)
         data[index] = runtime.memory().load8(buffer + index);
-    output.write(reinterpret_cast<const char *>(data.data()), static_cast<std::streamsize>(data.size()));
-    return output.good();
+    return write_save_bytes(path, data);
 }
 
 bool write_savedata_auxiliary(psprecomp::Runtime &runtime, std::uint32_t parameter_address,
@@ -5173,24 +5181,43 @@ bool write_savedata_auxiliary(psprecomp::Runtime &runtime, std::uint32_t paramet
 
 std::uint32_t load_savedata_file(psprecomp::Runtime &runtime, std::uint32_t parameter_address,
                                  const std::filesystem::path &path, bool raw_mode) {
+    // Gone, with the save before it still there (a drive pulled out in the very
+    // moment of the change, or another program's doing): back in its place.
+    if (std::error_code error; !std::filesystem::exists(path, error) && std::filesystem::is_regular_file(old_copy_of(path), error)) {
+        bool there = false;
+        if (const auto old = read_file_patiently(old_copy_of(path), there); old && !looks_lost({reinterpret_cast<const std::uint8_t *>(old->data()), old->size()})) {
+            std::filesystem::copy_file(old_copy_of(path), path, error);
+            std::cerr << "[savedata] " << path.filename().string() << " is gone; the save before it is " << (error ? "there but could not be copied\n" : "used\n");
+        }
+    }
     if (!std::filesystem::is_regular_file(path)) {
         return raw_mode ? 0x80110329u : 0x80110307u;
     }
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
-    if (!input) return raw_mode ? 0x80110329u : 0x80110305u;
-    const auto end = input.tellg();
-    if (end < 0) return 0x80110305u;
-    const auto file_size = static_cast<std::uint64_t>(end);
+    // Another program may have it for a moment (a virus scanner, a cloud folder):
+    // that is an error of access, never "there is none".
+    bool present = false;
+    const std::optional<std::string> data = read_file_patiently(path, present);
+    if (!data) {
+        std::cerr << "[savedata] " << path.filename().string() << " is there but cannot be read\n";
+        return raw_mode ? 0x80110325u : 0x80110305u;
+    }
+    const auto file_size = static_cast<std::uint64_t>(data->size());
     const std::uint32_t destination = runtime.memory().load32(parameter_address + kSavedataDataBufferOffset);
     const std::uint32_t capacity = runtime.memory().load32(parameter_address + kSavedataDataBufferSizeOffset);
     if (file_size > capacity || file_size > 0xFFFFFFFFull ||
         (file_size != 0u && (destination == 0u || !runtime.memory().contains(destination, static_cast<std::size_t>(file_size))))) {
         return raw_mode ? 0x80110328u : 0x80110308u;
     }
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(file_size));
-    input.seekg(0, std::ios::beg);
-    if (!bytes.empty()) input.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (!input && !bytes.empty()) return 0x80110305u;
+    std::vector<std::uint8_t> bytes(data->begin(), data->end());
+    // Empty or all zeros: the disk lost it. Then the save before that one.
+    if (looks_lost(bytes)) {
+        bool there = false;
+        if (const auto old = read_file_patiently(old_copy_of(path), there); old && !old->empty() && old->size() <= capacity &&
+            destination != 0u && runtime.memory().contains(destination, old->size())) {
+            std::cerr << "[savedata] " << path.filename().string() << " is empty; the save before it is used\n";
+            bytes.assign(old->begin(), old->end());
+        }
+    }
     if (!bytes.empty()) runtime.memory().copy_in(destination, bytes);
     runtime.memory().store32(parameter_address + kSavedataDataSizeOffset, static_cast<std::uint32_t>(bytes.size()));
     return 0u;
@@ -5253,12 +5280,10 @@ bool write_savedata_param_sfo(psprecomp::Runtime &runtime, std::uint32_t paramet
     out.insert(out.end(), keys.begin(), keys.end());
     out.insert(out.end(), data.begin(), data.end());
     const auto path = savedata_directory(runtime, parameter_address) / "PARAM.SFO";
-    std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    if (!file) return false;
-    file.write(reinterpret_cast<const char *>(out.data()), static_cast<std::streamsize>(out.size()));
-    return file.good();
+    std::string why;
+    if (write_file_safely(path, out, false, &why)) return true;
+    std::cerr << "[savedata] PARAM.SFO was NOT written: " << why << "\n";
+    return false;
 }
 
 // The folder's system files: icons (when the game supplies them) and PARAM.SFO.
@@ -5323,7 +5348,7 @@ std::uint64_t directory_size_bytes(const std::filesystem::path &directory) {
     if (!std::filesystem::is_directory(directory)) return total;
     std::error_code error;
     for (std::filesystem::recursive_directory_iterator it(directory, error), end; it != end && !error; it.increment(error)) {
-        if (it->is_regular_file(error)) total += it->file_size(error);
+        if (it->is_regular_file(error) && it->path().extension() != ".old") total += it->file_size(error);
     }
     return total;
 }
@@ -5562,6 +5587,7 @@ std::uint32_t execute_savedata_operation(psprecomp::Runtime &runtime, std::uint3
     case 20u: // ERASE
     case 21u: // DELETEDATA
         if (!std::filesystem::is_regular_file(data_path)) return 0x80110329u;
+        if (std::error_code error; std::filesystem::exists(old_copy_of(data_path), error)) std::filesystem::remove(old_copy_of(data_path), error);
         return std::filesystem::remove(data_path) ? 0u : 0x80110329u;
     case 8u:  // SIZES
         return query_savedata_sizes(runtime, parameter_address);

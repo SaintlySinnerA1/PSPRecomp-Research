@@ -5,14 +5,14 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_world.hpp"
 #include "mod_render.hpp"
+#include "safe_file.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <random>
-#include <sstream>
+#include <string>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -22,26 +22,23 @@ namespace {
 
 Guild g_guild;
 bool g_changed = false;
+bool g_held = false;     // the file could not be read: this run's guild is not written over it
 int g_watched = 0;       // vblanks the village still counts as on screen
 int g_part = 0;          // vblanks, not yet a whole second
 
 std::filesystem::path file() { return world_save_folder() / "guild.txt"; }
 
 void save() {
-    const std::filesystem::path path = file(), temp = path.string() + ".tmp";
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        out << guild_write(g_guild);
-        if (!out) {
-            std::fprintf(stderr, "[guild] could not write %s\n", temp.string().c_str());
-            return;
-        }
+    if (g_held) return;
+    static std::string said;
+    std::string why;
+    if (vcs::write_kept(file(), guild_write(g_guild), &why)) {
+        g_changed = false;
+        said.clear();
+    } else if (why != said) {   // tried again soon; the file from before is whole
+        said = why;
+        std::fprintf(stderr, "[guild] guild.txt was not written: %s\n", why.c_str());
     }
-    std::filesystem::rename(temp, path, ec);
-    if (ec) std::fprintf(stderr, "[guild] could not replace %s: %s\n", path.string().c_str(), ec.message().c_str());
-    g_changed = false;
 }
 
 void load() {
@@ -49,17 +46,16 @@ void load() {
     if (const char *lives = std::getenv("PSPRECOMP_MHFU_GUILD_LIVES"); lives != nullptr && *lives == '0') g_guild.lives = false;
     const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
     std::string from = "founded";
-    std::ifstream in(file(), std::ios::binary);
-    if (in && !(fresh != nullptr && *fresh == '1')) {
-        std::ostringstream text;
-        text << in.rdbuf();
-        in.close();
-        if (guild_read(text.str(), g_guild)) {
-            from = "read from the save";
-        } else {   // of another version, or broken: kept aside, never lost
-            std::error_code ec;
-            std::filesystem::rename(file(), file().string() + ".bak", ec);
-            from = "founded (a save this build cannot read is kept as guild.txt.bak)";
+    if (!(fresh != nullptr && *fresh == '1')) {
+        switch (vcs::read_kept(file(), [](const std::string &text) { return guild_read(text, g_guild); })) {
+        case vcs::Kept::Nothing: break;
+        case vcs::Kept::File: from = "read from the save"; break;
+        case vcs::Kept::OldCopy: from = "read from the copy before (guild.txt was lost or damaged)"; break;
+        case vcs::Kept::Unreadable: from = "founded (a save this build cannot read is kept as guild.txt.bak)"; break;
+        case vcs::Kept::Held:
+            g_held = true;
+            from = "guild.txt is held by another program; nothing is written this time";
+            break;
         }
     }
     if (g_guild.hunters.empty()) {
