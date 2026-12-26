@@ -121,7 +121,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_GE_TEX_WATCH=start,end` (hex) (+ `_FROM=<vblank>`) | Every draw that samples from or renders into that address range, with its render state and first vertex words |
 | `PSPRECOMP_GE_SKIP_PCS=hex,hex,...` | Skip the draws at these display-list addresses (bisect which draw breaks a picture) |
 | `PSPRECOMP_DMAC_DIAG=1` *(MHFU)* | sceDmacMemcpy copies of 64 KB or more |
-| `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default) |
+| `PSPRECOMP_FRAME_LIMIT=0` | No frame limiter: deterministic timing (the test runner's default). `@<vblank>`: none until then, for a timed run that has to get somewhere first |
 | `PSPRECOMP_RTC_FIXED=<unix seconds>` | The PSP clock (sceRtcGetCurrentTick) starts at that time and advances 1/60 s per vblank instead of following the PC clock. Games that seed random numbers from the clock then repeat every roll, so a run can be replayed exactly (MHFU: quest start areas, fish bites) |
 | `PSPRECOMP_MHFU_MAP_LOOK=0` | MHFU: leaves the town maps as the game built them (no added sky, house wall, hall front or backs of houses): the control for `mhfu_map_look.cpp` and `mhfu_house_backs.cpp`. With `PSPRECOMP_MHFU_LOG_POS` set, `[map]` lines say how many pieces are drawn |
 | `PSPRECOMP_MHFU_PHOTOS_DIR=<folder>` | MHFU: where P saves its photos (default `photos` beside the executable). `=0`: no photo key, and P is START on menus again |
@@ -132,6 +132,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_CAMERA_ZONES=1` *(MHFU)* | On a hunt the corners with a camera of their own use it, as in the game (it does not turn with the mouse) |
 | `PSPRECOMP_MHFU_CAMERA_FOV=<degrees>` *(MHFU)* | How wide the view is on a hunt, up and down, over `camera_fov` in keys.ini (50 to 75; 0: the game's own, 50) |
 | `PSPRECOMP_PRESENT_LOG=1` | `[shown] vblank= us= kind=` for each picture given to the window: `game` drawn this vblank, `flip` an older finished buffer flipped to, `cpu` a CPU one. With `PSPRECOMP_FRAME_LIMIT=1` it shows how evenly they come |
+| `PSPRECOMP_SHOT_BETWEEN=<v1,v2,...>` | The first picture between two of the game's at or after each vblank, as `between_<v>.ppm` in `PSPRECOMP_SHOT_DIR`; `[shot] between <v>: none` when there is none within 8 vblanks |
+| `PSPRECOMP_MHFU_BETWEEN=0/1/2` *(MHFU)* | Pictures between the game's, over `smooth_camera` in keys.ini: none; also without the frame limiter (tests); 2: every picture once more as it was (must be the same to the pixel) |
 | `PSPRECOMP_MHFU_CAMERA_LATE=0` *(MHFU)* | Pictures are drawn as the game built them, not turned on by what the mouse did since (two vblanks more behind the hand) |
 | `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0` *(MHFU)* | On a hunt an eye that a wall had brought in goes back out in one picture |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |

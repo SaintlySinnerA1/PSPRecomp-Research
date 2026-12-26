@@ -1894,6 +1894,39 @@ std::vector<std::uint64_t> g_extra_shots;
 void run_shot_schedule(psprecomp::GuestMemory &memory) {
     static const char *dir = std::getenv("PSPRECOMP_SHOT_DIR");
     if (dir == nullptr || *dir == '\0') return;
+    // PSPRECOMP_SHOT_BETWEEN=v1,v2,...: the first picture between at or after
+    // each, as between_<v>.ppm; none within 8 vblanks: a line that says so.
+    {
+        static std::vector<std::uint64_t> wanted = [] {
+            std::vector<std::uint64_t> list;
+            std::stringstream stream(std::getenv("PSPRECOMP_SHOT_BETWEEN") ? std::getenv("PSPRECOMP_SHOT_BETWEEN") : "");
+            for (std::string item; std::getline(stream, item, ',');)
+                if (!item.empty()) list.push_back(std::strtoull(item.c_str(), nullptr, 0));
+            return list;
+        }();
+        static bool asked = false;
+        std::vector<std::byte> rgba;
+        std::uint32_t width = 0u, height = 0u;
+        if (!wanted.empty() && asked) {
+            if (ge_gpu_backend_take_between_snapshot(rgba, width, height)) {
+                std::cerr << "[shot] between " << wanted.front() << ": drawn before vblank " << display_vblank_index << '\n';
+                if (std::ofstream out{std::filesystem::path(dir) / ("between_" + std::to_string(wanted.front()) + ".ppm"), std::ios::binary}) {
+                    out << "P6\n" << width << ' ' << height << "\n255\n";
+                    for (std::size_t i = 0; i + 3u < rgba.size(); i += 4u) out.write(reinterpret_cast<const char *>(rgba.data() + i), 3);
+                }
+                wanted.erase(wanted.begin());
+                asked = false;
+            } else if (display_vblank_index > wanted.front() + 8u) {
+                std::cerr << "[shot] between " << wanted.front() << ": none\n";
+                wanted.erase(wanted.begin());
+                asked = false;
+            }
+        }
+        if (!wanted.empty() && !asked && display_vblank_index >= wanted.front()) {
+            ge_gpu_backend_request_between_snapshot();
+            asked = true;
+        }
+    }
     static const std::vector<std::uint64_t> at = [] {
         std::vector<std::uint64_t> list;
         if (const char *text = std::getenv("PSPRECOMP_SHOT_VBLANKS")) {
@@ -7595,16 +7628,49 @@ void write_diag_line(const std::ostringstream &line) {
 //
 // PSPRECOMP_FRAME_LIMIT=0 disables it, which is what performance measurement
 // needs -- with the limiter on, frame_us just reads back the target period.
-void limit_frame_rate() {
-    static const bool enabled = [] {
+bool frame_limiter_on() {
+    // "@8000": from that vblank on (a timed run gets to its place without it).
+    static const std::uint64_t from = [] {
         const char *text = std::getenv("PSPRECOMP_FRAME_LIMIT");
-        return text == nullptr || (*text != '\0' && std::strcmp(text, "0") != 0);
+        if (text != nullptr && *text == '@') return static_cast<std::uint64_t>(std::strtoull(text + 1, nullptr, 10));
+        return text == nullptr || (*text != '\0' && std::strcmp(text, "0") != 0) ? std::uint64_t{0u} : ~std::uint64_t{0u};
     }();
-    if (!enabled) return;
+    return display_vblank_index >= from;
+}
+} // namespace
+bool host_frame_limiter_on() { return frame_limiter_on(); }
+namespace {
+bool anchored = false;
+std::chrono::steady_clock::time_point wall_anchor{};
+std::uint64_t guest_anchor = 0u;
 
-    static bool anchored = false;
-    static std::chrono::steady_clock::time_point wall_anchor{};
-    static std::uint64_t guest_anchor = 0u;
+// In a vblank for which the game drew nothing: the picture on screen once more,
+// turned by the mouse since (ge_gpu_backend_draw_between), half way to the
+// game's next one. Nothing is moved for it: where there is no time left, or the
+// GPU is not done yet, there is none. Without the limiter (tests) at once.
+void draw_picture_between(psprecomp::GuestMemory &memory) {
+    if (!ge_gpu_backend_between_ready() || !host::game().wants_picture_between(memory)) return;
+    if (frame_limiter_on()) {
+        using std::chrono::microseconds;
+        // To record it, 1.3 ms; for the GPU, 1.9; to spare, 1.3.
+        constexpr microseconds kNeeds{4500}, kTooClose{5000};
+        const auto now = std::chrono::steady_clock::now(), shown = ge_gpu_backend_last_shown();
+        if (!anchored) return;
+        const auto latest = wall_anchor + microseconds(virtual_time_us - guest_anchor) - kNeeds;
+        if (latest < now) return;
+        const auto at = std::max(now, std::min<std::chrono::steady_clock::time_point>(shown + microseconds(virtual_vblank_period_us()), latest));
+        if (at - shown < kTooClose) return;
+        if (at > now) {
+            precise_sleep_until(at);
+            frame_time_stats.sleep_time += std::chrono::steady_clock::now() - now;
+        }
+        if (!ge_gpu_backend_idle()) return;
+    }
+    (void)ge_gpu_backend_draw_between(display_vblank_index, frame_limiter_on());
+}
+
+void limit_frame_rate() {
+    if (!frame_limiter_on()) return;
     if (!anchored) {
         anchored = true;
         wall_anchor = std::chrono::steady_clock::now();
@@ -11121,6 +11187,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             return v == nullptr || std::atoi(v) != 0;
         }();
         const auto sleep_before = frame_time_stats.sleep_time;
+        if (!gpu_frame_ready) draw_picture_between(rt.memory());
         if (pace_before_present) limit_frame_rate();
         const auto limiter_sleep = frame_time_stats.sleep_time - sleep_before;
         {

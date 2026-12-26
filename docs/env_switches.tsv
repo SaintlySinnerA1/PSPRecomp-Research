@@ -7,63 +7,63 @@ PSPRECOMP_AUDIO_DIAG	host/platform/audio_output.cpp:105	host/psp/vcs_profile.cpp
 PSPRECOMP_AUDIO_PREBUFFER_BLOCKS	host/platform/audio_output.cpp:120	profiles/vcs/host/audio_output.cpp	
 PSPRECOMP_AUDIO_SUMMARY	host/platform/audio_output.cpp:111	host/psp/vcs_profile.cpp profiles/vcs/host/audio_output.cpp profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_AUDIO_WAV	host/platform/audio_output.cpp:166	profiles/vcs/host/audio_output.cpp	
-PSPRECOMP_BLOCKED_LOG	host/psp/vcs_profile.cpp:3862		
-PSPRECOMP_CALLBACK_DIAG	host/psp/vcs_profile.cpp:8948		
+PSPRECOMP_BLOCKED_LOG	host/psp/vcs_profile.cpp:3895		
+PSPRECOMP_CALLBACK_DIAG	host/psp/vcs_profile.cpp:9014		
 PSPRECOMP_CAMERA_DIAG	host/platform/vcs_camera_input.cpp:41	profiles/vcs/host/vcs_camera_input.cpp	What the host is handing over, sampled while the player reports the camera stuck. This decides between the two possible stories without another guess: values still arriving while the view refuses to move means the guest is rejecting them, and values collapsing to zero means the fault is on this side
 PSPRECOMP_CHAIN_DEPTH	src/runtime.cpp:237		
-PSPRECOMP_CHAIN_DIRECT	host/psp/vcs_profile.cpp:9262		Coded Arms runs its fixed cross-unit calls faster through the unit table (the path any instrumentation already forces) than through the inlined direct entries. Measured in the City while walking and turning: the heavy vblank of each game frame spent ~16 ms in game code on the direct path and ~3.5 ms
+PSPRECOMP_CHAIN_DIRECT	host/psp/vcs_profile.cpp:9328		Coded Arms runs its fixed cross-unit calls faster through the unit table (the path any instrumentation already forces) than through the inlined direct entries. Measured in the City while walking and turning: the heavy vblank of each game frame spent ~16 ms in game code on the direct path and ~3.5 ms
 PSPRECOMP_CLICK_FILE	host/platform/display_window.cpp:1613		PSPRECOMP_CLICK_FILE=<path>: a file holding "u v" is taken as one click there and deleted -- for testing without a real mouse.
-PSPRECOMP_COLLISION_CHAIN_TRACE	host/psp/vcs_profile.cpp:6954	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_CHAIN_TRACE_END_VBLANK	host/psp/vcs_profile.cpp:6963	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_CHAIN_TRACE_ROOT_END	host/psp/vcs_profile.cpp:6975	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_CHAIN_TRACE_ROOT_START	host/psp/vcs_profile.cpp:6969	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_CHAIN_TRACE_START_VBLANK	host/psp/vcs_profile.cpp:6961	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_POINT_TRACE	host/psp/vcs_profile.cpp:6981	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_PROBE_A0	host/psp/vcs_profile.cpp:6904	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_ROOT_PROBE	host/psp/vcs_profile.cpp:6872	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_ROOT_PROBE_END_VBLANK	host/psp/vcs_profile.cpp:6881	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_ROOT_PROBE_MAX	host/psp/vcs_profile.cpp:6910	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_ROOT_PROBE_PC	host/psp/vcs_profile.cpp:6887	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_ROOT_PROBE_PC_END	host/psp/vcs_profile.cpp:6893	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_COLLISION_ROOT_PROBE_START_VBLANK	host/psp/vcs_profile.cpp:6879	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_CHAIN_TRACE	host/psp/vcs_profile.cpp:6987	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_CHAIN_TRACE_END_VBLANK	host/psp/vcs_profile.cpp:6996	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_CHAIN_TRACE_ROOT_END	host/psp/vcs_profile.cpp:7008	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_CHAIN_TRACE_ROOT_START	host/psp/vcs_profile.cpp:7002	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_CHAIN_TRACE_START_VBLANK	host/psp/vcs_profile.cpp:6994	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_POINT_TRACE	host/psp/vcs_profile.cpp:7014	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_PROBE_A0	host/psp/vcs_profile.cpp:6937	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_ROOT_PROBE	host/psp/vcs_profile.cpp:6905	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_ROOT_PROBE_END_VBLANK	host/psp/vcs_profile.cpp:6914	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_ROOT_PROBE_MAX	host/psp/vcs_profile.cpp:6943	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_ROOT_PROBE_PC	host/psp/vcs_profile.cpp:6920	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_ROOT_PROBE_PC_END	host/psp/vcs_profile.cpp:6926	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_COLLISION_ROOT_PROBE_START_VBLANK	host/psp/vcs_profile.cpp:6912	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_CONFIG	host/platform/vcs_config.cpp:761	profiles/vcs/host/vcs_config.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
 PSPRECOMP_CONSOLE_AUTOEXEC	host/lua/console_commands.cpp:420		
 PSPRECOMP_CONSOLE_FILE	host/lua/console_commands.cpp:357		
 PSPRECOMP_COUNT_PC	src/runtime.cpp:100		
 PSPRECOMP_COUNT_PC_ARGS	src/runtime.cpp:128		
-PSPRECOMP_CTRL_DIAG	host/psp/vcs_profile.cpp:10445		PSPRECOMP_CTRL_DIAG=1: every read while a button or the stick is active, plus one line per 600 reads, with the caller.
-PSPRECOMP_CTRL_FILE	host/psp/vcs_profile.cpp:4261		
+PSPRECOMP_CTRL_DIAG	host/psp/vcs_profile.cpp:10511		PSPRECOMP_CTRL_DIAG=1: every read while a button or the stick is active, plus one line per 600 reads, with the caller.
+PSPRECOMP_CTRL_FILE	host/psp/vcs_profile.cpp:4294		
 PSPRECOMP_CTRL_PULSE	host/psp/vcs_profile.cpp:1478	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_CTRL_SCRIPT	host/psp/vcs_profile.cpp:4025		
-PSPRECOMP_CTRL_STEPS	host/psp/vcs_profile.cpp:4105		
+PSPRECOMP_CTRL_SCRIPT	host/psp/vcs_profile.cpp:4058		
+PSPRECOMP_CTRL_STEPS	host/psp/vcs_profile.cpp:4138		
 PSPRECOMP_DAO_DIR	host/mod/importers/mod_dao.cpp:93		
 PSPRECOMP_DEFLATE_DIAG	host/psp/vcs_profile.cpp:103	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_DISC_READ_DIAG	host/psp/vcs_profile.cpp:597	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_DISPLAY_DIAG	host/psp/vcs_profile.cpp:10837	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_DISPLAY_DIAG	host/psp/vcs_profile.cpp:10903	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_DMAC_DIAG	profiles/mhfu/host/mhfu_hle.cpp:309		PSPRECOMP_DMAC_DIAG=1: log copies of 64 KB or more (frame-sized blocks).
-PSPRECOMP_DX12_BATCH_MERGE	host/psp/ge_gpu_backend_dx12.cpp:1133	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
-PSPRECOMP_DX12_CLEAR_DISPLAY	host/psp/ge_gpu_backend_dx12.cpp:5114		
+PSPRECOMP_DX12_BATCH_MERGE	host/psp/ge_gpu_backend_dx12.cpp:1143	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_CLEAR_DISPLAY	host/psp/ge_gpu_backend_dx12.cpp:5181		
 PSPRECOMP_DX12_DEBUG	host/platform/dx12_presenter.cpp:497	profiles/vcs/host/dx12_presenter.cpp	
-PSPRECOMP_DX12_FRAME_TRACE	host/psp/ge_gpu_backend_dx12.cpp:4745		
-PSPRECOMP_DX12_FRAME_TRACE_FILE	host/psp/ge_gpu_backend_dx12.cpp:4751		PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the next frame (the file is deleted), for live sessions.
-PSPRECOMP_DX12_GE_READBACK	host/psp/ge_gpu_backend_dx12.cpp:3582	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
-PSPRECOMP_DX12_GE_STRICT	host/psp/ge_gpu_backend_dx12.cpp:3871	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
-PSPRECOMP_DX12_LEGACY_ALPHA_WRITE	host/psp/ge_gpu_backend_dx12.cpp:1013		
-PSPRECOMP_DX12_NATIVE_INDEXED_DRAW	host/psp/ge_gpu_backend_dx12.cpp:748	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_FRAME_TRACE	host/psp/ge_gpu_backend_dx12.cpp:4809		
+PSPRECOMP_DX12_FRAME_TRACE_FILE	host/psp/ge_gpu_backend_dx12.cpp:4815		PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the next frame (the file is deleted), for live sessions.
+PSPRECOMP_DX12_GE_READBACK	host/psp/ge_gpu_backend_dx12.cpp:3600	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
+PSPRECOMP_DX12_GE_STRICT	host/psp/ge_gpu_backend_dx12.cpp:3892	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
+PSPRECOMP_DX12_LEGACY_ALPHA_WRITE	host/psp/ge_gpu_backend_dx12.cpp:1023		
+PSPRECOMP_DX12_NATIVE_INDEXED_DRAW	host/psp/ge_gpu_backend_dx12.cpp:758	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
 PSPRECOMP_DX12_PACKED_0115	host/psp/ge_renderer.cpp:312	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_DX12_SKIN_REUSE	host/psp/ge_gpu_backend_dx12.cpp:3682		0 stores one record per skin draw
-PSPRECOMP_DX12_SKIP_BATCHES	host/psp/ge_gpu_backend_dx12.cpp:5078		
-PSPRECOMP_DX12_SKIP_FEEDBACK	host/psp/ge_gpu_backend_dx12.cpp:5092		
-PSPRECOMP_DX12_TEXTURE_HEAPS	host/psp/ge_gpu_backend_dx12.cpp:586		
-PSPRECOMP_DX12_TEXTURE_RESERVE	host/psp/ge_gpu_backend_dx12.cpp:3012		0 off, 1 on, 2 trace
-PSPRECOMP_DX12_TEXTURE_UPLOAD_RING	host/psp/ge_gpu_backend_dx12.cpp:3584	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
-PSPRECOMP_EVENT_DIAG	host/psp/vcs_profile.cpp:8830	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_EVENT_DIAG_FILTER	host/psp/vcs_profile.cpp:8831	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_EVENT_DIAG_STOP_POLLS	host/psp/vcs_profile.cpp:9164	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_EXIT_AFTER_SAVE	host/psp/vcs_profile.cpp:5140		
-PSPRECOMP_FILE_OBJECT_DIAG	host/psp/vcs_profile.cpp:13442	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
+PSPRECOMP_DX12_SKIN_REUSE	host/psp/ge_gpu_backend_dx12.cpp:3700		0 stores one record per skin draw
+PSPRECOMP_DX12_SKIP_BATCHES	host/psp/ge_gpu_backend_dx12.cpp:5142		
+PSPRECOMP_DX12_SKIP_FEEDBACK	host/psp/ge_gpu_backend_dx12.cpp:5159		
+PSPRECOMP_DX12_TEXTURE_HEAPS	host/psp/ge_gpu_backend_dx12.cpp:596		
+PSPRECOMP_DX12_TEXTURE_RESERVE	host/psp/ge_gpu_backend_dx12.cpp:3029		0 off, 1 on, 2 trace
+PSPRECOMP_DX12_TEXTURE_UPLOAD_RING	host/psp/ge_gpu_backend_dx12.cpp:3602	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_EVENT_DIAG	host/psp/vcs_profile.cpp:8896	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_EVENT_DIAG_FILTER	host/psp/vcs_profile.cpp:8897	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_EVENT_DIAG_STOP_POLLS	host/psp/vcs_profile.cpp:9230	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_EXIT_AFTER_SAVE	host/psp/vcs_profile.cpp:5173		
+PSPRECOMP_FILE_OBJECT_DIAG	host/psp/vcs_profile.cpp:13509	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
 PSPRECOMP_FILE_OBJECT_STOP_ON_NULL	src/runtime.cpp:740		
-PSPRECOMP_FLIP_PRESENT	host/psp/ge_gpu_backend_dx12.cpp:4669		
+PSPRECOMP_FLIP_PRESENT	host/psp/ge_gpu_backend_dx12.cpp:4708		
 PSPRECOMP_FONT_DIAG	profiles/mhfu/host/mhfu_font.cpp:125		
 PSPRECOMP_FPS_DIAG	profiles/codedarms/host/codedarms_adapter_moved.inc:196		
 PSPRECOMP_FPS_LOG	profiles/codedarms/host/codedarms_adapter_moved.inc:143		PSPRECOMP_FPS_LOG=1: every ~2 s print game frames per real second (Main_IncFrameCounter's u16 at 0x09BB4384) and the frame interval.
@@ -72,28 +72,28 @@ PSPRECOMP_FRAME_DUMP_DUPLICATES	host/platform/framebuffer_capture.cpp:75	profile
 PSPRECOMP_FRAME_DUMP_LIMIT	host/platform/framebuffer_capture.cpp:76	profiles/vcs/host/framebuffer_capture.cpp	
 PSPRECOMP_FRAME_DUMP_START	host/platform/framebuffer_capture.cpp:82	profiles/vcs/host/framebuffer_capture.cpp	
 PSPRECOMP_FRAME_INTERPOLATION	profiles/codedarms/host/codedarms_adapter_moved.inc:291		
-PSPRECOMP_FRAME_LIMIT	host/psp/vcs_profile.cpp:7600	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_FRAME_TIME_DIAG	host/psp/vcs_profile.cpp:7548	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_FROZEN_CLOCK_GUARD_DISPATCHES	host/psp/vcs_profile.cpp:13837	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_FRAME_LIMIT	host/psp/vcs_profile.cpp:7634	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_FRAME_TIME_DIAG	host/psp/vcs_profile.cpp:7581	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_FROZEN_CLOCK_GUARD_DISPATCHES	host/psp/vcs_profile.cpp:13904	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GAME_FPS	profiles/codedarms/host/codedarms_adapter_moved.inc:184		
 PSPRECOMP_GAME_PRINT	profiles/mhfu/host/mhfu_hle.cpp:130		
-PSPRECOMP_GATHER	host/psp/vcs_profile.cpp:3626		
-PSPRECOMP_GATHER_BUTTON	host/psp/vcs_profile.cpp:3630		
-PSPRECOMP_GATHER_HOME	host/psp/vcs_profile.cpp:3634		
-PSPRECOMP_GATHER_KINDS	host/psp/vcs_profile.cpp:3637		
-PSPRECOMP_GATHER_ROAM	host/psp/vcs_profile.cpp:3633		
-PSPRECOMP_GATHER_TAPS	host/psp/vcs_profile.cpp:3631		
-PSPRECOMP_GATHER_TOOL_BUTTON	host/psp/vcs_profile.cpp:3632		
+PSPRECOMP_GATHER	host/psp/vcs_profile.cpp:3659		
+PSPRECOMP_GATHER_BUTTON	host/psp/vcs_profile.cpp:3663		
+PSPRECOMP_GATHER_HOME	host/psp/vcs_profile.cpp:3667		
+PSPRECOMP_GATHER_KINDS	host/psp/vcs_profile.cpp:3670		
+PSPRECOMP_GATHER_ROAM	host/psp/vcs_profile.cpp:3666		
+PSPRECOMP_GATHER_TAPS	host/psp/vcs_profile.cpp:3664		
+PSPRECOMP_GATHER_TOOL_BUTTON	host/psp/vcs_profile.cpp:3665		
 PSPRECOMP_GE_ASYNC	host/psp/vcs_profile.cpp:1182	profiles/mhfu/host/mhfu_hle.cpp profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_ASYNC_TRACE	host/psp/vcs_profile.cpp:1193		
 PSPRECOMP_GE_BACKEND	host/platform/vcs_config.cpp:789	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_GE_DECODE_CENSUS	host/psp/ge_renderer.cpp:178		
-PSPRECOMP_GE_DIAG	host/psp/vcs_profile.cpp:6719	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_DIAG	host/psp/vcs_profile.cpp:6752	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_DIRECT_NONINDEXED_DRAW	host/psp/ge_renderer.cpp:325	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_FAST_SKIN	host/psp/ge_renderer.cpp:1967		
 PSPRECOMP_GE_FAST_SKIN_CHECK	host/psp/ge_renderer.cpp:1971		
 PSPRECOMP_GE_GPU_COLOR_PREVIEW	host/platform/vcs_config.cpp:807	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_config.cpp profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_GPU_DUMP_PATH	host/psp/vcs_profile.cpp:7421	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_GPU_DUMP_PATH	host/psp/vcs_profile.cpp:7454	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_GPU_DUMP_VBLANK	host/platform/vcs_config.cpp:815	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_config.cpp profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_GPU_FORCE_WHITE_VERTEX	host/psp/ge_renderer.cpp:3741	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_GPU_GEOMETRY_DEBUG_COLORS	host/platform/vcs_config.cpp:811	host/psp/ge_renderer.cpp profiles/vcs/host/ge_renderer.cpp profiles/vcs/host/vcs_config.cpp	
@@ -108,82 +108,83 @@ PSPRECOMP_GE_GPU_SKIP_SOFTWARE_RASTER	host/psp/ge_renderer.cpp:2227	profiles/vcs
 PSPRECOMP_GE_GPU_STAGE_VERTICES	host/psp/ge_renderer.cpp:228	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_GPU_TEXTURE_CACHE_MB	host/platform/vcs_config.cpp:803	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_GE_GPU_TEXTURE_DECODE_LIMIT	host/platform/vcs_config.cpp:800	profiles/vcs/host/vcs_config.cpp	
-PSPRECOMP_GE_JOIN_CENSUS	host/psp/vcs_profile.cpp:7770		
+PSPRECOMP_GE_JOIN_CENSUS	host/psp/vcs_profile.cpp:7836		
 PSPRECOMP_GE_JOIN_STRIPS	host/psp/ge_renderer.cpp:4618		
 PSPRECOMP_GE_PARALLEL_TEXTURE_DECODE	host/psp/ge_renderer.cpp:2866	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PARALLEL_VERTEX_DECODE	host/psp/ge_renderer.cpp:298	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PARALLEL_VERTEX_MAX_WORKERS	host/psp/ge_renderer.cpp:358	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PARALLEL_VERTEX_THRESHOLD	host/psp/ge_renderer.cpp:336	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_GE_PHASE_DIAG	host/psp/ge_renderer.cpp:152	host/psp/vcs_profile.cpp profiles/vcs/host/ge_renderer.cpp profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_DIAG	host/psp/vcs_profile.cpp:7981	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_TRACE	host/psp/vcs_profile.cpp:7980	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_TRACE_END_VBLANK	host/psp/vcs_profile.cpp:8011	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_TRACE_MAX_LINES	host/psp/vcs_profile.cpp:8015	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_TRACE_MIN_PIXELS	host/psp/vcs_profile.cpp:8013	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_TRACE_START_VBLANK	host/psp/vcs_profile.cpp:8009	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_RENDER_TRACE_SUSPICIOUS_ONLY	host/psp/vcs_profile.cpp:8028	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_GE_SKIP_PCS	host/psp/vcs_profile.cpp:7820		
-PSPRECOMP_GE_TARGET_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3950		
-PSPRECOMP_GE_TEX_WATCH	host/psp/vcs_profile.cpp:7838		
-PSPRECOMP_GE_TEX_WATCH_FROM	host/psp/vcs_profile.cpp:7834		
-PSPRECOMP_GE_TRANSFER_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5398	host/psp/vcs_profile.cpp	
-PSPRECOMP_GE_TRANSFER_READBACK	host/psp/vcs_profile.cpp:6629		
-PSPRECOMP_GPU_DRAIN_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5458		PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it (serializes CPU and GPU; diagnostics only).
+PSPRECOMP_GE_RENDER_DIAG	host/psp/vcs_profile.cpp:8047	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_RENDER_TRACE	host/psp/vcs_profile.cpp:8046	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_RENDER_TRACE_END_VBLANK	host/psp/vcs_profile.cpp:8077	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_RENDER_TRACE_MAX_LINES	host/psp/vcs_profile.cpp:8081	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_RENDER_TRACE_MIN_PIXELS	host/psp/vcs_profile.cpp:8079	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_RENDER_TRACE_START_VBLANK	host/psp/vcs_profile.cpp:8075	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_RENDER_TRACE_SUSPICIOUS_ONLY	host/psp/vcs_profile.cpp:8094	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_GE_SKIP_PCS	host/psp/vcs_profile.cpp:7886		
+PSPRECOMP_GE_TARGET_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3971		
+PSPRECOMP_GE_TEX_WATCH	host/psp/vcs_profile.cpp:7904		
+PSPRECOMP_GE_TEX_WATCH_FROM	host/psp/vcs_profile.cpp:7900		
+PSPRECOMP_GE_TRANSFER_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5467	host/psp/vcs_profile.cpp	
+PSPRECOMP_GE_TRANSFER_READBACK	host/psp/vcs_profile.cpp:6662		
+PSPRECOMP_GPU_DRAIN_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5527		PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it (serializes CPU and GPU; diagnostics only).
 PSPRECOMP_GPU_SKIN	host/mod/mod_render_dx12.inl:803		
 PSPRECOMP_GPU_TIMING_DIAG	host/psp/legacy_vcs/vcs_project2dfx.cpp:590	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_profile.cpp profiles/vcs/host/vcs_project2dfx.cpp	
-PSPRECOMP_GPU_WAIT_DIAG	host/psp/ge_gpu_backend_dx12.cpp:831		
+PSPRECOMP_GPU_WAIT_DIAG	host/psp/ge_gpu_backend_dx12.cpp:841		
 PSPRECOMP_GUEST_PROFILE	host/psp/guest_profiler.cpp:339		
 PSPRECOMP_GUEST_PROFILE_FILE	host/psp/guest_profiler.cpp:342		
 PSPRECOMP_GUEST_PROFILE_THREAD	host/psp/guest_profiler.cpp:343		
 PSPRECOMP_GUEST_PROFILE_VBLANKS	host/psp/guest_profiler.cpp:345		
 PSPRECOMP_HEAP_DIAG	src/runtime.cpp:738		
 PSPRECOMP_HLE_HISTOGRAM	src/runtime.cpp:225		
-PSPRECOMP_HLE_TIME	host/psp/vcs_profile.cpp:10981	src/runtime.cpp	
+PSPRECOMP_HLE_TIME	host/psp/vcs_profile.cpp:11047	src/runtime.cpp	
 PSPRECOMP_HOST_INPUT	host/platform/display_window.cpp:522		
 PSPRECOMP_HOVER_FILE	host/platform/display_window.cpp:1654		PSPRECOMP_HOVER_FILE=<path>: like PSPRECOMP_CLICK_FILE, a pointer move.
-PSPRECOMP_HUNT	host/psp/vcs_profile.cpp:2894		
-PSPRECOMP_HUNT_AIM	host/psp/vcs_profile.cpp:2904		
-PSPRECOMP_HUNT_AIM_GIVEUP	host/psp/vcs_profile.cpp:3527		No damage for PSPRECOMP_HUNT_AIM_GIVEUP vblanks of aimed fire (default 1200): the shots are blocked, or the actor is not really there (MHFU lists an idle Shakalaka where none is drawn, 2026-12-16). Skip it; the skipped list is retried later.
-PSPRECOMP_HUNT_AIM_HEIGHT	host/psp/vcs_profile.cpp:2906		
-PSPRECOMP_HUNT_AIM_HOLD	host/psp/vcs_profile.cpp:2905		
-PSPRECOMP_HUNT_AIM_MIN	host/psp/vcs_profile.cpp:2907		
-PSPRECOMP_HUNT_ATTACK	host/psp/vcs_profile.cpp:2898		
-PSPRECOMP_HUNT_CARVE	host/psp/vcs_profile.cpp:2899		
-PSPRECOMP_HUNT_CARVES	host/psp/vcs_profile.cpp:2901		
-PSPRECOMP_HUNT_FIRE_EVERY	host/psp/vcs_profile.cpp:2908		
-PSPRECOMP_HUNT_KILLS	host/psp/vcs_profile.cpp:2902		
-PSPRECOMP_HUNT_KIND	host/psp/vcs_profile.cpp:2924		
-PSPRECOMP_HUNT_LOG	host/psp/vcs_profile.cpp:2909		
-PSPRECOMP_HUNT_RANGE	host/psp/vcs_profile.cpp:2903		
-PSPRECOMP_HUNT_RELOAD	host/psp/vcs_profile.cpp:2914		
-PSPRECOMP_HUNT_ROAM	host/psp/vcs_profile.cpp:3244		
-PSPRECOMP_HUNT_ROAM_WAIT	host/psp/vcs_profile.cpp:3292		PSPRECOMP_HUNT_ROAM_WAIT=N: small monsters respawn in place; wait N vblanks of an empty area before leaving.
-PSPRECOMP_HUNT_SHEATHE	host/psp/vcs_profile.cpp:2900		
-PSPRECOMP_HUNT_WARP	host/psp/vcs_profile.cpp:3143		PSPRECOMP_HUNT_WARP=1 (test bots): put the hunter on the walk-to point at the exit instead, once per exit and area visit, and let the game do its own area change from there (MHFU Tower 130: a trunk and root close the hall, 2026-12-16).
+PSPRECOMP_HUNT	host/psp/vcs_profile.cpp:2927		
+PSPRECOMP_HUNT_AIM	host/psp/vcs_profile.cpp:2937		
+PSPRECOMP_HUNT_AIM_GIVEUP	host/psp/vcs_profile.cpp:3560		No damage for PSPRECOMP_HUNT_AIM_GIVEUP vblanks of aimed fire (default 1200): the shots are blocked, or the actor is not really there (MHFU lists an idle Shakalaka where none is drawn, 2026-12-16). Skip it; the skipped list is retried later.
+PSPRECOMP_HUNT_AIM_HEIGHT	host/psp/vcs_profile.cpp:2939		
+PSPRECOMP_HUNT_AIM_HOLD	host/psp/vcs_profile.cpp:2938		
+PSPRECOMP_HUNT_AIM_MIN	host/psp/vcs_profile.cpp:2940		
+PSPRECOMP_HUNT_ATTACK	host/psp/vcs_profile.cpp:2931		
+PSPRECOMP_HUNT_CARVE	host/psp/vcs_profile.cpp:2932		
+PSPRECOMP_HUNT_CARVES	host/psp/vcs_profile.cpp:2934		
+PSPRECOMP_HUNT_FIRE_EVERY	host/psp/vcs_profile.cpp:2941		
+PSPRECOMP_HUNT_KILLS	host/psp/vcs_profile.cpp:2935		
+PSPRECOMP_HUNT_KIND	host/psp/vcs_profile.cpp:2957		
+PSPRECOMP_HUNT_LOG	host/psp/vcs_profile.cpp:2942		
+PSPRECOMP_HUNT_RANGE	host/psp/vcs_profile.cpp:2936		
+PSPRECOMP_HUNT_RELOAD	host/psp/vcs_profile.cpp:2947		
+PSPRECOMP_HUNT_ROAM	host/psp/vcs_profile.cpp:3277		
+PSPRECOMP_HUNT_ROAM_WAIT	host/psp/vcs_profile.cpp:3325		PSPRECOMP_HUNT_ROAM_WAIT=N: small monsters respawn in place; wait N vblanks of an empty area before leaving.
+PSPRECOMP_HUNT_SHEATHE	host/psp/vcs_profile.cpp:2933		
+PSPRECOMP_HUNT_WARP	host/psp/vcs_profile.cpp:3176		PSPRECOMP_HUNT_WARP=1 (test bots): put the hunter on the walk-to point at the exit instead, once per exit and area visit, and let the game do its own area change from there (MHFU Tower 130: a trunk and root close the hall, 2026-12-16).
 PSPRECOMP_INPUT_DIAG	host/psp/vcs_profile.cpp:1669	profiles/codedarms/host/codedarms_adapter_moved.inc profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/mods/modern_controls/mhfu_key_caps.cpp profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp profiles/mhfu/mods/modern_controls/mhfu_model_viewer.cpp	
 PSPRECOMP_INTERNAL_HEIGHT	host/platform/vcs_config.cpp:798	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_INTERNAL_WIDTH	host/platform/vcs_config.cpp:796	profiles/vcs/host/vcs_config.cpp	
-PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3401	profiles/codedarms/host/codedarms_adapter_moved.inc	
-PSPRECOMP_IO_DIAG	host/psp/vcs_profile.cpp:13002	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3418	profiles/codedarms/host/codedarms_adapter_moved.inc	
+PSPRECOMP_IO_DIAG	host/psp/vcs_profile.cpp:13069	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1634		PSPRECOMP_KEY_FILE=<path>: a file naming keys ("f2", "f3 f5") is taken as those presses and deleted -- for testing without a real keyboard.
 PSPRECOMP_LOOK_FILE	profiles/codedarms/host/codedarms_adapter_moved.inc:511	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp	PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for testing the aiming path without a real mouse. Re-read every 6 vblanks.
 PSPRECOMP_LUA_DIR	host/lua/console_lua.cpp:777		
 PSPRECOMP_MAX_DISPATCHES	host/platform/main.cpp:105	profiles/vcs/host/main.cpp	
 PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:334		
-PSPRECOMP_MHFU_ATTACKS_TO_VIEW	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:932		
+PSPRECOMP_MHFU_ATTACKS_TO_VIEW	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:940		
 PSPRECOMP_MHFU_BACKS_FADE	profiles/mhfu/host/mhfu_map_look.cpp:413		
+PSPRECOMP_MHFU_BETWEEN	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1172		(2 is the check)
 PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1064		
 PSPRECOMP_MHFU_BOX_MOUSE	profiles/mhfu/host/mhfu_adapter.cpp:176		PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
-PSPRECOMP_MHFU_CAMERA_AIM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:544		
-PSPRECOMP_MHFU_CAMERA_EASE_OUT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:892		
-PSPRECOMP_MHFU_CAMERA_FOLLOW	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:219		
-PSPRECOMP_MHFU_CAMERA_FOV	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:940		
-PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:822		
-PSPRECOMP_MHFU_CAMERA_LATE	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1035		
-PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:881		
-PSPRECOMP_MHFU_CAMERA_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:207		
-PSPRECOMP_MHFU_CAMERA_ZONES	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:941		
-PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1456		
+PSPRECOMP_MHFU_CAMERA_AIM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:545		
+PSPRECOMP_MHFU_CAMERA_EASE_OUT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:893		
+PSPRECOMP_MHFU_CAMERA_FOLLOW	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:220		
+PSPRECOMP_MHFU_CAMERA_FOV	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:948		
+PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:823		
+PSPRECOMP_MHFU_CAMERA_LATE	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1071		
+PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:882		
+PSPRECOMP_MHFU_CAMERA_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:208		
+PSPRECOMP_MHFU_CAMERA_ZONES	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:942		
+PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1589		
 PSPRECOMP_MHFU_CAPTURES	profiles/mhfu/mods/living_world/mhfu_world.cpp:858		
 PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_adapter.cpp:1210	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp	
@@ -219,44 +220,44 @@ PSPRECOMP_MHFU_HALL_ARRIVE	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:744
 PSPRECOMP_MHFU_HALL_CROWD	profiles/mhfu/mods/living_world/mhfu_village.cpp:887		
 PSPRECOMP_MHFU_HALL_ROOM	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_HALL_SEATS	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:643		PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
-PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1278		
-PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1340		
+PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1279		
+PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1341		
 PSPRECOMP_MHFU_ITEM_BAR	profiles/mhfu/mods/modern_controls/mhfu_item_bar.cpp:37		PSPRECOMP_MHFU_ITEM_BAR=0: the wheel presses L and circle, 1 to 4 do nothing.
 PSPRECOMP_MHFU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:269		
 PSPRECOMP_MHFU_KEY_CAPS	profiles/mhfu/mods/modern_controls/mhfu_key_caps.cpp:438		
 PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_mods.cpp:134	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp	
 PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_world.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
-PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1302	profiles/mhfu/host/mhfu_map_look.cpp profiles/mhfu/mods/living_world/mhfu_lane.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
+PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1303	profiles/mhfu/host/mhfu_map_look.cpp profiles/mhfu/mods/living_world/mhfu_lane.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
 PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:843		
 PSPRECOMP_MHFU_MAP_CULL	profiles/mhfu/host/mhfu_map_look.cpp:481		
 PSPRECOMP_MHFU_MAP_LOOK	profiles/mhfu/host/mhfu_map_look.cpp:44	profiles/mhfu/host/mhfu_mods_rules.cpp profiles/mhfu/tests/mods_test.cpp	
-PSPRECOMP_MHFU_MENU_ANSWER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:664		
-PSPRECOMP_MHFU_MENU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:1033		PSPRECOMP_MHFU_MENU_KEYS=0: the window's own menu keys, as before 2026-12-25 (a control).
+PSPRECOMP_MHFU_MENU_ANSWER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:665		
+PSPRECOMP_MHFU_MENU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:1042		PSPRECOMP_MHFU_MENU_KEYS=0: the window's own menu keys, as before 2026-12-25 (a control).
 PSPRECOMP_MHFU_MENU_MOUSE	profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp:292		PSPRECOMP_MHFU_MENU_MOUSE=0: the navigator does all of it, as before 2026-12-25 (a control).
 PSPRECOMP_MHFU_MODEL_VIEWER	profiles/mhfu/mods/modern_controls/mhfu_model_viewer.cpp:241		
 PSPRECOMP_MHFU_MODS_DIR	profiles/mhfu/host/mhfu_mods.cpp:37		
-PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1341		
+PSPRECOMP_MHFU_MONSTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1342		
 PSPRECOMP_MHFU_MOUSE_CAMERA	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/tests/mods_test.cpp	
-PSPRECOMP_MHFU_MOUSE_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:946		
-PSPRECOMP_MHFU_ORBIT_CLEAR	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:197		
+PSPRECOMP_MHFU_MOUSE_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:955		
+PSPRECOMP_MHFU_ORBIT_CLEAR	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:198		
 PSPRECOMP_MHFU_PHOTOS_DIR	profiles/mhfu/host/mhfu_photo.cpp:42		
 PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:1033		
 PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:969		
 PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:937		
 PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:941		
-PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1322		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
+PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1323		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
 PSPRECOMP_MHFU_ROUND	profiles/mhfu/mods/living_world/mhfu_lane.cpp:2734		
 PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17		
-PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1368		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
-PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1384		=vblanks in this area first
-PSPRECOMP_MHFU_SUMMON_AT	profiles/mhfu/host/mhfu_adapter.cpp:1412		
-PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1383		=area: only there
-PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:684		
+PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1369		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
+PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1385		=vblanks in this area first
+PSPRECOMP_MHFU_SUMMON_AT	profiles/mhfu/host/mhfu_adapter.cpp:1413		
+PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1384		=area: only there
+PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:685		
 PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/mods/living_world/mhfu_village.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/mods/living_world/mhfu_village.cpp:228		
-PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/mods/living_world/mhfu_village.cpp:3290		
+PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/mods/living_world/mhfu_village.cpp:3295		
 PSPRECOMP_MHFU_VILLAGE_ARMOUR	profiles/mhfu/mods/living_world/mhfu_village.cpp:2849		
-PSPRECOMP_MHFU_VILLAGE_ARMS	profiles/mhfu/mods/living_world/mhfu_village.cpp:3003		
+PSPRECOMP_MHFU_VILLAGE_ARMS	profiles/mhfu/mods/living_world/mhfu_village.cpp:3008		
 PSPRECOMP_MHFU_VILLAGE_BLEND	profiles/mhfu/mods/living_world/mhfu_village.cpp:276		
 PSPRECOMP_MHFU_VILLAGE_BOX	profiles/mhfu/mods/living_world/mhfu_village.cpp:1174		PSPRECOMP_MHFU_VILLAGE_BOX=0: they go out by the way they came, as before (a control); =first: whoever comes into the hall goes straight to its box (a test).
 PSPRECOMP_MHFU_VILLAGE_BUILD	profiles/mhfu/host/mhfu_stage_edit.cpp:88		
@@ -266,23 +267,23 @@ PSPRECOMP_MHFU_VILLAGE_DOOR_BACK	profiles/mhfu/host/mhfu_stage_edit.cpp:1141		PS
 PSPRECOMP_MHFU_VILLAGE_FACE	profiles/mhfu/mods/living_world/mhfu_village.cpp:595		
 PSPRECOMP_MHFU_VILLAGE_GRID	profiles/mhfu/mods/living_world/mhfu_village.cpp:513		
 PSPRECOMP_MHFU_VILLAGE_GROUND	profiles/mhfu/host/mhfu_stage_edit.cpp:651		
-PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/mods/living_world/mhfu_village.cpp:2946		
+PSPRECOMP_MHFU_VILLAGE_HIDE	profiles/mhfu/mods/living_world/mhfu_village.cpp:2951		
 PSPRECOMP_MHFU_VILLAGE_LANE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/host/mhfu_stage_edit.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_LAYOUT	profiles/mhfu/host/mhfu_stage_edit.cpp:2366		
-PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/mods/living_world/mhfu_village.cpp:4401		
-PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/mods/living_world/mhfu_village.cpp:4008		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
-PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:187		
-PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/mods/living_world/mhfu_village.cpp:4219		
-PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/mods/living_world/mhfu_village.cpp:4331		
+PSPRECOMP_MHFU_VILLAGE_LOG	profiles/mhfu/mods/living_world/mhfu_village.cpp:4406		
+PSPRECOMP_MHFU_VILLAGE_OPENING	profiles/mhfu/mods/living_world/mhfu_village.cpp:4013		PSPRECOMP_MHFU_VILLAGE_OPENING="argue@9/4700" (or chat): how the two start, where, and not before which vblank (a test switch: an argument before the camera). Until then they stand.
+PSPRECOMP_MHFU_VILLAGE_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:188		
+PSPRECOMP_MHFU_VILLAGE_PEOPLE	profiles/mhfu/mods/living_world/mhfu_village.cpp:4224		
+PSPRECOMP_MHFU_VILLAGE_RETYPE	profiles/mhfu/mods/living_world/mhfu_village.cpp:4336		
 PSPRECOMP_MHFU_VILLAGE_ROUTE	profiles/mhfu/mods/living_world/mhfu_village.cpp:125		
-PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/mods/living_world/mhfu_village.cpp:3952		
-PSPRECOMP_MHFU_VILLAGE_SHADOWS	profiles/mhfu/mods/living_world/mhfu_village.cpp:3196		
+PSPRECOMP_MHFU_VILLAGE_SEED	profiles/mhfu/mods/living_world/mhfu_village.cpp:3957		
+PSPRECOMP_MHFU_VILLAGE_SHADOWS	profiles/mhfu/mods/living_world/mhfu_village.cpp:3201		
 PSPRECOMP_MHFU_VILLAGE_SPOTS	profiles/mhfu/host/mhfu_stage_edit.cpp:1061		PSPRECOMP_MHFU_VILLAGE_SPOTS=0: copies get no doors and hidden pieces keep theirs (the game's own spot table; a control).
 PSPRECOMP_MHFU_VILLAGE_STALLS	profiles/mhfu/mods/living_world/mhfu_village.cpp:1832		
 PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/mods/living_world/mhfu_village.cpp:337		
-PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/mods/living_world/mhfu_village.cpp:4526		
+PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/mods/living_world/mhfu_village.cpp:4531		
 PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/mods/living_world/mhfu_village.cpp:81		
-PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/mods/living_world/mhfu_village.cpp:4356		
+PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/mods/living_world/mhfu_village.cpp:4361		
 PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:398	profiles/mhfu/mods/living_world/mhfu_village.cpp	PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:740		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:273		
@@ -299,97 +300,98 @@ PSPRECOMP_MODCAM_DIAG	host/mod/mod_render_dx12.inl:445
 PSPRECOMP_MODERN_AMMO	profiles/codedarms/host/game_tweaks.cpp:43		
 PSPRECOMP_MODS_DIR	host/lua/console_lua.cpp:733		
 PSPRECOMP_MPEG_DIAG	host/psp/vcs_media_decoder.cpp:346	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_media_decoder.cpp profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_MPEG_FRAME_DUMP_DIR	host/psp/vcs_profile.cpp:12779		PSPRECOMP_MPEG_FRAME_DUMP_DIR: write the first decoded frames as PPM to tell decoder output apart from how the game presents it.
-PSPRECOMP_NAV_AREA_GRACE	host/psp/vcs_profile.cpp:2241		A new area often opens with an intro the player cannot move in.
-PSPRECOMP_NAV_CLIMB	host/psp/vcs_profile.cpp:2095		
-PSPRECOMP_NAV_DODGE	host/psp/vcs_profile.cpp:2335		
-PSPRECOMP_NAV_DROP	host/psp/vcs_profile.cpp:2096		
-PSPRECOMP_NAV_FLOOR_NY	host/psp/vcs_profile.cpp:2097		
-PSPRECOMP_NAV_PPM	host/psp/vcs_profile.cpp:2123		
-PSPRECOMP_NAV_REMEMBER_BLOCKS	host/psp/vcs_profile.cpp:2140		
-PSPRECOMP_NAV_STEP	host/psp/vcs_profile.cpp:2098		
+PSPRECOMP_MPEG_FRAME_DUMP_DIR	host/psp/vcs_profile.cpp:12846		PSPRECOMP_MPEG_FRAME_DUMP_DIR: write the first decoded frames as PPM to tell decoder output apart from how the game presents it.
+PSPRECOMP_NAV_AREA_GRACE	host/psp/vcs_profile.cpp:2274		A new area often opens with an intro the player cannot move in.
+PSPRECOMP_NAV_CLIMB	host/psp/vcs_profile.cpp:2128		
+PSPRECOMP_NAV_DODGE	host/psp/vcs_profile.cpp:2368		
+PSPRECOMP_NAV_DROP	host/psp/vcs_profile.cpp:2129		
+PSPRECOMP_NAV_FLOOR_NY	host/psp/vcs_profile.cpp:2130		
+PSPRECOMP_NAV_PPM	host/psp/vcs_profile.cpp:2156		
+PSPRECOMP_NAV_REMEMBER_BLOCKS	host/psp/vcs_profile.cpp:2173		
+PSPRECOMP_NAV_STEP	host/psp/vcs_profile.cpp:2131		
 PSPRECOMP_NO_CHAIN	src/runtime.cpp:243		
 PSPRECOMP_NO_FAST_088B1554	host/psp/vcs_native_fast_paths.cpp:32	profiles/vcs/host/vcs_native_fast_paths.cpp	
 PSPRECOMP_NO_FAST_DEFLATE	profiles/vcs/host/vcs_profile.cpp:5358		
 PSPRECOMP_NO_FAST_DEFLATE_TIMING	host/psp/vcs_profile.cpp:166	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_NO_IO_TIMING	host/psp/vcs_profile.cpp:6232		
-PSPRECOMP_PACE_BEFORE_PRESENT	host/psp/vcs_profile.cpp:11120		
-PSPRECOMP_PARTITION_DIAG	host/psp/vcs_profile.cpp:9323	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_PC_PROFILE	host/psp/vcs_profile.cpp:13856		
-PSPRECOMP_PHYSICS_VCALL_CENSUS	host/psp/vcs_profile.cpp:6851	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_PHYSICS_VCALL_CENSUS_END_VBLANK	host/psp/vcs_profile.cpp:6860	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_PHYSICS_VCALL_CENSUS_MAX	host/psp/vcs_profile.cpp:6866	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_PHYSICS_VCALL_CENSUS_OUTER_PC	host/psp/vcs_profile.cpp:7039	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_PHYSICS_VCALL_CENSUS_RA	host/psp/vcs_profile.cpp:7041	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_PHYSICS_VCALL_CENSUS_START_VBLANK	host/psp/vcs_profile.cpp:6858	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_POKE_FILE	host/psp/vcs_profile.cpp:3962		PSPRECOMP_POKE_FILE=<path>: lines of "address value" (value with a '.' is a float, otherwise a u32) written once when the file appears, which is then deleted. For trying out memory edits on a live game. The file is first renamed out of the way, which fails while whoever writes it still has it open; 
+PSPRECOMP_NO_IO_TIMING	host/psp/vcs_profile.cpp:6265		
+PSPRECOMP_PACE_BEFORE_PRESENT	host/psp/vcs_profile.cpp:11186		
+PSPRECOMP_PARTITION_DIAG	host/psp/vcs_profile.cpp:9389	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_PC_PROFILE	host/psp/vcs_profile.cpp:13923		
+PSPRECOMP_PHYSICS_VCALL_CENSUS	host/psp/vcs_profile.cpp:6884	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_PHYSICS_VCALL_CENSUS_END_VBLANK	host/psp/vcs_profile.cpp:6893	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_PHYSICS_VCALL_CENSUS_MAX	host/psp/vcs_profile.cpp:6899	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_PHYSICS_VCALL_CENSUS_OUTER_PC	host/psp/vcs_profile.cpp:7072	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_PHYSICS_VCALL_CENSUS_RA	host/psp/vcs_profile.cpp:7074	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_PHYSICS_VCALL_CENSUS_START_VBLANK	host/psp/vcs_profile.cpp:6891	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_POKE_FILE	host/psp/vcs_profile.cpp:3995		PSPRECOMP_POKE_FILE=<path>: lines of "address value" (value with a '.' is a float, otherwise a u32) written once when the file appears, which is then deleted. For trying out memory edits on a live game. The file is first renamed out of the way, which fails while whoever writes it still has it open; 
 PSPRECOMP_POOL_IDLE_SPIN	host/psp/ge_renderer.cpp:529		
 PSPRECOMP_POS_TRACE	profiles/codedarms/host/codedarms_adapter_moved.inc:146		PSPRECOMP_POS_TRACE=1: one line per game frame with the local player's position (+0x1E0) and yaw, for checking movement speed per frame.
-PSPRECOMP_PRESENT_DIAG	host/psp/vcs_profile.cpp:11145		
-PSPRECOMP_PRESENT_LOG	host/psp/ge_gpu_backend_dx12.cpp:3520		
+PSPRECOMP_PRESENT_DIAG	host/psp/vcs_profile.cpp:11212		
+PSPRECOMP_PRESENT_LOG	host/psp/ge_gpu_backend_dx12.cpp:3537		
 PSPRECOMP_PROFILE_DISPATCH	src/runtime.cpp:231		
 PSPRECOMP_PROFILE_DISPATCH_COUNT	src/runtime.cpp:713		
 PSPRECOMP_PROFILE_DISPATCH_START	src/runtime.cpp:711		
 PSPRECOMP_PROGRESS_EVERY	src/runtime.cpp:825		
-PSPRECOMP_RAM_DUMP_DIR	host/psp/vcs_profile.cpp:3926	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_RAM_DUMP_END_VBLANK	host/psp/vcs_profile.cpp:3930	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_RAM_DUMP_INTERVAL	host/psp/vcs_profile.cpp:3931	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_RAM_DUMP_DIR	host/psp/vcs_profile.cpp:3959	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_RAM_DUMP_END_VBLANK	host/psp/vcs_profile.cpp:3963	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_RAM_DUMP_INTERVAL	host/psp/vcs_profile.cpp:3964	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_RAM_DUMP_ON_ERROR	host/platform/main.cpp:311		
-PSPRECOMP_RAM_DUMP_START_VBLANK	host/psp/vcs_profile.cpp:3929	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_RAM_DUMP_TRIGGER	host/psp/vcs_profile.cpp:3939		PSPRECOMP_RAM_DUMP_TRIGGER=<path>: when that file appears, user RAM is written to <path>.<name>.bin (name = the file's text) and the file is deleted, so an interactive tool can snapshot memory at chosen moments.
-PSPRECOMP_RAM_DUMP_VRAM	host/psp/vcs_profile.cpp:3932	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_RAM_DUMP_START_VBLANK	host/psp/vcs_profile.cpp:3962	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_RAM_DUMP_TRIGGER	host/psp/vcs_profile.cpp:3972		PSPRECOMP_RAM_DUMP_TRIGGER=<path>: when that file appears, user RAM is written to <path>.<name>.bin (name = the file's text) and the file is deleted, so an interactive tool can snapshot memory at chosen moments.
+PSPRECOMP_RAM_DUMP_VRAM	host/psp/vcs_profile.cpp:3965	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_RASTER_PARALLEL_PIXELS	host/psp/ge_renderer.cpp:278	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_RASTER_THREADS	host/psp/ge_renderer.cpp:468	profiles/vcs/host/ge_renderer.cpp	
 PSPRECOMP_REALTIME_SPEED_DIAG	host/platform/vcs_config.cpp:782	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_config.cpp profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_REALTIME_SPEED_INTERVAL	host/platform/vcs_config.cpp:785	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_config.cpp profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_REPORT_DISPATCH_COUNT	src/runtime.cpp:230		
 PSPRECOMP_REQUEST_ALLOC_DIAG	src/runtime.cpp:732		
-PSPRECOMP_RTC_FIXED	host/psp/vcs_profile.cpp:13303		The wall clock, not the guest's virtual time: a save stamped with the emulated uptime would read as the year 1 in the list. PSPRECOMP_RTC_FIXED=<unix seconds> starts the clock there and advances it with the vblank count instead, so a game that seeds its random numbers from the clock repeats the same
-PSPRECOMP_SAS_DIAG	host/psp/vcs_profile.cpp:4457	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_SAVEDATA_DIAG	host/psp/vcs_profile.cpp:5495		
-PSPRECOMP_SAVEDATA_DIR	host/psp/vcs_profile.cpp:5110	profiles/mhfu/mods/living_world/mhfu_world.cpp	Beside the executable, not inside the game data. A player pointing the runtime at an extracted disc should not have to dig through it to find their progress, and that copy may well be read-only or shared between builds. Falls back to the game root when the configuration has not been initialized, whi
-PSPRECOMP_SCHED_DIAG	host/psp/vcs_profile.cpp:6046	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_RTC_FIXED	host/psp/vcs_profile.cpp:13370		The wall clock, not the guest's virtual time: a save stamped with the emulated uptime would read as the year 1 in the list. PSPRECOMP_RTC_FIXED=<unix seconds> starts the clock there and advances it with the vblank count instead, so a game that seeds its random numbers from the clock repeats the same
+PSPRECOMP_SAS_DIAG	host/psp/vcs_profile.cpp:4490	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_SAVEDATA_DIAG	host/psp/vcs_profile.cpp:5528		
+PSPRECOMP_SAVEDATA_DIR	host/psp/vcs_profile.cpp:5143	profiles/mhfu/mods/living_world/mhfu_world.cpp	Beside the executable, not inside the game data. A player pointing the runtime at an extracted disc should not have to dig through it to find their progress, and that copy may well be read-only or shared between builds. Falls back to the game root when the configuration has not been initialized, whi
+PSPRECOMP_SCHED_DIAG	host/psp/vcs_profile.cpp:6079	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_SHADER_CACHE	host/platform/shader_cache.hpp:43		
+PSPRECOMP_SHOT_BETWEEN	host/psp/vcs_profile.cpp:1902		
 PSPRECOMP_SHOT_DIR	host/psp/vcs_profile.cpp:1895		
-PSPRECOMP_SHOT_EVERY	host/psp/vcs_profile.cpp:1907		
-PSPRECOMP_SHOT_VBLANKS	host/psp/vcs_profile.cpp:1899		
+PSPRECOMP_SHOT_EVERY	host/psp/vcs_profile.cpp:1940		
+PSPRECOMP_SHOT_VBLANKS	host/psp/vcs_profile.cpp:1932		
 PSPRECOMP_SHUTDOWN_DIAG	host/platform/main.cpp:334	profiles/vcs/host/main.cpp	
 PSPRECOMP_SKIN_THREADS	host/mod/mod_anim.cpp:68		PSPRECOMP_SKIN_THREADS overrides the worker count (0 = all on the calling thread).
 PSPRECOMP_SMOOTH_LOOK	profiles/codedarms/host/codedarms_adapter_moved.inc:289		
 PSPRECOMP_SMOOTH_LOOK_DIAG	profiles/codedarms/host/codedarms_adapter_moved.inc:400		
 PSPRECOMP_SMOOTH_LOOK_PITCH_SIGN	profiles/codedarms/host/codedarms_adapter_moved.inc:399		
 PSPRECOMP_SMOOTH_LOOK_YAW_SIGN	profiles/codedarms/host/codedarms_adapter_moved.inc:398		
-PSPRECOMP_STALL_EXIT	host/psp/vcs_profile.cpp:3824		
-PSPRECOMP_STALL_IGNORE_AREA	host/psp/vcs_profile.cpp:3836		PSPRECOMP_STALL_IGNORE_AREA=A: an area where standing still is expected (MHFU: 139, the village, where a finished quest shows its results).
-PSPRECOMP_STOP_VBLANK	host/psp/vcs_profile.cpp:11210	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_STALL_EXIT	host/psp/vcs_profile.cpp:3857		
+PSPRECOMP_STALL_IGNORE_AREA	host/psp/vcs_profile.cpp:3869		PSPRECOMP_STALL_IGNORE_AREA=A: an area where standing still is expected (MHFU: 139, the village, where a finished quest shows its results).
+PSPRECOMP_STOP_VBLANK	host/psp/vcs_profile.cpp:11277	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_STRICT_PC_PROGRESS	src/runtime.cpp:749		
 PSPRECOMP_SYMBOLS_DIR	host/psp/guest_symbols.cpp:133		
-PSPRECOMP_THREAD_DIAG	host/psp/vcs_profile.cpp:9391	profiles/vcs/host/vcs_profile.cpp	
-PSPRECOMP_TIME_TICK_DISPATCHES	host/psp/vcs_profile.cpp:13834	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_THREAD_DIAG	host/psp/vcs_profile.cpp:9457	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_TIME_TICK_DISPATCHES	host/psp/vcs_profile.cpp:13901	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_TITLE_STATUS	host/platform/display_window.cpp:755		Players see a plain title (plus how to aim with the mouse); PSPRECOMP_TITLE_STATUS=1 restores the runtime counters.
-PSPRECOMP_TRACE	host/psp/vcs_profile.cpp:5802	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
+PSPRECOMP_TRACE	host/psp/vcs_profile.cpp:5835	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
 PSPRECOMP_TRACE_MEM	src/runtime.cpp:1133		
 PSPRECOMP_TRACE_ON_ERROR	src/runtime.cpp:730		
 PSPRECOMP_TRACE_PC	src/runtime.cpp:743		
-PSPRECOMP_UMD_DIAG	host/psp/vcs_profile.cpp:12362		
-PSPRECOMP_UMD_STREAM_DIAG	host/psp/vcs_profile.cpp:6277	profiles/vcs/host/vcs_profile.cpp	
+PSPRECOMP_UMD_DIAG	host/psp/vcs_profile.cpp:12429		
+PSPRECOMP_UMD_STREAM_DIAG	host/psp/vcs_profile.cpp:6310	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_VALIDATE_FAST_088B1554	host/psp/vcs_native_fast_paths.cpp:33	profiles/vcs/host/vcs_native_fast_paths.cpp	
 PSPRECOMP_VALIDATE_FAST_088B1780	host/psp/vcs_native_fast_paths.cpp:103	profiles/vcs/host/vcs_native_fast_paths.cpp	
 PSPRECOMP_WAIT_FOR_PROCESS	profiles/mhfu/host/mhfu_mods.cpp:44		
-PSPRECOMP_WALK	host/psp/vcs_profile.cpp:2425		
-PSPRECOMP_WALK_CAMERA	host/psp/vcs_profile.cpp:2426		
-PSPRECOMP_WALK_CAMERA_PROGRESS	host/psp/vcs_profile.cpp:2767		
-PSPRECOMP_WALK_CLIMB	host/psp/vcs_profile.cpp:2573		
-PSPRECOMP_WALK_DEBUG	host/psp/vcs_profile.cpp:2838		
-PSPRECOMP_WALK_DETOUR_FROM	host/psp/vcs_profile.cpp:2514		
-PSPRECOMP_WATCH	host/psp/vcs_profile.cpp:1983		
-PSPRECOMP_WATCH_COUNT	host/psp/vcs_profile.cpp:1992		
-PSPRECOMP_WATCH_DIRECT	host/psp/vcs_profile.cpp:1990		
-PSPRECOMP_WATCH_EVERY	host/psp/vcs_profile.cpp:1991		
+PSPRECOMP_WALK	host/psp/vcs_profile.cpp:2458		
+PSPRECOMP_WALK_CAMERA	host/psp/vcs_profile.cpp:2459		
+PSPRECOMP_WALK_CAMERA_PROGRESS	host/psp/vcs_profile.cpp:2800		
+PSPRECOMP_WALK_CLIMB	host/psp/vcs_profile.cpp:2606		
+PSPRECOMP_WALK_DEBUG	host/psp/vcs_profile.cpp:2871		
+PSPRECOMP_WALK_DETOUR_FROM	host/psp/vcs_profile.cpp:2547		
+PSPRECOMP_WATCH	host/psp/vcs_profile.cpp:2016		
+PSPRECOMP_WATCH_COUNT	host/psp/vcs_profile.cpp:2025		
+PSPRECOMP_WATCH_DIRECT	host/psp/vcs_profile.cpp:2023		
+PSPRECOMP_WATCH_EVERY	host/psp/vcs_profile.cpp:2024		
 PSPRECOMP_WATCH_WRITE	src/guest_memory.cpp:37		
 PSPRECOMP_WATCH_WRITE_SIZE	src/guest_memory.cpp:44		
 PSPRECOMP_WINDOW	host/platform/display_window.cpp:981	profiles/vcs/host/display_window.cpp	
-PSPRECOMP_WINDOW_HOLD	host/platform/display_window.cpp:1730	profiles/vcs/host/display_window.cpp	
+PSPRECOMP_WINDOW_HOLD	host/platform/display_window.cpp:1733	profiles/vcs/host/display_window.cpp	
 PSPRECOMP_WINDOW_SCALE	host/platform/display_window.cpp:408	profiles/vcs/host/display_window.cpp	
 PSPRECOMP_WORLD_STREAM_DIAG	src/runtime.cpp:731		
 PSPRECOMP_WORLD_STREAM_MANAGER	src/runtime.cpp:735		

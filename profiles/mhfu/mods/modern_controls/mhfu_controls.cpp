@@ -289,6 +289,8 @@ constexpr const char *kPadLine =
 constexpr const char *kCameraFovLine = "camera_fov = 58    ; how wide the view is on a hunt, in degrees up and down (game: its own, 50; Pokke has 58; up to 75)\n";
 constexpr const char *kMouseSpeedLine = "mouse_speed = 1    ; how fast the mouse turns the camera (0.5 half, 2 double)\n";
 constexpr const char *kMouseSmoothLine = "mouse_smooth = off    ; on: the camera glides after the mouse instead of moving with it\n";
+constexpr const char *kSmoothCameraLine = "smooth_camera = on    ; a picture between each two of the game's 30 a second, with the view where the mouse is by then; off: 30\n";
+bool g_smooth_camera = true;
 constexpr const char *kAttacksLine = "attacks_to_view = on    ; with keyboard and mouse every swing goes where the camera looks and a held guard turns with it; off: where you walk\n";
 constexpr const char *kAttacksOffLine = "attacks_to_view = off    ; on: with keyboard and mouse every swing goes where the camera looks and a held guard turns with it\n";
 constexpr const char *kSwingLine = "camera_swing = pad    ; the camera swings in behind a running hunter in town: pad (gamepad only), on or off\n";
@@ -347,7 +349,7 @@ void load_keys() {
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
         out << "face_camera = on    ; an aim, and a weapon taken out standing still, start toward the view (swings: attacks_to_view)\n";
         out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
-        out << kAttacksLine << kPadLine << kCameraFovLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
+        out << kAttacksLine << kPadLine << kCameraFovLine << kSmoothCameraLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -356,7 +358,7 @@ void load_keys() {
     std::string line;
     int line_number = 0;
     std::array<bool, kActionCount> named{};
-    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false, fov_named = false;
+    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false, fov_named = false, between_named = false;
     while (std::getline(file, line)) {
         ++line_number;
         if (const std::size_t comment = line.find_first_of(";#"); comment != std::string::npos) line.resize(comment);
@@ -370,6 +372,11 @@ void load_keys() {
         if (name == "mouse_speed") {
             if (const float value = setting_number(name, lower_trimmed(line.substr(equals + 1))); value > 0.0f) g_mouse_speed = std::min(value, 20.0f);
             speed_named = true;
+            continue;
+        }
+        if (name == "smooth_camera") {
+            if (const auto on = setting_switch(name, lower_trimmed(line.substr(equals + 1)))) g_smooth_camera = *on;
+            between_named = true;
             continue;
         }
         if (name == "camera_fov") {
@@ -446,6 +453,7 @@ void load_keys() {
     }
     if (!pad_named) added += kPadLine;
     if (!fov_named) added += kCameraFovLine;
+    if (!between_named) added += kSmoothCameraLine;
     if (!speed_named) added += kMouseSpeedLine;
     if (!smooth_named) added += kMouseSmoothLine;
     if (!swing_named) added += kSwingLine;
@@ -942,6 +950,7 @@ float modern_controls_camera_fov() {
     return forced >= 0.0f ? (forced < 1.0f ? 0.0f : std::clamp(forced, 50.0f, 75.0f)) : g_camera_fov;
 }
 // PSPRECOMP_MHFU_MOUSE_SMOOTH=1: the eased view of before 2026-12-25 (a control).
+bool modern_controls_smooth_camera() { return g_enabled && g_smooth_camera; }
 bool modern_controls_mouse_smooth() {
     static const bool forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_MOUSE_SMOOTH"); return e != nullptr && *e == '1'; }();
     return forced || g_mouse_smooth;

@@ -1669,15 +1669,16 @@ bool display_window_take_menu_hover(float &u, float &v) noexcept {
     return true;
 }
 
-bool display_window_take_look(float &yaw, float &pitch, float mouse_scale) noexcept {
+static bool look_turn(bool take, float &yaw, float &pitch, float mouse_scale) noexcept {
     yaw = 0.0f;
     pitch = 0.0f;
     // A test's pad looks too, a vblank's worth each call; its real mouse does not.
     const bool test = g_test_keys_active.load(std::memory_order_relaxed);
     if (!display_window_enabled() || (!host_input_enabled() && !test)) return false;
     WindowState &state = window_state();
-    std::int32_t dx = state.look_dx.exchange(0, std::memory_order_relaxed);
-    std::int32_t dy = state.look_dy.exchange(0, std::memory_order_relaxed);
+    std::int32_t dx = take ? state.look_dx.exchange(0, std::memory_order_relaxed) : state.look_dx.load(std::memory_order_relaxed);
+    std::int32_t dy = take ? state.look_dy.exchange(0, std::memory_order_relaxed) : state.look_dy.load(std::memory_order_relaxed);
+    if (test && !take) return false;   // a vblank's worth each take, nothing between
     if (test) dx = dy = 0;
     static std::chrono::steady_clock::time_point last{};
     const auto now = std::chrono::steady_clock::now();
@@ -1685,7 +1686,7 @@ bool display_window_take_look(float &yaw, float &pitch, float mouse_scale) noexc
         : last.time_since_epoch().count() == 0
         ? 0.0f
         : std::min(0.05f, std::chrono::duration<float>(now - last).count());
-    last = now;
+    if (take) last = now;
     if (!state.focused.load(std::memory_order_relaxed) && !test) return false;
 
     const ControlsConfiguration &controls = vcs_configuration().controls;
@@ -1709,6 +1710,8 @@ bool display_window_take_look(float &yaw, float &pitch, float mouse_scale) noexc
     pitch -= curve(state.right_stick_y.load(std::memory_order_relaxed)) * 2.0f * dt;
     return yaw != 0.0f || pitch != 0.0f;
 }
+bool display_window_take_look(float &yaw, float &pitch, float mouse_scale) noexcept { return look_turn(true, yaw, pitch, mouse_scale); }
+bool display_window_peek_look(float &yaw, float &pitch, float mouse_scale) noexcept { return look_turn(false, yaw, pitch, mouse_scale); }
 
 bool display_window_close_requested() {
     if (!display_window_enabled()) return false;

@@ -408,6 +408,24 @@
             TimeoutMin = 10
         }
         @{
+            # Pictures between the game's (smooth_camera), forced on, as the tests run
+            # without the frame limiter: in a steady turn every picture, the game's or
+            # one between, is 0.02 on from the one before; so too in a quick one, 0.045 (155
+            # degrees a second), where the steps were uneven at first. Then the START menu is
+            # opened with the mouse still turning: none there.
+            # Control PSPRECOMP_MHFU_BETWEEN=0.
+            Name     = 'smooth_camera'
+            Stop     = 4420
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;4150:0x8'
+            Files    = @{ '{runs}\smooth_camera.look' = "0.02 0.004 4060 4000`n0.045 0 4096 4070`n0.01 0 4400 4100" }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_BETWEEN = '1'; PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_PRESENT_LOG = '1'; PSPRECOMP_LOOK_FILE = '{runs}\smooth_camera.look'; PSPRECOMP_SHOT_BETWEEN = '4026' }
+            ShotAt   = @(4030, 4400)
+            Expect   = @('vblank=4027 drawn on: turned on by -0\.0200, tilt 0\.0040; in all -0\.5600', 'vblank=4028 between: turned on by -0\.0200, tilt 0\.0040; in all -0\.5800', 'vblank=4028 us=\d+ kind=between', 'between 4026: drawn before', 'vblank=4085 drawn on: turned on by -0\.0450', 'vblank=4086 between: turned on by -0\.0450', 'vblank=413\d between: turned on')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'vblank=4(2[5-9]|3\d)\d (us=\d+ kind=)?between')
+            TimeoutMin = 10
+        }
+        @{
             # The hunt's wider view (camera_fov in keys.ini, here 65; the game's own is
             # 50): the game's own for as long as the bow is aimed, then wide again.
             # Control PSPRECOMP_MHFU_CAMERA_FOV=0: 50 throughout.

@@ -19,6 +19,9 @@ bool camera_test_view(float eye[3], float *target = nullptr);
 // How far (radians) the last picture was turned on, as it was drawn, from the
 // view it was built for.
 float camera_late_turn();
+// Whether the picture on screen may be drawn once more with the view turned on
+// (host::GameAdapter::wants_picture_between).
+bool camera_wants_picture_between();
 // Where a point of the world is on the picture (480 x 272), with the mouse
 // camera's turn in it. False behind the camera.
 bool camera_to_picture(const psprecomp::GuestMemory &m, float x, float y, float z, float &px, float &py);

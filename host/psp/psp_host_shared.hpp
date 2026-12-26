@@ -41,5 +41,7 @@ void host_set_menu_pointer(MenuPointer pointer);
 // (ctx now runs it and comes back to ctx.pc), or the GE failed and the run
 // stops. False otherwise (no GE thread, nothing pending): run it.
 bool host_ge_settle_for_poll(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx);
+// Whether the game is held to its own speed (PSPRECOMP_FRAME_LIMIT, off in tests).
+bool host_frame_limiter_on();
 
 } // namespace vcs

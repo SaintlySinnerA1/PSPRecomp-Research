@@ -52,6 +52,8 @@ float modern_controls_mouse_speed();
 // How wide the view is on a hunt, up and down in degrees; 0 for the game's own.
 float modern_controls_camera_fov();
 bool modern_controls_mouse_smooth();
+// A picture between each two of the game's, with the view turned on.
+bool modern_controls_smooth_camera();
 bool modern_controls_camera_swing();
 // The modern layout is on.
 bool modern_controls_enabled();

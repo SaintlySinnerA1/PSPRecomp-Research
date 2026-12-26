@@ -6417,8 +6417,26 @@ arrive at the GE (the village's old picture turn), about the upright line throug
 - Checked by pictures in a steady turn: each is the control's of two vblanks later (mean difference 0.6 of 255, against 14.5 for the same vblank), on a hunt, in
   Pokke with a tilt, and at 275 degrees a second. 33 ms nearer to the hand.
 - What a picture is turned by is settled at the send, for the whole list. Before, the tilt was read while the list was drawn, and could change half way.
-- What stood outside the view a list was built for is not in it, so no picture is turned on by more than 10 degrees; Pokke's people are kept in a cone wider by
-  the last turn. The host's own names in the hall use the camera block, which took the mouse just after the shown picture was sent: nothing to add there.
+- What stood outside the view a list was built for is not in it, so no list is sent turned on by more than 10 degrees. Pokke's people are left out of a list by the
+  camera before it: their cone is as wide as the picture (44 degrees, 40 before) and wider by all that the picture may be turned from there. The host's own names in the hall use the camera block, which took the mouse just after the shown picture was sent: nothing to add there.
 - Not for an aim, a scene, a fixed camera, or the glide (mouse_smooth).
 
-Regressions `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+**A picture between each two of the game's** (`smooth_camera`, on). The game makes a picture every second vblank. In the other one the host draws the picture on
+screen once more with its 3D scene turned on by the mouse since, so a turn has 60 steps a second; bodies keep the game's 30. And the game's own pictures are turned
+on a last time where their commands are recorded, so each picture has the mouse of its own moment.
+- The kept draws go to a surface of their own (`draw_picture_between` in vcs_profile.cpp, `ge_gpu_backend_draw_between`): the game's buffers, snapshots and what it
+  draws aside are not touched. Drawn again without a turn it is the same to the pixel, in Pokke and on a hunt (`PSPRECOMP_MHFU_BETWEEN=2`): no list there builds on
+  what was in the buffer before.
+- When: 16.7 ms after the picture on screen, or sooner if 4.5 ms before the next vblank is earlier; none where that leaves no time or the GPU is not done. The other
+  way, holding the game's pictures to fixed times, was worse than 30 wherever the game needs over 20 ms (a simulation of both; nothing is ever moved for it now).
+- Measured at the game's speed, in a steady turn: crowded Pokke 548 between for 585 of the game's, 17.3 ms apart, 0.56 to 0.65 mrad a ms, 1.2 ms of work more for
+  each of the game's; a hunt 345 for 345, 14.9 to 17.9 ms apart; the lower lane 360 for 385. The game's own come as evenly as without, and no time is lost. In 5,300 pictures (Pokke, hall, lower lane, a hunt) none was drawn ahead of its flip, so one kept picture is enough.
+- Only what the mouse turns: the swing behind a runner and the ease after an aim stay at 30. None in menus, aims, scenes, with the glide, or with the mouse still;
+  nor yet at the Farm and in the Kitchen, whose pictures are turned another way.
+- A picture goes no further than 15 degrees from the camera its list was built with (8 up or down), as nothing stands far beside that view. In a flick the game's
+  own picture stops a step short of it, so the one between has its room and the steps stay even; the rest comes with the next list. Even steps up to about 290 degrees a second; with one limit
+  of 10 degrees for all of it they were uneven from 130, and from 165 there was no picture between.
+- A sign over a head stands nearer to the camera than it looks, and is made for the camera the list was built with: in a fast turn it is a few pixels off, and by
+  another few in the picture between.
+
+Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).

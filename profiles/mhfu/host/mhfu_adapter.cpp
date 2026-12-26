@@ -1213,6 +1213,7 @@ public:
                          static_cast<int>(std::lround(view)) & 0xFFFF, static_cast<int>(std::lround(off)));
     }
 
+    bool wants_picture_between(GuestMemory &) override { return mhfu::camera_wants_picture_between(); }
     void on_vblank(GuestMemory &m) override {
         g_vblank_memory = &m;
         mhfu::SlowHookTimer whole_timer("whole on_vblank");

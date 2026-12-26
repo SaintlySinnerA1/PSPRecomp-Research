@@ -29,7 +29,7 @@ namespace host {
 
 // Bumped when a query or hook is added or its meaning changes; mods can ask
 // for a minimum through game.sdk_version().
-constexpr int kGameAdapterVersion = 8;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area; 7: aim_at(), player_weapon(); 8: slain_count()
+constexpr int kGameAdapterVersion = 9;  // 2: actors(); 3: collision_mesh(); 4: gather_points(), landmarks(); 5: movement_limits(); 6: Actor::area; 7: aim_at(), player_weapon(); 8: slain_count(); 9: wants_picture_between()
 
 // What a game can answer. Mods check game.has("<name>") (docs/STANDARDS.md §5).
 enum Capability : std::uint32_t {
@@ -231,6 +231,9 @@ public:
     // Every displayed vblank, after input was read: mouse look, gameplay and
     // menu state for the window (keyboard layout, cursor capture).
     virtual void on_vblank(psprecomp::GuestMemory &) {}
+    // In a vblank without a new picture: whether the one on screen may be drawn
+    // once more, turned (ge_gpu_backend_set_picture_turn).
+    virtual bool wants_picture_between(psprecomp::GuestMemory &) { return false; }
     // After the frame was handed to the GPU: true if the adapter presented an
     // extra (interpolated) frame itself.
     virtual bool after_frame(psprecomp::GuestMemory &) { return false; }

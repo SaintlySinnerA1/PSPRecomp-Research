@@ -325,6 +325,16 @@ struct Dx12GeState {
     std::uint64_t frame_serial{};
     std::array<SavedFrame, 2> saved{};
     std::uint64_t current_vblank{};
+    // A picture between two of the game's (ge_gpu_backend_set_picture_turn).
+    GePictureTurn picture_turn{};
+    bool between_replay{};                  // drawing one now
+    SavedFrame between_saved;               // the picture on screen; valid once per picture
+    Dx12FramebufferTarget between_target;   // its own surface, not in frame_targets
+    UINT64 between_fence{};                 // the last one's
+    std::uint32_t between_misses{}, between_since_miss{}, between_pause{}, between_pause_length{300u};
+    bool between_snapshot_wanted{}, between_snapshot_ready{};
+    std::vector<std::byte> between_rgba;
+    std::chrono::steady_clock::time_point last_shown{};
     std::vector<std::byte> frame_rgba;
     std::vector<std::byte> last_texture_rgba;
 
@@ -1904,10 +1914,8 @@ void note_framebuffer_logical_extent(Dx12GeState &s, std::uint32_t address,
     if (height != 0u) target->logical_height = std::max(target->logical_height, height);
 }
 
-bool ensure_framebuffer_target(Dx12GeState &s, std::uint32_t address,
+bool create_framebuffer_target(Dx12GeState &s, std::uint32_t address, Dx12FramebufferTarget &target,
                                std::string &error) noexcept {
-    address &= 0x001FFFF0u;
-    if (auto *existing = find_framebuffer_target(s, address)) return existing->color != nullptr;
     if (!s.device || !s.rtv_heap || !s.dsv_heap || !s.srv_heap ||
         s.next_rtv >= kFramebufferTargetCapacity || s.next_dsv >= kFramebufferTargetCapacity ||
         s.next_srv >= kSrvCapacity) {
@@ -1915,7 +1923,7 @@ bool ensure_framebuffer_target(Dx12GeState &s, std::uint32_t address,
         return false;
     }
 
-    Dx12FramebufferTarget target{};
+    target = {};
     target.address = address;
     target.rtv_index = s.next_rtv++;
     target.dsv_index = s.next_dsv++;
@@ -1996,6 +2004,15 @@ bool ensure_framebuffer_target(Dx12GeState &s, std::uint32_t address,
     s.device->CreateDepthStencilView(target.depth.Get(), &dsv, dsv_cpu(s, target.dsv_index));
 
     target.color_state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    return true;
+}
+
+bool ensure_framebuffer_target(Dx12GeState &s, std::uint32_t address,
+                               std::string &error) noexcept {
+    address &= 0x001FFFF0u;
+    if (auto *existing = find_framebuffer_target(s, address)) return existing->color != nullptr;
+    Dx12FramebufferTarget target{};
+    if (!create_framebuffer_target(s, address, target, error)) return false;
     s.frame_targets.emplace(address, std::move(target));
     s.known_frame_targets.insert(address);
     s.report.framebuffer_targets_observed = s.known_frame_targets.size();
@@ -3519,6 +3536,7 @@ Dx12GeState::SavedFrame *displayed_saved_frame(Dx12GeState &s) noexcept {
 HRESULT show_picture(Dx12GeState &s, const char *kind) {
     static const bool log = [] { const char *e = std::getenv("PSPRECOMP_PRESENT_LOG"); return e != nullptr && *e == '1'; }();
     const HRESULT hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+    s.last_shown = std::chrono::steady_clock::now();
     if (log)
         std::fprintf(stderr, "[shown] vblank=%llu us=%lld kind=%s\n", static_cast<unsigned long long>(s.current_vblank),
                      static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()), kind);
@@ -3754,6 +3772,9 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.cloud_root_signature.Reset();
     s.readback_buffer.Reset();
     s.frame_targets.clear();
+    s.between_target = {};
+    s.between_saved = {};
+    s.between_fence = 0u;
     s.sampler_heap.Reset();
     s.srv_heap.Reset();
     s.dsv_heap.Reset();
@@ -4647,9 +4668,27 @@ bool feedback_uv_scale(Dx12GeState &s, const Dx12Batch &batch,
     return scale_u != 1.0f || scale_v != 1.0f;
 }
 
+// The scene's 3D draws, as MHFU's camera hook tells them apart from flat ones
+// (a perspective projection); not those that place themselves on the screen.
+bool turned_with_the_view(const Dx12Batch &b) noexcept {
+    return b.hardware_transform && !b.draw.through && !b.draw.clear_mode && b.transform.view_to_clip[15] == 0.0f;
+}
+void turn_scene(std::vector<Dx12Batch> &batches, const std::array<float, 16> &turn) noexcept {
+    for (Dx12Batch &batch : batches) {
+        if (!turned_with_the_view(batch)) continue;
+        GeGpuHardwareTransform &t = batch.transform;
+        t.model_to_view = mat4_multiply(turn, t.model_to_view);
+        t.model_to_clip = mat4_multiply(t.view_to_clip, t.model_to_view);
+        t.model_to_view_z = {t.model_to_view[2], t.model_to_view[6], t.model_to_view[10], t.model_to_view[14]};
+    }
+}
+
 bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     Dx12GeState &s = state();
     if (!s.replaying) s.current_vblank = vblank;
+    // The picture kept for one between is the one on screen, until anything new.
+    if (!s.replaying && (g_cpu_presentation || !s.batches.empty() || s.display_framebuffer != s.presented_framebuffer))
+        s.between_saved.valid = false;
     if (!s.enabled || !s.device) {
         clear_accumulation(s);
         ++s.frame_epoch;
@@ -4708,6 +4747,27 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     // doubling hot frontend bookkeeping before command recording even began.
     Dx12FramebufferTarget *display_target = find_framebuffer_target(s, s.display_framebuffer);
 
+    // A picture between that is still being drawn when the game's next one is
+    // ready holds that one up. Twice in 30: none for five seconds, then ten...
+    if (s.picture_turn != nullptr && !s.replaying && s.fence != nullptr) {
+        if (s.between_pause != 0u) --s.between_pause;
+        if (s.between_fence != 0u) {
+            ++s.between_since_miss;
+            if (s.fence->GetCompletedValue() < s.between_fence) {
+                s.between_misses = s.between_since_miss <= 30u ? s.between_misses + 1u : 1u;
+                s.between_since_miss = 0u;
+                if (s.between_misses >= 2u) {
+                    s.between_misses = 0u;
+                    s.between_pause = s.between_pause_length / 2u;
+                    s.between_pause_length = std::min(s.between_pause_length * 2u, 4800u);
+                    runtime_log_line("the GPU is behind: no pictures between for " + std::to_string(s.between_pause / 30u) + " s");
+                    std::fprintf(stderr, "[shown] the GPU is behind: no pictures between for %u s\n", s.between_pause / 30u);
+                }
+            } else if (s.between_since_miss > 1800u) s.between_pause_length = 300u;
+            s.between_fence = 0u;
+        }
+    }
+
     Dx12FrameResources &frame = s.frames[s.frame_cursor];
     std::string error;
     const bool uploaded = !s.pending_texture_keys.empty();
@@ -4739,6 +4799,10 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
     }
     if (s.reprojection_enabled && !s.replaying) save_frame_for_reprojection(s);
+    // The mouse as it is now, not as it was when the game sent the list. (After
+    // the wait above, which would age it.)
+    if (std::array<float, 16> turn; s.picture_turn != nullptr && !s.replaying && s.picture_turn(false, turn))
+        turn_scene(s.batches, turn);
     // PSPRECOMP_DX12_FRAME_TRACE=<vblank>: dump every batch of the first frame
     // finished at or after that vblank.
     static const std::uint64_t trace_vblank = [] {
@@ -4972,9 +5036,9 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     bool clouds_injected = false;
     // Mod meshes go into the scene target once its world is drawn, before
     // the weapon, the depth clear and the HUD (mod_render_dx12.inl).
-    const ModCamera mod_camera = mod_find_camera(s);
+    const ModCamera mod_camera = s.between_replay ? ModCamera{} : mod_find_camera(s);
     bool mod_scene_seen = false;
-    bool mod_injected = false;
+    bool mod_injected = s.between_replay;
     const auto inject_mod_world = [&]() {
         mod_injected = true;
         Dx12FramebufferTarget *mod_target = find_framebuffer_target(s, mod_camera.target);
@@ -5085,8 +5149,11 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         if (cloud_batch_index >= skip_batches.first && cloud_batch_index <= skip_batches.second && skip_batches.first != 0u) continue;
         if (!mod_injected && mod_world_boundary(mod_camera, batch, mod_scene_seen)) inject_mod_world();
         if (mod_is_scene_batch(mod_camera, batch)) mod_scene_seen = true;
-        Dx12FramebufferTarget *target = address == current_address
-            ? current_target : find_framebuffer_target(s, address);
+        // One between is drawn on a surface of its own; what the game drew aside
+        // for it (shadows, reflections) is as the game left it.
+        if (s.between_replay && address != s.display_framebuffer) continue;
+        Dx12FramebufferTarget *target = address == current_address ? current_target
+            : s.between_replay ? &s.between_target : find_framebuffer_target(s, address);
         if (target == nullptr || !target->color || !target->depth) continue;
         static const int skip_feedback = [] {
             const char *text = std::getenv("PSPRECOMP_DX12_SKIP_FEEDBACK");
@@ -5169,8 +5236,9 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::uint32_t sampler_index = 0u;
         if (batch.draw.texture_enabled) {
             const std::uint32_t feedback_address = batch.feedback_address;
-            Dx12FramebufferTarget *feedback = batch.framebuffer_feedback
-                ? find_framebuffer_target(s, feedback_address) : nullptr;
+            Dx12FramebufferTarget *feedback = !batch.framebuffer_feedback ? nullptr
+                : s.between_replay && feedback_address == s.display_framebuffer ? &s.between_target
+                : find_framebuffer_target(s, feedback_address);
             if (feedback != nullptr && feedback->color) {
                 sampler_index = ensure_sampler(s, batch.draw);
                 if (feedback == current_target) {
@@ -5363,7 +5431,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         return false;
     }
 
-    display_target = find_framebuffer_target(s, s.display_framebuffer);
+    display_target = s.between_replay ? &s.between_target : find_framebuffer_target(s, s.display_framebuffer);
     // The screen shows whatever the displayed framebuffer holds. Coded Arms
     // double-buffers: it draws the next frame into the back buffer while the
     // front one is displayed, so the displayed target is rarely drawn in the
@@ -5378,7 +5446,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
     }
 
-    const bool snapshot_wanted = snapshot_state().requested.load(std::memory_order_acquire);
+    const bool snapshot_wanted = !s.between_replay && snapshot_state().requested.load(std::memory_order_acquire);
+    const bool between_wanted = s.between_replay && s.between_snapshot_wanted;
     // A snapshot can name a framebuffer other than the displayed one (a game
     // copying its just-drawn back buffer). Only same-size targets fit the
     // readback buffer; anything else falls back to the displayed frame.
@@ -5409,7 +5478,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                       << s.display_framebuffer << std::dec << ")\n";
         }
     }
-    const bool copy_readback = (s.readback_enabled || snapshot_wanted) && s.readback_buffer &&
+    const bool copy_readback = ((s.readback_enabled && !s.between_replay) || snapshot_wanted || between_wanted) && s.readback_buffer &&
                                readback_target != nullptr;
     if (copy_readback) {
         transition(s.list.Get(), readback_target->color.Get(), readback_target->color_state,
@@ -5483,7 +5552,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 
     bool presented = false;
     if (recorded_present && s.swapchain) {
-        hr = show_picture(s, "game");
+        hr = show_picture(s, s.between_replay ? "between" : "game");
         if (SUCCEEDED(hr)) {
             presented = true;
             s.direct_present_ok = true;
@@ -5516,7 +5585,15 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             if (SUCCEEDED(hr) && mapped != nullptr) {
                 const auto *source = static_cast<const std::byte *>(mapped) + s.readback_footprint.Offset;
                 const std::size_t row_bytes = static_cast<std::size_t>(s.target_width) * 4u;
-                if (s.readback_enabled) {
+                if (between_wanted) {
+                    s.between_rgba.resize(row_bytes * s.target_height);
+                    for (std::uint32_t y = 0u; y < s.target_height; ++y)
+                        std::memcpy(s.between_rgba.data() + static_cast<std::size_t>(y) * row_bytes,
+                                    source + static_cast<std::size_t>(y) * s.readback_footprint.Footprint.RowPitch, row_bytes);
+                    s.between_snapshot_wanted = false;
+                    s.between_snapshot_ready = true;
+                }
+                if (s.readback_enabled && !s.between_replay) {
                     for (std::uint32_t y = 0u; y < s.target_height; ++y)
                         std::memcpy(s.frame_rgba.data() + static_cast<std::size_t>(y) * row_bytes,
                                     source + static_cast<std::size_t>(y) * s.readback_footprint.Footprint.RowPitch,
@@ -5542,6 +5619,12 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
     }
 
+    if (s.between_replay) {
+        finish_timing_sample(true, ft0, ft1, ftc, ft2, ft3, std::chrono::steady_clock::now());
+        s.between_fence = frame.fence_value;
+        s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
+        return presented || between_wanted;
+    }
     ++s.report.game_frames;
     ++s.report.transfer_submissions;
     s.report.transfer_bytes += bytes;
@@ -5569,10 +5652,98 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     }
     finish_timing_sample(s.replaying, ft0, ft1, ftc, ft2, ft3, std::chrono::steady_clock::now());
     s.report.swapchain_active = s.swapchain != nullptr;
+    if (s.picture_turn != nullptr && !s.replaying && touched_display && (presented || s.native_window == nullptr) && mod_render().draws.empty()) {
+        // Kept by a swap: the old one's vectors are cleared below, and keep their room.
+        Dx12GeState::SavedFrame &f = s.between_saved;
+        std::swap(s.vertices, f.vertices);
+        std::swap(s.packed_0115_vertices, f.packed_0115_vertices);
+        std::swap(s.skin_refs, f.skin_refs);
+        std::swap(s.skin_data, f.skin_data);
+        std::swap(s.indices, f.indices);
+        std::swap(s.batches, f.batches);
+        f.target = s.display_framebuffer;
+        f.drawn_vblank = vblank;
+        f.valid = true;
+    }
     clear_accumulation(s);
     s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
     ++s.frame_epoch;
     return presented || (s.readback_enabled && display_ready);
+}
+
+void ge_gpu_backend_set_picture_turn(GePictureTurn turn) noexcept {
+    Dx12GeState &s = state();
+    s.picture_turn = turn;
+    if (turn == nullptr) s.between_saved = {};
+}
+
+bool ge_gpu_backend_between_ready() noexcept {
+    Dx12GeState &s = state();
+    return s.enabled && s.picture_turn != nullptr && !g_cpu_presentation && s.between_saved.valid && s.between_pause == 0u &&
+           s.between_saved.target == s.display_framebuffer && s.batches.empty() && s.vertices.empty() && s.packed_0115_vertices.empty() &&
+           s.skin_refs.empty() && (s.native_window == nullptr || (s.direct_present_ok && s.presented_framebuffer == s.display_framebuffer));
+}
+
+std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept { return state().last_shown; }
+
+bool ge_gpu_backend_idle() noexcept {
+    const Dx12GeState &s = state();
+    return s.fence == nullptr || s.fence->GetCompletedValue() + 1u >= s.next_fence;
+}
+
+bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
+    Dx12GeState &s = state();
+    if (!ge_gpu_backend_between_ready()) return false;
+    std::array<float, 16> turn;
+    if (!s.picture_turn(true, turn)) return false;
+    Dx12GeState::SavedFrame &f = s.between_saved;
+    f.valid = false;
+    const Dx12FramebufferTarget *shown = find_framebuffer_target(s, f.target);
+    if (shown == nullptr) return false;
+    if (!s.between_target.color) {
+        std::string error;
+        if (!create_framebuffer_target(s, f.target, s.between_target, error)) {
+            runtime_log_error("dx12 picture between", error);
+            s.between_target = {};
+            s.picture_turn = nullptr;
+            return false;
+        }
+    }
+    s.between_target.logical_width = shown->logical_width;
+    s.between_target.logical_height = shown->logical_height;
+    s.between_target.last_render_epoch = 0u;   // cleared at its first use, colour and depth
+    const auto borrow = [&] {
+        std::swap(s.vertices, f.vertices);
+        std::swap(s.packed_0115_vertices, f.packed_0115_vertices);
+        std::swap(s.skin_refs, f.skin_refs);
+        std::swap(s.skin_data, f.skin_data);
+        std::swap(s.indices, f.indices);
+        std::swap(s.batches, f.batches);
+    };
+    borrow();
+    turn_scene(s.batches, turn);
+    const std::uint64_t epoch = s.frame_epoch;
+    s.replaying = s.between_replay = true;
+    const bool drawn = ge_gpu_backend_finish_color_frame(vblank);
+    s.replaying = s.between_replay = false;
+    if (!paced) s.between_fence = 0u;
+    s.frame_epoch = epoch;
+    borrow();
+    return drawn;
+}
+
+void ge_gpu_backend_request_between_snapshot() noexcept {
+    state().between_snapshot_ready = false;   // one asked for before and given up on
+    state().between_snapshot_wanted = true;
+}
+bool ge_gpu_backend_take_between_snapshot(std::vector<std::byte> &rgba, std::uint32_t &width, std::uint32_t &height) noexcept {
+    Dx12GeState &s = state();
+    if (!s.between_snapshot_ready) return false;
+    s.between_snapshot_ready = false;
+    rgba.swap(s.between_rgba);
+    width = s.target_width;
+    height = s.target_height;
+    return true;
 }
 
 void ge_gpu_backend_set_reprojection_enabled(bool enabled) noexcept {
@@ -6244,6 +6415,13 @@ bool ge_gpu_backend_accumulate_hardware_skin(const GeGpuDrawDescriptor &, const 
 void ge_gpu_backend_set_native_window(void *) noexcept {}
 void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { state().display_framebuffer = address & 0x001FFFF0u; }
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }
+void ge_gpu_backend_set_picture_turn(GePictureTurn) noexcept {}
+bool ge_gpu_backend_between_ready() noexcept { return false; }
+std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept { return {}; }
+bool ge_gpu_backend_idle() noexcept { return true; }
+bool ge_gpu_backend_draw_between(std::uint64_t, bool) noexcept { return false; }
+void ge_gpu_backend_request_between_snapshot() noexcept {}
+bool ge_gpu_backend_take_between_snapshot(std::vector<std::byte> &, std::uint32_t &, std::uint32_t &) noexcept { return false; }
 void ge_gpu_backend_set_reprojection_enabled(bool) noexcept {}
 std::uint64_t ge_gpu_backend_frame_serial() noexcept { return 0u; }
 bool ge_gpu_backend_displayed_frame(std::uint64_t &, std::array<float, 12> &) noexcept { return false; }

@@ -227,6 +227,8 @@ std::uint32_t display_window_take_function_keys() noexcept;
 // directly with it, since the PSP game only knows four look buttons.
 // mouse_scale is for the mouse's part alone, not the stick's.
 bool display_window_take_look(float &yaw, float &pitch, float mouse_scale = 1.0f) noexcept;
+// The same, and leaves it to be taken: what came since the last take.
+bool display_window_peek_look(float &yaw, float &pitch, float mouse_scale = 1.0f) noexcept;
 
 // True once the user closed the window or pressed Escape.
 [[nodiscard]] bool display_window_close_requested();

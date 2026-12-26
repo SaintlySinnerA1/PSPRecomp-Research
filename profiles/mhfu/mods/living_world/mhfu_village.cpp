@@ -2912,8 +2912,13 @@ bool in_view(float x, float y, float z) {
     const float d = vx * g_view.fx + vy * g_view.fy + vz * g_view.fz;
     if (d <= 0.0f) return false;
     const float side = std::sqrt(std::max(0.0f, dist2 - d * d));
-    // tan 40, and what a fast mouse turns the picture on by as it is drawn.
-    if (side > d * (0.84f + 1.9f * camera_late_turn()) + 150.0f) return false;
+    // The picture's own half width (44 degrees), and what a fast mouse turns it on by.
+    static float turned = -1.0f, wide = 0.0f;
+    if (const float t = camera_late_turn(); t != turned) {
+        turned = t;
+        wide = std::tan(std::min(0.775f + t, 1.35f));
+    }
+    if (side > d * wide + 150.0f) return false;
     // From the lower lane the cone holds half the village: 47 were drawn from
     // the hot springs' shelf, 36 to 39 ms a frame of the 33 there are (run
     // tr_ft). There, not those so far off that they are a few dots high, nor

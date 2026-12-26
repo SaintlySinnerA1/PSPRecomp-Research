@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -649,6 +650,27 @@ struct GeGpuInterpolationStats {
 [[nodiscard]] bool ge_gpu_backend_present_interpolated(std::uint64_t vblank, float alpha,
                                                        const std::array<float, 9> &view_rotation,
                                                        GeGpuInterpolationStats *stats) noexcept;
+
+// A picture between two of a 30 FPS game's: the picture on screen drawn once
+// more, its 3D scene turned by where the player looks by then. The game's own
+// target is not touched. The function gives the turn (column-major, in view
+// space, applied after everything the game did) from how the picture was last
+// drawn to now; it is called right before the commands are recorded, for the
+// game's own pictures too (between false), which are then turned the same way.
+// False: no turn, and for a picture between, no such picture. nullptr: off.
+using GePictureTurn = bool (*)(bool between, std::array<float, 16> &turn);
+void ge_gpu_backend_set_picture_turn(GePictureTurn turn) noexcept;
+// Whether the picture on screen can be drawn once more; and when it was shown.
+[[nodiscard]] bool ge_gpu_backend_between_ready() noexcept;
+[[nodiscard]] std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept;
+// Everything given to the GPU so far is done.
+[[nodiscard]] bool ge_gpu_backend_idle() noexcept;
+// `paced`: the frame limiter is on, so one still being drawn at the game's next
+// picture means that the GPU is behind (without it they come back to back).
+[[nodiscard]] bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept;
+// The next picture between as RGBA (tests); a record of its own, apart from the snapshots below.
+void ge_gpu_backend_request_between_snapshot() noexcept;
+[[nodiscard]] bool ge_gpu_backend_take_between_snapshot(std::vector<std::byte> &rgba, std::uint32_t &width, std::uint32_t &height) noexcept;
 
 [[nodiscard]] bool ge_gpu_backend_copy_game_frame_rgba(
     std::span<std::byte> destination) noexcept;
