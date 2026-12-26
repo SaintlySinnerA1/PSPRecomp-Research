@@ -426,6 +426,28 @@
             TimeoutMin = 10
         }
         @{
+            # How far the camera stands on a hunt: camera_distance = 1.2, then V held and
+            # the wheel out to the farthest (686 for the game's 490) and in to the nearest
+            # (245); the wheel alone does nothing to it. Then out of the crouch the walk
+            # leaves him in (the weapon out and away), nearer the game's own: 8 percent
+            # further off while he sprints, back after. Controls PSPRECOMP_MHFU_CAMERA_DISTANCE=1
+            # (starts at 490) and PSPRECOMP_MHFU_CAMERA_SPRINT=0.
+            Name     = 'hunt_zoom'
+            Stop     = 14420
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@keys_walk.txt'
+            Files    = @{ '{runs}\hunt_zoom.ini' = "; MHFU keys, layout 3`ncamera_distance = 1.2"; '{runs}\hunt_zoom.look' = '0.0314159 0 13980 13880' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '5:158'; PSPRECOMP_MHFU_CAMERA_LOG = '10'
+                          PSPRECOMP_MHFU_KEYS = '{runs}\hunt_zoom.ini'; PSPRECOMP_LOOK_FILE = '{runs}\hunt_zoom.look'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '13600:V:80;13610:Wheel@-3:0;13620:Wheel@-3:0;13690:Wheel@5:0;13740:V:80;13750:Wheel@10:0;13810:Wheel@-6:0;13850:Q:8;14050:Q:8;14220:LShift+W:100' }
+            ShotAt   = @(13600, 13680, 13800, 14310)
+            Expect   = @('vblank=13600 drawn: camera 0,[^\n]*reach 588[\s\S]*vblank=13680 drawn: camera 0,[^\n]*reach 68\d[\s\S]*vblank=13730 drawn: camera 0,[^\n]*reach 68\d[\s\S]*vblank=13800 drawn: camera 0,[^\n]*reach 24\d'
+                         'vblank=14210 stands: distance 0\.941, sprint 1\.000[\s\S]*vblank=14310 stands: distance 1\.01\d, sprint 1\.0[78]\d, [^\n]*his state 0 1F[\s\S]*vblank=14410 stands: distance 0\.94\d, sprint 1\.00')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
             # The hunt's wider view (camera_fov in keys.ini, here 65; the game's own is
             # 50): the game's own for as long as the bow is aimed, then wide again.
             # Control PSPRECOMP_MHFU_CAMERA_FOV=0: 50 throughout.

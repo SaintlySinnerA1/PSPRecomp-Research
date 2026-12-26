@@ -131,6 +131,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks (`=N`: every N): the hunt camera's yaw and the village free camera's turn and tilt; and what is drawn: which of the game's cameras, its record and kind (0 turns, 1 fixed, 2 on a rail, 3 follows), the eye, its heading |
 | `PSPRECOMP_MHFU_CAMERA_ZONES=1` *(MHFU)* | On a hunt the corners with a camera of their own use it, as in the game (it does not turn with the mouse) |
 | `PSPRECOMP_MHFU_CAMERA_FOV=<degrees>` *(MHFU)* | How wide the view is on a hunt, up and down, over `camera_fov` in keys.ini (50 to 75; 0: the game's own, 50) |
+| `PSPRECOMP_MHFU_CAMERA_DISTANCE=<factor>` *(MHFU)* | How far the camera stands on a hunt at the start, over `camera_distance` in keys.ini (0.5 to 1.4; 1: the game's own) |
+| `PSPRECOMP_MHFU_CAMERA_SPRINT=0` *(MHFU)* | The camera does not go back in a sprint, over `camera_sprint` in keys.ini |
 | `PSPRECOMP_PRESENT_LOG=1` | `[shown] vblank= us= kind=` for each picture given to the window: `game` drawn this vblank, `flip` an older finished buffer flipped to, `cpu` a CPU one. With `PSPRECOMP_FRAME_LIMIT=1` it shows how evenly they come |
 | `PSPRECOMP_SHOT_BETWEEN=<v1,v2,...>` | The first picture between two of the game's at or after each vblank, as `between_<v>.ppm` in `PSPRECOMP_SHOT_DIR`; `[shot] between <v>: none` when there is none within 8 vblanks |
 | `PSPRECOMP_MHFU_BETWEEN=0/1/2` *(MHFU)* | Pictures between the game's, over `smooth_camera` in keys.ini: none; also without the frame limiter (tests); 2: every picture once more as it was (must be the same to the pixel) |

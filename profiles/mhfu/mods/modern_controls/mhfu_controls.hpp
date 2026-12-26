@@ -51,6 +51,10 @@ bool modern_controls_attacks_to_view();
 float modern_controls_mouse_speed();
 // How wide the view is on a hunt, up and down in degrees; 0 for the game's own.
 float modern_controls_camera_fov();
+// How far the camera stands on a hunt at the start (1: the game's own), and
+// whether it goes back a little in a sprint.
+float modern_controls_camera_distance();
+bool modern_controls_camera_sprint();
 bool modern_controls_mouse_smooth();
 // A picture between each two of the game's, with the view turned on.
 bool modern_controls_smooth_camera();
@@ -74,8 +78,8 @@ int modern_controls_take_item_steps();
 int modern_controls_take_quick_key();
 bool modern_controls_take_acted();
 void modern_controls_tap_square();
-// Wheel notches since the last call while the zoom has the wheel (+ away
-// from the player).
+// Wheel notches since the last call while the zoom has the wheel, or on a hunt
+// with its key held (+ away from the player).
 int modern_controls_take_wheel();
 // The model viewer in the shops (mhfu_model_viewer.cpp): this list has one, it
 // is open, the back key may close it, and the wheel is for it.

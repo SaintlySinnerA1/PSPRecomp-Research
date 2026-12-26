@@ -924,19 +924,74 @@ void eye_copied_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ct
     }
     g_eye_copied(runtime, ctx);
 }
-// The motions in which the game recentres a pulled-in view (0x088DA324).
+constexpr std::uint32_t kDrawnCamera = 0xA8Du, kStageCameras = 0xAACu, kRecordInUse = 0xA90u, kMainRecord = 0x28u, kRecordKind = 0x2u;
+// The hunter the cameras follow, 0 if there is none: its group and state (his
+// weapon away: group 0) are +0x298 and +0x299. (Not what kHunterPointer leads
+// to: that has zeros there.)
+std::uint32_t followed_hunter(const psprecomp::GuestMemory &m) {
+    const std::uint32_t cameras = m.load32(kActiveCamera), hunter = in_ram(cameras) ? m.load32(cameras + 0xA84u) : 0u;
+    return in_ram(hunter) ? hunter : 0u;
+}
+// The states in which the game recentres a pulled-in view (0x088DA324).
 bool recentres_pulled_in(const psprecomp::GuestMemory &m) {
-    const std::uint32_t hunter = m.load32(kHunterPointer);
-    if (hunter < 0x08800000u || hunter >= 0x0A000000u) return true;
+    const std::uint32_t hunter = followed_hunter(m);
+    if (hunter == 0u) return true;
     const std::uint32_t kind = m.load8(hunter + 0x298u), motion = m.load8(hunter + 0x299u);
     return kind == 0u && ((motion >= 0x27u && motion <= 0x2Bu) || motion == 0x77u || motion == 0x78u);
+}
+
+// The states of a sprint (R held and the stamina going): 0x1F, 0x20 from a
+// monster near, 0x46 from that. Other groups use the same numbers.
+bool sprints(const psprecomp::GuestMemory &m) {
+    const std::uint32_t hunter = followed_hunter(m);
+    if (hunter == 0u || m.load8(hunter + 0x298u) != 0u) return false;
+    const std::uint32_t state = m.load8(hunter + 0x299u);
+    return state == 0x1Fu || state == 0x20u || state == 0x46u;
+}
+
+// How far the camera stands on a hunt. The camera takes its place from a table
+// of the stage's, an entry for each of the player's five heights: +4 the eye's
+// height, +8 how far behind him, +0x10 the look point's height. Those are scaled
+// about the look point (so he stays where he is in the picture) while the game
+// works its cameras out, and put back before it builds the view. So its wall
+// tests, and the start and end of an aim, are for the place where the eye goes.
+// Only the stage's own table (kind 0): the one in the program is copied to new
+// ones (0x08814BE0).
+constexpr float kNearestHunt = 0.5f, kFarthestHunt = 1.4f, kSprintBack = 1.08f;
+float g_hunt_zoom = 1.0f, g_hunt_zoom_target = 1.0f, g_sprint_back = 1.0f;
+struct ScaledWord { std::uint32_t at, was, now; };
+std::array<ScaledWord, 10> g_scaled{};
+std::size_t g_scaled_count = 0u;
+float hunt_distance() { return std::clamp(g_hunt_zoom * g_sprint_back, kNearestHunt, kFarthestHunt * kSprintBack); }
+// How low the mouse tilts the view: from farther off no lower over the ground.
+float lowest_elevation() { return g_lifts_eye && !g_orbit_on ? kMinElevation / std::max(1.0f, hunt_distance()) : kMinElevation; }
+void restore_levels(psprecomp::GuestMemory &m) {
+    for (std::size_t k = 0u; k < g_scaled_count; ++k)
+        if (m.load32(g_scaled[k].at) == g_scaled[k].now) m.store32(g_scaled[k].at, g_scaled[k].was);
+    g_scaled_count = 0u;
+}
+void scale_levels(psprecomp::GuestMemory &m) {
+    const float f = hunt_distance();
+    if (std::fabs(f - 1.0f) < 0.001f) return;
+    const std::uint32_t cameras = m.load32(kActiveCamera), record = in_ram(cameras) ? m.load32(cameras + kRecordInUse) : 0u;
+    if (!in_ram(record) || !in_ram(record + 0xE0u) || m.load8(record + kRecordKind) != 0u) return;
+    std::array<ScaledWord, 10> words{};
+    for (std::uint32_t level = 0u; level < 5u; ++level) {
+        const std::uint32_t e = record + 0x40u + 0x20u * level;
+        const float height = load_float(m, e + 4u), away = load_float(m, e + 8u), look = load_float(m, e + 0x10u);
+        if (!(away > 1.0f && away < 5000.0f) || !(std::fabs(height) < 5000.0f) || !(std::fabs(look) < 5000.0f)) return;   // not such a table
+        words[2u * level] = {e + 4u, m.load32(e + 4u), std::bit_cast<std::uint32_t>(look + (height - look) * f)};
+        words[2u * level + 1u] = {e + 8u, m.load32(e + 8u), std::bit_cast<std::uint32_t>(away * f)};
+    }
+    for (const ScaledWord &w : words) m.store32(w.at, w.now);
+    g_scaled = words;
+    g_scaled_count = words.size();
 }
 
 // Which of the stage's cameras is in use, by where he stands. With its byte
 // 0xB14 set the game answers "the main one" itself, but clears that byte
 // at each update; this gives the same answer.
 constexpr std::uint32_t kPicksCamera = 0x08815024u;   // (cameras): 1 when he is in a zone; the record goes to +0xA90
-constexpr std::uint32_t kDrawnCamera = 0xA8Du, kStageCameras = 0xAACu, kRecordInUse = 0xA90u, kMainRecord = 0x28u, kRecordKind = 0x2u;
 psprecomp::Runtime::RecompiledFunction g_picks_camera = nullptr;
 void picks_camera_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     static const bool zones = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_ZONES"); return e != nullptr && *e == '1'; }();
@@ -970,6 +1025,7 @@ float g_fov_seen[6] = {};   // eye and look point of the update before
 bool g_was_scene = false, g_scene_goes_on = false;
 void builds_view_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     const std::uint32_t cameras = ctx.gpr[4];
+    restore_levels(runtime.memory());   // all the cameras are worked out
     if (in_ram(cameras)) {
         psprecomp::GuestMemory &m = runtime.memory();
         const float own = load_float(m, cameras + 0x0Cu), wanted = modern_controls_camera_fov() * 0.0174532925f;
@@ -1165,8 +1221,8 @@ std::array<float, 16> turn_from_to(const DrawnTurn &from, const DrawnTurn &to) {
 // How far a mouse's pitch tilts the view, within its bounds.
 float tilt_by(float pitch) {
     const float game = g_orbit_on ? g_orbit_elevation : g_game_elevation.load(std::memory_order_relaxed);
-    const float now = std::clamp(g_orbit_on ? g_free_pitch : g_hunt_pitch, kMinElevation - game, kMaxElevation - game);
-    return std::clamp(now + pitch, kMinElevation - game, kMaxElevation - game) - now;
+    const float low = lowest_elevation(), now = std::clamp(g_orbit_on ? g_free_pitch : g_hunt_pitch, low - game, kMaxElevation - game);
+    return std::clamp(now + pitch, low - game, kMaxElevation - game) - now;
 }
 bool between_allowed() {
     static const int forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_BETWEEN"); return e == nullptr || *e == 0 ? -1 : *e == '0' ? 0 : 1; }();   // (2 is the check)
@@ -1278,7 +1334,9 @@ void wait_for_aim(psprecomp::GuestMemory &m, std::uint32_t camera, std::int32_t 
 void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     const bool gap = g_vblank - g_last_update > 12u;
     g_last_update = g_vblank;
+    restore_levels(runtime.memory());
     if (gap) {   // another area, or out of the scope
+        g_sprint_back = 1.0f;
         g_lifted = 0.0f;
         g_comes_out = false;
     }
@@ -1347,7 +1405,9 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         // Its following (kFollows) is an aim's only, and stays: the mouse turns the hunter then.
         wait_for_aim(m, camera, static_cast<std::int32_t>(whole), gap);
         target = m.load16(camera + kYawTarget);
+        if (g_lifts_eye) scale_levels(m);
     }
+    // It comes back at the first hook inside it, long before it is done.
     g_original(runtime, ctx);
     if (held) {
         psprecomp::GuestMemory &m = runtime.memory();
@@ -1435,12 +1495,15 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         if (const std::uint32_t c = m.load32(kActiveCamera); in_ram(c)) {
             const float x = load_float(m, c + 0xB40u), y = load_float(m, c + 0xB44u), z = load_float(m, c + 0xB48u);
             const float dx = x - load_float(m, c + 0xB50u), dz = z - load_float(m, c + 0xB58u);
-            const std::uint32_t record = m.load32(c + kRecordInUse);
+            const std::uint32_t record = m.load32(c + kRecordInUse), hunter = followed_hunter(m);
             std::fprintf(stderr, "[camera] vblank=%llu drawn: camera %u, record 0x%08X kind %u, eye (%.0f, %.0f, %.0f), heading %u, reach %.0f, fov %.1f\n",
                          static_cast<unsigned long long>(g_vblank), m.load8(c + kDrawnCamera), record,
                          in_ram(record) ? m.load8(record + kRecordKind) : 255u, x, y, z,
                          static_cast<unsigned>(static_cast<std::uint16_t>(static_cast<std::int32_t>(std::atan2(dx, dz) * kUnitsPerRadian))),
                          std::hypot(dx, dz), load_float(m, c + 0x0Cu) * 57.29578f);
+            std::fprintf(stderr, "[camera] vblank=%llu stands: distance %.3f, sprint %.3f, level %u, high %.0f; his state %u %02X\n", static_cast<unsigned long long>(g_vblank),
+                         g_lifts_eye ? hunt_distance() : 1.0f, g_sprint_back, m.load8(c + 0x14u), y - load_float(m, c + 0xB54u),
+                         hunter != 0u ? m.load8(hunter + 0x298u) : 255u, hunter != 0u ? m.load8(hunter + 0x299u) : 255u);
         }
     }
 }
@@ -1583,6 +1646,7 @@ void mouse_camera_vblank() {
     modern_controls_set_view_turn(free_camera && !orbit ? (smooth_allowed() ? g_shown_yaw : g_free_yaw) : 0.0f);
     // The wheel zooms where the orbit is on (no item bar in the village, the
     // house or the hall); elsewhere it stays the item bar's.
+    const int notches = modern_controls_take_wheel();
     modern_controls_set_wheel_zoom(orbit && !menu);
     {
         static const float start = [] {
@@ -1591,11 +1655,25 @@ void mouse_camera_vblank() {
         }();
         static bool started = false;
         if (!started) { g_zoom = g_zoom_target = start; started = true; }
-        if (const int notches = orbit ? modern_controls_take_wheel() : 0; notches != 0) {
+        if (orbit && notches != 0) {
             g_zoom_target = std::clamp(g_zoom_target * std::pow(kZoomStep, static_cast<float>(notches)), kZoomMin, kZoomMax);
             std::fprintf(stderr, "[camera] vblank %llu: zoom %.2f\n", static_cast<unsigned long long>(g_vblank), g_zoom_target);
         }
         g_zoom += (g_zoom_target - g_zoom) * (smooth_allowed() ? kZoomEase : 1.0f);
+    }
+    // On a hunt with the zoom's key held. Kept from area to area and quest to
+    // quest while the game runs; it starts from the ini's.
+    {
+        static bool started = false;
+        if (!started) { g_hunt_zoom = g_hunt_zoom_target = modern_controls_camera_distance(); started = true; }
+        if (hunt && active && !menu && notches != 0) {
+            g_hunt_zoom_target = std::clamp(g_hunt_zoom_target * std::pow(kZoomStep, static_cast<float>(notches)), kNearestHunt, kFarthestHunt);
+            std::fprintf(stderr, "[camera] vblank %llu: hunt distance %.2f\n", static_cast<unsigned long long>(g_vblank), g_hunt_zoom_target);
+        }
+        g_hunt_zoom += (g_hunt_zoom_target - g_hunt_zoom) * (smooth_allowed() ? kZoomEase : 1.0f);
+        const bool back = hunt && active && modern_controls_camera_sprint() && sprints(g_runtime->memory());
+        g_sprint_back += ((back ? kSprintBack : 1.0f) - g_sprint_back) * (back ? 0.04f : 0.03f);
+        if (!back && g_sprint_back < 1.0005f) g_sprint_back = 1.0f;
     }
     // The camera's place closes on the hunter's (the hook applies it).
     {
@@ -1692,7 +1770,7 @@ void mouse_camera_vblank() {
         // (the eye over him at a wall) what is shown is held in bounds, and the
         // tilt is back as it was when the wall is behind.
         const float game = g_game_elevation.load(std::memory_order_relaxed);
-        const auto in_bounds = [&](float tilt) { return std::clamp(tilt, kMinElevation - game, kMaxElevation - game); };
+        const auto in_bounds = [&](float tilt) { return std::clamp(tilt, lowest_elevation() - game, kMaxElevation - game); };
         if (!aiming && pitch != 0.0f) g_hunt_pitch = in_bounds(in_bounds(g_hunt_pitch) + pitch);
         const float tilt = in_bounds(g_hunt_pitch);
         static float shown = 0.0f, level = 0.0f;   // level: how far an aim has it off the mouse's tilt; eases in and out

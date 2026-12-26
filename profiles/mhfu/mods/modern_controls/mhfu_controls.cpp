@@ -91,7 +91,7 @@ enum Action : int {
     MoveForward, MoveBack, MoveLeft, MoveRight, Walk, Sprint,
     Attack, Special, Attack2, Roll, Interact, UseItem, Sheathe, ItemNext, ItemPrev,
     Recenter, Map, Menu, DpadUp, DpadDown, DpadLeft, DpadRight, Cursor,
-    Quick1, Quick2, Quick3, Quick4,
+    Quick1, Quick2, Quick3, Quick4, CameraZoom,
     // In menus.
     MenuSelect, MenuBack, MenuInfo, MenuExtra, MenuPrev, MenuNext, MenuStart, MenuMap, MenuView,
     kActionCount
@@ -133,6 +133,7 @@ constexpr std::array<ActionInfo, kActionCount> kActions{{
     {"quick_2", "2", "the second item on the bar"},
     {"quick_3", "3", "the third item on the bar"},
     {"quick_4", "4", "the fourth item on the bar"},
+    {"camera_zoom", "V", "on a hunt: hold it and turn the wheel, the camera goes nearer or further (in town the wheel alone does)"},
     {"menu_select", "E, Enter, Space, F", "in menus: choose, cross (so does a click; the move and dpad keys move)"},
     {"menu_back", "Mouse2, Esc, Backspace, I", "in menus: back, circle"},
     {"menu_info", "R", "in menus: square (Info, and the like)"},
@@ -155,6 +156,8 @@ std::atomic<bool> g_weapon_drawn{false};
 // goes, at once and by as much. Monster Hunter: World's PC version was faulted
 // at first for a mouse that felt like a stick, and got new mouse options.
 float g_mouse_speed = 1.0f;
+float g_camera_distance = 1.0f;   // on a hunt: 1 as far as the game's own
+bool g_camera_sprint = true;
 float g_camera_fov = 58.0f;   // on a hunt, up and down, in degrees; 0: the game's own
 bool g_mouse_smooth = false;
 enum class Swing { Pad, On, Off } g_swing = Swing::Pad;
@@ -287,6 +290,8 @@ constexpr const char *kLayoutMark = "; MHFU keys, layout 3";
 constexpr const char *kPadLine =
     "pad = modern    ; the gamepad: modern (RT attack, LT guard/aim, RB run or second attack, D-pad items) or psp\n";
 constexpr const char *kCameraFovLine = "camera_fov = 58    ; how wide the view is on a hunt, in degrees up and down (game: its own, 50; Pokke has 58; up to 75)\n";
+constexpr const char *kCameraDistanceLine = "camera_distance = 1    ; how far the camera stands from the hunter on a hunt (0.5 to 1.4; 1: the game's own); in play: the camera_zoom key and the wheel\n";
+constexpr const char *kCameraSprintLine = "camera_sprint = on    ; the camera goes back a little while the hunter sprints on a hunt\n";
 constexpr const char *kMouseSpeedLine = "mouse_speed = 1    ; how fast the mouse turns the camera (0.5 half, 2 double)\n";
 constexpr const char *kMouseSmoothLine = "mouse_smooth = off    ; on: the camera glides after the mouse instead of moving with it\n";
 constexpr const char *kSmoothCameraLine = "smooth_camera = on    ; a picture between each two of the game's 30 a second, with the view where the mouse is by then; off: 30\n";
@@ -349,7 +354,7 @@ void load_keys() {
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
         out << "face_camera = on    ; an aim, and a weapon taken out standing still, start toward the view (swings: attacks_to_view)\n";
         out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
-        out << kAttacksLine << kPadLine << kCameraFovLine << kSmoothCameraLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
+        out << kAttacksLine << kPadLine << kCameraFovLine << kCameraDistanceLine << kCameraSprintLine << kSmoothCameraLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -358,7 +363,7 @@ void load_keys() {
     std::string line;
     int line_number = 0;
     std::array<bool, kActionCount> named{};
-    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false, fov_named = false, between_named = false;
+    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false, fov_named = false, between_named = false, distance_named = false, sprint_named = false;
     while (std::getline(file, line)) {
         ++line_number;
         if (const std::size_t comment = line.find_first_of(";#"); comment != std::string::npos) line.resize(comment);
@@ -384,6 +389,16 @@ void load_keys() {
             if (value == "game") g_camera_fov = 0.0f;
             else if (const float degrees = setting_number(name, value); degrees > 0.0f) g_camera_fov = std::clamp(degrees, 50.0f, 75.0f);
             fov_named = true;
+            continue;
+        }
+        if (name == "camera_distance") {
+            if (const float value = setting_number(name, lower_trimmed(line.substr(equals + 1))); value > 0.0f) g_camera_distance = std::clamp(value, 0.5f, 1.4f);
+            distance_named = true;
+            continue;
+        }
+        if (name == "camera_sprint") {
+            if (const auto on = setting_switch(name, lower_trimmed(line.substr(equals + 1)))) g_camera_sprint = *on;
+            sprint_named = true;
             continue;
         }
         if (name == "mouse_smooth") {
@@ -453,6 +468,8 @@ void load_keys() {
     }
     if (!pad_named) added += kPadLine;
     if (!fov_named) added += kCameraFovLine;
+    if (!distance_named) added += kCameraDistanceLine;
+    if (!sprint_named) added += kCameraSprintLine;
     if (!between_named) added += kSmoothCameraLine;
     if (!speed_named) added += kMouseSpeedLine;
     if (!smooth_named) added += kMouseSmoothLine;
@@ -561,9 +578,10 @@ void map_keys(const vcs::GameplayKeys &keys, vcs::HostInputState &input) {
         else queue_tap(next ? (kL | kCircle) : (kL | kSquare));
     };
     // A wheel notch away from the player counts as WheelUp. Where the camera
-    // zooms with the wheel, the notches go to it instead.
+    // zooms with the wheel (in town; on a hunt with its key held), the notches
+    // go to it instead.
     const int wheel = keys.wheel + g_script_wheel.exchange(0, std::memory_order_relaxed);
-    if (g_wheel_zoom.load(std::memory_order_relaxed)) g_wheel_notches.fetch_add(wheel, std::memory_order_relaxed);
+    if (g_wheel_zoom.load(std::memory_order_relaxed) || (on_hunt && down[CameraZoom])) g_wheel_notches.fetch_add(wheel, std::memory_order_relaxed);
     else for (int notch = 0; notch < std::abs(wheel); ++notch) {
         const int wheel_key = wheel > 0 ? kWheelUp : kWheelDown;
         for (const Action a : {ItemNext, ItemPrev})
@@ -902,10 +920,7 @@ bool modern_controls_menu_open() { return g_enabled && g_menu_open.load(std::mem
 
 void modern_controls_set_view_turn(float radians) { g_view_turn.store(radians, std::memory_order_relaxed); }
 float modern_controls_view_turn() { return g_view_turn.load(std::memory_order_relaxed); }
-void modern_controls_set_wheel_zoom(bool on) {
-    if (!on) g_wheel_notches.store(0, std::memory_order_relaxed);
-    g_wheel_zoom.store(on, std::memory_order_relaxed);
-}
+void modern_controls_set_wheel_zoom(bool on) { g_wheel_zoom.store(on, std::memory_order_relaxed); }
 int modern_controls_take_item_steps() { return g_item_steps.exchange(0, std::memory_order_relaxed); }
 int modern_controls_take_quick_key() { return g_quick_key.exchange(-1, std::memory_order_relaxed); }
 bool modern_controls_take_acted() { return g_acted.exchange(false, std::memory_order_relaxed); }
@@ -948,6 +963,15 @@ float modern_controls_camera_fov() {
     static const float forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_FOV"); return e != nullptr ? std::strtof(e, nullptr) : -1.0f; }();
     if (!g_enabled) return 0.0f;
     return forced >= 0.0f ? (forced < 1.0f ? 0.0f : std::clamp(forced, 50.0f, 75.0f)) : g_camera_fov;
+}
+// PSPRECOMP_MHFU_CAMERA_DISTANCE=factor and PSPRECOMP_MHFU_CAMERA_SPRINT=0, over the ini's.
+float modern_controls_camera_distance() {
+    static const float forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_DISTANCE"); return e != nullptr ? std::strtof(e, nullptr) : 0.0f; }();
+    return forced > 0.0f ? std::clamp(forced, 0.5f, 1.4f) : g_camera_distance;
+}
+bool modern_controls_camera_sprint() {
+    static const bool off = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_SPRINT"); return e != nullptr && *e == '0'; }();
+    return !off && g_camera_sprint;
 }
 // PSPRECOMP_MHFU_MOUSE_SMOOTH=1: the eased view of before 2026-12-25 (a control).
 bool modern_controls_smooth_camera() { return g_enabled && g_smooth_camera; }

@@ -5672,8 +5672,9 @@ itself carries the weapon from the hand to the back.
 
 - The player goes on 60 to 80 units during 1002 and 1003, about 190 during the
   running ones.
-- From a sprint (42) most weapons come out with a blow (1010, 1413, 1415, 1431, the
-  bow's 1012); not used by the hunters yet.
+- From motion 42 most weapons come out with a blow (1010, 1413, 1415, 1431, the
+  bow's 1012); not used by the hunters yet. (42 was taken for the sprint here: it is the sharp
+  turn-about, state 0x3F. The sprint is state 0x1F, and plays the run's motion 3.)
 - **The bit is a state, not the motion's.** The first version set it whenever the
   motion was 1000 or more, so a hunter who was hit (201, 208, 216) had the weapon
   jump to its back and into its hand again as it got up.
@@ -6380,7 +6381,7 @@ The owner's wish, as in Black Desert Online: attack and block in the camera's di
 - **The guard's side.** Seven fights with the game's guard alone and five with the shield turning with the view, 64 blows by a Giadrome: all 19 blocked ones
   (1413, 1415) but one came from the front half (that one from 98 degrees, measured to the monster's middle), and nearly all of motion 204 from behind (two of 77
   degrees). Some land from ahead (202, 205), also with the game's guard alone: not every attack can be blocked.
-- **R is sprint and guard in one.** With LShift held where he could not yet sprint (uphill in the camp), a click took the weapon out behind a guard (1412), and
+- **R is sprint and guard in one.** With LShift held where he could not sprint (not the slope, as first thought: he was crouching), a click took the weapon out behind a guard (1412), and
   with it out LShift raised the guard. The sprint key sends R only with the weapon away and no attack pressed.
 - Seen on the way: in a corner of the camp the camera's yaw goes with the mouse, but the picture stands still (runs `b_sns`, `b_gl`). See the next section.
 
@@ -6408,6 +6409,21 @@ camera's number (+0xDC4) is one signed byte: read as a word it is never negative
   angle too. None was reached in the two fights tried, so how those effects look with it has not been seen.
 - An aim keeps the game's 50: whether its flat crosshair is true at another angle is not known.
 - Speed, the big monster's hunt, two runs each: 2.9 ms a picture with 50 and with 58.
+
+**How far the camera stands on a hunt** (V and the wheel, `camera_distance`, 2026-12-25). The camera takes its place from a table of the stage's (record + 0x20, in
+RAM), an entry for each of the player's five heights: +4 the eye's height, +8 the distance, +0x10 the look point's height, +0x18 the least height over the ground.
+The first two are scaled about the look point just before the update (0x08886E50 reads them in four places), and put back where the view is built (0x08815384, after
+all six cameras). So the game's own wall tests, the 20 updates out of an aim and the lift over the ground are all for the place where the eye goes.
+- Not put back after the game's update function returns: called from a hook it comes back at the first hook inside it, before it has read them.
+- Only a record of kind 0. The table in the program (0x08933C00) is copied to new records by 0x08814BE0, and would keep the scale.
+- He stays where he is in the picture. The lowest tilt is less from further off, so that the eye is no nearer to the ground.
+- At 1.4: a turn in the tent's corner, an aim and back (to the unit), slopes, a whole quest over several areas. At 1 every logged view is as before.
+
+**The sprint.** The camera goes 8 percent further back while the hunter it follows ([block + 0xA84]) is in group 0 (+0x298), state 0x1F, 0x20 (from a monster near) or
+0x46 (+0x299). The game leaves those by itself when the stamina is out. `camera_sprint = off` is the control.
+- What 0x08A62D7C leads to is not that object: +0x298 and +0x299 are always 0 there. The rule for a pulled-in view (0x088DA324) read it, and so never held.
+- States 0x3B, 0x3C, 0x3D are the crouch: a roll or a talk script that ends on cross leaves him in it, and LShift then only sneaks. In a test take the weapon out and
+  put it away first.
 
 **The mouse, up to the moment a picture is drawn.** The main loop (0x088590B0) waits for the GE, shows the last picture, sleeps to the next even vblank and sends
 the list built in the pass before (0x08859728); then the pad, the logic and the next list. So a list is drawn two vblanks after its camera took the mouse. At the
@@ -6439,4 +6455,4 @@ on a last time where their commands are recorded, so each picture has the mouse 
 - A sign over a head stands nearer to the camera than it looks, and is made for the camera the list was built with: in a fast turn it is a few pixels off, and by
   another few in the picture between.
 
-Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+Regressions `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
