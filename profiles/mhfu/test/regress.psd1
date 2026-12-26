@@ -390,6 +390,23 @@
             TimeoutMin = 15
         }
         @{
+            # The hunt's wider view (camera_fov in keys.ini, here 65; the game's own is
+            # 50): the game's own for as long as the bow is aimed, then wide again.
+            # Control PSPRECOMP_MHFU_CAMERA_FOV=0: 50 throughout.
+            Name     = 'wide_view'
+            Stop     = 14400
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@keys_walk.txt'
+            Files    = @{ '{runs}\wide_view.ini' = "; MHFU keys, layout 3`ncamera_fov = 65" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '6:116'; PSPRECOMP_MHFU_CAMERA_LOG = '10'
+                          PSPRECOMP_MHFU_KEYS = '{runs}\wide_view.ini'; PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Q:8;13800:Mouse2:200' }
+            ShotAt   = @(13790, 13950, 14390)
+            Expect   = @('vblank=13790 drawn: camera 0,[^\n]*fov 65\.0[\s\S]*vblank=13950 drawn:[^\n]*fov 50\.0[\s\S]*vblank=14200 drawn: camera 0,[^\n]*fov 65\.0')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 15
+        }
+        @{
             # A bow aimed with the rocks right behind: the view is the game's
             # level one, not from over his shoulders down to the ground.
             Name     = 'aim_wall'

@@ -923,6 +923,57 @@ void picks_camera_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &
     g_picks_camera(runtime, ctx);
 }
 
+// How wide the view is. A hunt's camera sees 50 degrees up and down (the
+// village's 58), which on a PC's screen is close and narrow. Where the game has
+// copied the camera in use to the block it draws from, the angle there is made
+// wider before the projection and the planes it leaves objects out by are
+// built from it. The game writes that angle anew each update. An aim keeps the
+// game's (its crosshair is flat on the screen), and so do scenes.
+constexpr std::uint32_t kBuildsView = 0x08815384u;   // (cameras)
+constexpr std::uint32_t kSceneCamera = 0xDC4u;       // one signed byte, -1 for none
+psprecomp::Runtime::RecompiledFunction g_builds_view = nullptr;
+float g_fov_more = 0.0f, g_fov_drawn = 0.0f;   // radians: what is added now, and with it
+std::uint64_t g_fov_at = 0u;
+void builds_view_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    const std::uint32_t cameras = ctx.gpr[4];
+    if (in_ram(cameras)) {
+        psprecomp::GuestMemory &m = runtime.memory();
+        const float own = load_float(m, cameras + 0x0Cu), wanted = modern_controls_camera_fov() * 0.0174532925f;
+        const bool scene = static_cast<std::int8_t>(m.load8(cameras + kSceneCamera)) >= 0;
+        const bool hunt = view_held() && std::strstr(resident_overlay(0), "game_task") != nullptr;
+        const float more = hunt && !scene && std::isfinite(own) && m.load8(cameras + kDrawnCamera) == 0u ? std::max(0.0f, wanted - own) : 0.0f;
+        // At once in a new area and for a scene, else over a few updates.
+        const bool cut = scene || !hunt || g_vblank - g_fov_at > 12u;
+        g_fov_at = g_vblank;
+        g_fov_more = cut || std::fabs(more - g_fov_more) < 0.002f ? more : g_fov_more + (more - g_fov_more) * 0.2f;
+        g_fov_drawn = own + g_fov_more;
+        if (g_fov_more > 0.0f) m.store32(cameras + 0x0Cu, std::bit_cast<std::uint32_t>(g_fov_drawn));
+    }
+    g_builds_view(runtime, ctx);
+}
+// Seven places in the overlays (effects drawn at a place of their own) build a
+// projection with the hunt's 50 degrees written in the code: the same view as
+// the rest, so the same angle.
+constexpr std::uint32_t kProjection = 0x088144B4u;   // (out; angle, aspect, near, far)
+psprecomp::Runtime::RecompiledFunction g_projection = nullptr;
+void projection_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    constexpr std::uint32_t kFifty = 0x3F5F66F4u;
+    if (g_fov_more > 0.0f && std::bit_cast<std::uint32_t>(ctx.fpr[12]) == kFifty && g_vblank - g_fov_at < 12u) {
+        static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
+        static std::uint32_t seen[8] = {};
+        if (log)
+            for (std::uint32_t &s : seen) {
+                if (s == ctx.gpr[31]) break;
+                if (s != 0u) continue;
+                s = ctx.gpr[31];
+                std::fprintf(stderr, "[camera] vblank %llu: a projection of its own at 0x%08X\n", static_cast<unsigned long long>(g_vblank), s);
+                break;
+            }
+        ctx.fpr[12] = g_fov_drawn;
+    }
+    g_projection(runtime, ctx);
+}
+
 constexpr std::uint32_t kRecentre = 0x0888E494u;   // (parent): whether L asks for the view behind him, and does it
 psprecomp::Runtime::RecompiledFunction g_recentre = nullptr;
 bool g_waits_for_aim = false;
@@ -1137,11 +1188,11 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
             const float x = load_float(m, c + 0xB40u), y = load_float(m, c + 0xB44u), z = load_float(m, c + 0xB48u);
             const float dx = x - load_float(m, c + 0xB50u), dz = z - load_float(m, c + 0xB58u);
             const std::uint32_t record = m.load32(c + kRecordInUse);
-            std::fprintf(stderr, "[camera] vblank=%llu drawn: camera %u, record 0x%08X kind %u, eye (%.0f, %.0f, %.0f), heading %u, reach %.0f\n",
+            std::fprintf(stderr, "[camera] vblank=%llu drawn: camera %u, record 0x%08X kind %u, eye (%.0f, %.0f, %.0f), heading %u, reach %.0f, fov %.1f\n",
                          static_cast<unsigned long long>(g_vblank), m.load8(c + kDrawnCamera), record,
                          in_ram(record) ? m.load8(record + kRecordKind) : 255u, x, y, z,
                          static_cast<unsigned>(static_cast<std::uint16_t>(static_cast<std::int32_t>(std::atan2(dx, dz) * kUnitsPerRadian))),
-                         std::hypot(dx, dz));
+                         std::hypot(dx, dz), load_float(m, c + 0x0Cu) * 57.29578f);
         }
     }
 }
@@ -1173,6 +1224,14 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     if (g_picks_camera != nullptr) {
         runtime.register_function(kPicksCamera, &picks_camera_hook, "mhfu_camera_picks_hook");
         runtime.set_guest_hook(kPicksCamera, true);
+    }
+    g_builds_view = runtime.function_at(kBuildsView);
+    g_projection = runtime.function_at(kProjection);
+    if (g_builds_view != nullptr && g_projection != nullptr) {
+        runtime.register_function(kBuildsView, &builds_view_hook, "mhfu_camera_view_hook");
+        runtime.set_guest_hook(kBuildsView, true);
+        runtime.register_function(kProjection, &projection_hook, "mhfu_camera_projection_hook");
+        runtime.set_guest_hook(kProjection, true);
     }
     g_recentre = runtime.function_at(kRecentre);
     if (g_recentre != nullptr) {

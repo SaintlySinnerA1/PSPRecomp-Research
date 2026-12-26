@@ -49,6 +49,8 @@ bool modern_controls_attacks_to_view();
 // The camera's part of keys.ini: how fast the mouse turns it, whether it glides
 // after the mouse, and whether it may swing in behind a running hunter now.
 float modern_controls_mouse_speed();
+// How wide the view is on a hunt, up and down in degrees; 0 for the game's own.
+float modern_controls_camera_fov();
 bool modern_controls_mouse_smooth();
 bool modern_controls_camera_swing();
 // The modern layout is on.

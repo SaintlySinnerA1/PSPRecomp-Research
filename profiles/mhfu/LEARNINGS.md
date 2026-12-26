@@ -6400,4 +6400,13 @@ Regression `attack_view` (control `PSPRECOMP_MHFU_ATTACKS_TO_VIEW=0`).
   In is still at once (349 units at the tent's edge): slower, the wall would be between them.
 - Measure how far the eye moves, not its distance to the look point: with a wall near, the game looks past him, and that distance jumps while the view does not.
 
-Regression `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+**The wider view.** A hunt's camera sees 50 degrees up and down, Pokke's 58: that, more than the distance (490 and 502), is why hunts feel close. 0x08814E18
+copies the camera in use to the block; 0x08815384 (its only caller 0x08812BD0) then builds the projection from +0x0C (radians) and, when that changed, the planes
+the game leaves objects out by. Written there, before it, the picture and the leaving out agree, and the game sets the angle anew at each update. The scene
+camera's number (+0xDC4) is one signed byte: read as a word it is never negative, and the view stayed at 50.
+- Seven places in the overlays call the projection builder (0x088144B4) with 50 degrees written in the code, then put the block's own back: they get the wide
+  angle too. None was reached in the two fights tried, so how those effects look with it has not been seen.
+- An aim keeps the game's 50: whether its flat crosshair is true at another angle is not known.
+- Speed, the big monster's hunt, two runs each: 2.9 ms a picture with 50 and with 58.
+
+Regressions `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).

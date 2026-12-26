@@ -155,6 +155,7 @@ std::atomic<bool> g_weapon_drawn{false};
 // goes, at once and by as much. Monster Hunter: World's PC version was faulted
 // at first for a mouse that felt like a stick, and got new mouse options.
 float g_mouse_speed = 1.0f;
+float g_camera_fov = 58.0f;   // on a hunt, up and down, in degrees; 0: the game's own
 bool g_mouse_smooth = false;
 enum class Swing { Pad, On, Off } g_swing = Swing::Pad;
 // The model viewer (mhfu_model_viewer.cpp): this list has one; it is open; Back
@@ -285,6 +286,7 @@ constexpr const char *kLayoutMark = "; MHFU keys, layout 3";
 
 constexpr const char *kPadLine =
     "pad = modern    ; the gamepad: modern (RT attack, LT guard/aim, RB run or second attack, D-pad items) or psp\n";
+constexpr const char *kCameraFovLine = "camera_fov = 58    ; how wide the view is on a hunt, in degrees up and down (game: its own, 50; Pokke has 58; up to 75)\n";
 constexpr const char *kMouseSpeedLine = "mouse_speed = 1    ; how fast the mouse turns the camera (0.5 half, 2 double)\n";
 constexpr const char *kMouseSmoothLine = "mouse_smooth = off    ; on: the camera glides after the mouse instead of moving with it\n";
 constexpr const char *kAttacksLine = "attacks_to_view = on    ; with keyboard and mouse every swing goes where the camera looks and a held guard turns with it; off: where you walk\n";
@@ -345,7 +347,7 @@ void load_keys() {
         for (const ActionInfo &info : kActions) out << info.name << " = " << info.defaults << "    ; " << info.what << "\n";
         out << "face_camera = on    ; an aim, and a weapon taken out standing still, start toward the view (swings: attacks_to_view)\n";
         out << "aim_speed = 1    ; how fast the mouse moves a bow or bowgun's aim (right click held)\n";
-        out << kAttacksLine << kPadLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
+        out << kAttacksLine << kPadLine << kCameraFovLine << kMouseSpeedLine << kMouseSmoothLine << kSwingLine;
         if (out) std::fprintf(stderr, "[mhfu] controls: wrote the default keys to %s\n", path.string().c_str());
         return;
     }
@@ -354,7 +356,7 @@ void load_keys() {
     std::string line;
     int line_number = 0;
     std::array<bool, kActionCount> named{};
-    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false;
+    bool pad_named = false, speed_named = false, smooth_named = false, swing_named = false, attacks_named = false, fov_named = false;
     while (std::getline(file, line)) {
         ++line_number;
         if (const std::size_t comment = line.find_first_of(";#"); comment != std::string::npos) line.resize(comment);
@@ -368,6 +370,13 @@ void load_keys() {
         if (name == "mouse_speed") {
             if (const float value = setting_number(name, lower_trimmed(line.substr(equals + 1))); value > 0.0f) g_mouse_speed = std::min(value, 20.0f);
             speed_named = true;
+            continue;
+        }
+        if (name == "camera_fov") {
+            const std::string value = lower_trimmed(line.substr(equals + 1));
+            if (value == "game") g_camera_fov = 0.0f;
+            else if (const float degrees = setting_number(name, value); degrees > 0.0f) g_camera_fov = std::clamp(degrees, 50.0f, 75.0f);
+            fov_named = true;
             continue;
         }
         if (name == "mouse_smooth") {
@@ -436,6 +445,7 @@ void load_keys() {
         added += g_attacks_to_view ? kAttacksLine : kAttacksOffLine;
     }
     if (!pad_named) added += kPadLine;
+    if (!fov_named) added += kCameraFovLine;
     if (!speed_named) added += kMouseSpeedLine;
     if (!smooth_named) added += kMouseSmoothLine;
     if (!swing_named) added += kSwingLine;
@@ -925,6 +935,12 @@ bool modern_controls_attacks_to_view() {
 void modern_controls_set_ranged_drawn(bool drawn) { g_ranged_drawn.store(drawn, std::memory_order_relaxed); }
 bool modern_controls_ranged_drawn() { return g_ranged_drawn.load(std::memory_order_relaxed); }
 float modern_controls_mouse_speed() { return g_mouse_speed; }
+// PSPRECOMP_MHFU_CAMERA_FOV=degrees (0: the game's own), over the ini's.
+float modern_controls_camera_fov() {
+    static const float forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_FOV"); return e != nullptr ? std::strtof(e, nullptr) : -1.0f; }();
+    if (!g_enabled) return 0.0f;
+    return forced >= 0.0f ? (forced < 1.0f ? 0.0f : std::clamp(forced, 50.0f, 75.0f)) : g_camera_fov;
+}
 // PSPRECOMP_MHFU_MOUSE_SMOOTH=1: the eased view of before 2026-12-25 (a control).
 bool modern_controls_mouse_smooth() {
     static const bool forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_MOUSE_SMOOTH"); return e != nullptr && *e == '1'; }();
