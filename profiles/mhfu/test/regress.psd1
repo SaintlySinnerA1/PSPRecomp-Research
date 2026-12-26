@@ -1301,6 +1301,24 @@
             TimeoutMin = 15
         }
         @{
+            # Things in the way, see-through: at the Farm's gate the view is turned until
+            # a post of it is before the hunter. In the trace of one picture his own draws
+            # are marked and do not fade, and the rest of the scene may. The pictures: he is
+            # seen through the post at 7940 and 8100. Control PSPRECOMP_MHFU_FADE=0: solid.
+            Name     = 'fade_in_way'
+            Stop     = 8150
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5800:0x4000;5920:0x4000;6040:0x4000;6160:0x4000;6280:0x4000;6400:0x4000;6520:0x4000;6640:0x4000;6760:0x4000;6880:0x4000;7000:0x4000;7120:0x4000;7240:0x4000;7360:0x4000;7480:0x4000;7600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11600,11500;11758,11792;11940,11900;12050,12090;12404,12117;u5600;b32768'
+            Files    = @{ '{runs}\fade_in_way.look' = "0.02 0 7930 7880`n0.002 0 8200 8000" }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_LOOK_FILE = '{runs}\fade_in_way.look'; PSPRECOMP_DX12_FRAME_TRACE = '8100' }
+            ShotAt   = @(7850, 7940, 8100)
+            Expect   = @('vblank=7940 fades: strength 0\.85', 'vblank=8100 fades: strength 0\.85, he is 6\d\d away at \(-?\d+, -\d+\); \d+ marks, 0 not', 'mark=1 fades=0', 'mark=0 fades=1')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'mark=1 fades=1', 'vblank=78[0-7]\d fades')
+            TimeoutMin = 15
+        }
+        @{
             # Through the house into the Kitchen: the game's own view, then once round
             # the hunter (0.02 for 314 vblanks) at its own distance, 410, nearer only
             # by the walls. Control PSPRECOMP_MHFU_FARM_ORBIT=0.

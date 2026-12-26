@@ -58,6 +58,7 @@ bool modern_controls_camera_sprint();
 bool modern_controls_mouse_smooth();
 // A picture between each two of the game's, with the view turned on.
 bool modern_controls_smooth_camera();
+bool modern_controls_fade_in_way();
 bool modern_controls_camera_swing();
 // The modern layout is on.
 bool modern_controls_enabled();

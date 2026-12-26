@@ -319,6 +319,7 @@ struct Dx12GeState {
         std::vector<std::byte> skin_data;
         std::vector<std::uint32_t> indices;
         std::vector<Dx12Batch> batches;
+        GeViewFade fade{};
     };
     bool reprojection_enabled{};
     bool replaying{};
@@ -327,6 +328,8 @@ struct Dx12GeState {
     std::uint64_t current_vblank{};
     // A picture between two of the game's (ge_gpu_backend_set_picture_turn).
     GePictureTurn picture_turn{};
+    GePictureFade picture_fade{};           // ge_gpu_backend_set_picture_fade
+    GeViewFade fade{};                      // this picture's; strength 0: none
     bool between_replay{};                  // drawing one now
     SavedFrame between_saved;               // the picture on screen; valid once per picture
     Dx12FramebufferTarget between_target;   // its own surface, not in frame_targets
@@ -373,6 +376,7 @@ struct Dx12GeState {
     ComPtr<ID3DBlob> vertex_shader;
     ComPtr<ID3DBlob> packed_0115_vertex_shader;
     ComPtr<ID3DBlob> skin_vertex_shader;
+    ComPtr<ID3DBlob> fade_pixel_shader, around_pixel_shader;   // PSMainFade, PSMainAround
     ComPtr<ID3DBlob> pixel_shader;
     std::unordered_map<std::uint64_t, ComPtr<ID3D12PipelineState>> pipelines;
     std::unordered_map<std::uint64_t, Dx12Texture> textures;
@@ -1120,6 +1124,7 @@ bool adjacent_batch_merge_compatible(const Dx12Batch &a, const Dx12Batch &b) noe
     if ((a.hardware_transform && a.transform.primitive != 3u) ||
         (b.hardware_transform && b.transform.primitive != 3u)) return false;
     if (pipeline_key(a.draw) != pipeline_key(b.draw)) return false;
+    if (a.draw.mark != b.draw.mark) return false;
     if (a.draw.texture_enabled != b.draw.texture_enabled) return false;
     if (a.draw.texture_enabled && texture_key(a.draw) != texture_key(b.draw)) return false;
     if (a.draw.scissor_x0 != b.draw.scissor_x0 || a.draw.scissor_y0 != b.draw.scissor_y0 ||
@@ -1198,16 +1203,9 @@ cbuffer DrawPixelState : register(b1) {
     uint TextureEnvPacked;
     uint FogControlPacked;
     uint FramebufferFormat;
-    float3 CloudRight;
-    float CloudInvProjectionX;
-    float3 CloudUp;
-    float CloudInvProjectionY;
-    float3 CloudCameraPosition;
-    float CloudTime;
-    float CloudCoverage;
-    float CloudOpacity;
-    float CloudMarchSteps;
-    float CloudEnabled;
+    float3 FadeScreen;    // PSMainFade: the ellipse's middle in pixels; the distance it ends at
+    float4 FadeShape;     // 1 / its half width and height; where it is full; the strength
+    float4 FadeGround;    // a pixel's height over his feet: dot(xy, pixel) + z, times its distance, + w
 };
 struct VSIn {
     float4 position : POSITION;
@@ -1558,6 +1556,35 @@ float4 PSMain(VSOut input) : SV_TARGET {
     }
     return QuantizeFramebuffer(color, FramebufferFormat);
 }
+// What stands before the one the camera looks at (GeViewFade): fewer of its
+// samples and pixels are written, the same ones for all of its faces.
+static const uint FadeOrder[16] = {0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u};
+float4 PSMainFade(VSOut input, out uint coverage : SV_Coverage) : SV_TARGET {
+    const float2 off = (input.position.xy - FadeScreen.xy) * FadeShape.xy;
+    const float left = 1.0 - dot(off, off), before = FadeScreen.z - input.position.w;
+    coverage = 0xFFFFFFFFu;
+    [branch] if (left > 0.0 && before > 0.0) {
+        float inside = saturate(left / (1.0 - FadeShape.z));
+        inside *= inside * (3.0 - 2.0 * inside);
+        const float height = input.position.w * (dot(FadeGround.xy, input.position.xy) + FadeGround.z) + FadeGround.w;
+        const float keep = 1.0 - FadeShape.w * inside * saturate(before / 60.0) * saturate((height - 20.0) / 40.0);
+        const uint2 at = uint2(input.position.xy);
+        const float order = (float(FadeOrder[(at.y & 3u) * 4u + (at.x & 3u)]) + 0.5) / 16.0;
+        const uint samples = GetRenderTargetSampleCount();
+        const uint kept = min(samples, uint(keep * float(samples) + order));
+        if (kept == 0u) discard;
+        const uint first = (at.x + 2u * at.y) % samples, bits = (1u << kept) - 1u;
+        coverage = ((bits << first) | (bits >> (samples - first))) & ((1u << samples) - 1u);
+    }
+    return PSMain(input);
+}
+// The rest of such a draw: all but the box of whole pixels round that ellipse.
+// Writing SV_Coverage cost 0.5 ms a picture over the whole screen (2026-12-26).
+float4 PSMainAround(VSOut input) : SV_TARGET {
+    const float2 off = abs((input.position.xy - FadeScreen.xy) * FadeShape.xy);
+    if (max(off.x, off.y) < 1.0) discard;
+    return PSMain(input);
+}
 )HLSL";
     UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_WARNINGS_ARE_ERRORS;
     ComPtr<ID3DBlob> errors;
@@ -1591,6 +1618,22 @@ float4 PSMain(VSOut input) : SV_TARGET {
     if (FAILED(hr)) {
         error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
                        : hr_text(hr, "D3DCompile(DX12 GE PS)");
+        return false;
+    }
+    errors.Reset();
+    hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
+                    "PSMainFade", "ps_5_1", flags, 0u, &s.fade_pixel_shader, &errors);
+    if (FAILED(hr)) {
+        error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
+                       : hr_text(hr, "D3DCompile(DX12 GE fade PS)");
+        return false;
+    }
+    errors.Reset();
+    hr = vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr,
+                    "PSMainAround", "ps_5_1", flags, 0u, &s.around_pixel_shader, &errors);
+    if (FAILED(hr)) {
+        error = errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
+                       : hr_text(hr, "D3DCompile(DX12 GE around PS)");
         return false;
     }
 
@@ -2198,11 +2241,16 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
     return pipeline;
 }
 
+// A draw that may stand in the way is drawn twice: round the ellipse, and in it.
+enum class Dx12Fade : std::uint8_t { None, Around, Inside };
+std::uint64_t fade_key(Dx12Fade fade) noexcept { return static_cast<std::uint64_t>(fade) << 58u; }
+
 ID3D12PipelineState *pipeline_for(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
                                   bool packed_0115, bool cull_enabled,
                                   bool accept_counter_clockwise, std::string &error,
-                                  bool skin = false) noexcept {
+                                  bool skin = false, Dx12Fade fade = Dx12Fade::None) noexcept {
     const std::uint64_t key = pipeline_key(draw) |
+        fade_key(fade) |
         (packed_0115 ? (std::uint64_t{1} << 63u) : 0u) |
         (skin ? (std::uint64_t{1} << 60u) : 0u) |
         (cull_enabled ? (std::uint64_t{1} << 62u) : 0u) |
@@ -2210,7 +2258,8 @@ ID3D12PipelineState *pipeline_for(Dx12GeState &s, const GeGpuDrawDescriptor &dra
     const auto found = s.pipelines.find(key);
     if (found != s.pipelines.end()) return found->second.Get();
     ComPtr<ID3D12PipelineState> pipeline = create_pipeline(
-        s, draw, packed_0115, cull_enabled, accept_counter_clockwise, error, nullptr, nullptr, skin);
+        s, draw, packed_0115, cull_enabled, accept_counter_clockwise, error, nullptr,
+        fade == Dx12Fade::Inside ? s.fade_pixel_shader.Get() : fade == Dx12Fade::Around ? s.around_pixel_shader.Get() : nullptr, skin);
     if (!pipeline) return nullptr;
     ID3D12PipelineState *raw = pipeline.Get();
     s.pipelines.emplace(key, std::move(pipeline));
@@ -4683,6 +4732,62 @@ void turn_scene(std::vector<Dx12Batch> &batches, const std::array<float, 16> &tu
     }
 }
 
+void turn_fade(GeViewFade &f, const std::array<float, 16> &turn) noexcept {
+    const auto rotated = [&](const float (&v)[3]) {
+        return std::array<float, 3>{turn[0] * v[0] + turn[4] * v[1] + turn[8] * v[2], turn[1] * v[0] + turn[5] * v[1] + turn[9] * v[2],
+                                    turn[2] * v[0] + turn[6] * v[1] + turn[10] * v[2]};
+    };
+    const std::array<float, 3> centre = rotated(f.centre), up = rotated(f.up);
+    for (std::size_t k = 0u; k < 3u; ++k) {
+        f.centre[k] = centre[k] + turn[12u + k];
+        f.up[k] = up[k];
+        f.ground += up[k] * turn[12u + k];
+    }
+}
+// What is drawn see-through if it stands in the way: the solid things (they
+// write depth), and the layers over them, which would else be left hanging.
+// MHFU's layers let every alpha pass by >= (7); its smoke, shadows and signs
+// have > (6), and its sky no depth to compare with (1).
+bool fades_in_the_way(const Dx12Batch &b) noexcept {
+    return b.draw.mark == 0u && turned_with_the_view(b) && b.draw.depth_test_enabled && b.draw.depth_function != 1u &&
+           (b.draw.depth_write_enabled || (b.draw.alpha_test_enabled && b.draw.alpha_function == 7u));
+}
+// The fade for the shader (FadeScreen, FadeShape, FadeGround), in this draw's
+// projection. False if it is not one down -z, or he is behind the camera.
+struct Dx12FadeConstants { float screen[3], shape[4], ground[4]; };
+// The ellipse's box, on whole pixels: no pixel's middle is on its edge, so the
+// two draws of a fading thing meet exactly.
+void fade_box(float middle, float half, LONG &from, LONG &to) noexcept {
+    const auto pixel = [](float v) { return static_cast<LONG>(std::clamp(std::round(v), -30000.0f, 30000.0f)); };
+    from = pixel(middle - half);
+    to = std::max(pixel(middle + half), from + 1);
+}
+bool fade_constants(const Dx12Batch &batch, const GeViewFade &f, std::uint32_t logical_width, std::uint32_t logical_height,
+                    float width, float height, Dx12FadeConstants &out, D3D12_RECT &box) noexcept {
+    Dx12Batch flat = batch;
+    flat.transform.model_to_clip = batch.transform.view_to_clip;
+    const Dx12TransformConstants t = make_transform_constants(flat, logical_width, logical_height);
+    const float away = -f.centre[2], a = t.row0[0], b = t.row0[2], c = t.row1[2], d = t.row1[1];
+    if (std::fabs(t.row3[2] + 1.0f) > 1e-3f || std::fabs(t.row3[3]) > 1e-3f || !(away > 1.0f) || std::fabs(a) < 1e-6f || std::fabs(d) < 1e-6f) return false;
+    fade_box(((a * f.centre[0] + b * f.centre[2]) / away + 1.0f) * width * 0.5f,
+             std::fabs(a) * f.half_width * width * 0.5f / away, box.left, box.right);
+    fade_box((1.0f - (d * f.centre[1] + c * f.centre[2]) / away) * height * 0.5f,
+             std::fabs(d) * f.half_height * height * 0.5f / away, box.top, box.bottom);
+    out.screen[0] = static_cast<float>(box.left + box.right) * 0.5f;
+    out.screen[1] = static_cast<float>(box.top + box.bottom) * 0.5f;
+    out.screen[2] = away - f.before;
+    out.shape[0] = 2.0f / static_cast<float>(box.right - box.left);
+    out.shape[1] = 2.0f / static_cast<float>(box.bottom - box.top);
+    out.shape[2] = 0.3f;
+    out.shape[3] = f.strength;
+    // x = distance * (screen x + b) / a, and y alike.
+    out.ground[0] = 2.0f * f.up[0] / (width * a);
+    out.ground[1] = -2.0f * f.up[1] / (height * d);
+    out.ground[2] = f.up[0] * (b - 1.0f) / a + f.up[1] * (1.0f + c) / d - f.up[2];
+    out.ground[3] = -f.ground;
+    return std::isfinite(out.screen[0]) && std::isfinite(out.screen[1]) && std::isfinite(out.ground[2]);
+}
+
 bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     Dx12GeState &s = state();
     if (!s.replaying) s.current_vblank = vblank;
@@ -4801,8 +4906,11 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     if (s.reprojection_enabled && !s.replaying) save_frame_for_reprojection(s);
     // The mouse as it is now, not as it was when the game sent the list. (After
     // the wait above, which would age it.)
-    if (std::array<float, 16> turn; s.picture_turn != nullptr && !s.replaying && s.picture_turn(false, turn))
+    if (!s.replaying && (s.picture_fade == nullptr || !s.picture_fade(s.fade))) s.fade = {};
+    if (std::array<float, 16> turn; s.picture_turn != nullptr && !s.replaying && s.picture_turn(false, turn)) {
         turn_scene(s.batches, turn);
+        turn_fade(s.fade, turn);
+    }
     // PSPRECOMP_DX12_FRAME_TRACE=<vblank>: dump every batch of the first frame
     // finished at or after that vblank.
     static const std::uint64_t trace_vblank = [] {
@@ -4881,7 +4989,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                                         batch.first_vertex < s.vertices.size()
                                         ? s.vertices[batch.first_vertex].rgba : 0u) << std::dec
                       << " dt=" << batch.draw.depth_test_enabled << '/' << batch.draw.depth_function
-                      << '/' << batch.draw.depth_write_enabled
+                      << '/' << batch.draw.depth_write_enabled << " mark=" << batch.draw.mark
+                      << " fades=" << (s.fade.strength > 0.0f && fades_in_the_way(batch))
                       << " thr=" << batch.draw.through << " view=" << batch.transform.view[0] << "," << batch.transform.view[2]
                       << "," << batch.transform.view[9] << "," << batch.transform.view[11];
             if (batch.first_vertex + batch.vertex_count <= s.vertices.size() && !batch.packed_0115 && !batch.skin) {
@@ -5021,6 +5130,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     bool active_transform_valid = false;
     Dx12PixelConstants active_pixel{};
     bool active_pixel_valid = false;
+    Dx12FadeConstants active_fade{};
+    bool active_fade_valid = false;
     D3D12_RECT active_scissor{};
     bool active_scissor_valid = false;
     std::uint32_t active_blend_fix = std::numeric_limits<std::uint32_t>::max();
@@ -5059,6 +5170,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         bound_srv = bound_sampler = std::numeric_limits<std::uint32_t>::max();
         active_transform_valid = false;
         active_pixel_valid = false;
+        active_fade_valid = false;
         active_scissor_valid = false;
         active_blend_fix = std::numeric_limits<std::uint32_t>::max();
         active_vertex_layout_valid = false;
@@ -5129,6 +5241,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                 bound_srv = bound_sampler = std::numeric_limits<std::uint32_t>::max();
                 active_transform_valid = false;
                 active_pixel_valid = false;
+                active_fade_valid = false;
                 active_scissor_valid = false;
                 active_blend_fix = std::numeric_limits<std::uint32_t>::max();
                 active_vertex_layout_valid = false;
@@ -5214,14 +5327,27 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 
         const bool batch_cull = batch.hardware_transform && batch.transform.cull_enabled;
         const bool batch_accept_ccw = batch_cull && batch.transform.accept_counter_clockwise;
+        Dx12FadeConstants fade;
+        D3D12_RECT fade_rect{};
+        const bool fades = s.fade.strength > 0.0f && current_target != nullptr && current_address == s.display_framebuffer && fades_in_the_way(batch) &&
+            fade_constants(batch, s.fade, current_target->logical_width != 0u ? current_target->logical_width : kReferenceWidth,
+                           current_target->logical_height != 0u ? current_target->logical_height : kReferenceHeight,
+                           static_cast<float>(s.target_width), static_cast<float>(s.target_height), fade, fade_rect);
+        if (fades && (!active_fade_valid || std::memcmp(&fade, &active_fade, sizeof fade) != 0)) {
+            s.list->SetGraphicsRoot32BitConstants(3u, 11u, &fade, 5u);
+            active_fade = fade;
+            active_fade_valid = true;
+        }
         const std::uint64_t batch_pipeline_key = pipeline_key(batch.draw) |
+            fade_key(fades ? Dx12Fade::Around : Dx12Fade::None) |
             (batch.packed_0115 ? (std::uint64_t{1} << 63u) : 0u) |
             (batch.skin ? (std::uint64_t{1} << 60u) : 0u) |
             (batch_cull ? (std::uint64_t{1} << 62u) : 0u) |
             (batch_accept_ccw ? (std::uint64_t{1} << 61u) : 0u);
         if (active_pipeline == nullptr || batch_pipeline_key != active_pipeline_key) {
             ID3D12PipelineState *pipeline = pipeline_for(
-                s, batch.draw, batch.packed_0115, batch_cull, batch_accept_ccw, error, batch.skin);
+                s, batch.draw, batch.packed_0115, batch_cull, batch_accept_ccw, error, batch.skin,
+                fades ? Dx12Fade::Around : Dx12Fade::None);
             if (pipeline == nullptr) {
                 runtime_log_error("dx12 ge pipeline", error);
                 continue;
@@ -5360,11 +5486,27 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                 active_blend_fix = fix;
             }
         }
-        if (batch.indexed)
-            s.list->DrawIndexedInstanced(batch.index_count, 1u, batch.first_index,
-                                         static_cast<INT>(batch.first_vertex), 0u);
-        else
-            s.list->DrawInstanced(batch.vertex_count, 1u, batch.first_vertex, 0u);
+        const auto draw_batch = [&] {
+            if (batch.indexed)
+                s.list->DrawIndexedInstanced(batch.index_count, 1u, batch.first_index,
+                                             static_cast<INT>(batch.first_vertex), 0u);
+            else
+                s.list->DrawInstanced(batch.vertex_count, 1u, batch.first_vertex, 0u);
+        };
+        draw_batch();
+        if (fades) {
+            const D3D12_RECT inside{std::max(scissor.left, fade_rect.left), std::max(scissor.top, fade_rect.top),
+                                    std::min(scissor.right, fade_rect.right), std::min(scissor.bottom, fade_rect.bottom)};
+            ID3D12PipelineState *pipeline = inside.right <= inside.left || inside.bottom <= inside.top ? nullptr
+                : pipeline_for(s, batch.draw, batch.packed_0115, batch_cull, batch_accept_ccw, error, batch.skin, Dx12Fade::Inside);
+            if (pipeline != nullptr) {
+                s.list->SetPipelineState(pipeline);
+                s.list->RSSetScissorRects(1u, &inside);
+                draw_batch();
+                s.list->SetPipelineState(active_pipeline);
+                s.list->RSSetScissorRects(1u, &active_scissor);
+            }
+        }
         ++executed_batches;
         ++s.report.gpu_batches;
 
@@ -5661,6 +5803,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::swap(s.skin_data, f.skin_data);
         std::swap(s.indices, f.indices);
         std::swap(s.batches, f.batches);
+        f.fade = s.fade;
         f.target = s.display_framebuffer;
         f.drawn_vblank = vblank;
         f.valid = true;
@@ -5671,6 +5814,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     return presented || (s.readback_enabled && display_ready);
 }
 
+void ge_gpu_backend_set_picture_fade(GePictureFade fade) noexcept { state().picture_fade = fade; }
 void ge_gpu_backend_set_picture_turn(GePictureTurn turn) noexcept {
     Dx12GeState &s = state();
     s.picture_turn = turn;
@@ -5719,9 +5863,11 @@ bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
         std::swap(s.skin_data, f.skin_data);
         std::swap(s.indices, f.indices);
         std::swap(s.batches, f.batches);
+        std::swap(s.fade, f.fade);
     };
     borrow();
     turn_scene(s.batches, turn);
+    turn_fade(s.fade, turn);
     const std::uint64_t epoch = s.frame_epoch;
     s.replaying = s.between_replay = true;
     const bool drawn = ge_gpu_backend_finish_color_frame(vblank);
@@ -6416,6 +6562,7 @@ void ge_gpu_backend_set_native_window(void *) noexcept {}
 void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { state().display_framebuffer = address & 0x001FFFF0u; }
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }
 void ge_gpu_backend_set_picture_turn(GePictureTurn) noexcept {}
+void ge_gpu_backend_set_picture_fade(GePictureFade) noexcept {}
 bool ge_gpu_backend_between_ready() noexcept { return false; }
 std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept { return {}; }
 bool ge_gpu_backend_idle() noexcept { return true; }

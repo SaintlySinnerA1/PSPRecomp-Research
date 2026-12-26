@@ -15,6 +15,10 @@ enum class GeGpuBackendKind : std::uint8_t {
     DirectX12,
 };
 
+// The data of a NOP in a display list that marks the draws after it: these 16
+// bits, and the mark (0 to 255; 0 ends it).
+inline constexpr std::uint32_t kGeDrawMark = 0x4D4600u;
+
 struct GeGpuDrawDescriptor {
     std::uint32_t primitive{};
     std::uint32_t vertex_count{};
@@ -22,6 +26,9 @@ struct GeGpuDrawDescriptor {
     // GE VADDR of the draw's vertex data. Not render state: frame
     // interpolation uses it to recognise the same mesh in consecutive frames.
     std::uint32_t vertex_address{};
+    // What a mod marked the draw with (a NOP with kGeDrawMark). 0: nothing; any
+    // other: never drawn see-through (GeViewFade). Not render state.
+    std::uint32_t mark{};
     // GE render target for this draw. Stage 33 uses it to exclude prelight,
     // reflection and other offscreen passes from the presented framebuffer.
     std::uint32_t framebuffer_address{};
@@ -660,6 +667,21 @@ struct GeGpuInterpolationStats {
 // False: no turn, and for a picture between, no such picture. nullptr: off.
 using GePictureTurn = bool (*)(bool between, std::array<float, 16> &turn);
 void ge_gpu_backend_set_picture_turn(GePictureTurn turn) noexcept;
+// What stands between the camera and the one it looks at, drawn see-through:
+// the 3D scene's draws within an ellipse on the screen round him, nearer than he
+// is and above his feet. By leaving out samples and pixels, so nothing has to be
+// sorted. In the space the draws arrive in (the camera at 0, looking down -z).
+struct GeViewFade {
+    float centre[3]{};
+    float up[3]{};              // straight up there, and how far along it his feet are
+    float ground = 0.0f;
+    float half_width = 0.0f, half_height = 0.0f;
+    float before = 0.0f;        // so much nearer than the centre at least
+    float strength = 0.0f;      // 0: nothing to do; 1: all of it gone
+};
+// Asked once for each picture of the game's, right before it is recorded.
+using GePictureFade = bool (*)(GeViewFade &fade);
+void ge_gpu_backend_set_picture_fade(GePictureFade fade) noexcept;
 // Whether the picture on screen can be drawn once more; and when it was shown.
 [[nodiscard]] bool ge_gpu_backend_between_ready() noexcept;
 [[nodiscard]] std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept;

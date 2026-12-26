@@ -4805,6 +4805,7 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
         gpu_draw.primitive = primitive;
         gpu_draw.vertex_count = count;
         gpu_draw.vertex_address = vertex_address;
+        gpu_draw.mark = transform.draw_mark;
 
         // CLUT bytes can be rewritten by guest code between lists without a GE
         // register change, so preserve conservative per-draw palette validation.

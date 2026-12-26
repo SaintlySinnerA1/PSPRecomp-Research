@@ -80,6 +80,7 @@
 #include "display_window.hpp"
 #include "ge_gpu_backend.hpp"
 #include "ge_renderer.hpp"
+#include "mod_hooks.hpp"
 #include "psp_host_shared.hpp"
 #include "psprecomp/runtime.hpp"
 
@@ -1268,6 +1269,97 @@ bool late_allowed() {
     static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_LATE"); return !(e != nullptr && *e == '0'); }();
     return on && view_held();
 }
+
+// What stands between the camera and the hunter is drawn see-through
+// (fade_in_way in keys.ini; PSPRECOMP_MHFU_FADE=0). The host leaves out samples
+// of it in an ellipse round him (GeViewFade); here are his place in the picture
+// and when: while the view is the player's. Not in scenes, aims and menus, nor
+// in the village's own view, whose places were made for it.
+vcs::GeViewFade g_sent_fade;
+float g_fade_strength = 0.0f;
+std::uint32_t g_marked = 0u, g_not_marked = 0u;   // marks written since the last log line, and that could not be
+void fade_for_picture(psprecomp::GuestMemory &m, std::uint32_t cameras, const float eye[3], const float forward[3], bool scene, const DrawnTurn &d) {
+    constexpr float kMost = 0.85f, kMiddle = 85.0f;
+    const std::uint32_t kind = m.load8(cameras + kDrawnCamera), record = m.load32(cameras + kRecordInUse);
+    const bool hunt = g_lifts_eye && !g_orbit_on && kind == 0u;
+    const bool town = g_orbit_on && kind == 2u && in_ram(record) && m.load8(record + kRecordKind) == 3u &&
+        (std::fabs(g_shown_yaw) >= 0.01f || std::fabs(g_shown_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f);
+    float at[3], test[3];
+    const bool known = hunter_position(m, at);
+    if (scene || !known || !modern_controls_fade_in_way() || modern_controls_menu_open()) g_fade_strength = 0.0f;
+    else g_fade_strength += ((!modern_controls_aiming() && (hunt || town || camera_test_view(test)) ? kMost : 0.0f) - g_fade_strength) * 0.25f;
+    g_sent_fade = {};
+    if (!known || g_fade_strength < 0.02f) return;
+    const float flat = std::max(1e-4f, std::hypot(forward[0], forward[2]));
+    const float right[3] = {-forward[2] / flat, 0.0f, forward[0] / flat}, back[3] = {-forward[0], -forward[1], -forward[2]};
+    const float up[3] = {back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]};
+    std::array<float, 12> w{};   // his feet's place in the picture's space, as the game's matrices have one
+    for (std::size_t c = 0u; c < 3u; ++c) {
+        w[c * 3u] = right[c];
+        w[c * 3u + 1u] = up[c];
+        w[c * 3u + 2u] = back[c];
+        w[9] += right[c] * (at[c] - eye[c]);
+        w[10] += up[c] * (at[c] - eye[c]);
+        w[11] += back[c] * (at[c] - eye[c]);
+    }
+    if (!test_views().empty()) adjust_for_test(w);
+    turn_world(w, d);
+    vcs::GeViewFade fade;
+    for (std::size_t k = 0u; k < 3u; ++k) {
+        fade.up[k] = w[3u + k];
+        fade.centre[k] = w[9u + k] + kMiddle * w[3u + k];
+        fade.ground += w[3u + k] * w[9u + k];
+    }
+    fade.half_width = 115.0f;
+    fade.half_height = 150.0f;
+    fade.before = 100.0f;
+    // Not with the eye nearly on him.
+    fade.strength = g_fade_strength * std::clamp((-fade.centre[2] - 200.0f) / 100.0f, 0.0f, 1.0f);
+    g_sent_fade = fade;
+    static const std::uint64_t log = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG"); return e != nullptr ? std::strtoull(e, nullptr, 10) : 0ull; }();
+    if (log > 1u && g_vblank % log == 0u)
+        std::fprintf(stderr, "[camera] vblank=%llu fades: strength %.2f, he is %.0f away at (%.0f, %.0f); %u marks, %u not\n", static_cast<unsigned long long>(g_vblank), fade.strength, -fade.centre[2], fade.centre[0], fade.centre[1], g_marked, g_not_marked), g_marked = g_not_marked = 0u;
+}
+bool picture_fade(vcs::GeViewFade &fade) {   // (a picture without a new list: as the last)
+    fade = g_sent_fade;
+    return fade.strength > 0.0f && g_vblank - g_last_update <= 6u && !modern_controls_menu_open();
+}
+// The player's hunter, weapon and all, is never drawn see-through: his draws are
+// marked in the list (another hunter in the way does fade). Whatever the class, a character's draw (method +0xC of its
+// table) has two calls round its body and weapon: 0x08860EC0 (its lights; a1 is
+// the character) and 0x08860C54. He is the one the camera follows.
+constexpr std::uint32_t kListCursor = 0x089CC120u, kDrawBegins = 0x08860EC0u, kDrawEnds = 0x08860C54u;
+bool is_the_players(psprecomp::GuestMemory &m, std::uint32_t who) {
+    return in_ram(who) && (who == followed_hunter(m) || who == m.load32(kHunterPointer));
+}
+bool g_mark_open = false;
+void writes_mark(psprecomp::GuestMemory &m, std::uint32_t mark) {
+    const std::uint32_t at = m.load32(kListCursor);   // (often in the mod's own memory: mhfu_draw_room.cpp)
+    const bool can = at != 0u && (at & 3u) == 0u && m.contains(at, 4u);
+    ++(can ? g_marked : g_not_marked);
+    if (!can) return;
+    m.store32(at, vcs::kGeDrawMark | mark);
+    m.store32(kListCursor, at + 4u);
+    g_mark_open = mark != 0u;
+}
+bool begins_character(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx, vcs::mod::HookPhase phase) {
+    if (phase != vcs::mod::HookPhase::before || !modern_controls_fade_in_way()) return false;
+    psprecomp::GuestMemory &m = runtime.memory();
+    const std::uint32_t who = ctx.gpr[5], table = in_ram(who) ? m.load32(who) : 0u, draws = in_ram(table) ? m.load32(table + 0xCu) : 0u;
+    static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
+    static std::vector<std::uint32_t> seen;
+    if (log && std::find(seen.begin(), seen.end(), table) == seen.end()) {
+        seen.push_back(table);
+        std::fprintf(stderr, "[camera] vblank %llu: a character 0x%08X of the class 0x%08X, drawn by 0x%08X%s\n", static_cast<unsigned long long>(g_vblank), who, table, draws, is_the_players(m, who) ? ", the player's" : "");
+    }
+    if (is_the_players(m, who)) writes_mark(m, 1u);
+    return false;
+}
+bool ends_character(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &, vcs::mod::HookPhase phase) {
+    if (phase == vcs::mod::HookPhase::before && g_mark_open) writes_mark(runtime.memory(), 0u);
+    return false;
+}
+
 void sends_list_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     TurnedPicture sent;
     DrawnTurn d = turn_now();
@@ -1319,6 +1411,7 @@ void sends_list_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ct
                 d.yaw += g_late_yaw;
                 d.pitch += g_late_pitch;
             }
+            fade_for_picture(m, cameras, eye, f, scene, d);
         }
     }
     const int next = g_sent_at.load(std::memory_order_relaxed) == 0 ? 1 : 0;
@@ -1569,10 +1662,11 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
         psprecomp::GuestMemory &m = runtime.memory();
         // Pulled in: the game then looks from his shoulders to the wanted place.
         // Without it, it looks from the last eye first, and at the end of a wall
-        // one picture was drawn from behind it.
+        // one picture was drawn from behind it. Only by a wall: pulled in, the
+        // game does not keep the eye out of monsters (0x09C36D30).
         const bool blocked = m.load8(camera + kBlocked) != 0u || m.load8(camera + kPulledIn) != 0u;
         m.store8(camera + kBlocked, 0u);
-        m.store8(camera + kPulledIn, (blocked || soft_walls_allowed()) && !recentres_pulled_in(m) ? 1u : 0u);
+        m.store8(camera + kPulledIn, (blocked || (soft_walls_allowed() && g_soft_walls.nearer())) && !recentres_pulled_in(m) ? 1u : 0u);
         if (whole != 0.0f) m.store8(camera + kPlayerTurns, 8u);
         // Its following (kFollows) is an aim's only, and stays: the mouse turns the hunter then.
         wait_for_aim(m, camera, static_cast<std::int32_t>(whole), gap);
@@ -1732,6 +1826,12 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
         runtime.set_guest_hook(kRecentre, true);
     }
     vcs::ge_set_world_adjust(&adjust_world);
+    if (runtime.function_at(kDrawBegins) != nullptr && runtime.function_at(kDrawEnds) != nullptr) {
+        vcs::mod::install_mod_hooks(runtime);
+        vcs::mod::set_native_hook(runtime, kDrawBegins, &begins_character);
+        vcs::mod::set_native_hook(runtime, kDrawEnds, &ends_character);
+    }
+    vcs::ge_gpu_backend_set_picture_fade(&picture_fade);
     // Point-and-click menus that mhfu_menu_mouse.cpp does not know: the shared
     // navigator finds the green bar and
     // steps the D-pad to the item under the pointer (click = also confirm).

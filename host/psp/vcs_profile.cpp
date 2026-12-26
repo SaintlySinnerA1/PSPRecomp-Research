@@ -7865,6 +7865,8 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
 
         switch (command) {
         case kGeCommandNop:
+            // A mod's mark on the draws that follow; the hardware ignores a NOP's data.
+            if ((data & 0xFFFF00u) == kGeDrawMark) ge_state.transform.draw_mark = data & 0xFFu;
             break;
         case kGeCommandVertexAddress:
             ge_state.vertex_address = ge_relative_address(data);
@@ -8235,6 +8237,7 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
             if (op_pc < 4u || !runtime.memory().contains(op_pc - 4u, 4u)) break;
             const std::uint32_t previous = runtime.memory().load32(op_pc - 4u);
             const std::uint32_t previous_command = previous >> 24u;
+            if (previous_command == kGeCommandFinish) ge_state.transform.draw_mark = 0u;   // a mark ends with its list
             if (previous_command == kGeCommandSignal) {
                 const std::uint8_t behavior = static_cast<std::uint8_t>((previous >> 16u) & 0xFFu);
                 const std::uint16_t token = static_cast<std::uint16_t>(previous & 0xFFFFu);

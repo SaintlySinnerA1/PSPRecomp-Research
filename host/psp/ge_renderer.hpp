@@ -26,6 +26,7 @@ struct GeTransformState {
     std::uint32_t view_cursor{};
     std::uint32_t projection_cursor{};
     std::uint32_t texture_cursor{};
+    std::uint32_t draw_mark{};   // from the last marking NOP (kGeDrawMark)
 };
 
 void reset_ge_transform_state(GeTransformState &state) noexcept;
