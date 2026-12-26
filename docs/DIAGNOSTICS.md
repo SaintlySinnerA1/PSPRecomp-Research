@@ -131,6 +131,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_CAMERA_LOG=1` *(MHFU)* | Every 60 vblanks (`=N`: every N): the hunt camera's yaw and the village free camera's turn and tilt; and what is drawn: which of the game's cameras, its record and kind (0 turns, 1 fixed, 2 on a rail, 3 follows), the eye, its heading |
 | `PSPRECOMP_MHFU_CAMERA_ZONES=1` *(MHFU)* | On a hunt the corners with a camera of their own use it, as in the game (it does not turn with the mouse) |
 | `PSPRECOMP_MHFU_CAMERA_FOV=<degrees>` *(MHFU)* | How wide the view is on a hunt, up and down, over `camera_fov` in keys.ini (50 to 75; 0: the game's own, 50) |
+| `PSPRECOMP_PRESENT_LOG=1` | `[shown] vblank= us= kind=` for each picture given to the window: `game` drawn this vblank, `flip` an older finished buffer flipped to, `cpu` a CPU one. With `PSPRECOMP_FRAME_LIMIT=1` it shows how evenly they come |
+| `PSPRECOMP_MHFU_CAMERA_LATE=0` *(MHFU)* | Pictures are drawn as the game built them, not turned on by what the mouse did since (two vblanks more behind the hand) |
 | `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0` *(MHFU)* | On a hunt an eye that a wall had brought in goes back out in one picture |
 | `PSPRECOMP_MHFU_MOUSE_CAMERA=0` *(MHFU)* | Do not hook the camera update; no mouse camera |
 | `PSPRECOMP_MHFU_CONTROLS=psp` *(MHFU)* | The PSP layout instead of the modern keyboard and mouse one (right-drag turns the camera) |

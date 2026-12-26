@@ -3514,6 +3514,17 @@ Dx12GeState::SavedFrame *displayed_saved_frame(Dx12GeState &s) noexcept {
     return best;
 }
 
+// PSPRECOMP_PRESENT_LOG=1: when each picture went to the window, and which kind:
+// drawn by the game this vblank, an older buffer flipped to, or a CPU one.
+HRESULT show_picture(Dx12GeState &s, const char *kind) {
+    static const bool log = [] { const char *e = std::getenv("PSPRECOMP_PRESENT_LOG"); return e != nullptr && *e == '1'; }();
+    const HRESULT hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+    if (log)
+        std::fprintf(stderr, "[shown] vblank=%llu us=%lld kind=%s\n", static_cast<unsigned long long>(s.current_vblank),
+                     static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()), kind);
+    return hr;
+}
+
 // The game flipped to a framebuffer the GPU already finished drawing (it
 // draws into the back buffer, then flips on a later vblank). Show it now
 // instead of waiting for the next game frame's draws, which used to put every
@@ -3537,7 +3548,7 @@ bool present_display_only(Dx12GeState &s) noexcept {
     if (FAILED(s.list->Close())) return false;
     ID3D12CommandList *lists[]{s.list.Get()};
     s.queue->ExecuteCommandLists(1u, lists);
-    const HRESULT hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+    const HRESULT hr = show_picture(s, "flip");
     frame.fence_value = s.next_fence++;
     s.queue->Signal(s.fence.Get(), frame.fence_value);
     s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;
@@ -5472,7 +5483,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 
     bool presented = false;
     if (recorded_present && s.swapchain) {
-        hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+        hr = show_picture(s, "game");
         if (SUCCEEDED(hr)) {
             presented = true;
             s.direct_present_ok = true;
@@ -6155,7 +6166,7 @@ bool ge_gpu_backend_present_cpu_frame(std::span<const std::byte> rgba, std::uint
     if (FAILED(s.list->Close())) return false;
     ID3D12CommandList *lists[]{s.list.Get()};
     s.queue->ExecuteCommandLists(1u, lists);
-    const HRESULT hr = s.swapchain->Present(0u, s.swapchain_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+    const HRESULT hr = show_picture(s, "cpu");
     frame.fence_value = s.next_fence++;
     s.queue->Signal(s.fence.Get(), frame.fence_value);
     s.frame_cursor = (s.frame_cursor + 1u) % kFrameCount;

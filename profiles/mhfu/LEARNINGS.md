@@ -6409,4 +6409,16 @@ camera's number (+0xDC4) is one signed byte: read as a word it is never negative
 - An aim keeps the game's 50: whether its flat crosshair is true at another angle is not known.
 - Speed, the big monster's hunt, two runs each: 2.9 ms a picture with 50 and with 58.
 
-Regressions `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+**The mouse, up to the moment a picture is drawn.** The main loop (0x088590B0) waits for the GE, shows the last picture, sleeps to the next even vblank and sends
+the list built in the pass before (0x08859728); then the pad, the logic and the next list. So a list is drawn two vblanks after its camera took the mouse. At the
+send the picture is now turned on by what the mouse did since: on a hunt what is still waiting for the game's yaw, in town the change of the orbit's turn and
+tilt. The game's next picture has that turn in it, so nothing is turned twice. MHFU bakes its camera into every world matrix, so it is one rotation as those
+arrive at the GE (the village's old picture turn), about the upright line through the hunter, not through the look point: beside a wall that is past him.
+- Checked by pictures in a steady turn: each is the control's of two vblanks later (mean difference 0.6 of 255, against 14.5 for the same vblank), on a hunt, in
+  Pokke with a tilt, and at 275 degrees a second. 33 ms nearer to the hand.
+- What a picture is turned by is settled at the send, for the whole list. Before, the tilt was read while the list was drawn, and could change half way.
+- What stood outside the view a list was built for is not in it, so no picture is turned on by more than 10 degrees; Pokke's people are kept in a cone wider by
+  the last turn. The host's own names in the hall use the camera block, which took the mouse just after the shown picture was sent: nothing to add there.
+- Not for an aim, a scene, a fixed camera, or the glide (mouse_smooth).
+
+Regressions `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).

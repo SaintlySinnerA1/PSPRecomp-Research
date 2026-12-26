@@ -385,9 +385,27 @@
                           PSPRECOMP_LOOK_FILE = '{runs}\camera_corner.look' }
             ShotAt   = @(14390, 14480, 14560, 14640, 14715)
             Expect   = @('pos frame 14390 area 98 \(151\d\d, \d+, 155\d\d\)[\s\S]*vblank=14420 drawn: camera 0,[^\n]*heading 33\d\d\d[\s\S]*vblank=14500 drawn: camera 0,[^\n]*heading 49\d\d\d[\s\S]*vblank=14660 drawn: camera 0,[^\n]*heading 17\d\d\d'
-                         'vblank=14712 drawn: camera 0,[^\n]*eye \(15\d\d\d, \d+, 15[23]\d\d\)')
+                         'vblank=14712 drawn: camera 0,[^\n]*eye \(15\d\d\d, \d+, 15[23]\d\d\)'
+                         'vblank=14500 sent: turned on by -0\.040')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
+        }
+        @{
+            # Pokke, the mouse turning and tilting: each picture is turned, as the game
+            # sends it to be drawn, by what the mouse did since the camera's update two
+            # vblanks before (0.04 and 0.008 at this speed). By pictures: each is the
+            # one the control shows two vblanks later (docs in LEARNINGS).
+            # Control PSPRECOMP_MHFU_CAMERA_LATE=0.
+            Name     = 'mouse_late'
+            Stop     = 4100
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Files    = @{ '{runs}\mouse_late.look' = '0.02 0.004 4060 4000' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_LOOK_FILE = '{runs}\mouse_late.look' }
+            ShotAt   = @(4030, 4032, 4034)
+            Expect   = @('vblank=4030 sent: turned on by -0\.040\d, tilt 0\.0080')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'vblank=40[7-9]\d sent: turned on by -?0\.0[1-9]')
+            TimeoutMin = 10
         }
         @{
             # The hunt's wider view (camera_fov in keys.ini, here 65; the game's own is

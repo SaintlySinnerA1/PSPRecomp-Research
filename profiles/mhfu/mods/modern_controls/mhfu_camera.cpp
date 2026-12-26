@@ -752,38 +752,69 @@ void adjust_for_test(std::array<float, 12> &w) {
 // A GE world matrix is 4x3, column-major: entry c * 3 + r is row r, column c
 // of the rotation, and 9..11 the translation. Here it maps a model straight
 // to camera space. The new matrix is A * W, A = turn about the hunter.
+// What the GE applies to one picture. Settled when the game sends that picture's
+// list to be drawn, so all of it is turned alike.
+struct DrawnTurn {
+    bool on = false;
+    float yaw = 0.0f, pitch = 0.0f, pivot_z = 0.0f;
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    float yaw_pivot_z = 0.0f;   // the turn's own: the hunter, where the look point is past him
+};
+// About the up axis (Rodrigues), then the tilt about x.
+void turn_world(std::array<float, 12> &w, const DrawnTurn &d) {
+    if (!d.on || (d.yaw == 0.0f && d.pitch == 0.0f)) return;
+    const auto turn = [&w](const float rot[3][3], float pivot_z) {
+        const float pivot[3] = {0.0f, 0.0f, pivot_z};
+        float r[3][3], tr[3];
+        for (int row = 0; row < 3; ++row) {
+            for (int col = 0; col < 3; ++col) r[row][col] = w[col * 3 + row];
+            tr[row] = w[9 + row] - pivot[row];
+        }
+        for (int row = 0; row < 3; ++row) {
+            for (int col = 0; col < 3; ++col)
+                w[col * 3 + row] = rot[row][0] * r[0][col] + rot[row][1] * r[1][col] + rot[row][2] * r[2][col];
+            w[9 + row] = rot[row][0] * tr[0] + rot[row][1] * tr[1] + rot[row][2] * tr[2] + pivot[row];
+        }
+    };
+    if (d.yaw != 0.0f) {
+        const float ax = d.up[0], ay = d.up[1], az = d.up[2];
+        const float c = std::cos(d.yaw), s = std::sin(d.yaw), k = 1.0f - c;
+        const float u[3][3] = {{c + ax * ax * k, ax * ay * k - az * s, ax * az * k + ay * s},
+                               {ay * ax * k + az * s, c + ay * ay * k, ay * az * k - ax * s},
+                               {az * ax * k - ay * s, az * ay * k + ax * s, c + az * az * k}};
+        turn(u, d.yaw_pivot_z);
+    }
+    if (d.pitch != 0.0f) {
+        const float cp = std::cos(d.pitch), sp = std::sin(d.pitch);
+        const float x[3][3] = {{1.0f, 0.0f, 0.0f}, {0.0f, cp, -sp}, {0.0f, sp, cp}};
+        turn(x, d.pivot_z);
+    }
+}
+// As it stands now.
+DrawnTurn turn_now() {
+    DrawnTurn d;
+    d.on = g_view_on.load(std::memory_order_relaxed);
+    // With it off, what is left there is from the last place it was on.
+    d.yaw = d.on ? g_view_yaw.load(std::memory_order_relaxed) : 0.0f;
+    d.pitch = d.on ? g_view_pitch.load(std::memory_order_relaxed) : 0.0f;
+    d.pivot_z = d.yaw_pivot_z = g_pivot_z.load(std::memory_order_relaxed);
+    d.up[0] = g_up_x.load(std::memory_order_relaxed);
+    d.up[1] = g_up_y.load(std::memory_order_relaxed);
+    d.up[2] = g_up_z.load(std::memory_order_relaxed);
+    return d;
+}
+// The turn of the picture being drawn: two places, the one in use named by
+// g_sent_at, so that a list still being drawn is not turned by the next one's.
+DrawnTurn g_sent[2];
+std::atomic<int> g_sent_at{-1};   // -1: the game has sent none yet
+float g_late_yaw = 0.0f, g_late_pitch = 0.0f;   // in the picture last sent
+
 void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &projection) {
     // Only perspective draws (the 3D scene); flat overlays keep their place.
     if (projection[15] != 0.0f) return;
     if (!test_views().empty()) adjust_for_test(w);
-    if (!g_view_on.load(std::memory_order_relaxed)) return;
-    const float yaw = g_view_yaw.load(std::memory_order_relaxed);
-    const float pitch = g_view_pitch.load(std::memory_order_relaxed);
-    if (yaw == 0.0f && pitch == 0.0f) return;
-    const float pivot[3] = {0.0f, 0.0f, g_pivot_z.load(std::memory_order_relaxed)};
-    // Turn about the up axis (Rodrigues), then tilt about x: rot = X * U.
-    const float ax = g_up_x.load(std::memory_order_relaxed), ay = g_up_y.load(std::memory_order_relaxed),
-                az = g_up_z.load(std::memory_order_relaxed);
-    const float c = std::cos(yaw), s = std::sin(yaw), k = 1.0f - c;
-    const float u[3][3] = {{c + ax * ax * k, ax * ay * k - az * s, ax * az * k + ay * s},
-                           {ay * ax * k + az * s, c + ay * ay * k, ay * az * k - ax * s},
-                           {az * ax * k - ay * s, az * ay * k + ax * s, c + az * az * k}};
-    const float cp = std::cos(pitch), sp = std::sin(pitch);
-    const float x[3][3] = {{1.0f, 0.0f, 0.0f}, {0.0f, cp, -sp}, {0.0f, sp, cp}};
-    float rot[3][3];
-    for (int row = 0; row < 3; ++row)
-        for (int col = 0; col < 3; ++col)
-            rot[row][col] = x[row][0] * u[0][col] + x[row][1] * u[1][col] + x[row][2] * u[2][col];
-    float r[3][3], tr[3];
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) r[row][col] = w[col * 3 + row];
-        tr[row] = w[9 + row] - pivot[row];
-    }
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col)
-            w[col * 3 + row] = rot[row][0] * r[0][col] + rot[row][1] * r[1][col] + rot[row][2] * r[2][col];
-        w[9 + row] = rot[row][0] * tr[0] + rot[row][1] * tr[1] + rot[row][2] * tr[2] + pivot[row];
-    }
+    const int at = g_sent_at.load(std::memory_order_acquire);
+    turn_world(w, at >= 0 ? g_sent[at] : turn_now());
 }
 
 // The hunt's view is the mouse's (or the stick's), not the game's.
@@ -934,6 +965,8 @@ constexpr std::uint32_t kSceneCamera = 0xDC4u;       // one signed byte, -1 for 
 psprecomp::Runtime::RecompiledFunction g_builds_view = nullptr;
 float g_fov_more = 0.0f, g_fov_drawn = 0.0f;   // radians: what is added now, and with it
 std::uint64_t g_fov_at = 0u;
+float g_fov_seen[6] = {};   // eye and look point of the update before
+bool g_was_scene = false, g_scene_goes_on = false;
 void builds_view_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     const std::uint32_t cameras = ctx.gpr[4];
     if (in_ram(cameras)) {
@@ -943,7 +976,21 @@ void builds_view_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &c
         const bool hunt = view_held() && std::strstr(resident_overlay(0), "game_task") != nullptr;
         const float more = hunt && !scene && std::isfinite(own) && m.load8(cameras + kDrawnCamera) == 0u ? std::max(0.0f, wanted - own) : 0.0f;
         // At once in a new area and for a scene, else over a few updates.
-        const bool cut = scene || !hunt || g_vblank - g_fov_at > 12u;
+        // Scripted scenes (camera 5) that set no start of their own go on from the
+        // hunter's view, where a cut would be a jump of the zoom: those ease too.
+        float seen[6];
+        for (std::uint32_t k = 0u; k < 6u; ++k) seen[k] = load_float(m, cameras + (k < 3u ? 0xB40u + 4u * k : 0xB50u + 4u * (k - 3u)));
+        if (!scene) g_scene_goes_on = false;
+        else if (!g_was_scene) {
+            float moved = 0.0f;
+            for (int k = 0; k < 6; ++k) moved = std::max(moved, std::fabs(seen[k] - g_fov_seen[k]));
+            g_scene_goes_on = m.load8(cameras + kSceneCamera) == 5u && moved < 2.0f;
+            static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
+            if (log) std::fprintf(stderr, "[camera] vblank %llu: scene camera %u begins %.1f from the view before: %s\n", static_cast<unsigned long long>(g_vblank), m.load8(cameras + kSceneCamera), moved, g_scene_goes_on ? "goes on from it" : "a cut");
+        }
+        g_was_scene = scene;
+        std::copy(seen, seen + 6, g_fov_seen);
+        const bool cut = (scene && !g_scene_goes_on) || !hunt || g_vblank - g_fov_at > 12u;
         g_fov_at = g_vblank;
         g_fov_more = cut || std::fabs(more - g_fov_more) < 0.002f ? more : g_fov_more + (more - g_fov_more) * 0.2f;
         g_fov_drawn = own + g_fov_more;
@@ -972,6 +1019,77 @@ void projection_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ct
         ctx.fpr[12] = g_fov_drawn;
     }
     g_projection(runtime, ctx);
+}
+
+// The mouse, up to the moment a picture is drawn. The game reads it, works out
+// its frame, builds the list, and sends that to be drawn two vblanks later: by
+// then the mouse has moved on, and the view runs after the hand. So the picture
+// is turned, as it is drawn, by what the mouse did since. The game's next picture
+// has that turn in it, so nothing is turned twice
+// (PSPRECOMP_MHFU_CAMERA_LATE=0: drawn as the game built it).
+constexpr std::uint32_t kSendsList = 0x08859728u;
+psprecomp::Runtime::RecompiledFunction g_sends_list = nullptr;
+constexpr float kMostLateYaw = 0.17f;   // 10 degrees
+float g_orbit_given_yaw = 0.0f, g_orbit_given_pitch = 0.0f;   // the turn in the village camera's last update
+bool late_allowed() {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_LATE"); return !(e != nullptr && *e == '0'); }();
+    return on && view_held();
+}
+void sends_list_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    DrawnTurn d = turn_now();
+    g_late_yaw = g_late_pitch = 0.0f;
+    psprecomp::GuestMemory &m = runtime.memory();
+    const std::uint32_t cameras = m.load32(kActiveCamera);
+    if (in_ram(cameras) && g_vblank - g_last_update <= 4u) {
+        // The camera this list was built with.
+        float eye[3], look[3], at[3], f[3], length = 0.0f;
+        for (std::uint32_t k = 0u; k < 3u; ++k) {
+            eye[k] = load_float(m, cameras + 0xB40u + 4u * k);
+            look[k] = load_float(m, cameras + 0xB50u + 4u * k);
+            f[k] = look[k] - eye[k];
+            length += f[k] * f[k];
+        }
+        length = std::sqrt(length);
+        if (std::isfinite(length) && length > 1.0f) {
+            for (float &v : f) v /= length;
+            const std::uint32_t kind = m.load8(cameras + kDrawnCamera);
+            const bool scene = static_cast<std::int8_t>(m.load8(cameras + kSceneCamera)) >= 0;
+            if (late_allowed() && !scene && !turn_eased()) {
+                // Drawn camera 2 is also the town's fixed and rail ones: not those.
+                const std::uint32_t record = m.load32(cameras + kRecordInUse);
+                if (g_orbit_on && kind == 2u && in_ram(record) && m.load8(record + kRecordKind) == 3u) {
+                    g_late_yaw = kFreeYawSign * std::remainder(g_shown_yaw - g_orbit_given_yaw, 2.0f * kPi);
+                    g_late_pitch = kFreePitchSign * (g_shown_pitch - g_orbit_given_pitch);
+                } else if (g_lifts_eye && !g_orbit_on && kind == 0u) {
+                    g_late_yaw = -kFreeYawSign * g_pending / kUnitsPerRadian;   // the tilt is the picture's own already
+                }
+                // What stands outside the view the list was built for is not in it. So
+                // in a flick no more than this; the game's next picture has the rest.
+                g_late_yaw = std::clamp(g_late_yaw, -kMostLateYaw, kMostLateYaw);
+                g_late_pitch = std::clamp(g_late_pitch, -0.09f, 0.09f);
+            }
+            d.up[0] = 0.0f;
+            d.up[1] = std::hypot(f[0], f[2]);
+            d.up[2] = -f[1];
+            d.pivot_z = d.yaw_pivot_z = -length;
+            if (std::fabs(g_late_yaw) > 1.0e-4f || std::fabs(g_late_pitch) > 1.0e-4f) {
+                d.on = true;
+                d.yaw += g_late_yaw;
+                d.pitch += g_late_pitch;
+                if (hunter_position(m, at)) {
+                    const float ahead = (at[0] - eye[0]) * f[0] + (at[2] - eye[2]) * f[2], flat = std::max(0.05f, f[0] * f[0] + f[2] * f[2]);
+                    d.yaw_pivot_z = -std::clamp(ahead / flat, 20.0f, length);
+                }
+            }
+        }
+    }
+    const int next = g_sent_at.load(std::memory_order_relaxed) == 0 ? 1 : 0;
+    g_sent[next] = d;
+    g_sent_at.store(next, std::memory_order_release);
+    static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
+    if (log && (g_late_yaw != 0.0f || g_late_pitch != 0.0f))
+        std::fprintf(stderr, "[camera] vblank=%llu sent: turned on by %.4f, tilt %.4f, about %.0f of %.0f\n", static_cast<unsigned long long>(g_vblank), g_late_yaw, g_late_pitch, -d.yaw_pivot_z, -d.pivot_z);
+    g_sends_list(runtime, ctx);
 }
 
 constexpr std::uint32_t kRecentre = 0x0888E494u;   // (parent): whether L asks for the view behind him, and does it
@@ -1083,6 +1201,8 @@ void camera_update_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext 
             std::memcpy(g_trail_used, trail, sizeof trail);
             orbit_follow_cameras(m, smooth_allowed() ? g_shown_yaw : g_free_yaw, smooth_allowed() ? g_shown_pitch : g_free_pitch,
                                  g_zoom, trail);
+            g_orbit_given_yaw = smooth_allowed() ? g_shown_yaw : g_free_yaw;
+            g_orbit_given_pitch = smooth_allowed() ? g_shown_pitch : g_free_pitch;
         } else {
             if (g_orbit_on) restore_follow_cameras(m);
             g_orbit_on = false;
@@ -1232,6 +1352,11 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
         runtime.set_guest_hook(kBuildsView, true);
         runtime.register_function(kProjection, &projection_hook, "mhfu_camera_projection_hook");
         runtime.set_guest_hook(kProjection, true);
+    }
+    g_sends_list = runtime.function_at(kSendsList);
+    if (g_sends_list != nullptr) {
+        runtime.register_function(kSendsList, &sends_list_hook, "mhfu_camera_sends_hook");
+        runtime.set_guest_hook(kSendsList, true);
     }
     g_recentre = runtime.function_at(kRecentre);
     if (g_recentre != nullptr) {
@@ -1466,6 +1591,8 @@ TownView town_view(const float eye[3]) {
     return turned ? TownView::Turned : TownView::Game;
 }
 
+float camera_late_turn() { return std::fabs(g_late_yaw); }
+
 bool camera_to_picture(const psprecomp::GuestMemory &m, float x, float y, float z, float &px, float &py) {
     const std::uint32_t block = m.load32(0x089CBD04u);   // the active camera
     if (!in_ram(block)) return false;
@@ -1488,7 +1615,10 @@ bool camera_to_picture(const psprecomp::GuestMemory &m, float x, float y, float 
         w[10] += up[c] * d[c];
         w[11] += back[c] * d[c];
     }
-    adjust_world(w, std::array<float, 16>{});
+    if (!test_views().empty()) adjust_for_test(w);
+    // The block's camera took the mouse just after the picture now going on the
+    // screen was sent, so it has that picture's late turn in it already.
+    turn_world(w, turn_now());
     if (w[11] > -10.0f) return false;
     const float scale = 136.0f / std::tan(fov * 0.5f);   // checked against the picture's matrix in the village: 245.7
     px = 240.0f + w[9] / -w[11] * scale * 1.0073f;

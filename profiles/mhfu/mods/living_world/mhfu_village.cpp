@@ -14,6 +14,7 @@
 // of lobby_task, before the scene's villagers are built.
 
 #include "mhfu_village.hpp"
+#include "mhfu_camera.hpp"
 #include "mhfu_canteen.hpp"
 #include "mhfu_bodies.hpp"
 #include "mhfu_lane.hpp"
@@ -2911,7 +2912,8 @@ bool in_view(float x, float y, float z) {
     const float d = vx * g_view.fx + vy * g_view.fy + vz * g_view.fz;
     if (d <= 0.0f) return false;
     const float side = std::sqrt(std::max(0.0f, dist2 - d * d));
-    if (side > d * 0.84f + 150.0f) return false;   // tan 40
+    // tan 40, and what a fast mouse turns the picture on by as it is drawn.
+    if (side > d * (0.84f + 1.9f * camera_late_turn()) + 150.0f) return false;
     // From the lower lane the cone holds half the village: 47 were drawn from
     // the hot springs' shelf, 36 to 39 ms a frame of the 33 there are (run
     // tr_ft). There, not those so far off that they are a few dots high, nor
