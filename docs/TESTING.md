@@ -275,6 +275,302 @@ stage and must fail. This checks the linked corpus and manager. It does
 not capture live RAM, independently verify constructors or compare
 against PSP hardware.
 
+## Cross-image function mapping
+
+The [mapper](../tools/function_map.js) finds similar seeded MIPS code
+ranges in separate images. The [MHFU reader](../profiles/mhfu/tools/map_functions.js)
+uses the private work directory produced by `prepare_recomp.js`. It reads
+`jobs.tsv`, `overlay_table.inc`, `images` and `seeds`. It never edits symbols,
+changes dispatch or runs a candidate. Keep reports in the private workspace.
+
+```sh
+node profiles/mhfu/tools/map_functions.js /path/to/work
+node profiles/mhfu/tools/map_functions.js /path/to/work --exact
+node profiles/mhfu/tools/map_functions.js /path/to/work --from stage139:0x09d63360 --json
+node profiles/mhfu/tools/map_functions.js /path/to/work --symbols /path/to/names.json --from lobby_task:0x09af0bb0
+node profiles/mhfu/tools/map_functions.js /path/to/work --against /path/to/other/work --from a.lobby_task:0x09af0bb0
+```
+
+A local symbol file such as `{"lobby_task:0x09af0bb0":"example_label"}`
+shows how a label could transfer to a 456-byte match in game_sub.
+The label is illustrative. For two work directories use `a.` and `b.`
+before the image names, including in the symbol file. Only groups
+spanning both sets appear. Both sets must use this prepared format.
+Tested with synthetic shifted addresses and a same-corpus control.
+A second commercial revision remains untested.
+
+**Reading a match.** Seeds can mark individual blocks. The scanner
+uses primary text only and keeps ranges ending in a return and its
+delay slot. It skips many complex functions, including tail jumps.
+The JSON groups members by signature. Each member includes its image,
+PC, byte count, original digest, number of alternatives in that image
+and any normalized references. Check those targets before using a name.
+
+| Confidence | Meaning |
+| --- | --- |
+| exact | At least 24 bytes and the same bytes in each image |
+| relocated | At least 24 bytes and the same shape after normalizing addresses |
+| short | Fewer than 24 bytes. No name suggested |
+| ambiguous | Repeated within an image or competing labels. No name suggested |
+
+Ambiguity takes priority. The 24-byte cutoff is a review heuristic.
+The scanner considers direct calls to local seeds and register-matched
+address pairs pointing into the image after primary text. It preserves
+repeated references, field offsets and unrecognized constants. A numeric
+constant could still resemble a pointer. Use `--exact` as a control.
+Identical instructions can also operate on different data.
+
+**Stage landmarks.** One pointer-returning pattern has 568 members.
+For stage images the tool checks the returned table against the
+[adapter's layout](../profiles/mhfu/host/mhfu_adapter.cpp) for spots and
+exits. It reports a hint only for a unique plausible nonempty table.
+The counts describe the explicit lists in the file. The adapter can
+also find implicit exits at runtime. Before using a hint for gameplay,
+check the live stage object's method at vtable offset 40. A good
+control is stage066 versus stage139. Their likely landmark getters
+have different PCs even though both return 0x09D63630.
+
+**Differential verification.** Configure the main and overlay tests as
+above, then enable the optional full-corpus check. Keep the standard
+`work/images` layout. Rebuild after any change to the private corpus.
+
+```sh
+cmake -S . -B build/mhfu -DPSPRECOMP_TEST_MAPPED_OVERLAYS=ON
+cmake --build build/mhfu --target mapped_differential
+ctest --test-dir build/mhfu -R '^(function_map|mapped_differential.*)$' --output-on-failure --no-tests=error
+```
+
+The [driver](../profiles/mhfu/tests/mapped.js) pins the prepared US
+v1.01 corpus, checks the three instructions independently, then runs
+the registered functions through the existing differential harness.
+It checks each entry's returned pointer, the other registers and
+scratch memory in RAM and VRAM. Watched mode checks writes too.
+Selecting the wrong owner at the same PC must fail. This verifies
+pointer returns. For runtime evidence, see [Live stage landmarks](#live-stage-landmarks).
+
+**Credit.** The cross-version matching workflow in
+[psx-bios-decomp](https://github.com/gage-marshall/psx-bios-decomp/blob/main/tools/xmap.py)
+inspired the experiment. The implementation is independent. No code,
+BIOS contents or toolchain from that project are included.
+
+## Live stage landmarks
+
+[Verify the landmark hints](../profiles/mhfu/tools/live_landmarks.js)
+in private MHFU US v1.01 RAM captures. Use a scratch game list with
+`mhfu.Runs` set to an absolute `CAPTURE_ROOT/mhfu` and the regression
+saves there. Keep snapshots, logs and reports out of Git. Each dump
+takes 64 MiB. The following small control uses the standard hall route.
+
+```powershell
+$root = Split-Path (Import-PowerShellDataFile $env:RECOMP_LOCAL).mhfu.Runs
+$settings = @{
+    PSPRECOMP_WINDOW='0'
+    PSPRECOMP_AUDIO='0'
+    PSPRECOMP_HOST_INPUT='0'
+    PSPRECOMP_MHFU_LOG_POS='60'
+    PSPRECOMP_RAM_DUMP_DIR=(Join-Path $root 'hall_pilot')
+    PSPRECOMP_RAM_DUMP_START_VBLANK='4200'
+    PSPRECOMP_RAM_DUMP_END_VBLANK='6600'
+    PSPRECOMP_RAM_DUMP_INTERVAL='400'
+}
+./tools/test/regress.ps1 -Game mhfu -Only hall -Tag pilot -Env $settings
+node profiles/mhfu/tools/live_landmarks.js $work $root hall_pilot --partial
+```
+
+Set `$work` to the prepared overlay directory used by the mapper.
+For multiple routes pass their run names together. Keep logs at
+`CAPTURE_ROOT/mhfu/NAME.out` and `.err` and RAM in `CAPTURE_ROOT/NAME/`
+at the paths recorded in the log. Triggered dumps work too. Use a
+fresh name each time. The verifier expects position logging at least
+every 60 VBlanks, an active candidate at each dump and a clean headless
+diagnostic stop. Exit 1 means missing coverage, unless `--partial`
+was requested. Exit 2 means unusable evidence or a failed comparison.
+Use `--json` for individual run names, frames and observed area ages.
+
+By default the checker regenerates the 223 hints and extracts each stage's vtable
+from its constructor. It checks the load log and resident overlay header,
+camera target's area, active object's vtable, slot +40 and the live
+getter instructions. It compares the entire 64-byte header and every
+explicit 24-byte spot and 52-byte exit against the prepared image.
+The previous area can linger while loading. Such samples are listed
+separately and earn no coverage. `entryOnly` flags areas without a
+match at least 120 VBlanks after their first logged position in that
+visit. This is a sampling threshold. It does not establish stability.
+
+For the broad sweep, the test bot redirected existing exits on a scratch
+quest and moved the hunter onto a departure pad. It captured each
+destination before changing that area's exit. Lobby rooms used lobby
+routes. These are artificial visits. They establish which records the
+active object exposes. Normal reachability, implicit exits, observed
+calls to each getter and PSP hardware behavior need separate evidence.
+Run `ctest --test-dir build/mhfu -R '^live_landmarks$' --no-tests=error`
+for synthetic controls without a game image.
+
+### All stage tables and quest-specific exits
+
+For US v1.01, supply the private main executable to include stages
+that lack a unique nonempty hint. With the same `$work` and scratch
+capture setup, set `$boot` to the path of the matching BOOT.BIN.
+
+```powershell
+node profiles/mhfu/tools/live_landmarks.js $work --boot $boot --inventory
+node profiles/mhfu/tools/live_landmarks.js $work $root hall_pilot --boot $boot --partial --json
+```
+
+The [inventory](../profiles/mhfu/tools/stage_exits.js) uses the pinned
+main image and prepared corpus. It reads the vtable pointed to by each
+constructor, then follows slot +40 to identify all 267 table getters.
+`hint` marks the original 223 layout matches. The other 44 include
+11 tables containing flagged exit records, four with selector methods
+and 29 with no listed spots or exits. A zero count makes the pointer
+irrelevant, even if it appears to reference valid data.
+
+Inventory arrays separate unflagged destinations from `flagged`
+records with upper halfword 1. Live reports count all explicit records
+in `exits` and show how many are flagged. Neither count includes
+selector alternatives. The optional full-corpus differential tests
+exercise 568 pointer getters and 12 additional methods from slots
++44 (exit list) and +48 (count). Using a deliberately wrong selector
+must fail at the returned pointer.
+
+The quest wrappers pass the word at quest +0x284 as the second
+argument. For stages 008, 089 and 127–130, the live checker verifies
+both method slots and every alternative's bytes. The per-sample
+`selectedExits` are predictions from the observed `selector`.
+An unmatched selector yields an empty list. Check actual transitions
+before using those predictions for routing. A forced visit under an
+unrelated quest can supply a valid stage and the wrong selector.
+A loaded overlay alone never qualifies as a gameplay match.
+
+### Stage usage and unused slots
+
+The [stage usage checker](../profiles/mhfu/tools/stage_usage.js) compares
+the main executable, prepared overlays and matching US v1.01 archive.
+Set `$data` to the local DATA.BIN. Keep the detailed report private.
+
+```powershell
+node profiles/mhfu/tools/stage_usage.js $work $boot $data
+node profiles/mhfu/tools/stage_usage.js $work $boot $data --json
+node profiles/mhfu/tests/stage_usage.js $work $boot $data
+ctest --test-dir build/mhfu -R '^stage_usage$' --no-tests=error
+```
+
+The first command summarizes the evidence. The JSON adds one row per
+stage with map membership, packaged quest count, Gallery scene IDs,
+incoming exit references, scenery matches and the code comparison.
+The last two commands exercise the private corpus and synthetic
+fixtures respectively. The tool checks the exact input versions.
+It uses the profile's existing archive reader and writes no assets.
+
+A quest counts when its map lists the stage, even if that quest
+only uses part of the map. The Gallery has two possible stage fields
+per in-engine entry. Zero padding and prerecorded films contribute
+no stage references. Incoming references include flagged exits
+and selector alternatives as a conservative check.
+
+The checker compares stage code after masking only the address
+operands of two vtable loads and a table getter. It reports a
+placeholder only for the minimal template with no listed landmarks,
+incoming references, maps or Gallery scenes and corroborating
+resource evidence. The archive index uses the standard field loader.
+Other paths can choose different resources. The labels describe the
+packaged US game. They cannot exclude custom content, downloads or
+other code paths. Keep all overlays in the build.
+
+### Automatic world navigation
+
+The [MHFU route planner](../profiles/mhfu/tools/world_navigation.js)
+reads the same prepared US v1.01 overlays and BOOT.BIN as the stage
+inventory. It runs offline. The first command summarizes all quest maps.
+Add `--json` for the full local report with exit pads and arrival points.
+Keep this output private.
+
+```powershell
+node profiles/mhfu/tools/world_navigation.js $work $boot
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 6 --to 120
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 5 --to 169 --avoid 162-163
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 3 --field
+node profiles/mhfu/tools/world_navigation.js $work $boot --map 15 --from 128 --to 127
+node profiles/mhfu/tests/world_navigation.js $work $boot
+ctest --test-dir build/mhfu -R '^world_navigation$' --no-tests=error
+```
+
+Use the quest selector as the map number. The planner selects the
+appropriate exit list before checking membership. It groups pads by
+destination within one source area, keeps one-way links and reports
+flagged or out-of-map records separately. Empty rows and the lobby are
+outside field routing. The summary counts links and pads per selector.
+`unreached` means no path from camp through the listed exits. Scripts,
+alternate spawns and special access could still place a hunter there.
+
+With `--to`, breadth-first search minimizes area changes. The start
+defaults to camp. `--field` keeps only camp-reachable rooms and removes
+camp before routing, so supply `--from` for field routes. Repeat
+`--avoid A-B` to omit specific directed crossings for this search.
+An unreachable member returns a null path and exit code 1. Unknown
+maps, endpoints outside the selected graph and bad input return 2.
+
+The Jungle example yields `x114;x113;x120`. Append the walk tokens
+to a `PSPRECOMP_WALK` script once the hunter is in the starting area.
+For the private cleared-11 regression save, elder card 12, we used
+`;u13000;x114;x113;x120;x113` after the quest departure script.
+Require the actual overlay changes and settled hunter areas in order.
+A failed waypoint can advance the script without crossing. Exit lists
+cannot establish that the walker can traverse the terrain inside a room.
+See research queue #33 for the Volcano failures and night controls.
+
+### Navigation regression reports
+
+Use [navigation.ps1](../profiles/mhfu/test/navigation.ps1) in a child
+PowerShell with the usual private `RECOMP_LOCAL` configuration. It runs
+headless DX12 with copied saves, controller scripts and the HP diagnostic.
+No position edits or RAM captures are needed. Supply the build to test
+with `-Exe` or it uses the executable in the game list. Use a fresh tag.
+The examples assume `$runs` is the configured MHFU runs directory.
+
+```powershell
+$probe = 'profiles/mhfu/test/navigation.ps1'
+$cases = 'jungshort,walkv,voleast,nojump'
+pwsh -NoProfile -File $probe -Tag before -Cases $cases -Exe $beforeExe
+pwsh -NoProfile -File $probe -Tag after -Baseline before -Cases $cases -Exe $afterExe
+node profiles/mhfu/tools/navigation_report.js $runs --tag after --baseline before --case voleast --json
+ctest --test-dir build/mhfu -R '^navigation_report$' --no-tests=error
+```
+
+Omit `-Cases` to run all eleven cases sequentially. The four above cover
+a completed Jungle round trip, two known Volcano stalls and an intentionally
+absent night exit. See [case definitions](../profiles/mhfu/test/navigation_cases.js)
+for detours and climb controls. Day Jungle uses save_cleared11 card 12.
+Day Volcano uses save_cleared36 card 1. Night uses card 10 on each save.
+The map number describes the chosen quest. The reporter verifies the
+starting camp but cannot read the live quest selector from these logs.
+
+The Node command reads existing log pairs and their input records. Repeat
+`--case` to select several. Without tags it reads the original #33 files
+by case name for inspection only. Comparisons require two distinct tags,
+matching controller scripts, settings, starting save hashes and render
+configuration. Both runs must pass the scene harness checks for the boot
+image, exact stop, presents and completed GE work.
+
+The test starts at the hunter sample just before VBlank 13000. It checks
+every 30th VBlank through the stop. Each crossing needs a chained overlay
+load, two consecutive hunter samples in the destination and a corresponding
+walker message from 30 VBlanks before the first sample through 180 after.
+The overlay may lead the hunter by up to 90 VBlanks from the next sample.
+A denial control must reach the source, report the requested exit missing
+and stay there. An unexpected return also fails. These bounds apply to
+these scripts and logging intervals.
+
+Read the confirmed prefix and first failed crossing before interpreting
+later messages. A stalled walker may already be aiming for a subsequent
+waypoint. JSON includes arrival and last positions, diagnostic frames and
+unconfirmed claims. The failure frame for a stall is the observation
+deadline. `advanced` means a longer confirmed prefix. Only completing a
+previously failing case yields `fixed`. Repeat to check variability.
+Exit 0 means every selected candidate case passed, 1 means at least one
+route failed even if unchanged, and 2 from the Node tool means invalid or
+incomparable evidence. Keep logs, input records and reports private.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

@@ -23,6 +23,41 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Navigation reports (2026-12-25).** [Replay and compare walks](docs/TESTING.md#navigation-regression-reports)
+with copied saves. The reporter checks stage loads and hunter positions
+against the script and flags unsupported success messages. See #34
+for the two reproducible Volcano stalls and the night control.
+
+**World navigation (2026-12-25).** The [offline route planner](docs/TESTING.md#automatic-world-navigation)
+builds 29 MHFU quest graphs. It reproduces both Guild maps and
+excludes three daytime returns from night routes. The hunter walked
+all three returns. Volcano still needs help reaching the exits from
+camp. See research queue #33 for controls and handoff.
+
+**Stage usage (2026-12-25).** [Check stage references and resources](docs/TESTING.md#stage-usage-and-unused-slots).
+The remaining 23 MHFU stages share a minimal code template. ID zero
+is used during reset, 19 have empty packs and three reuse stage 001
+scenery. No packaged quest map or Gallery scene references them.
+Keep the entries for compatibility. See research queue #32.
+
+**Stage inventory (2026-12-25).** [Identify all 267 MHFU tables](docs/TESTING.md#all-stage-tables-and-quest-specific-exits)
+using the main executable. Of the 44 missed by the layout scan, 11
+have flagged records, four use quest-specific exits and 29 have no
+listed landmarks. Gameplay confirmed 21 more tables (244 total).
+The Ancient Tower quest selected the route through 125 and 83. See
+research queue #31 for the two exit methods and 23 unconfirmed visits.
+
+**Live landmark verification (2026-12-25).** All 223 MHFU candidate
+tables matched the active object's method and records in
+[headless gameplay captures](docs/TESTING.md#live-stage-landmarks).
+Most visits used redirected travel. 221 matched after 120 VBlanks or
+more. Stages 017 and 126 matched only on entry and hit display-list
+errors on longer redirected runs. See research queue #30.
+
+**Cross-image mapping (2026-12-25).** [Find related overlay functions](docs/TESTING.md#cross-image-function-mapping)
+across 298 MHFU images. The differential test checked 568 pointer
+returns. Symbol suggestions are for review only.
+
 **Full scene verification (2026-12-24).** [Compare native builds](docs/TESTING.md#full-scenes-and-overlay-streaming)
 on the MHFU quest and hall routes and Coded Arms training. All three
 passed checkpoints. Training matched exactly. MHFU positions and
@@ -348,7 +383,7 @@ far), roaming without a quest, an economy, quests that come out of the world, an
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-24. No issues or pull requests updated since
+- **Last checked:** 2026-12-25. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 

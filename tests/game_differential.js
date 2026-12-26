@@ -45,7 +45,11 @@ function program(game, overlayMode = false) {
   if (!/^[a-z][a-z0-9_]*$/.test(game)) throw Error("Invalid game profile");
   const dir = "../profiles/" + game + "/tests/";
   const main = require(dir + "differential.js")({ access, member });
-  const { entries, overlays, extraOffsets = [] } = overlayMode ? require(dir + "overlays.js")({ access }) : main;
+  return makeProgram(game, main.image, overlayMode ? require(dir + "overlays.js")({ access }) : main);
+}
+
+function makeProgram(game, image, { entries, overlays, extraOffsets = [] }) {
+  const overlayMode = !!overlays;
   const offsets = windowOffsets.concat(extraOffsets);
   const memoryWords = offsets.length;
   if (new Set(offsets).size !== memoryWords ||
@@ -61,7 +65,6 @@ function program(game, overlayMode = false) {
       throw Error("Invalid or overlapping function range");
     ends.set(overlay, pc + size);
   }
-  const image = main.image;
   const id = sha(JSON.stringify([game, image, overlays, ranges, exit, offsets]));
   function cases(seed) {
     let x = seed;
@@ -95,7 +98,7 @@ function program(game, overlayMode = false) {
   }
   return { id, image, entries, cases, memoryWords, offsets, overlays };
 }
-module.exports = { program, access };
+module.exports = { program, makeProgram, writeHeader, access };
 
 function generate(compiler, dir, file, entries, prefix, context) {
   fs.mkdirSync(dir, { recursive: true });
@@ -114,7 +117,6 @@ if (require.main === module) {
   const p = program(game, !!images);
   if (sha(fs.readFileSync(boot)) !== p.image) throw Error("BOOT.BIN does not match " + game);
   const dir = resolve(output);
-  let metadata = "";
   if (images) {
     const files = Object.entries(p.overlays).map(([name, spec]) => {
       const file = resolve(images, name + ".elf");
@@ -123,12 +125,16 @@ if (require.main === module) {
     });
     for (const { name, file } of files)
       generate(compiler, resolve(dir, name), file, p.entries.filter(e => e.overlay === name), name, boot);
-    metadata = "constexpr unsigned owners[] = {" +
-      p.entries.map(e => p.overlays[e.overlay].index).join(",") + "};\n";
     require("../profiles/" + game + "/tests/overlays.js").table(dir, p.overlays);
   } else {
     generate(compiler, dir, boot, p.entries, "diff");
   }
+  writeHeader(dir, p);
+}
+
+function writeHeader(dir, p) {
+  const metadata = p.overlays ? "constexpr unsigned owners[] = {" +
+    p.entries.map(e => p.overlays[e.overlay].index).join(",") + "};\n" : "";
   fs.writeFileSync(resolve(dir, "program.hpp"),
     'constexpr char program_id[] = "' + p.id + '";\n' +
     "constexpr unsigned exit_pc = " + exit + "u;\n" +

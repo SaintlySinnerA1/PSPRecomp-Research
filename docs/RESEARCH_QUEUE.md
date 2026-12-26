@@ -822,3 +822,284 @@ reject missing captures on both sides and a console echo without a
 response. CTest passed 35/35 MHFU, 32/32 Coded Arms, 38/38 twice
 for the host, and 4/4 focused tests without write watching. All five
 builds passed the affected checks again after tightening landmarks.
+
+### 29. Cross-image function and symbol mapping (done 2026-12-25, 0998806)
+
+**For Opus.** [Commands and limitations](TESTING.md#cross-image-function-mapping).
+Use the private `build/map29/landmarks.tsv` in the research worktree
+to look up a stage, then check the live method at vtable offset 40
+before relying on its meaning. The adjacent `candidates.json` records
+the full map. No symbol files, game code or runtime dispatch changed.
+
+**Finding on 6d47056.** The 298 prepared overlays contain 55,805
+primary-code seeds. The scanner kept 12,006 return-terminated ranges.
+5,306 belong to 321 cross-image groups, 105 ambiguous. An exact-byte
+control found 4,043 candidates. These counts describe seeded ranges,
+which can be fragments. An example label propagated between lobby_task
+0x09AF0BB0 and game_sub 0x09C23528, a 456-byte exact match. A synthetic
+revision test and two copies of the US corpus exercised cross-set
+matching. No other retail version has been tested.
+
+**Helpful distinction.** The shared three-instruction getter has 568
+instances across the 267 stages and lobby_task, returning 172 distinct
+addresses. The known stage066 and stage139 functions at 0x09D63360
+return different pointers. The likely landmark method in stage066
+is instead at 0x09D63348. It returns the same numeric address as the
+one at 0x09D63360 in stage139, with five versus six explicit spots.
+Only 223 stages gave a unique plausible record layout. Moving every
+pointer by +4 or -4 gave zero hints in both controls. Empty lists,
+implicit exits and unfamiliar layouts can be missed. These hints do
+not prove that a particular method runs in the game.
+
+**Validation.** All 568 mapped pointer returns matched the independent
+reference over 18,176 cases per mode, normal and watched. Selecting
+the wrong owner failed at gpr[2] in both modes. Fixtures check changed
+constants, field offsets, call targets, delay slots, duplicate names,
+bad inputs and missing or ambiguous evidence. CTest passed 39/39 MHFU,
+34/34 Coded Arms, both host builds 40/40 and no-watch 5/5 focused.
+The final mapper tests passed in every build and both mapped suites
+passed again with cases grouped by owner.
+### 30. Live MHFU landmark verification (done 2026-12-25, 08b56c5)
+
+**For Opus.** All 223 candidates from #29 matched active stage objects
+on the US v1.01 native build based on 11c8d16. The 252 accepted samples
+from 16 clean runs cover 197 explicit spot records and 512 explicit
+exit records counted once per stage. See [Live stage landmarks](TESTING.md#live-stage-landmarks).
+The private report is `build/live30/verified.json` in the research
+worktree. Run `node build/live30/recheck.js` there to replay the exact
+memory ranges examined. Full temporary RAM files were discarded.
+No gameplay change needed for the verified getters.
+
+**Scope.** The hall, first quest and farm regression routes covered
+046, 066, 085, 098, 099 and 139. A test unlock reached kitchen 013.
+The wider sweep used disposable saves and the existing guest test
+controls. A bot changed the current exit destination and moved the
+hunter onto the pad, then let the game stream the next overlay and
+construct its stage. Each capture preceded that visit's exit edits.
+Stage 017 used lobby door 0. Three samples were excluded while the
+previous area's pose or camera was still current. Verification covers
+the active method, table and explicit lists. It cannot show that every
+getter ran, that every area is normally reachable or that every
+interaction works. The other 44 stage overlays remain unclassified.
+
+**Two entry-only results.** 221 stages matched at least 120 VBlanks
+after their first logged position. Stage 017 matched at 4704–4706
+in `entry17` and 126 at 13380 in `third126`. Longer artificial visits
+stopped on invalid GE display-list PCs 0x05201010 (`lobby17`) and
+0x00FF708C (`retry2`, `retry7`, `fourth126`). A quest redirect to the
+lobby area 017 also faulted. None of those failed runs count. Check
+normal access and asset context before treating these as game bugs.
+
+**Controls.** A constant 188-byte vtable stride missed 53 methods.
+Constructor-derived slots matched all 223 in one hall snapshot, even
+for inactive rooms, so the checker requires the live object too.
+Substituting the village method or vtable in the house check failed,
+as did flipping the last spot byte. The hall-only command confirmed
+three stages and failed full coverage as expected. Synthetic checks
+cover both lists, the getter, signed offsets, bad logs and transitions.
+CTest passed MHFU 40/40, Coded Arms 35/35, both host builds 41/41
+each and the focused no-watch set 6/6.
+
+### 31. The 44 missing MHFU stage tables (done 2026-12-25, 21a3a8f)
+
+**For Opus.** The adapter's implicit-exit scan can mix routes from
+different quests. Consider selecting the matching group for the six
+US v1.01 overrides in `landmarks()`. Keep the upper-half flag check.
+No runtime or game changes in this item. See [the inventory](TESTING.md#all-stage-tables-and-quest-specific-exits).
+
+Main wrappers 0x088C7280 and 0x088C7298 pass the word at quest +0x284
+in a1 and the stage object in a0. Slots +44 and +48 return the exit
+pointer and count respectively. On 261 stages the default methods
+read the slot +40 table at offsets 48 and 61. The other six choose
+by the full selector word. Unmatched inputs returned null and zero.
+Each alternative starts at the following byte offset from the table.
+Read 52 bytes per exit, including when alternative starts are 56 apart.
+
+| Stage | Selector → offset → destinations |
+| --- | --- |
+| 008 | 8 → −112 → 88, 29 → −56 → 246 |
+| 089 | 9 → −232 → 90, 10 → −176 → 91, 22 → −120 → 82 |
+| 127 | 14 → −208 → 128/197, 15 → −104 → 83/125 |
+| 128 | 14 → −208 → 127/129, 15 → −104 → 125/129 |
+| 129 | 14 or 15 → −208 or −104 respectively → 130/128 |
+| 130 | 14 or 15 → −208 or −104 respectively → 123/129 |
+
+**Positive control.** In `ancient`, save_cleared55 card 12, the bot
+moved the hunter onto pads without editing exits. The selector was
+15 through 130 → 129 → 128 → 125 → 127 → 83. A redirect from 098
+under selector 11 loaded the same Tower tables but none of the four
+stages offered a matching exit group. The older bot could not leave
+127 on that route. Only 15 has this direct quest transition check.
+
+**Accounting.** Slot +40 identifies all 267 tables. Among the 44
+misses, 047/051/072/075/141/145/158/160/212/222/225 contain 22 ordinary
+and 21 flagged records in total (225 has only flagged records).
+008/127/128/129 use alternatives. The other 29 have no listed spots
+or exits. 089 and 130 already qualified in #30 from their spots.
+All 15 nonempty misses and six empty ones (080/082/088/090/091/138)
+matched live. Combined with #30 this gives 244 distinct live matches,
+including its two entry-only cases. Most used redirected travel.
+
+**Remaining 23.** Forced arrivals in 086–087, 131–137, 170–175 and
+180–183 faulted at 0x088C6E60, a halfword read at 0x1C after a null
+return. 000 faulted at 0x088623DC. In 198–200 the stage and table
+changed but the camera still followed area 098 at VBlanks 15420
+and 19620. These observations do not establish normal reachability
+or defects in ordinary gameplay. Check actual quest or scene owners
+before attempting to support those areas.
+
+**Checks.** 580 real methods passed 18,560 differential cases per
+mode, normal and watched. A wrong selector and wrong owner failed.
+Changed slots or either alternative's data also failed. CTest passed
+40/40 MHFU, 35/35 Coded Arms, 41/41 twice for host and 6/6 focused
+no-watch. In the research worktree, `node build/live31/recheck.js`
+replays 48 accepted samples and six exclusions from 17 clean runs.
+`inventory.json`, `verified.json` and `excluded.json` are private there.
+The 252 accepted samples from #30 still replay. Full dumps removed.
+
+### 32. Are the last 23 MHFU stages used? (done 2026-12-25, e62260a)
+
+**For Opus.** Retain all 267 registrations. Treat the remaining 23 as
+a reset value and likely unused slots in the US v1.01 release. No
+quest or Gallery owner turned up. Do not treat failed forced visits
+as ordinary gameplay regressions. [Repeat the usage checks](TESTING.md#stage-usage-and-unused-slots).
+No game or runtime changes.
+
+| Stage IDs | Evidence |
+| --- | --- |
+| 000 | The stage field is cleared in edit_task at 0x09A5F894 and game_task at 0x09A61BD8. On newgame at VBlanks 2400 through 8400, four samples showed ID 0 without a loaded stage. At 10400 and 12400 the house had ID 66 and overlay index 98. |
+| 086–087, 131–137, 170–175, 180–183 | All 19 share the same six-part scenery directory with zero offsets and sizes. This explains the null resource observed in #31. |
+| 198–200 | All three scenery packs match stage001 byte for byte. The Jungle quest control selected map 20, stage001. These copies have none of 001's map, scene or exit references. |
+
+**Independent evidence.** Only these 23 have identical 432-byte
+primary code after normalizing three address loads. None has listed
+landmarks or incoming exits, even counting flagged records and all
+selector alternatives. The standard field path at game_task
+0x09A62DDC adds 0x16B0 to the stage ID. For zero this would select
+the stage266 code overlay. There are exceptions to the ordinary pack
+path. Stage017 shares the empty pack but belongs to lobby row zero.
+Stage126 lacks a map entry but has distinct code, an exit and its own
+scenery. Neither is in this group.
+
+**Scope and controls.** game_sub 0x09CE4808 has 32 map rows covering
+243 distinct stages. The 403 quest records in archive entries 5342–5352
+select 29 maps covering 237 stages via record +0x1C. Gallery records
+at 0x09A61080 have stride 12. Kind at +4 separates 15 videos from 46
+in-engine scenes. The two stage fields at +8/+10 cover 44 stages.
+Gallery code at 0x09A5FDB8 selects one and writes GameSys+0x484.
+The main path at 0x0886A288 reads it. A video played without loading
+a stage. Three rendered scenes loaded 100, 096 and 117. Two normal
+quest starts selected 140 and 001. No forced redirects in these tests.
+
+The 5,456 historical logs containing overlay transitions covered 160
+distinct stages and none of the 23. Those logs include incomplete runs
+and are corroboration only. Downloads, unlisted script paths and other
+revisions remain outside the scan. Live coverage remains 244/267.
+Private reports in the research worktree are `build/live32/final.json`
+and `build/live32/controls.json`. The local corpus tests and five fresh
+headless runs passed. CTest passed MHFU 41/41, Coded Arms 36/36,
+both host builds 42/42 and focused no-watch 7/7.
+
+### 33. Automatic world navigation (done 2026-12-25, 026798c)
+
+[Plan a route](TESTING.md#automatic-world-navigation) with the US
+v1.01 quest selector and stage ID. The offline tool reads 29 quest
+maps covering 237 distinct stages. From camp, 228 of 249 map and
+stage combinations are reachable through listed exits. We found
+545 directed links on 559 pads after setting aside 21 flagged records
+and the three returns below. Preserve one-way links. Use the selector
+overrides from #31 before searching. Tower 128 leads straight to 127
+on map 14. Map 15 needs 125 in between, confirmed in gameplay.
+
+**Three shared-room exits.** Each destination belongs only to the day
+map of the pair. Neither night camp has a listed path to the shared
+room. The room still contains its day exits under the night selector.
+
+| Field | Day / night | Exit | Day test | Night walk control |
+| --- | --- | --- | --- | --- |
+| Jungle | 6 / 20 | 120 → 113 | Walked from 110 via 114 and 113, and separately via 111, 112 and 113 | 4 had no exit to 120 |
+| Volcano | 5 / 19 | 169 → 167 | Walked from the arrival point inside 169 after entering from 167 | 64 had no exit to 169 |
+| Volcano | 5 / 19 | 169 → 168 | Walked from the arrival point inside 169 after entering from 168 | Same night control |
+
+In three separate night runs we redirected the **first camp exit**
+to 120 or 169, then placed the hunter on the unchanged return pad.
+The game loaded 113, 167 and 168 respectively, with both the quest
+and GameSys selectors still set to night. This tests what happens
+after artificial entry. It gives no evidence of ordinary night access.
+Exclude those three links at night. Keep them during the day.
+
+**Walking limits.** The two Volcano return runs moved the hunter to
+earlier pads up to entry into 169. From there the walker took each
+exit using controller input alone. Full walks from camp stalled at
+162 → 163, 166 → 163 or 167 → 169. The night walker also stalled at
+59 → 60. Approaching 167 from both 162 and 164 via 166 reproduced the
+failure. Climb attempts at 162 and 167 failed. We saw a later walk
+token report success while still in the source area. Check actual
+overlay and hunter changes before crediting progress. Use `--avoid`
+for a local retry. A failure from one approach cannot justify dropping
+the exit from the graph.
+
+**Evidence.** 21 isolated headless runs with copied regression saves
+and the HP diagnostic reached all requested stops (472,500 VBlanks).
+101 samples matched the live stage object, camera, quest selector,
+GameSys, methods, table and lists. The 74 in-map crossings cover 44
+distinct links. Of these crossings, 33 were walked (23 distinct links).
+Others used position controls. Excluding the three redirected entries,
+all 77 tested crossings had a logged hunter position within the source
+pad radius and first destination X/Z within 7 units of the record.
+Later returns from 83 to 127 and 4 to 3 fell outside the sampled routes
+and receive no credit. Private replay in the research checkout with
+`node build/live33/recheck.js` uses retained ranges and logs. See
+`build/live33/final.json`. Synthetic and private controls passed,
+including alternate selectors, unreachable members and invalid targets.
+CTest passed 42/42 MHFU, 37/37 Coded Arms, 43/43 twice on the host
+and 8/8 with write watching disabled.
+
+**For Opus.** The `--field` output for selectors 11 and 3 matched all
+35 directed links in both existing Guild tables, including order.
+Use this to check new fields locally. Keep quest selector and Guild
+index separate. The tool changes no gameplay. A useful next test
+is to track the arrival pad when reproducing the Volcano stalls and
+require the walker to confirm its destination before advancing.
+
+### 34. Automatic navigation regression reports (done 2026-12-25, f1c1b09)
+
+[Run the probes](TESTING.md#navigation-regression-reports) before
+and after a walker change. Pass the two local executables explicitly
+and choose fresh tags. The four-case example takes the same route
+scripts as #33 without editing positions or reading guest RAM.
+The other seven cases cover alternate approaches, climbs and negative
+controls. The runner checks input fingerprints. The reporter validates
+complete headless logs, the actual stage sequence, hunter samples and
+walker messages. It leaves the gameplay implementation alone.
+
+**Controls for Opus.** Two runs on the same research build for each
+case below reached the exact stops, 212,000 VBlanks in all. Both sides
+had identical route outcomes. Final positions varied on stalled walks.
+This measures repeatability. No gameplay fix was under test.
+
+| Case | Observed on both runs | Useful check |
+| --- | --- | --- |
+| jungshort | All four crossings through 114, 113, 120 and back to 113 | A transient missing-exit message can precede a successful crossing. |
+| walkv | 161 → 162 at 14190, then no arrival in 163 | First no-progress report at 15352. Check this leg before interpreting later waypoint targets. |
+| voleast | 161 → 162 → 166 → 167, then no arrival in 169 | The walker reported success for 167 again at 18971, without another load or area change. |
+| nojump | Four crossings from 58 to 64. The request for 169 was denied. | Expected refusal on map 19. No unintended crossing. |
+
+**Earlier logs.** Of the eleven #33 controller walks, two completed
+their full routes, one held at the expected missing exit, seven stalled
+and one went off route. The last was night Jungle. It denied 120 in 4,
+then returned to 3 at 18690. This is a failed stay-in-place control.
+It does not establish access to 120. Three logs had unmatched claims
+for area 167. Recheck the historical inputs and map membership locally
+with `node profiles/mhfu/tests/navigation_report.js RUNS WORK BOOT.BIN`.
+
+**Verification.** Synthetic controls cover false and missing claims,
+unexpected loads, missing or repeated poses, altered inputs, incomplete
+runs, fixes and regressions. The CLI rejected invalid comparisons
+and returned 1 for unchanged failures. CTest passed 43/43 MHFU, 38/38
+Coded Arms, 44/44 twice on the host and 9/9 without write watching.
+Private evidence in the research worktree is under `build/live33` in
+`nav34-original.json` and `nav34-comparison.json`. The corresponding
+log pairs and input records are under `mhfu` with tags `nav34a` and
+`nav34b`. To isolate an issue, select its case and read the first
+failed leg and diagnostic frames, then compare against a fresh run.
