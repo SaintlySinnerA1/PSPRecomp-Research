@@ -891,8 +891,8 @@
             Walk     = '4000@10300,11150;9640,10440;b32768;u9000'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIGHTING = 'cinematic' }
             ShotAt   = @(5700, 6900)
-            Expect   = @('\[lighting\] cinematic, strength 1\.00', 'stage 139, map 0: Pokke[\s\S]*stage 85, map 0: the Guild Hall', 'lit [1-9]\d*, between 0')
-            Forbid   = @('picture look', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Expect   = @('\[lighting\] cinematic, strength 1\.00', 'stage 139, map 0: Pokke[\s\S]*stage 85, map 0: the Guild Hall', 'lit [1-9]\d*, shaded [1-9]\d*, between 0')
+            Forbid   = @('picture look', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         }
         @{
@@ -1368,7 +1368,8 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(7000, 9600)
             Expect   = @('stage: stage066 -> stage085', 'hall plan: [23] at the table, [01] at the quest board, [1-4] coming in', 'scene 4: a party comes in', 'scene 4 record \d+ back in the Guild Hall', 'scene 4 record \d+ out on a quest', 'armour: body [0-9A-F]+, female, models 198,32,25,25,205')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            # No one goes through a table nor stands stuck at one (2026-12-27); control PSPRECOMP_MHFU_VILLAGE_TABLES=0.
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'walks through a table', 'stuck beside a table')
             TimeoutMin = 20
         },
         @{
@@ -2565,7 +2566,8 @@
         },
         @{
             # The Iodrome (since 2026-12-26), in the Swamp by day. It is waited for in
-            # area 158, where it comes by: chasing it, one run in three never met it.
+            # area 158, where it comes by: chasing it, one run in three never met it. In the
+            # middle: by the way in the hunter was sometimes knocked out of the area.
             Name     = 'field_iodrome'
             Stop     = 29000
             FromSave = 'save_cleared27'
@@ -2573,7 +2575,7 @@
             Walk     = '@iodrome_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '9,155,1000,5'; PSPRECOMP_MHFU_FIELD_LOG = '60'
-                          PSPRECOMP_HUNT = '16500'; PSPRECOMP_HUNT_KIND = '31'; PSPRECOMP_HUNT_WAIT_AREA = '158'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+                          PSPRECOMP_HUNT = '16500'; PSPRECOMP_HUNT_KIND = '31'; PSPRECOMP_HUNT_WAIT_AREA = '158,10000,30,7500'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(20000, 24000, 28000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Iodrome in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')

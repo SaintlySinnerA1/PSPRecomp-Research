@@ -13,21 +13,21 @@ namespace mhfu {
 namespace {
 
 // The same numbers as in tools/test/look_sheet.js, which tries them on pictures.
-//                               light shadow contrast pivot colour glow, from, warm corners
-constexpr PlaceLight kPokke{"Pokke", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10};
-constexpr PlaceLight kHouse{"a house", 6, 2, 6, 0.35f, 3, 40, 0.75f, 0, 10};
-constexpr PlaceLight kHall{"the Guild Hall", 8, 3, 8, 0.35f, 5, 60, 0.75f, 0, 12};
-constexpr PlaceLight kSnowy{"the Snowy Mountains", 2, -7, 8, 0.60f, 6, 4, 0.85f, 0, 10};
-constexpr PlaceLight kPeak{"the peak", -1, -4, 5, 0.70f, 0, 3, 0.85f, 0, 8};
-constexpr PlaceLight kSnowCave{"a cave in the snow", -4, -6, 6, 0.30f, 0, 25, 0.80f, 0, 10};
-constexpr PlaceLight kDesert{"the Desert", 8, 2, 10, 0.40f, 5, 15, 0.85f, 0, 8};
-constexpr PlaceLight kJungle{"the Jungle", 4, -2, 8, 0.40f, 8, 15, 0.85f, 0, 8};
-constexpr PlaceLight kSwamp{"the Swamp", 0, -3, 8, 0.45f, -4, 15, 0.85f, 0, 8};
-constexpr PlaceLight kVolcano{"the Volcano", 8, 3, 8, 0.30f, 5, 60, 0.65f, 0.6f, 8};
-constexpr PlaceLight kForest{"the Forest and Hills", 5, -2, 8, 0.40f, 7, 15, 0.85f, 0, 8};
-constexpr PlaceLight kNight{"night", -3, -4, 3, 0.15f, 0, 30, 0.80f, 0, 4};
-constexpr PlaceLight kCave{"a cave", -2, -4, 5, 0.30f, 0, 25, 0.80f, 0, 10};
-constexpr PlaceLight kOther{"another place", 0, -2, 6, 0.40f, 2, 10, 0.85f, 0, 6};
+//                               light shadow contrast pivot colour glow, from, warm corners shade
+constexpr PlaceLight kPokke{"Pokke", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90};
+constexpr PlaceLight kHouse{"a house", 6, 2, 6, 0.35f, 3, 40, 0.75f, 0, 10, 100};
+constexpr PlaceLight kHall{"the Guild Hall", 8, 3, 8, 0.35f, 5, 60, 0.75f, 0, 12, 100};
+constexpr PlaceLight kSnowy{"the Snowy Mountains", 2, -7, 8, 0.60f, 6, 4, 0.85f, 0, 10, 90};
+constexpr PlaceLight kPeak{"the peak", -1, -4, 5, 0.70f, 0, 3, 0.85f, 0, 8, 90};
+constexpr PlaceLight kSnowCave{"a cave in the snow", -4, -6, 6, 0.30f, 0, 25, 0.80f, 0, 10, 90};
+constexpr PlaceLight kDesert{"the Desert", 8, 2, 10, 0.40f, 5, 15, 0.85f, 0, 8, 100};
+constexpr PlaceLight kJungle{"the Jungle", 4, -2, 8, 0.40f, 8, 15, 0.85f, 0, 8, 100};
+constexpr PlaceLight kSwamp{"the Swamp", 0, -3, 8, 0.45f, -4, 15, 0.85f, 0, 8, 100};
+constexpr PlaceLight kVolcano{"the Volcano", 8, 3, 8, 0.30f, 5, 60, 0.65f, 0.6f, 8, 100};
+constexpr PlaceLight kForest{"the Forest and Hills", 5, -2, 8, 0.40f, 7, 15, 0.85f, 0, 8, 100};
+constexpr PlaceLight kNight{"night", -3, -4, 3, 0.15f, 0, 30, 0.80f, 0, 4, 80};
+constexpr PlaceLight kCave{"a cave", -2, -4, 5, 0.30f, 0, 25, 0.80f, 0, 10, 90};
+constexpr PlaceLight kOther{"another place", 0, -2, 6, 0.40f, 2, 10, 0.85f, 0, 6, 80};
 
 bool among(int stage, std::initializer_list<int> list) { return std::find(list.begin(), list.end(), stage) != list.end(); }
 
@@ -59,7 +59,7 @@ const PlaceLight &place_light(int stage, int map) {
 
 PlaceLight light_with(const PlaceLight &row, const LightingChoice &choice) {
     const float k = choice.cinematic ? choice.strength / 100.0f : 0.0f;
-    return {row.name, row.light * k, row.shadow * k, row.contrast * k, row.pivot, row.colour * k, std::min(1.0f, row.glow * k * choice.glow), row.glow_from, row.glow_warm, row.corners * k * choice.corners};
+    return {row.name, row.light * k, row.shadow * k, row.contrast * k, row.pivot, row.colour * k, std::min(1.0f, row.glow * k * choice.glow), row.glow_from, row.glow_warm, row.corners * k * choice.corners, std::min(1.5f, row.shade * k * choice.shadows)};
 }
 
 LightingChoice lighting_read(const std::string &text, LightingChoice now) {
@@ -72,7 +72,7 @@ LightingChoice lighting_read(const std::string &text, LightingChoice now) {
         if (name == "lighting") {
             if (value == "cinematic") now.cinematic = true;
             else if (value == "original") now.cinematic = false;
-        } else if (float *number = name == "strength" ? &now.strength : name == "corners" ? &now.corners : name == "glow" ? &now.glow : nullptr) {
+        } else if (float *number = name == "strength" ? &now.strength : name == "corners" ? &now.corners : name == "glow" ? &now.glow : name == "shadows" ? &now.shadows : nullptr) {
             char *end = nullptr;
             const float n = std::strtof(value.c_str(), &end);
             // A slip of the pen: as before.
@@ -89,6 +89,7 @@ std::string lighting_text(const LightingChoice &choice) {
         << "lighting = " << (choice.cinematic ? "cinematic" : "original") << "    ; original: the game's own look; cinematic: warmer light, cooler shadows, fires that glow, by place\n"
         << "strength = " << choice.strength << "    ; 0 to 2: how much of it\n"
         << "glow = " << choice.glow << "    ; 0 to 2: how much fires and bright light glow\n"
+        << "shadows = " << choice.shadows << "    ; 0 to 2: how dark the soft shadows are where things touch\n"
         << "corners = " << choice.corners << "    ; 0 to 2: how dark the corners of the picture get\n";
     return out.str();
 }

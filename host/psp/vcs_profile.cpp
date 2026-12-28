@@ -3066,11 +3066,28 @@ void run_hunt() {
         ++visits[here];
         last_visit[here] = display_vblank_index;
     }
+    // "area", or "area,x,y,z": also put there, and it stands there whatever comes
+    // by. By the entrance it was knocked out of the area, or ran out after the target.
+    static float wait_at[3] = {};
+    static int wait_read = 0;
+    static const int wait_area = [] {
+        int area = 0;
+        const char *v = std::getenv("PSPRECOMP_HUNT_WAIT_AREA");
+        if (v != nullptr) wait_read = std::sscanf(v, "%d,%f,%f,%f", &area, &wait_at[0], &wait_at[1], &wait_at[2]);
+        return area;
+    }();
+    if (wait_read == 4 && have_area && here == wait_area && host::game().has(host::kCapTeleport)) {
+        static std::uint64_t put_for = ~0ull;
+        if (put_for != area_since && display_vblank_index >= area_since + 120u && host::game().teleport({wait_at[0], wait_at[1], wait_at[2]})) {
+            put_for = area_since;
+            std::cerr << "[hunt] vblank=" << display_vblank_index << " waits in area " << here << " at (" << wait_at[0] << "," << wait_at[2] << ")\n";
+        }
+        return;
+    }
     const auto travel_to = [&](int to) -> bool {
         if (display_vblank_index < area_since + 120u) return true;  // the area is still loading
         // PSPRECOMP_HUNT_WAIT_AREA=N: a target that keeps changing areas is not
         // chased but waited for in one it passes (MHFU's Iodrome, 2026-12-27).
-        static const int wait_area = static_cast<int>(parse_environment_u64("PSPRECOMP_HUNT_WAIT_AREA"));
         if (wait_area > 0 && to >= 0) {
             if (here == wait_area) return true;
             to = wait_area;

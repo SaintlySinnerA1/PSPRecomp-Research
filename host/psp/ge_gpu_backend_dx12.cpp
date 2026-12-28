@@ -243,6 +243,7 @@ struct Dx12FramebufferTarget {
     std::uint32_t dsv_index{};
     std::uint32_t srv_index{};
     std::uint32_t feedback_srv_index{};
+    std::uint32_t depth_srv_index{};   // 0: the depth cannot be read (no look is set)
     D3D12_RESOURCE_STATES color_state{D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
     D3D12_RESOURCE_STATES msaa_state{D3D12_RESOURCE_STATE_RENDER_TARGET};
     D3D12_RESOURCE_STATES feedback_state{D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
@@ -344,6 +345,11 @@ struct Dx12GeState {
         D3D12_RESOURCE_STATES state{};
     };
     std::array<GlowTexture, 2> glow{};
+    // Soft shadows (ge_picture_shade_dx12.inl): the distances, how open, the same smooth.
+    ComPtr<ID3D12RootSignature> shade_root_signature;
+    std::array<ComPtr<ID3D12PipelineState>, 5> shade_pipelines;
+    std::array<GlowTexture, 3> shade{};
+    bool shade_failed{};
     bool between_replay{};                  // drawing one now
     SavedFrame between_saved;               // the picture on screen; valid once per picture
     Dx12FramebufferTarget between_target;   // its own surface, not in frame_targets
@@ -943,6 +949,14 @@ bool select_adapter(Dx12GeState &s, std::string &error) noexcept {
     }
     error = "No Direct3D 12-capable hardware adapter was found for the GE renderer";
     return false;
+}
+
+// The same buffer for the depth test and for a shader to read.
+struct ReadableDepth { DXGI_FORMAT resource, view; };
+ReadableDepth readable_depth(DXGI_FORMAT format) noexcept {
+    if (format == DXGI_FORMAT_D16_UNORM) return {DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM};
+    if (format == DXGI_FORMAT_D24_UNORM_S8_UINT) return {DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS};
+    return {DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT};
 }
 
 DXGI_FORMAT requested_depth_format(std::uint32_t bits) noexcept {
@@ -2042,7 +2056,8 @@ bool create_framebuffer_target(Dx12GeState &s, std::uint32_t address, Dx12Frameb
     depth.Height = s.target_height;
     depth.DepthOrArraySize = 1u;
     depth.MipLevels = 1u;
-    depth.Format = s.depth_format;
+    const bool readable = s.picture_look != nullptr && s.next_srv < kSrvCapacity;   // for its shadows
+    depth.Format = readable ? readable_depth(s.depth_format).resource : s.depth_format;
     depth.SampleDesc.Count = s.sample_count;
     depth.SampleDesc.Quality = s.sample_quality;
     depth.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -2060,6 +2075,15 @@ bool create_framebuffer_target(Dx12GeState &s, std::uint32_t address, Dx12Frameb
     dsv.ViewDimension = s.sample_count > 1u ? D3D12_DSV_DIMENSION_TEXTURE2DMS
                                             : D3D12_DSV_DIMENSION_TEXTURE2D;
     s.device->CreateDepthStencilView(target.depth.Get(), &dsv, dsv_cpu(s, target.dsv_index));
+    if (readable) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+        view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        view.Format = readable_depth(s.depth_format).view;
+        view.ViewDimension = s.sample_count > 1u ? D3D12_SRV_DIMENSION_TEXTURE2DMS : D3D12_SRV_DIMENSION_TEXTURE2D;
+        if (s.sample_count == 1u) view.Texture2D.MipLevels = 1u;
+        target.depth_srv_index = s.next_srv++;
+        s.device->CreateShaderResourceView(target.depth.Get(), &view, srv_cpu(s, target.depth_srv_index));
+    }
 
     target.color_state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     return true;
@@ -3823,6 +3847,10 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.glow = {};
     s.look_root_signature.Reset();
     s.look_failed = false;
+    s.shade_pipelines = {};
+    s.shade = {};
+    s.shade_root_signature.Reset();
+    s.shade_failed = false;
     s.pipelines.clear();
     s.textures.clear();
     s.retired_texture_blocks.clear();
@@ -4766,6 +4794,7 @@ void turn_fade(GeViewFade &f, const std::array<float, 16> &turn) noexcept {
         f.ground += up[k] * turn[12u + k];
     }
 }
+#include "ge_picture_shade_dx12.inl"
 // What is drawn see-through if it stands in the way: the solid things (they
 // write depth), and the layers over them, which would else be left hanging.
 // MHFU's layers let every alpha pass by >= (7); its smoke, shadows and signs
@@ -4936,6 +4965,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         GePictureLook look;
         s.look = s.picture_look(look, s.look_world) ? look : GePictureLook{};
         if (!ensure_picture_look(s)) s.look = {};   // made at the first picture, not in play
+        if (s.look.shade > 0.0f && !ensure_picture_shade(s)) s.look.shade = 0.0f;
     }
     if (std::array<float, 16> turn; s.picture_turn != nullptr && !s.replaying && s.picture_turn(false, turn)) {
         turn_scene(s.batches, turn);
@@ -5211,10 +5241,13 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     // The picture's look: once, after a clear and a 3D scene, before what is flat.
     const bool look_asked = s.picture_look != nullptr;
     bool look_cleared = false, look_world = false, look_flat_first = false, look_done = false;
-    const auto give_look = [&]() {
-        look_done = true;
-        if (!s.look.on || !record_picture_look(s, *current_target)) return;
-        ++(s.between_replay ? s.look_counts.between : s.look_counts.lit);
+    // Its shadows, after the last solid thing: what comes then lies over them.
+    std::size_t last_solid = 0u;   // from 1
+    if (look_asked && s.look.on && s.look.shade > 0.0f)
+        for (std::size_t k = s.batches.size(); k > 0u && last_solid == 0u; --k)
+            if ((s.batches[k - 1u].draw.framebuffer_address & 0x001FFFF0u) == s.display_framebuffer && solid_in_the_scene(s.batches[k - 1u])) last_solid = k;
+    bool shade_done = last_solid == 0u;
+    const auto forget_state = [&]() {
         s.list->SetGraphicsRootSignature(s.root_signature.Get());
         active_pipeline = nullptr;
         active_pipeline_key = std::numeric_limits<std::uint64_t>::max();
@@ -5227,6 +5260,19 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         active_vertex_layout_valid = false;
         active_topology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
         s.list->RSSetViewports(1u, &viewport);
+    };
+    const auto give_shade = [&]() {
+        shade_done = true;
+        if (!look_cleared || look_flat_first || look_done) return;
+        if (!record_picture_shade(s, *current_target, s.batches[last_solid - 1u])) return;
+        if (!s.between_replay) ++s.look_counts.shaded;
+        forget_state();
+    };
+    const auto give_look = [&]() {
+        look_done = true;
+        if (!s.look.on || !record_picture_look(s, *current_target)) return;
+        ++(s.between_replay ? s.look_counts.between : s.look_counts.lit);
+        forget_state();
     };
     bool cloud_depth_writing_world_seen = false;
     static bool cloud_trace_done = false;
@@ -5354,6 +5400,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
 
         if (address == s.display_framebuffer) touched_display = true;
+        if (!shade_done && cloud_batch_index > last_solid && address == s.display_framebuffer) give_shade();
         if (look_asked && !look_done && address == s.display_framebuffer) {
             if (batch.draw.clear_mode) {   // one for the depth alone, or later: not a new picture
                 if (batch.draw.clear_color && !look_world && !look_flat_first) look_cleared = true;
@@ -5613,6 +5660,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     if (!mod_injected && (mod_scene_seen || mod_camera.synthetic)) inject_mod_world();
 
     if (look_asked) {
+        if (!shade_done && current_target != nullptr && current_address == s.display_framebuffer) give_shade();
         if (look_world && look_cleared && !look_flat_first && !look_done && current_target != nullptr && current_address == s.display_framebuffer) give_look();
         if (!s.replaying) {
             s.look_world = look_world;

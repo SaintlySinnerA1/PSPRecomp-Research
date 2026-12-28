@@ -30,10 +30,20 @@ int main() {
                 before = v;
             }
         }
+    // The soft shadows: in every place, never past what the shader takes, and as the file says.
+    for (int map = 0; map < 32; ++map)
+        for (int stage = 0; stage < 256; ++stage) {
+            const PlaceLight &row = place_light(stage, map);
+            check(row.shade >= 50 && row.shade <= 100, "a place without its soft shadows");
+            check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 2.0f}).shade <= 1.5f, "soft shadows too dark");
+            check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 0.0f}).shade == 0.0f, "soft shadows that stay on");
+        }
+    check(lighting_read("shadows = 0.5\n").shadows == 0.5f && lighting_read("shadows = 9\n").shadows == 2.0f && lighting_read("lighting = cinematic\n").shadows == 1.0f, "shadows");
+    check(lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 0.25f})).shadows == 0.25f, "shadows read as written");
     // Snow must not turn to milk.
     check(place_light(139, 0).glow <= 5 && place_light(98, 11).glow <= 5 && place_light(97, 11).glow <= 5, "too much glow on snow");
     const PlaceLight off = light_with(place_light(139, 0), {});
-    check(off.light == 0 && off.shadow == 0 && off.contrast == 0 && off.colour == 0 && off.corners == 0 && off.glow == 0, "original is not nothing");
+    check(off.light == 0 && off.shadow == 0 && off.contrast == 0 && off.colour == 0 && off.corners == 0 && off.glow == 0 && off.shade == 0, "original is not nothing");
     check(!lighting_read("").cinematic && lighting_read("Lighting = Cinematic ; yes\nstrength=0.5\n").cinematic, "the file");
     check(lighting_read("strength = 0.5\n").strength == 0.5f && lighting_read("strength = 9\n").strength == 2.0f && lighting_read("strength = -1\n").strength == 0.0f, "strength");
     check(lighting_read("strength = lots\n").strength == 1.0f && lighting_read("strength =\n").strength == 1.0f && lighting_read("strength = nan\n").strength == 1.0f, "a slip of the pen");

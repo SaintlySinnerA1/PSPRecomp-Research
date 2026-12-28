@@ -13,7 +13,7 @@ A livelier and bigger Pokke. Off until it is made active.
 | `mhfu_asks`, `mhfu_asks_host` | what beaten hunters ask the player for: a card more on the Elder's list |
 | `mhfu_errand` | what the lane's keepers ask the player for |
 | `mhfu_roam`, `mhfu_roam_page` | out of the gate without a quest, and the page that asks where to |
-| `mhfu_lighting`, `mhfu_lighting_rules` | the light of each place, over the 3D scene; off unless chosen in `lighting.ini` |
+| `mhfu_lighting`, `mhfu_lighting_rules` | the light of each place and soft shadows where things touch, over the 3D scene; off unless chosen in `lighting.ini` |
 | `mhfu_slots`, `mhfu_slot_file` | one world per save slot: when a character is loaded or saved, and the files |
 | `mhfu_paper` | the game's quest paper, for pages of ours |
 | `mhfu_lane`, `mhfu_canteen` | the lower lane; the Guild Hall's dining room |

@@ -696,12 +696,15 @@ struct GePictureLook {
     float corners = 0.0f;                // darker corners
     float glow = 0.0f, glow_from = 0.85f; // light round what is brighter than that
     float glow_warm = 0.0f;              // how much red counts as bright: lava
+    float shade = 0.0f;                  // soft shadows where things touch, under smoke, fire and water
+    float shade_reach = 0.0f;            // from how far away something can still shade, in the game's units
+    float shade_warm = 0.0f;             // the shade's colour: above 0 warm, below 0 cool
 };
 // Asked once for each picture of the game's, right before it is recorded. `world`:
 // the picture before had a 3D scene.
 using GePictureLookOf = bool (*)(GePictureLook &look, bool world);
 void ge_gpu_backend_set_picture_look(GePictureLookOf look) noexcept;
-struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0; };
+struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0, shaded = 0; };
 [[nodiscard]] GePictureLookCounts ge_gpu_backend_picture_look_counts() noexcept;
 // Whether the picture on screen can be drawn once more; and when it was shown.
 [[nodiscard]] bool ge_gpu_backend_between_ready() noexcept;

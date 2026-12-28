@@ -8,6 +8,7 @@
 #include "mhfu_overlays.hpp"
 #include "psprecomp/runtime.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -20,11 +21,13 @@ namespace mhfu {
 namespace {
 
 constexpr std::uint32_t kGame = 0x089CC558u, kStage = 0x6AF0Eu, kMap = 0x6AF10u;
+constexpr float kReach = 350.0f;   // of the soft shadows: about two hunters high, so that a porch lies in the shade of its roof
 constexpr int kBlend = 20;   // pictures from one look to the next, if the place changes before the player's eyes
 
 psprecomp::Runtime *g_runtime = nullptr;
 LightingChoice g_choice;
 bool g_neutral = false, g_pair = false;
+float g_shade = -1.0f, g_reach = kReach;   // PSPRECOMP_MHFU_SHADE
 int g_stage = -1, g_map = -1, g_left = 0;
 vcs::GePictureLook g_now, g_goal, g_from;
 
@@ -44,7 +47,7 @@ void log_counts() {
     static std::uint32_t pictures = 0;
     if (++pictures % 600u != 0u) return;
     const vcs::GePictureLookCounts n = vcs::ge_gpu_backend_picture_look_counts();
-    std::fprintf(stderr, "[lighting] lit %llu, between %llu, no scene %llu, no clear %llu, flat first %llu\n", static_cast<unsigned long long>(n.lit),
+    std::fprintf(stderr, "[lighting] lit %llu, shaded %llu, between %llu, no scene %llu, no clear %llu, flat first %llu\n", static_cast<unsigned long long>(n.lit), static_cast<unsigned long long>(n.shaded),
                  static_cast<unsigned long long>(n.between), static_cast<unsigned long long>(n.no_world), static_cast<unsigned long long>(n.no_clear),
                  static_cast<unsigned long long>(n.flat_first));
 }
@@ -63,7 +66,7 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
             const PlaceLight l = light_with(row, g_choice);
             const bool first = !g_goal.on;
             g_goal.on = true;
-            g_goal.light = l.light, g_goal.shadow = l.shadow, g_goal.contrast = l.contrast, g_goal.pivot = l.pivot, g_goal.colour = l.colour, g_goal.corners = l.corners, g_goal.glow = l.glow, g_goal.glow_from = l.glow_from, g_goal.glow_warm = l.glow_warm;
+            g_goal.light = l.light, g_goal.shadow = l.shadow, g_goal.contrast = l.contrast, g_goal.pivot = l.pivot, g_goal.colour = l.colour, g_goal.corners = l.corners, g_goal.glow = l.glow, g_goal.glow_from = l.glow_from, g_goal.glow_warm = l.glow_warm, g_goal.shade = g_shade >= 0.0f ? g_shade : l.shade;
             if (first) g_from.pivot = l.pivot, g_from.glow_from = l.glow_from, g_from.glow_warm = l.glow_warm;
             std::fprintf(stderr, "[lighting] stage %d, map %d: %s%s\n", stage, map, row.name, world ? ", before the player's eyes" : "");
         } else {
@@ -78,9 +81,10 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
     const float t = g_left > 0 ? 1.0f - static_cast<float>(--g_left) / kBlend : 1.0f;
     const auto between = [&](float vcs::GePictureLook::*part) { g_now.*part = g_from.*part + (g_goal.*part - g_from.*part) * t; };
     for (float vcs::GePictureLook::*part : {&vcs::GePictureLook::light, &vcs::GePictureLook::shadow, &vcs::GePictureLook::contrast, &vcs::GePictureLook::pivot,
-                                            &vcs::GePictureLook::colour, &vcs::GePictureLook::corners, &vcs::GePictureLook::glow, &vcs::GePictureLook::glow_from, &vcs::GePictureLook::glow_warm})
+                                            &vcs::GePictureLook::colour, &vcs::GePictureLook::corners, &vcs::GePictureLook::glow, &vcs::GePictureLook::glow_from, &vcs::GePictureLook::glow_warm, &vcs::GePictureLook::shade})
         between(part);
     g_now.on = g_goal.on || g_left > 0;
+    g_now.shade_reach = g_reach;
     look = g_now;
     if (g_neutral) look = {.on = g_now.on, .neutral = true};
     look.between_too = !g_pair;
@@ -117,8 +121,14 @@ void install_lighting(psprecomp::Runtime &runtime) {
     }
     // PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment.
     if (const char *text = std::getenv("PSPRECOMP_MHFU_LIGHTING_PAIR"); text != nullptr && *text == '1') g_pair = true;
-    const bool on = g_neutral || (g_choice.cinematic && g_choice.strength > 0.0f);
-    std::fprintf(stderr, "[lighting] %s, strength %.2f (%s)\n", g_neutral ? "neutral" : on ? "cinematic" : "original", static_cast<double>(g_choice.strength), from.c_str());
+    // PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_SHADE"); text != nullptr && *text != '\0') {
+        char *end = nullptr;
+        g_shade = std::max(0.0f, std::strtof(text, &end));
+        if (*end == ':') g_reach = std::max(1.0f, std::strtof(end + 1, nullptr));
+    }
+    const bool on = g_shade > 0.0f || g_neutral || (g_choice.cinematic && g_choice.strength > 0.0f);
+    std::fprintf(stderr, "[lighting] %s, strength %.2f (%s)\n", g_neutral ? "neutral" : g_choice.cinematic && g_choice.strength > 0.0f ? "cinematic" : on ? "soft shadows alone" : "original", static_cast<double>(g_choice.strength), from.c_str());
     if (on) vcs::ge_gpu_backend_set_picture_look(&picture_look);
 }
 

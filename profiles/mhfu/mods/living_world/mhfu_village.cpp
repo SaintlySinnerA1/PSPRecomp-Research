@@ -692,6 +692,7 @@ struct Actor {
     std::uint64_t idle_since = 0u;
     int idle_wait = 0;
     int node = -1;                 // the graph node it is at or last went to
+    bool in_table = false;         // where no one should be (out_of_table)
     // the task in hand
     bool started = false;
     int timer = 0;
@@ -893,6 +894,16 @@ int hall_more() {
 // Scenes full enough that a place someone stands at alone is taken too.
 bool full_scene(int scene) { return crowd() && (scene == kVillageScene || (scene == kHallScene && hall_more() > 0)); }
 
+// People go round the hall's tables (out_of_table).
+// PSPRECOMP_MHFU_VILLAGE_TABLES=0: as before (a control).
+bool round_tables() {
+    static const bool on = [] {
+        const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_TABLES");
+        return v == nullptr || std::strcmp(v, "0") != 0;
+    }();
+    return on;
+}
+
 // ---- Building scenes: tasks queued for each member --------------------------
 // A task may carry a note, logged when it starts (what the scene is).
 std::map<int, std::deque<std::string>> g_notes;  // per actor key, in task order ("": none)
@@ -939,6 +950,14 @@ void walk_path(Actor &a, const Graph &g, int to, bool run = false, bool to_point
 }
 void stand(Actor &a, int time, int motion = -1, int face = -1, const char *note = nullptr) {
     Task t; t.what = Do::Stand; t.time = time; t.motion = motion; t.face = face; queue(a, t, note);
+}
+// Up from the bench: beside it, then to the node it is reached from. A path
+// leaves out the node it starts at, so straight on from the bench it began
+// with the next one, on the other side of the table.
+void get_up(Actor &a, const Graph &g, const Seat &seat) {
+    walk_to(a, seat.ax, seat.az);
+    if (const Node &n = g.nodes[static_cast<std::size_t>(seat.node)]; round_tables()) walk_to(a, n.x, n.z);
+    a.node = seat.node;
 }
 int new_barrier(int group) { return static_cast<int>(g_groups[group].need.size()); }
 void sync(Actor &a, int group, int barrier, int patience = 600) {
@@ -1288,8 +1307,7 @@ bool sit_down(Stage &s, int scene, const std::vector<int> &keys, int group, int 
         talk(*as[i], group, Mood::Seated, time, seat.x, seat.z, seat.face, free[i],
              i == 0 ? note("[village] scene %d: record %d sits down at the table (%d), for %d s", scene, record_of(keys[0]), static_cast<int>(keys.size()), time / 60)
                     : nullptr);
-        walk_to(*as[i], seat.ax, seat.az);
-        as[i]->node = seat.node;
+        get_up(*as[i], *s.graph, seat);
     }
     return true;
 }
@@ -2428,9 +2446,41 @@ void gather_others(const GuestMemory &m) {
     }
 }
 
+// ---- Tables ----------------------------------------------------------------
+// People go round the hall's tables, never through them (the owner, 2026-12-27:
+// "NPC hunter walked inside the table").
+// Where (x, z) is within `side` of a table's long sides or `end` of its ends:
+// moved out by the shorter way. The seats, on the benches, are at 108 and 117.
+bool out_of_table(int scene, float side, float end, float &x, float &z) {
+    if (scene != kHallScene) return false;
+    const auto out = [&](float cx, float cz) {
+        const float dx = x - cx, dz = z - cz, ox = 90.0f + side - std::fabs(dx), oz = 232.0f + end - std::fabs(dz);
+        if (ox <= 0.0f || oz <= 0.0f) return false;
+        if (ox < oz) x += dx < 0.0f ? -ox : ox;
+        else z += dz < 0.0f ? -oz : oz;
+        return true;
+    };
+    bool any = out(4908.0f, 5370.0f);   // the hall's own
+    if (canteen_on()) for (const CanteenTable &t : kCanteenTables) any = out(t.x, t.z) || any;
+    return any;
+}
+float wall_distance(const GuestMemory &m, float x, float y, float z);
+// Nothing to walk into on the straight way there.
+bool way_clear(const GuestMemory &m, int scene, float x, float y, float z, float to_x, float to_z) {
+    const float d = std::hypot(to_x - x, to_z - z);
+    const int n = static_cast<int>(d / 25.0f) + 1;
+    for (int i = 0; i <= n; ++i) {
+        const float u = static_cast<float>(i) / static_cast<float>(n);
+        float px = x + (to_x - x) * u, pz = z + (to_z - z) * u;
+        if (out_of_table(scene, 15.0f, 22.0f, px, pz) || wall_distance(m, px, y, pz) < 18.0f) return false;
+    }
+    return true;
+}
+
 // Whether (x, z) is free for a to stand at: nobody standing there and no one
 // else walking there.
 bool spot_clear(const Actor &a, float x, float z) {
+    if (float px = x, pz = z; round_tables() && out_of_table(scene_of(a.key), 35.0f, 35.0f, px, pz)) return false;
     for (const Other &o : g_others) {
         if (o.npc == a.npc || o.walking) continue;
         if ((o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) < kPersonal * kPersonal) return false;
@@ -2596,10 +2646,13 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         // A point on the way (another walk follows) or where it stops.
         const bool via = a.tasks.size() > 1 && a.tasks[1].what == Do::Walk;
         // Setting off from a stand with the first point behind it (it stood
-        // past it, at a place beside the node): straight on to the next.
+        // past it, at a place beside the node): straight on to the next, unless
+        // something is in between. Up from a bench the first point is the way off
+        // it, and those skipping it went through the table.
         if (!a.started && via && !a.walking) {
             const Task &n = a.tasks[1];
-            if ((n.x - x) * (n.x - x) + (n.z - z) * (n.z - z) < (n.x - t.x) * (n.x - t.x) + (n.z - t.z) * (n.z - t.z)) { finish(a); return; }
+            if ((n.x - x) * (n.x - x) + (n.z - z) * (n.z - z) < (n.x - t.x) * (n.x - t.x) + (n.z - t.z) * (n.z - t.z) &&
+                (!round_tables() || way_clear(m, scene_of(a.key), x, y, z, n.x, n.z))) { finish(a); return; }
         }
         if (!a.started) {
             a.started = true;
@@ -2622,9 +2675,9 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         if (dist < a.best - 4.0f) { a.best = dist; a.stalled = 0; }
         else ++a.stalled;
         if (dist <= (via ? kCorner : t.close ? kArriveClose : kArrive) || a.stalled > 90) {
-            if (a.stalled > 90)
-                std::fprintf(stderr, "[village] scene %d record %d stuck at %.0f,%.0f short of %.0f,%.0f (vblank %llu)\n", scene_of(a.key), record_of(a.key), x, z,
-                             t.x, t.z, static_cast<unsigned long long>(g_vblank));
+            if (float px = x, pz = z; a.stalled > 90)
+                std::fprintf(stderr, "[village] scene %d record %d stuck%s at %.0f,%.0f short of %.0f,%.0f (vblank %llu)\n", scene_of(a.key), record_of(a.key),
+                             out_of_table(scene_of(a.key), 20.0f, 27.0f, px, pz) ? " beside a table" : "", x, z, t.x, t.z, static_cast<unsigned long long>(g_vblank));
             finish(a);
             return;
         }
@@ -2664,7 +2717,12 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         float step = 0.0f;
         if (a.moved && std::fabs(x - a.last_x) + std::fabs(z - a.last_z) < 0.3f) step = t.run ? kRunSpeed : kRootSpeed;
         const float f = static_cast<float>(m.load16(npc + kNpcFacing)) * (3.14159265f / 32768.0f);
-        const float nx = x + std::sin(f) * step, nz = z + std::cos(f) * step;
+        float nx = x + std::sin(f) * step, nz = z + std::cos(f) * step;
+        if (round_tables()) out_of_table(scene_of(a.key), 15.0f, 22.0f, nx, nz);
+        if (float px = nx, pz = nz; out_of_table(scene_of(a.key), -20.0f, -20.0f, px, pz)) {
+            if (!a.in_table) std::fprintf(stderr, "[village] scene %d record %d walks through a table at %.0f,%.0f (vblank %llu)\n", scene_of(a.key), record_of(a.key), nx, nz, static_cast<unsigned long long>(g_vblank));
+            a.in_table = true;
+        } else a.in_table = false;
         float ny = y;
         floor_height(m, nx, nz, y, ny);
         put_villager(m, npc, nx, ny, nz);
@@ -3609,10 +3667,12 @@ const Graph &hall_graph() {
                                                          {4150, 6795, 300, 600, 0xC000},
                                                          // out of the way of the walkers: the corner by the hall, beside the first
                                                          // table, before the kitchen, and off the hearth
-                                                         {3960, 6380}, {4600, 6520}, {4580, 7260}, {5440, 6430}})
+                                                         {3960, 6380}, {4600, 6520}, {4580, 7260}, {5440, 6430},
+                                                         // from the door along the back wall: round the fire bowl, then past the table's end
+                                                         {4600, 7430}, {4800, 7500}})
             g.nodes.push_back(k);
         g.links.resize(g.nodes.size());
-        for (const auto &[a, b] : std::initializer_list<std::pair<int, int>>{{0, n}, {n, n + 1}, {n + 1, n + 2}, {n, n + 3}, {n + 3, n + 4}, {n + 4, n + 5}, {n + 2, n + 5}, {n + 1, n + 4},
+        for (const auto &[a, b] : std::initializer_list<std::pair<int, int>>{{0, n}, {n, n + 1}, {n + 1, n + 2}, {n, n + 3}, {n + 3, n + 4}, {n + 4, n + 5}, {n + 2, n + 13}, {n + 13, n + 14}, {n + 14, n + 5}, {n + 1, n + 4},
                                                                             {n + 3, n + 6}, {n + 6, n + 7}, {n + 4, n + 7}, {n + 1, n + 8}, {n, n + 8},
                                                                             {n, n + 9}, {n, n + 10}, {n + 1, n + 10}, {n + 1, n + 11}, {n + 2, n + 11}, {n + 3, n + 12}, {n + 6, n + 12}})
             g.links[static_cast<std::size_t>(a)].push_back(b), g.links[static_cast<std::size_t>(b)].push_back(a);
@@ -3746,8 +3806,7 @@ void apply_hall_plan(GuestMemory &m) {
             const int seat = at[i];
             const Seat &st = s.seats[static_cast<std::size_t>(seat)];
             talk(a, group, Mood::Seated, meal_length(), st.x, st.z, st.face, seat);
-            walk_to(a, st.ax, st.az);
-            a.node = st.node;
+            get_up(a, *s.graph, st);
             walk_path(a, *s.graph, s.gate);
             leave(a);
         }

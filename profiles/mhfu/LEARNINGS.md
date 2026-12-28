@@ -6784,7 +6784,35 @@ Files: `mods/living_world/mhfu_errand.cpp` (the rules, no game in it); the selli
 - **A village without a past asked the same first errand every time,** whoever played: the choice went by the village's clock alone, which is 0 then. The hunts' dice are looked at too now (not thrown, so
   the hunters' lives stay the same with errands on or off).
 - **A test pouch in the village** is `PSPRECOMP_MHFU_POKE` at 0x43C8 (item and number, two bytes each, low first): `ca000500` is five Iron Ore. Selling reads that one.
-- `field_iodrome` depended on luck: the player's autopilot and the party's monster sometimes kept missing each other until the end (also on the build before; more time did not cure it). The hunter waits in area 158 now, where the monster comes by (`PSPRECOMP_HUNT_WAIT_AREA`): 5 of 5.
+- `field_iodrome` depended on luck: the player's autopilot and the party's monster sometimes kept missing each other until the end (also on the build before; more time did not cure it). The hunter waits in area 158 now, where the monster comes by (`PSPRECOMP_HUNT_WAIT_AREA`): 5 of 5. Not enough: sweep w52 failed on it once more, the hunter was knocked or ran out of the area by one of its ways out. It stands in the middle now (10000, 7500): 9 of 9, 18 to 39 hits each.
 - `elderquest` failed in about one run of six, on the build before too (3 of 15, against 2 of 13): two Popos out of reach used up the time. It may take 30,000 vblanks now; 12 of 12, though none of those needed them.
 
 Regressions `errand_iron`, `errand_seeds`, `hall_list`. Control: `PSPRECOMP_MHFU_ERRANDS=0`, as the test runner sets it for all other scenes.
+
+## 2026-12-27: Soft shadows where things touch
+
+`host/psp/ge_picture_shade_dx12.inl` (the pass), `mhfu_lighting_rules.cpp` (how much, by place).
+
+- **What a picture is made of,** the same in seven places looked at: sky (depth function 1), map and characters (write depth; leaves blend with an alpha test at 0x80), then water and glass (alpha test at 0),
+  blob shadows, fire, smoke (no depth write), name signs, then all that is flat. So the pass goes after the last draw that is solid (`solid_in_the_scene`): smoke, water and names are not darkened.
+- **Distance from depth:** w = row2[3] / (d + row2[2]) of `make_transform_constants` with view_to_clip. No normals are needed, they come from the distances (1/w is even on a plane).
+- **With the modern camera the see-through feature is always on,** so any pixel may lack samples. The farthest sample is taken.
+- **Dark dashes on the sand** (Volcano, Jungle) were pebbles about 5 units high: one sample right beside a point took all its light. The samples begin two points away and raise the horizon by half each.
+- **At the picture's border there is nothing,** not the border's row again: repeated, it was a wall facing the eye and a dark strip of 12 lines along the top (found by the review with numbers, not seen by eye).
+- **Once a sample costs twice as much as it needs.** Samples on one surface are drawn together (SV_Coverage), the others in a second draw: 1.35 ms became 0.9 ms (village, 1440x816, 4 samples, RX 6800M;
+  the whole picture about 2.0 ms without, 3.0 with; most 4.7).
+- **Tune it on still pictures:** depth out of the game once, then the same formula in a script takes seconds a try.
+
+Switch `PSPRECOMP_MHFU_SHADE`; regression `lighting` (shaded pictures are counted), unit test `mhfu_lighting`.
+
+## 2026-12-27: Hunters who walked through the tables
+
+The owner saw one in the Guild Hall. Logged with `PSPRECOMP_MHFU_VILLAGE_LOG=6`: four times in one `hall_lively`, each a hunter getting up from a bench, up to the table's middle.
+
+- **A path leaves out the node it starts at** (`graph_route`). Someone on a bench is not at that node yet, so the first leg went from the bench to the second node: across the table. They walk to the first one now (`get_up`).
+- **The short cut at the start of a path** (a first point that lies behind is left out) did not ask what was in between. It looks for walls and tables now (`way_clear`), in the village too.
+- **Walkers are placed by the mod,** so the game's walls do not stop them, and steering round people knew nothing of tables. `out_of_table` keeps them out whatever the reason.
+  That alone was not enough: with only the tables solid, two hunters stood walking on the spot against them.
+- The way along the back wall of the dining room brushed the fire bowl by the door; it goes round it now.
+
+Three seeds: nobody in a table, a bowl or a post, nobody stuck at one. `hall_lively` forbids it; control `PSPRECOMP_MHFU_VILLAGE_TABLES=0`.
