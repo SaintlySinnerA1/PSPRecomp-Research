@@ -16,6 +16,7 @@ namespace vcs {
 // left.
 struct AtracTimeline {
     std::uint32_t frame{1024u};     // samples in one block
+    std::uint32_t delay{69u};       // the codec's own samples before any sound
     std::uint32_t first{};          // the music's first sample
     std::uint32_t end{};            // its last
     std::uint32_t loop_start{};
@@ -23,13 +24,22 @@ struct AtracTimeline {
     std::uint32_t position{};       // the next sample to give
     std::int32_t loops{};           // times still to go back; negative: always
 
-    // total: the music's length from the file, 0 when it names none.
+    // lead_in, total: from the file's "fact" chunk, 0 when it names none;
+    // long_fact: that chunk holds three numbers.
     // loop_begin, loop_last: the file's loop points, begin < 0 when it has none.
-    static AtracTimeline from_file(bool atrac3plus, std::uint32_t lead_in, std::uint32_t total,
+    static AtracTimeline from_file(bool atrac3plus, std::uint32_t lead_in, bool long_fact, std::uint32_t total,
                                    std::uint32_t blocks, std::int64_t loop_begin, std::int64_t loop_last) {
         AtracTimeline line;
         line.frame = atrac3plus ? 2048u : 1024u;
-        const std::uint32_t delay = atrac3plus ? 368u : 69u;
+        line.delay = atrac3plus ? 368u : 69u;
+        const std::uint32_t delay = line.delay;
+        if (lead_in == 0u) lead_in = line.frame;
+        if (long_fact && atrac3plus) {
+            // These files are counted 184 samples earlier. A loop that would
+            // then start before the file does is none.
+            lead_in -= std::min(lead_in, 184u);
+            if (loop_begin >= 0) { loop_begin -= 184; loop_last -= 184; }
+        }
         line.first = lead_in + delay;
         const std::uint32_t held = blocks * line.frame;
         line.end = total != 0u ? line.first + total : held;
@@ -53,6 +63,23 @@ struct AtracTimeline {
         if (done()) return 0u;
         const std::uint32_t last_of_block = position / frame * frame + (frame - 1u);
         return std::min(last_of_block, end) - position + 1u;
+    }
+
+    // Whether the call that gives these samples is the last one. Ask before
+    // advance: a counted loop's last repeat still has to be heard.
+    [[nodiscard]] bool last_call(std::uint32_t samples) const {
+        return loops == 0 && position + samples > end;
+    }
+
+    // Blocks that must be decoded and dropped before the one with `sample`.
+    [[nodiscard]] std::uint32_t blocks_before(std::uint32_t sample) const {
+        return std::min(sample / frame, sample % frame < delay ? 2u : 1u);
+    }
+
+    // The PSP's way to play from elsewhere: it forgets the loops.
+    void restart_at(std::uint32_t sample) {
+        position = sample;
+        loops = 0;
     }
 
     // False when the track cannot loop (any more).

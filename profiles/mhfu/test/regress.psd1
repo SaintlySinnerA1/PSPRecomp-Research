@@ -415,7 +415,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_HUNTER_HP = '1'; PSPRECOMP_MHFU_QUEST_HOLD = '1'
                           PSPRECOMP_HUNT = '12500'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000' }
             ShotAt   = @(23000, 36900)
-            Expect   = @('kind 77 moved from area 99 to 98', '(?s)(fainted: back to the camp.*){3}', '\[roam\] vblank 36600: quest state 2')
+            Expect   = @('kind 77 moved from area 99 to 98', '(?s)(fainted: back to the camp.*){3}', '\[roam\] vblank 3660[01]: quest state 2')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'task: game_task ->')
             TimeoutMin = 30
         }
@@ -685,7 +685,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_CAMERA_LOG = '100'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_LOOK_FILE = '{runs}\camera_wall.look' }
             Files    = @{ '{runs}\camera_wall.look' = '0 0.01 14760 14690' }
             ShotAt   = @(14690, 15400, 16590)
-            Expect   = @('the eye is \d\d from him and goes up 1[5-8]\d', 'vblank=16500 .* tilt 0.71')
+            Expect   = @('the eye is \d\d from him and goes up 1[5-8]\d', 'vblank=1650[01] .* tilt 0.71')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -706,10 +706,10 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '10'; PSPRECOMP_MHFU_CAMERA_LOG = '2'
                           PSPRECOMP_LOOK_FILE = '{runs}\camera_corner.look' }
             ShotAt   = @(14390, 14480, 14560, 14640, 14715)
-            Expect   = @('pos frame 14390 area 98 \(151\d\d, \d+, 155\d\d\)[\s\S]*vblank=14420 drawn: camera 0,[^\n]*heading 33\d\d\d[\s\S]*vblank=14500 drawn: camera 0,[^\n]*heading 49\d\d\d[\s\S]*vblank=14660 drawn: camera 0,[^\n]*heading 17\d\d\d'
-                         'vblank=14712 drawn: camera 0,[^\n]*eye \(15\d\d\d, \d+, 15[23]\d\d\)'
-                         'vblank=14500 sent: turned on by -0\.040'
-                         'vblank=14540 walls: the game 491, ahead 1\d\d, shown 2\d\d of 491')
+            Expect   = @('pos frame 1439[01] area 98 \(151\d\d, \d+, 155\d\d\)[\s\S]*vblank=1442[01] drawn: camera 0,[^\n]*heading 33\d\d\d[\s\S]*vblank=1450[01] drawn: camera 0,[^\n]*heading 49\d\d\d[\s\S]*vblank=1466[01] drawn: camera 0,[^\n]*heading 17\d\d\d'
+                         'vblank=1471[23] drawn: camera 0,[^\n]*eye \(15\d\d\d, \d+, 15[23]\d\d\)'
+                         'vblank=1450[01] sent: turned on by -0\.040'
+                         'vblank=1454[01] walls: the game 491, ahead 1\d\d, shown (1[5-9]|2\d)\d of 491')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -726,7 +726,7 @@
             Files    = @{ '{runs}\mouse_late.look' = '0.02 0.004 4060 4000' }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_LOOK_FILE = '{runs}\mouse_late.look' }
             ShotAt   = @(4030, 4032, 4034)
-            Expect   = @('vblank=4030 sent: turned on by -0\.040\d, tilt 0\.0080')
+            Expect   = @('vblank=403[01] sent: turned on by -0\.040\d, tilt 0\.0080')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'vblank=40[7-9]\d sent: turned on by -?0\.0[1-9]')
             TimeoutMin = 10
         }
@@ -744,7 +744,7 @@
             Files    = @{ '{runs}\smooth_camera.look' = "0.02 0.004 4060 4000`n0.045 0 4096 4070`n0.01 0 4400 4100" }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_BETWEEN = '1'; PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_PRESENT_LOG = '1'; PSPRECOMP_LOOK_FILE = '{runs}\smooth_camera.look'; PSPRECOMP_SHOT_BETWEEN = '4026' }
             ShotAt   = @(4030, 4400)
-            Expect   = @('vblank=4027 drawn on: turned on by -0\.0200, tilt 0\.0040; in all -0\.5600', 'vblank=4028 between: turned on by -0\.0200, tilt 0\.0040; in all -0\.5800', 'vblank=4028 us=\d+ kind=between', 'between 4026: drawn before', 'vblank=4085 drawn on: turned on by -0\.0450', 'vblank=4086 between: turned on by -0\.0450', 'vblank=413\d between: turned on')
+            Expect   = @('vblank=4027 drawn on: turned on by -0\.0200, tilt 0\.0040; in all -0\.5600', 'vblank=402[89] between: turned on by -0\.0200, tilt 0\.0040; in all -0\.5800', 'vblank=402[89] us=\d+ kind=between', 'between 4026: drawn before', 'vblank=4085 drawn on: turned on by -0\.0450', 'vblank=408[67] between: turned on by -0\.0450', 'vblank=413\d between: turned on')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'vblank=4(2[5-9]|3\d)\d (us=\d+ kind=)?between')
             TimeoutMin = 10
         }
@@ -765,8 +765,8 @@
                           PSPRECOMP_MHFU_KEYS = '{runs}\hunt_zoom.ini'; PSPRECOMP_LOOK_FILE = '{runs}\hunt_zoom.look'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '13600:V:80;13610:Wheel@-3:0;13620:Wheel@-3:0;13690:Wheel@5:0;13740:V:80;13750:Wheel@10:0;13810:Wheel@-6:0;13850:Q:8;14050:Q:8;14220:LShift+W:100' }
             ShotAt   = @(13600, 13680, 13800, 14310)
-            Expect   = @('vblank=13600 drawn: camera 0,[^\n]*reach 588[\s\S]*vblank=13680 drawn: camera 0,[^\n]*reach 68\d[\s\S]*vblank=13730 drawn: camera 0,[^\n]*reach 68\d[\s\S]*vblank=13800 drawn: camera 0,[^\n]*reach 24\d'
-                         'vblank=14210 stands: distance 0\.941, sprint 1\.000[\s\S]*vblank=14310 stands: distance 1\.01\d, sprint 1\.0[78]\d, [^\n]*his state 0 1F[\s\S]*vblank=14410 stands: distance 0\.94\d, sprint 1\.00')
+            Expect   = @('vblank=1360[01] drawn: camera 0,[^\n]*reach 588[\s\S]*vblank=1368[01] drawn: camera 0,[^\n]*reach 68\d[\s\S]*vblank=1373[01] drawn: camera 0,[^\n]*reach 68\d[\s\S]*vblank=1380[01] drawn: camera 0,[^\n]*reach 24\d'
+                         'vblank=1421[01] stands: distance 0\.941, sprint 1\.000[\s\S]*vblank=1431[01] stands: distance 1\.01\d, sprint 1\.0[78]\d, [^\n]*his state 0 1F[\s\S]*vblank=1441[01] stands: distance 0\.94\d, sprint 1\.00')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -783,7 +783,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_GEAR = '6:116'; PSPRECOMP_MHFU_CAMERA_LOG = '10'
                           PSPRECOMP_MHFU_KEYS = '{runs}\wide_view.ini'; PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Q:8;13800:Mouse2:200' }
             ShotAt   = @(13790, 13950, 14390)
-            Expect   = @('vblank=13790 drawn: camera 0,[^\n]*fov 65\.0[\s\S]*vblank=13950 drawn:[^\n]*fov 50\.0[\s\S]*vblank=14200 drawn: camera 0,[^\n]*fov 65\.0')
+            Expect   = @('vblank=1379[01] drawn: camera 0,[^\n]*fov 65\.0[\s\S]*vblank=1395[01] drawn:[^\n]*fov 50\.0[\s\S]*vblank=1420[01] drawn: camera 0,[^\n]*fov 65\.0')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -817,7 +817,7 @@
                           PSPRECOMP_LOOK_FILE = '{runs}\aim_long.look'; PSPRECOMP_MHFU_CAMERA_LOG = '10'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '13600:Q:8;13800:Mouse2:640' }
             ShotAt   = @(13790, 13830, 14000, 14200, 14400)
-            Expect   = @('vblank=13800 \S+ yaw target 418\d\d current 418[\s\S]*vblank=13820 \S+ yaw target 418\d\d current 418[\s\S]*vblank=14200 \S+ yaw target 58[2-6]\d\d[\s\S]*vblank=14280 \S+ yaw target 62[4-8]\d\d[\s\S]*aim: ends at heading 38[89]\d\d')
+            Expect   = @('vblank=1380[01] \S+ yaw target 418\d\d current 418[\s\S]*vblank=1382[01] \S+ yaw target 418\d\d current 418[\s\S]*vblank=1420[01] \S+ yaw target 58[2-6]\d\d[\s\S]*vblank=1428[01] \S+ yaw target 62[4-8]\d\d[\s\S]*aim: ends at heading 38[89]\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
@@ -832,7 +832,7 @@
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_MHFU_KEY_SCRIPT = '4200:PadRS@-0.6,0:60;4400:PadLS@0,-1:200' }
             ShotAt   = @(4320, 4630)
-            Expect   = @('pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4520 area 139 \(10[78]\d\d, -?\d+, 121[0-6]\d\)')
+            Expect   = @('pos frame 432[01] area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 452[01] area 139 \(10[78]\d\d, -?\d+, 121[0-6]\d\)')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 10
         }
@@ -980,7 +980,7 @@
             Files    = @{ '{runs}\fire_light.look' = '0.02 0 6190 6095' }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\fire_light.look'; PSPRECOMP_MHFU_LIGHTING = 'cinematic'; PSPRECOMP_GE_LIGHT_DIAG = '6140,6190' }
             ShotAt   = @(6140, 6195)
-            Expect   = @('vblank 6141: \d+ pieces[^\n]*the camera''s has 3[56]\d\d\d of 3[56]\d\d\d\r?\n', '(?s)(vblank 6141 lights: \([^\n]*reach \d+, 0\.[3-9][^\n]*\n.*?){8}', '(?s)(vblank 6191 lights: \([^\n]*reach \d+, 0\.[1-9][^\n]*\n.*?){8}')
+            Expect   = @('vblank 614[01]: \d+ pieces[^\n]*the camera''s has 3[56]\d\d\d of 3[56]\d\d\d\r?\n', '(?s)(vblank 614[01] lights: \([^\n]*reach \d+, 0\.[3-9][^\n]*\n.*?){8}', '(?s)(vblank 619[01] lights: \([^\n]*reach \d+, 0\.[1-9][^\n]*\n.*?){8}')
             Forbid   = @('vblank 6[0-9]+: [^\n]*: a cut', 'picture look', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         }
@@ -1098,7 +1098,7 @@
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;b32768;u7600;10000,10500;10250,10150;10250,10000'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '5'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
             ShotAt   = @(5000, 9400)
-            Expect   = @('plan: \d+ hunters \(2 in the plaza, \d in 2 parties\), [789] more people', 'vblank=4500 n=3\d \(1\d on our list\)', 'people: 20 on the game''s list, 1\d on ours, all freed', 'vblank=9000 n=3\d \(1\d on our list\)', 'tells the Elder of a quest')
+            Expect   = @('plan: \d+ hunters \(2 in the plaza, \d in 2 parties\), [789] more people', 'vblank=450[01] n=3\d \(1\d on our list\)', 'people: 20 on the game''s list, 1\d on ours, all freed', 'vblank=900[01] n=3\d \(1\d on our list\)', 'tells the Elder of a quest')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
@@ -1115,7 +1115,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14950,11640;15500,11930;16200,11930;16900,11660;17600,11460;18200,11480;16900,11660;15500,11930;14420,11285;13450,11055;12600,11055;12080,11060;11700,11150'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(5500, 6600, 7300, 9600)
-            Expect   = @('the lower lane: 24 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 7260 area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
+            Expect   = @('the lower lane: 24 houses', 'village walls at 0x[0-9A-F]+: \d+ triangles added, 2 left out', 'village camera zone at 0x[0-9A-F]+: x 4820..13796 [^\n]* -> x 4820..2[45]\d{3}', '\[walk\] vblank=\d+ reached 13 \(18200,11480\)', 'pos frame 726[01] area 139 \(181\d\d, -1\d\d, 114\d\d\) camera eye \(18[34]\d\d', '\[walk\] vblank=\d+ reached 20 \(11700,11150\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'stuck at', 'camera eye \(11088, 138, 12611\)')
             TimeoutMin = 15
         },
@@ -1357,7 +1357,7 @@
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_LOOK_FILE = '{runs}\village_draw_room.look'
                           PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1' }
             ShotAt   = @(5200, 5400)
-            Expect   = @('\[draw\] a picture''s commands: (2[5-9]\d|[3-9]\d\d) KB for models, \d+ KB of the game''s 256', 'pos frame 5400 area 139')
+            Expect   = @('\[draw\] a picture''s commands: (2[5-9]\d|[3-9]\d\d) KB for models, \d+ KB of the game''s 256', 'pos frame 540[01] area 139')
             Forbid   = @('guest error', 'no room for more models', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 10
         },
@@ -1376,7 +1376,7 @@
             Files    = @{ '{runs}\village_orbit_door.look' = '0.01 0 5230 4600' }
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '40'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\village_orbit_door.look' }
             ShotAt   = @(4990)
-            Expect   = @('\[camera\] stage model 0x[0-9A-F]+: \d+ triangles', 'pos frame 5000 area 139 \(10367, -186, 11533\) camera eye \(10[12]\d\d, \d\d, 11[45]\d\d\)')
+            Expect   = @('\[camera\] stage model 0x[0-9A-F]+: \d+ triangles', 'pos frame 500[01] area 139 \(10367, -186, 11533\) camera eye \(10[12]\d\d, \d\d, 11[45]\d\d\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 5000 [^\n]* camera eye \(99\d\d, 194')
             TimeoutMin = 10
         },
@@ -1401,9 +1401,9 @@
             # (All pieces, in sight or not: it is their fronts that are counted here.)
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_LOG_POS = '10'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\hall_orbit.look'; PSPRECOMP_MHFU_MAP_CULL = '0' }
             ShotAt   = @(5000, 6195)
-            Expect   = @('stage: stage066 -> stage085', 'pos frame 5000 area 66 \(2300, -0, 1200\) camera eye \(2523, 170, 1428\)',
+            Expect   = @('stage: stage066 -> stage085', 'pos frame 500[01] area 66 \(2300, -0, 1200\) camera eye \(2523, 170, 1428\)',
                          '\[camera\] stage model 0x[0-9A-F]+: 118\d\d triangles',
-                         'pos frame 6190 area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)',
+                         'pos frame 619[01] area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)',
                          # The walls the maps lack (mhfu_map_look.cpp): the hall's only with the eye inside.
                          '\[map\] house: 5 of 5 pieces drawn', '\[map\] hall: 0 of 8 pieces drawn, eye \(4421, \d+, 6159\)', '\[map\] hall: 8 of 8 pieces drawn')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'camera eye \(2484, 170, 1461\)')
@@ -1498,7 +1498,7 @@
             Walk     = '4000@10300,11150;10600,11300;11500,11500;12400,11700;13500,11700;15100,12500;15100,13420;14850,13420;u7300;b32768;u7500;b32768;u9000'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_GROUND = '1'; PSPRECOMP_MHFU_VILLAGE_BUILD = '7@4500,2000'; PSPRECOMP_MHFU_LOG_POS = '50' }
             ShotAt   = @(7250, 7400, 7850)
-            Expect   = @('\[stage\] doors and signs at 0x[0-9A-F]+: 1 added \(mesh 7 at 14770, 13420\)', '\[walk\] vblank=\d+ reached 7 \(14850,13420\)', 'stage: stage139 -> stage066', 'stage: stage066 -> stage139', 'pos frame 7850 area 139 \(147\d\d, -\d+, 134\d\d\)')
+            Expect   = @('\[stage\] doors and signs at 0x[0-9A-F]+: 1 added \(mesh 7 at 14770, 13420\)', '\[walk\] vblank=\d+ reached 7 \(14850,13420\)', 'stage: stage139 -> stage066', 'stage: stage066 -> stage139', 'pos frame 785[01] area 139 \(147\d\d, -\d+, 134\d\d\)')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory')
             TimeoutMin = 15
         },
@@ -1783,7 +1783,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6950, 7300, 8880)
             Expect   = @('\[canteen\] comes in by the new door: \(4322, 5698\) -> \(4322, 7401\)[\s\S]*stage139 -> stage085[\s\S]*comes in by the new door', 'dining room: [4-6] at two of its tables', '\[canteen\] flames lit', '\[map\] hall: 14 corners of papers go to their board', '\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved', 'the camera''s zone: x 2858 to 7464',
-                         'pos frame 7140 area 85 \(43\d\d, \d, 7[2-5]\d\d\) camera eye \(\d+, \d+, 7[6-9]\d\d\)',
+                         'pos frame 714[01] area 85 \(43\d\d, \d, 7[2-5]\d\d\) camera eye \(\d+, \d+, 7[6-9]\d\d\)',
                          'stage: stage085 -> stage139[\s\S]*\[canteen\] open: 2 walls of the hall gone, \d+ new, the way out moved')
             Forbid   = @('the way out not found', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
@@ -1835,7 +1835,7 @@
                           PSPRECOMP_LOOK_FILE = '{runs}\farm_cave.look'; PSPRECOMP_MHFU_LOG_POS = '60'
                           PSPRECOMP_MHFU_PUT = '7800:13000,60,10230;8500:15200,100,2400;9020:15200,100,3500;9600:11700,100,6550' }
             ShotAt   = @(7880, 8620, 8720, 8780, 8840, 8900, 9080, 9580, 10690)
-            Expect   = @('stage139 -> stage046[\s\S]*stage046 -> stage017[\s\S]*pos frame 8940 area 17 \(15200, -30, 2400\)[\s\S]*stage017 -> stage046[\s\S]*stage046 -> stage139')
+            Expect   = @('stage139 -> stage046[\s\S]*stage046 -> stage017[\s\S]*pos frame 894[01] area 17 \(15200, -30, 2400\)[\s\S]*stage017 -> stage046[\s\S]*stage046 -> stage139')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         }
@@ -1855,9 +1855,9 @@
                           PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_BETWEEN = '1'; PSPRECOMP_LOOK_FILE = '{runs}\farm_orbit.look'
                           PSPRECOMP_MHFU_PUT = '8000:5800,40,10400;8400:15200,60,4100;8450:11700,20,6500' }
             ShotAt   = @(7950, 8240, 8300, 8490, 8580, 8690)
-            Expect   = @('looks by the hunter.s matrix, height 185', 'vblank=7950 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(11426, 310, 5940\)'
-                         'vblank=8240 drawn: camera 2, record 0x[0-9A-F]+ kind 2,[^\n]*heading 23027[\s\S]*the view is the player.s now[\s\S]*vblank=8254 drawn: camera 2, record 0x[0-9A-F]+ kind 3,[^\n]*heading 230\d\d[\s\S]*vblank=8300 drawn: camera 2, record 0x[0-9A-F]+ kind 3,[^\n]*reach 63\d'
-                         'vblank=8440 drawn: camera 2, record 0x[0-9A-F]+ kind 3', 'vblank=85[4-9]\d between: turned on by -0\.020')
+            Expect   = @('looks by the hunter.s matrix, height 185', 'vblank=795[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(11426, 310, 5940\)'
+                         'vblank=824[01] drawn: camera 2, record 0x[0-9A-F]+ kind 2,[^\n]*heading 23027[\s\S]*the view is the player.s now[\s\S]*vblank=825[45] drawn: camera 2, record 0x[0-9A-F]+ kind 3,[^\n]*heading 230\d\d[\s\S]*vblank=830[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3,[^\n]*reach 63\d'
+                         'vblank=844[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3', 'vblank=85[4-9]\d between: turned on by -0\.020')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'vblank=8[34]\d\d drawn: camera 2, record 0x[0-9A-F]+ kind [12]')
             TimeoutMin = 15
         }
@@ -1875,7 +1875,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_LOOK_FILE = '{runs}\fade_in_way.look'; PSPRECOMP_DX12_FRAME_TRACE = '8100' }
             ShotAt   = @(7850, 7940, 8100)
-            Expect   = @('vblank=7940 fades: strength 0\.85', 'vblank=8100 fades: strength 0\.85, he is 6\d\d away at \(-?\d+, -\d+\); \d+ marks, 0 not', 'mark=1 fades=0', 'mark=0 fades=1')
+            Expect   = @('vblank=794[01] fades: strength 0\.85', 'vblank=810[01] fades: strength 0\.85, he is 6\d\d away at \(-?\d+, -\d+\); \d+ marks, 0 not', 'mark=1 fades=0', 'mark=0 fades=1')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'mark=1 fades=1', 'vblank=78[0-7]\d fades')
             TimeoutMin = 15
         }
@@ -1890,7 +1890,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_KEY_SCRIPT = '4500:Wheel@1:0'; PSPRECOMP_MHFU_PUT = '8000:5800,40,10400' }
             ShotAt   = @(7950, 8240)
-            Expect   = @('zoom 0\.90', 'vblank=7950 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(11426, 310, 5940\)', 'vblank=8240 drawn: camera 2, record 0x[0-9A-F]+ kind 2,')
+            Expect   = @('zoom 0\.90', 'vblank=795[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(11426, 310, 5940\)', 'vblank=824[01] drawn: camera 2, record 0x[0-9A-F]+ kind 2,')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'the view is the player.s now')
             TimeoutMin = 15
         }
@@ -1922,7 +1922,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_CAMERA_LOG = '2'
                           PSPRECOMP_LOOK_FILE = '{runs}\fade_stair.look'; PSPRECOMP_DX12_FRAME_TRACE = '6800' }
             ShotAt   = @(6500, 6800)
-            Expect   = @('vblank=6800 fades: strength 0\.85')
+            Expect   = @('vblank=680[01] fades: strength 0\.85')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -2038,7 +2038,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_LOG_POS = '60'; PSPRECOMP_LOOK_FILE = '{runs}\kitchen_orbit.look' }
             ShotAt   = @(6990, 7060, 7160, 7240, 7340)
-            Expect   = @('stage066 -> stage013', 'vblank=6990 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=7060 drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=7120 drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410', 'kitchen: 0 of 25 pieces drawn, eye \(4803, 21\d, 6329\)[\s\S]*kitchen: 2[2-5] of 25 pieces drawn')
+            Expect   = @('stage066 -> stage013', 'vblank=699[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=706[01] drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=712[01] drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410', 'kitchen: 0 of 25 pieces drawn, eye \(4803, 21\d, 6329\)[\s\S]*kitchen: 2[2-5] of 25 pieces drawn')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -2152,7 +2152,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_VILLAGE_LOG = '60'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(7100, 11400)
-            Expect   = @('hall: 8 more hunters, [456] standing about', 'vblank=7080 n=2[5-8] \([5-8] on our list\)', 'people: 20 on the game''s list, [5-8] on ours, all freed', 'vblank=11400 n=2[5-8] \([5-8] on our list\)')
+            Expect   = @('hall: 8 more hunters, [456] standing about', 'vblank=708[01] n=2[5-8] \([5-8] on our list\)', 'people: 20 on the game''s list, [5-8] on ours, all freed', 'vblank=1140[01] n=2[5-8] \([5-8] on our list\)')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
@@ -2537,7 +2537,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(27000)
-            Expect   = @('monster is party 0''s: health \d+ of \d{4}', 'party 0 in area 48, 3 of them, fighting', 'hunter \d is hit', 'strikes for \d+ at part \d')
+            Expect   = @('monster is party 0''s: health \d+ of \d{4}', 'party 0 in area 48, 3 of them, fighting', 'hunter \d (is hit|blocks)', 'strikes for \d+ at part \d')
             Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },

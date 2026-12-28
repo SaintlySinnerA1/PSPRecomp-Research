@@ -258,7 +258,8 @@ struct ParsedAtracHeader {
     std::uint32_t data_size{};
     std::uint32_t file_size{};
     std::uint32_t total_samples{};
-    std::uint32_t lead_in{};            // the encoder's samples before the music
+    std::uint32_t lead_in{};            // the encoder's samples before the music; 0: not named
+    bool long_fact{};
     std::int32_t loop_start{-1};
     std::int32_t loop_end{-1};
     bool atrac3plus{};
@@ -268,7 +269,6 @@ struct AtracContextState {
     bool allocated{};
     ParsedAtracHeader header{};
     std::uint32_t buffer_address{};
-    std::uint32_t initial_read_size{};
     std::uint32_t buffer_size{};
     std::uint32_t buffered_encoded_bytes{};
     std::uint32_t next_file_offset{};
@@ -851,8 +851,6 @@ bool parse_atrac_header(std::span<const std::uint8_t> bytes, ParsedAtracHeader &
     header.file_size = static_cast<std::uint32_t>(declared_file_size);
     bool have_fmt = false;
     bool have_data = false;
-    bool have_lead_in = false;
-    bool long_fact = false;
     for (std::size_t offset = 12u; offset + 8u <= bytes.size();) {
         const std::uint32_t chunk_size = read_le32(bytes, offset + 4u);
         const std::size_t payload = offset + 8u;
@@ -878,9 +876,8 @@ bool parse_atrac_header(std::span<const std::uint8_t> bytes, ParsedAtracHeader &
             // Its length, then the encoder's lead-in (the third number where
             // there are three).
             header.total_samples = read_le32(bytes, payload);
-            long_fact = chunk_size >= 12u;
-            have_lead_in = chunk_size >= 8u;
-            if (have_lead_in) header.lead_in = read_le32(bytes, payload + (long_fact ? 8u : 4u));
+            header.long_fact = chunk_size >= 12u;
+            header.lead_in = chunk_size < 8u ? 0u : read_le32(bytes, payload + (header.long_fact ? 8u : 4u));
         } else if (std::memcmp(bytes.data() + offset, "smpl", 4u) == 0 && chunk_size >= 60u) {
             const std::uint32_t loop_count = read_le32(bytes, payload + 28u);
             if (loop_count != 0u && chunk_size >= 60u) {
@@ -897,14 +894,9 @@ bool parse_atrac_header(std::span<const std::uint8_t> bytes, ParsedAtracHeader &
     if (!have_fmt || !have_data || header.channels == 0u || header.channels > 2u ||
         header.sample_rate == 0u || header.block_align == 0u) return false;
     // PSP ATRAC files use WAVE_FORMAT_EXTENSIBLE (0xFFFE) or the legacy ATRAC3 tag.
-    header.atrac3plus = header.format_tag == 0xFFFEu && header.block_align >= 0x180u;
-    if (!header.atrac3plus && header.format_tag != 0x0270u && header.format_tag != 0xFFFEu) return false;
-    if (!have_lead_in) header.lead_in = header.atrac3plus ? 2048u : 1024u;
-    if (long_fact && header.atrac3plus) {
-        // The PSP counts these files 184 samples earlier.
-        header.lead_in -= std::min(header.lead_in, 184u);
-        if (header.loop_start >= 184) { header.loop_start -= 184; header.loop_end -= 184; }
-    }
+    // ATRAC3+ has small blocks too (0xC0, 0x118, 0x178), so the tag decides.
+    header.atrac3plus = header.format_tag == 0xFFFEu;
+    if (!header.atrac3plus && header.format_tag != 0x0270u) return false;
     return true;
 }
 
@@ -985,8 +977,24 @@ std::size_t read_atrac_pcm(AtracContextState &state, std::span<std::uint8_t> out
     return state.decoder.read(output);
 }
 
+// The buffer has room for the whole file, so data is only ever added to it.
+bool atrac_fits_buffer(const AtracContextState &state) {
+    return state.buffer_size >= state.header.file_size;
+}
+
+// How many blocks the guest's buffer still holds, or one of the PSP's three
+// ways to say that no more data is needed.
+std::uint32_t atrac_remaining_frames(const AtracContextState &state) {
+    if (state.next_file_offset < state.header.file_size)
+        return state.buffered_encoded_bytes / state.header.block_align;
+    if (atrac_fits_buffer(state)) return static_cast<std::uint32_t>(-1);
+    // The PSP reads a streamed loop again from its start. Here the sound comes
+    // from the host's own file, so the guest is told it is done.
+    return static_cast<std::uint32_t>(state.timeline.loops != 0 ? -3 : -2);
+}
+
 std::uint32_t atrac_samples_per_frame(const AtracContextState &state) {
-    return state.header.atrac3plus ? 2048u : 1024u;
+    return state.timeline.frame;
 }
 
 std::uint32_t atrac_bitrate_kbps(const AtracContextState &state) {
@@ -11745,6 +11753,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
     constexpr std::uint32_t kAtracErrorNoData = 0x80630010u;
     constexpr std::uint32_t kAtracErrorIncorrectReadSize = 0x80630013u;
     constexpr std::uint32_t kAtracErrorBadAddress = 0x800200D3u;
+    constexpr std::uint32_t kAtracErrorBadSample = 0x80630015u;
 
     const auto get_atrac = [](std::uint32_t id) -> AtracContextState * {
         if (id >= atrac_contexts.size() || !atrac_contexts[id].allocated) return nullptr;
@@ -11776,13 +11785,15 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             state = AtracContextState{};
             state.allocated = true;
             state.header = parsed;
-            state.timeline = AtracTimeline::from_file(parsed.atrac3plus, parsed.lead_in, parsed.total_samples,
-                parsed.data_size / parsed.block_align, parsed.loop_start, parsed.loop_end);
+            state.timeline = AtracTimeline::from_file(parsed.atrac3plus, parsed.lead_in, parsed.long_fact,
+                parsed.total_samples, parsed.data_size / parsed.block_align, parsed.loop_start, parsed.loop_end);
             state.buffer_address = buffer;
-            state.initial_read_size = read_size;
             state.buffer_size = buffer_size;
             state.buffered_encoded_bytes = read_size > parsed.data_offset ? read_size - parsed.data_offset : 0u;
             state.buffered_encoded_bytes = std::min(state.buffered_encoded_bytes, parsed.data_size);
+            // The blocks before the music are used up at once.
+            state.buffered_encoded_bytes -= std::min(state.buffered_encoded_bytes,
+                state.timeline.first / state.timeline.frame * parsed.block_align);
             state.next_file_offset = std::min(read_size, parsed.file_size);
             state.write_offset = buffer_size == 0u ? 0u : read_size % buffer_size;
             state.source_path = identify_atrac_source(header_bytes, parsed);
@@ -11943,7 +11954,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             const std::uint32_t samples = static_cast<std::uint32_t>(got / bytes_per_sample);
             got = static_cast<std::size_t>(samples) * bytes_per_sample;
             if (output != 0u && got != 0u) rt.memory().copy_in(output, std::span<const std::uint8_t>(pcm.data(), got));
-            const bool last_block = samples == 0u || timeline.position + samples > timeline.end;
+            const bool finished = samples == 0u || timeline.last_call(samples);
             // Nothing came (no decoder, or a broken file): the track is over.
             if (samples == 0u) timeline.position = timeline.end + 1u;
             else if (timeline.advance(samples) && !state->decoder.seek(timeline.position))
@@ -11952,10 +11963,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
                 state->buffered_encoded_bytes -= state->header.block_align;
             else
                 state->buffered_encoded_bytes = 0u;
-            const bool finished = samples == 0u || (last_block && timeline.loops == 0);
-            // A file that lies in memory whole never needs more (the PSP says -1).
-            const std::uint32_t remaining_frames = state->initial_read_size >= state->header.file_size ? 0xFFFFFFFFu :
-                state->buffered_encoded_bytes / state->header.block_align;
+            const std::uint32_t remaining_frames = atrac_remaining_frames(*state);
             if (samples_addr != 0u) rt.memory().store32(samples_addr, samples);
             if (finish_addr != 0u) rt.memory().store32(finish_addr, finished ? 1u : 0u);
             if (remain_addr != 0u) rt.memory().store32(remain_addr, remaining_frames);
@@ -11980,9 +11988,7 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             auto *state = get_atrac(ctx.gpr[4]);
             if (!state) { ctx.set_gpr(2, kAtracErrorBadId); return; }
             if (!rt.memory().contains(ctx.gpr[5], 4u)) { ctx.set_gpr(2, kAtracErrorBadAddress); return; }
-            const std::uint32_t remaining = state->next_file_offset >= state->header.file_size ? 0xFFFFFFFFu :
-                state->buffered_encoded_bytes / state->header.block_align;
-            rt.memory().store32(ctx.gpr[5], remaining);
+            rt.memory().store32(ctx.gpr[5], atrac_remaining_frames(*state));
             set_success(ctx);
         });
 
@@ -12057,14 +12063,32 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
             const std::uint32_t sample = ctx.gpr[5];
             const std::uint32_t info = ctx.gpr[6];
             if (!rt.memory().contains(info, 32u)) { ctx.set_gpr(2, kAtracErrorBadAddress); return; }
-            const std::uint32_t frame = (sample + state->timeline.first) / state->timeline.frame;
-            const std::uint64_t pos64 = static_cast<std::uint64_t>(state->header.data_offset) +
-                static_cast<std::uint64_t>(frame) * state->header.block_align;
-            const std::uint32_t file_pos = static_cast<std::uint32_t>(std::min<std::uint64_t>(pos64, state->header.file_size));
-            const std::uint32_t writable = std::min(state->buffer_size, state->header.file_size - file_pos);
-            rt.memory().store32(info + 0u, state->buffer_address);
+            const AtracTimeline &line = state->timeline;
+            const std::uint64_t wanted = static_cast<std::uint64_t>(sample) + line.first;
+            if (wanted > line.end) { ctx.set_gpr(2, kAtracErrorBadSample); return; }
+            const std::uint32_t target = static_cast<std::uint32_t>(wanted);
+            const std::uint32_t before = line.blocks_before(target);
+            const std::uint32_t block = target / line.frame;
+            const std::uint32_t size = state->header.file_size;
+            std::uint32_t write_at = state->buffer_address;
+            std::uint32_t writable = 0u;
+            std::uint32_t least = 0u;
+            std::uint32_t file_pos = 0u;
+            if (!atrac_fits_buffer(*state)) {
+                file_pos = std::min(state->header.data_offset + (block - before) * state->header.block_align, size);
+                writable = std::min(state->buffer_size / state->header.block_align * state->header.block_align,
+                                    size - file_pos);
+                least = std::min(writable, (before + 1u) * state->header.block_align);
+            } else if (state->next_file_offset < size) {
+                file_pos = state->next_file_offset;
+                write_at += file_pos;
+                writable = size - file_pos;
+                const std::uint32_t until = std::min(state->header.data_offset + (block + 1u) * state->header.block_align, size);
+                least = until > file_pos ? until - file_pos : 0u;
+            }
+            rt.memory().store32(info + 0u, write_at);
             rt.memory().store32(info + 4u, writable);
-            rt.memory().store32(info + 8u, std::min<std::uint32_t>(writable, state->header.block_align));
+            rt.memory().store32(info + 8u, least);
             rt.memory().store32(info + 12u, file_pos);
             rt.memory().zero(info + 16u, 16u);
             set_success(ctx);
@@ -12074,17 +12098,29 @@ void install_profile(psprecomp::Runtime &runtime, std::uint32_t user_arena_start
         [get_atrac](psprecomp::Runtime &, psprecomp::AllegrexContext &ctx) {
             auto *state = get_atrac(ctx.gpr[4]);
             if (!state) { ctx.set_gpr(2, kAtracErrorBadId); return; }
-            const std::uint64_t wanted = static_cast<std::uint64_t>(ctx.gpr[5]) + state->timeline.first;
-            const std::uint32_t sample = static_cast<std::uint32_t>(
-                std::min<std::uint64_t>(wanted, state->timeline.end + 1ull));
-            const std::uint32_t bytes_first = ctx.gpr[6];
-            const std::uint32_t frame = sample / state->timeline.frame;
-            const std::uint64_t pos64 = static_cast<std::uint64_t>(state->header.data_offset) +
-                static_cast<std::uint64_t>(frame) * state->header.block_align;
-            state->timeline.position = sample;
-            state->next_file_offset = static_cast<std::uint32_t>(std::min<std::uint64_t>(pos64 + bytes_first, state->header.file_size));
-            state->buffered_encoded_bytes = std::min(bytes_first, state->buffer_size);
-            state->write_offset = state->buffer_size == 0u ? 0u : bytes_first % state->buffer_size;
+            AtracTimeline &line = state->timeline;
+            const std::uint64_t wanted = static_cast<std::uint64_t>(ctx.gpr[5]) + line.first;
+            if (wanted > line.end) { ctx.set_gpr(2, kAtracErrorBadSample); return; }
+            const std::uint32_t sample = static_cast<std::uint32_t>(wanted);
+            const std::uint32_t bytes_first = std::min(ctx.gpr[6], state->buffer_size);
+            const std::uint32_t before = line.blocks_before(sample);
+            const std::uint32_t block = sample / line.frame;
+            const std::uint32_t file_size = state->header.file_size;
+            line.restart_at(sample);
+            if (atrac_fits_buffer(*state)) {
+                // What is loaded stays; the guest may have added to it.
+                state->next_file_offset += std::min(bytes_first, file_size - state->next_file_offset);
+                const std::uint32_t used = state->header.data_offset + block * state->header.block_align;
+                state->buffered_encoded_bytes = state->next_file_offset > used ? state->next_file_offset - used : 0u;
+                state->write_offset = state->next_file_offset % state->buffer_size;
+            } else {
+                const std::uint32_t from = std::min(
+                    state->header.data_offset + (block - before) * state->header.block_align, file_size);
+                state->next_file_offset = from + std::min(bytes_first, file_size - from);
+                state->buffered_encoded_bytes = bytes_first -
+                    std::min(bytes_first, before * state->header.block_align);
+                state->write_offset = state->buffer_size == 0u ? 0u : bytes_first % state->buffer_size;
+            }
             close_atrac_decoder(*state);
             set_success(ctx);
         });
@@ -14632,6 +14668,35 @@ bool run_profile_self_tests(std::string &error) {
             atrac_context.set_gpr(4u, 0u); atrac_context.set_gpr(5u, 560u);
             wlan_runtime.invoke_import("sceAtrac3plus", 0x7DB31251u, atrac_context);
             require(atrac_context.gpr[2] == 0u, "sceAtracAddStreamData rejected its advertised write size");
+            // Counted from the music's first sample; no loop in this file.
+            atrac_context = {};
+            atrac_context.set_gpr(4u, 0u);
+            atrac_context.set_gpr(5u, atrac_outputs + 16u);
+            atrac_context.set_gpr(6u, atrac_outputs + 20u);
+            atrac_context.set_gpr(7u, atrac_outputs + 24u);
+            wlan_runtime.invoke_import("sceAtrac3plus", 0xA2BBA8BEu, atrac_context);
+            require(atrac_context.gpr[2] == 0u &&
+                    wlan_runtime.memory().load32(atrac_outputs + 16u) == 4095u &&
+                    wlan_runtime.memory().load32(atrac_outputs + 20u) == 0xFFFFFFFFu &&
+                    wlan_runtime.memory().load32(atrac_outputs + 24u) == 0xFFFFFFFFu,
+                    "sceAtracGetSoundSample returned the wrong end or a loop");
+            atrac_context = {};
+            atrac_context.set_gpr(4u, 0u); atrac_context.set_gpr(5u, 0xFFFFFFFFu);
+            wlan_runtime.invoke_import("sceAtrac3plus", 0x868120B5u, atrac_context);
+            require(atrac_context.gpr[2] == 0x80630021u, "sceAtracSetLoopNum looped a file without a loop");
+            atrac_context = {};
+            atrac_context.set_gpr(4u, 0u); atrac_context.set_gpr(5u, 4096u);
+            wlan_runtime.invoke_import("sceAtrac3plus", 0x644E5607u, atrac_context);
+            require(atrac_context.gpr[2] == 0x80630015u, "sceAtracResetPlayPosition went past the end");
+            atrac_context = {};
+            atrac_context.set_gpr(4u, 0u); atrac_context.set_gpr(5u, 4000u); atrac_context.set_gpr(6u, 1024u);
+            wlan_runtime.invoke_import("sceAtrac3plus", 0x644E5607u, atrac_context);
+            require(atrac_context.gpr[2] == 0u, "sceAtracResetPlayPosition refused a sample in the track");
+            atrac_context = {};
+            atrac_context.set_gpr(4u, 0u); atrac_context.set_gpr(5u, atrac_outputs + 28u);
+            wlan_runtime.invoke_import("sceAtrac3plus", 0xE23E3A35u, atrac_context);
+            require(atrac_context.gpr[2] == 0u && wlan_runtime.memory().load32(atrac_outputs + 28u) == 4000u,
+                    "sceAtracGetNextDecodePosition disagrees with the reset");
             atrac_context = {};
             atrac_context.set_gpr(4u, 0u);
             wlan_runtime.invoke_import("sceAtrac3plus", 0x61EB33F5u, atrac_context);
