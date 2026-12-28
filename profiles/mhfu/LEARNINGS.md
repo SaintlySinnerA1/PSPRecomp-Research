@@ -6512,7 +6512,7 @@ the Jungle, the Swamp, the Volcano and Forest and Hills, and after nine more: Ve
 - **One table of the maps**, `mods/living_world/mhfu_maps.cpp`: areas by day and by night, the ways between them, the camp, where a hunt may start. From the game's own exit
   lists (`tools/world_navigation.js --field`). Night areas are other stages with the same exits, but for the Volcano's 169, which has no way in by night;
   120 (Jungle) is in both. Forest and Hills is the same by day and by night. What is not in the table:
-  Great Forest and the old maps.
+  the old maps (the Great Forest came on 2026-12-28, below).
 - **One row a monster**, `guild_targets()`: name, armour, species number, maps, level, minutes, advice. The save has the row's number, so new rows go at the end only.
 - **The save.** `party` has the area, and the area says the map. What a hunter remembers has a line `where <hunter> <map>`, only when that is not the monster's first map. A `sets`
   line may have fewer numbers than there are monsters now. A build from before this day reads the file as long as no new monster is in it.
@@ -6541,6 +6541,41 @@ runs at all. `tools/test/read_scenes.ps1` reads it instead, still without runnin
 
 **`field_capture` again.** On 12 starts each (new: 13): the build before 10 caught, the new one 7, with `FIELD_SAFE=0` 9, with `GUILD_MORE=0` 8. No single change explains it, and the 24 of
 37 are the two in three known since 2026-12-24; a small effect cannot be ruled out with so few.
+
+## 2026-12-28: The dining room was a black hole from the hall
+
+Found while taking before-and-after pictures: from inside the Guild Hall, the way into the dining room showed nothing but its lamps. `hall_doorway`.
+
+- **The balls round our own pieces were not in the game's units.** `piece_bounds` (what the camera cannot see is left out, `out_of_view`) read the positions kept as floats without the model's scale,
+  so every such ball lay by the map's corner (0, 0, 0). Whether a piece was drawn hung on whether the camera looked away from that corner. From the hall that took 38 of 57 pieces at one step of the
+  camera. In the village it changed next to nothing (one picture of 52, and that by 0.3%, on a walk to the hot springs with the view turning).
+- **A sign of such a fault:** many pieces go at one step. With the right balls they come and go one by one, and fewer are drawn where they are truly out of view (17 for 55 on coming in).
+- **Open: the camera's walls depend on what is in view.** `stage_blocks` (`mhfu_camera.cpp`) reads the stage's triangles from the model in memory, where a piece left out has no triangles: 36,804 of 165,095
+  in the lane. The camera so goes through most of the lane's houses, which then turn see-through, where it would stop at them. With all of them (`PSPRECOMP_MHFU_MAP_CULL=0`) it was pushed close to the hunter
+  in several of the same 52 pictures. Which feels better is the owner's to say.
+
+## 2026-12-28: The Great Forest
+
+The seventh map of the guild and of Pokke's gate, by the recipe above. Seen in the running game unless it says otherwise.
+
+- **The areas** are 247 (camp) to 256 by day and 257 to 266 by night. The camp leads to 248 and 253. 256 has no way in (from the exit lists, not visited), so no hunt starts there.
+  254 and 255 are the caves; 255 is the Shakalakas' (three at once), and single ones stand in 249, 250 and 251, by the quest.
+- **An area is a halfword.** At +0x29A of a monster the game reads and writes 16 bits (21 `lhu`, 5 `sh`). As a byte the night's 261 is 5. The hunters' code had it right but for one test for 255; the
+  test bot, the world module and a log line did not. And **255 is an area here**, not "none": the lighting went out in it (`light_great`), and the mark for "kept out of the field" is asked for on
+  the Snowy Mountains only.
+- **Its monsters begin at high rank.** No quest of the game has Hypnocatrice (82) or Nargacuga (81) at low rank, so a row of `guild_targets()` may have a lowest rank (`least`). Few of Pokke's hunters
+  are of high rank: at even chances a party was there 4% of the time. They are offered these two four times as often now, which makes 13% (`guild_test` prints it).
+- **No road, errand or request comes from there**: the Elder has no quest in the Great Forest, so the lane's prices do not follow it. What hunters carve there does pay them, and a high rank
+  Hypnocatrice's Sleep Sac may lie on their stall. The tables of roads, errands and requests stay at six maps (`market::kMaps`), and what is
+  read from a save is held against that number, not against the table of the maps.
+- **The gate's quest underneath** is 11005 or 11201 (day) or, once that is done, 11102 (night, two Hypnocatrices). 11005 is the first of Nekoht's there by the game's own order, so nobody meets
+  a Hypnocatrice at the gate before the game shows one. There is no gathering quest of the village's there, so a monster is always about. The place opens with the first
+  of Nekoht's quests there.
+- **Moves:** 13 of Nargacuga's and 19 of Hypnocatrice's from twelve fights. The same four fights with Nargacuga had 62 hits on the hunters while they learnt and 40 with the book.
+- **Light:** a row of its own by day, caves and night as elsewhere. No sun: tried in each area but 255 and 256, it only made a dark forest darker.
+- **A new map changes every seeded history.** The guild draws its hunts from one row of random numbers, so with two more monsters on offer the same seed sends other parties elsewhere. After adding one,
+  expect the scenes that name a monster, an item or a price to fail (here `village_prices`, `village_talk`, `village_counter`, `village_wanted`, `village_money`), look at what happened in each instead, and
+  only then change the scene: a price test must still buy what is cheaper (seed 37: thirteen Herbs at 19z leave 10z of 257z, at 20z it would be 17z). `ask_party`'s fight took longer and needed a later stop.
 
 ## 2026-12-26: Roaming without a quest
 
@@ -6595,7 +6630,7 @@ First piece of an economy: the village's hunters sell a few of their own hides, 
 the lane), in the game's own Buy list, above what the stall has anyway (`mhfu_market.cpp` the rules, `mhfu_shelf.cpp` the game's side).
 
 - **What may lie there** comes out of the game's tables: a thing on a body's carve list with 15% or more, rarity 3 at most (RARE-4 on the screen, which counts from one),
-  no flags (+4 of the item), 10,000z at most, and in none of the 22 lists the shops have (8 at 0x09B070A8, 5 at 0x09B070D0, 9 at 0x09B070F8). 36 kinds are left.
+  no flags (+4 of the item), 10,000z at most, and in none of the 22 lists the shops have (8 at 0x09B070A8, 5 at 0x09B070D0, 9 at 0x09B070F8). 36 kinds are left (37 with the Great Forest).
   The original never sells monster materials; so it is few, two of a kind, and only what the player's hunter has held before (0x0885C5CC: a bit an item,
   +0x6AC54 of the game's data). The price is the game's own, ten times what selling brings.
 - **Carve lists:** a row of 52 bytes a monster at 0x09CD90B0 (kind - 1), its first seven halfwords the body's list by rank (village low 1, high 2, G 5); the lists' addresses at

@@ -145,7 +145,7 @@ void errand_read(const std::string &tag, const std::string &line, Guild &g) {
     std::string first;
     in >> first;
     const auto good = [&](int stall, int map, int item, long long at) {
-        return stall >= 0 && stall < kStalls && map >= 0 && map < static_cast<int>(hunt_maps().size()) && errand_good(item) != nullptr && at >= 0 && at <= g.time;
+        return stall >= 0 && stall < kStalls && map >= 0 && map < static_cast<int>(market::kMaps) && errand_good(item) != nullptr && at >= 0 && at <= g.time;
     };
     if (tag == "errandover") {
         int item = 0;

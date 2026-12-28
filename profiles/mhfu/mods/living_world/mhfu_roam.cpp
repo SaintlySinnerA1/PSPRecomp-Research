@@ -55,7 +55,7 @@ struct Bringer { int kind; std::uint16_t quest; };
 struct Place {
     int map;                    // in hunt_maps(), 0 the Snowy Mountains
     const char *title;          // on the quest's page
-    std::uint16_t gathering;
+    std::uint16_t gathering;    // (none in the Great Forest: the first quest there, whose monster is always about)
     std::vector<Bringer> bringers;
     std::vector<std::uint16_t> also;   // the village's other quests there: done, they open the place too
 };
@@ -72,6 +72,8 @@ const std::vector<Place> &places() {
          {10218u, 10415u}},
         {4, "Out in the Volcano", 10301u, {{31, 10311u}, {22, 10312u}, {67, 10316u}, {17, 10411u}},
          {10313u, 10314u, 10315u, 10413u, 10506u, 10507u}},
+        // Nekoht's, all of them.
+        {6, "Out in the Great Forest", 11005u, {{82, 11005u}, {82, 11102u}, {81, 11201u}}, {}},   // 11102 by night, two of them
     };
     return all;
 }
@@ -566,7 +568,7 @@ void roam_vblank(GuestMemory &m, bool hunt, std::uint32_t hunter, const std::vec
     static std::uint32_t was = 0xFFu;
     if (state != was || vblank % 600 == 0) {
         std::string about;   // kind@area of each monster
-        for (const std::uint32_t o : monsters) about += " " + std::to_string(m.load8(o + 0x1E8u)) + "@" + std::to_string(m.load8(o + 0x29Au));
+        for (const std::uint32_t o : monsters) about += " " + std::to_string(m.load8(o + 0x1E8u)) + "@" + std::to_string(m.load16(o + 0x29Au));
         std::fprintf(stderr, "[roam] vblank %llu: quest state %u, step %d, %u s left; about:%s\n", vblank, state, static_cast<std::int16_t>(m.load16(quest + kStep)),
                      m.load32(quest + kLeft) / kSecond, about.c_str());
     }

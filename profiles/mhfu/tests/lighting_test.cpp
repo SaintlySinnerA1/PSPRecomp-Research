@@ -20,7 +20,7 @@ int main() {
     check(name(25, 7) == "another place" && name(9999, 255) == "another place", "an unknown place");
     // Never so strong that the shader's curve turns round: contrast up to 0.25 keeps it rising for each pivot.
     for (int map = 0; map < 32; ++map)
-        for (int stage = 0; stage < 256; ++stage) {
+        for (int stage = 0; stage < 267; ++stage) {
             const PlaceLight l = light_with(place_light(stage, map), {true, 2.0f, 2.0f});
             check(l.contrast >= 0 && l.contrast <= 0.25f && l.corners <= 0.5f && std::fabs(l.light) <= 0.2f && std::fabs(l.shadow) <= 0.2f && l.pivot > 0 && l.pivot < 1 && l.glow >= 0 && l.glow <= 1 && l.glow_from >= 0.5f && l.glow_from < 1, "a look out of bounds");
             float before = -1.0f;
@@ -35,10 +35,11 @@ int main() {
     check(sun(139, 0) == 38 && sun(46, 0) == 38 && sun(85, 0) == 0 && sun(66, 0) == 0, "the village's sun");
     check(sun(98, 11) == 38 && sun(97, 11) == 20 && sun(93, 11) == 0 && sun(141, 3) == 38 && sun(140, 3) == 20 && sun(144, 3) == 0 && sun(147, 3) == 0, "the sun on snow and sand");
     check(sun(110, 6) == 38 && sun(111, 6) == 20 && sun(119, 6) == 0 && sun(39, 2) == 38 && sun(38, 2) == 20 && sun(35, 2) == 0 && sun(161, 5) == 38 && sun(167, 5) == 0, "the sun in the Jungle, the Forest and the Volcano");
+    check(name(247, 30) == "the Great Forest" && name(255, 30) == "a cave" && name(257, 31) == "night" && name(264, 31) == "a cave", "the Great Forest");
     int suns = 0;
     // The soft shadows: in every place, never past what the shader takes, and as the file says.
     for (int map = 0; map < 32; ++map)
-        for (int stage = 0; stage < 256; ++stage) {
+        for (int stage = 0; stage < 267; ++stage) {
             const PlaceLight &row = place_light(stage, map);
             check(row.shade >= 50 && row.shade <= 100, "a place without its soft shadows");
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 2.0f}).shade <= 1.5f, "soft shadows too dark");

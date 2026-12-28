@@ -150,7 +150,7 @@ void nonsense() {
     Guild g = founded(5), odd = founded(6);
     const std::string text = guild_write(g);
     check(text.find("errand") == std::string::npos, "nothing to say, nothing written");
-    for (const char *line : {"errandopen 1 1 0 202 3 0 180 10", "errandopen 1 1 0 202 3 4 180 10", "errandopen 1 1 0 202 9 9 180 10", "errandopen 1 1 9 202 3 3 180 10", "errandopen -1 1 0 202 3 3 180 10", "errandopen 1 1 0 7 3 3 180 10",
+    for (const char *line : {"errandopen 1 1 0 202 3 0 180 10", "errandopen 1 1 0 202 3 4 180 10", "errandopen 1 1 0 202 9 9 180 10", "errandopen 1 1 9 202 3 3 180 10", "errandopen 1 1 6 202 3 3 180 10", "errandopen -1 1 0 202 3 3 180 10", "errandopen 1 1 0 7 3 3 180 10",
                              "errandopen 1 4 0 202 3 3 180 10", "errandopen 1 -1 0 202 3 3 180 10", "errandopen 1 1 0 202 3 3 180 99999999", "errandopen 1 1 0 202 3 3 0 10", "errandopen x", "errandopen", "errandover 5 99999999", "errandover -1 4", "errandover", "erranddone 99 0 202 4", "erranddone 1 0 202 -4", "errandwhat 1 2 3"}) {
         check(guild_read(text + line + "\n", odd) && guild_write(odd) == text, line);
     }

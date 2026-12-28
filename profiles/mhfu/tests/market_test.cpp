@@ -2,6 +2,7 @@
 
 #include "../../../tests/host_check.hpp"
 #include "mhfu_guild.hpp"
+#include "mhfu_maps.hpp"
 #include "mhfu_market.hpp"
 
 #include <algorithm>
@@ -128,10 +129,10 @@ void sales() {
     check(market_sell(g, item, 5, 2400) == there - 1 && market_left(g, item) == 0, "never more than there is");
     check(market_sell(g, item, 1, 2400) == 0, "nor from nothing");
     check(!market_lay_out(g, kNoNotes), "loading the village again brings nothing new");
-    const std::size_t left = g.market.lots.size();
+    const long long then = g.time;
     guild_pass(g, 6 * 3600, false, kQuiet);
     market_lay_out(g, kGoods);
-    check(g.market.lots.size() > left, "hunts do");
+    check(std::any_of(g.market.lots.begin(), g.market.lots.end(), [&](const MarketLot &l) { return l.from >= 0 && l.time > then; }), "hunts do");
 }
 
 // The latest sale is the last on record, also when it joins an older one; a small thing is not back at once.
@@ -198,9 +199,9 @@ void kept() {
     Guild odd;
     check(guild_read(text + "lot x y\nlot 5000 1 0 0 0\nlot 700 1 99 0 0\nmarket 0 7 1\nbrought 1 -4 0 0\nsold 1 700 0 0 0\nwant 1 99 700 1 5 0\nwant 1 0 700 9 5 0\nwant 1 0 700 1 0 0\ngot 1 0 1 1 1\n", odd) && guild_write(odd) == text, "lines without sense are passed over");
     Guild far;
-    check(guild_read(text + "lot 700 1 0 6 0\nlot 340 1 0 -1 0\nbrought 1 0 200 0\n", far), "a map this build does not have");
-    for (const MarketLot &l : far.market.lots) check(l.from < 0 || (l.map >= 0 && l.map < 6), "is one of those it has");
-    for (const MarketNote &n : far.market.notes) check(n.map >= 0 && n.map < 6, "in a note too");
+    check(guild_read(text + "lot 700 1 0 7 0\nlot 340 1 0 -1 0\nbrought 1 0 200 0\n", far), "a map this build does not have");
+    for (const MarketLot &l : far.market.lots) check(l.from < 0 || (l.map >= 0 && l.map < static_cast<int>(hunt_maps().size())), "is one of those it has");
+    for (const MarketNote &n : far.market.notes) check(n.map >= 0 && n.map < static_cast<int>(hunt_maps().size()), "in a note too");
     // Bought out many times over: still no more than fits.
     std::string many = text;
     for (int k = 0; k < 40; ++k) many += "lot " + std::to_string(700 + k) + " 1 " + std::to_string(k) + " 0 0\n";

@@ -200,25 +200,25 @@ PSPRECOMP_MHFU_ERRAND	profiles/mhfu/mods/living_world/mhfu_shelf.cpp:358
 PSPRECOMP_MHFU_ERRANDS	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:64		PSPRECOMP_MHFU_ERRANDS=0: the lane's keepers ask the player for nothing (a control).
 PSPRECOMP_MHFU_FADE	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:987		
 PSPRECOMP_MHFU_FARM_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:201		
-PSPRECOMP_MHFU_FIELD_AGAIN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1795		
-PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/mods/living_world/mhfu_field.cpp:1265		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
-PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/mods/living_world/mhfu_field.cpp:781		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
-PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/mods/living_world/mhfu_field.cpp:1732		test
-PSPRECOMP_MHFU_FIELD_END	profiles/mhfu/mods/living_world/mhfu_field.cpp:2097		
-PSPRECOMP_MHFU_FIELD_HANDS	profiles/mhfu/mods/living_world/mhfu_field.cpp:471		
-PSPRECOMP_MHFU_FIELD_HUNTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:845		
-PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/mods/living_world/mhfu_field.cpp:553		
-PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/mods/living_world/mhfu_field.cpp:450		
-PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/mods/living_world/mhfu_field.cpp:1980		
-PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/mods/living_world/mhfu_field.cpp:1769		
-PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/mods/living_world/mhfu_field.cpp:1025		
-PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1206		
-PSPRECOMP_MHFU_FIELD_SAFE	profiles/mhfu/mods/living_world/mhfu_field.cpp:533		
-PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/mods/living_world/mhfu_field.cpp:2207		0: a control
-PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:2020		
-PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/mods/living_world/mhfu_field.cpp:1235		
-PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/mods/living_world/mhfu_field.cpp:1814		
-PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/mods/living_world/mhfu_field.cpp:1926		
+PSPRECOMP_MHFU_FIELD_AGAIN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1798		
+PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/mods/living_world/mhfu_field.cpp:1267		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
+PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/mods/living_world/mhfu_field.cpp:783		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
+PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/mods/living_world/mhfu_field.cpp:1734		test
+PSPRECOMP_MHFU_FIELD_END	profiles/mhfu/mods/living_world/mhfu_field.cpp:2101		
+PSPRECOMP_MHFU_FIELD_HANDS	profiles/mhfu/mods/living_world/mhfu_field.cpp:473		
+PSPRECOMP_MHFU_FIELD_HUNTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:847		
+PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/mods/living_world/mhfu_field.cpp:555		
+PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/mods/living_world/mhfu_field.cpp:452		
+PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/mods/living_world/mhfu_field.cpp:1984		
+PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/mods/living_world/mhfu_field.cpp:1771		
+PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/mods/living_world/mhfu_field.cpp:1027		
+PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1208		
+PSPRECOMP_MHFU_FIELD_SAFE	profiles/mhfu/mods/living_world/mhfu_field.cpp:535		
+PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/mods/living_world/mhfu_field.cpp:2211		0: a control
+PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:2024		
+PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/mods/living_world/mhfu_field.cpp:1237		
+PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/mods/living_world/mhfu_field.cpp:1818		
+PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/mods/living_world/mhfu_field.cpp:1930		
 PSPRECOMP_MHFU_FIELD_WEAPON	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:294		
 PSPRECOMP_MHFU_FIRES	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:168		PSPRECOMP_MHFU_FIRES=strength[:flicker]: the light of flames and lamps, in every place.
 PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:877		
@@ -246,7 +246,7 @@ PSPRECOMP_MHFU_LIGHTING_PAIR	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:1
 PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_lighting.cpp profiles/mhfu/mods/living_world/mhfu_world.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1317	profiles/mhfu/host/mhfu_map_look.cpp profiles/mhfu/mods/living_world/mhfu_lane.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
 PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:857		
-PSPRECOMP_MHFU_MAP_CULL	profiles/mhfu/host/mhfu_map_look.cpp:481		
+PSPRECOMP_MHFU_MAP_CULL	profiles/mhfu/host/mhfu_map_look.cpp:482		
 PSPRECOMP_MHFU_MAP_LOOK	profiles/mhfu/host/mhfu_map_look.cpp:44	profiles/mhfu/host/mhfu_mods_rules.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_MARKET	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:52	profiles/mhfu/mods/living_world/mhfu_shelf.cpp	PSPRECOMP_MHFU_MARKET=0: they sell nothing (a control); 2 (test): the player knows every item.
 PSPRECOMP_MHFU_MENU_ANSWER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:726		
@@ -267,12 +267,12 @@ PSPRECOMP_MHFU_PURSES	profiles/mhfu/mods/living_world/mhfu_shelf.cpp:176
 PSPRECOMP_MHFU_PUT	profiles/mhfu/host/mhfu_adapter.cpp:1481		PSPRECOMP_MHFU_PUT=vblank:x,y,z;...: puts the hunter there (tests of places a save cannot walk to).
 PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:951		
 PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:955		
-PSPRECOMP_MHFU_QUEST_HOLD	profiles/mhfu/mods/living_world/mhfu_roam.cpp:119		
+PSPRECOMP_MHFU_QUEST_HOLD	profiles/mhfu/mods/living_world/mhfu_roam.cpp:121		
 PSPRECOMP_MHFU_QUEST_TIME	profiles/mhfu/host/mhfu_adapter.cpp:1337		PSPRECOMP_MHFU_QUEST_TIME=<seconds>: cap the quest's time left (frames at 30 per second, counting down; two copies, both kept) to test time-up failure. Found by diffing two dumps 600 vblanks apart.
-PSPRECOMP_MHFU_ROAM	profiles/mhfu/mods/living_world/mhfu_roam.cpp:130		
-PSPRECOMP_MHFU_ROAM_KEEP	profiles/mhfu/mods/living_world/mhfu_roam.cpp:124		
-PSPRECOMP_MHFU_ROAM_PLACES	profiles/mhfu/mods/living_world/mhfu_roam.cpp:291		
-PSPRECOMP_MHFU_ROAM_QUEST	profiles/mhfu/mods/living_world/mhfu_roam.cpp:268		
+PSPRECOMP_MHFU_ROAM	profiles/mhfu/mods/living_world/mhfu_roam.cpp:132		
+PSPRECOMP_MHFU_ROAM_KEEP	profiles/mhfu/mods/living_world/mhfu_roam.cpp:126		
+PSPRECOMP_MHFU_ROAM_PLACES	profiles/mhfu/mods/living_world/mhfu_roam.cpp:293		
+PSPRECOMP_MHFU_ROAM_QUEST	profiles/mhfu/mods/living_world/mhfu_roam.cpp:270		
 PSPRECOMP_MHFU_ROUND	profiles/mhfu/mods/living_world/mhfu_lane.cpp:2734		
 PSPRECOMP_MHFU_SHADE	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:162		PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
 PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17		
@@ -318,7 +318,7 @@ PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:748		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:273		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/mods/living_world/mhfu_world.cpp:663		
-PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/mods/living_world/mhfu_field.cpp:2062		
+PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/mods/living_world/mhfu_field.cpp:2066		
 PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/mods/living_world/mhfu_slots.cpp:99		PSPRECOMP_MHFU_WORLD_FRESH=1: nothing is read, every character begins with a new world.
 PSPRECOMP_MHFU_WORLD_GUILD	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:172		
 PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/mods/living_world/mhfu_world.cpp:706		

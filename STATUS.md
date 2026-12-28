@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-25*
+*Last updated: 2026-12-28*
 
 ---
 
@@ -316,8 +316,8 @@ change to shared code is checked against it.
 
 **The road to the end of MHFU** (the owner, 2026-12-25: the whole project is finished before a third game starts): play
 test and fixes at any time; attacks and shield towards the camera and a more modern camera (both built 2026-12-26,
-no lock-on); now hunters on the other maps (since 2026-12-26 six maps and fifteen monsters; the Great Forest is
-left), roaming without a quest (done 2026-12-26: by Pokke's gate to any of the six maps), an economy (first part done 2026-12-26: the hunters sell what they carve at a stall of the lane, `village_shelf`, and ask for what their armour lacks, `village_wanted`; they pay for their supplies, live on their carves and buy from each other and from what the player sells, `village_counter`, `village_money`; the lane's prices follow what they win and lose, `village_prices`; and beaten hunters leave a pack in the snow that the player can find and bring home, `pack_found`), quests that come out of the world (first kind done 2026-12-26: beaten hunters ask the player for help on the Elder's list, `ask_cleared`; second kind 2026-12-27: a keeper on the lane is out of something and asks for a few, `errand_iron`, `errand_seeds`), and cinematic lighting (on with the Living World since 2026-12-28, `lighting.ini` turns it off: colours, contrast and corners by place, a glow round fires and lava, and since 2026-12-27 soft shadows where things touch, `lighting`; more of the game's own distance fog was tried and dropped; since 2026-12-27 lamps and fires light what is near them, `fire_light`, and the sun throws real shadows in Pokke, on the farm and on hunting maps by day, `sun_shadows`, `sun_farm`, `sun_hunt`). Since 2026-12-26 each of the three characters has a Living World of its own, saved when the game saves (`slot_two`, `slot_unsaved`, `slot_saved`, `slot_new`, `slot_quick`).
+no lock-on); hunters on the other maps (done: since 2026-12-26 six maps and fifteen monsters, since 2026-12-28 the Great
+Forest too, `field_hypnoc`, `field_narga`, `field_great_night`), roaming without a quest (done 2026-12-26: by Pokke's gate to any of the hunting maps, seven since 2026-12-28, `roam_great`), an economy (first part done 2026-12-26: the hunters sell what they carve at a stall of the lane, `village_shelf`, and ask for what their armour lacks, `village_wanted`; they pay for their supplies, live on their carves and buy from each other and from what the player sells, `village_counter`, `village_money`; the lane's prices follow what they win and lose, `village_prices`; and beaten hunters leave a pack in the snow that the player can find and bring home, `pack_found`), quests that come out of the world (first kind done 2026-12-26: beaten hunters ask the player for help on the Elder's list, `ask_cleared`; second kind 2026-12-27: a keeper on the lane is out of something and asks for a few, `errand_iron`, `errand_seeds`), and cinematic lighting (on with the Living World since 2026-12-28, `lighting.ini` turns it off: colours, contrast and corners by place, a glow round fires and lava, and since 2026-12-27 soft shadows where things touch, `lighting`; more of the game's own distance fog was tried and dropped; since 2026-12-27 lamps and fires light what is near them, `fire_light`, and the sun throws real shadows in Pokke, on the farm and on hunting maps by day, `sun_shadows`, `sun_farm`, `sun_hunt`). Since 2026-12-26 each of the three characters has a Living World of its own, saved when the game saves (`slot_two`, `slot_unsaved`, `slot_saved`, `slot_new`, `slot_quick`).
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.
@@ -366,7 +366,8 @@ left), roaming without a quest (done 2026-12-26: by Pokke's gate to any of the s
    near by in the hall (`village_newcomer`, `hall_list`; play test open).
    The hall's south side opens into a dining room with a hearth, three tables, a
    kitchen with two Felynes, and the way out (2026-12-23, the owner's idea;
-   the player can sit at its tables and comes in by its door; `hall_room`, `hall_cook`, `hall_seat`, play test open).
+   the player can sit at its tables and comes in by its door; `hall_room`, `hall_cook`, `hall_seat`; seen from the hall again
+   since 2026-12-28, `hall_doorway`: it was left out of the picture by mistake; play test open).
 5. **Controls:** the leftovers are done (2026-12-24: wheel and 1-4 for items,
    gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
    box; 2026-12-25: a click takes the row or language under it, and the view goes

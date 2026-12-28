@@ -54,7 +54,7 @@ bool where(int &stage, int &map) {
     if (game < 0x08800000u || game >= 0x0A000000u - kMap - 1u) return false;
     stage = m.load16(game + kStage);
     map = m.load8(game + kMap);
-    return stage != 0 && stage != 0xFF;
+    return stage != 0 && (stage != 0xFF || map == 30);   // 255 is an area of the Great Forest by day
 }
 
 // False: not known, or not from above.

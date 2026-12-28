@@ -71,13 +71,16 @@ int next_set(const GuildHunter &h) {
             if (h.parts[static_cast<std::size_t>(s)] >= kPartsForSet && set_level(s) > set_level(h.set) && set_level(s) > set_level(best)) best = s;
     return best;
 }
+// A monster the game has from high rank up only is offered so many times as often: few of
+// Pokke's hunters are up to one, and the Great Forest would lie empty (guild_test prints how long).
+constexpr std::size_t kForTheBest = 4;
 // How many of the monsters there are for this guild.
 int monsters(const Guild &g) { return g.more ? kGuildMonsters : kFirstMonsters; }
 // What one who has hunted for years already has, by its gear.
 void old_set(const Guild &g, GuildHunter &h) {
     if (!wants_sets(h) || h.armour < 6) return;
     std::vector<int> fits;
-    for (int s = 0; s < 3 * monsters(g); ++s) if (set_level(s) <= h.armour && set_level(s) > h.armour - 7) fits.push_back(s);
+    for (int s = 0; s < 3 * monsters(g); ++s) if (s % 3 >= guild_targets()[static_cast<std::size_t>(s / 3)].least && set_level(s) <= h.armour && set_level(s) > h.armour - 7) fits.push_back(s);
     if (!fits.empty()) h.set = fits[(h.look >> 9) % fits.size()];
 }
 
@@ -143,8 +146,9 @@ struct Pass {
         std::pair<int, int> easiest{0, 0};
         for (int rank = 0; rank < 3; ++rank)
             for (std::size_t t = 0; t < static_cast<std::size_t>(monsters(g)); ++t) {
+                if (rank < targets[t].least) continue;
                 const int at = rank * kRankLevels + targets[t].level;
-                if (at <= most && at >= level - 3) open.push_back({static_cast<int>(t), rank});
+                if (at <= most && at >= level - 3) open.insert(open.end(), targets[t].least > 0 ? kForTheBest : 1u, {static_cast<int>(t), rank});
                 if (std::abs(at - level) < nearest) { nearest = std::abs(at - level); easiest = {static_cast<int>(t), rank}; }
             }
         const auto pick = open.empty() ? easiest : open[static_cast<std::size_t>(between(g, 0, static_cast<int>(open.size()) - 1))];
@@ -387,6 +391,9 @@ const std::vector<GuildTarget> &guild_targets() {
         {"Gravios", "Gravios", "Gravios", 17, {4, 3}, 8, 38, "When a Gravios opens its mouth, be anywhere but in front of it. And bring Cool Drinks."},
         {"Rathian", "Rathian", "Rathian", 1, {5}, 5, 30, "A Rathian swings that tail right over her own head. It's poisoned, so don't stand there."},
         {"Rathalos", "Rathalos", "Rathalos", 11, {5}, 7, 34, "A Rathalos rarely stays on the ground. Bring Flash Bombs and he'll come down soon enough."},
+        // Since 2026-12-28: the Great Forest's own. No quest of the game's has either at low rank.
+        {"Hypnocatrice", "Hypno", "Hypno", 82, {6}, 3, 26, "A Hypnocatrice breathes sleep at you. Doze off in front of it and you'll wake up in the cart.", 1},
+        {"Nargacuga", "Nargacuga", "Narga", 81, {6}, 8, 38, "A Nargacuga is behind you before you've turned around. When its tail goes up, jump aside!", 1},
     };
     static_assert(kFirstMonsters < kGuildMonsters);
     return all;

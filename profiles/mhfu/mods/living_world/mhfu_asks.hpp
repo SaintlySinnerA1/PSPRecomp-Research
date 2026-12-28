@@ -31,7 +31,7 @@ struct Asks {
     bool on{false};                     // PSPRECOMP_MHFU_WORLD_QUESTS; not saved
     bool shown{false};                  // the open one is on this character's list; not saved
     std::vector<AskLoss> heard;         // low rank, told, nobody has won there since: one for each pair
-    std::array<long long, 6> won_at{-1, -1, -1, -1, -1, -1};   // the last hunt won there, by a party (as told) or the player; by hunt_maps()
+    std::array<long long, 6> won_at{-1, -1, -1, -1, -1, -1};   // the last hunt won there, by a party (as told) or the player; by hunt_maps(), the first six: the Elder has no quest in the Great Forest
     AskLoss open;                       // target -1: none
     int last_map{-1}, last_target{-1};  // of the one before: not the same twice in a row
     long long over_at{-1};              // when that ended, -1 never

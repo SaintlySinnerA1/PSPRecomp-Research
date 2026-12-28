@@ -119,6 +119,7 @@ void maps_hold() {
     check(map_toward_camp(144) == 147 && map_toward_camp(50) == 147 && map_toward_camp(48) == 143, "the Desert's camp leads to 144, but there is no exit back");
     check(map_of(120) == 2 && map_of(4) == 2 && map_toward_camp(26) == 115, "the Jungle, by night too");
     check(map_of(69) == 3 && map_by_day(75) == 160 && map_toward_camp(73) == 157 && map_toward_camp(44) == 151, "the Swamp too");
+    check(map_of(247) == 6 && map_of(256) == 6 && map_by_day(262) == 252 && map_toward_camp(255) == 254 && map_toward_camp(254) == 253 && map_toward_camp(263) == 247, "the Great Forest, by night ten further on");
     check(guild_targets().size() == static_cast<std::size_t>(kGuildMonsters), "as many monsters as places for their parts");
     check(guild_a("Khezu") == "a Khezu" && guild_a("Iodrome") == "an Iodrome", "a and an");
     for (const GuildTarget &t : guild_targets()) {
@@ -474,6 +475,7 @@ void several_maps() {
                 check(std::find(maps.begin(), maps.end(), map) != maps.end(), "a hunt is where its monster lives");
                 now.insert(map);
                 if (p.hunt.started == g.time) ++hunts[{p.hunt.target, map}];
+                check(p.hunt.rank >= guild_targets()[static_cast<std::size_t>(p.hunt.target)].least, "and nobody hunts what the game does not have at that rank");
                 if (map == 2) { ++texts; check(guild_hunt_text(p.hunt).find("Jungle") != std::string::npos, "and is called by that place"); }
             }
             for (const int map : now) ++out[map];
@@ -488,6 +490,7 @@ void several_maps() {
     for (std::size_t t = 0; t < guild_targets().size(); ++t)
         for (const int map : guild_targets()[t].maps) check(hunts[{static_cast<int>(t), map}] > 0 || guild_targets()[t].level > 7, "each of its maps has its turn");
     check(out[3] > 0, "and in the Swamp");
+    check(out[6] > 0, "and in the Great Forest");
     check(texts > 0 && elsewhere > 0, "some were in the Jungle");
     for (const auto &[map, n] : out) std::printf("%s: a party there %lld%% of the time\n", guild_map_name(map), 100 * n / ticks);
 }

@@ -192,9 +192,12 @@ void no_news_by_price() {
                 const bool won = p.won;
                 const long long ended = p.due - guild::kNewsFor;
                 check(ended <= g.time, "it is over");
+                const std::string now = roads();
                 guild_told(g, p.id);
+                if (map >= static_cast<int>(kMaps)) { check(roads() == now, "the Great Forest has no road to the lane"); ++told; continue; }
                 const MarketRoad &r = g.market.roads[static_cast<std::size_t>(map)];
-                check(won ? r.lost_at >= ended || std::find(r.won.begin(), r.won.end(), ended) != r.won.end() : r.lost_at >= ended, "told, it is known by the day it happened");
+                const bool late = r.won.size() == 3u && r.won.front() > ended;   // three later ones are known already, and no more count
+                check(won ? late || r.lost_at >= ended || std::find(r.won.begin(), r.won.end(), ended) != r.won.end() : r.lost_at >= ended, "told, it is known by the day it happened");
                 ++told;
             }
             guild_pass(g, 1800, false, kQuiet);

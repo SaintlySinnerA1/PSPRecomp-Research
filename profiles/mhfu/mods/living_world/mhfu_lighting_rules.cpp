@@ -26,6 +26,7 @@ constexpr PlaceLight kJungle{"the Jungle", 4, -2, 8, 0.40f, 8, 15, 0.85f, 0, 8, 
 constexpr PlaceLight kSwamp{"the Swamp", 0, -3, 8, 0.45f, -4, 15, 0.85f, 0, 8, 100, 90};
 constexpr PlaceLight kVolcano{"the Volcano", 8, 3, 8, 0.30f, 5, 60, 0.65f, 0.6f, 8, 100, 110};
 constexpr PlaceLight kForest{"the Forest and Hills", 5, -2, 8, 0.40f, 7, 15, 0.85f, 0, 8, 100, 80};
+constexpr PlaceLight kGreat{"the Great Forest", 6, 0, 6, 0.40f, 6, 15, 0.85f, 0, 8, 100, 80};   // dark by itself, under its leaves
 constexpr PlaceLight kNight{"night", -3, -4, 3, 0.15f, 0, 30, 0.80f, 0, 4, 80, 130};
 constexpr PlaceLight kCave{"a cave", -2, -4, 5, 0.30f, 0, 25, 0.80f, 0, 10, 90, 120};
 constexpr PlaceLight kOther{"another place", 0, -2, 6, 0.40f, 2, 10, 0.85f, 0, 6, 80, 60};
@@ -52,13 +53,15 @@ const PlaceLight &row_of(int stage, int map) {
     case 18: return among(stage, {68, 69, 73}) ? kCave : kNight;
     case 20: return among(stage, {22, 23, 26}) ? kCave : kNight;
     case 21: return among(stage, {101, 102, 103}) ? kSnowCave : kNight;
+    case 30: return among(stage, {254, 255}) ? kCave : kGreat;
+    case 31: return among(stage, {264, 265}) ? kCave : kNight;
     default: return kOther;
     }
 }
 
 // How dark the shade of the sun is. Under an open sky, all of it; between cliffs and under
 // clouds, where most of the ground lies in the shade or the light is soft, half. None by night,
-// in caves, under a roof of leaves, in the Swamp's rain and the Volcano's smoke: there it only
+// in caves, under a roof of leaves (all of the Great Forest), in the Swamp's rain and the Volcano's smoke: there it only
 // made all of it darker. (Each area seen with and without, 2026-12-27.)
 float sun_of(int stage, int map) {
     constexpr float kOpen = 38, kHalf = 20;

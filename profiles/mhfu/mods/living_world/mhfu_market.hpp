@@ -37,7 +37,8 @@ constexpr int kMostWanted = 3;          // pieces on a note
 constexpr int kWantFor = 4 * 3600;      // so long a note hangs
 constexpr int kWantPays = 2;            // times what a shop pays
 constexpr int kDealEvery = 3600;        // so long after one bought something there does the next
-constexpr std::size_t kMaps = 6;        // hunt_maps()
+constexpr std::size_t kMaps = 6;        // the first of hunt_maps(): the roads the stalls' own wares come by. The Great Forest has
+                                        // none; what hunters carve there can still lie on the counter
 constexpr int kRoadFor = 150 * 60;      // so long a hunt that was won keeps a road busy
 constexpr int kRoadOff[4] = {0, 5, 10, 20};   // percent, by such hunts since the last that was lost there
 }  // namespace market

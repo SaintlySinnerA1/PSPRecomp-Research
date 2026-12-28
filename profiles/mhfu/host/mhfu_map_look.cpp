@@ -463,7 +463,8 @@ std::vector<std::array<float, 4>> piece_bounds(const Bytes &model, const std::ve
         float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
         for (std::size_t v = vat; v + each <= end; v += each)
             for (std::size_t k = 0; k < 3u; ++k) {
-                const float q = floats ? rf(model, v + 8u + 4u * k) : static_cast<float>(static_cast<std::int16_t>(r16(model, v + 6u + 2u * k))) / 32768.0f * rf(model, 0x10u + 4u * k);
+                // Both are in the model's own scale, the floats too.
+                const float q = rf(model, 0x10u + 4u * k) * (floats ? rf(model, v + 8u + 4u * k) : static_cast<float>(static_cast<std::int16_t>(r16(model, v + 6u + 2u * k))) / 32768.0f);
                 lo[k] = std::min(lo[k], q);
                 hi[k] = std::max(hi[k], q);
             }

@@ -54,7 +54,7 @@ constexpr std::size_t kGoneKept = 200;    // in the guild's list; the oldest go 
 // background sees whether the player helps, watches or goes).
 enum class Company { None, Watched, Helped, Left };
 
-constexpr int kGuildMonsters = 15, kFirstMonsters = 6;   // in guild_targets(); the first of them, before 2026-12-26
+constexpr int kGuildMonsters = 17, kFirstMonsters = 6;   // in guild_targets(); the first of them, before 2026-12-26
 
 // What a hunter remembers of its last hunt, to talk about (mhfu_talk.hpp).
 struct GuildMemory {
@@ -196,6 +196,7 @@ struct GuildTarget {
     int level;       // within a rank
     int work;        // minutes for one even hunter
     const char *advice;   // what hunters say of it: the game's own monster behaves so
+    int least{0};         // the lowest rank the game has it at: 1 high
 };
 const std::vector<GuildTarget> &guild_targets();   // the save has their numbers: new ones only at the end
 std::string guild_a(const std::string &name);      // "a Khezu", "an Iodrome"

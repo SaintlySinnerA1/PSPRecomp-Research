@@ -136,7 +136,7 @@ MarketGoods read_goods(const GuestMemory &m) {
     };
     const std::vector<GuildTarget> &targets = guild_targets();
     for (std::size_t t = 0; t < targets.size(); ++t)
-        for (int rank = 0; rank < 3; ++rank) {
+        for (int rank = targets[t].least; rank < 3; ++rank) {
             const std::uint32_t list = m.load16(kBodies + 52u * static_cast<std::uint32_t>(targets[t].kind - 1) + 2u * static_cast<std::uint32_t>(kRankColumn[rank]));
             if (list >= 1088u) continue;
             std::vector<std::pair<int, int>> carves;

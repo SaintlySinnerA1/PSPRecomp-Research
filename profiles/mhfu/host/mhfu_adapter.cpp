@@ -101,7 +101,7 @@ constexpr std::uint32_t kMonsterHp = 0x2E4u;
 constexpr std::uint32_t kMonsterPosition = 0x40u;     // x, y, z floats (+0x5D0: where it was last hit)
 constexpr std::uint32_t kMonsterCarves = 0x54Fu;     // byte: carves left (Popo: 3 -> 1, then removed)
 constexpr std::uint32_t kMonsterKind = 0x1E8u;       // byte: Popo 0x46
-constexpr std::uint32_t kMonsterArea = 0x29Au;       // byte: the stage it is in (area_id numbering); big monsters move between areas
+constexpr std::uint32_t kMonsterArea = 0x29Au;       // halfword: the stage it is in (area_id numbering; the Great Forest by night is over 255); big monsters move between areas
 // The current area's collision ("HITS" block + 8) while a quest runs.
 constexpr std::uint32_t kHitsPointer = 0x09D19A94u;
 // The area's wall mesh: a second HITS block of the same layout (nearly all
@@ -1265,7 +1265,7 @@ public:
                 const auto at = [&](std::uint32_t o) { return std::bit_cast<float>(m.aot_load32(o)); };
                 float nearest = 1.0e9f, side = 0.0f;
                 for (const std::uint32_t o : monster_objects(m)) {
-                    if (m.aot_load8(o + kMonsterArea) != m.aot_load8(hunter + kMonsterArea)) continue;
+                    if (m.aot_load16(o + kMonsterArea) != m.aot_load16(hunter + kMonsterArea)) continue;
                     const float x = at(o + kMonsterPosition) - at(hunter + kMonsterPosition), z = at(o + kMonsterPosition + 8u) - at(hunter + kMonsterPosition + 8u);
                     if (std::hypot(x, z) >= nearest) continue;
                     nearest = std::hypot(x, z);
@@ -1406,7 +1406,7 @@ public:
                 for (const std::uint32_t monster : monster_objects(m)) {
                     const int kind = m.aot_load8(monster + kMonsterKind);
                     if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) continue;
-                    const int there = m.aot_load8(monster + kMonsterArea);
+                    const int there = m.aot_load16(monster + kMonsterArea);
                     static std::map<std::uint32_t, std::uint32_t> pulled;  // monster -> overlay change it was pulled in
                     if (there == here) {
                         const float dx = std::bit_cast<float>(m.aot_load32(monster + kMonsterPosition)) -
@@ -1418,7 +1418,7 @@ public:
                             continue;
                         pulled[monster] = mhfu::overlay_changes();
                     }
-                    m.aot_store8(monster + kMonsterArea, static_cast<std::uint8_t>(here));
+                    m.aot_store16(monster + kMonsterArea, static_cast<std::uint16_t>(here));
                     for (std::uint32_t i = 0; i < 3u; ++i)
                         m.aot_store32(monster + kMonsterPosition + i * 4u,
                                       m.aot_load32(hunter + kHunterPosition + i * 4u));
@@ -1552,7 +1552,7 @@ public:
                               f(monster + kMonsterPosition + 8u)};
             actor.hp = static_cast<std::int16_t>(m.aot_load16(monster + kMonsterHp));
             actor.carves_left = m.aot_load8(monster + kMonsterCarves);
-            actor.area = m.aot_load8(monster + kMonsterArea);
+            actor.area = m.aot_load16(monster + kMonsterArea);
             out.push_back(actor);
         }
         return true;

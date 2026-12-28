@@ -52,7 +52,7 @@ using psprecomp::GuestMemory;
 constexpr std::uint32_t kMonsterHp = 0x2E4u;        // int16
 constexpr std::uint32_t kMonsterPosition = 0x40u;   // x, y, z floats in the monster's area
 constexpr std::uint32_t kMonsterKind = 0x1E8u;      // byte
-constexpr std::uint32_t kMonsterArea = 0x29Au;      // byte: stage numbering
+constexpr std::uint32_t kMonsterArea = 0x29Au;      // halfword: stage numbering
 constexpr std::uint32_t kHunterPosition = 0x80u;    // x, y, z floats
 constexpr std::uint32_t kSlainCounts = 0x09A0619Cu; // u16 per kind, this quest
 constexpr std::size_t kKinds = 90u;                 // of them
@@ -70,7 +70,7 @@ constexpr int kLargeMinHp = 100;  // the training Giadrome has 240
 // A monster whose area byte holds an area no hunter can be in is out of the
 // field: not drawn, not hit, not found (runs hide2A/hide3A against controls,
 // LEARNINGS 2026-12-19 "Living World, milestone 02"). Written every vblank.
-constexpr std::uint8_t kOutOfField = 255;
+constexpr std::uint16_t kOutOfField = 255;   // a real area only in the Great Forest, where this module has no region
 constexpr int kIceBlock = 29;           // in the monster list, not an animal
 constexpr std::uint64_t kCensusVblanks = 150;  // counting a newly seen area's animals
 
@@ -189,13 +189,13 @@ bool has_dead(const Region &r, int kind) {
 
 void read_object(GuestMemory &m, std::uint32_t object, Individual &i) {
     i.hp = static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp));
-    i.area = m.aot_load8(object + kMonsterArea);
+    i.area = m.aot_load16(object + kMonsterArea);
     for (int k = 0; k < 3; ++k) i.pos[k] = load_float(m, object + kMonsterPosition + 4u * static_cast<std::uint32_t>(k));
 }
 
 void write_object(GuestMemory &m, std::uint32_t object, const Individual &i) {
     m.aot_store16(object + kMonsterHp, static_cast<std::uint16_t>(static_cast<std::int16_t>(i.hp)));
-    m.aot_store8(object + kMonsterArea, static_cast<std::uint8_t>(i.area));
+    m.aot_store16(object + kMonsterArea, static_cast<std::uint16_t>(i.area));
     for (int k = 0; k < 3; ++k) store_float(m, object + kMonsterPosition + 4u * static_cast<std::uint32_t>(k), i.pos[k]);
 }
 
@@ -388,7 +388,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                     continue;
                 }
             }
-            m.aot_store8(object + kMonsterArea, kOutOfField);
+            m.aot_store16(object + kMonsterArea, kOutOfField);
             continue;
         }
         auto bound = w.bound.find(object);
@@ -398,7 +398,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
             if (hp < kLargeMinHp) continue;
             if (!w.spawns.count(kind)) {
                 SpawnPoint s;
-                s.area = m.aot_load8(object + kMonsterArea);
+                s.area = m.aot_load16(object + kMonsterArea);
                 for (int k = 0; k < 3; ++k) s.pos[k] = load_float(m, object + kMonsterPosition + 4u * static_cast<std::uint32_t>(k));
                 w.spawns[kind] = s;
                 if (!camp_area(s.area) && s.area != kOutOfField) ecology_learn(w.eco, kind, s.area, s.pos);
@@ -415,7 +415,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                 if (!taken) { known = &i; break; }
             }
             if (known != nullptr) {
-                const int game_area = m.aot_load8(object + kMonsterArea);
+                const int game_area = m.aot_load16(object + kMonsterArea);
                 if (known->max_hp > 0 && known->max_hp != hp) known->hp = std::max(1, hp * known->hp / known->max_hp);
                 known->max_hp = hp;
                 if (known->area < 0 || night_area(known->area) != night_area(game_area)) {
@@ -433,7 +433,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                 // This region's animal of that kind died: the game's new one
                 // does not come in (no free respawn).
                 w.kept_out[object] = kind;
-                m.aot_store8(object + kMonsterArea, kOutOfField);
+                m.aot_store16(object + kMonsterArea, kOutOfField);
                 const char *name = kind_name(kind);
                 note(m, std::string(name != nullptr ? name : "kind " + std::to_string(kind)) + " of " + here.name +
                             " is dead: none in the field here");
@@ -523,7 +523,7 @@ void travel(const WorldFrame &f, int to) {
         if (static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) <= 0) spent.push_back(object);
     for (const std::uint32_t object : spent) {
         if (std::find(f.monsters.begin(), f.monsters.end(), object) == f.monsters.end()) continue;
-        m.aot_store8(object + kMonsterArea, kOutOfField);
+        m.aot_store16(object + kMonsterArea, kOutOfField);
         kinds.erase(object);
         std::fprintf(stderr, "[world] object 0x%08X is dead or caught: it stays behind\n", object);
     }
@@ -536,7 +536,7 @@ void travel(const WorldFrame &f, int to) {
             if (i.kind == kind && i.alive && !used.count(i.id)) { pick = &i; break; }
         if (pick == nullptr && has_dead(dest, kind)) {
             kept_out[object] = kind;
-            m.aot_store8(object + kMonsterArea, kOutOfField);
+            m.aot_store16(object + kMonsterArea, kOutOfField);
             const char *name = kind_name(kind);
             note(m, std::string(name != nullptr ? name : "kind " + std::to_string(kind)) + " of " + dest.name +
                         " is dead: none in the field here");
@@ -609,7 +609,7 @@ void census(GuestMemory &m, const WorldFrame &f, std::uint64_t vblank) {
         const int kind = m.aot_load8(object + kMonsterKind);
         if (!small_kind(kind) || kind == kIceBlock) continue;
         if (static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) <= 0) continue;
-        const int area = m.aot_load8(object + kMonsterArea);
+        const int area = m.aot_load16(object + kMonsterArea);
         if (area == f.area) visible[kind].push_back(object);
         else if (area == kOutOfField && w.held_small.count(object)) held[kind].push_back(object);
     }
@@ -636,13 +636,13 @@ void census(GuestMemory &m, const WorldFrame &f, std::uint64_t vblank) {
         int out = 0;
         for (int k = allowed; k < seen; ++k) {
             const std::uint32_t object = visible[kind][static_cast<std::size_t>(k)];
-            m.aot_store8(object + kMonsterArea, kOutOfField);
+            m.aot_store16(object + kMonsterArea, kOutOfField);
             w.held_small.insert(object);
             ++out;
         }
         for (int k = 0; k < allowed - seen && k < static_cast<int>(held[kind].size()); ++k) {
             const std::uint32_t object = held[kind][static_cast<std::size_t>(k)];
-            m.aot_store8(object + kMonsterArea, static_cast<std::uint8_t>(f.area));
+            m.aot_store16(object + kMonsterArea, static_cast<std::uint16_t>(f.area));
             w.held_small.erase(object);
         }
         const int now_held = static_cast<int>(held[kind].size()) + out - std::min(std::max(0, allowed - seen), static_cast<int>(held[kind].size()));
@@ -722,7 +722,7 @@ void test_actions(GuestMemory &m, const std::vector<std::uint32_t> &monsters, st
             } else if (std::strcmp(what, "kill") == 0) {
                 // One live monster of kind K in the hunter's field gets HP 0.
                 for (const std::uint32_t object : monsters)
-                    if (m.aot_load8(object + kMonsterKind) == value && m.aot_load8(object + kMonsterArea) != kOutOfField &&
+                    if (m.aot_load8(object + kMonsterKind) == value && m.aot_load16(object + kMonsterArea) != kOutOfField &&
                         static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) > 0) {
                         m.aot_store16(object + kMonsterHp, 0u);
                         std::fprintf(stderr, "[world] test: a kind %d monster's HP set to 0\n", value);
@@ -741,7 +741,7 @@ void test_actions(GuestMemory &m, const std::vector<std::uint32_t> &monsters, st
         if (*p == ';') ++p;
     }
     for (const std::uint32_t object : monsters)
-        if (hidden.count(m.aot_load8(object + kMonsterKind))) m.aot_store8(object + kMonsterArea, static_cast<std::uint8_t>(hide_area));
+        if (hidden.count(m.aot_load8(object + kMonsterKind))) m.aot_store16(object + kMonsterArea, static_cast<std::uint16_t>(hide_area));
 }
 
 constexpr float kW = 480.0f, kH = 272.0f;
@@ -969,7 +969,7 @@ void world_vblank(const WorldFrame &f) {
         for (const std::uint32_t object : f.monsters)
             std::fprintf(stderr, "[world] monster %08X kind %d hp %d area %d at (%.0f, %.0f) (hunter in %d at %.0f, %.0f)\n", object,
                          m.aot_load8(object + kMonsterKind), static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)),
-                         m.aot_load8(object + kMonsterArea), load_float(m, object + kMonsterPosition), load_float(m, object + kMonsterPosition + 8u),
+                         m.aot_load16(object + kMonsterArea), load_float(m, object + kMonsterPosition), load_float(m, object + kMonsterPosition + 8u),
                          f.area, load_float(m, f.hunter + kHunterPosition), load_float(m, f.hunter + kHunterPosition + 8u));
 
     if (pressed(VK_F7)) w.inspector = !w.inspector;

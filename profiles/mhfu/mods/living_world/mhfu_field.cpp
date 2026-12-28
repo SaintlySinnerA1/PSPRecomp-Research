@@ -149,6 +149,8 @@ float girth(int kind) {
         case 1: case 11: return 280.0f;
         case 17: return 340.0f;
         case 52: return 240.0f;
+        case 82: return 230.0f;
+        case 81: return 320.0f;
         default: return 200.0f;
     }
 }
@@ -915,7 +917,7 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
         for (const std::uint32_t o : f.monsters) {
             if (m.load8(o + kObjKind) != kind || g_known[o] < 120 || health_of(m, o) <= 0) continue;
             if (std::find(f.captured.begin(), f.captured.end(), o) != f.captured.end()) continue;
-            if (hunts_kept_apart() && m.load8(o + kObjArea) == 255u) continue;   // kept out of the field: this region's is dead
+            if (hunts_kept_apart() && map == 0 && m.load16(o + kObjArea) == 255u) continue;   // kept out of the field: this region's is dead (255 is an area of the Great Forest)
             if (std::any_of(g_parties.begin(), g_parties.end(), [&](const PartyHere &q) { return q.monster == o; })) continue;
             here.monster = o;
             here.full = all_health(m, o);
@@ -986,7 +988,7 @@ void share_hunt(GuestMemory &m, const WorldFrame &f, Guild &g) {
         }
         h.health = here.health = std::clamp((hp * guild::kFull + here.full - 1) / here.full, 1, guild::kFull);
         const int area = m.load16(here.monster + kObjArea);
-        if (map_of(area) < 0 || area == here.area) continue;
+        if (map_of(area) < 0 || map_of(area) != map_of(f.area) || area == here.area) continue;   // (255: kept out of the field, but an area of the Great Forest)
         if (here.area >= 0) {
             h.found_at = g.time + (g_soon ? 3 : between(15, 45));
             std::fprintf(stderr, "[field] party %d: its monster goes from area %d to %d\n", here.party, here.area, area);
@@ -1775,6 +1777,7 @@ void test_party(Guild &g) {
     p.state = PartyState::Out;
     p.hunt = GuildHunt{};
     p.hunt.target = target;
+    p.hunt.rank = guild_targets()[static_cast<std::size_t>(target)].least;
     p.hunt.area = area;
     p.hunt.health = std::clamp(health, 1, guild::kFull);
     p.hunt.started = p.hunt.found_at = g.time;
@@ -1800,6 +1803,7 @@ void test_again(Guild &g) {
     p.state = PartyState::Out;
     p.hunt = GuildHunt{};
     p.hunt.target = target;
+    p.hunt.rank = guild_targets()[static_cast<std::size_t>(target)].least;
     p.hunt.area = area;
     p.hunt.health = guild::kFull;
     p.hunt.started = p.hunt.found_at = g.time;

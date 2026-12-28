@@ -140,7 +140,9 @@ clock, save and F7 list in `mods/living_world/mhfu_guild_host.cpp`:
   while the game is off;
 - a party picks a monster of about its gear's level, now and then one too
   strong. The monsters and the maps each lives on are `guild_targets()`, the maps
-  `hunt_maps()`; since 2026-12-26 there are six maps and fifteen monsters
+  `hunt_maps()`; since 2026-12-26 there are six maps and fifteen monsters,
+  since 2026-12-28 the Great Forest with Hypnocatrice and Nargacuga, which are
+  hunted at high rank and above only (a party near the top of low rank may try a Hypnocatrice now and then)
   (`PSPRECOMP_MHFU_GUILD_MORE=0`: the first six monsters, on the Snowy Mountains
   and the Desert only);
 - it finds the monster, fights, loses it when it moves along the map's own
@@ -224,7 +226,7 @@ their words. `mods/living_world/mhfu_talk.cpp`; `PSPRECOMP_MHFU_VILLAGE_TALK=0` 
 ## Milestone 04, second part: a party in the field (2026-12-23)
 
 **Behaviour.** On a quest in the Snowy Mountains, the Desert, the Jungle, the
-Swamp, the Volcano or Forest and Hills (the last four since 2026-12-26), the parties that are out there are there too (`mods/living_world/mhfu_field.cpp`):
+Swamp, the Volcano, Forest and Hills (the last four since 2026-12-26) or the Great Forest (since 2026-12-28), the parties that are out there are there too (`mods/living_world/mhfu_field.cpp`):
 
 - **Their monster is on your quest** when it is of the same kind. There is one
   state of the fight then: its health starts at what they left of it, and where
