@@ -3088,7 +3088,8 @@ void run_hunt() {
         if (display_vblank_index < area_since + 120u) return true;  // the area is still loading
         // PSPRECOMP_HUNT_WAIT_AREA=N: a target that keeps changing areas is not
         // chased but waited for in one it passes (MHFU's Iodrome, 2026-12-27).
-        if (wait_area > 0 && to >= 0) {
+        // Without a target the hunter goes there too, to look at the area.
+        if (wait_area > 0) {
             if (here == wait_area) return true;
             to = wait_area;
         }
@@ -3200,7 +3201,14 @@ void run_hunt() {
             static const bool warp = parse_environment_u64("PSPRECOMP_HUNT_WARP") != 0u && host::game().has(host::kCapTeleport);
             static std::uint64_t warped_for = ~0ull;
             const std::uint64_t warp_key = (area_since << 16u) ^ static_cast<std::uint32_t>(heading_to);
-            if (warp && warped_for != warp_key && host::game().teleport({gx, me[1] + 30.0f, gz})) {
+            // On its own ground: the way to MHFU's Desert 145 lies on a ledge 540 up.
+            const auto ground_there = [&] {
+                std::uint64_t revision = 0u;
+                bool changed = false;
+                host::Vec3 at;
+                return nav_grid(revision, changed).snap({gx, me[1], gz}, 0.0f, at) ? at.y : me[1];
+            };
+            if (warp && warped_for != warp_key && host::game().teleport({gx, ground_there() + 30.0f, gz})) {
                 warped_for = warp_key;
                 std::cerr << "[hunt] vblank=" << display_vblank_index << " warped to the exit to " << heading_to << " at (" << gx << ","
                           << gz << ")\n";

@@ -169,7 +169,7 @@ Smooth SmoothPS(float4 position : SV_Position) {
     const float3 p = place(position.xy, w);
     float3 n = normalize(cross(along(at, position.xy, int2(0, 1), w), along(at, position.xy, int2(1, 0), w)));
     if (dot(n, p) > 0.0) n = -n;
-    return of(float4(light0.w > 0.0 ? lit(p, n) : 0.0, sum / all), smoothstep(-0.05, 0.35, dot(n, to_sun.xyz)));
+    return of(float4(light0.w > 0.0 ? lit(p, n) : 0.0, sum / all), smoothstep(-0.05, 0.2, dot(n, to_sun.xyz)));
 }
 // How much of the sun comes to a point: what stands between, softly over the points round it.
 float through_map(Texture2D<float> map, float3 at, float size) {
@@ -183,9 +183,9 @@ float3 sun_at(float2 position, float w, float turned) {
     const float4 p = float4((ndc.x * back.x + back.y) * w, (ndc.y * back.z + back.w) * w, -w, 1.0);
     const float3 a = float3(dot(far_map[0], p), dot(far_map[1], p), dot(far_map[2], p)), b = float3(dot(near_map[0], p), dot(near_map[1], p), dot(near_map[2], p));
     // What faces away from the sun gets less of the shade: the game's own colours have some there.
-    // And nothing far off: the mountains and the painted sky have their light in them.
-    const float shut_out = (1.0 - turned * min(through_map(far_sun, a, 4096.0), through_map(near_sun, b, 2048.0))) * lerp(0.6, 1.0, turned);
-    return lerp(lerp(sun_light.rgb, sun_dark.rgb, shut_out), 1.0, saturate(w / 2000.0 - 3.0));
+    // And nothing far off: the mountains, waterfalls and the painted sky have their light in them.
+    const float shut_out = (1.0 - turned * min(through_map(far_sun, a, 4096.0), through_map(near_sun, b, 4096.0))) * lerp(0.6, 1.0, turned);
+    return lerp(lerp(sun_light.rgb, sun_dark.rgb, shut_out), 1.0, saturate(w / 1500.0 - 2.0));
 }
 // Half of what the picture is multiplied by: the blend doubles it, for up to twice as bright.
 float4 shade_at(float4 position, float w) {

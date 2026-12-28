@@ -489,17 +489,18 @@ village's list. English only, like the way out without a quest.
 
 ## Milestone 08: cinematic lighting (2026-12-26, 2026-12-27)
 
-**Behaviour.** Off unless chosen: `mods/living_world/lighting.ini`, written at the first start, `lighting = original` or
-`cinematic`, with a strength from 0 to 2. Then the 3D scene has warmer light, cooler shadows, a little more contrast and slightly
+**Behaviour.** On whenever the Living World is active (since 2026-12-28; before, only if chosen). `mods/living_world/lighting.ini`, written at the
+first start, turns it off (`lighting = original`) or changes its strength from 0 to 2. The 3D scene has warmer light, cooler shadows, a little more contrast and slightly
 darker corners, by place (Pokke, houses, the Guild Hall, each hunting map, caves, the snowy peak) and gentler by night.
 Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`glow` in the file, 0 to 2), next to none on snow. Since 2026-12-27 things that touch have soft shadows (`shadows`), and flames and
-lamps light the floor, walls and people near them, flickering (`fires`). In Pokke and on its farm the sun throws real shadows of houses, trees, fences and people (`sun`). HUD, menus, the title and movies are as they were.
+lamps light the floor, walls and people near them, flickering (`fires`). By day the sun throws real shadows of houses, trees, rocks, monsters and people (`sun`): in Pokke, on its farm and in the open areas of the Snowy Mountains, the Jungle, the Forest and Hills, the Desert and the Volcano. None at night, in caves, under dense leaves, in the Swamp's rain and the Volcano's smoke. HUD, menus, the title and movies are as they were.
 
 **Acceptance criteria, with evidence:**
 
 | Criterion | Evidence |
 |---|---|
 | Each place has its look, from the first picture there | `lighting`; with `original` none of it |
+| It comes with the Living World and goes with it | `lighting` (no switch of its own), `mods_menu` (mod inactive: original), `lighting_off` (the file says original) |
 | Off is the old game | `roam_desert`, build before and after: 0 pixels differ |
 | The pass alone changes nothing | `neutral` on `roam_desert`: 0 pixels without edge smoothing; with it 1 of 255 on 0.8% of the pixels, along edges |
 | The HUD stays | `roam_desert`: bars and letters have the same colours; only what shows through them is lit |
@@ -510,8 +511,8 @@ lamps light the floor, walls and people near them, flickering (`fires`). In Pokk
 | Soft shadows in the picture | `lighting` counts the shaded pictures; with `PSPRECOMP_MHFU_SHADE=0` none |
 | Fires light what is near them and stay in their place while the camera turns | `fire_light`; with `PSPRECOMP_MHFU_FIRES=0` no light |
 | Little cost | Guild Hall's dining room, on the graphics card: 3.16 ms without the light of the fires, 3.38 with; the processor 0.15 to 0.3 ms |
-| The sun's shadows lie where the game's own sun puts them, and stay while the camera turns | `sun_shadows`, `sun_farm`; with `PSPRECOMP_MHFU_SUN=0` none |
-| Little cost | Pokke, on the graphics card: 2.39 ms without the sun, 2.62 with; in the crowd 3.36 and 3.81; a picture between two of the game's 0.1 ms more; the processor 0.1 ms |
+| The sun's shadows lie where the game's own sun puts them, and stay while the camera turns | `sun_shadows`, `sun_farm`, `sun_hunt` (the Desert: another sun in each area, none in its caves); with `PSPRECOMP_MHFU_SUN=0` none |
+| Little cost | Pokke, on the graphics card: 2.39 ms without the sun, 2.62 with; in the crowd 3.36 and 3.81; a picture between two of the game's 0.1 ms more; the processor 0.1 ms. On a hunt in the Desert 3.0 without, 3.4 to 3.6 with |
 
 ## Milestone 09: one world per save slot (2026-12-26)
 

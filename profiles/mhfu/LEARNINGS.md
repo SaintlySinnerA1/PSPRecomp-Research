@@ -6801,6 +6801,8 @@ Regressions `errand_iron`, `errand_seeds`, `hall_list`. Control: `PSPRECOMP_MHFU
 - **At the picture's border there is nothing,** not the border's row again: repeated, it was a wall facing the eye and a dark strip of 12 lines along the top (found by the review with numbers, not seen by eye).
 - **Once a sample costs twice as much as it needs.** Samples on one surface are drawn together (SV_Coverage), the others in a second draw: 1.35 ms became 0.9 ms (village, 1440x816, 4 samples, RX 6800M;
   the whole picture about 2.0 ms without, 3.0 with; most 4.7).
+- **Not everything solid belongs to the scene.** At the smith's, the helmet one looks at is drawn solid over the flat windows, with a camera of its own. "After the last solid thing" was then after the look, and the village
+  behind the window lost its shadows as long as the model was shown (a review found it by reading). `scene_batches` ends at the first flat thing after the scene; shade, lights and sun look no further. Regression `key_caps`: as many pictures shaded as lit.
 - **Tune it on still pictures:** depth out of the game once, then the same formula in a script takes seconds a try.
 
 Switch `PSPRECOMP_MHFU_SHADE`; regression `lighting` (shaded pictures are counted), unit test `mhfu_lighting`.
@@ -6828,7 +6830,7 @@ Switches `PSPRECOMP_MHFU_FIRES`, `PSPRECOMP_GE_LIGHT_DIAG`; regression `fire_lig
 `host/psp/ge_picture_sun_dx12.inl` draws the scene from the sun into two depth maps; the pass of the soft shadows darkens what the sun does not reach.
 
 - **The game has a sun already:** the first light on people comes from one direction of the place, wherever they stand: (1, 1, -1) in Pokke, (0, 1, -1) on the farm. Ground painted dark in the plaza agrees with it. While the camera
-  turns, that light is a picture behind the map (3 degrees in the test), so the direction is in the lighting table, not read from the draws.
+  turns, that light is a picture behind the map (3 degrees in the test), so the direction is not read from the draws (it is in the game's own lights of the place, below).
 - **The game draws only what the camera sees**, so a house behind the camera would lose its shadow. The place's pieces (the draws with the matrix of the place) are kept when first seen and drawn again only for a new piece or after a
   long walk. What moves is drawn each picture of the game's, into a map of its own.
 - **The place is found by its matrix:** the camera times one size shared by the map's draws. People have the identity there (their points are already in the camera's space).
@@ -6837,12 +6839,23 @@ Switches `PSPRECOMP_MHFU_FIRES`, `PSPRECOMP_GE_LIGHT_DIAG`; regression `fire_lig
 - **What has a matrix of its own is followed:** 15 pictures in one spot make it a piece of the place, a small step from one picture to the next marks its mesh as moving (the lift's gondolas, the farm's swaying flowers). Two flowers of one
   kind side by side are not one that moved: the old spot must be empty.
 - **The village editor rebuilds the model** at another address, and the old houses went on casting (217 pieces instead of 55). The place's number rises with the model's generation now.
-- The painted mountains are not shaded: the effect ends between 6000 and 8000 units.
+- The painted mountains are not shaded: the effect ends between 3000 and 4500 units (6000 and 8000 until the hunting maps: the Jungle's waterfalls are only some 5000 from the camp, turned grey, and the box of the sky showed an edge).
 - **Pictures between two of the game's use the same maps:** only the view turns, 0.1 ms each.
 - **A wall that faces away from the sun gets 0.6 of the shade.** All of it was too dark for the village's mood.
-- Limits: a house or person not yet seen casts nothing; people more than about 2600 away have only the game's round shadow; ground that is painted dark gets darker still; water, smoke and glass neither cast nor receive.
+- Limits: a house or person not yet seen casts nothing; people and monsters more than about 4500 away have only the game's round shadow; ground that is painted dark gets darker still; water, smoke and glass neither cast nor receive.
 
-Switches `PSPRECOMP_MHFU_SUN`, `PSPRECOMP_GE_SUN_DIAG`; regressions `sun_shadows`, `sun_farm`, unit test `mhfu_lighting`.
+Switches `PSPRECOMP_MHFU_SUN`, `PSPRECOMP_GE_SUN_DIAG`; regressions `sun_shadows`, `sun_farm`, `sun_hunt`, unit test `mhfu_lighting`.
+
+### On the hunting maps
+
+- **The lights of the place are one object**, pointer at 0x08A62D78: three lights of 0x30 bytes, the first one's direction (towards the light, not of length 1) at +0xE0, the number of the place (u16) at +0x15C. 0x08860A04 fills it from the place's own data; 0x08860A78, 0x08860B24 and 0x08860C54 change its colours later, never its directions. So no table is needed, and each area has a sun of its own: (-1, 1, 0.5) in the Desert's camp, (1, 1, -1) on the sands beside it. It agrees with the first light on people in every area seen.
+- **Not every area by day has a sun to speak of.** With one in all of them, areas under leaves, between cliffs, in the Swamp's rain and under the Volcano's smoke only became darker: 15 to 25% of the light gone and hardly an edge of a shadow in sight. Measured in pairs of pictures of one moment: how much of the ground lies in the sun, how much in the shade, how much light is kept. The list is in `mhfu_lighting_rules.cpp` (`sun_of`): 0.38 under an open sky, 0.20 where half lies in the shade, else none.
+- **A wyvern is no villager.** The near map reached 2600 ahead, enough for people in Pokke; a monster a little way off had its shadow cut off along a line, or none. Twice as wide (3000 to each side of its middle, 5250 ahead) at the same fineness needs 4096 points instead of 2048 and costs nothing that can be measured.
+- Left as it is: in the few seconds of the Jungle camp's opening flight the camera passes close to the waterfalls, and they are a little greyer.
+- **Dunes have flat faces.** The shade by the way a wall faces drew triangles on the Desert's sand, where a face lay at a low angle to the sun. It now begins at 0.2 (the cosine) instead of 0.35.
+- **Counters that run from the start prove nothing about a later place.** The first `sun_hunt` looked for "shaded" above 0 on the hunt, and the village had filled it already. It now wants the counts to rise within the area.
+- **For pairs of pictures take the sun from the one picture that is kept**, not from every second one in the window: that flickers for whoever sits in front of it.
+- Test hunter: `PSPRECOMP_HUNT_WAIT_AREA` also leads there without a target, and a warp to an exit goes to the ground there, not to the hunter's own height (the way from the Desert's 144 to 145 lies on a ledge 540 up).
 
 ## 2026-12-27: Hunters who fought with the weapon on the back
 

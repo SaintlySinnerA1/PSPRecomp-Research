@@ -13,9 +13,9 @@ namespace mhfu {
 namespace {
 
 // The same numbers as in tools/test/look_sheet.js, which tries them on pictures.
-//                               light shadow contrast pivot colour glow, from, warm corners shade fires sun, from
-constexpr PlaceLight kPokke{"Pokke", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45, 38, {1, 1, -1}};
-constexpr PlaceLight kFarm{"Pokke Farm", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45, 38, {0, 1, -1}};
+//                               light shadow contrast pivot colour glow, from, warm corners shade fires
+constexpr PlaceLight kPokke{"Pokke", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45};
+constexpr PlaceLight kFarm{"Pokke Farm", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45};
 constexpr PlaceLight kHouse{"a house", 6, 2, 6, 0.35f, 3, 40, 0.75f, 0, 10, 100, 80};
 constexpr PlaceLight kHall{"the Guild Hall", 8, 3, 8, 0.35f, 5, 60, 0.75f, 0, 12, 100, 60};
 constexpr PlaceLight kSnowy{"the Snowy Mountains", 2, -7, 8, 0.60f, 6, 4, 0.85f, 0, 10, 90, 60};
@@ -39,9 +39,7 @@ std::string trimmed(const std::string &text) {
     return out;
 }
 
-} // namespace
-
-const PlaceLight &place_light(int stage, int map) {
+const PlaceLight &row_of(int stage, int map) {
     switch (map) {
     case 0: return stage == 66 || stage == 13 ? kHouse : stage == 85 ? kHall : stage == 139 ? kPokke : stage == 46 ? kFarm : kOther;
     case 2: return kForest;
@@ -58,9 +56,34 @@ const PlaceLight &place_light(int stage, int map) {
     }
 }
 
+// How dark the shade of the sun is. Under an open sky, all of it; between cliffs and under
+// clouds, where most of the ground lies in the shade or the light is soft, half. None by night,
+// in caves, under a roof of leaves, in the Swamp's rain and the Volcano's smoke: there it only
+// made all of it darker. (Each area seen with and without, 2026-12-27.)
+float sun_of(int stage, int map) {
+    constexpr float kOpen = 38, kHalf = 20;
+    switch (map) {
+    case 0: return among(stage, {139, 46}) ? kOpen : 0;
+    case 2: return among(stage, {33, 37, 39}) ? kOpen : among(stage, {32, 38}) ? kHalf : 0;
+    case 3: return among(stage, {141, 142, 145}) ? kOpen : among(stage, {140, 143}) ? kHalf : 0;
+    case 5: return stage == 161 ? kOpen : stage == 165 ? kHalf : 0;
+    case 6: return among(stage, {110, 112, 113, 114, 115}) ? kOpen : among(stage, {111, 116}) ? kHalf : 0;
+    case 11: return among(stage, {95, 98, 99}) ? kOpen : among(stage, {96, 97, 100}) ? kHalf : 0;
+    default: return 0;
+    }
+}
+
+} // namespace
+
+PlaceLight place_light(int stage, int map) {
+    PlaceLight l = row_of(stage, map);
+    l.sun = sun_of(stage, map);
+    return l;
+}
+
 PlaceLight light_with(const PlaceLight &row, const LightingChoice &choice) {
     const float k = choice.cinematic ? choice.strength / 100.0f : 0.0f;
-    return {row.name, row.light * k, row.shadow * k, row.contrast * k, row.pivot, row.colour * k, std::min(1.0f, row.glow * k * choice.glow), row.glow_from, row.glow_warm, row.corners * k * choice.corners, std::min(1.5f, row.shade * k * choice.shadows), std::min(1.8f, row.fires * k * choice.fires), std::min(0.9f, row.sun * k * choice.sun), {row.sun_from[0], row.sun_from[1], row.sun_from[2]}};
+    return {row.name, row.light * k, row.shadow * k, row.contrast * k, row.pivot, row.colour * k, std::min(1.0f, row.glow * k * choice.glow), row.glow_from, row.glow_warm, row.corners * k * choice.corners, std::min(1.5f, row.shade * k * choice.shadows), std::min(1.8f, row.fires * k * choice.fires), std::min(0.9f, row.sun * k * choice.sun)};
 }
 
 LightingChoice lighting_read(const std::string &text, LightingChoice now) {
@@ -92,7 +115,7 @@ std::string lighting_text(const LightingChoice &choice) {
         << "glow = " << choice.glow << "    ; 0 to 2: how much fires and bright light glow\n"
         << "shadows = " << choice.shadows << "    ; 0 to 2: how dark the soft shadows are where things touch\n"
         << "fires = " << choice.fires << "    ; 0 to 2: how much fires and lamps light what is near them\n"
-        << "sun = " << choice.sun << "    ; 0 to 2: how dark the shadows of the sun are, in Pokke and on its farm\n"
+        << "sun = " << choice.sun << "    ; 0 to 2: how dark the shadows of the sun are, where it shines\n"
         << "corners = " << choice.corners << "    ; 0 to 2: how dark the corners of the picture get\n";
     return out.str();
 }

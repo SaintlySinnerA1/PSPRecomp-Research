@@ -96,7 +96,7 @@ void find_scene_lights(Dx12GeState &s, std::vector<SceneLight> &lights) {
     std::vector<SceneLight> pieces;
     const auto top = [&](std::uint32_t k) { while (above[k] != k) k = above[k] = above[above[k]]; return k; };
     std::size_t budget = 6000u;
-    for (const Dx12Batch &b : s.batches) {
+    for (const Dx12Batch &b : scene_batches(s)) {
         if ((b.draw.framebuffer_address & 0x001FFFF0u) != s.display_framebuffer) continue;
         if (!glows_in_the_scene(b)) continue;
         const std::array<float, 3> glow = texture_glow(s, b.draw);
@@ -198,7 +198,7 @@ bool view_motion(Dx12GeState &s, ViewMotion &motion, std::array<float, 16> &proj
     static constexpr std::array<float, 16> kNone{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
     std::vector<Dx12GeState::ScenePiece> now;
     std::uint64_t most = 0u, in_all = 0u, in_all_before = 0u;
-    for (const Dx12Batch &b : s.batches) {
+    for (const Dx12Batch &b : scene_batches(s)) {
         // (Weights in the vertices: a body, whose matrix is not where it stands.)
         if ((b.draw.framebuffer_address & 0x001FFFF0u) != s.display_framebuffer || !solid_in_the_scene(b) || (b.draw.vertex_type & 0x600u) != 0u) continue;
         const std::uint64_t weight = b.indexed ? b.index_count : b.vertex_count;

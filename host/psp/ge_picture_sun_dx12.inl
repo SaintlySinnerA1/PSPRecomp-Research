@@ -14,8 +14,9 @@
 // has nothing but the camera and the place's own size in it. Without the size it is the
 // way from the place to the camera.
 
-constexpr UINT kSunFarSize = 4096u, kSunNearSize = 2048u;
-constexpr float kSunFarHalf = 6144.0f, kSunFarDeep = 9000.0f, kSunNearHalf = 1500.0f, kSunNearDeep = 4000.0f;
+constexpr UINT kSunFarSize = 4096u, kSunNearSize = 4096u;
+// (The near one reaches some 5250 ahead: at 2600 a wyvern a little way off had a cut-off shadow, or none.)
+constexpr float kSunFarHalf = 6144.0f, kSunFarDeep = 9000.0f, kSunNearHalf = 3000.0f, kSunNearDeep = 6500.0f;
 constexpr std::size_t kSunDataBytes = 16u << 20u, kSunRefs = 1u << 20u, kSunIndices = 1u << 20u, kSunBytes = kSunDataBytes + kSunRefs * 8u + kSunIndices * 4u;
 constexpr DXGI_FORMAT kSunDepth = DXGI_FORMAT_D16_UNORM;
 constexpr float kSunLargest = 9000.0f;            // across: what is larger is no thing in the place but goes round it
@@ -237,7 +238,7 @@ void keep_sun_pieces(Dx12GeState &s, const std::array<float, 16> &map) {
     for (std::size_t c = 0u; c < 3u; ++c) size[5u * c] = sun.sizes[c];
     std::array<float, 16> clip{};
     std::size_t next = 0u;
-    for (std::size_t i = 0u; i < s.batches.size(); ++i) {
+    for (std::size_t i = 0u, scene = scene_batches(s).size(); i < scene; ++i) {
         const Dx12Batch &b = s.batches[i];
         if (!b.skin) continue;
         const std::uint32_t end = b.first_vertex + b.vertex_count;
@@ -308,7 +309,7 @@ void sun_diag(const Dx12GeState &s) {
     if (every == 0u || s.current_vblank / every == last) return;
     last = s.current_vblank / every;
     std::vector<std::pair<std::array<float, 3>, int>> lights;
-    for (const Dx12Batch &b : s.batches) {
+    for (const Dx12Batch &b : scene_batches(s)) {
         if (!b.skin || !solid_in_the_scene(b)) continue;
         const std::size_t rec = s.skin_refs[std::size_t{b.first_vertex} * 2u];
         const auto word = [&](std::size_t at) { std::uint32_t v = 0u; if (at + 4u <= s.skin_data.size()) std::memcpy(&v, s.skin_data.data() + at, 4u); return v; };
@@ -342,7 +343,7 @@ void follow_sun(Dx12GeState &s) {
         sun.place = s.look.place;
     }
     std::vector<std::pair<const std::array<float, 16> *, std::uint64_t>> by_matrix;
-    for (const Dx12Batch &b : s.batches) {
+    for (const Dx12Batch &b : scene_batches(s)) {
         if ((b.draw.framebuffer_address & 0x001FFFF0u) != s.display_framebuffer || !solid_in_the_scene(b) || (b.draw.vertex_type & 0x600u) != 0u || b.transform.model_to_view == kNoMatrix) continue;
         const std::uint64_t points = b.indexed ? b.index_count : b.vertex_count;
         const auto same = std::find_if(by_matrix.begin(), by_matrix.end(), [&](const auto &o) { return *o.first == b.transform.model_to_view; });
@@ -486,7 +487,7 @@ void record_sun_maps(Dx12GeState &s, const Dx12FrameResources &frame, const D3D1
     t.control = {1u, 0u, 0u, 0u};   // what is nearer to the sun than the map reaches lies on its front
     int layout = -1;
     std::uint64_t moving = 0u;
-    for (std::size_t i = 0u; i < s.batches.size(); ++i) {
+    for (std::size_t i = 0u, scene = scene_batches(s).size(); i < scene; ++i) {
         const Dx12Batch &b = s.batches[i];
         if ((i < sun.not_near.size() && sun.not_near[i] != 0u) || (b.draw.framebuffer_address & 0x001FFFF0u) != s.display_framebuffer || b.transform.model_to_view == sun.map || b.packed_0115 || b.framebuffer_feedback || !solid_in_the_scene(b)) continue;
         if (b.skin && frame.skin_srv_index == 0u) continue;

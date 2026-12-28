@@ -30,9 +30,12 @@ int main() {
                 before = v;
             }
         }
-    // Where the game's own light on people comes from (sun_shadows and sun_farm compare the two).
-    const auto from = [](int stage, float x, float y, float z) { const float *f = place_light(stage, 0).sun_from; return f[0] == x && f[1] == y && f[2] == z; };
-    check(from(139, 1, 1, -1) && from(46, 0, 1, -1), "a sun on the wrong side");
+    // The sun: by day, under the sky, on six maps.
+    const auto sun = [](int stage, int map) { return place_light(stage, map).sun; };
+    check(sun(139, 0) == 38 && sun(46, 0) == 38 && sun(85, 0) == 0 && sun(66, 0) == 0, "the village's sun");
+    check(sun(98, 11) == 38 && sun(97, 11) == 20 && sun(93, 11) == 0 && sun(141, 3) == 38 && sun(140, 3) == 20 && sun(144, 3) == 0 && sun(147, 3) == 0, "the sun on snow and sand");
+    check(sun(110, 6) == 38 && sun(111, 6) == 20 && sun(119, 6) == 0 && sun(39, 2) == 38 && sun(38, 2) == 20 && sun(35, 2) == 0 && sun(161, 5) == 38 && sun(167, 5) == 0, "the sun in the Jungle, the Forest and the Volcano");
+    int suns = 0;
     // The soft shadows: in every place, never past what the shader takes, and as the file says.
     for (int map = 0; map < 32; ++map)
         for (int stage = 0; stage < 256; ++stage) {
@@ -41,13 +44,14 @@ int main() {
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 2.0f}).shade <= 1.5f, "soft shadows too dark");
             check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 0.0f}).shade == 0.0f, "soft shadows that stay on");
             check(row.fires >= 40 && row.fires <= 130, "a place whose fires give no light");
-            // A sun only where it is known where the game has it: over the ground, and not at night.
-            check(map == 0 && (stage == 139 || stage == 46) ? row.sun >= 20 && row.sun <= 60 && row.sun_from[1] > 0.0f : row.sun == 0.0f, "a sun where there is none, or none");
+            // None by night, in the Swamp, nor in a cave or a house.
+            suns += row.sun > 0.0f ? 1 : 0;
+            check(row.sun >= 0.0f && row.sun <= 60.0f && (row.sun == 0.0f || (map != 4 && map < 17 && std::string(row.name).find("cave") == std::string::npos && row.name != std::string("a house") && row.name != std::string("the Guild Hall"))), "a sun where there is none");
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f, 2.0f}).sun <= 0.9f && light_with(row, {true, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f}).sun == 0.0f && light_with(row, {}).sun == 0.0f, "a sun that stays on, or black shadows");
-            check(light_with(row, {true}).sun_from[1] == row.sun_from[1], "a sun that wanders");
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 1.0f, 2.0f}).fires <= 1.8f, "fires that burn the picture white");
             check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f}).fires == 0.0f && light_with(row, {}).fires == 0.0f, "fires that stay on");
         }
+    check(suns == 27 && sun(145, 3) == 38, "areas with a sun");
     check(lighting_read("shadows = 0.5\n").shadows == 0.5f && lighting_read("shadows = 9\n").shadows == 2.0f && lighting_read("lighting = cinematic\n").shadows == 1.0f, "shadows");
     check(lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 0.25f})).shadows == 0.25f, "shadows read as written");
     check(lighting_read("sun = 0.5\n").sun == 0.5f && lighting_read("lighting = cinematic\n").sun == 1.0f && lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.25f})).sun == 0.25f, "the sun");

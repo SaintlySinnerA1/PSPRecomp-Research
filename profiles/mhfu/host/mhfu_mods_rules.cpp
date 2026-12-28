@@ -13,7 +13,7 @@ constexpr ModSwitch kBackgrounds{"PSPRECOMP_MHFU_MAP_LOOK", nullptr, "0"};   // 
 constexpr std::array<ModInfo, 2> kMods{{
     {"living_world", "Living World",
      "A livelier and bigger Pokke: villagers and hunters who walk, talk and shop, the Lower Lane with its hot springs, a dining room in the "
-     "Guild Hall, and hunters who live, quest and fight beside you.",
+     "Guild Hall, hunters who live, quest and fight beside you, and warmer light with real shadows.",
      false,
      // The hunters on a quest and the guild's list come with the first.
      {{"PSPRECOMP_MHFU_LIVING_WORLD", "1", "0"}, {"PSPRECOMP_MHFU_VILLAGE", "1", "0"}, {"PSPRECOMP_MHFU_VILLAGE_LANE", "1", "0"}, {"PSPRECOMP_MHFU_HALL_ROOM", "1", "0"}, kBackgrounds}},

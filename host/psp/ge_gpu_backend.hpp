@@ -689,7 +689,8 @@ void ge_gpu_backend_set_picture_fade(GePictureFade fade) noexcept;
 struct GePictureLook {
     bool on = false;
     bool neutral = false;                // the whole pass, changing nothing (tests)
-    bool between_too = true;             // false: pictures between keep the game's look (tests: a pair)
+    bool between_too = true;             // false: a picture between that a test keeps has the game's look (a pair)
+    bool between_sun = true;             // false: the same, without the shadows of the sun alone
     float light = 0.0f, shadow = 0.0f;   // how much warmer (cooler: below 0) bright and dark parts are
     float contrast = 0.0f, pivot = 0.4f;
     float colour = 0.0f;                 // stronger colours

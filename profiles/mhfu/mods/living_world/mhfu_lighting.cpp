@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -23,15 +25,18 @@ namespace mhfu {
 namespace {
 
 constexpr std::uint32_t kGame = 0x089CC558u, kStage = 0x6AF0Eu, kMap = 0x6AF10u;
+// The lights of the place, set by 0x08860A04 from the place's own data: where the first one, its sun, stands, and whose they are.
+constexpr std::uint32_t kLights = 0x08A62D78u, kFirstLight = 0xE0u, kLightsStage = 0x15Cu;
 constexpr float kReach = 350.0f;   // of the soft shadows: about two hunters high, so that a porch lies in the shade of its roof
 constexpr int kBlend = 20;   // pictures from one look to the next, if the place changes before the player's eyes
 
 psprecomp::Runtime *g_runtime = nullptr;
 LightingChoice g_choice;
-bool g_neutral = false, g_pair = false;
+bool g_neutral = false, g_pair = false, g_pair_sun = false;
 float g_shade = -1.0f, g_reach = kReach;   // PSPRECOMP_MHFU_SHADE
 float g_fires = -1.0f, g_flicker = 0.12f;  // PSPRECOMP_MHFU_FIRES
 float g_sun = -1.0f;                       // PSPRECOMP_MHFU_SUN
+bool g_sun_all = false;                    // the same: in every place
 std::uint32_t g_places = 0u;
 unsigned g_built = 0u;                     // stage_edit_model_generation
 int g_built_left = 0;                      // pictures
@@ -50,6 +55,16 @@ bool where(int &stage, int &map) {
     stage = m.load16(game + kStage);
     map = m.load8(game + kMap);
     return stage != 0 && stage != 0xFF;
+}
+
+// False: not known, or not from above.
+bool sun_of(int stage, std::array<float, 3> &from) {
+    const psprecomp::GuestMemory &m = g_runtime->memory();
+    const std::uint32_t lights = m.load32(kLights);
+    if (lights < 0x08800000u || lights >= 0x0A000000u - kLightsStage - 2u || m.load16(lights + kLightsStage) != stage) return false;
+    for (std::uint32_t c = 0u; c < 3u; ++c) from[c] = std::bit_cast<float>(m.load32(lights + kFirstLight + 4u * c));
+    const float size = std::hypot(from[0], from[1], from[2]);
+    return std::isfinite(size) && size > 0.01f && from[1] > 0.2f * size;
 }
 
 void log_counts() {
@@ -82,7 +97,7 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
             const PlaceLight l = light_with(row, g_choice);
             const bool first = !g_goal.on;
             g_goal.on = true;
-            g_goal.light = l.light, g_goal.shadow = l.shadow, g_goal.contrast = l.contrast, g_goal.pivot = l.pivot, g_goal.colour = l.colour, g_goal.corners = l.corners, g_goal.glow = l.glow, g_goal.glow_from = l.glow_from, g_goal.glow_warm = l.glow_warm, g_goal.shade = g_shade >= 0.0f ? g_shade : l.shade, g_goal.fires = g_fires >= 0.0f ? g_fires : l.fires, g_goal.sun = g_sun >= 0.0f && row.sun > 0.0f ? g_sun : l.sun, g_goal.sun_from = {row.sun_from[0], row.sun_from[1], row.sun_from[2]};
+            g_goal.light = l.light, g_goal.shadow = l.shadow, g_goal.contrast = l.contrast, g_goal.pivot = l.pivot, g_goal.colour = l.colour, g_goal.corners = l.corners, g_goal.glow = l.glow, g_goal.glow_from = l.glow_from, g_goal.glow_warm = l.glow_warm, g_goal.shade = g_shade >= 0.0f ? g_shade : l.shade, g_goal.fires = g_fires >= 0.0f ? g_fires : l.fires, g_goal.sun = g_sun >= 0.0f && (row.sun > 0.0f || g_sun_all) ? g_sun : l.sun;
             if (first) g_from.pivot = l.pivot, g_from.glow_from = l.glow_from, g_from.glow_warm = l.glow_warm;
             std::fprintf(stderr, "[lighting] stage %d, map %d: %s%s\n", stage, map, row.name, world ? ", before the player's eyes" : "");
         } else {
@@ -102,10 +117,11 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
     g_now.on = g_goal.on || g_left > 0;
     g_now.shade_reach = g_reach;
     g_now.flicker = g_flicker;
-    g_now.sun_from = g_goal.sun_from, g_now.sun_light = kSunLight, g_now.sun_dark = kSunDark;
+    if (std::array<float, 3> from{}; g_now.sun > 0.0f && g_stage >= 0 && sun_of(g_stage, from)) g_now.sun_from = from; else g_now.sun = 0.0f;
+    g_now.sun_light = kSunLight, g_now.sun_dark = kSunDark;
     look = g_now;
     if (g_neutral) look = {.on = g_now.on, .neutral = true};
-    look.between_too = !g_pair;
+    look.between_too = !g_pair, look.between_sun = !g_pair_sun;
     return look.on;
 }
 
@@ -113,8 +129,11 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
 
 void install_lighting(psprecomp::Runtime &runtime) {
     g_runtime = &runtime;
+    // Part of the Living World: on with it, off without it, unless its file says otherwise.
+    const char *living_world = std::getenv("PSPRECOMP_MHFU_LIVING_WORLD");
+    g_choice.cinematic = living_world != nullptr && *living_world == '1';
     std::string from = "the default";
-    // Not in tests: they have no mods folder.
+    // The file: not in tests, they have no mods folder.
     if (const int mod = mod_index("living_world"); mod >= 0 && mod_works(mods_now(), mod)) {
         if (const std::filesystem::path folder = mod_folder("living_world"); !folder.empty()) {
             const std::filesystem::path path = folder / "lighting.ini";
@@ -122,7 +141,7 @@ void install_lighting(psprecomp::Runtime &runtime) {
             if (std::filesystem::exists(path, error)) {
                 std::ostringstream text;
                 text << std::ifstream(path).rdbuf();
-                g_choice = lighting_read(text.str());
+                g_choice = lighting_read(text.str(), g_choice);
                 from = "lighting.ini";
             } else {
                 std::ofstream(path) << lighting_text(g_choice);
@@ -137,8 +156,8 @@ void install_lighting(psprecomp::Runtime &runtime) {
         g_neutral = value == "neutral";
         from = "PSPRECOMP_MHFU_LIGHTING";
     }
-    // PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment.
-    if (const char *text = std::getenv("PSPRECOMP_MHFU_LIGHTING_PAIR"); text != nullptr && *text == '1') g_pair = true;
+    // PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment; =sun: they lack the sun's shadows alone.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_LIGHTING_PAIR"); text != nullptr) g_pair = *text == '1', g_pair_sun = std::strcmp(text, "sun") == 0;
     // PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
     if (const char *text = std::getenv("PSPRECOMP_MHFU_SHADE"); text != nullptr && *text != '\0') {
         char *end = nullptr;
@@ -151,8 +170,11 @@ void install_lighting(psprecomp::Runtime &runtime) {
         g_fires = std::max(0.0f, std::strtof(text, &end));
         if (*end == ':') g_flicker = std::clamp(std::strtof(end + 1, nullptr), 0.0f, 1.0f);
     }
-    // PSPRECOMP_MHFU_SUN=strength: the shadows of the sun, where there is one.
-    if (const char *text = std::getenv("PSPRECOMP_MHFU_SUN"); text != nullptr && *text != '\0') g_sun = std::clamp(std::strtof(text, nullptr), 0.0f, 0.95f);
+    // PSPRECOMP_MHFU_SUN=strength[:all]: the shadows of the sun, where there is one, or in every place.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_SUN"); text != nullptr && *text != '\0') {
+        g_sun = std::clamp(std::strtof(text, nullptr), 0.0f, 0.95f);
+        g_sun_all = std::strstr(text, ":all") != nullptr;
+    }
     const bool on = g_shade > 0.0f || g_fires > 0.0f || g_sun > 0.0f || g_neutral || (g_choice.cinematic && g_choice.strength > 0.0f);
     std::fprintf(stderr, "[lighting] %s, strength %.2f (%s)\n", g_neutral ? "neutral" : g_choice.cinematic && g_choice.strength > 0.0f ? "cinematic" : on ? "soft shadows alone" : "original", static_cast<double>(g_choice.strength), from.c_str());
     if (on) vcs::ge_gpu_backend_set_picture_look(&picture_look);

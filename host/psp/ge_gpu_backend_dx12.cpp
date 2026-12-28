@@ -4860,6 +4860,19 @@ void turn_fade(GeViewFade &f, const std::array<float, 16> &turn) noexcept {
     }
 }
 bool solid_in_the_scene(const Dx12Batch &b) noexcept;
+// The picture up to the first flat thing after its scene, where the look goes. A shop
+// draws the piece of armour one looks at after that: solid, but not of the place.
+std::span<const Dx12Batch> scene_batches(const Dx12GeState &s) noexcept {
+    bool world = false;
+    std::size_t end = 0u;
+    for (; end < s.batches.size(); ++end) {
+        const Dx12Batch &b = s.batches[end];
+        if ((b.draw.framebuffer_address & 0x001FFFF0u) != s.display_framebuffer || b.draw.clear_mode) continue;
+        if (turned_with_the_view(b)) world = true;
+        else if (world && b.draw.through) break;
+    }
+    return {s.batches.data(), end};
+}
 #include "ge_picture_lights_dx12.inl"
 #include "ge_picture_sun_dx12.inl"
 #include "ge_picture_shade_dx12.inl"
@@ -5328,7 +5341,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     // Its shadows, after the last solid thing: what comes then lies over them.
     std::size_t last_solid = 0u;   // from 1
     if (look_asked && s.look.on && (s.look.shade > 0.0f || !s.lights.empty() || s.sun.on))
-        for (std::size_t k = s.batches.size(); k > 0u && last_solid == 0u; --k)
+        for (std::size_t k = scene_batches(s).size(); k > 0u && last_solid == 0u; --k)
             if ((s.batches[k - 1u].draw.framebuffer_address & 0x001FFFF0u) == s.display_framebuffer && solid_in_the_scene(s.batches[k - 1u])) last_solid = k;
     bool shade_done = last_solid == 0u;
     const auto forget_state = [&]() {
@@ -6005,7 +6018,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::swap(s.indices, f.indices);
         std::swap(s.batches, f.batches);
         f.fade = s.fade;
-        f.look = s.look.between_too ? s.look : GePictureLook{};
+        f.look = s.look;
         f.target = s.display_framebuffer;
         f.drawn_vblank = vblank;
         f.valid = true;
@@ -6071,6 +6084,10 @@ bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
         std::swap(s.look, f.look);
     };
     borrow();
+    if (s.between_snapshot_wanted) {   // a pair: only the picture that is kept, or the window would flicker
+        if (!s.look.between_too) s.look = {};
+        if (!s.look.between_sun) s.look.sun = 0.0f;
+    }
     turn_scene(s.batches, turn);
     turn_fade(s.fade, turn);
     const std::vector<SceneLight> lights = s.lights;

@@ -867,8 +867,9 @@
             # time the summon moves the Giadrome from area 1 to camp), then
             # Quest Failed; cross through the score pages and the save prompt
             # back to the Training School.
+            # (Until 29000 before: as 'roam_faint' says, the hunter can stand behind a rock for long; that happened 2026-12-28.)
             Name     = 'cart'
-            Stop     = 29000
+            Stop     = 37000
             FromSave = 'save_trained'
             Script   = '@cart_buttons.txt'
             Walk     = '@giadrome_walk.txt'
@@ -883,13 +884,14 @@
             # The Living World's lighting, on: Pokke, then the Guild Hall, each with its own look, and
             # the 3D scene is lit from the first picture there. (That "neutral" changes nothing and
             # that the HUD stays is seen by comparing shots: LEARNINGS, "Cinematic lighting".)
-            # Control PSPRECOMP_MHFU_LIGHTING=original: none of the lines.
+            # It comes with the Living World and needs no switch of its own (since 2026-12-28).
+            # Controls PSPRECOMP_MHFU_LIVING_WORLD=0 and PSPRECOMP_MHFU_LIGHTING=original: none of the lines.
             Name     = 'lighting'
             Stop     = 7000
             FromSave = 'save_cleared1'
             Script   = '@hall_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u9000'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIGHTING = 'cinematic' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1' }
             ShotAt   = @(5700, 6900)
             Expect   = @('\[lighting\] cinematic, strength 1\.00', 'stage 139, map 0: Pokke[\s\S]*stage 85, map 0: the Guild Hall', 'lit [1-9]\d*, shaded [1-9]\d*, between 0')
             Forbid   = @('picture look', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
@@ -942,6 +944,37 @@
                           PSPRECOMP_MHFU_LIGHTING = 'cinematic'; PSPRECOMP_GE_SUN_DIAG = '100' }
             ShotAt   = @(7950)
             Expect   = @('\[ge-sun\] mesh [0-9A-F]+ tex [0-9A-F]+, 84 corners, 123\d\d across', '(?s)(\[ge-sun\] vblank 7[89]\d\d: (3[5-9]|[4-9]\d) pieces of the place, \d+ KB, [4-9]\d moving, the far map drawn [1-9]\d* times, 0 textures missing, [1-9]\d* shaded; from \(-?0\.000 0\.707 -0\.707\); the first light on people: \(-?0\.000 0\.707 -0\.707\).*?){2}')
+            Forbid   = @('dx12 sun', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
+            # The Living World without its lighting: the player's lighting.ini says so.
+            # Control: "cinematic" in the file.
+            Name     = 'lighting_off'
+            Stop     = 4600
+            FromSave = 'save_cleared1'
+            Script   = '@hall_buttons.txt'
+            Files    = @{ '{runs}\mods_test_light\living_world\mod.ini' = "active = yes`n"; '{runs}\mods_test_light\living_world\lighting.ini' = "lighting = original`n" }
+            Env      = @{ PSPRECOMP_MHFU_MODS_DIR = '{runs}\mods_test_light' }
+            ShotAt   = @(4500)
+            Expect   = @('\[mods\] active: living_world', '\[lighting\] original, strength 1\.00 \(lighting\.ini\)')
+            Forbid   = @('\[lighting\] stage', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 5
+        }
+        @{
+            # The same on a hunt, in the Desert by day: the sun stands elsewhere in each area, where the
+            # game's own light on people says (the camp, the sands), and in the two caves after them there is none.
+            # Control PSPRECOMP_MHFU_SUN=0: no sun at all; the build before had one in the village only.
+            Name     = 'sun_hunt'
+            Stop     = 30500
+            FromSave = 'save_cleared6'
+            Script   = '@gendrome_buttons.txt'
+            Walk     = '@gendrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_WINDOW = '1'
+                          PSPRECOMP_MHFU_LIGHTING = 'cinematic'; PSPRECOMP_GE_SUN_DIAG = '100'; PSPRECOMP_NAV_AREA_GRACE = '300'
+                          PSPRECOMP_HUNT = '21720'; PSPRECOMP_HUNT_KIND = '999'; PSPRECOMP_HUNT_KILLS = '99'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1'; PSPRECOMP_HUNT_ROAM_WAIT = '500' }
+            ShotAt   = @(20000, 25200, 29000)
+            Expect   = @('(?s)stage 140, map 3: the Desert.*?far map drawn (\d+) times, \d+ textures missing, (\d+) shaded(?:(?!stage 141).)*?far map drawn (?!\1 )\d+ times, 0 textures missing, (?!\2 )\d+ shaded; from \(-0\.667 0\.667 0\.333\); the first light on people: \(-0\.667 0\.667 0\.333\).*?stage 141, map 3', '(?s)stage 141, map 3: the Desert.*?far map drawn (\d+) times, \d+ textures missing, (\d+) shaded(?:(?!stage 147).)*?far map drawn (?!\1 )\d+ times, 0 textures missing, (?!\2 )\d+ shaded; from \(0\.577 0\.577 -0\.577\); the first light on people: \(0\.577 0\.577 -0\.577\).*?stage 147, map 3', 'stage 147, map 3: a cave(?![\s\S]*\[ge-sun\] vblank)[\s\S]*stage 144, map 3: a cave')
             Forbid   = @('dx12 sun', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         }
@@ -2159,7 +2192,7 @@
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_MODS_DIR = '{runs}\mods_test'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '2150:Click@0.5,0.675:0;2400:Click@0.5,0.255:0;2600:Click@0.5,0.35:0;2750:Enter:4;2850:Up:4;2950:Right:4;3100:Esc:4' }
             ShotAt   = @(2300, 2700, 3200, 6100)
-            Expect   = @('\[mods\] active: modern_controls; inactive: living_world'
+            Expect   = @('\[mods\] active: modern_controls; inactive: living_world', '\[lighting\] original'
                          '(?s)the page is open.*living_world active from the next start.*modern_controls inactive from the next start.*modern_controls active from the next start.*living_world inactive from the next start.*the page is closed.*demo_task -> (edit|lobby|cont)_task')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'cannot write', 'starting the game again', 'not the menu this knows')
             TimeoutMin = 5
@@ -2208,17 +2241,19 @@
             # (a third "open" fails). R sends square (Info).
             # Controls: PSPRECOMP_MHFU_KEY_CAPS=0, PSPRECOMP_MHFU_MENU_KEYS=0 and
             # PSPRECOMP_MHFU_MODEL_VIEWER=0 each fail.
+            # The village behind the model keeps its shadows: as many pictures shaded as lit, counted after the last
+            # look at one. Control: the build before 2026-12-28 01:20.
             Name     = 'key_caps'
-            Stop     = 10740
+            Stop     = 12000
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6600:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000;7600:0x4000;7800:0x4000;8000:0x4000;8200:0x4000;8400:0x4000;8600:0x4000;8740:0x40;8800:0x4000;9000:0x4000;9200:0x4000'
             Walk     = '4000@10300,11150;11365,9415'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_CONTROLS_LOG = '1'
-                          PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'; PSPRECOMP_MHFU_LIGHTING = 'cinematic'
                           PSPRECOMP_MHFU_BOX = '201:20,202:20,203:20,204:20,292:20,289:20,290:20,298:20'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '9700:F:6;9850:MDown@0.22,0.65:0;9860:MMove@0.30,0.65:0;9870:MMove@0.40,0.65:0;9880:MUp@0.40,0.65:0;9900:MMove@0.75,0.50:0;9920:MWheel@3:0;10050:Esc:6;10150:F:6;10330:Click@0.75,0.26:0;10400:E:6;10500:D:6;10560:F:30;10660:R:6' }
             ShotAt   = @(9680, 10020, 10320, 10390, 10640, 10730)
-            Expect   = @('sprite 0x09A84358 button 3: key 0x52 R', 'sprite 0x09A843F8 button 5: key 0x58 X', 'text 0x08892134 button 7: key 0x46 F'
+            Expect   = @('\[model-viewer\] closed(?![\s\S]*model-viewer\] open)[\s\S]*\[lighting\] lit ([1-9]\d*), shaded \1,', 'sprite 0x09A84358 button 3: key 0x52 R', 'sprite 0x09A843F8 button 5: key 0x58 X', 'text 0x08892134 button 7: key 0x46 F'
                          'menu buttons 0x0001 \(a model to look at\)[\s\S]*\[model-viewer\] open[\s\S]*drawn turned[\s\S]*turned to 1\.38, tilted 0\.00[\s\S]*1\.52 times as big[\s\S]*\[model-viewer\] closed[\s\S]*\[model-viewer\] open[\s\S]*\[model-viewer\] closed(?![\s\S]*model-viewer\] open)[\s\S]*stops at row 1\s[\s\S]*menu buttons 0x0020[\s\S]*menu buttons 0x4000[\s\S]*menu buttons 0x8000')
             Forbid   = @('row 1, taken', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 10
@@ -2387,8 +2422,9 @@
             # the exit on the way to the camp (mhfu_maps). Before 2026-12-26 they looked for one
             # straight to the camp and, where there is none, took the farthest from the player
             # (here the same one: the rule itself is checked in guild_test).
+            # (30000 once ended the run four seconds after the kill, 2026-12-28.)
             Name     = 'field_return'
-            Stop     = 30000
+            Stop     = 36000
             FromSave = 'save_cleared36'
             Script   = '@monoblos_buttons.txt'
             Walk     = '@monoblos_walk.txt'
