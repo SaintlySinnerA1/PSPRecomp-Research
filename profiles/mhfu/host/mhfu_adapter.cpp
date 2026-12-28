@@ -25,7 +25,9 @@
 #include "mhfu_field.hpp"
 #include "mhfu_roam.hpp"
 #include "mhfu_roam_page.hpp"
+#include "mhfu_pack_host.hpp"
 #include "mhfu_shelf.hpp"
+#include "mod/mod_hooks.hpp"
 #include "mod_render.hpp"
 #include "psp_host_shared.hpp"
 
@@ -385,7 +387,7 @@ public:
         const std::uint32_t base = m.aot_load32(areas + static_cast<std::uint32_t>(index) * 4u);
         if (base == 0u) return true;  // no gathering in this stage
         const std::uint32_t list = base + m.aot_load32(object + 80u);
-        if (!in_ram(list)) return false;
+        if (!in_ram(list) && list < vcs::mod::kModMemoryBase) return false;   // a pack's: ours is the longer list (mhfu_pack_host.cpp)
         for (std::uint32_t i = 0; i < 64u; ++i) {
             const std::uint32_t r = list + i * 24u;
             const float x = std::bit_cast<float>(m.aot_load32(r));
@@ -1504,6 +1506,7 @@ public:
                 mhfu::guild_board_vblank(*runtime_, frame.area, there ? where : nullptr);
             }
             mhfu::roam_gate_vblank(m, frame.hunt, frame.hunter);
+            if (runtime_ != nullptr) mhfu::pack_vblank(*runtime_, frame);   // before the counter is laid out, and the save
             if (runtime_ != nullptr && !frame.hunt && frame.hunter != 0u) mhfu::shelf_vblank(*runtime_);
             mhfu::guild_player_quest(m, frame.hunt, frame.area);
             mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);

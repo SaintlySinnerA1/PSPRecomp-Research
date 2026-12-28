@@ -6676,3 +6676,27 @@ The Lower Lane's stalls ask less for what comes from a map where hunts were won 
   of the quest's object, what was caught at +0x350.
 
 Regressions `village_prices` (257z buy fourteen Herbs at 18z; control `PSPRECOMP_MHFU_LANE_PRICES=0`: twelve at 20z), `village_sale` (a Herb for 10z) and `road_player` (control `field_return`: with a party there it is the party's to tell). Rules: `prices_test`.
+
+## 2026-12-26: A pack left in the snow
+
+Hunters who lose in the Snowy Mountains leave a pack there, and the player can open it
+(`mhfu_pack.cpp` the rules, `mhfu_pack_host.cpp` the game).
+
+- **It is a gathering point, one more in the quest's own file.** The game then has the button, the kneeling, "... obtained." and the question a full pouch asks. The file is at [0x08A62D9C]+0x50. Its lists of things are
+  found through the word at +0x24, the points of an area through the table at +0x1C (one entry for each stage of the map, 0x09CE4808). Everything is looked up again at each use, so two words changed are enough, at any time during the
+  quest. They point to longer copies in memory of ours, and are put back after it.
+- **A point is 24 bytes:** x, y, z, how near, the list, the uses, the kind, and at +0x16 how many of the uses are certain. Both numbers must be set: with the uses alone, a skill or the dice decide how often one may kneel. The
+  list must never be empty, the game divides by the sum of its chances.
+- **A use is gone before the pouch is asked.** So one thing at a time is in the list, and the next only when the pouch has more of the last. What did not fit is offered again.
+- **What a quest lets one keep** is in the state byte (0x2E of the game's data): cleared (3, 4) and failed (5, 6) keep, given up (7) puts the pouch back. State 6 and 7 were measured, with a trip's own exception.
+- **Its look is put together from what every quest has loaded** (DATA.BIN 0x17CE, 153 models; two calls of the game's draw one: 0x08862354 for where, 0x0886171C for which). A white lump stretched and tinted is the sack,
+  its straps and the bedroll: the colour of a model is read as it is drawn, so it is changed for that call and put back. The lump that looked like canvas in a list of pictures was glass in the game.
+- **The area numbers** people say come from the game's map with the Map in the pouch, and from which stage leads to which (`live_landmarks.js --inventory`): 99, 95, 94, 92, 93, 100, 96, 97 are areas 1 to 8. Four of them had been
+  seen; the rest were right as guessed, but a guess would have sent players to the wrong cave.
+- **A place to lie** is looked for beside the area's gathering points, level, with a way there from where the player stands. If the hunt was lost before the player's eyes it is where the last hunter fell.
+- **Test the second time.** The game frees its objects as the player leaves the village too, not only at a quest's end. A flag set there was cleared only at the end of a trip, so from the second trip of a session on no pack was
+  there. Every scene made one trip. The review found it, by reading; `pack_again` goes out twice and fails on the build before.
+- **The village talk finds its next line by the text of the last one,** so the same line twice in a list is where it gets stuck. `talk_lines()` gives each line once now.
+- **Practice quests** lie on the same maps but belong to the school (0x6AF14, bit 4): no pack there. A test that used one looked like a fault for a while.
+
+Regressions `pack_found`, `pack_given` (its control), `pack_again`, `pack_failed`, `pack_lost`. Control `PSPRECOMP_MHFU_PACKS=0`. Rules: `pack_test`.

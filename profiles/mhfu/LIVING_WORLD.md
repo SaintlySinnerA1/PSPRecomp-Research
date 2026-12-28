@@ -436,4 +436,29 @@ The village's own shops, and the game's data, stay as they are.
 | The trader's half-price days hold on the lane | `village_sale`; with `PSPRECOMP_MHFU_LANE_PRICES=0` the full price |
 | Hunters get on as before | `purse_test` |
 
-**Next:** armour from the game's own recipes, counted first.
+**Armour from the game's own recipes, counted only.** With what a body gives when carved, a whole
+set takes 21 hunts of its monster (the median), the first piece about three. Hunters need three wins
+now. Whether that should be more is the owner's to say.
+
+## Milestone 06, fifth part: a pack left in the snow (2026-12-26)
+
+**Behaviour.** Hunters carted for the third time in the Snowy Mountains leave their pack there. Once they
+have told the Elder, the village talks about it. It lies in the area where they fell: a sack with a bedroll, a horn,
+a pickaxe and a net, and it glints like what a monster drops. The player kneels at it, on a quest there or on a trip,
+and may take three things. Brought home, the rest is sold at the hunters' stall, and one
+of them gets the money. It lies there for three hours; then nobody finds it any more.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Found, opened with the game's own action button, three things kept | `pack_found`; with `PSPRECOMP_MHFU_PACKS=0` nothing lies there |
+| It is the game's own rule what a quest lets one keep | `pack_failed` (kept), `pack_given` (given back: the pack lies there still) |
+| It is there on every trip of a session, not only the first | `pack_again` |
+| A hunt lost before the player's eyes leaves it where the last one fell | `pack_lost` |
+| Nothing is lost to a full pouch | by hand in the game: "Discard", and the thing is still in the pack |
+| A level place the player can reach, in every area | seen in seven of the eight; area 3 (stage 94) not visited |
+| No line says what the speaker cannot know, or what is not so | `pack_test` |
+| Hunts and the counter go on as before without packs | `pack_test`: 60 guilds, the same results |
+
+**Next:** quests that come from what happens in the world.

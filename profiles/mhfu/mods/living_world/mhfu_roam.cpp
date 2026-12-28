@@ -476,6 +476,7 @@ void roam_overlay_loaded(std::uint32_t base) {
 }
 
 bool roaming() { return g_on; }
+bool roam_kept() { return g_refreshed; }
 
 void install_roam_hooks(psprecomp::Runtime &rt) {
     if (g_put_aside != nullptr) return;

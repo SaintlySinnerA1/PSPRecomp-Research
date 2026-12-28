@@ -148,6 +148,12 @@ MarketGoods read_goods(const GuestMemory &m) {
             out.carves[static_cast<int>(t) * 3 + rank] = std::move(carves);
         }
     for (const int item : kSmall) if (allowed(item, 100)) out.small.push_back(item);
+    for (const int item : pack_goods()) {   // not among the prices: the hunters do not deal in these
+        const std::uint32_t record = kItems + 24u * static_cast<std::uint32_t>(item);
+        const int price = static_cast<int>(m.load32(record + 0xCu));
+        if (out.price.count(item) == 0u && market_allows(100, m.load8(record + 2u), m.load8(record + 4u), price, in_shops.count(item) != 0u)) out.pack[item] = price;
+        else std::fprintf(stderr, "[shelf] item %d is not for the counter\n", item);
+    }
     read_needed(m, in_shops, out);
     return out;
 }

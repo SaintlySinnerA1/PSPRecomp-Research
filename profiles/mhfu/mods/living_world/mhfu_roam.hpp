@@ -28,5 +28,7 @@ void roam_vblank(psprecomp::GuestMemory &memory, bool hunt, std::uint32_t hunter
 void roam_gate_vblank(psprecomp::GuestMemory &memory, bool hunt, std::uint32_t hunter);
 // This trip is one of those (from its first moment in the field until the village).
 bool roaming();
+// The last one that was given up was such a trip, and what was found on it is kept; until the next quest begins.
+bool roam_kept();
 
 } // namespace mhfu

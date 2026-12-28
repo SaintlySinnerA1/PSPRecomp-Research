@@ -19,6 +19,7 @@
 // each is here (level, work) is this mod's own measure, not the game's HP.
 
 #include "mhfu_market.hpp"
+#include "mhfu_pack.hpp"
 
 #include <array>
 #include <cstdint>
@@ -179,6 +180,7 @@ struct Guild {
     bool lives{true};                // false: nobody ever goes (a control; not saved)
     bool more{true};                 // false: every monster only on its first map (a control; not saved)
     Market market;                   // what they sell (mhfu_market.hpp)
+    Packs packs;                     // what they had to leave (mhfu_pack.hpp)
     GuildPrices prices;              // empty: a hunt costs nothing (a control, and before the first village); not saved
     GuildBooks books;                // not saved
 };

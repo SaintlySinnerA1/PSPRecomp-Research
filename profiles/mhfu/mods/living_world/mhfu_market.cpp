@@ -28,7 +28,7 @@ const GuildHunter *hunter(const Guild &g, int id) {
 
 std::size_t kinds(const Market &m, bool small) {
     std::set<int> seen;
-    for (const MarketLot &l : m.lots) if ((l.from < 0) == small) seen.insert(l.item);
+    for (const MarketLot &l : m.lots) if (!market_of_a_pack(l) && (l.from < 0) == small) seen.insert(l.item);
     return seen.size();
 }
 // Money for `number` at `each` zenny, in the hunters' coins. Rounded up: else two bought apart cost less than both at once.
@@ -188,6 +188,7 @@ bool market_lay_out(Guild &g, const MarketGoods &goods) {
     changed |= std::erase_if(m.lots, [&](const MarketLot &l) { return l.hunter != 0 && hunter(g, l.hunter) == nullptr; }) != 0u;
     // The player's small things find a taker; they would keep the hunters' away.
     changed |= std::erase_if(m.lots, [&](const MarketLot &l) { return l.hunter == 0 && l.from < 0 && g.time - l.time >= kSmallEvery; }) != 0u;
+    changed |= std::erase_if(m.lots, [&](const MarketLot &l) { return market_of_a_pack(l) && g.time - l.time >= pack::kSpokenOf; }) != 0u;
     price_goods(g, goods);
     changed |= deal(g, goods);   // before anything new: what lies there has been seen
     if (!m.opened) {
@@ -224,6 +225,7 @@ bool market_lay_out(Guild &g, const MarketGoods &goods) {
         changed = true;
     }
     changed |= ask(g, goods);
+    changed |= pack_lay_out(g, goods);
     price_goods(g, goods);
     ways(g);
     return changed;
@@ -246,7 +248,7 @@ int market_sell(Guild &g, int item, int number, int zenny_each, int *paid) {
     for (auto l = m.lots.begin(); l != m.lots.end() && went < number;) {
         if (l->item != item) { ++l; continue; }
         const int who = l->hunter;
-        const bool small = l->from < 0;
+        const bool small = l->from < 0 && !market_of_a_pack(*l);
         const int gets = guild_trades(g) ? zenny_each : std::max(1, zenny_each / kZennyPerCoin) * kZennyPerCoin;
         for (GuildHunter &h : g.hunters) if (h.id == who) {
             guild_pay(h, gets);
@@ -320,8 +322,8 @@ int market_players_own(const Guild &g, int map, long long since, std::map<int, i
 int market_lane_price(int day, int sells, int off) { return std::max(1, std::min(day, std::max(sells, (day * (100 - off) + 99) / 100))); }
 
 int market_price(const Guild &g, const MarketGoods &goods, int item) {
-    const auto price = goods.price.find(item);
-    if (price == goods.price.end()) return 0;
+    auto price = goods.price.find(item);
+    if (price == goods.price.end() && (price = goods.pack.find(item)) == goods.pack.end()) return 0;
     const auto percent = g.market.percent.find(item);
     return !g.market.moves || percent == g.market.percent.end() ? price->second : (price->second * percent->second + 99) / 100;
 }
@@ -387,7 +389,7 @@ std::string market_write(const Guild &g) {
     if (!m.opened && m.notes.empty()) return out.str();
     out << "market " << m.dice << ' ' << (m.opened ? 1 : 0) << ' ' << m.small_at << '\n';
     for (const MarketNote &n : m.notes) out << "brought " << n.hunter << ' ' << n.from << ' ' << n.map << ' ' << n.time << '\n';
-    for (const MarketLot &l : m.lots) out << "lot " << l.item << ' ' << l.hunter << ' ' << l.from << ' ' << l.map << ' ' << l.time << '\n';
+    for (const MarketLot &l : m.lots) out << (market_of_a_pack(l) ? "packlot " : "lot ") << l.item << ' ' << l.hunter << ' ' << l.from << ' ' << l.map << ' ' << l.time << '\n';
     for (const MarketSale &s : m.sold) out << "sold " << s.hunter << ' ' << s.item << ' ' << s.number << ' ' << s.zenny << ' ' << s.time << '\n';
     for (const MarketWant &w : m.wants) out << "want " << w.hunter << ' ' << w.from << ' ' << w.item << ' ' << w.left << ' ' << w.each << ' ' << w.time << '\n';
     for (const MarketSale &s : m.got) out << "got " << s.hunter << ' ' << s.item << ' ' << s.number << ' ' << s.zenny << ' ' << s.time << '\n';
@@ -409,10 +411,10 @@ void market_read(const std::string &tag, const std::string &line, Guild &g) {
     } else if (tag == "brought") {
         MarketNote n;
         if (in >> n.hunter >> n.from >> n.map >> n.time && n.from >= 0 && n.from < froms && m.notes.size() < kNotes) { n.map = map_of(n.from, n.map); m.notes.push_back(n); }
-    } else if (tag == "lot") {
+    } else if (tag == "lot" || tag == "packlot") {
         MarketLot l;
-        if (in >> l.item >> l.hunter >> l.from >> l.map >> l.time && l.item > 0 && l.item < 1261 && l.from >= -1 && l.from < froms && pieces(m, l.item) < kPieces &&
-            (pieces(m, l.item) > 0 || kinds(m, l.from < 0) < (l.from < 0 ? kSmallKinds : kKinds))) { if (l.from >= 0) l.map = map_of(l.from, l.map); m.lots.push_back(l); }
+        if (in >> l.item >> l.hunter >> l.from >> l.map >> l.time && l.item > 0 && l.item < 1261 && l.from >= -1 && l.from < froms && (tag == "lot" || market_of_a_pack(l)) && pieces(m, l.item) < kPieces &&
+            (tag == "packlot" || pieces(m, l.item) > 0 || kinds(m, l.from < 0) < (l.from < 0 ? kSmallKinds : kKinds))) { if (tag == "lot") l.map = l.from >= 0 ? map_of(l.from, l.map) : -1; m.lots.push_back(l); }
     } else if (tag == "sold" || tag == "got") {
         MarketSale s;
         if (in >> s.hunter >> s.item >> s.number >> s.zenny >> s.time && s.item > 0 && s.item < 1261 && s.number > 0) (tag == "sold" ? m.sold : m.got).push_back(s);

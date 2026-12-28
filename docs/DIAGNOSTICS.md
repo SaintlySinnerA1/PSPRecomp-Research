@@ -82,6 +82,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_MARKET=0` / `2` *(MHFU)* | The hunters sell nothing at the lane's stall and ask for nothing (a control); or test: the player's hunter knows every item |
 | `PSPRECOMP_MHFU_PURSES=0` *(MHFU)* | The hunters live by the Guild's fee alone: no supplies, no carves sold, no deals between them, and what the player sells at the stall is gone (a control) |
 | `PSPRECOMP_MHFU_LANE_PRICES=0` *(MHFU)* | The Lower Lane's stalls ask the game's prices, whatever the hunters win or lose (a control) |
+| `PSPRECOMP_MHFU_PACKS=0` *(MHFU)* | Beaten hunters leave no pack behind (a control) |
+| `PSPRECOMP_MHFU_PACK="area,told[,x,y,z]"` *(MHFU, Living World)* | Test: the first party has just lost its pack in that area (92 to 100, the Snowy Mountains); told 1: the village knows. Without a place one is looked for as the player gets there. Logs `[pack]` |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

@@ -66,6 +66,8 @@ psprecomp_add_game(
         mods/living_world/mhfu_talk.cpp       # what people say about their lives
         mods/living_world/mhfu_stalls.cpp     # what the lower lane's stalls sell
         mods/living_world/mhfu_market.cpp     # what the hunters bring home and sell
+        mods/living_world/mhfu_pack.cpp       # what they had to leave in the field
+        mods/living_world/mhfu_pack_host.cpp  # the same, lying there for the player to find
         mods/living_world/mhfu_shelf.cpp      # their goods in the game's own shop list
         mods/living_world/mhfu_guild_host.cpp # the same, run by the game's clock and saved
         mods/living_world/mhfu_guild_board.cpp # their list on the Guild Hall's wall, and their names

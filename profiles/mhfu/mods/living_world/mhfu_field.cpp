@@ -1016,6 +1016,16 @@ bool reading_on() {
 }
 
 void learn_from_blow(const GuestMemory &m, std::uint32_t monster, float x, float z);
+// Carted for the third time: their pack lies where that one fell.
+void leave_pack(Guild &g, const FieldHunter &h) {
+    const GuildParty *p = guild_party(g, h.party);
+    if (p == nullptr || p->state != PartyState::Back) return;
+    if (world_region() != 0) { pack_drop(g, h.party, g.time); return; }   // a pack is found in the first region only (mhfu_pack_host.cpp)
+    if (!walkable(h.x, h.y, h.z)) return;
+    if (pack_place(g, h.party, g.time, g_area, static_cast<int>(h.x), static_cast<int>(h.y), static_cast<int>(h.z)))
+        std::fprintf(stderr, "[field] vblank %lld: party %d leaves its pack at (%.0f, %.0f, %.0f)\n", g_vblank, h.party, h.x, h.y, h.z);
+}
+
 void take_blows(GuestMemory &m, Guild &g) {
     for (const Blow &b : g_blows)
         for (FieldHunter &h : g_here) {
@@ -1029,6 +1039,7 @@ void take_blows(GuestMemory &m, Guild &g) {
                 const int before = o->health;
                 const bool out = !lance(h.weapon->kind) && guild_hurt(g, h.guild, 12, guild_note());
                 std::fprintf(stderr, "[field] vblank %lld: hunter %d blocks (attack %04X), health %d to %d\n", g_vblank, h.guild, m.load16(b.attack + 0x1Au), before, out ? 0 : o->health);
+                if (out) leave_pack(g, h);
                 h.push_x = dx / d;
                 h.push_z = dz / d;
                 h.pushed = lance(h.weapon->kind) ? 6 : 14;
@@ -1060,6 +1071,7 @@ void take_blows(GuestMemory &m, Guild &g) {
                              h.doing == Do::Swing ? h.swing->length : 0, std::hypot(h.x - mx, h.z - mz),
                              std::remainder(std::atan2(h.x - mx, h.z - mz) - static_cast<float>(m.load16(b.owner + kObjFacing)) * kTurn / 65536.0f, kTurn), static_cast<int>(h.reading.plan), h.reading.sees);
             }
+            if (out) leave_pack(g, h);
             h.push_x = dx / d;
             h.push_z = dz / d;
             start(h, out ? Do::Fallen : hard ? Do::Thrown : Do::Stagger);

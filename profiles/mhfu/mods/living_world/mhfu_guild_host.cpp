@@ -59,6 +59,9 @@ void load() {
     // PSPRECOMP_MHFU_LANE_PRICES=0: the lane's stalls ask the game's prices (a control).
     const char *moves = std::getenv("PSPRECOMP_MHFU_LANE_PRICES");
     g_guild.market.moves = moves == nullptr || *moves != '0';
+    // PSPRECOMP_MHFU_PACKS=0: beaten hunters leave no pack behind (a control).
+    const char *packs = std::getenv("PSPRECOMP_MHFU_PACKS");
+    g_guild.packs.on = packs == nullptr || *packs != '0';
     const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
     std::string from = "founded";
     if (!(fresh != nullptr && *fresh == '1')) {
@@ -78,6 +81,20 @@ void load() {
         const char *seed = std::getenv("PSPRECOMP_MHFU_GUILD_SEED");
         guild_found(g_guild, seed != nullptr ? static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 0)) : std::random_device{}(), {3, 2, 2, 2});
         g_changed = true;
+    }
+    // PSPRECOMP_MHFU_PACK="area,told[,x,y,z]" (test): the first party has just lost its pack there; told 1: the Elder knows.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_PACK"); text != nullptr && g_guild.packs.on) {
+        GuildPack p;
+        int told = 0;
+        const int n = std::sscanf(text, "%d,%d,%d,%d,%d", &p.area, &told, &p.x, &p.y, &p.z);
+        p.party = g_guild.parties.front().id;
+        p.map = map_of(p.area);
+        p.target = 0;
+        p.at = g_guild.time;
+        p.told = told != 0 ? std::max(1ll, g_guild.time) : 0;
+        p.placed = n == 5;
+        for (const GuildHunter &h : g_guild.hunters) if (h.party == p.party) p.who.push_back(h.id);
+        if (n >= 2 && p.map >= 0) { g_guild.packs.all.clear(); g_guild.packs.all.push_back(p); }
     }
     std::fprintf(stderr, "[guild] %s: %zu hunters in %zu parties, %lld s played\n", from.c_str(), g_guild.hunters.size(), g_guild.parties.size(), g_guild.time);
 }

@@ -46,6 +46,41 @@ std::string hunter_called(const Guild &g, int id) {
     for (const GuildHunter &h : g.hunters) if (h.id == id) return h.name;
     return "";
 }
+bool of_theirs(const GuildPack &p, int hunter) { return std::find(p.who.begin(), p.who.end(), hunter) != p.who.end(); }
+// Who of those hunters did not live to see it come home, "" nobody.
+std::string pack_mourned(const Guild &g, const GuildPack &p) {
+    for (const GuildGone &o : g.gone) if (o.how == Fate::Died && o.at >= p.at && o.at <= std::max(p.home, p.told) && of_theirs(p, o.id)) return o.name;
+    return "";
+}
+// A piece out of that pack, on the counter; null none.
+const MarketLot *pack_piece(const Guild &g, const GuildPack &p) {
+    if (!p.laid) return nullptr;
+    for (const MarketLot &l : g.market.lots) if (market_of_a_pack(l) && l.map == p.map && of_theirs(p, l.hunter) && g.market.shown.count(l.item) != 0u) return &l;
+    return nullptr;
+}
+
+void pack_lines(std::vector<std::string> &out, const Guild &g, const GuildHunter &h) {
+    // The one that lies there, and the newest the player brought home.
+    const GuildPack *lies = nullptr, *home = nullptr;
+    for (const GuildPack &p : g.packs.all) {
+        if (p.told == 0 || !of_theirs(p, h.id)) continue;
+        if (p.home == 0) lies = &p;
+        else if (pack_spoken_of(g, p) && (home == nullptr || p.home >= home->home)) home = &p;
+    }
+    if (lies != nullptr) {
+        const std::string where = pack_place_name(*lies);
+        if (home != nullptr) out.push_back("You brought our pack home, and now we've left another in the " + where + "!");
+        else
+            out.push_back(one_of(h, {"We had to leave our pack in the " + where + ". If you find it, take what you need!", "Our pack still lies in the " + where + ". Going there? Then help yourself to some of it!",
+                                     "Carted, and no pack! It's in the " + where + ". Whoever brings it home may keep some."}));
+    } else if (home != nullptr) {
+        const std::string lost = pack_mourned(g, *home);
+        if (!lost.empty()) out.push_back("You brought our pack home. " + lost + " would have thanked you too.");
+        else if (h.id % 3 == 0 && pack_piece(g, *home) != nullptr) out.push_back("You found our pack! Keep what you took. The rest is at the stall by the bridge.");
+        else out.push_back(one_of(h, {"Our pack! I thought I'd never see it again. Keep what you took. You've earned it.", "You carried our pack all the way home? Thank you! I owe you a drink."}));
+    }
+}
+
 // What the keeper has to say of the hunters' goods; how many of the lines are news.
 std::size_t shelf_lines(std::vector<std::string> &out, const Guild &g) {
     const Market &m = g.market;
@@ -61,6 +96,15 @@ std::size_t shelf_lines(std::vector<std::string> &out, const Guild &g) {
     }
     if (const auto yours = std::find_if(m.lots.rbegin(), m.lots.rend(), [&](const MarketLot &l) { return l.hunter == 0 && m.shown.count(l.item) != 0u; }); yours != m.lots.rend())
         if (const std::string what = thing(g, yours->item); !what.empty()) out.push_back("That " + what + " you sold me? It's on the counter. Somebody will be glad of it.");
+    for (const GuildPack &p : g.packs.all) {
+        if (p.home == 0 && p.told != 0) out.push_back("The hunters had to leave a pack in the " + std::string(guild_map_name(p.map)) + ". Whoever finds it may have some of it, they say.");
+        const MarketLot *l = pack_spoken_of(g, p) ? pack_piece(g, p) : nullptr;
+        if (const std::string who = l != nullptr ? hunter_called(g, l->hunter) : "", what = l != nullptr ? thing(g, l->item) : ""; !who.empty() && !what.empty()) {
+            out.push_back("You brought the hunters' pack home! " + who + " asked me to sell the rest of it.");
+            out.push_back("That " + what + "? It was in the pack you brought home. Every zenny goes to " + who + ".");
+            break;
+        }
+    }
     const std::size_t news = out.size();
     if (!notes.empty()) out.insert(out.end(), notes.begin() + 1, notes.end());
     const auto newest = std::find_if(m.lots.rbegin(), m.lots.rend(), [&](const MarketLot &l) { return l.from >= 0 && l.hunter != 0 && m.shown.count(l.item) != 0u; });
@@ -128,6 +172,7 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
     if (p->state == PartyState::Back && fresh)
         out.push_back(p->won ? one_of(h, {"We're just back, and with good news! The Elder should hear it first, though.", "Phew, home at last! Let us see the Elder first, then I'll tell you everything."})
                              : one_of(h, {"We're just back. It... didn't go well. The Elder should hear it first.", "Not now, please. We have to tell the Elder that we failed."}));
+    pack_lines(out, g, h);
     // The player bought what it brought home.
     if (const MarketSale *s = sale_of(g, h.id))
         if (const std::string what = thing(g, s->item); !what.empty())
@@ -270,6 +315,16 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
             else out.push_back("The hunters came back from the " + where + " without the " + name + ". Be nice to them.");
         }
     }
+    for (const GuildPack &p : g.packs.all) {
+        const auto gone = [&](int id) { return std::none_of(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return h.id == id; }); };
+        if (p.home == 0 && p.told != 0)
+            out.push_back(std::none_of(p.who.begin(), p.who.end(), gone) ? "They say the hunters left a pack in the " + std::string(guild_map_name(p.map)) + ". At least they came home themselves."
+                                                                         : "The hunters lost a pack in the " + std::string(guild_map_name(p.map)) + ". All that work, and nothing to show for it!");
+        else if (pack_spoken_of(g, p)) {
+            out.push_back("You brought the hunters' pack home, didn't you? That was kind of you.");
+            break;
+        }
+    }
     for (const GuildHunter &h : g.hunters)
         if (guild_laid_up(g, h) && h.last.target >= 0) {
             out.push_back(h.name + " the hunter is laid up in bed. " + capital(guild_a(monster(h.last.target))) + ", they say.");
@@ -279,7 +334,8 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
 
 }  // namespace
 
-std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
+namespace {
+std::vector<std::string> all_lines(const Talker &t, const Guild *g) {
     std::vector<std::string> out;
     std::size_t news = 0u;   // of the counter
     if (t.role == Role::Hunter) {
@@ -365,6 +421,14 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
     std::vector<std::string> heard;
     if (g != nullptr) rumours(heard, *g);
     out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + static_cast<std::ptrdiff_t>(std::max<std::size_t>(news, 1u)), heard.begin(), heard.end());
+    return out;
+}
+}  // namespace
+
+// Each line once: what comes next is found by what was said last.
+std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
+    std::vector<std::string> out;
+    for (std::string &l : all_lines(t, g)) if (std::find(out.begin(), out.end(), l) == out.end()) out.push_back(std::move(l));
     return out;
 }
 

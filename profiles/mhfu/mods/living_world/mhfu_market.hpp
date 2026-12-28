@@ -46,6 +46,8 @@ constexpr int kRoadOff[4] = {0, 5, 10, 20};   // percent, by such hunts since th
 struct MarketNote { int hunter{0}, from{0}, map{-1}; long long time{0}; };
 // A piece on the counter. from -1: a small thing; hunter 0: the player sold it.
 struct MarketLot { int item{0}, hunter{0}, from{-1}, map{-1}; long long time{0}; };
+// A piece out of a pack the player brought home: a small thing with a map.
+inline bool market_of_a_pack(const MarketLot &l) { return l.from < 0 && l.map >= 0; }
 struct MarketSale { int hunter{0}, item{0}, number{0}, zenny{0}; long long time{0}; };
 // A note: `left` pieces of that item, at `each` zenny, for the armour of that target and rank.
 struct MarketWant { int hunter{0}, from{0}, item{0}, left{0}, each{0}; long long time{0}; };
@@ -94,6 +96,7 @@ struct Market {
 // Out of the game's tables: what may lie there, and what a body gives.
 struct MarketGoods {
     std::map<int, int> price;          // of every allowed thing
+    std::map<int, int> pack;           // of what may come out of a pack (mhfu_pack.hpp); no hunter buys these
     std::map<int, std::vector<std::pair<int, int>>> carves;   // by from: percent, item
     std::vector<int> small;
     // For the armour of a target and rank, by from: what of that monster is in its

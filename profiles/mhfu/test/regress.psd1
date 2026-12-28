@@ -149,6 +149,78 @@
             TimeoutMin = 20
         }
         @{
+            # A pack beaten hunters left in area 1 of the Snowy Mountains: found on a trip without a quest, opened with
+            # the game's own action button (three things), and brought home: the rest is on the counter.
+            # Controls: the same with PSPRECOMP_MHFU_PACKS=0 (nothing there), and pack_given.
+            Name     = 'pack_found'
+            Stop     = 26000
+            FromSave = 'save_trained'
+            Script   = '@roamgate_buttons.txt'
+            Walk     = '@roamgate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_PACK = '99,1,11891,0,8883'
+                          PSPRECOMP_GATHER = '12200'; PSPRECOMP_GATHER_BUTTON = '0x2000'; PSPRECOMP_GATHER_KINDS = 'p' }
+            ShotAt   = @(12900, 13000, 13100, 13180, 13250, 13420, 14600, 20350, 25900)
+            Expect   = @('\[pack\] seen at \(11891, 0, 8883\)', '\[pack\] item \d+ taken, 3 of 3 taken', '\[pack\] the trip is over \(7\), 3 taken: brought home[\s\S]*goods are laid out[\s\S]*\[pack\] in the pouch at home: 177x1 342x1 161x1')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # Out, home and out again in one session: the pack is found on the second trip too. (Before the review of 2026-12-26 only the first trip of a session had one.)
+            Name     = 'pack_again'
+            Stop     = 36500
+            FromSave = 'save_trained'
+            Script   = '@pack_again_buttons.txt'
+            Walk     = '@pack_again_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_PACK = '99,1,11891,0,8883'
+                          PSPRECOMP_GATHER = '20300'; PSPRECOMP_GATHER_BUTTON = '0x2000'; PSPRECOMP_GATHER_KINDS = 'p' }
+            ShotAt   = @(8900, 14800, 21500, 36400)
+            Expect   = @('it lies there still[\s\S]*\[pack\] one lies in area 99[\s\S]*\[pack\] item \d+ taken, 3 of 3 taken[\s\S]*3 taken: brought home')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # The control of pack_found: the trip's finds are given back, as after any quest given up. The pack lies there still.
+            Name     = 'pack_given'
+            Stop     = 26000
+            FromSave = 'save_trained'
+            Script   = '@roamgate_buttons.txt'
+            Walk     = '@roamgate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_ROAM_KEEP = '0'; PSPRECOMP_MHFU_PACK = '99,1,11891,0,8883'
+                          PSPRECOMP_GATHER = '12200'; PSPRECOMP_GATHER_BUTTON = '0x2000'; PSPRECOMP_GATHER_KINDS = 'p' }
+            ShotAt   = @(13250)
+            Expect   = @('\[pack\] item \d+ taken, 3 of 3 taken', 'given back, it lies there still[\s\S]*\[pack\] in the pouch at home: 177x0 342x0 161x0')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'brought home')
+            TimeoutMin = 20
+        }
+        @{
+            # Three things out of the pack, then the quest's time runs out: what was gathered on a failed quest is kept (state 6), the game's own rule.
+            Name     = 'pack_failed'
+            Stop     = 34000
+            FromSave = 'save_trained'
+            Script   = '@pack_failed_buttons.txt'
+            Walk     = '@elderquest_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_PACK = '99,1,11891,0,8883'; PSPRECOMP_MHFU_QUEST_TIME = '110'
+                          PSPRECOMP_GATHER = '14500'; PSPRECOMP_GATHER_BUTTON = '0x2000'; PSPRECOMP_GATHER_KINDS = 'p' }
+            ShotAt   = @(16500)
+            Expect   = @('\[pack\] item \d+ taken, 3 of 3 taken', '\[pack\] the trip is over \(6\), 3 taken: brought home[\s\S]*\[pack\] in the pouch at home: 177x1 342x1 161x1')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # A weak party is carted three times before the player's eyes: the pack lies where the last one fell.
+            Name     = 'pack_lost'
+            Stop     = 24000
+            FromSave = 'save_trained'
+            Script   = '@pack_lost_buttons.txt'
+            Walk     = '@field_party_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
+                          PSPRECOMP_MHFU_FIELD_PARTY = '0,99,1000,0,950'; PSPRECOMP_MHFU_FIELD_SKILL = '0'; PSPRECOMP_MHFU_FIELD_READ = '0'; PSPRECOMP_MHFU_FIELD_CLASS = '4' }
+            ShotAt   = @(23900)
+            Expect   = @('party 0 has lost to a low rank Giadrome in the Snowy Mountains: carted three times[\s\S]*party 0 leaves its pack at \(-?\d+, -?\d+, -?\d+\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
             # Out of the village's gate with no quest accepted: the Snowy Mountains, with
             # no goal and no end; a Popo hunted, herbs picked, home by the menu ("Return
             # Home"), and what was in the pouch is still there. Control: PSPRECOMP_MHFU_ROAM=0,
