@@ -1338,6 +1338,29 @@ public:
                 }
             }
         }
+        // PSPRECOMP_MHFU_QUEST_HOLD=1 (test): a quest that has begun loses its
+        // clock and its goal. The quest's own little program (its place is the
+        // halfword at +0x1C of the timer's object) is ended, and the game's update
+        // 0x0886B0E0 then skips time, goal and result; the map, the monsters and
+        // "Abandon Quest" are run by other code. State 2 at +0x2E of the game
+        // object: a quest is on.
+        static const bool hold = [] { const char *v = std::getenv("PSPRECOMP_MHFU_QUEST_HOLD"); return v != nullptr && *v == '1'; }();
+        if (hold) {
+            const std::uint32_t quest = m.aot_load32(kQuestTimerObject), game = m.aot_load32(kGameSysPointer);
+            std::int32_t stage = -1;
+            if (in_ram(quest) && in_ram(game) && hunter_object(m) != 0u && area_id(stage) && stage != 139) {
+                const auto at = static_cast<std::int16_t>(m.aot_load16(quest + 0x1Cu));
+                const std::uint32_t state = m.aot_load8(game + 0x2Eu);
+                if (state == 2u && at >= 0) {
+                    m.aot_store16(quest + 0x1Cu, 0xFFFFu);
+                    std::fprintf(stderr, "[mhfu] vblank %llu: the quest's program held at step %d, %u s left\n", static_cast<unsigned long long>(display_frame_), at, m.aot_load32(quest + kQuestTimer) / 30u);
+                }
+                static std::uint32_t was = 0xFFu;
+                if (state != was || display_frame_ % 600 == 0)
+                    std::fprintf(stderr, "[mhfu] vblank %llu: quest state %u, step %d, %u s left\n", static_cast<unsigned long long>(display_frame_), state, static_cast<std::int16_t>(m.aot_load16(quest + 0x1Cu)), m.aot_load32(quest + kQuestTimer) / 30u);
+                was = state;
+            }
+        }
         static const char *hunter_env = std::getenv("PSPRECOMP_MHFU_HUNTER_HP");
         static const char *monster_env = std::getenv("PSPRECOMP_MHFU_MONSTER_HP");
         if (hunter_env != nullptr && *hunter_env != '\0') {

@@ -89,8 +89,7 @@ std::vector<Page> pages(const Guild &g) {
     return out;
 }
 std::string monster(int target) {   // short enough for its column
-    const std::string name = target >= 0 ? guild_targets()[static_cast<std::size_t>(target)].name : "?";
-    return name == "Daimyo Hermitaur" ? "Hermitaur" : name;
+    return target >= 0 ? guild_targets()[static_cast<std::size_t>(target)].brief : "?";
 }
 std::string last_word(const GuildEntry &e) {
     if (e.fate == Fate::Died) return monster(e.last);

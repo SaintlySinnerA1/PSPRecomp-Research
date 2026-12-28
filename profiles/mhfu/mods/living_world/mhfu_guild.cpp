@@ -71,11 +71,13 @@ int next_set(const GuildHunter &h) {
             if (h.parts[static_cast<std::size_t>(s)] >= kPartsForSet && set_level(s) > set_level(h.set) && set_level(s) > set_level(best)) best = s;
     return best;
 }
+// How many of the monsters there are for this guild.
+int monsters(const Guild &g) { return g.more ? kGuildMonsters : kFirstMonsters; }
 // What one who has hunted for years already has, by its gear.
-void old_set(GuildHunter &h) {
+void old_set(const Guild &g, GuildHunter &h) {
     if (!wants_sets(h) || h.armour < 6) return;
     std::vector<int> fits;
-    for (int s = 0; s < static_cast<int>(h.parts.size()); ++s) if (set_level(s) <= h.armour && set_level(s) > h.armour - 7) fits.push_back(s);
+    for (int s = 0; s < 3 * monsters(g); ++s) if (set_level(s) <= h.armour && set_level(s) > h.armour - 7) fits.push_back(s);
     if (!fits.empty()) h.set = fits[(h.look >> 9) % fits.size()];
 }
 
@@ -138,7 +140,7 @@ struct Pass {
         int nearest = 1000;
         std::pair<int, int> easiest{0, 0};
         for (int rank = 0; rank < 3; ++rank)
-            for (std::size_t t = 0; t < targets.size(); ++t) {
+            for (std::size_t t = 0; t < static_cast<std::size_t>(monsters(g)); ++t) {
                 const int at = rank * kRankLevels + targets[t].level;
                 if (at <= most && at >= level - 3) open.push_back({static_cast<int>(t), rank});
                 if (std::abs(at - level) < nearest) { nearest = std::abs(at - level); easiest = {static_cast<int>(t), rank}; }
@@ -149,7 +151,9 @@ struct Pass {
         h.rank = pick.second;
         h.health = kFull;
         h.started = g.time;
-        h.area = hunt_maps()[static_cast<std::size_t>(targets[static_cast<std::size_t>(h.target)].map)].starts[static_cast<std::size_t>(between(g, 0, 3))];
+        const std::vector<int> &maps = targets[static_cast<std::size_t>(h.target)].maps;
+        const int map = maps[g.more && maps.size() > 1u ? static_cast<std::size_t>(between(g, 0, static_cast<int>(maps.size()) - 1)) : 0u];   // (no roll without a choice)
+        h.area = hunt_maps()[static_cast<std::size_t>(map)].starts[static_cast<std::size_t>(between(g, 0, 3))];
         h.found_at = g.time + between(g, 60, 210);
         h.moves_at = h.found_at + between(g, 150, 420);
         members(p, [&](GuildHunter &m) {
@@ -223,7 +227,7 @@ struct Pass {
         members(p, [&](GuildHunter &m) {
             if (!m.along) return;   // stayed at home
             m.along = false;
-            m.last = {h.target, won, minutes, m.fell, g.time, player, caught};
+            m.last = {h.target, won, minutes, m.fell, g.time, player, caught, guild_hunt_map(h)};
             ++(won ? m.won : m.lost);
             if (won) ++m.parts[static_cast<std::size_t>(h.target * 3 + h.rank)];
             if (won && !caught) {
@@ -274,7 +278,7 @@ struct Pass {
             return;
         }
         if (h.by == GuildHunt::By::Guild && g.time >= h.moves_at) {
-            const std::vector<int> &to = map_links(t.map, h.area);
+            const std::vector<int> &to = map_links(guild_hunt_map(h), h.area);
             const int from = h.area;
             h.area = to[static_cast<std::size_t>(between(g, 0, static_cast<int>(to.size()) - 1))];
             h.found_at = g.time + between(g, 20, 70);
@@ -329,10 +333,28 @@ struct Pass {
 
 const std::vector<GuildTarget> &guild_targets() {
     static const std::vector<GuildTarget> all = {
-        {"Giadrome", 77, 0, 0, 16}, {"Daimyo Hermitaur", 48, 1, 2, 24}, {"Blangonga", 51, 0, 4, 28},
-        {"Khezu", 15, 0, 5, 28},    {"Monoblos", 26, 1, 7, 34},         {"Tigrex", 75, 0, 9, 38},
+        {"Giadrome", "Giadrome", "Giaprey", 77, {0}, 0, 16, "Giadrome never comes alone. Clear out the Giaprey first, or they'll nip at your back."},
+        {"Daimyo Hermitaur", "Hermitaur", "Hermitaur", 48, {1, 2}, 2, 24, "A Daimyo Hermitaur hides behind those claws. Get around it and go for the shell."},
+        {"Blangonga", "Blangonga", "Blango", 51, {0}, 4, 28, "Fire! That's what a Blangonga can't stand. Trust me."},
+        {"Khezu", "Khezu", "Khezu", 15, {0, 3}, 5, 28, "A Khezu can't see you. It smells you. Creepy thing..."},
+        {"Monoblos", "Monoblos", "Monoblos", 26, {1}, 7, 34, "Get a Monoblos to run its horn into a rock wall. Then it's your turn!"},
+        {"Tigrex", "Tigrex", "Tigrex", 75, {0}, 9, 38, "Never stand in front of a Tigrex. Never. I mean it."},
+        // Since 2026-12-26.
+        {"Velocidrome", "Velocidrome", "Velociprey", 27, {2, 5}, 1, 18, "A Velocidrome leaps at you from far off. Keep moving, and mind the pack around it."},
+        {"Congalala", "Congalala", "Conga", 52, {2, 3}, 3, 26, "Never stand behind a Congalala. I'm not joking! And take a Deodorant along."},
+        {"Gendrome", "Gendrome", "Genprey", 28, {1}, 1, 18, "Don't let a Gendrome bite you. You'll lie there stiff while the pack comes closer."},
+        {"Iodrome", "Iodrome", "Ioprey", 31, {3, 4}, 2, 20, "An Iodrome spits poison. Take more Antidotes along than you think."},
+        {"Yian Kut-Ku", "Kut-Ku", "Kut-Ku", 6, {2, 5}, 3, 24, "See the ears on a Yian Kut-Ku? One loud bang and it doesn't know where it is."},
+        {"Basarios", "Basarios", "Basarios", 22, {4}, 4, 28, "That boulder over there? Look twice. A Basarios lies in the ground and waits for you."},
+        {"Gravios", "Gravios", "Gravios", 17, {4, 3}, 8, 38, "When a Gravios opens its mouth, be anywhere but in front of it. And bring Cool Drinks."},
+        {"Rathian", "Rathian", "Rathian", 1, {5}, 5, 30, "A Rathian swings that tail right over her own head. It's poisoned, so don't stand there."},
+        {"Rathalos", "Rathalos", "Rathalos", 11, {5}, 7, 34, "A Rathalos rarely stays on the ground. Bring Flash Bombs and he'll come down soon enough."},
     };
+    static_assert(kFirstMonsters < kGuildMonsters);
     return all;
+}
+std::string guild_a(const std::string &name) {
+    return (!name.empty() && std::string("AEIOUaeiou").find(name[0]) != std::string::npos ? "an " : "a ") + name;
 }
 
 const char *guild_map_name(int map) { return hunt_maps()[static_cast<std::size_t>(map)].name; }
@@ -386,11 +408,10 @@ GuildOutfit guild_outfit(const GuildHunter &h, bool snow, bool town) {
 }
 namespace {
 GuildOutfit body_outfit(const GuildHunter &h, bool snow) {
-    static const char *const monsters[] = {"Giaprey", "Hermitaur", "Blango", "Khezu", "Monoblos", "Tigrex"};   // as guild_targets()
     static const char *const forged[] = {"Bone", "Battle", "Vespoid", "Hi-Metal"}, *const plain[] = {"Leather", "Chain", "Hunter's"};
     const int weapon = guild_weapon(h);
     const bool gunner = weapon == 10 || weapon == 1 || weapon == 5;
-    if (h.set >= 0) return {monsters[h.set / 3], h.set % 3, gunner};
+    if (h.set >= 0) return {guild_targets()[static_cast<std::size_t>(h.set / 3)].armour, h.set % 3, gunner};
     const int rank = guild_rank(h);
     if ((h.look >> 3) % 100u < (rank > 0 ? 40u : h.armour >= 5 ? 20u : 0u)) return {forged[(h.look >> 11) % 4u], rank, gunner};
     if (snow && h.look / 7919u % 100u < 85u) return {"Mafumofu", rank, gunner};
@@ -399,14 +420,24 @@ GuildOutfit body_outfit(const GuildHunter &h, bool snow) {
 }  // namespace
 int guild_rank(const GuildHunter &h) { return std::min(2, h.armour / kRankLevels); }
 
+int guild_hunt_map(const GuildHunt &h) {
+    const int map = map_of(h.area);
+    return map >= 0 ? map : h.target >= 0 ? guild_targets()[static_cast<std::size_t>(h.target)].maps.front() : 0;
+}
+std::string guild_place(const GuildMemory &last) {
+    return guild_map_name(last.map >= 0 ? last.map : last.target >= 0 ? guild_targets()[static_cast<std::size_t>(last.target)].maps.front() : 0);
+}
 std::string guild_hunt_text(const GuildHunt &h) {
     if (h.target < 0) return "nothing";
     const GuildTarget &t = guild_targets()[static_cast<std::size_t>(h.target)];
-    return std::string(h.rank == 0 ? "a low rank " : h.rank == 1 ? "a high rank " : "a G rank ") + t.name + " in the " + guild_map_name(t.map);
+    return std::string(h.rank == 0 ? "a low rank " : h.rank == 1 ? "a high rank " : "a G rank ") + t.name + " in the " + guild_map_name(guild_hunt_map(h));
 }
 
 void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
+    const bool lives = g.lives, more = g.more;
     g = Guild{};
+    g.lives = lives;
+    g.more = more;
     g.dice = seed != 0u ? seed : 1u;
     for (int k = 0; k < 8; ++k) roll(g);
     for (std::size_t s = 0; s < sizes.size(); ++s) {
@@ -426,7 +457,7 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
             h.armour = base + between(g, 0, 2);
             h.skill = std::clamp(15 + 2 * base + between(g, 0, 20), 0, 100);
             h.money = between(g, 0, 40);
-            old_set(h);
+            old_set(g, h);
             h.name = name_for(g, h.female, h.look);
             g.hunters.push_back(h);
         }
@@ -543,7 +574,10 @@ std::string guild_write(const Guild &g) {
             << h.set_at << ' ' << h.set_price << ' ' << h.weapon_at << ' ' << h.weapon_price << '\n';
     for (const GuildHunter &h : g.hunters) {
         out << "sets " << h.id << ' ' << h.set;
-        for (const int n : h.parts) out << ' ' << n;
+        // As many as ever; more only for the monsters since.
+        std::size_t most = 3 * kFirstMonsters;
+        for (std::size_t s = most; s < h.parts.size(); ++s) if (h.parts[s] != 0) most = s + 1;
+        for (std::size_t s = 0; s < most; ++s) out << ' ' << h.parts[s];
         out << '\n';
     }
     for (const GuildParty &p : g.parties) if (p.hunt.beside > 0 || p.hunt.helped > 0) out << "company " << p.id << ' ' << p.hunt.beside << ' ' << p.hunt.helped << '\n';
@@ -552,6 +586,8 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters) out << "name " << h.id << ' ' << h.slain << ' ' << h.best << ' ' << h.name << '\n';
     for (const GuildGone &o : g.gone) out << "gone " << o.id << ' ' << o.party << ' ' << (o.female ? 1 : 0) << ' ' << static_cast<int>(o.how) << ' ' << o.at << ' ' << o.target << ' ' << o.won << ' ' << o.armour << ' ' << o.slain << ' ' << o.best << ' ' << o.name << '\n';
     out << "ended " << g.ended[1] << ' ' << g.ended[2] << ' ' << g.ended[3] << '\n';
+    for (const GuildHunter &h : g.hunters)   // only where it is not the first of its maps
+        if (h.last.target >= 0 && h.last.map >= 0 && h.last.map != guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front()) out << "where " << h.id << ' ' << h.last.map << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     return out.str();
 }
@@ -642,6 +678,11 @@ bool guild_read(const std::string &text, Guild &g) {
             read.gone.push_back(o);
         } else if (tag == "ended") {
             if (!(in >> read.ended[1] >> read.ended[2] >> read.ended[3])) return false;
+        } else if (tag == "where") {
+            int id = 0, map = 0;
+            if (!(in >> id >> map)) return false;
+            if (map >= 0 && map < static_cast<int>(hunt_maps().size()))   // (a map of a later build: as if it had not said)
+                for (GuildHunter &h : read.hunters) if (h.id == id && h.last.target >= 0) h.last.map = map;
         } else if (tag == "met") {
             int id = 0, how = 0;
             if (!(in >> id >> how) || how < 0 || how > 3) return false;
@@ -649,10 +690,12 @@ bool guild_read(const std::string &text, Guild &g) {
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
-    if (!sets) for (GuildHunter &h : read.hunters) old_set(h);   // a save from before there were any
+    if (!sets) for (GuildHunter &h : read.hunters) old_set(g, h);   // a save from before there were any
     for (GuildHunter &h : read.hunters)   // a save from before they had names
         if (h.name.empty()) { h.name = name_for(read, h.female, h.look); h.slain = h.won; }
+    for (GuildHunter &h : read.hunters) if (h.last.target >= 0 && h.last.map < 0) h.last.map = guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front();
     read.lives = g.lives;
+    read.more = g.more;
     g = read;
     return true;
 }

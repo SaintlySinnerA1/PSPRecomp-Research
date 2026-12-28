@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $test = @{ corner="camera_corner"; wide="wide_view"; moon="field_monoblos" }[$Case]
-$scenes = (Import-PowerShellDataFile -LiteralPath "$PSScriptRoot/regress.psd1").Scenarios
+$scenes = (& "$PSScriptRoot/../../../tools/test/read_scenes.ps1" "$PSScriptRoot/regress.psd1").Scenarios
 $scene = $scenes | Where-Object Name -eq $test
 if (!$scene -or !$scene.FromSave) { throw "Missing scenario $test" }
 $localFile = if ($env:RECOMP_LOCAL) { $env:RECOMP_LOCAL } else { "C:\dev\recomp\local.games.psd1" }

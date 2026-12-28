@@ -316,8 +316,8 @@ change to shared code is checked against it.
 
 **The road to the end of MHFU** (the owner, 2026-12-25: the whole project is finished before a third game starts): play
 test and fixes at any time; attacks and shield towards the camera and a more modern camera (both built 2026-12-26,
-no lock-on); now hunters on the other maps (only the Snowy Mountains and the Desert, six monsters, so
-far), roaming without a quest, an economy, quests that come out of the world, and cinematic lighting.
+no lock-on); now hunters on the other maps (since 2026-12-26 six maps and fifteen monsters; the Great Forest is
+left), roaming without a quest, an economy, quests that come out of the world, and cinematic lighting.
 
 1. **Village editor:** a copied house's door works both ways (2026-12-22);
    nothing else is open here.

@@ -122,7 +122,7 @@ int main(int argc, char **) {
                     check(has(lines, "is laid up in bed") == hurt, "they speak of a hurt hunter when there is one");
                     for (const GuildParty &p : g.parties)
                         if (p.state == PartyState::Back)
-                            check(!has(lines, std::string("a ") + guild_targets()[static_cast<std::size_t>(p.hunt.target)].name + " in the") ||
+                            check(!has(lines, guild_a(guild_targets()[static_cast<std::size_t>(p.hunt.target)].name) + " in the") ||
                                       std::any_of(g.parties.begin(), g.parties.end(), [&](const GuildParty &q) { return q.id != p.id && q.hunt.target == p.hunt.target; }),
                                   "no one knows before the Elder");
                 }

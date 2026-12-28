@@ -44,6 +44,8 @@ void save() {
 void load() {
     // PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
     if (const char *lives = std::getenv("PSPRECOMP_MHFU_GUILD_LIVES"); lives != nullptr && *lives == '0') g_guild.lives = false;
+    // PSPRECOMP_MHFU_GUILD_MORE=0: the monsters only on the first of their maps, as before 2026-12-26 (a control).
+    if (const char *more = std::getenv("PSPRECOMP_MHFU_GUILD_MORE"); more != nullptr && *more == '0') g_guild.more = false;
     const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
     std::string from = "founded";
     if (!(fresh != nullptr && *fresh == '1')) {
@@ -61,9 +63,7 @@ void load() {
     if (g_guild.hunters.empty()) {
         // PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).
         const char *seed = std::getenv("PSPRECOMP_MHFU_GUILD_SEED");
-        const bool lives = g_guild.lives;
         guild_found(g_guild, seed != nullptr ? static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 0)) : std::random_device{}(), {3, 2, 2, 2});
-        g_guild.lives = lives;
         g_changed = true;
     }
     std::fprintf(stderr, "[guild] %s: %zu hunters in %zu parties, %lld s played\n", from.c_str(), g_guild.hunters.size(), g_guild.parties.size(), g_guild.time);

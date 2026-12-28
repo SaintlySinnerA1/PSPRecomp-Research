@@ -18,8 +18,9 @@ struct HuntMap {
     int camp;
     std::array<int, 4> starts;               // where a monster may be when a hunt begins
     std::map<int, std::vector<int>> links;   // of each area a hunt can go to; never the camp
-    std::vector<int> by_camp;                // the areas the camp's own exits lead to
+    std::vector<int> by_camp;                // the areas with an exit to the camp (not always those the camp leads to)
     std::vector<std::pair<int, int>> nights; // night, day
+    std::vector<int> others;                 // by day and night the same, and no hunt goes there
 };
 const std::vector<HuntMap> &hunt_maps();
 

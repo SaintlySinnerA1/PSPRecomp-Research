@@ -49,6 +49,8 @@ constexpr std::size_t kGoneKept = 200;    // in the guild's list; the oldest go 
 // background sees whether the player helps, watches or goes).
 enum class Company { None, Watched, Helped, Left };
 
+constexpr int kGuildMonsters = 15, kFirstMonsters = 6;   // in guild_targets(); the first of them, before 2026-12-26
+
 // What a hunter remembers of its last hunt, to talk about (mhfu_talk.hpp).
 struct GuildMemory {
     int target{-1};
@@ -58,6 +60,7 @@ struct GuildMemory {
     long long at{0};         // when it was over
     Company player{Company::None};
     bool caught{false};      // won, and the player caught it: not slain
+    int map{-1};             // where that was, in hunt_maps()
 };
 
 // How a hunter's days in Pokke end (the owner, 2026-12-23: "we could make them
@@ -90,7 +93,7 @@ struct GuildHunter {
     // The owner's design (2026-12-23): most wear what a shop could sell; a
     // monster's armour takes that monster's materials. Kills it has parts of,
     // by target * 3 + rank, and the one such set it owns (-1 none).
-    std::array<int, 18> parts{};
+    std::array<int, 3 * kGuildMonsters> parts{};
     int set{-1};
     Fate fate{Fate::None};   // decided; it is gone once the Elder has heard (Moved: once packed, unseen)
     long long came{-1};      // when it came to Pokke, -1 from before
@@ -159,16 +162,19 @@ struct Guild {
     std::vector<GuildGone> gone;     // the last kGoneKept, oldest first
     std::array<int, 4> ended{};      // by Fate, all of them
     bool lives{true};                // false: nobody ever goes (a control; not saved)
+    bool more{true};                 // false: every monster only on its first map (a control; not saved)
 };
 
 struct GuildTarget {
-    const char *name;
+    const char *name, *brief, *armour;   // brief: for the Guild's list; armour: its set's name, as on the game's chest pieces
     int kind;        // the game's species number
-    int map;         // in hunt_maps() (mhfu_maps.hpp)
+    std::vector<int> maps;   // where it lives, in hunt_maps() (mhfu_maps.hpp)
     int level;       // within a rank
     int work;        // minutes for one even hunter
+    const char *advice;   // what hunters say of it: the game's own monster behaves so
 };
-const std::vector<GuildTarget> &guild_targets();
+const std::vector<GuildTarget> &guild_targets();   // the save has their numbers: new ones only at the end
+std::string guild_a(const std::string &name);      // "a Khezu", "an Iodrome"
 const char *guild_map_name(int map);
 
 // The guild's list of its hunters: who is here first, the best on top, then
@@ -217,6 +223,8 @@ int guild_weapon(const GuildHunter &h);  // its class, the game's number (10 a b
 // By where it goes: most wear Pokke's own Mafumofu in the snow; in the desert
 // Leather, Chain or Hunter's. Who has a monster's set wears that anywhere.
 GuildOutfit guild_outfit(const GuildHunter &h, bool snow, bool town = false);
+int guild_hunt_map(const GuildHunt &h);   // the map it is on, in hunt_maps()
+std::string guild_place(const GuildMemory &last);   // where a remembered hunt was
 std::string guild_hunt_text(const GuildHunt &h);   // "a high rank Khezu in the Snowy Mountains"
 
 // The save, one record a line.

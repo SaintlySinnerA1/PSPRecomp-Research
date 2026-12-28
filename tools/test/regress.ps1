@@ -26,7 +26,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path "$PSScriptRoot\..\.."
-$defs = Import-PowerShellDataFile (Join-Path $repo "profiles\$Game\test\regress.psd1")
+$defs = & "$PSScriptRoot\read_scenes.ps1" (Join-Path $repo "profiles\$Game\test\regress.psd1")
 $routes = Join-Path $repo "profiles\$Game\test"
 $results = @()
 # The player's real save (optional RealSave in the local game list): fingerprinted

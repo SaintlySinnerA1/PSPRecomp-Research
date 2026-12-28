@@ -1586,7 +1586,7 @@ Genprey! (32), Blango Slaying Tactics (33).
   written once PSPRECOMP_HUNT has started, instead of idling in the village
   until PSPRECOMP_STOP_VBLANK. Save writes now log "[savedata] vblank=V wrote F".
 - **Species (kind byte):** Kirin 33, Diablos 14, Gravios 17, Black Diablos 43,
-  Black Gravios 47, Rathalos 1, Rathian 11, Pink Rathian 37, "Overseer of the Ancients" 64
+  Black Gravios 47, Rathalos 11, Rathian 1 (these two stood here the wrong way round until 2026-12-26), Pink Rathian 37, "Overseer of the Ancients" 64
   (species not confirmed; the earlier "Akantor-class" was a guess), Elder Dragon of Mist 59.
 - **A Troublesome Pair** (Rathalos + Rathian, Forest and Hills day): Rathian
   flies to her nest at low HP, which the hunter can't reach; PSPRECOMP_MHFU_SUMMON
@@ -2271,7 +2271,7 @@ to the first one, and RAM dumps confirmed both.
   counts the kills of the current quest. RAM dumps every 250 vblanks across
   the first kills: kind 25 went 0, 1, 2, 3 at 0x09A061CE, and Hermitaurs
   (66) at 0x09A06220, 82 bytes = 41 kinds further on; no other byte
-  followed the kills. Rathalos (1) + Rathian (11) counted 1 and 2 in A
+  followed the kills. Rathian (1) + Rathalos (11) counted 1 and 2 in A
   Troublesome Pair. Every kind counts, not only the quest's target (kinds
   25 and 30 both did on Ioprey Hunting), so it says nothing about the goal
   by itself. A Popo killed on the training quest stayed 0 at kind 70; why is
@@ -6501,3 +6501,57 @@ no sorting, and depth goes with them.
 - Without a mark written, or off, the pictures are the same to the pixel as before it.
 
 Regressions `fade_stair` (the picture at 6800: solid steps under him), `fade_in_way` (control `PSPRECOMP_MHFU_FADE=0`), `smooth_camera` (control `PSPRECOMP_MHFU_BETWEEN=0`), `mouse_late` (control `PSPRECOMP_MHFU_CAMERA_LATE=0`), `wide_view` (control `PSPRECOMP_MHFU_CAMERA_FOV=0`), `farm_orbit` and `kitchen_orbit` (control `PSPRECOMP_MHFU_FARM_ORBIT=0`), `hunt_zoom` (controls `PSPRECOMP_MHFU_CAMERA_DISTANCE=1`, `PSPRECOMP_MHFU_CAMERA_SPRINT=0`), `camera_corner` (controls `PSPRECOMP_MHFU_CAMERA_SOFT_WALLS=0`, `PSPRECOMP_MHFU_CAMERA_ZONES=1`, `PSPRECOMP_MHFU_CAMERA_EASE_OUT=0`).
+
+## 2026-12-26: Hunters on more maps
+
+The guild's hunters went to the Snowy Mountains and the Desert only, six monsters in all. Now also to
+the Jungle, the Swamp, the Volcano and Forest and Hills, and after nine more: Velocidrome, Congalala, Gendrome, Iodrome, Yian Kut-Ku, Basarios, Gravios, Rathian, Rathalos.
+
+- **One table of the maps**, `mods/living_world/mhfu_maps.cpp`: areas by day and by night, the ways between them, the camp, where a hunt may start. From the game's own exit
+  lists (`tools/world_navigation.js --field`). Night areas are other stages with the same exits, but for the Volcano's 169, which has no way in by night;
+  120 (Jungle) is in both. Forest and Hills is the same by day and by night. What is not in the table:
+  Great Forest and the old maps.
+- **One row a monster**, `guild_targets()`: name, armour, species number, maps, level, minutes, advice. The save has the row's number, so new rows go at the end only.
+- **The save.** `party` has the area, and the area says the map. What a hunter remembers has a line `where <hunter> <map>`, only when that is not the monster's first map. A `sets`
+  line may have fewer numbers than there are monsters now. A build from before this day reads the file as long as no new monster is in it.
+- **The dice.** One more roll shifts all that comes after, in every scene with a seed. So a map is rolled for only when there is a choice, and `PSPRECOMP_MHFU_GUILD_MORE=0` is the
+  guild as it was: the first six monsters, each on its first map, the same after 40 hours to the byte (`same_as_ever` in guild_test).
+- **Where they are**, of 55 hours each of twelve guilds, in percent of the time some party is there: Snowy Mountains 36, Desert 26, Jungle 24, Swamp 27, Volcano 29, Forest and
+  Hills 40 (before: Snowy Mountains 81, Desert 55). About 2.1 of the four parties are out, as before. **The price:** a party after the very monster of the player's quest is
+  rarer, 5 to 19 percent of the time by monster (before 14 to 43).
+- **A new monster needs** its row, a girth in mhfu_field.cpp, a scene, and its attacks: long runs with the scene's quest, then its lines of `LivingWorld/moves.txt` through
+  `moves_to_inc.js` with the book there is. Its body, its weak parts and its fight are the game's own; all nine worked at once.
+- **Those that fly** (Kut-Ku, the Raths) needed nothing of their own: the hunters run after them on the ground and strike when they are down. Such fights are slower.
+- **1 is the Rathian and 11 the Rathalos**, seen on screen (green and red).
+- **A roll, a hop or a lunge** ends only where one can walk (`ground_for`; `PSPRECOMP_MHFU_FIELD_SAFE=0`: any floor). It was rare: once in 390 looks at them in the Swamp, never
+  in the Jungle.
+- **Going home, and coming back from the camp,** they take the exit on the shortest way between it and them. Before, one straight to the camp or else the farthest from the
+  player. The Desert's camp leads to 141 and 144, but only 141 leads back. Nobody comes out of a map's secret place (`others`).
+- **Those who only pass** (their monster is not on the player's quest) come in at one exit and leave by another, if there is a path between the two; else nobody is seen
+  (Forest and Hills 41 and 43 have one exit). Before, both could be the same exit, and they were gone after 12 vblanks. Regression `field_passing`.
+- **Scenes that need one course of events from a seed** (cottages, the Elder's news, talk and seats in the hall, new gear) set `PSPRECOMP_MHFU_GUILD_MORE=0`.
+
+Scenes: `field_jungle`, `field_swamp`, `field_velocidrome`, `field_congalala`, `field_gendrome`, `field_iodrome`, `field_volcano`, `field_kutku`,
+`field_basarios`, `field_gravios`, `field_rathian`, `field_rathalos` (control: the build before, a26ef5b, where nobody is there), `field_return`.
+
+**The scene list outgrew its reader.** Import-PowerShellDataFile refuses a file of more than about 5000 values with a message about "dynamic expressions", and then no scene
+runs at all. `tools/test/read_scenes.ps1` reads it instead, still without running any command in it.
+
+**`field_capture` again.** On 12 starts each (new: 13): the build before 10 caught, the new one 7, with `FIELD_SAFE=0` 9, with `GUILD_MORE=0` 8. No single change explains it, and the 24 of
+37 are the two in three known since 2026-12-24; a small effect cannot be ruled out with so few.
+
+## 2026-12-26: Roaming without a quest, the first step
+
+Wanted: walk a hunting map with no quest on, and come home. The way is the game's own quest program with its goal and clock taken away, not a field loaded from the village: the
+village's program and the quest's lie in the same memory, and monsters, gathering and weapons are the quest's.
+
+- **A quest is a small program** in its file, 8 bytes a step, run by 0x0886E9F4. The step is the halfword at +0x1C of the timer's object (0x08A62D9C). At -1 the update 0x0886B0E0
+  returns early: no clock, no goal, no end. The state is the byte at +0x2E of the game object (0x089CC558): 2 on, 7 abandoned (3 cleared and 5 failed as read, not seen).
+- **Tested** (`roam_hold`, switch `PSPRECOMP_MHFU_QUEST_HOLD=1`): with 60 s left the clock stands still, areas change, a Popo is hunted long after the time, "Abandon Quest" leads
+  through its banner and the save question to the village. Control, the switch off: failed at the time limit.
+- **Abandoning takes back** what was gained (the game says so itself). As read at 0x08874DB8, not tested: for state 7 money and points come from the copy at
+  [0x08A62DD4]+0x104 and +0x108, and 0x088741D4 writes 0x60 bytes of the pouch from +0x568 of the hunter's record to the game object's +0x43C8. Refreshing those before would keep
+  what was gathered. The byte at +0x6A5EA of the game object goes up by one (abandoned quests, probably on the Guild Card).
+- **A quest file of our own** (as read, not tested): for a quest number from 60000 on the game loads no file and takes what is in 0x08A5C560 (at most 0x6800 bytes). That would give
+  roaming its own name, card and monsters.
+- **Open:** three faints while held, what the clock on screen shows, how the player sets out, the ecology's time (it is the quest's clock).

@@ -20,22 +20,8 @@ std::string capital(std::string s) {
     return s;
 }
 std::string monster(int target) { return guild_targets()[static_cast<std::size_t>(target)].name; }
-std::string place(int target) { return guild_map_name(guild_targets()[static_cast<std::size_t>(target)].map); }
 // The guild counts in small coin; people speak of zenny.
 std::string zenny(int money) { return std::to_string(money * 100) + "z"; }
-
-// What hunters know of each: the game's own monsters behave so.
-const char *advice(int target) {
-    static const char *const all[] = {
-        "Giadrome never comes alone. Clear out the Giaprey first, or they'll nip at your back.",
-        "A Daimyo Hermitaur hides behind those claws. Get around it and go for the shell.",
-        "Fire! That's what a Blangonga can't stand. Trust me.",
-        "A Khezu can't see you. It smells you. Creepy thing...",
-        "Get a Monoblos to run its horn into a rock wall. Then it's your turn!",
-        "Never stand in front of a Tigrex. Never. I mean it.",
-    };
-    return all[static_cast<std::size_t>(target)];
-}
 
 // Party mates have each their own way of putting it.
 template <std::size_t N>
@@ -53,7 +39,7 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
     if (p == nullptr) return;
     const GuildMemory &last = h.last;
     const bool hunted = last.target >= 0, fresh = hunted && g.time - last.at < 3600;
-    const std::string name = hunted ? monster(last.target) : "", where = hunted ? place(last.target) : "";
+    const std::string name = hunted ? monster(last.target) : "", where = hunted ? guild_place(last) : "";
     if (p->state == PartyState::Back && fresh)
         out.push_back(p->won ? one_of(h, {"We're just back, and with good news! The Elder should hear it first, though.", "Phew, home at last! Let us see the Elder first, then I'll tell you everything."})
                              : one_of(h, {"We're just back. It... didn't go well. The Elder should hear it first.", "Not now, please. We have to tell the Elder that we failed."}));
@@ -72,17 +58,17 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
     // The hunt it came home from.
     if (fresh && last.caught) {
         if (last.fell > 0) out.push_back("The " + name + " sent me back to camp before you caught it. Sleep tight, you brute!");
-        else out.push_back(one_of(h, {"They took the " + name + " from the " + where + " alive. It snored the whole way, I bet.", "We went to the " + where + " to slay a " + name + ", and it was captured instead. Fine by me!"}));
+        else out.push_back(one_of(h, {"They took the " + name + " from the " + where + " alive. It snored the whole way, I bet.", "We went to the " + where + " to slay " + guild_a(name) + ", and it was captured instead. Fine by me!"}));
     } else if (fresh && last.won) {
         if (last.fell > 1) out.push_back("That " + name + " sent me back to camp " + number(last.fell) + " times. But who's standing here now? Me!");
         else if (last.fell == 1) out.push_back("The " + name + " got me once. I woke up in camp and ran all the way back. We won!");
-        else if (last.minutes <= 10) out.push_back(one_of(h, {capital(number(last.minutes)) + " minutes! That's all the " + name + " lasted. You should have seen it!", "Was that really a " + name + "? It was over so fast, I hardly broke a sweat."}));
+        else if (last.minutes <= 10) out.push_back(one_of(h, {capital(number(last.minutes)) + " minutes! That's all the " + name + " lasted. You should have seen it!", "Was that really " + guild_a(name) + "? It was over so fast, I hardly broke a sweat."}));
         else if (last.minutes >= 25) out.push_back(one_of(h, {"That " + name + " just wouldn't go down. " + std::to_string(last.minutes) + " minutes! My arms still hurt.", "We chased that " + name + " all over the " + where + ". I need a nap."}));
-        else out.push_back(one_of(h, {"We took down a " + name + " in the " + where + ". What a hunt!", "The " + name + " is done for! And not a scratch on me. Well, not many.", "You should have seen us in the " + where + "! That " + name + " never had a chance."}));
+        else out.push_back(one_of(h, {"We took down " + guild_a(name) + " in the " + where + ". What a hunt!", "The " + name + " is done for! And not a scratch on me. Well, not many.", "You should have seen us in the " + where + "! That " + name + " never had a chance."}));
     } else if (fresh) {
         if (last.fell > 0) out.push_back(one_of(h, {"The " + name + " was too much for me. All I remember is the cart. We'll be back for it.", "Ever been carted? It's a bumpy ride. That " + name + " is going to pay for it."}));
         else if (last.minutes * 60 >= kTimeLimit - 60) out.push_back("Fifty minutes, and that " + name + " still got away. I don't want to talk about it.");
-        else out.push_back(one_of(h, {"We lost to a " + name + " in the " + where + ". I should have watched my friends' backs.", "We had to leave the " + name + " in the " + where + ". Next time we'll bring traps."}));
+        else out.push_back(one_of(h, {"We lost to " + guild_a(name) + " in the " + where + ". I should have watched my friends' backs.", "We had to leave the " + name + " in the " + where + ". Next time we'll bring traps."}));
     }
     // Who is no more among them, and who is new.
     for (const GuildHunter &o : g.hunters)
@@ -123,7 +109,7 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
     }
     if (h.weapon_at >= 0 && g.time - h.weapon_at < 7200) out.push_back("See my new weapon? " + capital(zenny(h.weapon_price)) + ", and worth every zenny.");
     const int turn = h.id % 3;   // these not from each of them
-    if (hunted && turn != 1) out.push_back(advice(last.target));
+    if (hunted && turn != 1) out.push_back(guild_targets()[static_cast<std::size_t>(last.target)].advice);
     // What it wants.
     const int next = guild_price(h);
     if (h.money < next && h.set_at < 0 && h.weapon_at < 0) out.push_back("I'm saving up for better gear. Only " + zenny(next - h.money) + " to go!");
@@ -145,7 +131,7 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
     if (!g.gone.empty() && g.time - g.gone.back().at <= kMourned) {
         const GuildGone &o = g.gone.back();
         const std::string beast = o.target >= 0 ? monster(o.target) : "monster";
-        if (o.how == Fate::Died) out.push_back("Have you heard? " + o.name + " is dead. A " + beast + ". The whole village is so quiet.");
+        if (o.how == Fate::Died) out.push_back("Have you heard? " + o.name + " is dead. " + capital(guild_a(beast)) + ". The whole village is so quiet.");
         else if (o.how == Fate::Invalid) out.push_back(o.name + " will never hunt again. Our old village hunter knows how that feels.");
         else out.push_back(o.name + " has left us for a bigger town. They all start small here, you know.");
     }
@@ -157,21 +143,21 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
     for (const GuildParty &p : g.parties) {
         const int size = party_size(g, p.id);
         if (p.hunt.target < 0 || size == 0) continue;
-        const std::string name = monster(p.hunt.target), where = place(p.hunt.target);
+        const std::string name = monster(p.hunt.target), where = guild_map_name(guild_hunt_map(p.hunt));
         if (p.state == PartyState::Out) {
             int went = 0;
             for (const GuildHunter &h : g.hunters) went += h.party == p.id && h.along ? 1 : 0;
-            out.push_back((went == 1 ? "One hunter" : capital(number(went)) + " hunters") + " went to the " + where + " after a " + name + ". I hope they come back.");
+            out.push_back((went == 1 ? "One hunter" : capital(number(went)) + " hunters") + " went to the " + where + " after " + guild_a(name) + ". I hope they come back.");
         } else if (p.state == PartyState::Home && g.time - p.hunt.started < 5400) {
             if (p.caught) out.push_back("A live " + name + "! They say you caught it in the " + where + " with our hunters. Is that true?");
             else if (p.won && guild_company(p.hunt) == Company::Helped) out.push_back("The hunters say you helped them with that " + name + ". Pokke is lucky to have you!");
-            else if (p.won) out.push_back("Did you hear? Our hunters brought down a " + name + " in the " + where + "!");
+            else if (p.won) out.push_back("Did you hear? Our hunters brought down " + guild_a(name) + " in the " + where + "!");
             else out.push_back("The hunters came back from the " + where + " without the " + name + ". Be nice to them.");
         }
     }
     for (const GuildHunter &h : g.hunters)
         if (guild_laid_up(g, h) && h.last.target >= 0) {
-            out.push_back(h.name + " the hunter is laid up in bed. A " + monster(h.last.target) + ", they say.");
+            out.push_back(h.name + " the hunter is laid up in bed. " + capital(guild_a(monster(h.last.target))) + ", they say.");
             break;
         }
 }

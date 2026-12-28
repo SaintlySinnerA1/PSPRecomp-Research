@@ -131,6 +131,24 @@
             TimeoutMin = 20
         }
         @{
+            # First step to roaming without a quest: the Elder quest with 60 s left, its
+            # program held (test switch), so neither time nor goal ends it. Out to area 1,
+            # a Popo killed long after the time was up, then home by "Abandon Quest".
+            # Control: PSPRECOMP_MHFU_QUEST_HOLD=0 runs out of time at about 17000.
+            Name     = 'roam_hold'
+            Stop     = 25000
+            FromSave = 'save_trained'
+            Script   = '@roam_buttons.txt'
+            Walk     = '@elderquest_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_HUNT = '15000'; PSPRECOMP_HUNT_ATTACK = '0x1000'
+                          PSPRECOMP_HUNT_SHEATHE = '0x8000'; PSPRECOMP_HUNT_KILLS = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'
+                          PSPRECOMP_MHFU_QUEST_TIME = '60'; PSPRECOMP_MHFU_MONSTER_HP = '1'; PSPRECOMP_MHFU_QUEST_HOLD = '1' }
+            ShotAt   = @(15000, 18400, 19400, 20000, 22900, 24900)
+            Expect   = @('the quest''s program held at step \d+', '\[hunt\] vblank=1[789]\d+ killed .*\(kills 1\)', '\[ovl\] stage: stage099 -> stage139')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
             # Files the disk lost (save_lost: the game's save all zeros, the
             # hunters' and the world's histories cut after 200 bytes; the copies
             # before, .old, are whole): everything comes back from the copies, and
@@ -797,7 +815,7 @@
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15440,11560;15574,10798;15901,10827;16183,10769;16563,10636;17040,10433;17326,10362;17664,10310;18035,10303;18420,10330'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '20'; PSPRECOMP_MHFU_GUILD_TEST = '0:4200'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '20'; PSPRECOMP_MHFU_GUILD_TEST = '0:4200'; PSPRECOMP_MHFU_GUILD_MORE = '0'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
             ShotAt   = @(9800, 11000)
             Expect   = @('party 3: home, at its cottage, 2 of 2 fit', 'record 23 comes out of the cottage by the great bow \(2\)', 'record 2[34] sees to the gear before the cottage', 'record 23 and 1 more talk before the cottage by the great bow', 'record 23 goes indoors', 'record 24 goes indoors', '\[walk\] vblank=\d+ reached 19 \(18420,10330\)')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (23|24) stuck', 'record (23|24): no one left')
@@ -812,7 +830,7 @@
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '823'; PSPRECOMP_MHFU_GUILD_TEST = '0:1200'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '823'; PSPRECOMP_MHFU_GUILD_MORE = '0'; PSPRECOMP_MHFU_GUILD_TEST = '0:1200'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
             ShotAt   = @(7000)
             Expect   = @('party 1: back, won, 2 of 2 fit', 'record (19|20) tells the Elder of a quest done \(2 in the party\)', 'record (19|20) and 1 more talk before the cottage on the top street', 'record 19 goes indoors', 'record 20 goes indoors')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (19|20) stuck', 'record (19|20): no one left')
@@ -828,7 +846,7 @@
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '25'; PSPRECOMP_MHFU_GUILD_TEST = '0:6100'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '25'; PSPRECOMP_MHFU_GUILD_TEST = '0:6100'; PSPRECOMP_MHFU_GUILD_MORE = '0'; PSPRECOMP_MHFU_VILLAGE_LOG = '60' }
             ShotAt   = @(7000)
             Expect   = @('party 3: home, at its cottage, 1 of 2 fit', 'record 23 sees to the gear before the cottage', 'record 23 goes indoors', 'record 23 comes out of the cottage by the great bow \(2\)', 'record 23 (takes a quest from the Elder|goes into the Guild Hall) \(2 in the party\)')
             Forbid   = @('/(sunk|above)\d+', '(comes out of the cottage by the great bow \(1\)[\s\S]*?){5}', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'no mod memory', 'record (23|24) stuck')
@@ -1116,7 +1134,7 @@
             FromSave = 'save_trained'
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
             Env      = @{ PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '823'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '823'; PSPRECOMP_MHFU_GUILD_TEST = '0:2580'; PSPRECOMP_MHFU_GUILD_MORE = '0'; PSPRECOMP_MHFU_VILLAGE_LOG = '300' }
             ShotAt   = @(7500)
             Expect   = @('party 0: back, lost, 2 of 3 fit', 'party 2: back, won, 2 of 2 fit', 'tells the Elder of a quest failed \(2 in the party\)', 'tells the Elder of a quest done \(2 in the party\)')
             Forbid   = @('/(sunk|above)\d+', 'tells the Elder of a quest failed \(3', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -1183,7 +1201,7 @@
             Script   = '@hall_lively_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4640,5460;4740,5460;b16384;u7400;b16384;u7550;b16384;u7700;b16384;u7850;b16384'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_GUILD_MORE = '0' }
             ShotAt   = @(7600)
             Expect   = @('scene 4 record (\d+) stops to talk[\s\S]*record \1 says: [^\n]+\n[\s\S]*record \1 says: ')
             Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -1202,7 +1220,7 @@
             Script   = '@hall_lively_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4500,5450;4640,5460'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_GUILD_MORE = '0' }
             ShotAt   = @(8150, 19950)
             Expect   = @('at 3510 s: party 1 \(2\) sets off[\s\S]*record 8 in the hall is hunter 6,[\s\S]*record 9 in the hall is hunter 7,[\s\S]*party 0 would go now, but sits in the hall')
             Forbid   = @('at 36\d\d s: party 0 \(3\) sets off', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -1218,7 +1236,7 @@
             Script   = '@hall_lively_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4650,5000;4500,4720;b32768;u7300;b32;u7450;b32;u7600;b32;u7750;b16384'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:360000' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_MORE = '0'; PSPRECOMP_MHFU_GUILD_TEST = '0:360000' }
             ShotAt   = @(7900)
             Expect   = @('in the hall is hunter \d+, \w+', 'the list is open: 3 pages, 9 hunters', 'page 2 of 3, Hung up the Weapon, [1-9]\d* names', 'page 3 of 3, In Memory, [1-9]\d* names', 'page 1 of 3, Hunters of Pokke, 9 names', 'the list is closed')
             Forbid   = @('the list is open[\s\S]*the list is open', 'paper is not where it was', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -1506,7 +1524,7 @@
             Script   = '@village_buttons.txt'
             Walk     = '4000@10300,11150;9640,10440;b32768;u6500;b32768;u7600;10000,10500;10250,10150;10250,10000'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '53803'; PSPRECOMP_MHFU_GUILD_TEST = '2600:7200' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '53803'; PSPRECOMP_MHFU_GUILD_TEST = '2600:7200'; PSPRECOMP_MHFU_GUILD_MORE = '0' }
             ShotAt   = @(8500)
             Expect   = @('carries a weapon of class \d+', 'stage: stage139 -> stage066[\s\S]*test: 7200 s pass[\s\S]*buys armour, level \d+[\s\S]*stage: stage066 -> stage139[\s\S]*wears new armour: level \d+, was \d+')
             Forbid   = @('wears new armour[\s\S]*stage: stage139 -> stage066', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
@@ -1875,10 +1893,210 @@
             Script   = '@monoblos_buttons.txt'
             Walk     = '@monoblos_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
-                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,300,9'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,500,9'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_FIELD_LOG = '60'
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26300)
-            Expect   = @('party 0 has slain a low rank Monoblos in the Desert', 'hunter \d goes back to camp from area 48, to area 144 at \(4344, 16584\)')
+            Expect   = @('party 0 has slain a low rank Monoblos in the Desert', 'hunter \d goes back to camp from area 48, to area 143 at \(26\d\d, 2\d\d\d\)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # A monster that lives on two maps: the Daimyo Hermitaur in the Jungle by night
+            # (quest 10206), a party after it there. The hunt autopilot only leads the player
+            # to it. Control: the build before (a26ef5b), where nobody of the guild is ever on
+            # this map. (Who goes where of itself: several_maps in guild_test.)
+            Name     = 'field_jungle'
+            Stop     = 29000
+            FromSave = 'save_cleared27'
+            Script   = '@jungle_buttons.txt'
+            Walk     = '@jungle_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '1,113,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '15780'; PSPRECOMP_HUNT_KIND = '48'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(20000, 24000, 28000)
+            Expect   = @('party 0 is on this map, after a \w+ rank Daimyo Hermitaur in the Jungle', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The same in the Swamp by night, after a Khezu. Control: the build before (a26ef5b).
+            Name     = 'field_swamp'
+            Stop     = 29000
+            FromSave = 'save_cleared52'
+            Script   = '@swamp_buttons.txt'
+            Walk     = '@swamp_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '3,155,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '16100'; PSPRECOMP_HUNT_KIND = '15'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(20000, 24000, 28000)
+            Expect   = @('party 0 is on this map, after a \w+ rank Khezu in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Velocidrome (since 2026-12-26), in the Jungle by day.
+            Name     = 'field_velocidrome'
+            Stop     = 34000
+            FromSave = 'save_cleared6'
+            Script   = '@velocidrome_buttons.txt'
+            Walk     = '@velocidrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '6,117,1000,4'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '20520'; PSPRECOMP_HUNT_KIND = '27'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26000, 29000, 33000)
+            Expect   = @('party 0 is on this map, after a \w+ rank Velocidrome in the Jungle', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # A party that only passes (its Congalala is not on this quest) comes in at one exit
+            # and walks through the area to another. Control: the build before, where
+            # they were gone after 12 vblanks when both were the same exit, or stood still.
+            Name     = 'field_passing'
+            Stop     = 29000
+            FromSave = 'save_cleared6'
+            Script   = '@velocidrome_buttons.txt'
+            Walk     = '@velocidrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '7,117,1000,4'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '20520'; PSPRECOMP_HUNT_KIND = '27'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26800, 27400)
+            Expect   = @('party 0 in area 117, 3 of them, looking for their monster', 'hunter 1: doing 18 for (9\d\d|1\d\d\d), motion 3')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Gendrome (since 2026-12-26), in the Desert by day.
+            Name     = 'field_gendrome'
+            Stop     = 35000
+            FromSave = 'save_cleared6'
+            Script   = '@gendrome_buttons.txt'
+            Walk     = '@gendrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '8,141,1000,4'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '21720'; PSPRECOMP_HUNT_KIND = '28'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(27000, 30000, 34000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Gendrome in the Desert', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Iodrome (since 2026-12-26), in the Swamp by day.
+            Name     = 'field_iodrome'
+            Stop     = 29000
+            FromSave = 'save_cleared27'
+            Script   = '@iodrome_buttons.txt'
+            Walk     = '@iodrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '9,155,1000,5'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '16500'; PSPRECOMP_HUNT_KIND = '31'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(20000, 24000, 28000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Iodrome in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Volcano (since 2026-12-26), with the Iodrome there.
+            Name     = 'field_volcano'
+            Stop     = 29000
+            FromSave = 'save_cleared36'
+            Script   = '@volcano_buttons.txt'
+            Walk     = '@volcano_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '9,163,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '15940'; PSPRECOMP_HUNT_KIND = '31'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(20000, 24000, 28000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Iodrome in the Volcano', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Basarios (since 2026-12-26), in the Volcano.
+            Name     = 'field_basarios'
+            Stop     = 29000
+            FromSave = 'save_cleared36'
+            Script   = '@basarios_buttons.txt'
+            Walk     = '@basarios_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '11,167,1000,8'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '16020'; PSPRECOMP_HUNT_KIND = '22'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(24000, 25000, 26000, 27000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Basarios in the Volcano', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Gravios (since 2026-12-26).
+            Name     = 'field_gravios'
+            Stop     = 29000
+            FromSave = 'save_cleared52'
+            Script   = '@gravios_buttons.txt'
+            Walk     = '@gravios_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '12,163,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '15940'; PSPRECOMP_HUNT_KIND = '17'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(24000, 25000, 26000, 27000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Gravios in the Volcano', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Rathian (since 2026-12-26), on a quest that has the Rathalos too.
+            Name     = 'field_rathian'
+            Stop     = 42000
+            FromSave = 'save_cleared59'
+            Script   = '@raths_buttons.txt'
+            Walk     = '@raths_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '13,35,1000,9'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '18380'; PSPRECOMP_HUNT_KIND = '1'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26000, 30000, 34000, 38000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Rathian in the Forest and Hills', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Rathalos, on the same quest.
+            Name     = 'field_rathalos'
+            Stop     = 42000
+            FromSave = 'save_cleared59'
+            Script   = '@raths_buttons.txt'
+            Walk     = '@raths_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '14,35,1000,12'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '18380'; PSPRECOMP_HUNT_KIND = '11'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26000, 30000, 34000, 38000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Rathalos in the Forest and Hills', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # Forest and Hills (since 2026-12-26), and a monster that flies: the Yian Kut-Ku.
+            Name     = 'field_kutku'
+            Stop     = 42000
+            FromSave = 'save_cleared27'
+            Script   = '@kutku_buttons.txt'
+            Walk     = '@kutku_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '10,35,1000,6'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '16580'; PSPRECOMP_HUNT_KIND = '6'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(28000, 33000, 38000)
+            Expect   = @('party 0 is on this map, after a[n]? \w+ rank Yian Kut-Ku in the Forest and Hills', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The Congalala (since 2026-12-26), in the Swamp by day.
+            Name     = 'field_congalala'
+            Stop     = 29000
+            FromSave = 'save_cleared22'
+            Script   = '@congalala_buttons.txt'
+            Walk     = '@congalala_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '7,155,1000,5'; PSPRECOMP_MHFU_FIELD_LOG = '60'
+                          PSPRECOMP_HUNT = '16260'; PSPRECOMP_HUNT_KIND = '52'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(20000, 24000, 28000)
+            Expect   = @('party 0 is on this map, after a \w+ rank Congalala in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },

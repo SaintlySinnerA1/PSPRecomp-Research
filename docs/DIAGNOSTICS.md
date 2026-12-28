@@ -75,6 +75,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_HUNTS=0`, `PSPRECOMP_MHFU_FIELD_END=0` *(MHFU)* | Controls: a party keeps the monster it first had, whatever it hunts now and in any region; the hunters in the field go on after the game has freed the quest's objects |
 | `PSPRECOMP_MHFU_FIELD_LOG=N` *(MHFU)* | Every N vblanks: where each hunter in the field is, and what they do |
 | `PSPRECOMP_MHFU_FIELD_DOOR=1` *(MHFU)* | A party always comes into the area by its exit, not already at the monster (to test the way in: on the snowy peak it ends below a cliff). Logs `[field] ... climbs from` |
+| `PSPRECOMP_MHFU_QUEST_HOLD=1` *(MHFU)* | Test for roaming: a quest that has begun loses its clock and its goal; it ends by "Abandon Quest" only. Logs the quest's state |
+| `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
+| `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |
 | `PSPRECOMP_WALK` token `cX,Z` | Climb: stand, tap `PSPRECOMP_WALK_CLIMB` (default 0x2000) with the stick toward X,Z, keep steering while the player rises (ledges, ivy); up to 4 tries |
 | `PSPRECOMP_MHFU_LOG_POS=N` *(MHFU)* | Log the hunter position and area every N frames |

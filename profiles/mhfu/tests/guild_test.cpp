@@ -4,6 +4,7 @@
 #include "mhfu_guild.hpp"
 #include "mhfu_maps.hpp"
 
+#include <sstream>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -115,7 +116,15 @@ void maps_hold() {
     }
     check(map_of(0) == -1 && map_of(139) == -1 && map_of(46) == -1, "Pokke and the Farm are no hunting maps");
     check(map_toward_camp(99) == 98 && map_toward_camp(94) == 95 && map_toward_camp(51) == 144 && map_toward_camp(47) == 140, "the ways as they are in the game");
-    for (const GuildTarget &t : guild_targets()) check(t.map >= 0 && t.map < static_cast<int>(hunt_maps().size()), "every monster has a map");
+    check(map_toward_camp(144) == 147 && map_toward_camp(50) == 147 && map_toward_camp(48) == 143, "the Desert's camp leads to 144, but there is no exit back");
+    check(map_of(120) == 2 && map_of(4) == 2 && map_toward_camp(26) == 115, "the Jungle, by night too");
+    check(map_of(69) == 3 && map_by_day(75) == 160 && map_toward_camp(73) == 157 && map_toward_camp(44) == 151, "the Swamp too");
+    check(guild_targets().size() == static_cast<std::size_t>(kGuildMonsters), "as many monsters as places for their parts");
+    check(guild_a("Khezu") == "a Khezu" && guild_a("Iodrome") == "an Iodrome", "a and an");
+    for (const GuildTarget &t : guild_targets()) {
+        check(!t.maps.empty(), "every monster has a map");
+        for (const int map : t.maps) check(map >= 0 && map < static_cast<int>(hunt_maps().size()), "that there is");
+    }
     Guild g;
     guild_found(g, 9u, kSizes);
     std::vector<int> area(4, -1);
@@ -126,7 +135,7 @@ void maps_hold() {
             const GuildParty &party = g.parties[p];
             if (party.state != PartyState::Out) { area[p] = -1; continue; }
             if (area[p] >= 0 && area[p] != party.hunt.area) {
-                const auto &links = map_links(guild_targets()[static_cast<std::size_t>(party.hunt.target)].map, area[p]);
+                const auto &links = map_links(guild_hunt_map(party.hunt), area[p]);
                 check(std::find(links.begin(), links.end(), party.hunt.area) != links.end(), "a monster goes only where the map leads");
                 ++moves;
             }
@@ -413,6 +422,7 @@ void lives() {
 void same_as_ever() {
     for (const auto &[seed, wanted] : std::initializer_list<std::pair<std::uint32_t, std::uint64_t>>{{1u, 0x450F4DC76A4E28F7ull}, {7u, 0xDAE0E9CB85A8FDFEull}, {2026u, 0x3954A2E92ABB558Dull}}) {
         Guild g;
+        g.more = false;
         guild_found(g, seed, kSizes);
         guild_pass(g, 40 * 3600, false, kQuiet);
         std::uint64_t h = 1469598103934665603ull;
@@ -430,17 +440,60 @@ void fewer_monsters() {
     for (std::size_t at = 0, end = 0; at < text.size(); at = end + 1) {
         end = text.find('\n', at);
         std::string line = text.substr(at, end - at);
-        if (line.rfind("sets", 0) == 0) for (int k = 0; k < 3; ++k) line.resize(line.rfind(' '));
+        if (line.rfind("sets", 0) == 0) {   // the hunter, and three numbers a monster
+            std::istringstream in(line);
+            std::string word;
+            line.clear();
+            for (int k = 0; k < 2 + 3 * kFirstMonsters && in >> word; ++k) line += (k > 0 ? " " : "") + word;
+        }
         shorter += line + "\n";
     }
     check(guild_read(shorter, back) && back.hunters.size() == g.hunters.size() && back.gone.size() == g.gone.size(), "it is read");
     for (std::size_t k = 0; k < g.hunters.size(); ++k)
         for (std::size_t n = 0; n < g.hunters[k].parts.size(); ++n)
-            check(back.hunters[k].parts[n] == (n + 3 < g.hunters[k].parts.size() ? g.hunters[k].parts[n] : 0), "what it does not have is none");
+            check(back.hunters[k].parts[n] == (n < 3u * static_cast<std::size_t>(kFirstMonsters) ? g.hunters[k].parts[n] : 0), "what it does not have is none");
     check(!guild_read("mhfu-guild 1\ntime 5 1\nsets 1 0 4 x\n" + text.substr(text.find("party")), back), "but no nonsense");
 }
 
+// A monster that lives on several maps is hunted on each of them, and who was there knows where.
+void several_maps() {
+    std::map<std::pair<int, int>, int> hunts;   // target, map
+    std::map<int, long long> out;               // how long some party is on each map
+    int elsewhere = 0, texts = 0;
+    long long ticks = 0;
+    for (std::uint32_t seed = 1; seed <= 6u; ++seed) {
+        Guild g;
+        guild_found(g, seed, kSizes);
+        for (int k = 0; k < 20000; ++k, ++ticks) {
+            guild_pass(g, kTick, false, kQuiet);
+            std::set<int> now;
+            for (const GuildParty &p : g.parties) {
+                if (p.state != PartyState::Out) continue;
+                const std::vector<int> &maps = guild_targets()[static_cast<std::size_t>(p.hunt.target)].maps;
+                const int map = guild_hunt_map(p.hunt);
+                check(std::find(maps.begin(), maps.end(), map) != maps.end(), "a hunt is where its monster lives");
+                now.insert(map);
+                if (p.hunt.started == g.time) ++hunts[{p.hunt.target, map}];
+                if (map == 2) { ++texts; check(guild_hunt_text(p.hunt).find("Jungle") != std::string::npos, "and is called by that place"); }
+            }
+            for (const int map : now) ++out[map];
+        }
+        Guild back;
+        check(guild_read(guild_write(g), back) && guild_write(back) == guild_write(g), "it is saved");
+        for (std::size_t k = 0; k < g.hunters.size(); ++k) {
+            check(back.hunters[k].last.map == g.hunters[k].last.map, "and remembered with the right map");
+            if (g.hunters[k].last.map == 2) { ++elsewhere; check(guild_place(back.hunters[k].last) == "Jungle", "by its name"); }
+        }
+    }
+    for (std::size_t t = 0; t < guild_targets().size(); ++t)
+        for (const int map : guild_targets()[t].maps) check(hunts[{static_cast<int>(t), map}] > 0 || guild_targets()[t].level > 7, "each of its maps has its turn");
+    check(out[3] > 0, "and in the Swamp");
+    check(texts > 0 && elsewhere > 0, "some were in the Jungle");
+    for (const auto &[map, n] : out) std::printf("%s: a party there %lld%% of the time\n", guild_map_name(map), 100 * n / ticks);
+}
+
 int main() {
+    several_maps();
     same_as_ever();
     fewer_monsters();
     lives();
