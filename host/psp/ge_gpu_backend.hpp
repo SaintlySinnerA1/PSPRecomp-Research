@@ -18,6 +18,8 @@ enum class GeGpuBackendKind : std::uint8_t {
 // The data of a NOP in a display list that marks the draws after it: these 16
 // bits, and the mark (0 to 255; 0 ends it).
 inline constexpr std::uint32_t kGeDrawMark = 0x4D4600u;
+// The mark of draws that are left out of the picture.
+inline constexpr std::uint32_t kGeDrawLeftOut = 0xFFu;
 
 struct GeGpuDrawDescriptor {
     std::uint32_t primitive{};

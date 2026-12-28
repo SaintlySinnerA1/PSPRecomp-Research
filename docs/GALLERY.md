@@ -23,7 +23,7 @@ Light and Controls the mod's hunters can be in both pictures.
 | ![The hollow, before and after](evidence/video/ba_pokke_hollow.webp) | ![The cliff by the Farm Lift, before and after](evidence/video/ba_pokke_backs.webp) |
 | The hollow: a bunkhouse and homes below the lane | The cliff by the Farm Lift: a bridge, guard rails and land behind it |
 | ![The plaza, before and after](evidence/video/ba_pokke_crowd.webp) | [![A walk through the lower lane](evidence/video/lane_tour.webp)](evidence/video/lane_tour.mp4) |
-| More people about in the plaza | A walk through the lane: stalls, a talk with a keeper, the great steps. Click, then "View raw", for the whole clip |
+| More people about in the plaza | A walk through the lane: stalls, the great steps, the springs. Click, then "View raw", for the whole clip |
 | ![The great steps](evidence/mhfu/pokke_great_steps.jpg) | ![Hunters at their cottages](evidence/mhfu/pokke_cottages.jpg) |
 | The great steps down to the springs | Pokke's own hunters at their homes |
 
@@ -45,10 +45,10 @@ a party on the player's map.
 
 | | |
 |---|---|
-| ![Village hunters and a giant crab in the rain](evidence/video/hunt_jungle.webp) | ![Hunters among mammoths by a mountain lake](evidence/video/hunt_mountains.webp) |
-| In the Jungle, in the rain | By the lake in the Snowy Mountains |
-| ![Two hunters of the mod and the player under a Tigrex](evidence/mhfu/field_tigrex.jpg) | ![A fight on the Snowy Mountains, before and after](evidence/video/ba_field_party.webp) |
-| After a Tigrex, at night on the peak | Alone against a Giadrome, and with a party of the village (two separate fights) |
+| ![Village hunters and a Hypnocatrice, from above](evidence/video/hunt_forest.webp) | ![Village hunters and a Giadrome, from above](evidence/video/hunt_mountains.webp) |
+| After a Hypnocatrice in the Great Forest | Against a Giadrome in the Snowy Mountains |
+| ![Two hunters of the mod and the player under a Tigrex](evidence/mhfu/field_tigrex.jpg) | ![Three hunters of the mod and a Hypnocatrice in the Great Forest](evidence/mhfu/field_hypnoc.jpg) |
+| After a Tigrex, at night on the peak | The same forest hunt a few seconds later: it comes down on them |
 
 ## Light
 

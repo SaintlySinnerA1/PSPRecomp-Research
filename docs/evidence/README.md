@@ -27,31 +27,35 @@ not play the mp4 files on their page: "View raw" there downloads them.
 
 | Clip | Run, vblanks | Shows |
 |---|---|---|
-| <a href="video/lane_tour.mp4"><img src="video/lane_tour.webp" alt="A walk through the lower lane" width="400"></a><br>[`video/lane_tour.mp4`](video/lane_tour.mp4) (preview: `video/lane_tour.webp`) | `film_tour3`, 5,560 to 8,920 | A walk through the lower lane: the street and its stalls, a talk with a stall keeper about the last hunt, the great steps with their visitors, and the hot springs (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, `PSPRECOMP_MHFU_VILLAGE=1`, seed 8, `PSPRECOMP_MHFU_LIVING_WORLD=1`) |
-| <a href="video/hall_camera.mp4"><img src="video/hall_camera.webp" alt="The Guild Hall with a turning camera" width="400"></a><br>[`video/hall_camera.mp4`](video/hall_camera.mp4) (preview: `video/hall_camera.webp`) | `film_hall`, 6,560 to 8,060 | The Guild Hall with the free camera turned a full circle, its crowd from `PSPRECOMP_MHFU_VILLAGE=1` (seed 1) |
+| <a href="video/lane_tour.mp4"><img src="video/lane_tour.webp" alt="A walk through the lower lane" width="400"></a><br>[`video/lane_tour.mp4`](video/lane_tour.mp4) (preview: `video/lane_tour.webp`) | `film_tour3n`, 5,560 to 8,940, a wait at a stall cut out | A walk through the lower lane: the street and its stalls, the great steps with their visitors, and the hot springs. The player's name is blanked (`PSPRECOMP_MHFU_POKE=0x4A0:0000`) (`PSPRECOMP_MHFU_VILLAGE_LANE=1`, `PSPRECOMP_MHFU_VILLAGE=1`, seed 8, `PSPRECOMP_MHFU_LIVING_WORLD=1`) |
+| <a href="video/hall_camera.mp4"><img src="video/hall_camera.webp" alt="The Guild Hall with a turning camera" width="400"></a><br>[`video/hall_camera.mp4`](video/hall_camera.mp4) (preview: `video/hall_camera.webp`) | `film_halln`, 6,560 to 8,060, the player's name blanked | The Guild Hall with the free camera turned a full circle, its crowd from `PSPRECOMP_MHFU_VILLAGE=1` (seed 1) |
 | <a href="video/dragon_fight.mp4"><img src="video/dragon_fight.webp" alt="The High Dragon fights in Coded Arms" width="400"></a><br>[`video/dragon_fight.mp4`](video/dragon_fight.mp4) (preview: `video/dragon_fight.webp`) | `film_dragon6` (Coded Arms) | Dragon Age's High Dragon fights soldiers inside Coded Arms, then breathes fire at the player, who shoots back. The `dao_dragon` mod, in a copy with a film camera: it places and turns the player, the dragon and the soldiers act by themselves |
 | <a href="video/horde_battle.mp4"><img src="video/horde_battle.webp" alt="Soldiers against darkspawn in Coded Arms" width="400"></a><br>[`video/horde_battle.mp4`](video/horde_battle.mp4) (preview: `video/horde_battle.webp`) | `film_horde5` (Coded Arms), 4,946 to 5,870 | Ferelden soldiers against a darkspawn horde, about 230 fighters at the start, each choosing its own opponent. Same mod, same kind of film camera |
 
 ## Moving pictures
 
 Made on 2026-12-28 from the scenes named, every other frame the game drew saved,
-with a camera of our own on a fixed path (`PSPRECOMP_MHFU_VIEWS`) except on the
-hunts. No sound. Living World on. Most names, marks and icons over people's heads are
-turned off for the film; a few of the game's own still show. Where "Before" and
+with a camera of our own on a fixed path (`PSPRECOMP_MHFU_VIEWS`), also on the
+hunts. No sound. Living World on. The player's own hunter is left out of the picture
+(`PSPRECOMP_MHFU_HIDE_PLAYER=1`); the game goes on with him, so a monster may turn to
+someone who is not there. Most names, marks and icons over people's heads are
+turned off for the film; a few of the game's own still show. Everyone in our camera's
+view is drawn, also whom the game's own camera would leave out. Where "Before" and
 "After" stand in the corner, two runs of one script are joined, the first with the
-mods, or the switch named in the row, off.
+mods, or the switch named in the row, off. In the pictures of Pokke's streets, springs,
+hollow and cliff too, names and marks are off and the player is not drawn.
 
 | Picture | Scene | Shows |
 |---|---|---|
-| <img src="video/trailer.webp" alt="Trailer" width="320"><br>`video/trailer.webp` | the scenes below, and the village street | Half a minute of them all: the lower lane, the street, the Guild Hall, the Kitchen, the house, the Farm and two hunts |
+| <img src="video/trailer.webp" alt="Trailer" width="320"><br>`video/trailer.webp` | the scenes below, and `village_lane_people` (6,100 to 6,500), `village_bath` (9,300 to 9,700) and `village_crowd` (8,900 to 9,380) | Half a minute of them: the lower lane, the springs, the plaza, the Guild Hall, the Kitchen, the Farm and two hunts |
 | <img src="video/ba_hall_room.webp" alt="The Guild Hall, before and after" width="320"><br>`video/ba_hall_room.webp` | the Guild Hall | Its crowd and firelight, looking towards the fireplace. Before: mods off |
 | <img src="video/ba_kitchen_wall.webp" alt="The Felyne Kitchen's fourth wall, before and after" width="320"><br>`video/ba_kitchen_wall.webp` | `kitchen_orbit` | The side the PSP's camera stood on: open and black before (`PSPRECOMP_MHFU_MAP_LOOK=0`), a wall with a door and windows after |
 | <img src="video/kitchen.webp" alt="The Felyne Kitchen" width="320"><br>`video/kitchen.webp` | `kitchen_orbit` | The Felyne Kitchen |
 | <img src="video/dining_room.webp" alt="The dining room" width="320"><br>`video/dining_room.webp` | the Guild Hall | The dining room the mod adds, with hunters and the hearth |
 | <img src="video/farm.webp" alt="Pokke Farm" width="320"><br>`video/farm.webp` | the Farm | Pokke Farm by day |
 | <img src="video/farm_cave.webp" alt="The cave with the great sword" width="320"><br>`video/farm_cave.webp` | `farm_cave` | The way in to the great sword |
-| <img src="video/hunt_jungle.webp" alt="A hunt in the Jungle" width="320"><br>`video/hunt_jungle.webp` | a hunt in the Jungle | A party of the village's hunters and the monster, both put there by the test, with the player among them |
-| <img src="video/hunt_mountains.webp" alt="A hunt in the Snowy Mountains" width="320"><br>`video/hunt_mountains.webp` | a hunt in the Snowy Mountains | The village's hunters by the lake (placed by the test) |
+| <img src="video/hunt_forest.webp" alt="A hunt in the Great Forest" width="320"><br>`video/hunt_forest.webp` | `field_hypnoc`, 16,952 to 17,348, cropped | A party of the village's hunters after a Hypnocatrice, from above (placed by the test) |
+| <img src="video/hunt_mountains.webp" alt="A hunt in the Snowy Mountains" width="320"><br>`video/hunt_mountains.webp` | `field_party`, 13,200 to 13,500, cropped | The village's hunters and a Giadrome, from above (placed by the test) |
 
 ## Before and after
 
@@ -60,21 +64,18 @@ and back (`tools/test/before_after.js`). Builds of 2026-12-28. Both runs of a pa
 same script and the same view, and differ only in the switches named. "Mods off" is
 `PSPRECOMP_MHFU_LIVING_WORLD=0`, `_VILLAGE=0`, `_VILLAGE_LANE=0`, `_HALL_ROOM=0` and
 `_MAP_LOOK=0`. The light's pairs are one run and one moment, drawn twice
-(`PSPRECOMP_MHFU_LIGHTING_PAIR=1`). Where the picture is taken from a test eye, the player's name
-hangs in the middle although the player stands elsewhere: the game puts it where its
-own camera would.
+(`PSPRECOMP_MHFU_LIGHTING_PAIR=1`), but for Pokke's, which is two runs.
 
 | Picture | Run, vblank | Shows |
 |---|---|---|
-| <img src="video/ba_pokke_streets.webp" alt="The streets of the lower lane, before and after" width="320"><br>`video/ba_pokke_streets.webp` | `ba_off` and `ba_on`, 4,416, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (14800, 1700, 11300) towards (16400, 300, 8700) | The lower lane and the top street from the air. Before: mods off. The PSP's camera never faced this side, so the game has nothing there |
-| <img src="video/ba_pokke_springs.webp" alt="The hot springs, before and after" width="320"><br>`video/ba_pokke_springs.webp` | `bb_off` and `bb_on`, 4,356, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (17400, 700, 14600) towards (16500, -350, 12700) | The hot springs, the bathhouse and the stalls. Before: mods off |
-| <img src="video/ba_pokke_hollow.webp" alt="The hollow, before and after" width="320"><br>`video/ba_pokke_hollow.webp` | `ba_off` and `ba_on`, 4,656, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12100, 700, 14500) towards (13800, -600, 13200) | The hollow below the lane. Before: mods off |
-| <img src="video/ba_pokke_backs.webp" alt="The cliff by the Farm Lift, before and after" width="320"><br>`video/ba_pokke_backs.webp` | `bb_off` and `bb_on`, 4,836, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12900, 200, 10200) towards (12800, -120, 11055) | The cliff by the Farm Lift: the bridge to the lane, guard rails, and land and sky behind. Before: mods off |
-| <img src="video/ba_pokke_crowd.webp" alt="The plaza, before and after" width="320"><br>`video/ba_pokke_crowd.webp` | `village_crowd`, 9,400 | The plaza. Before: `PSPRECOMP_MHFU_VILLAGE=0` and `_MAP_LOOK=0`; after with the Living World, its light too |
-| <img src="video/ba_light_pokke.webp" alt="Light in Pokke, before and after" width="320"><br>`video/ba_light_pokke.webp` | `sun_shadows` with the view at rest, 4,600 | The game's look and the mod's light, with the sun's shadows, of one moment |
+| <img src="video/ba_pokke_streets.webp" alt="The streets of the lower lane, before and after" width="320"><br>`video/ba_pokke_streets.webp` | `b8_off` and `b8_on`, 4,956, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (14800, 1700, 11300) towards (16400, 300, 8700) | The lower lane and the top street from the air. Before: mods off. The PSP's camera never faced this side, so the game has nothing there |
+| <img src="video/ba_pokke_springs.webp" alt="The hot springs, before and after" width="320"><br>`video/ba_pokke_springs.webp` | `b8_off` and `b8_on`, 5,076, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (17400, 700, 14600) towards (16500, -350, 12700) | The hot springs, the bathhouse and the stalls. Before: mods off |
+| <img src="video/ba_pokke_hollow.webp" alt="The hollow, before and after" width="320"><br>`video/ba_pokke_hollow.webp` | `b8_off` and `b8_on`, 5,016, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12100, 700, 14500) towards (13800, -600, 13200) | The hollow below the lane. Before: mods off |
+| <img src="video/ba_pokke_backs.webp" alt="The cliff by the Farm Lift, before and after" width="320"><br>`video/ba_pokke_backs.webp` | `b8_off` and `b8_on`, 5,136, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12900, 200, 10200) towards (12800, -120, 11055) | The cliff by the Farm Lift: the bridge to the lane, guard rails, and land and sky behind. Before: mods off |
+| <img src="video/ba_pokke_crowd.webp" alt="The plaza, before and after" width="320"><br>`video/ba_pokke_crowd.webp` | `village_crowd`, 9,000 | The plaza. Before: `PSPRECOMP_MHFU_VILLAGE=0` and `_MAP_LOOK=0`; after with the Living World, its light too |
+| <img src="video/ba_light_pokke.webp" alt="Light in Pokke, before and after" width="320"><br>`video/ba_light_pokke.webp` | `sun_shadows`, about 4,420, two runs, the player not drawn | The game's look and the mod's light, with the sun's shadows |
 | <img src="video/ba_light_desert.webp" alt="Light in the Desert, before and after" width="320"><br>`video/ba_light_desert.webp` | `sun_hunt`, 25,200 | The same in the Desert |
-| <img src="video/ba_light_forest.webp" alt="Light in the Great Forest, before and after" width="320"><br>`video/ba_light_forest.webp` | `field_hypnoc`, 20,000 | The same in the Great Forest, by day, with hunters of the village after a Hypnocatrice (no sun's shadows there) |
-| <img src="video/ba_field_party.webp" alt="A fight on the Snowy Mountains, before and after" width="320"><br>`video/ba_field_party.webp` | `field_party`, 13,800 | The same presses on the training quest with a Giadrome called in: alone (`PSPRECOMP_MHFU_LIVING_WORLD=0`), and with a party of the village's hunters, placed there by the test. The two fights go their own ways |
+| <img src="video/ba_light_forest.webp" alt="Light in the Great Forest, before and after" width="320"><br>`video/ba_light_forest.webp` | `field_hypnoc`, 20,000 | The same in the Great Forest, by day, the player and a hunter of the village at a Hypnocatrice (no sun's shadows there) |
 | <img src="video/ba_keys.webp" alt="Buttons in a menu, before and after" width="320"><br>`video/ba_keys.webp` | `key_caps`, 10,640 | The smith's list. Before: `PSPRECOMP_MHFU_KEY_CAPS=0` |
 | <img src="video/ba_see_through.webp" alt="A post before the hunter, before and after" width="320"><br>`video/ba_see_through.webp` | `fade_in_way`, 7,940, cropped | A gate post between the camera and the hunter. Before: `PSPRECOMP_MHFU_FADE=0` |
 
@@ -106,6 +107,7 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | <a href="mhfu/field_party.jpg"><img src="mhfu/field_party.jpg" alt="Three hunters of the mod and a Giadrome, the player running in" width="320"></a><br>`mhfu/field_party.jpg` | run `pi_v`, 13,185 (build of 2026-12-23) | A party the simulation sent out, met on the training quest: one is thrown to the ground by the Giadrome, two are still at it, the player (foreground) runs in (`PSPRECOMP_MHFU_LIVING_WORLD=1`, the party placed by `PSPRECOMP_MHFU_FIELD_PARTY`, the monster brought into the area by `PSPRECOMP_MHFU_SUMMON`) |
 | <a href="mhfu/field_party_2.jpg"><img src="mhfu/field_party_2.jpg" alt="The party swings at the Giadrome" width="320"></a><br>`mhfu/field_party_2.jpg` | run `pi_v`, 15,030 | The same fight later on, seen past the player (snowed up in the foreground) |
 | <a href="mhfu/field_tigrex.jpg"><img src="mhfu/field_tigrex.jpg" alt="Two hunters of the mod and the player under a Tigrex on the snowy peak" width="320"></a><br>`mhfu/field_tigrex.jpg` | run `fm_tigrex`, 36,400 (build of 2026-12-23) | The party after the Tigrex of the urgent quest "Absolute Power", at night on the peak: one hunter at its leg, one coming with the great sword, the player in the middle (party placed by `PSPRECOMP_MHFU_FIELD_PARTY`; the player led there by the test autopilot) |
+| <a href="mhfu/field_hypnoc.jpg"><img src="mhfu/field_hypnoc.jpg" alt="Three hunters of the mod and a Hypnocatrice in the Great Forest" width="320"></a><br>`mhfu/field_hypnoc.jpg` | `field_hypnoc`, 17,456, cropped, from above (build of 2026-12-28) | Three hunters of the village and a Hypnocatrice coming down, placed there by the test; the player is not drawn, and the game's display is turned off for the picture (`PSPRECOMP_MHFU_POKE=0x6B51C:01,0x6B51D:01`) |
 | <a href="mhfu/field_archers.jpg"><img src="mhfu/field_archers.jpg" alt="A shot bursts on a Giadrome, an archer in front" width="320"></a><br>`mhfu/field_archers.jpg` | from a film of 2026-12-23 | Archers and gunners of the mod against a Giadrome: a shot bursts on it |
 | <a href="mhfu/field_weapons.jpg"><img src="mhfu/field_weapons.jpg" alt="Three hunters of the mod with their weapons on their backs" width="320"></a><br>`mhfu/field_weapons.jpg` | from a film of 2026-12-23 | They put their weapons away with the player's motions before they travel (the caption is ours) |
 | <a href="mhfu/hall_dining_room.jpg"><img src="mhfu/hall_dining_room.jpg" alt="The dining room behind the Guild Hall, four views" width="320"></a><br>`mhfu/hall_dining_room.jpg` | runs `bl1`, `bl2`, and `hall_cook`, 7,890 (build of 2026-12-23) | The room the mod adds behind the Guild Hall: the hearth and tables with hunters eating, the view from the door, and the Felyne cook talking. Built at run time from the hall's own pieces |

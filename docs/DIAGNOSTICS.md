@@ -130,6 +130,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_WATCH="ptr+off"` (+ `_EVERY`, `_COUNT`, `_DIRECT`) *(MHFU)* | Log floats at [ptr]+off every N vblanks, e.g. the MHFU camera `89CBD04+20` with count 7 = eye and hunter |
 | `PSPRECOMP_RAM_DUMP_DIR=dir` (+ `_START_VBLANK`, `_END_VBLANK`, `_INTERVAL`) | Dump user RAM (64 MiB from 0x08000000) at intervals. Dump while standing, moving, stopped, and search for values that change only while moving: that is how the MHFU camera and positions were found |
 | `PSPRECOMP_MHFU_PUT=vblank:x,y,z;...` *(MHFU)* | Puts the hunter there at that vblank (tests of places a save cannot walk to). Logs `[mhfu] test: the hunter is put at` |
+| `PSPRECOMP_MHFU_HIDE_PLAYER=1` *(MHFU)* | The player's hunter, weapon and round shadow are not drawn (films of places and their people); the game goes on with him |
 | `PSPRECOMP_POKE_FILE=path` | Write "address value" lines into guest memory (try a fix live) |
 
 ## Subsystems

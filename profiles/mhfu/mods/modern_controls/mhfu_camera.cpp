@@ -737,8 +737,8 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // PSPRECOMP_MHFU_VIEWS=<file>: lines "from ex ey ez tx ty tz": from that vblank
 // the picture is taken from that eye towards that point (both as in a photo's
 // text), whatever the hunter does; "from" alone ends it. Only what is drawn
-// changes: the game goes on with its own camera, and leaves out who that does
-// not see.
+// changes: the game goes on with its own camera. Who that does not see is
+// drawn all the same (seen_hook, queue_hook).
 struct TestView { std::uint64_t from = 0u; bool on = false; float eye[3]{}, to[3]{}; };
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
@@ -811,12 +811,48 @@ void adjust_for_test(std::array<float, 12> &w) {
             w[c * 3u + row] = turn[row][0] * from[c * 3u] + turn[row][1] * from[c * 3u + 1u] + turn[row][2] * from[c * 3u + 2u] + (c == 3u ? moved[row] : 0.0f);
 }
 
+// The game leaves out whom its own camera does not see, and whoever is far
+// behind it; a test view may look right at them (a monster was gone and its
+// shadow walked on). With a test view all are seen, and their depth, which
+// also sorts them, is the test view's.
+constexpr std::uint32_t kIsSeen = 0x088160E8u, kQueues = 0x0884CBD8u;   // (camera, middle, radius); (list, kind, thing, place)
+constexpr std::uint32_t kDepthRow = 0xB88u;   // of the camera's view matrix: x, y, z, 1, each 0x10 on
+psprecomp::Runtime::RecompiledFunction g_is_seen = nullptr, g_queues = nullptr;
+void seen_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (float eye[3]; !camera_test_view(eye)) return g_is_seen(runtime, ctx);
+    ctx.gpr[2] = 1u;
+    ctx.pc = ctx.gpr[31];
+}
+void queue_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    psprecomp::GuestMemory &m = runtime.memory();
+    const std::uint32_t camera = m.load32(kActiveCamera);
+    float eye[3], to[3];
+    if (!camera_test_view(eye, to) || !in_ram(camera)) return g_queues(runtime, ctx);
+    const Axes own = axes_of(eye, to);
+    const float row[4] = {own.a[2][0], own.a[2][1], own.a[2][2], -(own.a[2][0] * eye[0] + own.a[2][1] * eye[1] + own.a[2][2] * eye[2])};
+    std::uint32_t was[4];
+    for (std::uint32_t k = 0u; k < 4u; ++k) {
+        was[k] = m.load32(camera + kDepthRow + 0x10u * k);
+        m.store32(camera + kDepthRow + 0x10u * k, std::bit_cast<std::uint32_t>(row[k]));
+    }
+    g_queues(runtime, ctx);   // (calls nothing: it is through when this returns)
+    for (std::uint32_t k = 0u; k < 4u; ++k) m.store32(camera + kDepthRow + 0x10u * k, was[k]);
+}
+
 // A GE world matrix is 4x3, column-major: entry c * 3 + r is row r, column c
 // of the rotation, and 9..11 the translation. Here it maps a model straight
 // to camera space. The new matrix is A * W, A = turn about the hunter.
+// PSPRECOMP_MHFU_HIDE_PLAYER=1 (for films of the places and their people): he
+// and his weapon are not drawn. The game goes on with him as ever.
+bool hides_player() {
+    static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_HIDE_PLAYER"); return e != nullptr && *e == '1'; }();
+    return on;
+}
 // What the GE applies to one picture. Settled when the game sends that picture's
 // list to be drawn, so all of it is turned alike.
 struct DrawnTurn {
+    bool hides = false;         // the player is not drawn, and his feet are here in the picture's space
+    float feet[3]{};
     bool on = false;
     float yaw = 0.0f, pitch = 0.0f, pivot_z = 0.0f;
     float up[3] = {0.0f, 1.0f, 0.0f};
@@ -874,8 +910,17 @@ float g_late_yaw = 0.0f, g_late_pitch = 0.0f;   // in the picture last sent
 void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &projection) {
     // Only perspective draws (the 3D scene); flat overlays keep their place.
     if (projection[15] != 0.0f) return;
-    if (!test_views().empty()) adjust_for_test(w);
     const int at = g_sent_at.load(std::memory_order_acquire);
+    // His round shadow is drawn apart from him, about his feet (or on the ground
+    // under them; seen up to 31 aside): out of sight with it.
+    if (at >= 0 && g_sent[at].hides) {
+        const DrawnTurn &d = g_sent[at];
+        const float v[3] = {w[9] - d.feet[0], w[10] - d.feet[1], w[11] - d.feet[2]};
+        const float above = v[1] * d.up[1] + v[2] * d.up[2], aside = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - above * above;
+        if (aside < 70.0f * 70.0f && above > -400.0f && above < 60.0f)
+            for (std::size_t k = 1u; k < 3u; ++k) w[9u + k] -= 100000.0f * d.up[k];
+    }
+    if (!test_views().empty()) adjust_for_test(w);
     turn_world(w, at >= 0 ? g_sent[at] : turn_now());
 }
 
@@ -1288,7 +1333,7 @@ void fade_for_picture(psprecomp::GuestMemory &m, std::uint32_t cameras, const fl
         (std::fabs(g_shown_yaw) >= 0.01f || std::fabs(g_shown_pitch) >= 0.01f || std::fabs(g_zoom - 1.0f) >= 0.02f);
     float at[3], test[3];
     const bool known = hunter_position(m, at);
-    if (scene || !known || !modern_controls_fade_in_way() || modern_controls_menu_open()) g_fade_strength = 0.0f;
+    if (scene || !known || hides_player() || !modern_controls_fade_in_way() || modern_controls_menu_open()) g_fade_strength = 0.0f;
     else g_fade_strength += ((!modern_controls_aiming() && (hunt || town || camera_test_view(test)) ? kMost : 0.0f) - g_fade_strength) * 0.25f;
     g_sent_fade = {};
     if (!known || g_fade_strength < 0.02f) return;
@@ -1319,7 +1364,9 @@ void fade_for_picture(psprecomp::GuestMemory &m, std::uint32_t cameras, const fl
     fade.strength = g_fade_strength * std::clamp((-fade.centre[2] - 200.0f) / 100.0f, 0.0f, 1.0f);
     g_sent_fade = fade;
     static const std::uint64_t log = [] { const char *e = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG"); return e != nullptr ? std::strtoull(e, nullptr, 10) : 0ull; }();
-    if (log > 1u && g_vblank % log == 0u)
+    // (Pictures may all fall on odd vblanks: not "% log == 0".)
+    static std::uint64_t logged = 0u;
+    if (log > 1u && g_vblank / log != logged && (logged = g_vblank / log, true))
         std::fprintf(stderr, "[camera] vblank=%llu fades: strength %.2f, he is %.0f away at (%.0f, %.0f); %u marks, %u not\n", static_cast<unsigned long long>(g_vblank), fade.strength, -fade.centre[2], fade.centre[0], fade.centre[1], g_marked, g_not_marked), g_marked = g_not_marked = 0u;
 }
 bool picture_fade(vcs::GeViewFade &fade) {   // (a picture without a new list: as the last)
@@ -1345,7 +1392,7 @@ void writes_mark(psprecomp::GuestMemory &m, std::uint32_t mark) {
     g_mark_open = mark != 0u;
 }
 bool begins_character(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx, vcs::mod::HookPhase phase) {
-    if (phase != vcs::mod::HookPhase::before || !modern_controls_fade_in_way()) return false;
+    if (phase != vcs::mod::HookPhase::before || (!modern_controls_fade_in_way() && !hides_player())) return false;
     psprecomp::GuestMemory &m = runtime.memory();
     const std::uint32_t who = ctx.gpr[5], table = in_ram(who) ? m.load32(who) : 0u, draws = in_ram(table) ? m.load32(table + 0xCu) : 0u;
     static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
@@ -1354,7 +1401,7 @@ bool begins_character(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &c
         seen.push_back(table);
         std::fprintf(stderr, "[camera] vblank %llu: a character 0x%08X of the class 0x%08X, drawn by 0x%08X%s\n", static_cast<unsigned long long>(g_vblank), who, table, draws, is_the_players(m, who) ? ", the player's" : "");
     }
-    if (is_the_players(m, who)) writes_mark(m, 1u);
+    if (is_the_players(m, who)) writes_mark(m, hides_player() ? vcs::kGeDrawLeftOut : 1u);
     return false;
 }
 bool ends_character(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &, vcs::mod::HookPhase phase) {
@@ -1407,6 +1454,13 @@ void sends_list_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ct
             if (hunter_position(m, at)) {
                 const float ahead = (at[0] - eye[0]) * f[0] + (at[2] - eye[2]) * f[2], flat = std::max(0.05f, f[0] * f[0] + f[2] * f[2]);
                 d.yaw_pivot_z = -std::clamp(ahead / flat, 20.0f, length);
+                if (hides_player()) {
+                    const float to[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]}, wide = std::max(1e-4f, d.up[1]);
+                    d.hides = true;
+                    d.feet[0] = (to[2] * f[0] - to[0] * f[2]) / wide;
+                    d.feet[2] = -(to[0] * f[0] + to[1] * f[1] + to[2] * f[2]);
+                    d.feet[1] = (to[1] - d.feet[2] * d.up[2]) / wide;   // (his height is up.feet)
+                }
             }
             if (std::fabs(g_late_yaw) > 1.0e-4f || std::fabs(g_late_pitch) > 1.0e-4f) {
                 d.on = true;
@@ -1826,6 +1880,16 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     if (g_recentre != nullptr) {
         runtime.register_function(kRecentre, &recentre_hook, "mhfu_camera_recentre_hook");
         runtime.set_guest_hook(kRecentre, true);
+    }
+    if (!test_views().empty()) {
+        g_is_seen = runtime.function_at(kIsSeen);
+        g_queues = runtime.function_at(kQueues);
+        if (g_is_seen != nullptr && g_queues != nullptr) {
+            runtime.register_function(kIsSeen, &seen_hook, "mhfu_camera_seen_hook");
+            runtime.set_guest_hook(kIsSeen, true);
+            runtime.register_function(kQueues, &queue_hook, "mhfu_camera_queues_hook");
+            runtime.set_guest_hook(kQueues, true);
+        }
     }
     vcs::ge_set_world_adjust(&adjust_world);
     if (runtime.function_at(kDrawBegins) != nullptr && runtime.function_at(kDrawEnds) != nullptr) {

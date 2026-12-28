@@ -4911,8 +4911,9 @@ bool render_ge_primitive(psprecomp::GuestMemory &memory,
 
     // Rectangle primitives are a through-mode construct. Unknown primitive families
     // still advance the stream so malformed or future lists do not desynchronize it.
-    if (primitive > 6u || (!layout.through && primitive == 6u)) {
-        if (collect_diagnostic_stats) ++stats.unsupported_primitives;
+    const bool left_out = transform.draw_mark == kGeDrawLeftOut;   // (a mod's wish)
+    if (left_out || primitive > 6u || (!layout.through && primitive == 6u)) {
+        if (collect_diagnostic_stats && !left_out) ++stats.unsupported_primitives;
         advance_stream();
         error.clear();
         return true;

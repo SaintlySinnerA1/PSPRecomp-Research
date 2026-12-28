@@ -303,8 +303,7 @@ normally across the stage load in both traces. See the
 [testing guide](docs/TESTING.md#running).
 
 Pushed to the public repository on 2026-12-22 up to "Room at the springs"
-(b718e99 here) and this note. The two short clips (`docs/evidence/video/`) are
-older: the lane's shows the springs before the great steps. GitHub's page for
+(b718e99 here) and this note. GitHub's page for
 an mp4 does not play it ("too big", at 4.5 MB too): the moving previews do
 play, the clips download.
 
@@ -425,6 +424,11 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-28** The trailer and the clips were filmed again, as the owner asked:
+  the player is not in the trailer (`PSPRECOMP_MHFU_HIDE_PLAYER=1`), the people
+  are seen from above, and the name "Hunter" is out of the moving pictures.
+  A camera of our own (`PSPRECOMP_MHFU_VIEWS`) now shows everyone in its view,
+  also whom the game's own camera does not see.
 - **2026-12-28** MHFU's background music, silent since the port began, plays:
   FFmpeg's `avcodec-61.dll` rebuilt with ATRAC3, and tracks start, end and loop
   where the PSP does it (`atrac_timeline.hpp`, scene `village_music`).

@@ -22,8 +22,8 @@ built yet: see [the goals](docs/PROJECT.md#long-term-goals-not-built-yet).
 |---|---|
 | ![The lower lane of Pokke Village, before and after](docs/evidence/video/ba_pokke_streets.webp) | ![Light in the Great Forest, before and after](docs/evidence/video/ba_light_forest.webp) |
 | **Before and after:** new streets beside Pokke Village, on a side the PSP's camera never showed | **Before and after:** the same moment of a hunt with the mod's light |
-| ![Two hunters of the mod and the player under a Tigrex](docs/evidence/mhfu/field_tigrex.jpg) | ![A hunter in Pokke talks about a new armour set](docs/evidence/mhfu/pokke_talk.jpg) |
-| Hunters of the village fight a Tigrex beside the player (a test switch placed them there) | They talk about what happened to them: this set cost 8000z |
+| ![Three hunters of the mod and a Hypnocatrice in the Great Forest](docs/evidence/mhfu/field_hypnoc.jpg) | ![A hunter in Pokke talks about a new armour set](docs/evidence/mhfu/pokke_talk.jpg) |
+| Three hunters of the village, a Hypnocatrice coming down on them (a test switch placed them there) | They talk about what happened to them: this set cost 8000z |
 | ![The High Dragon and soldiers in Coded Arms](docs/evidence/codedarms/dao_dragon_soldiers.jpg) | ![Soldiers against a darkspawn horde in Coded Arms](docs/evidence/codedarms/dao_darkspawn_horde.jpg) |
 | Coded Arms with Dragon Age: Origins creatures, read from your own installed copy | Soldiers against a darkspawn horde, also in Coded Arms |
 
