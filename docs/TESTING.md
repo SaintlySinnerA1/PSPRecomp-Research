@@ -644,6 +644,38 @@ The default command reports gaps with exit 0. Use `--require-all` for
 exit 1 when any overlay caller is still unobserved. Invalid evidence
 returns 2. See research queue #35 and #36 for controls and limitations.
 
+### Projection triggers
+
+Use the same private harness with the local test saves. These cases
+require an observed return address even with the camera override disabled.
+
+```powershell
+pwsh -NoProfile -File $probe -Case smoke -Work $work -Tag wide
+pwsh -NoProfile -File $probe -Case smoke -Work $work -Tag stock -Control
+pwsh -NoProfile -File $probe -Case flowers -Work $work -Tag kitchen
+node profiles/mhfu/tools/projection_coverage.js $work $runs kitchen-flowers --require-site 0x09AF9374
+node profiles/mhfu/tools/projection_routes.js $work
+node profiles/mhfu/tests/projection_routes.js $work
+```
+
+- `smoke` reuses the item script on `save_trained` with five Smoke Bombs
+  (item 70). Expect 0x09C6CF9C on stage098 in both recordings. Only
+  the wider view should log an override.
+- `flowers` starts from a copy of `save_comrade`, enters the Kitchen
+  Board's dismissal scene and answers **No**. Expect 0x09AF9374 on
+  stage013. This happens outside a hunt. Both cases enable argument
+  logging for the builder. Add `-Trace` for ordinary dispatch records.
+- `--require-site` accepts one exact return address from the inventory.
+  Exit 1 means the selected site was absent from the supplied runs.
+  An unknown address or invalid evidence returns 2.
+
+The route report lists direct stage calls to four effect constructors.
+It follows the stage argument and layer flags for type 13. Use the
+stage lists to target captures. Visibility, timing and other gates
+still affect execution. It cannot rule out runtime changes or indirect
+callers. Keep runs with edited flags separate from ordinary coverage.
+See research queue #36a for controls and diagnostic routes.
+
 ## Compiled branch and delay-slot tests
 
 The `branches` target needs a native C++20 build and Node on PATH at

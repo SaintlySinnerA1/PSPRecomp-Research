@@ -330,6 +330,8 @@ if(PSPRECOMP_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/camera_report.js")
         add_test(NAME projection_coverage COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/projection_coverage.js")
+        add_test(NAME projection_routes COMMAND "${PSPRECOMP_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/profiles/mhfu/tests/projection_routes.js")
         add_test(NAME scene_differential COMMAND "${PSPRECOMP_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scene_differential.js")
         add_test(NAME frame_pacing COMMAND "${PSPRECOMP_NODE}"
