@@ -2026,7 +2026,9 @@
         @{
             # Through the house into the Kitchen: the game's own view, then once round
             # the hunter (0.02 for 314 vblanks) at its own distance, 410, nearer only
-            # by the walls. Control PSPRECOMP_MHFU_FARM_ORBIT=0.
+            # by the walls. Control PSPRECOMP_MHFU_FARM_ORBIT=0. The front of the room
+            # is ours: nothing of it in the game's own view, all of it from the hearth;
+            # control PSPRECOMP_MHFU_MAP_LOOK=0.
             Name     = 'kitchen_orbit'
             Stop     = 7350
             FromSave = 'save_test'
@@ -2034,9 +2036,9 @@
             Walk     = '4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;u6400;b32768'
             Files    = @{ '{runs}\kitchen_orbit.look' = '0.02 0 7314 7000' }
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_LOOK_FILE = '{runs}\kitchen_orbit.look' }
-            ShotAt   = @(6990, 7060, 7240, 7340)
-            Expect   = @('stage066 -> stage013', 'vblank=6990 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=7060 drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=7120 drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410')
+                          PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_LOG_POS = '60'; PSPRECOMP_LOOK_FILE = '{runs}\kitchen_orbit.look' }
+            ShotAt   = @(6990, 7060, 7160, 7240, 7340)
+            Expect   = @('stage066 -> stage013', 'vblank=6990 drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=7060 drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=7120 drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410', 'kitchen: 0 of 25 pieces drawn, eye \(4803, 21\d, 6329\)[\s\S]*kitchen: 2[2-5] of 25 pieces drawn')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }

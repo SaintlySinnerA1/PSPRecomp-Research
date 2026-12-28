@@ -36,7 +36,7 @@ using psprecomp::GuestMemory;
 using namespace map;
 
 constexpr std::uint32_t kPmoMagic = 0x006F6D70u, kPmoVersion = 0x00302E31u;
-constexpr std::uint32_t kVillageSize = 0x45BE0u, kHallSize = 0x3DA60u;
+constexpr std::uint32_t kVillageSize = 0x45BE0u, kHallSize = 0x3DA60u, kKitchenSize = 0x34400u, kKitchenMeshes = 7u;
 constexpr std::uint16_t kVillageMeshes = 22u, kHallMeshes = 4u;
 constexpr float kPi = 3.14159265f;
 
@@ -222,6 +222,152 @@ void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     beam(planks, {in - 2.0f, 160.0f, 1121.0f}, {in - 2.0f, 160.0f, 1289.0f}, 16.0f, wood * 0.75f, inside, false, 140.0f, 148.0f);
     plaster.finish(out);
     planks.finish(out);
+}
+
+// The Felyne Kitchen: the front (+z), where the game's camera stands: planks
+// under the edge of the roof, the door one comes in by, two windows, and the
+// roof, the sills and the awnings of the side windows on to it. In mesh 2:
+// material 3 is the room's planks (they run along u), 0 its timber (a strip of
+// the texture), 1 and 2 the roof from below. The sky (mesh 0) is a ring with one
+// side left out, behind this wall; and some of the food that hangs about hangs
+// here too (mesh 5).
+void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
+    constexpr float z = 6291.0f, foot = -4.0f, plate = 338.0f;
+    constexpr Plane room{0.0f, 0.0f, -1.0f, -z};
+    Group planks(pmo, 2, 3, room), timber(pmo, 2, 0, room), low_roof(pmo, 2, 1, room), high_roof(pmo, 2, 2, room);
+    const Vec inside{4950.0f, 150.0f, 5700.0f};
+    constexpr float door0 = 4785.0f, door1 = 4955.0f, lintel = 222.0f, sill = 126.0f, head = 262.0f;
+    static constexpr float windows[2][2] = {{4440.0f, 4660.0f}, {5110.0f, 5370.0f}};
+    // The game's own edges (x, y, z), and where they meet the wall (x, y).
+    struct Edge { float x, y, z, to_x, to_y, v, light; };
+    static constexpr Edge roof[] = {{4260, 351, 6099, 4180, 345, 0.98f, 0.04f}, {4460, 442, 6179, 4434, 445, 0.50f, 0.04f}, {4778, 560, 6195, 4776, 563, 0.02f, 0.02f},
+                                    {4895, 695, 6195, 4895, 695, 0.50f, 0.02f}, {5015, 897, 6195, 5015, 897, 0.02f, 0.02f}, {5138, 695, 6195, 5138, 695, 0.50f, 0.02f},
+                                    {5240, 541, 6192, 5240, 541, 0.98f, 0.04f}, {5423, 430, 6192, 5430, 430, 0.50f, 0.20f}, {5641, 376, 6192, 5649, 375, 0.98f, 0.20f}};
+    static constexpr Edge left[] = {{4260, 351, 6099, 4180, 345, 1.26f, 0.14f}, {4167, 236, 6099, 4095, 247, 0.28f, 0.14f}, {4102, 174, 6089, 4028, 185, 0.57f, 0.35f}, {4037, 115, 6078, 3965, 127, 1.12f, 0.8f}};
+    static constexpr Edge right[] = {{5626, 380, 6208, 5640, 379, 1.11f, 0.2f}, {5793, 305, 6208, 5798, 305, 0.27f, 0.2f}, {5873, 273, 6208, 5880, 273, 0.58f, 0.3f}, {5953, 256, 6208, 5958, 256, 1.15f, 0.85f}};
+    auto carry = [&](Group &g, const Edge &a, const Edge &b, float va, float vb) {  // from a little over the game's own, so no gap shows
+        g.quad({Vertex{{a.x, a.y + 4.0f, a.z - 24.0f}, 0.0f, va, a.light}, Vertex{{b.x, b.y + 4.0f, b.z - 24.0f}, 0.0f, vb, b.light},
+                Vertex{{b.to_x, b.to_y, z}, 0.45f, vb, b.light}, Vertex{{a.to_x, a.to_y, z}, 0.45f, va, a.light}}, inside);
+    };
+    for (int k = 0; k < 8; ++k) carry(k < 2 || k > 5 ? low_roof : high_roof, roof[k], roof[k + 1], k == 2 ? 0.98f : k == 6 ? 0.02f : roof[k].v, roof[k + 1].v);
+    for (int k = 0; k < 3; ++k) {
+        carry(planks, left[k], left[k + 1], k == 1 ? 0.02f : left[k].v, left[k + 1].v);
+        carry(planks, right[k], right[k + 1], k == 1 ? 0.01f : right[k].v, right[k + 1].v);
+    }
+    // The wall's outline, from awning to awning.
+    std::vector<std::array<float, 2>> top;
+    for (int k = 3; k > 0; --k) top.push_back({left[k].to_x, left[k].to_y});
+    for (const Edge &e : roof) top.push_back({e.to_x, e.to_y});
+    for (int k = 1; k < 4; ++k) top.push_back({right[k].to_x, right[k].to_y});
+    auto dim = [](float x, float y) {  // light of the windows and the hearth; dark under the roof and in the corners
+        float day = 0.0f;
+        for (const auto &w : windows) day = std::max(day, std::exp(-std::max({0.0f, w[0] - x, x - w[1]}) / 160.0f));
+        const float side = std::exp(-std::max(0.0f, std::min(x - 4260.0f, 5650.0f - x)) / 150.0f);
+        const float up = y < 80.0f ? 0.65f + 0.35f * std::max(0.0f, y) / 80.0f : std::max(0.12f, 1.0f - std::max(0.0f, y - 180.0f) / 330.0f);
+        return (0.30f + 0.18f * day + 0.10f * side) * up;
+    };
+    auto panel = [&](float x0, float x1, float y0, const std::function<float(float)> &y1, float most) {
+        const int n = std::max(1, static_cast<int>(std::ceil((x1 - x0) / 110.0f)));
+        const int rows = std::max(1, static_cast<int>(std::ceil((most - y0) / 110.0f)));
+        auto at = [&](float x, float h) {
+            const float y = std::lerp(y0, y1(x), h);
+            return Vertex{{x, y, z}, (x - 3900.0f) / 300.0f, (1000.0f - y) / 125.0f, dim(x, y)};
+        };
+        for (int k = 0; k < n; ++k)
+            for (int r = 0; r < rows; ++r) {
+                const float a = std::lerp(x0, x1, static_cast<float>(k) / n), b = std::lerp(x0, x1, static_cast<float>(k + 1) / n);
+                const float c = static_cast<float>(r) / rows, d = static_cast<float>(r + 1) / rows;
+                planks.quad({at(a, c), at(b, c), at(b, d), at(a, d)}, inside);
+            }
+    };
+    // Up to the plate with the openings, and the gable over it.
+    const float cuts[] = {4260.0f, windows[0][0], windows[0][1], door0, door1, windows[1][0], windows[1][1], 5640.0f};
+    for (int k = 0; k < 7; ++k) {
+        const float a = cuts[k], b = cuts[k + 1];
+        if (k == 1 || k == 5) panel(a, b, foot, level(sill), sill);
+        if (k == 1 || k == 5) panel(a, b, head, level(plate), plate);
+        if (k == 3) panel(a, b, lintel, level(plate), plate);
+        if (k % 2 == 0) panel(a, b, foot, level(plate), plate);
+    }
+    for (std::size_t k = 0; k + 1 < top.size(); ++k) {
+        const auto p = top[k], q = top[k + 1];
+        // A little way up behind the roof, so no gap shows.
+        auto under = [=](float x) { return 12.0f + std::lerp(p[1], q[1], (x - p[0]) / (q[0] - p[0])); };
+        const float most = std::max(p[1], q[1]);
+        if (q[0] <= 4260.0f || p[0] >= 5640.0f) panel(p[0], q[0], foot, under, most);
+        else {
+            if (p[0] < 4260.0f) panel(p[0], 4260.0f, foot, under, most);
+            if (q[0] > 5640.0f) panel(5640.0f, q[0], foot, under, most);
+            panel(std::max(p[0], 4260.0f), std::min(q[0], 5640.0f), plate, under, most);
+        }
+    }
+    // The door: upright boards.
+    for (int k = 0; k < 2; ++k) {
+        const float y0 = k == 0 ? 0.0f : 111.0f, y1 = k == 0 ? 111.0f : lintel;
+        auto at = [&](float x, float y) { return Vertex{{x, y, z - 1.0f}, y / 300.0f, (x - door0) / 125.0f, 0.30f + 0.10f * (x - door0) / (door1 - door0) + 0.06f * y / lintel}; };
+        planks.quad({at(door0, y0), at(door1, y0), at(door1, y1), at(door0, y1)}, inside);
+    }
+    // Timber along the wall and up it, a strip of the texture for every 172 units.
+    auto strip = [&](float x0, float y0, float x1, float y1, float width, float light, float in) {
+        const bool up = std::fabs(y1 - y0) > std::fabs(x1 - x0);
+        const float length = std::hypot(x1 - x0, y1 - y0);
+        const int n = std::max(1, static_cast<int>(std::ceil(length / 172.0f)));
+        for (int k = 0; k < n; ++k) {
+            auto at = [&](float t, float s, float v) {
+                const float x = std::lerp(x0, x1, t) + (up ? s * width * 0.5f : 0.0f), y = std::lerp(y0, y1, t) + (up ? 0.0f : s * width * 0.5f);
+                return Vertex{{x, y, z - in}, s < 0.0f ? 0.09f : 0.25f, v, light * (s < 0.0f ? 0.7f : 1.0f)};
+            };
+            const float a = static_cast<float>(k) / n, b = static_cast<float>(k + 1) / n;
+            timber.quad({at(a, -1.0f, 0.66f), at(b, -1.0f, 0.97f), at(b, 1.0f, 0.97f), at(a, 1.0f, 0.66f)}, inside);
+        }
+    };
+    strip(4180.0f, plate, 5649.0f, plate, 40.0f, 0.30f, 4.0f);
+    for (const float x : {4275.0f, 4725.0f, 5015.0f, 5632.0f}) strip(x, foot, x, x == 5015.0f ? 880.0f : plate, 44.0f, 0.38f, 6.0f);
+    for (const auto &w : windows) {
+        for (const float y : {sill, head}) strip(w[0] - 16.0f, y, w[1] + 16.0f, y, 24.0f, 0.62f, 5.0f);
+        for (const float x : {w[0], (w[0] + w[1]) * 0.5f, w[1]}) strip(x, sill, x, head, x == w[0] || x == w[1] ? 24.0f : 14.0f, 0.55f, 4.5f);
+    }
+    for (const float x : {door0, door1}) strip(x, foot, x, lintel, 26.0f, 0.46f, 5.0f);
+    strip(door0 - 13.0f, lintel, door1 + 13.0f, lintel, 28.0f, 0.46f, 6.0f);
+    for (const float y : {52.0f, 172.0f}) strip(door0 + 13.0f, y, door1 - 13.0f, y, 16.0f, 0.36f, 3.0f);
+    // The low walls under the side windows, and their sills.
+    auto low_wall = [&](float x0, float z0, float x1, float sill0, float sill1, float light) {
+        auto at = [&](float x, float y, float zz, float u, float v, float l) { return Vertex{{x, y, zz}, u, v, l}; };
+        planks.quad({at(x0, 0.0f, z0, 0.0f, 1.0f, light * 0.5f), at(x1, 0.0f, z, 0.45f, 1.0f, light * 0.5f), at(x1, 74.0f, z, 0.45f, 0.14f, light), at(x0, 74.0f, z0, 0.0f, 0.14f, light)}, inside);
+        planks.quad({at(x0, 75.0f, z0, 0.0f, 0.14f, light), at(x1, 75.0f, z, 0.45f, 0.14f, light), at(x1 + sill1 - sill0, 76.0f, z, 0.45f, 0.0f, 0.85f), at(x0 + sill1 - sill0, 76.0f, z0, 0.0f, 0.0f, 0.85f)}, {inside.x, 400.0f, inside.z});
+    };
+    low_wall(4297.0f, 6150.0f, 4287.0f, 27.0f, 0.0f, 0.30f);
+    low_wall(5620.0f, 6206.0f, 5620.0f, 0.0f, 34.0f, 0.36f);
+    for (const Group *g : {&planks, &timber, &low_roof, &high_roof}) g->finish(out);
+    Group sky(pmo, 0, 0, room);
+    for (int k = 0; k < 2; ++k) {
+        auto at = [&](float t, float y, float v) { return Vertex{{std::lerp(60946.0f, -46893.0f, t), y, std::lerp(50138.0f, 43864.0f, t)}, t * 2.0f, v, 1.0f}; };
+        const float a = 0.5f * static_cast<float>(k), b = a + 0.5f;
+        sky.quad({at(a, -19584.0f, 0.99f), at(b, -19584.0f, 0.99f), at(b, 7534.0f, 0.01f), at(a, 7534.0f, 0.01f)}, inside);
+    }
+    sky.finish(out);
+    // From the left wall (+x) to this one, a quarter turn.
+    struct Hung { std::uint8_t material; float x0, x1, z0, z1, x, dy; };
+    static constexpr Hung hung[] = {{18, 4525, 4552, 5780, 5830, 4725, 50}, {18, 4525, 4552, 5780, 5830, 5015, 50},
+                                    {16, 4475, 4525, 5590, 5670, 4350, 12}, {16, 4530, 4575, 5715, 5780, 5505, 58}};
+    const std::vector<ModelTriangle> food = model_triangles(pmo, 5);
+    for (const Hung &h : hung) {
+        Group g(pmo, 5, h.material, room);
+        g.facing = {0.0f, 0.0f, -1.0f, -z};
+        const float xc = (h.x0 + h.x1) * 0.5f, zc = (h.z0 + h.z1) * 0.5f, back = (h.x1 - h.x0) * 0.5f + 6.0f;
+        for (const ModelTriangle &t : food) {
+            if (t.material != h.material) continue;
+            std::array<Group::Corner, 3> c;
+            bool in = true;
+            for (std::size_t k = 0; k < 3u; ++k) {
+                const auto &p = t.corner[k];
+                in = in && p.x > h.x0 && p.x < h.x1 && p.z > h.z0 && p.z < h.z1;
+                c[k] = {Vec{h.x + p.z - zc, p.y + h.dy, z - back + xc - p.x}, p.u, p.v, p.colour};
+            }
+            if (in) g.triangle(c);
+        }
+        g.finish(out);
+    }
 }
 
 // The Guild Hall: the front (+z), where the game's camera stands: a wall with
@@ -477,7 +623,7 @@ float g_look[3]{};   // the way the camera looks
 Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, with these pieces in it
 unsigned g_editor_generation = 0;
 std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
-Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}, {0x09D63B60u, "hot spring"}};
+Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}, {0x09D63B60u, "hot spring"}, {0x09D63D60u, "kitchen"}};
 constexpr std::size_t kHallRecord = 2, kSpringRecord = 3;   // the village's second model: its own pool, and the lane's (mhfu_lane.cpp)
 constexpr std::uint32_t kSecondSize = 0x7330u, kSecondMeshes = 20u;
 std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;  // display lists may still CALL into these
@@ -492,7 +638,7 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
     if (p < 0x08800000u || p >= 0x0A000000u || (p & 3u) != 0u) return 0u;
     if (m.load32(p) != kPmoMagic || m.load32(p + 4u) != kPmoVersion) return 0u;
     const std::uint32_t size = m.load32(p + 8u), meshes = m.load16(p + 0x1Cu);
-    if (!((size == kVillageSize && meshes == kVillageMeshes) || (size == kHallSize && meshes == kHallMeshes) || (size == kSecondSize && meshes == kSecondMeshes))) return 0u;
+    if (!((size == kVillageSize && meshes == kVillageMeshes) || (size == kHallSize && meshes == kHallMeshes) || (size == kKitchenSize && meshes == kKitchenMeshes) || (size == kSecondSize && meshes == kSecondMeshes))) return 0u;
     for (std::uint32_t k = 0; k < 3u; ++k)
         if (m.load32(record + 0x10u + 4u * k) != m.load32(p + 0x10u + 4u * k)) return 0u;
     return p;
@@ -699,6 +845,8 @@ std::vector<ExtraGroup> map_look_groups(const std::vector<std::uint8_t> &pmo, bo
     } else if (size == kHallSize && r16(pmo, 0x1Cu) == kHallMeshes) {
         if (canteen_on()) canteen_groups(pmo, out);
         else hall_front(pmo, out);
+    } else if (size == kKitchenSize && r16(pmo, 0x1Cu) == kKitchenMeshes) {
+        kitchen_front(pmo, out);
     }
     return out;
 }

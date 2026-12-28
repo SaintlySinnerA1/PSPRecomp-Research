@@ -6941,3 +6941,14 @@ Regression `hall_seats`; control `PSPRECOMP_MHFU_VILLAGE_BODIES=40` (40 of 47).
 ## 2026-12-28: The cave with the great sword
 
 The owner asked whether it had been tried since the Farm's crash. It had not. By its door at (13000, 10273) on the Farm one comes to stage017; the way back is at (15200, 3600). In, the view once round before the sword, out, and home by the lift, with every mod on: no crash, no hole in its walls. Regression `farm_cave` (no switch makes it fail).
+
+## 2026-12-28: The Felyne Kitchen's fourth wall
+
+The Kitchen (stage013; model record 0x09D63D60, size 0x34400, 7 meshes) was made for a camera that stands at (4803, 212, 6329) and looks one way. The front (+z) was open: no wall, the roof ending at z 6195 and the side walls at 6100 and 6208, the floor at 6290.
+
+- `kitchen_front` builds it at z 6291 from the room's own planks, timber and roof: a door where one comes in, two windows, and the roof, the sills and the side windows' awnings carried on to it. Some of the food that hangs on the left wall hangs here too.
+- **Through the new windows it was black.** The sky is a ring of eight sides with one left out, just behind this wall: (60946, 50138) to (-46893, 43864). It has that side now, in its neighbours' picture.
+- **Two edges that only meet show the sky in a dotted line.** The added roof starts 24 units inside the game's and 4 over it, and the wall runs 12 up behind the roof.
+- In the game's own view nothing of it is drawn (0 of 25 pieces): the eye stands outside.
+
+Regression `kitchen_orbit`; control `PSPRECOMP_MHFU_MAP_LOOK=0`.
