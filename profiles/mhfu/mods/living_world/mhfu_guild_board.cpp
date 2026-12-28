@@ -47,7 +47,10 @@ std::vector<Page> pages(const Guild &g) {
     std::vector<Page> out;
     for (const Page &p : {here, left, dead}) {
         // After who is here: what they look for (mhfu_market.hpp).
-        if (p.title == left.title && g.market.on) out.push_back({"Wanted in Pokke", "", {}, true, market_notes(g)});
+        if (p.title == left.title && g.market.on) {
+            out.push_back({"Wanted in Pokke", "", {}, true, market_notes(g)});
+            if (const Errand &o = g.errands.open; g.errands.on && o.stall >= 0) out.back().wants.push_back({0, 0, o.item, o.left, o.each, o.at});   // a keeper's
+        }
         for (std::size_t at = 0; at == 0 || at < p.rows.size(); at += kRows) {
             out.push_back({p.title, p.last, {}});
             for (std::size_t k = at; k < std::min(p.rows.size(), at + kRows); ++k) out.back().rows.push_back(p.rows[k]);
@@ -99,6 +102,7 @@ void draw_page(const std::vector<Page> &all) {
         for (const MarketWant &q : p.wants) {
             ry += 22.0f;
             for (const GuildHunter &h : guild_live()->hunters) if (h.id == q.hunter) letters(name, ry, h.name, white);
+            if (q.hunter == 0) letters(name, ry, errand_sign(guild_live()->errands.open.stall), white);
             ry += 15.0f;
             letters(thing, ry, item_called(q.item), white);
             letters(number_at, ry, "x" + std::to_string(q.left), white, 2);
@@ -120,8 +124,9 @@ void draw_page(const std::vector<Page> &all) {
         letters(slain, ry, std::to_string(e.slain), white, 2);
         letters(last + 8.0f, ry, last_word(e), white);
     }
+    const bool keeper = std::any_of(p.wants.begin(), p.wants.end(), [](const MarketWant &q) { return q.hunter == 0; });   // asks at its own stall
     vcs::mod::hud_rect(x + 10.0f, y + h - 25.0f, w - 20.0f, 15.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.55f));
-    letters(x + 16.0f, y + h - 22.0f, p.wanted ? "Sell at the bridge stall" : "The Guild's record", orange);
+    letters(x + 16.0f, y + h - 22.0f, !p.wanted ? "The Guild's record" : !keeper ? "Sell at the bridge stall" : p.wants.size() > 1u ? "Hunters: the bridge stall" : "Sell it at that stall", orange);
     paper_sign(PaperSign::Cross, x + w - 70.0f, y + h - 24.5f, 13.0f, 13.0f, white);
     letters(x + w - 54.0f, y + h - 22.0f, "Close", orange);
 }

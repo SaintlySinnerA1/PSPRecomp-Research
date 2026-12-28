@@ -18,7 +18,9 @@
 
 #include "mhfu_bodies.hpp"
 #include "mhfu_guild_host.hpp"
+#include "mhfu_lane.hpp"
 #include "mhfu_market.hpp"
+#include "mhfu_roam.hpp"
 #include "mhfu_stalls.hpp"
 #include "mod_hooks.hpp"
 
@@ -33,6 +35,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace mhfu {
 namespace {
@@ -61,8 +64,10 @@ MarketTrade g_trade = MarketTrade::None;
 std::uint32_t g_shop = 0u, g_list = 0u, g_names = 0u;
 std::set<int> g_here;    // the goods in this shop's list
 bool g_shelf = false;    // it is the hunters' stall
+int g_stall = -1;
+bool g_errand = false;   // its keeper had an errand as it opened
 std::map<int, int> g_price;   // what this stall asks today; settled as it opens
-struct Pending { bool on{false}, selling{false}, wanted{false}; int item{0}, number{0}; std::uint32_t price{0}, money{0}; } g_pending;
+struct Pending { bool on{false}, selling{false}, wanted{false}, errand{false}; int item{0}, number{0}; std::uint32_t price{0}, money{0}; } g_pending;
 
 bool in_ram(std::uint32_t a) { return a >= 0x08800000u && a < 0x0A000000u; }
 
@@ -148,6 +153,12 @@ MarketGoods read_goods(const GuestMemory &m) {
             out.carves[static_cast<int>(t) * 3 + rank] = std::move(carves);
         }
     for (const int item : kSmall) if (allowed(item, 100)) out.small.push_back(item);
+    for (const ErrandGood &e : errand_goods()) {
+        const std::uint32_t record = kItems + 24u * static_cast<std::uint32_t>(e.item);
+        const int pays = static_cast<int>(m.load32(record + 0x10u));
+        if (market_may_ask(100, m.load8(record + 4u), pays, in_shops.count(e.item) != 0u)) out.errands[e.item] = pays;
+        else std::fprintf(stderr, "[errands] item %d is not to be asked for\n", e.item);
+    }
     for (const int item : pack_goods()) {   // not among the prices: the hunters do not deal in these
         const std::uint32_t record = kItems + 24u * static_cast<std::uint32_t>(item);
         const int price = static_cast<int>(m.load32(record + 0xCu));
@@ -180,6 +191,12 @@ GuildPrices read_prices(const GuestMemory &m, const MarketGoods &goods) {
 // +0x23 is 0 in the shops for things only; the smith's has the same object and leaves +0x14 as it was.
 bool ours(const GuestMemory &m, std::uint32_t shop) { return g_shop != 0u && shop == g_shop && g_list != 0u && m.load32(shop + 0x14u) == g_list && m.load8(shop + 0x23u) == 0u; }
 bool hunters_stall(const GuestMemory &m, std::uint32_t shop) { return g_shelf && ours(m, shop); }
+// Where something may be wanted of the player: by its keeper, and there by the hunters.
+bool asking_stall(const GuestMemory &m, std::uint32_t shop) { return (g_shelf || g_errand) && ours(m, shop); }
+int wanted_here(const Guild &g, int item, int *each = nullptr) {
+    const int errand = errand_wants(g, g_stall, item, each);
+    return errand > 0 ? errand : g_shelf ? market_wanted(g, item, each) : 0;
+}
 
 // Our prices, in the rows to buy: they are what is shown, multiplied and paid.
 void put_prices(GuestMemory &m, std::uint32_t shop) {
@@ -206,9 +223,9 @@ void may_hook(Runtime &rt, AllegrexContext &ctx) {
     const int item = static_cast<int>(ctx.gpr[5] & 0xFFFFu);
     const Guild *g = guild_live();
     int most = -1;   // no matter to us
-    if (g != nullptr && hunters_stall(rt.memory(), ctx.gpr[4])) {
+    if (g != nullptr && asking_stall(rt.memory(), ctx.gpr[4])) {
         if (rt.memory().load8(ctx.gpr[4] + 0x24u) != 1u) most = g_here.count(item) != 0u ? market_left(*g, item) : -1;
-        else if (const int wanted = market_wanted(*g, item); wanted > 0) most = wanted;
+        else if (const int wanted = wanted_here(*g, item); wanted > 0) most = wanted;
     }
     if (most >= 0 && static_cast<int>(ctx.gpr[6]) > most) {
         ctx.gpr[2] = 0u;
@@ -228,7 +245,7 @@ void price_rows(GuestMemory &m, const Guild &g, std::uint32_t shop) {
         if (m.load16(row + 8u) != 0u || item <= 0 || item >= kItemCount) continue;
         const int usual = static_cast<int>(m.load32(kItems + 24u * static_cast<std::uint32_t>(item) + 0x10u)), now = static_cast<int>(m.load32(row));
         int each = 0;
-        const int wanted = market_wanted(g, item, &each);
+        const int wanted = wanted_here(g, item, &each);
         const int number = choosing && i == m.load32(shop + 0x40u) ? static_cast<int>(m.load32(shop + 0x44u)) : 0;
         if (wanted > 0) g_raised.insert(item);
         if (g_raised.count(item) != 0u) m.store32(row, static_cast<std::uint32_t>(market_row_pays(wanted, each, usual, now, number)));
@@ -240,22 +257,22 @@ void sale_hook(Runtime &rt, AllegrexContext &ctx) {
     const std::uint32_t shop = ctx.gpr[4];
     g_pending.on = false;
     put_prices(m, shop);
-    if (const Guild *g = guild_live(); g != nullptr && hunters_stall(m, shop) && m.load8(shop + 0x24u) == 1u) price_rows(m, *g, shop);
-    if (const Guild *g = guild_live(); g != nullptr && hunters_stall(m, shop)) {
+    if (const Guild *g = guild_live(); g != nullptr && asking_stall(m, shop) && m.load8(shop + 0x24u) == 1u) price_rows(m, *g, shop);
+    if (const Guild *g = guild_live(); g != nullptr && asking_stall(m, shop)) {
         const std::uint32_t row = m.load32(shop + 0x10u) + 16u * m.load32(shop + 0x40u);
         const bool selling = m.load8(shop + 0x24u) == 1u;
         int each = -1;
         const int item = in_ram(row) ? m.load16(row + 0xCu) : 0;
-        const bool wanted = selling && market_wanted(*g, item, &each) > 0 && static_cast<int>(m.load32(row)) == each;
-        if (item != 0 && (selling ? wanted || g_goods.price.count(item) != 0u : g_here.count(item) != 0u))
-            g_pending = {true, selling, wanted, m.load16(row + 0xCu), static_cast<int>(m.load32(shop + 0x44u)), m.load32(row), m.load32(m.load32(kGameSys) + kMoney)};
+        const bool wanted = selling && wanted_here(*g, item, &each) > 0 && static_cast<int>(m.load32(row)) == each;
+        if (item != 0 && (selling ? wanted || (g_shelf && g_goods.price.count(item) != 0u) : g_here.count(item) != 0u))
+            g_pending = {true, selling, wanted, errand_wants(*g, g_stall, item) > 0, m.load16(row + 0xCu), static_cast<int>(m.load32(shop + 0x44u)), m.load32(row), m.load32(m.load32(kGameSys) + kMoney)};
     }
     g_sale(rt, ctx);
 }
 
 void rows_hook(Runtime &rt, AllegrexContext &ctx) {
     const GuestMemory &m = rt.memory();
-    if (Guild *g = guild_live(); g != nullptr && g_pending.on && hunters_stall(m, ctx.gpr[4])) {
+    if (Guild *g = guild_live(); g != nullptr && g_pending.on && asking_stall(m, ctx.gpr[4])) {
         g_pending.on = false;
         const std::uint32_t money = m.load32(m.load32(kGameSys) + kMoney), paid = g_pending.price * static_cast<std::uint32_t>(g_pending.number);
         const bool sold = g_pending.selling && money == std::min(kMostMoney, g_pending.money + paid);
@@ -266,6 +283,10 @@ void rows_hook(Runtime &rt, AllegrexContext &ctx) {
                 g_trade = MarketTrade::PlayerLeft;
                 guild_note()("the player sells " + std::to_string(g_pending.number) + " " + g->market.names[g_pending.item] + " to the stall for " + std::to_string(paid) + "z, " + std::to_string(lie) + " more lie there");
             }
+        } else if (sold && g_pending.errand) {
+            const int took = errand_bring(*g, g_stall, g_pending.item, g_pending.number);
+            if (took > 0) g_trade = MarketTrade::PlayerErrand;
+            guild_note()("the player brings stall " + std::to_string(g_stall) + " " + std::to_string(took) + " " + g->market.names[g_pending.item] + " for " + std::to_string(paid) + "z, " + std::to_string(errand_wants(*g, g_stall, g_pending.item)) + " still to bring");
         } else if (sold) {
             const int took = market_buy(*g, g_pending.item, g_pending.number);
             if (took > 0) g_trade = MarketTrade::PlayerSold;
@@ -302,7 +323,7 @@ void draw_hook(Runtime &rt, AllegrexContext &ctx) {
             m.store32(row + 4u, at);
         }
     }
-    if (const Guild *g = guild_live(); g != nullptr && hunters_stall(m, shop) && m.load8(shop + 0x24u) == 1u) {
+    if (const Guild *g = guild_live(); g != nullptr && asking_stall(m, shop) && m.load8(shop + 0x24u) == 1u) {
         price_rows(m, *g, shop);
     }
     g_draw(rt, ctx);
@@ -313,7 +334,8 @@ void draw_hook(Runtime &rt, AllegrexContext &ctx) {
 void shelf_overlay_loaded(Runtime &rt) {
     const Guild *g = guild_live();
     g_shop = g_list = 0u;
-    g_shelf = false;
+    g_shelf = g_errand = false;
+    g_stall = -1;
     g_here.clear();
     g_price.clear();
     g_pending.on = false;
@@ -330,6 +352,17 @@ void shelf_overlay_loaded(Runtime &rt) {
     }
 }
 
+// PSPRECOMP_MHFU_ERRAND="stall,item[,left]" (test): that keeper asks for that, from now on.
+static void test_errand(Guild &g, const std::vector<int> &wares) {
+    static bool done = false;
+    const char *text = std::getenv("PSPRECOMP_MHFU_ERRAND");
+    int stall = 0, item = 0, left = 3;
+    if (!g.errands.on || std::exchange(done, true) || text == nullptr || std::sscanf(text, "%d,%d,%d", &stall, &item, &left) < 2) return;
+    const ErrandGood *e = stall >= 0 && stall < static_cast<int>(wares.size()) ? errand_good(item, wares[static_cast<std::size_t>(stall)]) : nullptr;
+    if (e == nullptr || g_goods.errands.count(item) == 0u) { std::fprintf(stderr, "[errands] PSPRECOMP_MHFU_ERRAND: no such errand\n"); return; }
+    g.errands.open = {stall, e->wares, *e->maps.begin(), item, left, left, std::max(errand::kLeast, errand::kPays * g_goods.errands[item]), g.time};
+}
+
 void shelf_vblank(Runtime &rt) {
     Guild *g = guild_live();
     if (!g_lay_out || g == nullptr) return;
@@ -340,6 +373,14 @@ void shelf_vblank(Runtime &rt) {
     const std::size_t dealt = g->market.deals.size();
     const long long last = dealt != 0u ? g->market.deals.back().time : -1;
     const bool changed = market_lay_out(*g, g_goods);
+    std::vector<int> wares;
+    for (int k = 0; k < kLaneStalls; ++k) wares.push_back(lane_wares(k));
+    test_errand(*g, wares);
+    (void)errand_lay_out(*g, wares, g_goods.errands, roam_known_maps(m));
+    if (const int item = g->errands.open.item; item != 0) g->market.names[item] = item_name(m, item);
+    if (const Errand &e = g->errands.open; e.stall >= 0)
+        std::fprintf(stderr, "[errands] stall %d wants %d of %d %s from the %s at %dz\n", e.stall, e.left, e.asked, g->market.names[e.item].c_str(), guild_map_name(e.map), e.each);
+    else if (g->errands.on) std::fprintf(stderr, "[errands] none\n");
     if (!g->market.deals.empty() && g->market.deals.back().time != last) {
         const MarketDeal &d = g->market.deals.back();
         guild_note()("hunter " + std::to_string(d.buyer) + " buys " + guild_a(item_name(m, d.item)) + " at the stall for " + std::to_string(d.zenny) + "z, " + (d.seller != 0 ? "of hunter " + std::to_string(d.seller) : "the player's"));
@@ -378,7 +419,8 @@ void shelf_vblank(Runtime &rt) {
 void shelf_opens(Runtime &rt, std::uint32_t shop, int stall, std::vector<std::uint16_t> &stock) {
     Guild *g = guild_live();
     g_shop = g_list = 0u;
-    g_shelf = false;
+    g_shelf = g_errand = false;
+    g_stall = -1;
     g_here.clear();
     g_price.clear();
     g_raised.clear();
@@ -386,6 +428,8 @@ void shelf_opens(Runtime &rt, std::uint32_t shop, int stall, std::vector<std::ui
     g_pending.on = false;
     if (g == nullptr || !g->market.on || stall < 0) return;
     g_shop = shop;
+    g_stall = stall;
+    g_errand = g->errands.on && g->errands.open.stall == stall;
     if (stall != kShelfStall) return;
     g_shelf = true;
     if (g_names == 0u) g_names = vcs::mod::mod_alloc(rt, kNameRoom * kNameCount);
@@ -411,6 +455,7 @@ void shelf_shown(const GuestMemory &m, std::uint32_t list, int stall, const std:
     MarketLane &lane = g->market.lane;
     lane = {stall, false, {}, {}};
     if (!g->market.moves) return;
+    const int thanks = errand_off(*g, stall);
     std::string log;
     for (const std::uint16_t item : stock) {
         const std::uint32_t record = kItems + 24u * item;
@@ -420,16 +465,16 @@ void shelf_shown(const GuestMemory &m, std::uint32_t list, int stall, const std:
         else if (std::find(half.begin(), half.end(), item) != half.end()) {   // her sale is hers: half is half, and no road makes that cheaper
             asks = full / 2;
             lane.sale = true;
-        } else if (const int from = stall_from(item); from >= 0) {
-            const int off = g->market.ways[static_cast<std::size_t>(from)].off;
-            asks = market_lane_price(full, sells, off);
-            if (asks < full) lane.cheaper.insert(from);
-            else if (off == 0) lane.from.insert(from);   // a little off a cheap thing is nothing off: no word of it
+        } else {
+            const int from = stall_from(item), off = from >= 0 ? g->market.ways[static_cast<std::size_t>(from)].off : 0;
+            asks = market_lane_price(full, sells, std::max(off, thanks));
+            if (from >= 0 && market_lane_price(full, sells, off) < full) lane.cheaper.insert(from);
+            else if (from >= 0 && off == 0 && thanks == 0) lane.from.insert(from);   // a little off a cheap thing is nothing off: no word of it
         }
         g_price[item] = asks;
         if (asks != full) log += " " + std::to_string(item) + ":" + std::to_string(full) + ">" + std::to_string(asks);
     }
-    std::fprintf(stderr, "[shelf] prices at stall %d%s:%s\n", stall, lane.sale ? ", her sale" : "", log.empty() ? " the game's" : log.c_str());
+    std::fprintf(stderr, "[shelf] prices at stall %d%s%s:%s\n", stall, lane.sale ? ", her sale" : "", thanks != 0 ? ", with thanks" : "", log.empty() ? " the game's" : log.c_str());
 }
 
 void shelf_memory_gone() { g_names = g_list = 0u; }

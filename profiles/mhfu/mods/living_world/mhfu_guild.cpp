@@ -486,7 +486,7 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
     const bool lives = g.lives, more = g.more, market = g.market.on, moves = g.market.moves;
     GuildPrices prices = std::move(g.prices);
     const Packs packs = g.packs;
-    const bool asks = g.asks.on;
+    const bool asks = g.asks.on, errands = g.errands.on;
     g = Guild{};
     g.prices = std::move(prices);
     g.lives = lives;
@@ -494,6 +494,7 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
     g.market.on = market;
     g.market.moves = moves;
     g.asks.on = asks;
+    g.errands.on = errands;
     g.packs.on = packs.on;
     g.packs.chance = packs.chance;
     g.packs.maps = packs.maps;
@@ -652,7 +653,7 @@ std::string guild_write(const Guild &g) {
         if (h.last.target >= 0 && h.last.map >= 0 && h.last.map != guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front()) out << "where " << h.id << ' ' << h.last.map << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     for (const GuildHunter &h : g.hunters) if (h.change != 0 || h.guild_paid >= 0) out << "purse " << h.id << ' ' << h.change << ' ' << h.guild_paid << '\n';
-    return out.str() + market_write(g) + pack_write(g) + ask_write(g);
+    return out.str() + market_write(g) + pack_write(g) + ask_write(g) + errand_write(g);
 }
 
 bool guild_wants_sets(const GuildHunter &h) { return wants_sets(h); }
@@ -772,6 +773,7 @@ bool guild_read(const std::string &text, Guild &g) {
             market_read(tag, line, read);
             pack_read(tag, line, read);
             ask_read(tag, line, read);
+            errand_read(tag, line, read);
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
@@ -783,6 +785,7 @@ bool guild_read(const std::string &text, Guild &g) {
     read.more = g.more;
     read.market.on = g.market.on;
     read.asks.on = g.asks.on;
+    read.errands.on = g.errands.on;
     read.packs.on = g.packs.on;
     read.packs.chance = g.packs.chance;
     read.packs.maps = g.packs.maps;

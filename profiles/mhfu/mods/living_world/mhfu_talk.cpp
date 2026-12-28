@@ -117,6 +117,23 @@ std::size_t shelf_lines(std::vector<std::string> &out, const Guild &g) {
     return news;
 }
 
+// What the keeper asks the player for, and its thanks (mhfu_errand.hpp).
+void errand_lines(std::vector<std::string> &out, const Talker &t, const Guild &g) {
+    if (!t.sells || t.stall < 0) return;
+    if (const Errand &o = g.errands.open; g.errands.on && o.stall == t.stall)
+        if (const ErrandGood *e = errand_good(o.item, o.wares); e != nullptr) {
+            const std::string where = guild_map_name(o.map), price = std::to_string(o.each) + "z";
+            const std::string count = number(o.left) + (o.left == 1 ? " more " : " ") + (o.left == 1 ? e->one : e->many);
+            if (o.left < o.asked) out.push_back("Thank you! Only " + number(o.left) + " more " + (o.left == 1 ? e->one : e->many) + ", and I'm all set. It's still " + price + " for each.");
+            else out.push_back((g.market.ways[static_cast<std::size_t>(o.map)].off > 0 ? "A wagon came from the " + where + ", but " : "No wagon from the " + where + ", and ") + e->why + ". Bring me " + count + "? I pay " + price + " for each!");
+            out.push_back(e->pick ? "You'll need a pickaxe in the " + where + ". And sell it here, to me. The store won't pay you half as much!"
+                                  : "Have a good look around in the " + where + ". And sell it here, to me. The store won't pay you half as much!");
+        }
+    if (const ErrandDone *d = errand_thanks(g, t.stall); d != nullptr)
+        if (const ErrandGood *e = errand_good(d->item, t.wares); e != nullptr)
+            out.push_back("Those " + std::string(e->many) + " came just in time! For you my own wares are a little cheaper today.");
+}
+
 // Why today's prices are what they are, where the stall has something of it. first: what is
 // worth hearing before all else; more: the rest. Eight keepers do not all say it alike.
 void price_lines(std::vector<std::string> &first, std::vector<std::string> &more, const Talker &t, const Guild &g) {
@@ -296,11 +313,14 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
 
 // What the village has heard of the hunters. Only what is true, and only
 // what the Elder has been told.
-void rumours(std::vector<std::string> &out, const Guild &g) {
+void rumours(std::vector<std::string> &out, const Guild &g, int stall) {   // the speaker's own, -1 none
     if (const AskLoss &l = g.asks.open; g.asks.shown)
         out.push_back("The hunters left a request with the Elder: that " + monster(l.target) + " in the " + guild_map_name(l.map) + ". Will you go?");
     if (const AskDone &d = g.asks.done; thanked(g))
         out.push_back("You brought down that " + monster(d.target) + " in the " + guild_map_name(d.map) + "! The hunters can't stop talking about it.");
+    if (const Errand &o = g.errands.open; g.errands.on && o.stall >= 0 && o.stall != stall)
+        if (const ErrandGood *e = errand_good(o.item, o.wares); e != nullptr)
+            out.push_back(capital(errand_stall(o.stall)) + " needs " + e->many + " from the " + guild_map_name(o.map) + ". Are you going that way?");
     if (!g.gone.empty() && g.time - g.gone.back().at <= kMourned) {
         const GuildGone &o = g.gone.back();
         const std::string beast = o.target >= 0 ? monster(o.target) : "monster";
@@ -373,6 +393,12 @@ std::vector<std::string> all_lines(const Talker &t, const Guild *g) {
             news = shelf_lines(goods, *g);
             out.insert(out.begin(), goods.begin(), goods.end());
         }
+        if (g != nullptr) {
+            std::vector<std::string> asked;
+            errand_lines(asked, t, *g);
+            out.insert(out.begin(), asked.begin(), asked.end());
+            news += asked.size();
+        }
         if (t.sells && g != nullptr && g->market.lane.stall == t.stall && t.stall >= 0) {
             std::vector<std::string> first, more;
             price_lines(first, more, t, *g);
@@ -433,7 +459,7 @@ std::vector<std::string> all_lines(const Talker &t, const Guild *g) {
     // News first when there is any, then their own; who works or bathes the
     // other way round, and the keeper after what is new on the counter.
     std::vector<std::string> heard;
-    if (g != nullptr) rumours(heard, *g);
+    if (g != nullptr) rumours(heard, *g, t.stall);
     out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + static_cast<std::ptrdiff_t>(std::max<std::size_t>(news, 1u)), heard.begin(), heard.end());
     return out;
 }
@@ -449,6 +475,10 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
 std::string talk_goodbye(const Talker &who, const Guild *g, MarketTrade trade) {
     if (who.shelf && trade == MarketTrade::PlayerSold && g != nullptr && !g->market.got.empty())
         if (const std::string name = hunter_called(*g, g->market.got.back().hunter); !name.empty()) return name + " has been waiting for that! I'll pass it on right away.";
+    if (who.sells && trade == MarketTrade::PlayerErrand && g != nullptr) {
+        const Errand &o = g->errands.open;
+        return o.stall == who.stall ? "Just what I needed! " + capital(number(o.left)) + " more would be perfect." : "That's all I needed! For you my own wares are cheaper now. Have a look!";
+    }
     if (who.shelf && trade == MarketTrade::PlayerLeft) return "I'll put that on the counter. Our hunters look here first, you know!";
     if (who.shelf && trade == MarketTrade::PlayerBought && g != nullptr && !g->market.sold.empty())
         if (const std::string name = hunter_called(*g, g->market.sold.back().hunter); !name.empty()) return name + " will be over the moon! Come back any time.";

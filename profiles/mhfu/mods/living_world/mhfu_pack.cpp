@@ -116,8 +116,8 @@ bool pack_lay_out(Guild &g, const MarketGoods &goods) {
             if (std::find(o.who.begin(), o.who.end(), h.id) != o.who.end() && (who == nullptr || (guild_wants_sets(*who) && !guild_wants_sets(h)))) who = &h;
         if (who == nullptr) continue;
         std::erase_if(g.market.lots, [](const MarketLot &l) { return market_of_a_pack(l); });   // the last one's
-        for (const int item : pack_holds(o).rest)
-            if (goods.pack.count(item) != 0u && market_left(g, item) < market::kPieces) g.market.lots.push_back({item, who->id, -1, o.map, g.time});
+        for (const int item : pack_holds(o).rest)   // (not what a keeper is out of just now)
+            if (goods.pack.count(item) != 0u && market_left(g, item) < market::kPieces && !(g.errands.on && g.errands.open.item == item)) g.market.lots.push_back({item, who->id, -1, o.map, g.time});
     }
     return changed;
 }

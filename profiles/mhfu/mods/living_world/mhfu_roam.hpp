@@ -13,6 +13,7 @@
 // is no abandoned quest either: it is not counted or put in the hunting log, and what
 // was slain goes on the hunter's records.
 #include <cstdint>
+#include <set>
 #include <vector>
 
 namespace psprecomp { class GuestMemory; class Runtime; }
@@ -31,6 +32,8 @@ bool roam_gate_holds(const psprecomp::GuestMemory &memory);
 std::uint32_t roam_language(const psprecomp::GuestMemory &memory);   // 8 none
 // The player has cleared that quest of the village's.
 bool village_quest_done(const psprecomp::GuestMemory &memory, std::uint16_t quest);
+// The hunting maps this character can walk to, in hunt_maps(): the first one, and where a quest of the village's was done.
+std::set<int> roam_known_maps(const psprecomp::GuestMemory &memory);
 // This trip is one of those (from its first moment in the field until the village).
 bool roaming();
 // The last one that was given up was such a trip, and what was found on it is kept; until the next quest begins.

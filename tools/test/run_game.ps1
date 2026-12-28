@@ -63,6 +63,7 @@ $env:PSPRECOMP_HOST_INPUT = "0"            # the real keyboard and mouse cannot 
 $env:PSPRECOMP_WINDOW_HOLD = "0"
 $env:PSPRECOMP_MHFU_MODS_DIR = "0"         # the player's chosen mods do not change a test
 $env:PSPRECOMP_MHFU_WORLD_QUESTS = "0"      # a request of the day would shift the Elder's list; its own scenes turn it on
+$env:PSPRECOMP_MHFU_ERRANDS = "0"           # and a keeper's errand what the keepers say
 $env:PSPRECOMP_SHOT_DIR = $shots
 $env:PSPRECOMP_SHOT_EVERY = "$ShotEvery"
 $env:PSPRECOMP_SHOT_VBLANKS = $ShotAt

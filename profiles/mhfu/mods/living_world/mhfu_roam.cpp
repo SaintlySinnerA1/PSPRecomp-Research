@@ -483,6 +483,12 @@ std::uint32_t roam_language(const GuestMemory &m) {
     return in_ram(system) ? std::min(m.load32(system + kLanguage), 8u) : 8u;
 }
 bool roam_gate_holds(const GuestMemory &m) { return gate_open() && g_leave != nullptr && g_set_up != nullptr && roam_language(m) < 2u && (m.load32(m.load32(kSystem) + kNetwork) & 1u) == 0u; }
+std::set<int> roam_known_maps(const GuestMemory &m) {
+    std::set<int> out;
+    if (const std::uint32_t g = m.load32(kGame); in_ram(g)) for (const Place *p : known_places(m, g)) out.insert(p->map);
+    return out;
+}
+
 bool village_quest_done(const GuestMemory &m, std::uint16_t quest) {
     const std::uint32_t g = m.load32(kGame);
     return in_ram(g) && quest_done(m, g, quest);

@@ -86,6 +86,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_PACK="area,told[,x,y,z]"` *(MHFU, Living World)* | Test: the first party has just lost its pack in that area (92 to 100, the Snowy Mountains); told 1: the village knows. Without a place one is looked for as the player gets there. Logs `[pack]` |
 | `PSPRECOMP_MHFU_WORLD_QUESTS=0` *(MHFU)* | Beaten hunters ask the player for nothing (a control). The test runner sets it; a scene that wants requests sets 1 |
 | `PSPRECOMP_MHFU_WORLD_QUEST="map,target[,1]"` *(MHFU, Living World)* | Test: the first party has just lost to that monster there and asks for help (map in `hunt_maps()`, target in `guild_targets()`, e.g. `1,4` the Monoblos in the Desert); 1: it lost one of its own. The character must have done the quest. Logs `[asks]` |
+| `PSPRECOMP_MHFU_ERRANDS=0` *(MHFU)* | The lane's keepers ask the player for nothing (a control). The test runner sets it; a scene that wants errands sets 1 |
+| `PSPRECOMP_MHFU_ERRAND="stall,item[,number]"` *(MHFU, Living World)* | Test: that keeper (0 to 7) asks for that, from the first load on, e.g. `1,202,3` iron ore by the bridge (the pairs: `errand_goods()`). Logs `[errands]` |
 | `PSPRECOMP_MHFU_LIGHTING=original\|cinematic[:strength]\|neutral` *(MHFU)* | Goes over the Living World's `lighting.ini`. `neutral`: the whole pass, changing nothing (a control). Logs `[lighting]` |
 | `PSPRECOMP_MHFU_LIGHTING_PAIR=1` *(MHFU)* | The pictures between keep the game's look: before and after of one moment, with `PSPRECOMP_SHOT_BETWEEN` |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
@@ -94,6 +96,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_WALK` token `cX,Z` | Climb: stand, tap `PSPRECOMP_WALK_CLIMB` (default 0x2000) with the stick toward X,Z, keep steering while the player rises (ledges, ivy); up to 4 tries |
 | `PSPRECOMP_MHFU_LOG_POS=N` *(MHFU)* | Log the hunter position and area every N frames |
 | `PSPRECOMP_MHFU_WALLS=1` *(MHFU)* | Add the wall mesh (steep triangles, *(0x09D19A90)) to the collision the navmesh uses; off by default because it over-blocks (LEARNINGS 2026-12-11) |
+| `PSPRECOMP_HUNT_WAIT_AREA=N` | A target in another area is waited for in area N instead of being chased |
 | `PSPRECOMP_HUNT_ROAM_WAIT=N` | With HUNT_ROAM: wait N vblanks in an empty area (respawns) before roaming on |
 | `PSPRECOMP_HUNT_AIM=1` | Ranged hunt (games with the `aim` capability): in range the hunter stands still and the adapter points its drawn bow or bowgun at the target every vblank (`aim_at`: body facing, aim heading, pitch). Logs `[hunt] ... aim on/off` with `PSPRECOMP_HUNT_LOG` |
 | `PSPRECOMP_HUNT_AIM_HOLD=mask` | With HUNT_AIM: buttons held while aimed (the bow's R) |

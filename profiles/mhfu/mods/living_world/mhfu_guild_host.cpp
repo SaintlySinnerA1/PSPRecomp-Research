@@ -60,6 +60,9 @@ void guild_take(const std::string *text, const std::string &read_from) {
     // PSPRECOMP_MHFU_WORLD_QUESTS=0: nobody asks the player for anything (a control).
     const char *asks = std::getenv("PSPRECOMP_MHFU_WORLD_QUESTS");
     g_guild.asks.on = asks == nullptr || *asks != '0';
+    // PSPRECOMP_MHFU_ERRANDS=0: the lane's keepers ask the player for nothing (a control).
+    const char *errands = std::getenv("PSPRECOMP_MHFU_ERRANDS");
+    g_guild.errands.on = errands == nullptr || *errands != '0';
     const std::string from = text != nullptr && guild_read(*text, g_guild) ? read_from : "founded";
     if (g_guild.hunters.empty()) {
         // PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).

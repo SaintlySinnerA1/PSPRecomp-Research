@@ -530,4 +530,27 @@ that was there takes a copy of it, and the old files are only read. What hunters
 | The game closed right after a save at the bed, while the music still plays | `slot_quick` |
 | A file held, read-only, cut short, of a later build, or another hunter's | `slot_file_test` |
 
-**Next:** the owner's word on the lighting; then errands for the keepers on the lane.
+## Milestone 10: errands for the lane's keepers (2026-12-27)
+
+**Behaviour.** No wagon came from a hunting map of late: then one of the Lower Lane's keepers may be out of something that lies about
+there, and asks the player for three to five of it (iron ore, honey, bones, frogs, spiderwebs, ice, dragon seeds). It is sold at that
+stall, in the game's own Sell list, for three times what a shop pays, and no more than was asked for. Who brought it all buys that keeper's own wares 10%
+cheaper for two and a half hours. One errand at a time, an hour between two, four hours to do it in. The village speaks of it, and it is on the Guild
+Hall's page "Wanted in Pokke". Only from maps this character can go to. No monster is needed, so it is something to do for a new hunter, and a reason to go
+out by the gate without a quest.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Asked, sold at that stall for that price, thanked | `errand_iron`; with `PSPRECOMP_MHFU_ERRANDS=0` nobody asks and the ore sells for 60z |
+| At another stall than the hunters', and its wares are cheaper afterwards | `errand_seeds` |
+| Never what a shop sells, never from where the player cannot go, first from where the hunters lost | `errand_test` |
+| Two errands within the time of thanks: both keepers keep their word | `errand_test` |
+| Every line fits the talk box and is true when the road opens meanwhile | `errand_test` |
+| Saved half done and done | `errand_test` |
+| On the hall's page, with the stall's place, inside the paper | `hall_list`, `errand_test` |
+
+What a trip brings was read from the village's own gathering quests (10101 to 10301): a thing is asked for only where about three or more of it can be expected.
+
+**Next:** the owner's word on the lighting.

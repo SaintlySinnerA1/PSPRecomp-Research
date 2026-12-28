@@ -70,6 +70,7 @@ psprecomp_add_game(
         mods/living_world/mhfu_pack_host.cpp  # the same, lying there for the player to find
         mods/living_world/mhfu_asks.cpp       # what they ask the player for
         mods/living_world/mhfu_asks_host.cpp  # the same, a card on the Elder's list
+        mods/living_world/mhfu_errand.cpp     # what the lane's keepers ask the player for
         mods/living_world/mhfu_lighting.cpp       # colours and shadows by place, over the 3D scene
         mods/living_world/mhfu_lighting_rules.cpp # which place has which, without the game
         mods/living_world/mhfu_shelf.cpp      # their goods in the game's own shop list

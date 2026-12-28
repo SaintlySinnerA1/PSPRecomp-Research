@@ -56,8 +56,8 @@ struct MarketWant { int hunter{0}, from{0}, item{0}, left{0}, each{0}; long long
 struct MarketDeal { int buyer{0}, seller{0}, item{0}, zenny{0}; long long time{0}; };
 
 // What the player last did at the counter: bought something of the hunters', sold for a
-// note, or sold what lies there now.
-enum class MarketTrade { None, PlayerBought, PlayerSold, PlayerLeft };
+// note, or sold what lies there now; or brought a keeper what it had asked for (mhfu_errand.hpp).
+enum class MarketTrade { None, PlayerBought, PlayerSold, PlayerLeft, PlayerErrand };
 
 // The road from a hunting map: what comes along it to the lane's stalls costs less the more
 // hunts were won there of late. A hunt that is lost shuts it until somebody wins there
@@ -99,6 +99,7 @@ struct MarketGoods {
     std::map<int, int> pack;           // of what may come out of a pack (mhfu_pack.hpp); no hunter buys these
     std::map<int, std::vector<std::pair<int, int>>> carves;   // by from: percent, item
     std::vector<int> small;
+    std::map<int, int> errands;        // what a keeper may ask for, and what a shop pays for one
     // For the armour of a target and rank, by from: what of that monster is in its
     // recipes (the same for blades and guns), and what a note pays for one.
     std::map<int, std::vector<std::pair<int, int>>> needed;

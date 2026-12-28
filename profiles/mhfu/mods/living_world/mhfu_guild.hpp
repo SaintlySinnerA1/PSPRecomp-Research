@@ -20,6 +20,7 @@
 
 #include "mhfu_market.hpp"
 #include "mhfu_asks.hpp"
+#include "mhfu_errand.hpp"
 #include "mhfu_pack.hpp"
 
 #include <array>
@@ -183,6 +184,7 @@ struct Guild {
     Market market;                   // what they sell (mhfu_market.hpp)
     Packs packs;                     // what they had to leave (mhfu_pack.hpp)
     Asks asks;                       // what they ask the player for (mhfu_asks.hpp)
+    Errands errands;                 // and what the lane's keepers do (mhfu_errand.hpp)
     GuildPrices prices;              // empty: a hunt costs nothing (a control, and before the first village); not saved
     GuildBooks books;                // not saved
 };

@@ -3068,6 +3068,13 @@ void run_hunt() {
     }
     const auto travel_to = [&](int to) -> bool {
         if (display_vblank_index < area_since + 120u) return true;  // the area is still loading
+        // PSPRECOMP_HUNT_WAIT_AREA=N: a target that keeps changing areas is not
+        // chased but waited for in one it passes (MHFU's Iodrome, 2026-12-27).
+        static const int wait_area = static_cast<int>(parse_environment_u64("PSPRECOMP_HUNT_WAIT_AREA"));
+        if (wait_area > 0 && to >= 0) {
+            if (here == wait_area) return true;
+            to = wait_area;
+        }
         std::vector<host::Landmark> marks;
         if (!host::game().has(host::kCapLandmarks)) return false;
         if (!host::game().landmarks(marks)) return true;  // between areas: wait

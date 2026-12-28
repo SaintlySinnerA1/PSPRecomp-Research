@@ -4691,7 +4691,7 @@ void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
                 const auto last = std::find(lines.begin(), lines.end(), a.told);
                 const bool leaving = t.sells && line == (forge ? kLineSmithGoodbye : kLineGoodbye);
                 if (!leaving) a.told = last == lines.end() || last + 1 == lines.end() ? lines.front() : *(last + 1);
-                const std::string words = leaving ? talk_goodbye(t, guild_live(), t.shelf ? shelf_closes() : MarketTrade::None) : a.told;
+                const std::string words = leaving ? talk_goodbye(t, guild_live(), t.sells && !forge ? shelf_closes() : MarketTrade::None) : a.told;
                 if (g_line_memory == 0u) g_line_memory = vcs::mod::mod_alloc(rt, kLineRoom * kLines);
                 if (g_line_memory == 0u) break;
                 with = g_line_memory + kLineRoom * (++turn % kLines);

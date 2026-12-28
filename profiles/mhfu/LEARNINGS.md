@@ -6768,3 +6768,23 @@ Files: `mods/living_world/mhfu_slots.cpp` (the moment), `mhfu_slot_file.cpp` (th
 Bed by script, from Continue: walk `4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;2340,640`, Square 7200; Cross 7500 saves, then Left and Cross at 8110 leave for the title; or Circle 7450, Cross, Right, Cross leave without saving.
 
 Regressions `slot_two`, `slot_unsaved`, `slot_saved`, `slot_new`, `slot_quick` (the game ends 60 pictures after its file is written; from `runs/save_two`, local), unit test `mhfu_slot_file`.
+
+## 2026-12-27: Errands for the lane's keepers
+
+Files: `mods/living_world/mhfu_errand.cpp` (the rules, no game in it); the selling is in `mhfu_shelf.cpp`, on the same Sell list as the hunters' notes.
+
+- **What to ask for** came from the game's own tables: what the village's gathering quests (10101 to 10301) give at their spots, less everything any shop of
+  the village or the Guild Hall sells. Seven things are left that a beginner finds three or more of on one trip. So nobody can buy an errand's goods and
+  sell them on at a profit.
+- **Eight stalls, five kinds of wares.** Keepsakes, eggs and the cook's food are each sold at two stalls. The first build called a stall by its wares, and the hall's page sent
+  everyone to the bridge: goods sold at the wrong stall go for a third of the price and the errand stays open. Two reviewers found it by reading.
+  A stall is named by its place now (`errand_stall`; `errand_sign` for the paper, where about 31 letters fit).
+- **Thanks last longer (150 minutes) than the pause between two errands (60),** so one record of thanks was not enough: the next errand took the first keeper's away.
+- **A road can open while an errand hangs:** the keeper then says that a wagon came but had none, or the same mouth says both things.
+- **A village without a past asked the same first errand every time,** whoever played: the choice went by the village's clock alone, which is 0 then. The hunts' dice are looked at too now (not thrown, so
+  the hunters' lives stay the same with errands on or off).
+- **A test pouch in the village** is `PSPRECOMP_MHFU_POKE` at 0x43C8 (item and number, two bytes each, low first): `ca000500` is five Iron Ore. Selling reads that one.
+- `field_iodrome` depended on luck: the player's autopilot and the party's monster sometimes kept missing each other until the end (also on the build before; more time did not cure it). The hunter waits in area 158 now, where the monster comes by (`PSPRECOMP_HUNT_WAIT_AREA`): 5 of 5.
+- `elderquest` failed in about one run of six, on the build before too (3 of 15, against 2 of 13): two Popos out of reach used up the time. It may take 30,000 vblanks now; 12 of 12, though none of those needed them.
+
+Regressions `errand_iron`, `errand_seeds`, `hall_list`. Control: `PSPRECOMP_MHFU_ERRANDS=0`, as the test runner sets it for all other scenes.
