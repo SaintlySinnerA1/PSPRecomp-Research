@@ -6952,3 +6952,16 @@ The Kitchen (stage013; model record 0x09D63D60, size 0x34400, 7 meshes) was made
 - In the game's own view nothing of it is drawn (0 of 25 pieces): the eye stands outside.
 
 Regression `kitchen_orbit`; control `PSPRECOMP_MHFU_MAP_LOOK=0`.
+
+## 2026-12-28: The dining room's carpet
+
+What lay by the window as a rug was a square of the hall's bare earth floor. It is a piece of the hall's own carpet now ((4185, 5725) to (4510, 5990) in the hall's model).
+
+## 2026-12-28: The music has never played (open)
+
+Found when the village's theme was recorded for a video: two minutes in Pokke gave wind and a Felyne, no music.
+
+- The game does its part: it loads a track for each place (village 2,436,624 bytes, Guild Hall 1,392,144, Farm 1,306,128, Kitchen 1,081,104) and asks for it to be decoded. `PSPRECOMP_ATRAC_DIAG=1` shows the answer: `decode id=0 samples=0 ... finish=1`, once, and the game gives up.
+- All 132 tracks loaded in our runs so far are ATRAC3 (format tag 0x0270). The FFmpeg we ship was built with `atrac3p` (ATRAC3+, which the movies use) and without `atrac3`. The full ffmpeg plays the same files.
+- **"Sounds like the PSP" was said of a recording without music.** The checks of 12-10 and 12-15 looked at loudness and at the movies' sound; nobody asked whether there was a tune. The host said nothing either: a track it cannot decode should be reported without a switch.
+- What it needs: the same FFmpeg 7.1 (libavcodec 61.19.100) with `--enable-decoder=atrac3`.

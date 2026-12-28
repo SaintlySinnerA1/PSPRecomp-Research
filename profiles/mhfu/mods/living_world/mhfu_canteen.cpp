@@ -253,7 +253,7 @@ constexpr Thing kStand{{4120, -8, 5478}, {4190, 140, 5545}};          // a fire 
 constexpr Thing kBowl{{4776, 84, 5052}, {4824, 135, 5106}};           // the bowl alone
 constexpr Thing kSacks{{5290, 240, 4400}, {5560, 320, 4445}};         // strung up
 constexpr Thing kNoren{{4798, 230, 4640}, {5050, 350, 4656}};
-constexpr Thing kRug{{4148, -3, 5394}, {4480, 3, 5710}};
+constexpr Thing kRug{{4185, 1, 5725}, {4510, 8, 5990}};   // the carpet where the old way out was
 constexpr Thing kJar{{4600, -8, 5680}, {4680, 80, 5750}};
 
 class Mover {
@@ -588,7 +588,7 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
     furniture.put(kShelves, 3797.0f, 5262.0f, 0, 42.0f, 6795.0f - 5262.0f);
     furniture.put(kStove, 4887.0f, 4510.0f, 3, 3950.0f - 4887.0f, 7340.0f - 4510.0f);
     furniture.put(kLarder, 5930.0f, 5100.0f, 0, -34.0f, 2240.0f);
-    furniture.put(kRug, 4313.0f, 5552.0f, 0, 19.0f, 7435.0f - 5552.0f, true);
+    furniture.put(kRug, 4350.0f, 5857.0f, 0, -18.0f, 7425.0f - 5857.0f, true, -4.0f);
     furniture.put(kJar, 4640.0f, 5715.0f, 0, 3850.0f - 4640.0f, 7110.0f - 5715.0f);
     // Over the counter: cloths and sacks on a beam.
     box(in_timber, {4056.0f, 326.0f, 6520.0f}, {4076.0f, 346.0f, 7070.0f});
