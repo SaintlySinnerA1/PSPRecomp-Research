@@ -2043,6 +2043,21 @@
             TimeoutMin = 15
         }
         @{
+            # The village's theme plays, comes to its end and goes back to its
+            # loop point. Control: a build whose FFmpeg has no ATRAC3 decoder,
+            # where the log says "cannot decode" and no block is decoded.
+            Name     = 'village_music'
+            Stop     = 13000
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_ATRAC_DIAG = '1' }
+            ShotAt   = @(12990)
+            Expect   = @('samples=721 [^\n]*position=2048 finish=0', 'position=6495232 finish=0[^\n]*\n[^\n]*position=598704 finish=0[^\n]*\n[^\n]*samples=336 [^\n]*position=599040 ')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'cannot decode')
+            TimeoutMin = 15
+        }
+        @{
             # The dining room's cook: two things to say, the box closes, and the
             # hunter walks on. Control: PSPRECOMP_MHFU_VILLAGE_TALK=0, where the
             # cook speaks the rival hunter's words.

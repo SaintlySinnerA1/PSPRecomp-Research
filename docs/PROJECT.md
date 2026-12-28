@@ -181,8 +181,9 @@ Stories, or one such system shared by several games.
 
 1. **Finish Monster Hunter Freedom Unite**: called done on 2026-12-15,
    playable natively from start to finish
-   ([checklist](../profiles/mhfu/COMPLETION.md)). One gap was found on
-   2026-12-28: the background music does not play yet. Modding it is under way.
+   ([checklist](../profiles/mhfu/COMPLETION.md)). One gap was found
+   and closed on 2026-12-28: the background music had never played. Modding it
+   is under way.
 2. **A shared mod interface** that both games answer to, designed against
    two complete games rather than one and a half.
 3. **A third PSP game**, likely GTA: Vice City Stories (upstream already

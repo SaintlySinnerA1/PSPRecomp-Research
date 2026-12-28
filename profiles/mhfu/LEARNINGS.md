@@ -6957,11 +6957,15 @@ Regression `kitchen_orbit`; control `PSPRECOMP_MHFU_MAP_LOOK=0`.
 
 What lay by the window as a rug was a square of the hall's bare earth floor. It is a piece of the hall's own carpet now ((4185, 5725) to (4510, 5990) in the hall's model).
 
-## 2026-12-28: The music has never played (open)
+## 2026-12-28: The music has never played (fixed the same day)
 
 Found when the village's theme was recorded for a video: two minutes in Pokke gave wind and a Felyne, no music.
 
 - The game does its part: it loads a track for each place (village 2,436,624 bytes, Guild Hall 1,392,144, Farm 1,306,128, Kitchen 1,081,104) and asks for it to be decoded. `PSPRECOMP_ATRAC_DIAG=1` shows the answer: `decode id=0 samples=0 ... finish=1`, once, and the game gives up.
 - All 132 tracks loaded in our runs so far are ATRAC3 (format tag 0x0270). The FFmpeg we ship was built with `atrac3p` (ATRAC3+, which the movies use) and without `atrac3`. The full ffmpeg plays the same files.
 - **"Sounds like the PSP" was said of a recording without music.** The checks of 12-10 and 12-15 looked at loudness and at the movies' sound; nobody asked whether there was a tune. The host said nothing either. It does now, once a track and without a switch: `[atrac] cannot decode ... (ATRAC3): it stays silent`.
-- What it needs: the same FFmpeg 7.1 (libavcodec 61.19.100) with `--enable-decoder=atrac3`.
+- **The fix:** the same FFmpeg 7.1 built again with `--enable-decoder=atrac3`; only `avcodec-61.dll` changed ([BUILD.md](../vcs/third_party/ffmpeg/BUILD.md)). The old one decodes 0 of the 132 tracks, the new one 132 without an error. The pictures of all 22 movies of both games are the same bytes with both.
+- **Then the loop was wrong as well.** The host counted from the file's first sample. The PSP does not (uOFW, libatrac3plus): the encoder's lead-in (second number of the `fact` chunk) and the codec's delay (69 samples for ATRAC3, 368 for ATRAC3+) come before the music, and loop points are counted with the delay added. The first and last call give a part of a block; the jump back comes after the block that holds the loop's last sample. `host/psp/atrac_timeline.hpp`, test `host_atrac_timeline`.
+- The proof that 69 is right came from the tracks: counted that way, the loop of all 106 looping tracks ends exactly with a block. One sample off and none would.
+- `av_seek_frame` cannot be used for the jump: it works from the file's rounded byte rate and can miss by a block. The blocks are all the same size, so the host seeks to the byte, four blocks early, and drops what those give. The result is sample for sample what playing on gives.
+- Cost: 0.06 ms a block, 1 ms at worst. The short stall in the sound at 60 s of the recording is the village loading.

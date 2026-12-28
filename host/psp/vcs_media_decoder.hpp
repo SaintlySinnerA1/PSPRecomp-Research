@@ -20,8 +20,8 @@ namespace vcs {
 // restructured. Audio arrives as interleaved signed 16-bit at the rate the
 // caller asks for; video arrives as a continuous run of RGBA frames.
 //
-// The build is a minimal FFmpeg: atrac3p and h264 decoders, wav and mpegps
-// demuxers, nothing else. See tools/ffmpeg-minimal in the handoff.
+// The build is a minimal FFmpeg: atrac3, atrac3p and h264 decoders, wav, mpegps
+// and h264 demuxers, nothing else. How it is made: BUILD.md beside it.
 
 class AudioStreamDecoder {
 public:
@@ -33,10 +33,20 @@ public:
     AudioStreamDecoder(AudioStreamDecoder &&) noexcept;
     AudioStreamDecoder &operator=(AudioStreamDecoder &&) noexcept;
 
-    // start_sample seeks before the first read, matching what the pipe version
-    // expressed as ffmpeg's -ss.
+    // Where the file's blocks lie. All are the same size, so any sample can be
+    // found exactly.
+    struct Blocks {
+        std::uint32_t data_offset{};
+        std::uint32_t bytes{};
+        std::uint32_t samples{};
+    };
+    // The first read starts at start_sample, counted from the first block.
     [[nodiscard]] bool open(const std::filesystem::path &path, std::uint32_t sample_rate,
-                            std::uint32_t channels, std::uint64_t start_sample);
+                            std::uint32_t channels, const Blocks &blocks, std::uint64_t start_sample);
+    // The next read starts there: sample for sample what playing on to it gives
+    // (in the file's first block only right after open: the decoder carries over
+    // what it heard last, and nothing lies before that block to clear it).
+    [[nodiscard]] bool seek(std::uint64_t start_sample);
     // Returns bytes written; less than the span means the stream ended.
     [[nodiscard]] std::size_t read(std::span<std::uint8_t> output);
     [[nodiscard]] bool is_open() const noexcept;

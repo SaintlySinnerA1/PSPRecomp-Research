@@ -135,6 +135,7 @@ if(PSPRECOMP_BUILD_TESTS)
     psprecomp_host_test(collision host/mod/mod_collision.cpp)
     psprecomp_host_test(transforms)
     psprecomp_host_test(mod_heap)
+    psprecomp_host_test(atrac_timeline)
     # A profile's own logic that needs neither its game nor the runtime.
     add_executable(mhfu_ecology profiles/mhfu/tests/ecology_test.cpp profiles/mhfu/mods/living_world/mhfu_ecology.cpp)
     target_include_directories(mhfu_ecology PRIVATE profiles/mhfu/host profiles/mhfu/mods/living_world profiles/mhfu/mods/modern_controls)

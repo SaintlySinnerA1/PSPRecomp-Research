@@ -122,7 +122,9 @@ Dialog lifecycle the game polls: INIT → VISIBLE → QUIT → FINISHED → NONE
 | `sceMpegAvcDecode` fails with frame width 0 (CA) | Width 0 means "use the default" | Use the width given to `sceMpegCreate` / `AvcDecodeMode`, else the stream width |
 | Movie decodes but isn't visible (CA, DX12) | GDI drawing is invisible under the DXGI flip model | Present movie / CPU frames through the swapchain |
 
-How we found the MHFU case:
+| Movies, voices and effects are heard, music never (MHFU) | The music is ATRAC3 (format tag 0x0270), the movies ATRAC3+ (0xFFFE); each needs its own decoder in FFmpeg | The log says `[atrac] cannot decode ...`. Build FFmpeg with both ([BUILD.md](../profiles/vcs/third_party/ffmpeg/BUILD.md)). Record a place and look for a tune, not for loudness |
+
+How we found the MHFU case (the black movie):
 
 1. The stall dump (`PSPRECOMP_EVENT_DIAG_STOP_POLLS`) showed the movie threads waiting on event flag "movie manager".
 2. Disassembly showed the video thread waiting on bit 0x100, set once per frame by the movie state machine.

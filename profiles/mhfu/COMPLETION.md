@@ -59,7 +59,7 @@ Some items (feel, long play sessions) need a person to play.
 | Translucent overlays (dialog dimmer) | ✅ | DX12 blended with rounded alpha; fixed 2026-12-10 |
 | Minimap area shapes on a hunt | ✅ | `quest1` shot 18,270; fixed by the DX12 alpha fix (2026-12-10) |
 | Cutscenes / movies | ✅ | intro movie (`movie_0030.PMF`) plays all 1,890 frames with its sound (recorded at real speed, 2026-12-15). From a late save the Gallery has 17 entries and all play: 8 are PMF movies (002e, 002f, 0032, 0033, 0035, 0036, 0038, 0039) and 9 are in-engine Ecology scenes (run `gall_all`, 2026-12-15). In-engine story cutscenes play after quests. Eight PMF files (0031, 0034, 0037, 003a-003e) were not reached; they use the same decoder |
-| Background music | ❌ | silent in every place (found 2026-12-28): the tracks are ATRAC3, and the FFmpeg we ship decodes only ATRAC3+. LEARNINGS "The music has never played" |
+| Background music | ✅ | plays since 2026-12-28 (it was silent before: the FFmpeg we shipped could not decode ATRAC3). All 132 tracks our runs have loaded decode without an error; a recording at real speed matches the village's theme (0.92; the old silent one 0.09); the theme goes back to its loop point (scene `village_music`). Still to be listened to by a person: Guild Hall, Farm, hunts. LEARNINGS "The music has never played" |
 | Sound effects and movie sound | ✅ | the game mixes and the host plays them (real-time capture ~−20 dB, 2026-12-10). A village recording was listened to by a person: "sounds like the PSP" (2026-12-15). Test runs need `PSPRECOMP_FRAME_LIMIT=1` for audio |
 | Steady frame rate (game runs at 30 fps) | ✅ | realtime-speed diag: median 100%, min 96.7% (2026-12-10). A person watched many test runs and saw no stutter (2026-12-15) |
 

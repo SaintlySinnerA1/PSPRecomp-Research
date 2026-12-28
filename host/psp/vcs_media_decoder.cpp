@@ -128,6 +128,7 @@ struct AudioStreamDecoder::State {
     SwrContext *resampler{};
     std::uint32_t sample_rate{};
     std::uint32_t channels{};
+    Blocks blocks{};
 
     ~State() {
         if (resampler != nullptr) swr_free(&resampler);
@@ -147,12 +148,14 @@ void AudioStreamDecoder::close() noexcept {
 }
 
 bool AudioStreamDecoder::open(const std::filesystem::path &path, std::uint32_t sample_rate,
-                              std::uint32_t channels, std::uint64_t start_sample) {
+                              std::uint32_t channels, const Blocks &blocks,
+                              std::uint64_t start_sample) {
     close();
-    if (sample_rate == 0u || channels == 0u) return false;
+    if (sample_rate == 0u || channels == 0u || blocks.bytes == 0u || blocks.samples == 0u) return false;
     if (!state_->common.open_stream(path, AVMEDIA_TYPE_AUDIO)) return false;
     state_->sample_rate = sample_rate;
     state_->channels = channels;
+    state_->blocks = blocks;
 
     // Always resample: ATRAC3+ decodes to planar float, and the guest wants
     // interleaved signed 16-bit at the rate its own header declares.
@@ -168,18 +171,29 @@ bool AudioStreamDecoder::open(const std::filesystem::path &path, std::uint32_t s
     av_channel_layout_uninit(&out_layout);
     if (swr_init(state_->resampler) < 0) return false;
 
-    if (start_sample != 0u) {
-        // Seeking is in the stream's time base, not in samples.
-        const AVStream *stream = state_->common.format->streams[state_->common.stream_index];
-        const std::int64_t timestamp = av_rescale_q(
-            static_cast<std::int64_t>(start_sample), AVRational{1, static_cast<int>(sample_rate)},
-            stream->time_base);
-        if (av_seek_frame(state_->common.format, state_->common.stream_index, timestamp,
-                          AVSEEK_FLAG_BACKWARD) >= 0) {
-            avcodec_flush_buffers(state_->common.codec);
-        }
-    }
-    return true;
+    return seek(start_sample);
+}
+
+bool AudioStreamDecoder::seek(std::uint64_t start_sample) {
+    if (!is_open()) return false;
+    State &state = *state_;
+    DecodeCommon &common = state.common;
+    // Not av_seek_frame: it works from the file's rounded byte rate and can miss
+    // by a block. And a block needs those before it, so the read starts a few
+    // early and what they give is dropped.
+    constexpr std::uint64_t kBlocksBefore = 4u;
+    const std::uint64_t block = start_sample / state.blocks.samples;
+    const std::uint64_t from = block > kBlocksBefore ? block - kBlocksBefore : 0u;
+    avformat_flush(common.format);
+    if (avio_seek(common.format->pb, static_cast<std::int64_t>(state.blocks.data_offset +
+                  from * state.blocks.bytes), SEEK_SET) < 0) return false;
+    avcodec_flush_buffers(common.codec);
+    common.eof = false;
+    common.pending.clear();
+    common.pending_read = 0u;
+    std::vector<std::uint8_t> drop(static_cast<std::size_t>(start_sample - from * state.blocks.samples) *
+                                   state.channels * sizeof(std::int16_t));
+    return read(drop) == drop.size();
 }
 
 std::size_t AudioStreamDecoder::read(std::span<std::uint8_t> output) {

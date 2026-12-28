@@ -380,6 +380,9 @@ Forest too, `field_hypnoc`, `field_narga`, `field_great_night`), roaming without
 
 ## Waiting on a person
 
+- **Listen to MHFU's music**, which plays for the first time since 2026-12-28:
+  Pokke, the Guild Hall, the Kitchen, the Farm, a hunt, and long enough in one
+  place to hear a track start over. Is it too loud or too quiet beside the rest?
 - Play MHFU with the modern keyboard and mouse controls and say how they
   feel (mouse speed, key spots), and now the key pictures, the smith's models, the direct mouse and the camera (distance, Farm and
   Kitchen, walls, see-through; its weight: trail, swing, wheel zoom) and the village hunters' movement. The "Test" character is in the game's
@@ -421,6 +424,10 @@ each session; they are suggestions, not commitments.
   small and are listed in [docs/evidence](docs/evidence/README.md).
 
 ## Log (newest first, about two weeks)
+
+- **2026-12-28** MHFU's background music, silent since the port began, plays:
+  FFmpeg's `avcodec-61.dll` rebuilt with ATRAC3, and tracks start, end and loop
+  where the PSP does it (`atrac_timeline.hpp`, scene `village_music`).
 
 - **2026-12-20** [Compatibility auditor](docs/COMPATIBILITY_AUDIT.md) added
   to the research branch. It matches imports by library and NID, reports

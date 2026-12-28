@@ -4,7 +4,7 @@ A native Windows build of **Monster Hunter Freedom Unite**, ULUS-10391, `DISC_VE
 
 Nothing from the game is in this repository. You build it from your own disc, and everything the steps below produce stays in your workspace.
 
-**Status (2026-12-15): finished.** Plays from boot to the staff roll: village and Guild Hall quests in every rank, the Kitchen, the Farm, treasure hunts, saving. The background music does not play yet (see the checklist). PC extras: higher internal resolution (up to 8x), widescreen, keyboard and mouse with a mouse camera. Networking is out of scope (the game shows its own network error). The checklist is [COMPLETION.md](COMPLETION.md); the journal is [LEARNINGS.md](LEARNINGS.md).
+**Status (2026-12-15): finished.** Plays from boot to the staff roll: village and Guild Hall quests in every rank, the Kitchen, the Farm, treasure hunts, saving. The background music plays since 2026-12-28. PC extras: higher internal resolution (up to 8x), widescreen, keyboard and mouse with a mouse camera. Networking is out of scope (the game shows its own network error). The checklist is [COMPLETION.md](COMPLETION.md); the journal is [LEARNINGS.md](LEARNINGS.md).
 
 The steps below are how the port was first brought up; the sections after them are reference.
 

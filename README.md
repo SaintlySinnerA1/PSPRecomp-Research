@@ -41,8 +41,8 @@ What to know before you spend time on it:
 
 - **There is no ready-made download.** You build each game from your own disc.
 - **Multiplayer does not work** in either game.
-- **Monster Hunter's background music does not play yet.** Its movies, voices
-  and effects do. Found on 2026-12-28; the cause is known.
+- **Monster Hunter's background music was silent until 2026-12-28.** It plays
+  now, measured by tests; nobody has listened through all of it yet.
 - **Tests cover paths, not the whole game.** Expect bugs.
 - **The newest Monster Hunter mod work has not been play-tested** by the
   project's owner yet.
