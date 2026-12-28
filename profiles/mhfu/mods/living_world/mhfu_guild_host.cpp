@@ -7,7 +7,6 @@
 #include "mhfu_maps.hpp"
 #include "mhfu_world.hpp"
 #include "mod_render.hpp"
-#include "safe_file.hpp"
 
 #include "psprecomp/guest_memory.hpp"
 
@@ -15,7 +14,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <map>
 #include <random>
 #include <string>
@@ -29,27 +27,23 @@ namespace mhfu {
 namespace {
 
 Guild g_guild;
-bool g_changed = false;
-bool g_held = false;     // the file could not be read: this run's guild is not written over it
+bool g_ready = false;    // a character's world is in memory (mhfu_slots.cpp)
+constexpr std::uint32_t kQuestObject = 0x08A62D9Cu;
+int g_quest_map = -1;            // where the player is out, and since when
+long long g_quest_began = 0;
 int g_watched = 0;       // vblanks the village still counts as on screen
 int g_part = 0;          // vblanks, not yet a whole second
 
-std::filesystem::path file() { return world_save_folder() / "guild.txt"; }
+void test_time(std::uint64_t vblank);
 
-void save() {
-    if (g_held) return;
-    static std::string said;
-    std::string why;
-    if (vcs::write_kept(file(), guild_write(g_guild), &why)) {
-        g_changed = false;
-        said.clear();
-    } else if (why != said) {   // tried again soon; the file from before is whole
-        said = why;
-        std::fprintf(stderr, "[guild] guild.txt was not written: %s\n", why.c_str());
-    }
-}
+}  // namespace
 
-void load() {
+void guild_take(const std::string *text, const std::string &read_from) {
+    g_guild = Guild{};   // nothing of another character's: guild_read() keeps what is not in the file
+    g_part = g_watched = 0;
+    g_quest_map = -1;
+    g_quest_began = 0;
+    static bool first = true;   // the tests' switches below: a second reading shows what was saved
     // PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
     if (const char *lives = std::getenv("PSPRECOMP_MHFU_GUILD_LIVES"); lives != nullptr && *lives == '0') g_guild.lives = false;
     // PSPRECOMP_MHFU_GUILD_MORE=0: the monsters only on the first of their maps, as before 2026-12-26 (a control).
@@ -66,28 +60,14 @@ void load() {
     // PSPRECOMP_MHFU_WORLD_QUESTS=0: nobody asks the player for anything (a control).
     const char *asks = std::getenv("PSPRECOMP_MHFU_WORLD_QUESTS");
     g_guild.asks.on = asks == nullptr || *asks != '0';
-    const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
-    std::string from = "founded";
-    if (!(fresh != nullptr && *fresh == '1')) {
-        switch (vcs::read_kept(file(), [](const std::string &text) { return guild_read(text, g_guild); })) {
-        case vcs::Kept::Nothing: break;
-        case vcs::Kept::File: from = "read from the save"; break;
-        case vcs::Kept::OldCopy: from = "read from the copy before (guild.txt was lost or damaged)"; break;
-        case vcs::Kept::Unreadable: from = "founded (a save this build cannot read is kept as guild.txt.bak)"; break;
-        case vcs::Kept::Held:
-            g_held = true;
-            from = "guild.txt is held by another program; nothing is written this time";
-            break;
-        }
-    }
+    const std::string from = text != nullptr && guild_read(*text, g_guild) ? read_from : "founded";
     if (g_guild.hunters.empty()) {
         // PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).
         const char *seed = std::getenv("PSPRECOMP_MHFU_GUILD_SEED");
         guild_found(g_guild, seed != nullptr ? static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 0)) : std::random_device{}(), {3, 2, 2, 2});
-        g_changed = true;
     }
     // PSPRECOMP_MHFU_PACK="area,told[,x,y,z]" (test): the first party has just lost its pack there; told 1: the Elder knows.
-    if (const char *text = std::getenv("PSPRECOMP_MHFU_PACK"); text != nullptr && g_guild.packs.on) {
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_PACK"); first && text != nullptr && g_guild.packs.on) {
         GuildPack p;
         int told = 0;
         const int n = std::sscanf(text, "%d,%d,%d,%d,%d", &p.area, &told, &p.x, &p.y, &p.z);
@@ -102,7 +82,7 @@ void load() {
     }
     // PSPRECOMP_MHFU_WORLD_QUEST="map,target[,1]" (test): the first party has just told the Elder of a hunt lost to
     // that one (numbers in hunt_maps() and guild_targets()), and asks for help; 1: it cost one of them.
-    if (const char *text = std::getenv("PSPRECOMP_MHFU_WORLD_QUEST"); text != nullptr && g_guild.asks.on) {
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_WORLD_QUEST"); first && text != nullptr && g_guild.asks.on) {
         AskLoss l;
         int cost = 0;
         if (std::sscanf(text, "%d,%d,%d", &l.map, &l.target, &cost) >= 2 && ask_quest(l.map, l.target) != 0) {
@@ -122,7 +102,12 @@ void load() {
         } else std::fprintf(stderr, "[asks] PSPRECOMP_MHFU_WORLD_QUEST: no such request\n");
     }
     std::fprintf(stderr, "[guild] %s: %zu hunters in %zu parties, %lld s played\n", from.c_str(), g_guild.hunters.size(), g_guild.parties.size(), g_guild.time);
+    g_ready = true;
+    if (first) test_time(0u);
+    first = false;
 }
+
+namespace {
 
 // PSPRECOMP_MHFU_GUILD_TEST="V:N;V:N": at vblank V of play, N seconds pass at
 // once; at 0, before the village is first made up. "V:-N": hunter N dies in a
@@ -174,30 +159,24 @@ void panel() {
 
 const GuildNote &guild_note() {
     static const GuildNote note = [](const std::string &text) {
-        g_changed = true;
         std::fprintf(stderr, "[guild] at %lld s: %s\n", g_guild.time, text.c_str());
     };
     return note;
 }
 
-Guild *guild_live() {
+bool guild_enabled() {
     static const bool on = [] {
         const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_GUILD");
-        if (!world_enabled() || (v != nullptr && *v == '0')) return false;
-        load();
-        test_time(0u);
-        return true;
+        return world_enabled() && !(v != nullptr && *v == '0');
     }();
-    return on ? &g_guild : nullptr;
+    return on;
 }
+Guild *guild_live() { return g_ready ? &g_guild : nullptr; }
+std::string guild_save_text() { return guild_write(g_guild); }
 
 void guild_watched() { g_watched = 3; }
 
 namespace {
-constexpr std::uint32_t kQuestObject = 0x08A62D9Cu;
-int g_quest_map = -1;            // where the player is out, and since when
-long long g_quest_began = 0;
-
 // What fell and what was caught, a halfword a kind, of the big ones; a party's own left out.
 std::map<int, int> players_kills(const GuestMemory &m, const Guild &g, bool *any = nullptr) {
     constexpr std::uint32_t kSlain = 0x29Cu, kCaught = 0x350u;
@@ -225,7 +204,6 @@ void guild_player_trip(const GuestMemory &m) {
     // It opens the road like a quest's: the stall keepers would still speak of the monster else.
     if (std::any_of(kills.begin(), kills.end(), [](const auto &k) { return k.second > 0; })) {
         std::fprintf(stderr, "[guild] the player's trip on map %d: %s\n", g_quest_map, market_road_player(*g, g_quest_map) ? "a big one less, that opens the road" : "a big one less, no road opens by it");
-        g_changed = true;
     }
     asked_for(*g, kills);
 }
@@ -255,16 +233,14 @@ void guild_player_quest(const GuestMemory &m, bool hunt, int area) {
     int own = 0;
     for (const auto &[kind, number] : kills) own += number;
     const bool opened = own > 0 && market_road_player(*g, map);
-    if (own > 0) g_changed = true;
     asked_for(*g, kills);
-    if (const int quest_of_theirs = asks_quest(); quest_of_theirs != 0) { ask_cleared(*g, quest_of_theirs); g_changed = true; }   // a party's hand can have done it
+    if (const int quest_of_theirs = asks_quest(); quest_of_theirs != 0) ask_cleared(*g, quest_of_theirs);   // a party's hand can have done it
     std::fprintf(stderr, "[guild] the player's quest is cleared on map %d, %d big ones, %s: %s\n", map, own, !any ? "none fell" : own == 0 ? "a party brought it down" : "by the player", opened ? "that opens the road" : "no road opens by it");
 }
 
 void guild_vblank(bool playing, bool hunt) {
     Guild *g = guild_live();
     if (g == nullptr) return;
-    static bool was_playing = false, was_hunt = false;
     static std::uint64_t vblank = 0u;
     if (playing) {
         ++vblank;
@@ -276,10 +252,6 @@ void guild_vblank(bool playing, bool hunt) {
         if (!hunt) panel();
     }
     if (g_watched > 0) --g_watched;
-    // At every load, and once a minute.
-    if (playing != was_playing || hunt != was_hunt || (playing && (vblank % 3600u == 0u || (g_changed && vblank % 300u == 0u)))) save();
-    was_playing = playing;
-    was_hunt = hunt;
 }
 
 }  // namespace mhfu

@@ -27,6 +27,7 @@
 #include "mhfu_roam_page.hpp"
 #include "mhfu_asks_host.hpp"
 #include "mhfu_lighting.hpp"
+#include "mhfu_slots.hpp"
 #include "mhfu_pack_host.hpp"
 #include "mhfu_shelf.hpp"
 #include "mod/mod_hooks.hpp"
@@ -817,6 +818,7 @@ public:
         mhfu::mods_start();   // first: the switches below are read once
         mhfu::install_overlay_manager(runtime);
         mhfu::set_overlay_loaded_callback([](psprecomp::GuestMemory &memory, std::uint32_t base) {
+            mhfu::slots_overlay_loaded(memory, base);   // first: whose world it is
             mhfu::village_overlay_loaded(memory, base);
             mhfu::roam_overlay_loaded(base);
             mhfu::asks_overlay_loaded(base);
@@ -1437,6 +1439,7 @@ public:
         // it (once only the Living World did this, so without it the list was
         // never cleared and old panel text stayed on screen).
         vcs::mod::render_begin_frame();
+        mhfu::slots_vblank(m);
         if (runtime_ != nullptr) { mhfu::SlowHookTimer timer("village"); mhfu::village_vblank(*runtime_); }
         if (runtime_ != nullptr) {
             mhfu::StageEditView view;

@@ -5070,7 +5070,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                 const GeGpuHardwareTransform &t = batch.transform;
                 std::cerr << " vp=" << t.viewport_scale_x << ',' << t.viewport_scale_y << ',' << t.viewport_scale_z
                           << '/' << t.viewport_center_x << ',' << t.viewport_center_y << ',' << t.viewport_center_z
-                          << " fog=" << t.fog_end << ',' << t.fog_slope << " dclip=" << t.depth_clip_enabled
+                          << " fog=" << t.fog_end << ',' << t.fog_slope << (batch.draw.fog_enabled ? " on 0x" : " off 0x") << std::hex << batch.draw.fog_color << std::dec << " dclip=" << t.depth_clip_enabled
                           << " cull=" << t.cull_enabled << " m2c=";
                 for (int k = 0; k < 16; ++k) std::cerr << t.model_to_clip[k] << (k == 15 ? "" : ",");
             }

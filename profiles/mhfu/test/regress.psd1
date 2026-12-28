@@ -202,7 +202,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_PACK = '99,1,11891,0,8883'; PSPRECOMP_MHFU_QUEST_TIME = '110'
                           PSPRECOMP_GATHER = '14500'; PSPRECOMP_GATHER_BUTTON = '0x2000'; PSPRECOMP_GATHER_KINDS = 'p' }
             ShotAt   = @(16500)
-            Expect   = @('\[pack\] item \d+ taken, 3 of 3 taken', '\[pack\] the trip is over \(6\), 3 taken: brought home[\s\S]*\[pack\] in the pouch at home: 177x1 342x1 161x1')
+            Expect   = @('\[pack\] item \d+ taken, 3 of 3 taken', '\[pack\] the trip is over \(6\), 3 taken: brought home[\s\S]*brings the hunters'' pack home[\s\S]*slot 1 written[\s\S]*game_task -> lobby_task[\s\S]*\[pack\] in the pouch at home: 177x1 342x1 161x1', 'taken: brought home[\s\S]*\[pack\] in the pouch at home: 177x1 342x1 161x1')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
             TimeoutMin = 20
         }
@@ -361,7 +361,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_QUEST_TIME = '20'; PSPRECOMP_MHFU_LIVING_WORLD = '1' }
             ShotAt   = @(4500, 17900)
-            Expect   = @('MHP2NDG.BIN is empty; the save before it is used', 'read from the copy before \(guild.txt was lost or damaged\): 9 hunters', 'world save loaded \(1 monsters\) from the copy before',
+            Expect   = @('MHP2NDG.BIN is empty; the save before it is used', 'read from the copy before \(guild.txt was lost or damaged\): 9 hunters', 'world save loaded \(1 monsters\) from the copy before', 'taken over from the one all characters shared[\s\S]*slot 1 written',
                          'wrote MHP2NDG.BIN \(1483008 bytes\)', '\[ovl\] task: game_task -> lobby_task')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'edit_task', 'NOT written', 'was not written')
             TimeoutMin = 20
@@ -448,7 +448,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
                           PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6' }
             ShotAt   = @(12090)
-            Expect   = @('\[world\] world save loaded \(4 monsters\)', 'Giadrome #1 is back in Snowy Mountains North',
+            Expect   = @('slot 1: taken over from the one all characters shared[\s\S]*\[world\] world save loaded \(4 monsters\)', 'Giadrome #1 is back in Snowy Mountains North',
                          'in the game now: Giadrome #2: HP 150[\s\S]*in the game now: Giadrome #3: HP 200')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'Giadrome #5', 'first seen')
             TimeoutMin = 20
@@ -1735,6 +1735,75 @@
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
+        # One Living World per save slot (mods/living_world/mhfu_slots.hpp). runs\save_two (local) has two
+        # characters, both named Hunter: slot 1 with 1074 s of hunters' life and four monsters, slot 2 with
+        # 5000 s and none, and beside them a world.txt from when all characters shared one. Up to 2026-12-26
+        # the hunters were read once, before the title.
+        @{
+            # The second character, one down in the list: its own world, not the first one's.
+            Name     = 'slot_two'
+            Stop     = 4600
+            FromSave = 'save_two'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2300:0x40;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_LIVING_WORLD = '1' }
+            ShotAt   = @(2380, 4590)
+            Expect   = @('\[world\] slot 2: read\s[\s\S]*read from the save: 9 hunters in 4 parties, 5000 s played[\s\S]*world save loaded \(0 monsters\)')   # (the opening film comes next)
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'was not written', 'slot 1', 'founded')
+            TimeoutMin = 15
+        }
+        @{
+            # Ten hours go by, then to bed: no save, "Exit without saving?", the title, Continue. The hours are gone.
+            Name     = 'slot_unsaved'
+            Stop     = 11800
+            FromSave = 'save_two'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7200:0x8000;7450:0x2000;7550:0x4000;7650:0x20;7750:0x4000;8300:0x8;8700:0x4000;9100:0x8;9500:0x4000;10000:0x4000;10400:0x4000;10800:0x4000;11200:0x4000'
+            Walk     = '4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;2340,640'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_TEST = '600:36000' }
+            ShotAt   = @(7540, 7740, 11790)
+            Expect   = @('slot 1: read\s[\s\S]*parties, 1074 s played[\s\S]*test: 36000 s pass[\s\S]*lobby_task -> demo_task[\s\S]*slot 1: read\s[\s\S]*parties, 1074 s played[\s\S]*world save loaded \(4 monsters\)[\s\S]*cont_task -> lobby_task')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'was not written', 'wrote MHP2NDG', 'slot . written', 'founded')
+            TimeoutMin = 15
+        }
+        @{
+            # The same with a save: they are kept.
+            Name     = 'slot_saved'
+            Stop     = 12400
+            FromSave = 'save_two'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7200:0x8000;7500:0x4000;8110:0x80;8180:0x4000;8900:0x8;9300:0x4000;9700:0x8;10100:0x4000;10600:0x4000;11000:0x4000;11400:0x4000;11800:0x4000'
+            Walk     = '4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;2340,640'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_TEST = '600:36000' }
+            ShotAt   = @(7490, 8170, 12390)
+            Expect   = @('parties, 1074 s played[\s\S]*wrote MHP2NDG.BIN[\s\S]*\[world\] slot 1 written, \d+ s played by its hunter\s[\s\S]*lobby_task -> demo_task[\s\S]*slot 1: read\s[\s\S]*parties, 371\d\d s played[\s\S]*world save loaded \(4 monsters\)')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'was not written', 'slot 2', 'founded')
+            TimeoutMin = 15
+        }
+        @{
+            # At the bed the character's file is written at 7640, and the game says so when the music is over, near 8000.
+            # The game ends in between: the world must be there already, with the seconds of that save.
+            Name     = 'slot_quick'
+            Stop     = 7700
+            FromSave = 'save_two'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7200:0x8000;7500:0x4000'
+            Walk     = '4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;2340,640'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1' }
+            ShotAt   = @(7690)
+            Expect   = @('wrote MHP2NDG.BIN[\s\S]*\[world\] slot 1 written, \d+ s played by its hunter\s')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'was not written', 'written[\s\S]*slot 1 written')
+            TimeoutMin = 15
+        }
+        @{
+            # A new character in the place of the first ("Delete previously saved character?"): a new world, and
+            # the old one is set aside, though the hunter has the same name.
+            Name     = 'slot_new'
+            Stop     = 6300
+            FromSave = 'save_two'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1800:0x10;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x40;3240:0x40;3280:0x40;3320:0x40;3360:0x40;3400:0x40;3440:0x40;3600:0x4000;3750:0x80;3850:0x4000;4200:0x4000;4500:0x4000;4800:0x40;4900:0x4000;5050:0x80;5110:0x4000;5250:0x80;5310:0x4000;5450:0x80;5510:0x4000;5900:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_LIVING_WORLD = '1' }
+            ShotAt   = @(4850, 5100, 6290)
+            Expect   = @('demo_task -> edit_task[\s\S]*a new character: a new world[\s\S]*founded: 9 hunters in 4 parties, 0 s played[\s\S]*fresh world[\s\S]*wrote MHP2NDG.BIN[\s\S]*slot 1 written, 0 s played by its hunter; the other world there is kept as slot1.txt.bak')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'was not written', 'read from', 'world save loaded', 'taken over')
+            TimeoutMin = 15
+        }
         @{
             # Through the house into the Kitchen: the game's own view, then once round
             # the hunter (0.02 for 314 vblanks) at its own distance, 410, nearer only
@@ -2280,7 +2349,7 @@
             Script   = '@ask_buttons.txt'
             Walk     = '@monoblos_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
-                          PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff'
+                          PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_MONSTER_HP = '4'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff'
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(7200, 7420, 7700, 26300, 41000, 46900)
             Expect   = @("on the Elder's list, level 4[\s\S]*request: quest 10307 underneath\r?\n[\s\S]*quest 10307 has the hunters' words[\s\S]*the player brought down the Monoblos they had asked for[\s\S]*\[asks\] \d+ losses heard of; nothing is asked for")

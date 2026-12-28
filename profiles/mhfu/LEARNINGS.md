@@ -2720,6 +2720,8 @@ Limits, for the next milestones:
 
 ### The world save (same night)
 
+(Since 2026-12-26 this text is a part of the character's own world and is written only when the game saves: "One world per save slot".)
+
 - `SAVEDATA/LivingWorld/world.txt` (or under `PSPRECOMP_SAVEDATA_DIR`):
   text, first line `mhfu-living-world 1`, then `next_id`, and per region its
   visits, monsters (id kind hp max area x y z alive), slain counts and areas,
@@ -6736,3 +6738,33 @@ Regressions `ask_cleared`, `ask_party`, `ask_given`, `ask_over`, `ask_failed`, `
 - **A thing in the Desert camp's sky in some runs only is the Guild's balloon.** The game decides by itself whether it flies. Two pictures of `roam_desert` that differ in about 5000 pixels at (842..1052, 38..256) differ by it: run again.
 
 Regression `lighting`. Switches: DIAGNOSTICS.md.
+
+**Tried and dropped: more haze** (2026-12-27). The game's own distance fog, steeper from where it begins, sky and additive draws left out. At 1.1 times nobody would see it; at 1.5 to 2 times Pokke's far mountains lose their edge against the sky and the Forest's greens go grey, since the fog's colour is a flat grey or white and not the sky's. A better one would take its colour from the sky.
+
+## One world per save slot (2026-12-26)
+
+Files: `mods/living_world/mhfu_slots.cpp` (the moment), `mhfu_slot_file.cpp` (the files, no game in it).
+
+**How the game keeps its three characters**
+
+- The save object is at [0x09A44DA0]. +0x97C is the slot being played (0 to 2, -1 none), +0x08 the cursor of its lists. It is **not** cleared on the way back to the title, only when a menu for loading or for choosing a slot opens.
+- +0x980 is an 8 byte mark of the last save, +0x988 the next one. A save makes a new mark at +0x988 and copies it to +0x980 when the file is on the disk; a load does so after the character is in place (0x088BB60C, 0x088BC620, 0x088BD540, 0x088BD2D8). So "slot 0 to 2, mark not 0, both the same, and not the pair seen last" is one event per load and per save, and needs no hook. The task says which: `cont_task` a load, `edit_task` and the village or a quest a save.
+- **"MHP2NDG.BIN was written" is not that event:** options, gallery, install and downloads write the file too, and it is read before each write.
+- The character is at [0x089CC558]+0x4A0, 0x6A938 bytes: name (18 bytes, UTF-16), sex at +0x13, seconds played at +0x3FC8. In the file slot n is at 0x1000 + n * 0x6B100.
+- Three places save a character: the bed, a quest's end, the character maker. The game has no way to copy or delete one, only to make a new one in its place.
+
+**What bit, or would have**
+
+- **The game saves while the quest is still on for us.** `game_task` goes only after the save. What the end of a quest settles (the pack that came home, the region that is left) must be in the text made at the save, else a pack's things are in the pouch *and* in the snow again after a reload.
+- **The hunters were read before the title,** at the first vblank. Now nobody has hunters until a character is loaded or made, and `guild_live()` is null until then.
+- **The regions were read again as each quest began.** With writes only at the game's saves that would have thrown away every unsaved quest. Memory is what counts; the file is read when a character is loaded.
+- **Slot and name do not tell two characters apart** (a new "Hunter" over an old one). The world in memory knows whether it is the one in the file; if not, the file is set aside as `.bak`, whatever the names.
+- **Which world goes with a character is not a question of nearness.** The first version took the one whose hunter had played most nearly as long. With the usual same name, a hunter's world from before (`.bak`) then wins as soon as the character has played some hours without the mod. Now the slot's file is the answer, unless another one is of the very time of the save (5 s: an older save was put back) or the file is lost.
+- **At the bed the game's file is on the disk six seconds before the game says so:** it waits for the music (0x088BC5E8). +0x980 is copied only then. So the world is written when the savedata program is done with it (+0x970 back at 0 after it was not, result +0x34 0, step +0x0C 5 or, from the list of slots, 8), and with the seconds the character had when +0x988 changed. Reading "not busy" alone comes some frames too early: the step begins before the program does. Seen in play for step 5 and for a new character's first save; step 8 at the bed (first save declined) only read.
+- **A file that cannot be replaced** (a read-only one, another program's): the world goes beside it as `slotN.txt.new` and is found there at the next Continue. A file held while the character is loaded is read once more as the village loads.
+- **A road only the player had opened was not saved** (no hunter had won or lost there yet): an older fault, but now every new character starts like that.
+- Test switches that make a world (`GUILD_SEED`, `PACK`, `WORLD_QUEST`, `GUILD_TEST=0:`) act on the first character of a run only, so a second reading shows what was saved.
+
+Bed by script, from Continue: walk `4000@10300,11150;10270,11420;u4800;b32768;u5500;1830,945;2340,640`, Square 7200; Cross 7500 saves, then Left and Cross at 8110 leave for the title; or Circle 7450, Cross, Right, Cross leave without saving.
+
+Regressions `slot_two`, `slot_unsaved`, `slot_saved`, `slot_new`, `slot_quick` (the game ends 60 pictures after its file is written; from `runs/save_two`, local), unit test `mhfu_slot_file`.

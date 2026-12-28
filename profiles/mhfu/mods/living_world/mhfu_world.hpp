@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace mhfu {
@@ -47,9 +48,14 @@ std::filesystem::path world_save_folder();
 // monster in the game now (0: not one of the regions').
 int world_region();
 // The kinds of large monsters living in a region, and those that died there with none
-// come since; from the save when no quest was on yet.
+// come since.
 void world_kinds(int region, std::vector<int> &alive, std::vector<int> &dead);
 int world_monster_max(std::uint32_t monster);
+// The monsters' part of a character's world (mhfu_slots.hpp). world_take: a character
+// begins, with this text or, without one, with regions nobody has seen. `from`: for the log.
+std::string world_save_text();
+bool world_can_read(const std::string &text);
+void world_take(const std::string *text, const std::string &from);
 // Once per vblank, after the adapter's own work. Draws the world's on-screen
 // parts (region banner, travel menu, inspector) into the mod HUD.
 void world_vblank(const WorldFrame &frame);

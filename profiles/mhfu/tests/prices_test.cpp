@@ -164,6 +164,12 @@ void one_road() {
     odd.market.on = true;
     check(guild_read(text + "road 9 1 1 -1 5\nroad 1 99999999 1 -1\nroad x\nroad -1 2 2 -1\n", odd) && guild_write(odd) == text, "nonsense is passed over");
     check(guild_read(text + "road 1 50 99 -1 40 60 99999999 70\n", odd) && odd.market.roads[1].lost_to == -1 && odd.market.roads[1].won == std::vector<long long>({60, 70}), "and what cannot be is left out");
+    // A new world, and only the player has been out there.
+    Guild young, again;
+    young.market.on = true;
+    guild_found(young, 8, {3, 2, 2, 2});
+    young.time = 500;
+    check(market_road_player(young, 1) && guild_read(guild_write(young), again) && again.market.roads[1].player_at == young.market.roads[1].player_at && young.market.roads[1].player_at >= 0, "a road that only the player opened is saved");
     market_road(g, -1, true, 1, 5);
     market_road(g, 6, false, 1, 5);
     check(!market_road_player(g, -1) && !market_road_player(g, 6), "a map that is not there");

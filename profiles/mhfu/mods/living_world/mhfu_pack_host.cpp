@@ -75,6 +75,7 @@ struct Trip {   // what this quest has seen of it
     int next{0}, got{0};
     int uses{0}, had{0}, asked{0};          // of the point, of the thing in the pouch, vblanks the answer is waited for
     bool wrong{false};                      // no place for it in this quest's file
+    bool settled{false};                    // it is known whether it came home
 } g_trip;
 std::uint32_t g_block = 0u;                 // the lists, the points, the node: ours, kept for good
 std::uint32_t g_file = 0u, g_area_word = 0u, g_old_lists = 0u, g_old_points = 0u;   // what was where ours is
@@ -346,7 +347,8 @@ void look_for_place(const WorldFrame &f, const GuildPack &p) {
     });
 }
 
-void leave(GuestMemory &m, Guild &g) {
+void settle(GuestMemory &m, Guild &g) {
+    if (!g_trip.on || g_trip.settled) return;
     const std::uint32_t game = m.load32(kGame);
     if (in_ram(game)) g_trip.state = m.load8(game + kState);
     // 3 and 4 cleared, 5 and 6 failed: what was found is kept. 7: given up, and the game puts the pouch
@@ -356,6 +358,10 @@ void leave(GuestMemory &m, Guild &g) {
         std::fprintf(stderr, "[pack] the trip is over (%d), %d taken: %s\n", g_trip.state, g_trip.got, g_trip.got == 0 ? "it lies there still" : kept ? "brought home" : "given back, it lies there still");
         if (g_trip.got > 0 && kept && pack_home(g, g_trip.map)) guild_note()("the player brings the hunters' pack home");
     }
+    g_trip.settled = true;
+}
+void leave(GuestMemory &m, Guild &g) {
+    settle(m, g);
     if (g_trip.got > 0) { g_found = g_trip.things; g_home_in = 600; }
     g.packs.player_map = -1;
     take_out(m);
@@ -365,6 +371,11 @@ void leave(GuestMemory &m, Guild &g) {
 }
 
 }  // namespace
+
+void pack_saving(GuestMemory &m) {
+    if (Guild *g = guild_live(); g != nullptr && g->packs.on && in_ram(m.load32(kGame)) && m.load8(m.load32(kGame) + kState) >= 3) settle(m, *g);
+}
+void pack_forget() { g_searched = -1; }
 
 void pack_vblank(Runtime &rt, const WorldFrame &f) {
     Guild *g = guild_live();
@@ -402,6 +413,7 @@ void pack_vblank(Runtime &rt, const WorldFrame &f) {
     g_trip.map = g->packs.player_map = map;
     const GuildPack *p = world_region() == 0 ? pack_on(*g, map) : nullptr;
     if (p == nullptr || g_trip.wrong) { g_shown = false; if (put_in(m)) storef(m, points_at() + 0xCu, 0.0f); return; }
+    if (g_trip.settled) return;   // the quest is over
     if (g_trip.at != p->at) {
         const int is_on = g_trip.map;
         g_trip = {};

@@ -12,7 +12,7 @@ T opens a travel menu (W/S, Enter, Esc). A trip fades out, writes the
 destination's own large monsters into the game (HP, area, position), returns
 the hunter to the camp start, fades in and shows the region name. The quest
 clock keeps running. F7 shows every region's monsters and a journal. The
-regions are saved between quests in `SAVEDATA/LivingWorld/world.txt`.
+regions are part of the character's own world (milestone 09, one per save slot).
 
 **Acceptance criteria, with evidence** (runs under `C:\dev\mhfu\runs`, local):
 
@@ -506,4 +506,28 @@ Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`gl
 | Little cost | village, on the graphics card, with a wait after each picture: 1.68 ms without, 2.03 with all of it (0.12 of that is the glow) |
 | Every place has a row, a slip in the file does no harm | `lighting_test` |
 
-**Next:** the owner's word on the look; then light haze, and errands for the keepers on the lane.
+## Milestone 09: one world per save slot (2026-12-26)
+
+**Behaviour.** Each of the game's three characters has a Living World of its own: Pokke's hunters with their money, gear and
+goods, what they lost and ask for, and the monsters of the regions. A new character gets a new one. It is written when the
+game itself saves (bed, a quest's end, a new character) and at no other time, so leaving without saving takes back both, and
+putting the save before back finds the world of its time (one is kept, `.old`; worlds set aside are kept as `.bak`). The files are
+`SAVEDATA/LivingWorld/slot1.txt` to `slot3.txt`. Until now all characters shared `guild.txt` and `world.txt`: each character
+that was there takes a copy of it, and the old files are only read. What hunters have learnt of the monsters' moves
+(`moves.txt`) is a fact about the game and stays shared.
+
+**Acceptance criteria, with evidence** (the build before fails each scene):
+
+| Criterion | Evidence |
+|---|---|
+| The second character has its own world | `slot_two` |
+| Leaving without saving takes the world back too | `slot_unsaved`: ten hours gone by, "Exit without saving?", Continue: 1074 s as before |
+| A save keeps it | `slot_saved` |
+| A new character over an old one: a new world, the old one set aside, though the name is the same | `slot_new` |
+| The world from before is taken over, lost files too | `livingworld_save`, `save_lost` |
+| A pack brought home is home in the same save as its things | `pack_failed` |
+| Between two hunts nothing is read or lost | `pack_again` |
+| The game closed right after a save at the bed, while the music still plays | `slot_quick` |
+| A file held, read-only, cut short, of a later build, or another hunter's | `slot_file_test` |
+
+**Next:** the owner's word on the lighting; then errands for the keepers on the lane.

@@ -11,7 +11,7 @@
 //   - small monsters: slain counts per kind (from the quest's own tally);
 //   - the areas the hunter has been in.
 // The regions are kept on disk between quests in their own file
-// (SAVEDATA/LivingWorld/world.txt, beside the game's saves; never the
+// (SAVEDATA/LivingWorld, beside the game's saves; never the
 // character save). At a quest's start a region's surviving large monster is
 // matched to the game's monster of that kind and its wounds are put back.
 // What changes in a region while the hunter is elsewhere is in mhfu_ecology.cpp
@@ -23,7 +23,6 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_ecology.hpp"
 #include "mod_render.hpp"
-#include "safe_file.hpp"
 #include "vcs_profile.hpp"
 
 #include <algorithm>
@@ -201,19 +200,17 @@ void write_object(GuestMemory &m, std::uint32_t object, const Individual &i) {
 }
 
 // ---- The world save ------------------------------------------------------
-// A text file, one record a line, versioned by its first line. Written to a
-// temporary file and renamed over the old one, so a crash mid-write leaves the
-// last good save. Milestone 03 added lines (time, spot) and numbers at the
+// A text, one record a line, versioned by its first line: the monsters' part of
+// the character's world (mhfu_slots.hpp). Read when a character is loaded and
+// written when the game saves; in between it is only here. Milestone 03 added lines (time, spot) and numbers at the
 // ends of others, which an older build skips and an older save lacks.
 constexpr int kSaveVersion = 1;
 constexpr const char *kSaveMagic = "mhfu-living-world";
 
-std::filesystem::path save_path() { return world_save_folder() / "world.txt"; }
+bool g_in_world = false;   // an expedition is on
+int g_camp_frames = 0;
 
-bool g_held = false;     // world.txt could not be read: this quest's world is not written over it
-bool g_unsaved = false;  // the last write failed: tried again, and the next quest does not read the older file
-void save_world(vcs::Write how = vcs::Write::Quick) {
-    if (g_held) return;
+std::string save_text() {
     World &w = world();
     std::ostringstream out;
     out << kSaveMagic << ' ' << kSaveVersion << '\n';
@@ -222,7 +219,9 @@ void save_world(vcs::Write how = vcs::Write::Quick) {
     for (const Spot &s : w.eco.spots)
         out << "spot " << s.kind << ' ' << s.area << ' ' << s.pos[0] << ' ' << s.pos[1] << ' ' << s.pos[2] << '\n';
     for (const Region &r : w.regions) {
-        out << "region " << r.key << ' ' << r.visits << ' ' << r.left_at << '\n';
+        // The game saves on the quest's last pages, when the hunter is still out for us: this region is left now.
+        const bool here = g_in_world && &r == &w.regions[static_cast<std::size_t>(w.current)];
+        out << "region " << r.key << ' ' << r.visits << ' ' << (here ? w.eco.time : r.left_at) << '\n';
         for (const Individual &i : r.roster)
             out << "monster " << i.id << ' ' << i.kind << ' ' << i.hp << ' ' << i.max_hp << ' ' << i.area << ' '
                 << i.pos[0] << ' ' << i.pos[1] << ' ' << i.pos[2] << ' ' << (i.alive ? 1 : 0) << ' ' << i.died << ' ' << i.next_move << ' ' << i.fed << '\n';
@@ -234,9 +233,7 @@ void save_world(vcs::Write how = vcs::Write::Quick) {
         out << '\n';
     }
     for (const std::string &line : w.journal) out << "journal " << line << '\n';
-    std::string why;
-    const bool was_unsaved = std::exchange(g_unsaved, !vcs::write_kept(save_path(), out.str(), &why, how));
-    if (g_unsaved != was_unsaved) std::fprintf(stderr, "[world] world.txt was %s%s\n", g_unsaved ? "not written, tried again soon: " : "written after all", why.c_str());
+    return out.str();
 }
 
 // The save's text into the fresh regions; false if it is not ours or of a version
@@ -313,23 +310,6 @@ bool read_world(const std::string &text, int &monsters) {
     while (w.journal.size() > 40u) w.journal.pop_front();
     return true;
 }
-// Returns what happened, for the log.
-std::string load_world() {
-    g_held = false;
-    if (const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH"); fresh != nullptr && *fresh == '1')
-        return "fresh world (PSPRECOMP_MHFU_WORLD_FRESH)";
-    int monsters = 0;
-    const vcs::Kept kept = vcs::read_kept(save_path(), [&](const std::string &text) { return read_world(text, monsters); });
-    const std::string loaded = "world save loaded (" + std::to_string(monsters) + " monsters)";
-    switch (kept) {
-    case vcs::Kept::File: return loaded;
-    case vcs::Kept::OldCopy: return loaded + " from the copy before; world.txt was lost or damaged";
-    case vcs::Kept::Unreadable: return "fresh world (a save this build cannot read is kept as world.txt.bak)";
-    case vcs::Kept::Held: g_held = true; return "world.txt is held by another program; nothing is written this time";
-    default: return "fresh world (no save yet)";
-    }
-}
-
 // Four regions on the Snowy Mountains map (milestone 01: two, then four).
 void name_regions(World &w) {
     w.regions.resize(4);
@@ -344,25 +324,16 @@ void name_regions(World &w) {
 void reset(GuestMemory &m) {
     World &w = world();
     const bool inspector = w.inspector;
-    static bool known = false;   // this run has a world already
-    if (known && g_unsaved) save_world(vcs::Write::Sure);
     World before = std::move(w);
     w = World{};
     w.inspector = inspector;
-    name_regions(w);
-    const bool newer = known && g_unsaved;   // what we have is newer than the file
-    if (!newer) w.save_note = load_world();
-    if (newer || (known && g_held)) {
-        g_held = false;
-        g_unsaved = true;
-        w.regions = std::move(before.regions);
-        w.eco = std::move(before.eco);
-        w.next_id = before.next_id;
-        w.journal = std::move(before.journal);
-        w.save_note = "world.txt is held by another program; the world goes on from memory";
-    }
-    known = !g_held;
-    std::fprintf(stderr, "[world] %s: %s\n", w.save_note.c_str(), save_path().string().c_str());
+    // What lives in the regions goes on; the rest is this quest's.
+    if (before.regions.empty()) name_regions(w);
+    else w.regions = std::move(before.regions);
+    w.eco = std::move(before.eco);
+    w.next_id = before.next_id;
+    w.journal = std::move(before.journal);
+    w.save_note = before.save_note;
     ++w.regions[0].visits;  // the expedition starts in the first region
     for (std::size_t k = 0; k < w.slain_seen.size(); ++k)
         w.slain_seen[k] = m.aot_load16(kSlainCounts + static_cast<std::uint32_t>(k) * 2u);
@@ -487,12 +458,10 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                 i->alive = false;
                 i->died = w.eco.time;
                 note(m, label(*i) + " was slain in " + here.name);
-                save_world();
             } else if (i->alive && caught(object)) {   // taken away: gone from the region, as a slain one is
                 i->alive = false;
                 i->died = w.eco.time;
                 note(m, label(*i) + " was captured in " + here.name + " (HP " + std::to_string(i->hp) + ")");
-                save_world();
             } else if (was - i->hp >= 100) {
                 char text[64];
                 std::snprintf(text, sizeof text, " wounded: HP %d -> %d", was, i->hp);
@@ -615,7 +584,6 @@ void travel(const WorldFrame &f, int to) {
     w.census_area = -1;  // count the hunter's area again under the new region's rules
     if (w.have_arrival && f.teleport != nullptr) f.teleport(w.arrival[0], w.arrival[1], w.arrival[2]);
     note(m, std::string("travelled from ") + from.name + " to " + dest.name);
-    save_world();
 }
 
 // Small-monster populations in the hunter's area. A region's first visit
@@ -855,6 +823,30 @@ void draw_inspector(GuestMemory &m) {
 
 }  // namespace
 
+std::string world_save_text() {
+    if (world().regions.empty()) name_regions(world());
+    return save_text();
+}
+bool world_can_read(const std::string &text) {
+    std::istringstream file(text);
+    std::string magic;
+    int version = 0;
+    return file >> magic >> version && magic == kSaveMagic && version == kSaveVersion;
+}
+void world_take(const std::string *text, const std::string &from) {
+    World &w = world();
+    const bool inspector = w.inspector;
+    if (w.phase == Phase::Menu) modern_controls_capture_keys(false);
+    w = World{};
+    w.inspector = inspector;
+    name_regions(w);
+    g_in_world = false;
+    g_camp_frames = 0;
+    int monsters = 0;
+    w.save_note = text != nullptr && read_world(*text, monsters) ? "world save loaded (" + std::to_string(monsters) + " monsters)" + from : "fresh world";
+    std::fprintf(stderr, "[world] %s\n", w.save_note.c_str());
+}
+
 bool world_enabled() {
     static const bool on = [] {
         const char *v = std::getenv("PSPRECOMP_MHFU_LIVING_WORLD");
@@ -918,10 +910,6 @@ std::vector<std::uint32_t> captured_monsters(GuestMemory &m, const std::vector<s
 int world_region() { return world().current; }
 void world_kinds(int region, std::vector<int> &alive, std::vector<int> &dead) {
     World &w = world();
-    if (w.regions.empty()) {
-        name_regions(w);
-        w.save_note = load_world();   // read again as the quest starts
-    }
     if (region < 0 || region >= static_cast<int>(w.regions.size())) return;
     for (const Individual &i : w.regions[static_cast<std::size_t>(region)].roster) (i.alive ? alive : dead).push_back(i.kind);
     std::erase_if(dead, [&](int kind) { return std::find(alive.begin(), alive.end(), kind) != alive.end(); });
@@ -941,32 +929,29 @@ void world_vblank(const WorldFrame &f) {
     w.captured = f.captured;
     static std::uint64_t vblank = 0u;
     ++vblank;
-    static bool in_world = false;
     const bool here = f.hunt && snowy_area(f.area) && f.hunter != 0u;
     if (!here) {
-        if (in_world) {
+        if (g_in_world) {
             note(m, "expedition over");
             w.regions[static_cast<std::size_t>(w.current)].left_at = w.eco.time;
-            save_world();
+            w.current = 0;     // at home the first region counts again (packs, mhfu_pack_host.cpp)
             if (w.phase == Phase::Menu) modern_controls_capture_keys(false);
             w.phase = Phase::Idle;
             w.bound.clear();   // the next map's monsters may lie at the same places
         }
-        in_world = false;
-        if (g_unsaved && vblank % 60u == 0u) save_world();
+        g_in_world = false;
         return;
     }
-    if (!in_world) {
-        in_world = true;
+    if (!g_in_world) {
+        g_in_world = true;
         reset(m);
     }
     // Where the quest put the hunter at camp: the arrival point. Taken once
     // the field has run in camp for 5 s with no menu (the first camp frames
     // come while the quest still loads, before the hunter is placed: run lw5
     // put him off the map).
-    static int camp_frames = 0;
-    camp_frames = camp_area(f.area) && !f.menu_open ? camp_frames + 1 : 0;
-    if (!w.have_arrival && camp_frames >= 300) {
+    g_camp_frames = camp_area(f.area) && !f.menu_open ? g_camp_frames + 1 : 0;
+    if (!w.have_arrival && g_camp_frames >= 300) {
         for (int k = 0; k < 3; ++k) w.arrival[k] = load_float(m, f.hunter + kHunterPosition + 4u * static_cast<std::uint32_t>(k));
         w.have_arrival = true;
         char text[96];
@@ -974,7 +959,6 @@ void world_vblank(const WorldFrame &f) {
         note(m, text);
     }
     w.regions[static_cast<std::size_t>(w.current)].areas.insert(f.area);
-    if (vblank % 3600u == 0u || (g_unsaved && vblank % 60u == 0u)) save_world();  // once a minute, so a crash loses little
     // PSPRECOMP_MHFU_WORLD_LOG=N: every monster in the list each N vblanks.
     static const unsigned log_every = [] { const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_LOG"); return v ? static_cast<unsigned>(std::atoi(v)) : 0u; }();
     track(m, f.monsters, f.area);

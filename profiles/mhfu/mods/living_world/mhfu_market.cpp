@@ -384,7 +384,7 @@ std::string market_write(const Guild &g) {
     std::ostringstream out;
     for (std::size_t k = 0; k < kMaps; ++k) {
         const MarketRoad &r = m.roads[k];
-        if (r.lost_at < 0 && r.won.empty()) continue;
+        if (r.lost_at < 0 && r.won.empty() && r.player_at < 0) continue;
         out << "road " << k << ' ' << r.lost_at << ' ' << r.lost_to << ' ' << r.player_at;
         for (const long long at : r.won) out << ' ' << at;
         out << '\n';

@@ -74,6 +74,8 @@ psprecomp_add_game(
         mods/living_world/mhfu_lighting_rules.cpp # which place has which, without the game
         mods/living_world/mhfu_shelf.cpp      # their goods in the game's own shop list
         mods/living_world/mhfu_guild_host.cpp # the same, run by the game's clock and saved
+        mods/living_world/mhfu_slot_file.cpp  # one world per save slot: the files
+        mods/living_world/mhfu_slots.cpp      # which character is loaded or saved, and when
         mods/living_world/mhfu_guild_board.cpp # their list on the Guild Hall's wall, and their names
         host/mhfu_letters.cpp    # letters for what is drawn over the picture
         host/mhfu_mods.cpp       # the mod manager: the mods' folders, their switches, the restart
