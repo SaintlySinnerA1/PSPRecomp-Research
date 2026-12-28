@@ -32,6 +32,28 @@ and build of each](docs/evidence/README.md)):
 | ![Raw Meat obtained](docs/evidence/mhfu/quest1_18270_carve.png) | ![Objective cleared](docs/evidence/mhfu/quest1_20700_objective_cleared.png) | ![Back at the Training School](docs/evidence/mhfu/quest1_25900_training_school.png) |
 | Carving the first Popo | "Objective cleared!" | After results and saving, back at the Training School |
 
+**Before and after.** Each picture is the same moment and the same view with
+the mods off, then on (they play by themselves). The project's owner has not
+play-tested the newest of these yet.
+
+| The village, from sides the PSP's camera never showed | |
+|---|---|
+| ![The streets of the lower lane, before and after](docs/evidence/video/ba_pokke_streets.webp) | ![The hot springs, before and after](docs/evidence/video/ba_pokke_springs.webp) |
+| The lower lane and its top street: new streets where the map ended | Hot springs on terraces, with a bathhouse and stalls |
+| ![The hollow, before and after](docs/evidence/video/ba_pokke_hollow.webp) | ![The cliff by the Farm Lift, before and after](docs/evidence/video/ba_pokke_backs.webp) |
+| The hollow: a bunkhouse and homes below the lane | The cliff by the Farm Lift: a bridge, guard rails and land behind it |
+| ![The plaza, before and after](docs/evidence/video/ba_pokke_crowd.webp) | ![The Guild Hall, before and after](docs/evidence/video/ba_hall_room.webp) |
+| More people about in the plaza | The Guild Hall's open side, now the way into a dining room |
+
+| Light, hunts and controls | |
+|---|---|
+| ![Light in Pokke, before and after](docs/evidence/video/ba_light_pokke.webp) | ![Light in the Desert, before and after](docs/evidence/video/ba_light_desert.webp) |
+| Warmer light and real shadows in Pokke | The same on a hunt in the Desert |
+| ![Light in the Great Forest, before and after](docs/evidence/video/ba_light_forest.webp) | ![A fight on the Snowy Mountains, before and after](docs/evidence/video/ba_field_party.webp) |
+| And in the Great Forest | The player alone against a Giadrome, and with hunters of the village there |
+| ![Buttons in a menu, before and after](docs/evidence/video/ba_keys.webp) | ![A post before the hunter, before and after](docs/evidence/video/ba_see_through.webp) |
+| The player's own keys where the game names PSP buttons | What stands before the hunter turns see-through |
+
 | Modding Monster Hunter: a bigger Pokke Village (December 2026) | | |
 |---|---|---|
 | ![The hot springs](docs/evidence/mhfu/pokke_hot_springs.jpg) | ![The lower lane](docs/evidence/mhfu/pokke_lower_lane.jpg) | ![A livelier village](docs/evidence/mhfu/pokke_crowd.jpg) |

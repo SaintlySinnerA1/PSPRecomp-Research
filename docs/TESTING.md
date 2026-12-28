@@ -16,6 +16,7 @@ script plus what it must see.
 | RAM dumps | `PSPRECOMP_RAM_DUMP_DIR` | snapshots to diff (how addresses are found) |
 | Pad log | `PSPRECOMP_CTRL_DIAG` | proves the game reads the input |
 | One run | `tools/test/run_game.ps1` | runs a game with a script, collects logs, shots, a contact sheet |
+| Before and after | `tools/test/before_after.js` | two pictures of one place as a moving one, a line sliding from the first to the second (needs ffmpeg) |
 | Regression | `tools/test/regress.ps1` | runs `profiles/<game>/test/regress.psd1` (read by `read_scenes.ps1`: PowerShell's own reader stops at about 5000 values), PASS/FAIL per scenario |
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).

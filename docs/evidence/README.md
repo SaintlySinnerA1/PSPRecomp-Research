@@ -13,7 +13,8 @@ not scripted test frames. The later JPEGs of Monster Hunter keep a larger size.
 
 Rules (enforced by `tools/publish_check.js`): only here, at most 300 KB each,
 each listed below. In `video/` at most four short clips of this project's own
-mods: silent, at most 9 MB each, with a moving preview of at most 4 MB. No
+mods: silent, at most 9 MB each, with a moving preview of at most 4 MB, and
+moving before-and-after pictures made of two such pictures, as small. No
 other video, no asset dumps, no full-size captures. Game
 images belong to their publishers and are shown only to document what this
 project's code does.
@@ -30,6 +31,32 @@ not play the mp4 files on their page: "View raw" there downloads them.
 | <a href="video/hall_camera.mp4"><img src="video/hall_camera.webp" alt="The Guild Hall with a turning camera" width="400"></a><br>[`video/hall_camera.mp4`](video/hall_camera.mp4) (preview: `video/hall_camera.webp`) | `film_hall`, 6,560 to 8,060 | The Guild Hall with the free camera turned a full circle, its crowd from `PSPRECOMP_MHFU_VILLAGE=1` (seed 1) |
 | <a href="video/dragon_fight.mp4"><img src="video/dragon_fight.webp" alt="The High Dragon fights in Coded Arms" width="400"></a><br>[`video/dragon_fight.mp4`](video/dragon_fight.mp4) (preview: `video/dragon_fight.webp`) | `film_dragon6` (Coded Arms) | Dragon Age's High Dragon fights soldiers inside Coded Arms, then breathes fire at the player, who shoots back. The `dao_dragon` mod, in a copy with a film camera: it places and turns the player, the dragon and the soldiers act by themselves |
 | <a href="video/horde_battle.mp4"><img src="video/horde_battle.webp" alt="Soldiers against darkspawn in Coded Arms" width="400"></a><br>[`video/horde_battle.mp4`](video/horde_battle.mp4) (preview: `video/horde_battle.webp`) | `film_horde5` (Coded Arms), 4,946 to 5,870 | Ferelden soldiers against a darkspawn horde, about 230 fighters at the start, each choosing its own opponent. Same mod, same kind of film camera |
+
+## Before and after
+
+Two pictures of one place, and a line that slides from the first to the second
+and back (`tools/test/before_after.js`). Builds of 2026-12-28. Both runs of a pair have the
+same script and the same view, and differ only in the switches named. "Mods off" is
+`PSPRECOMP_MHFU_LIVING_WORLD=0`, `_VILLAGE=0`, `_VILLAGE_LANE=0`, `_HALL_ROOM=0` and
+`_MAP_LOOK=0`. The light's pairs are one run and one moment, drawn twice
+(`PSPRECOMP_MHFU_LIGHTING_PAIR=1`). Where the picture is taken from a test eye, the player's name
+hangs in the middle although the player stands elsewhere: the game puts it where its
+own camera would.
+
+| Picture | Run, vblank | Shows |
+|---|---|---|
+| <img src="video/ba_pokke_streets.webp" alt="The streets of the lower lane, before and after" width="320"><br>`video/ba_pokke_streets.webp` | `ba_off` and `ba_on`, 4,416, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (14800, 1700, 11300) towards (16400, 300, 8700) | The lower lane and the top street from the air. Before: mods off. The PSP's camera never faced this side, so the game has nothing there |
+| <img src="video/ba_pokke_springs.webp" alt="The hot springs, before and after" width="320"><br>`video/ba_pokke_springs.webp` | `bb_off` and `bb_on`, 4,356, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (17400, 700, 14600) towards (16500, -350, 12700) | The hot springs, the bathhouse and the stalls. Before: mods off |
+| <img src="video/ba_pokke_hollow.webp" alt="The hollow, before and after" width="320"><br>`video/ba_pokke_hollow.webp` | `ba_off` and `ba_on`, 4,656, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12100, 700, 14500) towards (13800, -600, 13200) | The hollow below the lane. Before: mods off |
+| <img src="video/ba_pokke_backs.webp" alt="The cliff by the Farm Lift, before and after" width="320"><br>`video/ba_pokke_backs.webp` | `bb_off` and `bb_on`, 4,836, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12900, 200, 10200) towards (12800, -120, 11055) | The cliff by the Farm Lift: the bridge to the lane, guard rails, and land and sky behind. Before: mods off |
+| <img src="video/ba_pokke_crowd.webp" alt="The plaza, before and after" width="320"><br>`video/ba_pokke_crowd.webp` | `village_crowd`, 9,400 | The plaza. Before: `PSPRECOMP_MHFU_VILLAGE=0` and `_MAP_LOOK=0`; after with the Living World, its light too |
+| <img src="video/ba_hall_room.webp" alt="The Guild Hall, before and after" width="320"><br>`video/ba_hall_room.webp` | `hall_doorway`, 6,200 | The side of the Guild Hall where the PSP's camera stood, with the view turned round: open and dark before (mods off, light too), the way into the dining room after |
+| <img src="video/ba_light_pokke.webp" alt="Light in Pokke, before and after" width="320"><br>`video/ba_light_pokke.webp` | `sun_shadows` with the view at rest, 4,600 | The game's look and the mod's light, with the sun's shadows, of one moment |
+| <img src="video/ba_light_desert.webp" alt="Light in the Desert, before and after" width="320"><br>`video/ba_light_desert.webp` | `sun_hunt`, 25,200 | The same in the Desert |
+| <img src="video/ba_light_forest.webp" alt="Light in the Great Forest, before and after" width="320"><br>`video/ba_light_forest.webp` | `field_hypnoc`, 20,000 | The same in the Great Forest, by day, with hunters of the village after a Hypnocatrice (no sun's shadows there) |
+| <img src="video/ba_field_party.webp" alt="A fight on the Snowy Mountains, before and after" width="320"><br>`video/ba_field_party.webp` | `field_party`, 13,800 | The same presses on the training quest with a Giadrome called in: alone (`PSPRECOMP_MHFU_LIVING_WORLD=0`), and with a party of the village's hunters, placed there by the test. The two fights go their own ways |
+| <img src="video/ba_keys.webp" alt="Buttons in a menu, before and after" width="320"><br>`video/ba_keys.webp` | `key_caps`, 10,640 | The smith's list. Before: `PSPRECOMP_MHFU_KEY_CAPS=0` |
+| <img src="video/ba_see_through.webp" alt="A post before the hunter, before and after" width="320"><br>`video/ba_see_through.webp` | `fade_in_way`, 7,940, cropped | A gate post between the camera and the hunter. Before: `PSPRECOMP_MHFU_FADE=0` |
 
 ## Monster Hunter Freedom Unite (ULUS-10391 v1.01)
 
