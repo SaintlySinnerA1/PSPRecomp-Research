@@ -418,6 +418,15 @@ bool canteen_on() {
     return on;
 }
 
+std::uint16_t canteen_shade(const float at[3], std::uint16_t baked) {
+    if (at[0] < 4040.0f || at[0] > 4730.0f || at[1] > kPlate || at[2] < 5690.0f || at[2] > 6060.0f) return baked;
+    const Vec fires = firelight({at[0], at[1], at[2]});
+    const auto level = [&](unsigned shift, float most) {
+        return static_cast<std::uint16_t>(std::min<long>(baked >> shift & 15u, std::lround(most * 15.0f)) << shift);
+    };
+    return static_cast<std::uint16_t>((baked & 0xF000u) | level(8u, fires.z) | level(4u, fires.y) | level(0u, fires.x));
+}
+
 void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out) {
     // The front between the two rooms, seen from the hall: as in hall_front
     // (mhfu_map_look.cpp), but for the openings.

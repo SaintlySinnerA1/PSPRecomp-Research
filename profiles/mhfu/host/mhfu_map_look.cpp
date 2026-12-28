@@ -27,6 +27,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 
 namespace mhfu {
 namespace {
@@ -360,42 +361,96 @@ constexpr Nudge kHallNudges[] = {
 struct NudgePoint { std::uint32_t at; std::int16_t from, by; };   // one number of one corner
 std::vector<NudgePoint> g_nudged;
 float g_nudge = 0.0f;
-void read_nudges(const Bytes &model, std::uint32_t at) {
-    g_nudged.clear();
-    g_nudge = 0.0f;
-    const std::uint32_t meshes = r32(model, 0x20u), groups = r32(model, 0x24u), data = r32(model, 0x34u);
-    std::map<std::uint32_t, NudgePoint> points;   // corners are shared: each once
-    for (const Nudge &n : kHallNudges) {
-        const std::uint32_t mesh = meshes + static_cast<std::uint32_t>(n.mesh) * 24u;
-        for (std::uint32_t g = 0; g < r16(model, mesh + 20u); ++g) {
-            const std::uint32_t head = groups + (r16(model, mesh + 22u) + g) * 16u, base = data + r32(model, head + 4u);
-            if (head >= model.size() || model[head] != n.material) continue;
-            std::uint32_t vertices = 0, indices = 0, wide = 0;
-            bool plain = false;   // the game's own corners, 12 bytes with s16 positions
-            for (std::uint32_t p = base; p + 4u <= model.size(); p += 4u) {
-                const std::uint32_t w = r32(model, p), arg = w & 0xFFFFFFu;
-                if (w >> 24u == 0x0Bu) break;
-                if (w >> 24u == 1u) vertices = arg;
-                if (w >> 24u == 2u) indices = arg;
-                if (w >> 24u == 0x12u) { plain = (arg & ~0x1800u) == 0x11Au; wide = arg >> 11u & 3u; }
-                if (w >> 24u != 4u || !plain) continue;
-                for (std::uint32_t k = 0; k < (arg & 0xFFFFu); ++k, indices += wide) {
-                    const std::uint32_t v = base + vertices + (wide == 2u ? r16(model, base + indices) : wide == 1u && base + indices < model.size() ? model[base + indices] : k) * 12u + 6u;
-                    std::int16_t raw[3];
-                    float q[3], size[3];
-                    for (std::uint32_t j = 0; j < 3u; ++j) {
-                        size[j] = rf(model, 0x10u + 4u * j);
-                        raw[j] = static_cast<std::int16_t>(r16(model, v + 2u * j));
-                        q[j] = static_cast<float>(raw[j]) / 32768.0f * size[j];
-                    }
-                    if (q[0] < n.lo.x || q[0] > n.hi.x || q[1] < n.lo.y || q[1] > n.hi.y || q[2] < n.lo.z || q[2] > n.hi.z) continue;
-                    const float by[3] = {n.by.x, n.by.y, n.by.z};
-                    for (std::uint32_t j = 0; j < 3u; ++j)
-                        if (by[j] != 0.0f) points[v + 2u * j] = {at + v + 2u * j, raw[j], static_cast<std::int16_t>(std::lround(by[j] / size[j] * 32768.0f))};
-                }
+// Each of a mesh's own corners (12 bytes, s16 positions): of(material, where it is in the model).
+template <typename Of>
+void each_corner(const Bytes &model, int mesh_number, const Of &of) {
+    const std::uint32_t groups = r32(model, 0x24u), data = r32(model, 0x34u);
+    const std::uint32_t mesh = r32(model, 0x20u) + static_cast<std::uint32_t>(mesh_number) * 24u;
+    for (std::uint32_t g = 0; g < r16(model, mesh + 20u); ++g) {
+        const std::uint32_t head = groups + (r16(model, mesh + 22u) + g) * 16u, base = data + r32(model, head + 4u);
+        if (head >= model.size()) continue;
+        std::uint32_t vertices = 0, indices = 0, wide = 0;
+        bool plain = false;
+        for (std::uint32_t p = base; p + 4u <= model.size(); p += 4u) {
+            const std::uint32_t w = r32(model, p), arg = w & 0xFFFFFFu;
+            if (w >> 24u == 0x0Bu) break;
+            if (w >> 24u == 1u) vertices = arg;
+            if (w >> 24u == 2u) indices = arg;
+            if (w >> 24u == 0x12u) { plain = (arg & ~0x1800u) == 0x11Au; wide = arg >> 11u & 3u; }
+            if (w >> 24u != 4u || !plain) continue;
+            for (std::uint32_t k = 0; k < (arg & 0xFFFFu); ++k, indices += wide) {
+                const std::uint32_t v = base + vertices + (wide == 2u ? r16(model, base + indices) : wide == 1u && base + indices < model.size() ? model[base + indices] : k) * 12u;
+                if (v + 12u <= model.size()) of(model[head], v);
             }
         }
     }
+}
+// The hall's own corners in the old way out: no daylight there now that a room is behind it.
+int shade_old_entrance(Bytes &model) {
+    std::map<std::uint32_t, std::uint16_t> to;   // corners are shared: each once
+    const float size[3] = {rf(model, 0x10u), rf(model, 0x14u), rf(model, 0x18u)};
+    for (int mesh = 1; mesh < kHallMeshes; ++mesh)
+        each_corner(model, mesh, [&](std::uint8_t, std::uint32_t v) {
+            float at[3];
+            for (std::uint32_t j = 0; j < 3u; ++j) at[j] = static_cast<float>(static_cast<std::int16_t>(r16(model, v + 6u + 2u * j))) / 32768.0f * size[j];
+            const std::uint16_t was = r16(model, v + 4u), now = canteen_shade(at, was);
+            if (now != was) to[v + 4u] = now;
+        });
+    for (const auto &[v, colour] : to) {
+        model[v] = static_cast<std::uint8_t>(colour & 0xFFu);
+        model[v + 1u] = static_cast<std::uint8_t>(colour >> 8u);
+    }
+    return static_cast<int>(to.size());
+}
+// The hall's second model has its lights: a white sheet over the floor of the old way out (mesh 0, its
+// other half is a window's). With a room behind it that has no light to come from: it is black there,
+// and what is black adds nothing. The game draws it from its copy in video memory, which the record's
+// second word points to; what is changed in the model alone does not show.
+void clear_entrance_light(GuestMemory &m) {
+    constexpr std::uint32_t kLights = 0x09D63C60u, kSize = 0x3750u;
+    static std::uint32_t corner = 0u;   // one that had light, where it is drawn from, to see the model come in anew
+    const std::uint32_t p = m.load32(kLights);
+    if (!canteen_on() || p < 0x08800000u || p >= 0x0A000000u || (p & 3u) != 0u || m.load32(p) != kPmoMagic || m.load32(p + 8u) != kSize || m.load16(p + 0x1Cu) != 9u) {
+        corner = 0u;
+        return;
+    }
+    const std::uint32_t data = m.load32(p + 0x34u), drawn = m.load32(kLights + 4u);
+    if (data >= kSize || drawn < 0x04000000u || drawn >= 0x0A000000u) return;
+    if (corner > drawn && corner < drawn + kSize && m.load16(corner) == 0u) return;
+    Bytes model(kSize);
+    m.copy_out(p, model);
+    const float size[3] = {rf(model, 0x10u), rf(model, 0x14u), rf(model, 0x18u)};
+    std::set<std::uint32_t> lit;
+    each_corner(model, 0, [&](std::uint8_t, std::uint32_t v) {
+        float at[3];
+        for (std::uint32_t j = 0; j < 3u; ++j) at[j] = static_cast<float>(static_cast<std::int16_t>(r16(model, v + 6u + 2u * j))) / 32768.0f * size[j];
+        if (at[0] < 4600.0f && at[1] < 30.0f && at[2] > 5780.0f && v >= data && m.load16(drawn + v + 4u - data) != 0u) lit.insert(v + 4u);
+    });
+    for (const std::uint32_t v : lit) m.store16(drawn + v - data, 0u);
+    if (lit.empty()) return;
+    corner = drawn + *lit.begin() - data;
+    std::fprintf(stderr, "[canteen] the light on the old entrance's floor is out: %zu corners\n", lit.size());
+}
+void read_nudges(const Bytes &model, std::uint32_t at) {
+    g_nudged.clear();
+    g_nudge = 0.0f;
+    std::map<std::uint32_t, NudgePoint> points;   // corners are shared: each once
+    for (const Nudge &n : kHallNudges)
+        each_corner(model, n.mesh, [&](std::uint8_t material, std::uint32_t corner) {
+            if (material != n.material) return;
+            const std::uint32_t v = corner + 6u;
+            std::int16_t raw[3];
+            float q[3], size[3];
+            for (std::uint32_t j = 0; j < 3u; ++j) {
+                size[j] = rf(model, 0x10u + 4u * j);
+                raw[j] = static_cast<std::int16_t>(r16(model, v + 2u * j));
+                q[j] = static_cast<float>(raw[j]) / 32768.0f * size[j];
+            }
+            if (q[0] < n.lo.x || q[0] > n.hi.x || q[1] < n.lo.y || q[1] > n.hi.y || q[2] < n.lo.z || q[2] > n.hi.z) return;
+            const float by[3] = {n.by.x, n.by.y, n.by.z};
+            for (std::uint32_t j = 0; j < 3u; ++j)
+                if (by[j] != 0.0f) points[v + 2u * j] = {at + v + 2u * j, raw[j], static_cast<std::int16_t>(std::lround(by[j] / size[j] * 32768.0f))};
+        });
     for (const auto &[where, p] : points) g_nudged.push_back(p);
 }
 void nudge(GuestMemory &m, float shown) {
@@ -662,6 +717,7 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3], const float tar
     if (g_hunter_known) std::copy_n(hunter, 3, g_hunter);
     GuestMemory &m = rt.memory();
     ++g_vblank;
+    clear_entrance_light(m);
     if (g_rt == nullptr) {
         g_rt = &rt;
         // A console reset frees mod memory: the game gets its own models back first.
@@ -731,7 +787,9 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3], const float tar
         Bytes src(m.load32(p + 8u));
         m.copy_out(p, src);
         const std::vector<ExtraGroup> groups = spring ? spring_groups(src) : map_look_groups(src, &r == &g_records[1]);
-        const Bytes built = stage_model_with_groups(src, groups);
+        Bytes built = stage_model_with_groups(src, groups);
+        if (&r == &g_records[kHallRecord] && !built.empty() && canteen_on())
+            std::fprintf(stderr, "[canteen] the old entrance: %d corners without its daylight\n", shade_old_entrance(built));
         const std::uint32_t at = built.empty() ? 0u : vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(built.size()));
         if (at == 0u) {
             static bool said = false;

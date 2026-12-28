@@ -18,6 +18,9 @@ namespace mhfu {
 bool canteen_on();
 // The hall's front with its openings, and the room behind it, for the hall's model.
 void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
+// The light of a corner of the hall's own model (RGBA4444): what stands in the old way out had
+// daylight fall on it, and has the light of the fires now.
+std::uint16_t canteen_shade(const float at[3], std::uint16_t baked);
 // Is someone who stands there in it?
 inline bool canteen_holds(const float at[3]) { return at[2] > kCanteenFrom; }
 // Its tables' middles. They are the hall's own table again, benches and all.

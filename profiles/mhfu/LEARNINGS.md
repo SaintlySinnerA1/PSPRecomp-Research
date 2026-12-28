@@ -6915,3 +6915,29 @@ The owner saw one in the Guild Hall. Logged with `PSPRECOMP_MHFU_VILLAGE_LOG=6`:
 - The way along the back wall of the dining room brushed the fire bowl by the door; it goes round it now.
 
 Three seeds: nobody in a table, a bowl or a post, nobody stuck at one. `hall_lively` forbids it; control `PSPRECOMP_MHFU_VILLAGE_TABLES=0`.
+
+## 2026-12-28: Daylight where the Guild Hall's old way out was
+
+The owner: "The og lighting on the guild hall entrance still exist, that should be removed". A white sheet lay on the floor between the hall and the dining room, where the open door used to let the day in.
+
+- **What it was:** 15 corners of mesh 0 of the hall's *second* model (record 0x09D63C60, size 0x3750), at height 17, x 4124 to 4553, z 5802 to 6110, added to the picture. The other half of that mesh is a window's light and stays. The hall's own model has daylight in its corners' colours there too (179 of them).
+- **The model in memory is not what is drawn.** The record's second word points to a copy of its data in video memory (0x0418B500), and the game draws from that. Changes to the model alone changed nothing in the picture. The corners are blackened in the copy now: black adds nothing.
+- The hall's own corners there are no brighter than the fires make them (`canteen_shade`).
+- **How it was found:** `PSPRECOMP_DX12_SKIP_BATCHES` leaves draws out of the picture; halving the range five times gave one draw. Two guesses made before that, from positions alone, were wrong (one was the carpet).
+- With `PSPRECOMP_MHFU_HALL_ROOM=0`, the hall as the game has it, the light stays: there the door is open.
+
+Regression `hall_doorway`; control `PSPRECOMP_MHFU_HALL_ROOM=0`.
+
+## 2026-12-28: Six more of the old village hunter
+
+The owner, of the Guild Hall: "a bunch of basic looking hunters ... They look exactly like the village hunter".
+
+- Our hunters and the lane's guests are made from the village's record 8, the old village hunter, and wear a body of their own over him. There was room for 40 bodies a visit. With the lane's guests and the dining room it takes 47, and whoever came after the fortieth went about as him.
+- There is room for 60 now (12.4 MB of the 15 MB with all 47 and their changes of clothes). Should a body still fail, no one is drawn there: that model is his alone.
+- **A limit that is reached should say so.** The log had 40 bodies and 46 people for days, and no line that put the two side by side. It has one now: `47 of 47 are dressed`.
+
+Regression `hall_seats`; control `PSPRECOMP_MHFU_VILLAGE_BODIES=40` (40 of 47).
+
+## 2026-12-28: The cave with the great sword
+
+The owner asked whether it had been tried since the Farm's crash. It had not. By its door at (13000, 10273) on the Farm one comes to stage017; the way back is at (15200, 3600). In, the view once round before the sword, out, and home by the lift, with every mod on: no crash, no hole in its walls. Regression `farm_cave` (no switch makes it fail).

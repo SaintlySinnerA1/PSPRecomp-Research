@@ -1729,7 +1729,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_GUILD_MORE = '0' }
             ShotAt   = @(8150, 19950)
-            Expect   = @('at 3510 s: party 1 \(2\) sets off[\s\S]*record 8 in the hall is hunter 6,[\s\S]*record 9 in the hall is hunter 7,[\s\S]*party 0 would go now, but sits in the hall')
+            Expect   = @('at 3510 s: party 1 \(2\) sets off[\s\S]*record 8 in the hall is hunter 6,[\s\S]*record 9 in the hall is hunter 7,[\s\S]*party 0 would go now, but sits in the hall', '(\d+) of \1 are dressed')
             Forbid   = @('at 36\d\d s: party 0 \(3\) sets off', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
@@ -1762,7 +1762,8 @@
             Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\hall_doorway.look'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LOG_POS = '10'
                           PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(6200, 6310)
-            Expect   = @('hall: 5\d of 71 pieces drawn, eye \(46\d\d, 300, 53\d\d\), turned view')
+            # The game's daylight on the old way out's floor is gone too: its white sheet, and what is baked into the stone.
+            Expect   = @('hall: 5\d of 71 pieces drawn, eye \(46\d\d, 300, 53\d\d\), turned view', 'the old entrance: 179 corners without its daylight', 'the light on the old entrance''s floor is out: 15 corners')
             Forbid   = @('hall: [1-3]\d of 71 pieces drawn, eye \(4[67]\d\d, 300, 5[3-5]\d\d\)', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         }
@@ -1817,6 +1818,24 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1' }
             ShotAt   = @(7850, 9300)
             Expect   = @('people: \d+ on the game.s list, \d+ on ours, all freed[\s\S]*stage139 -> stage046[\s\S]*stage046 -> stage139')
+            Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        }
+        @{
+            # The cave with the great sword, by its door on the Farm (stage046 -> stage017),
+            # with the mod's people about: in, the view once round before the sword, out
+            # again and home by the lift. First visited 2026-12-28; no switch makes it fail.
+            Name     = 'farm_cave'
+            Stop     = 10700
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5800:0x4000;5920:0x4000;6040:0x4000;6160:0x4000;6280:0x4000;6400:0x4000;6520:0x4000;6640:0x4000;6760:0x4000;6880:0x4000;7000:0x4000;7120:0x4000;7240:0x4000;7360:0x4000;7480:0x4000;7600:0x4000;7900:0x8000;9100:0x8000;9700:0x8000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11600,11500;11758,11792;11940,11900;12050,12090;12404,12117;u5600;b32768'
+            Files    = @{ '{runs}\farm_cave.look' = '0.02 0 8954 8640' }
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_LOOK_FILE = '{runs}\farm_cave.look'; PSPRECOMP_MHFU_LOG_POS = '60'
+                          PSPRECOMP_MHFU_PUT = '7800:13000,60,10230;8500:15200,100,2400;9020:15200,100,3500;9600:11700,100,6550' }
+            ShotAt   = @(7880, 8620, 8720, 8780, 8840, 8900, 9080, 9580, 10690)
+            Expect   = @('stage139 -> stage046[\s\S]*stage046 -> stage017[\s\S]*pos frame 8940 area 17 \(15200, -30, 2400\)[\s\S]*stage017 -> stage046[\s\S]*stage046 -> stage139')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         }

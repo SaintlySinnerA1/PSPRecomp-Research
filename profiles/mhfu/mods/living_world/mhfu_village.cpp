@@ -2875,7 +2875,13 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
 // PSPRECOMP_MHFU_VILLAGE_ARMOUR=0 leaves the villagers' own body. Recipe and
 // findings: LEARNINGS.md (2026-12-19, armoured NPC hunters).
 constexpr std::uint32_t kNpcModels = 0x1A0u;           // u16: the villager's model count (0: its bones are not posed; still drawn)
-constexpr std::size_t kMaxBodies = 40u;                // a visit; about 190 KB each in mod memory (of 15 MB)
+// A visit's bodies, about 190 KB each in mod memory (of 15 MB): room for everyone in Pokke and its hall
+// (46 of them, 2026-12-28; with room for 40 the last ones went about as the old village hunter).
+// PSPRECOMP_MHFU_VILLAGE_BODIES=<n>, a control: no more than that.
+std::size_t max_bodies() {
+    static const std::size_t most = [] { const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_BODIES"); return v != nullptr && *v != '\0' ? static_cast<std::size_t>(std::atoi(v)) : std::size_t{60}; }();
+    return most;
+}
 
 // Clothes for those who are no hunters: guests, bathers, who keeps a stall.
 // The game's own pieces that look like clothes, by model number (legs, body,
@@ -3054,7 +3060,7 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     const auto t0 = std::chrono::steady_clock::now();
     struct Done { std::chrono::steady_clock::time_point t0; ~Done() { g_cost_body.add(t0); } } done{t0};
     const auto &sets = armour_sets(female, a.tier);
-    if (g_bodies.size() >= kMaxBodies || sets.empty() || !bodies_ready()) return -2;
+    if (g_bodies.size() >= max_bodies() || sets.empty() || !bodies_ready()) return -2;
     const bool known = a.guild > 0 || a.member > 0;
     const ArmourSet *called = known ? set_called(female, a.clothes.name, a.clothes.rank, a.clothes.gunner) : nullptr;
     ArmourSet set = own != nullptr ? own->set : called != nullptr ? *called : sets[look_pick(a.key) % sets.size()];
@@ -3173,6 +3179,10 @@ void dress_hunters(psprecomp::Runtime &rt) {
         g_preload_bodies = false;
         for (auto &[k, a] : g_actors)
             if ((a.hunter || a.outfit >= 0) && a.body == -1) a.body = take_body(rt, a);
+        int all = 0, dressed = 0;
+        for (const auto &[k, a] : g_actors)
+            if (a.hunter || a.outfit >= 0) { ++all; dressed += a.body >= 0; }
+        std::fprintf(stderr, "[village] armour: %d of %d are dressed\n", dressed, all);
     }
     for (auto &[k, a] : g_actors) {
         if (!a.hunter && a.outfit < 0) continue;
@@ -3192,7 +3202,13 @@ void dress_hunters(psprecomp::Runtime &rt) {
             continue;
         }
         if (a.body == -1) a.body = take_body(rt, a);
-        if (a.body < 0) continue;   // none: the villager's own body stays
+        if (a.body < 0) {
+            // No body to be had. The model it was made from is the old village hunter's, and his
+            // alone (the owner, 2026-12-28): better no one there than one more of him.
+            m.store16(a.npc + kNpcModels, 0u);
+            g_dressed.insert(a.npc);
+            continue;
+        }
         Body &b = g_bodies[static_cast<std::size_t>(a.body)];
         if (!in_view(loadf(m, a.npc + kNpcPosition), loadf(m, a.npc + kNpcPosition + 4u), loadf(m, a.npc + kNpcPosition + 8u))) {
             // Out of the camera's view: neither its armour nor the plain
