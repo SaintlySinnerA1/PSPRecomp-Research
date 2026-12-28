@@ -1181,3 +1181,52 @@ with two traced Monoblos tags, wider first. See `build/live35/moon.json`,
 for the six gaps. Tests reject wrong overlay owners and malformed or
 incomplete evidence. CTest passed 48/48 MHFU, 43/43 Coded Arms,
 49/49 twice on the host and 11/11 focused tests without write watching.
+
+### 36a. Follow the six remaining projection sites
+
+**Done (2026-12-27, 13e276e).** The [two new replays](TESTING.md#projection-triggers)
+and stage scanner cover the leads from #36. No gameplay or renderer edit
+is needed on this evidence. Keep the lobby effect outside hunt FOV changes.
+Use separate results for scripted inputs, redirected stages and forced
+effect data. A successful `--require-all` alone cannot tell them apart.
+
+| Return address | Trigger and control | Evidence |
+| --- | --- | --- |
+| 0x09AF9374 | In the Kitchen Board dismissal scene, answer **No**. The chef celebrates among flowers. Answering Yes or changing a chef into a comrade did not hit it on the copied saves. | 146 chained attempts on stage013, no hunt override. The lobby constructor 0x088C5A8C was called from 0x09AD3E74. |
+| 0x09C6CF9C | Smoke Bomb, item 70. The same script with item 7 missed. | 989 chained attempts on stage098 at each FOV. Only the wide run logged the override, at VBlank 11628. The throw reached 0x09B63310 with a2 zero, then 0x09C6BB08 with a1 one. |
+| 0x09CBD48C | Type 6, constructor 0x088C3B5C | 173 on stage021 and 170 on stage184. |
+| 0x09CCAFD8 | Type 32, constructor 0x088C566C | 341 across stages 034 and 035, 348 across 187 and 188. |
+| 0x09CC2BF4 | Type 15, constructor 0x088C454C | 255 on stage124 in each run. Wait after loading. The first override came at VBlank 18990, over 2,000 VBlanks after arrival. |
+| 0x09CC1118 | Type 13, constructor 0x088C435C, alternate layer | Forced only. 26 chained attempts at wide FOV, 12 at stock. The unedited stage047 control reached 0x09CC0E3C only. |
+
+**Stage controls.** In two private field_monoblos runs with hunt autopilot
+off, the diagnostic driver redirected the first usable exit and placed
+the hunter in it. The game streamed and drew each destination. The wide
+route was 045 → 021 → 034 → 035 → 124. Stock used 045 → 184 → 187 → 188
+→ 124. Each of the three addresses appeared only on its predicted stages.
+All three logged overrides on the wide route and none on stock. The routes
+and builds differed, so use the matched Smoke Bomb pair for an isolated
+FOV comparison. These runs establish rendering after a forced transition.
+They do not establish normal quest access or identify the visible effects.
+
+**Alternate branch.** The 267 stage images contain 63 direct calls to
+the type 13 constructor in 53 stages. The stage argument's halfword at
++2 indexes 28-byte presets at 0x09CF8C80. The game stores the pointer at
+object +148. Of those calls, 61 in 51 stages select at least one layer
+for 0x09CC0E3C. None select 0x09CC1118. Preset 4 was live on stage047.
+Changing its flags at 0x09CF8CF4 from 0x602 to 0x604 briefly, then restoring
+them, reached the alternate path without replacing a call or patching code.
+No ordinary trigger is known. A future capture with the low three bits
+equal to 4 and no guest edits would change this finding.
+
+**Checks.** The local evidence in `build/live36a` covers 18 headless
+DX12 runs and 268,610 VBlanks across e5dbeb9 and a26ef5b. See
+`scripted.json` (3/7), `routed.json` (6/7), `diagnostic.json` (7/7),
+`wide.json` (7/7 with six overrides) and `routes.json`. Counts are
+chained attempts, never added to ordinary dispatch records. One stock
+driver stopped at its snapshot check before writing anything (flagB).
+After correcting the snapshot offset, flagC verified the stage and
+original flags before the edit. The new per-site gate returned 1 for
+misses and 2 for an unknown address. All five CTest suites passed
+(50 MHFU, 45 Coded Arms, 51 in each of two host configurations and
+39 with AOT write watching disabled).
