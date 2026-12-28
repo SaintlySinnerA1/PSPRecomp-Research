@@ -28,6 +28,7 @@ struct Talker {
     bool top{false};            // lives on the lane's top street
     int cottage{0};             // a hunter's: 1 on the lane, 2 on its top street, 3 by the great bow
     int wares{-1};              // a keeper's: 0, 2 food, 1 keepsakes, 3 eggs, 4 milk, 5 the smith
+    int stall{-1};              // which, of the lane's
     bool sells{false};          // the store's list opens after its words
     bool shelf{false};          // and what the hunters sell lies there too (mhfu_market.hpp)
     bool soaked{false};         // a bather who has been in a pool

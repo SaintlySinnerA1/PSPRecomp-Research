@@ -6653,3 +6653,26 @@ Before, a hunter got the Guild's fee and paid for nothing but gear. Now a hunt c
 
 Regressions `village_counter` (five hides sold, two of them on the counter afterwards) and `village_money` (a day passes during a quest: supplies, carves and a deal in the books).
 Control `PSPRECOMP_MHFU_PURSES=0`: sold and gone, no prices, no books, no deal. Rules: `purse_test`.
+
+## 2026-12-26: Prices on the lane
+
+The Lower Lane's stalls ask less for what comes from a map where hunts were won of late; the village's own shops keep the game's prices
+(`market_road()`, `ways()`, `percent_of()` in `mhfu_market.cpp`, `stall_from()` in `mhfu_stalls.cpp`, `shelf_shown()` and `pay_hook()` in `mhfu_shelf.cpp`).
+
+- **The rule was counted, not guessed.** The first idea, "cheaper the longer nothing went wrong there", gave the Jungle its best price on 75% of the looks and the Snowy Mountains on 37%, because the hunters go to the one
+  half as often. Counting the hunts *won* there since the last one lost, 150 minutes back at most (0, 1, 2, 3 or more: nothing, 5, 10, 20% off), gives each of the six maps each price on 17 to 34% of the looks (`prices_test`).
+- **News first, price after.** A result counts from the moment the village has been told (`Pass::home`), dated by when the hunt ended: news can come in another order than it happened. The prices are settled as the village is
+  loaded and stay until the next load. Worked out live, a price would have moved while the party was still walking up to the Elder.
+- **What comes from where** is the game's own: gathering points and their lists in the quest files, fish in each area's overlay, what the small ones leave, and the table of combinations. Each thing is given one of its maps, spread so that
+  every stall draws on several. Six things grow nowhere (a BBQ Spit, Binoculars); they never get cheaper.
+- **The price in a shop's row is what is shown, multiplied and paid**, but whether the money is enough is asked of the item table again (0x09A80100, called only from 0x09A7FA60: grey rows, the highest number, the sale). So both have
+  to be answered. The sale does not check again, and money stops at 0: a price that rose while the list was open would have been a gift.
+- **The smith's shop is the same object** and leaves the list's address (+0x14) as it was: without a look at +0x23 (0 in shops for things) our prices could go into the smith's rows after a visit to a stall.
+- **On the trader's half-price days** (day byte GameSys+0x44BD at 3 or 4) everything in the trader's list of that day costs half, and the lane goes along. A keeper is not the trader to the game, so before this they asked the full price for it.
+- **The counter:** 85% where two of a thing lie, 125% for the last one somebody saves for, and a hunter pays what the player would. Armour and hunts stay as they were (`purse_test`).
+- **The player's own quest** is worth two hunts won, and nothing on top of the hunters'. Whose a monster was is not to be read off the party after the fact (its links to the quest are gone the moment it is slain, and a party that *lost* to it keeps them): it is
+  a party's if one of them remembers winning against that kind, on that map, since the quest began (`market_players_own()`).
+- **Reading the quest:** the byte at +0x2E of the game's data is 2 while a quest runs, 3 and 4 once it is cleared, 5 to 7 when it is not, and keeps its last value in the village. What fell is counted by kind at +0x29C
+  of the quest's object, what was caught at +0x350.
+
+Regressions `village_prices` (257z buy fourteen Herbs at 18z; control `PSPRECOMP_MHFU_LANE_PRICES=0`: twelve at 20z), `village_sale` (a Herb for 10z) and `road_player` (control `field_return`: with a party there it is the party's to tell). Rules: `prices_test`.

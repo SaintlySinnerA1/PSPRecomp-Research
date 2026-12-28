@@ -1505,6 +1505,7 @@ public:
             }
             mhfu::roam_gate_vblank(m, frame.hunt, frame.hunter);
             if (runtime_ != nullptr && !frame.hunt && frame.hunter != 0u) mhfu::shelf_vblank(*runtime_);
+            mhfu::guild_player_quest(m, frame.hunt, frame.area);
             mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);
         }
     }

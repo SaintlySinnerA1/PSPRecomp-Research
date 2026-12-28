@@ -339,6 +339,7 @@ struct Pass {
     }
 
     void home(GuildParty &p) {
+        market_road(g, guild_hunt_map(p.hunt), p.won, p.hunt.target, p.due - kNewsFor);   // told now; that was its end
         p.state = PartyState::Home;
         p.due = g.time + between(g, kRestLeast, kRestMost);
         int lost = 0;
@@ -478,13 +479,14 @@ std::string guild_hunt_text(const GuildHunt &h) {
 }
 
 void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
-    const bool lives = g.lives, more = g.more, market = g.market.on;
+    const bool lives = g.lives, more = g.more, market = g.market.on, moves = g.market.moves;
     GuildPrices prices = std::move(g.prices);
     g = Guild{};
     g.prices = std::move(prices);
     g.lives = lives;
     g.more = more;
     g.market.on = market;
+    g.market.moves = moves;
     g.dice = seed != 0u ? seed : 1u;
     for (int k = 0; k < 8; ++k) roll(g);
     for (std::size_t s = 0; s < sizes.size(); ++s) {
@@ -771,6 +773,10 @@ bool guild_read(const std::string &text, Guild &g) {
     for (const GuildHunter &h : read.hunters) read.books.came += guild_purse(h);
     read.market.names = g.market.names;
     read.market.shown = g.market.shown;
+    read.market.moves = g.market.moves;
+    read.market.ways = g.market.ways;
+    read.market.percent = g.market.percent;
+    read.market.lane = g.market.lane;
     g = read;
     return true;
 }

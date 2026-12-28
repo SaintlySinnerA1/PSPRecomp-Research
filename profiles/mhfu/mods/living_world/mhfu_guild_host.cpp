@@ -3,19 +3,26 @@
 #include "mhfu_guild_host.hpp"
 
 #include "mhfu_controls.hpp"
+#include "mhfu_maps.hpp"
 #include "mhfu_world.hpp"
 #include "mod_render.hpp"
 #include "safe_file.hpp"
 
+#include "psprecomp/guest_memory.hpp"
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+using psprecomp::GuestMemory;
 
 namespace mhfu {
 namespace {
@@ -49,6 +56,9 @@ void load() {
     // PSPRECOMP_MHFU_MARKET=0: they sell nothing (a control); 2 (test): the player knows every item.
     const char *market = std::getenv("PSPRECOMP_MHFU_MARKET");
     g_guild.market.on = market == nullptr || *market != '0';
+    // PSPRECOMP_MHFU_LANE_PRICES=0: the lane's stalls ask the game's prices (a control).
+    const char *moves = std::getenv("PSPRECOMP_MHFU_LANE_PRICES");
+    g_guild.market.moves = moves == nullptr || *moves != '0';
     const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
     std::string from = "founded";
     if (!(fresh != nullptr && *fresh == '1')) {
@@ -140,6 +150,37 @@ Guild *guild_live() {
 }
 
 void guild_watched() { g_watched = 3; }
+
+void guild_player_quest(const GuestMemory &m, bool hunt, int area) {
+    // The quest's state (+0x2E of the game's data): 2 while it runs, 3 and 4 cleared, 5 to 7 not.
+    // In the village it keeps its last value. What fell and what was caught: a halfword a kind.
+    constexpr std::uint32_t kGame = 0x089CC558u, kQuest = 0x08A62D9Cu, kSlain = 0x29Cu, kCaught = 0x350u;
+    static bool ran = false;
+    static int map = -1;
+    static long long began = 0;
+    Guild *g = guild_live();
+    if (g == nullptr || !hunt) { ran = false; map = -1; return; }
+    const std::uint32_t game = m.load32(kGame), quest = m.load32(kQuest);
+    if (game < 0x08800000u || game >= 0x0A000000u || quest < 0x08800000u || quest >= 0x0A000000u) return;
+    const int state = m.load8(game + 0x2Eu);
+    if (state == 2) {
+        if (!ran) began = g->time;
+        ran = true;
+        if (const int here = map_of(area); here >= 0) map = here;
+        return;
+    }
+    if (!ran || (state != 3 && state != 4)) { if (state > 4) ran = false; return; }
+    ran = false;
+    if ((m.load32(game + 0x6AF14u) & 4u) != 0u) return;   // the training school's arena
+    // The game's own list of the big ones (0x0886D644).
+    constexpr std::uint8_t kBig[] = {1, 6, 8, 11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 31, 33, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 59, 60, 64, 65, 67, 68, 75, 77, 78, 81, 82, 83, 84, 85, 86, 87, 89};
+    std::map<int, int> fell;
+    for (const std::uint32_t kind : kBig) for (const std::uint32_t list : {kSlain, kCaught}) if (const int n = m.load16(quest + list + 2u * kind); n > 0) fell[static_cast<int>(kind)] += n;
+    const int own = market_players_own(*g, map, began, fell);
+    const bool opened = own > 0 && market_road_player(*g, map);
+    if (own > 0) g_changed = true;
+    std::fprintf(stderr, "[guild] the player's quest is cleared on map %d, %d big ones, %s: %s\n", map, own, fell.empty() ? "none fell" : own == 0 ? "a party brought it down" : "by the player", opened ? "that opens the road" : "no road opens by it");
+}
 
 void guild_vblank(bool playing, bool hunt) {
     Guild *g = guild_live();

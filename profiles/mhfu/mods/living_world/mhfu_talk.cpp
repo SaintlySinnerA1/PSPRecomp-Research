@@ -73,6 +73,51 @@ std::size_t shelf_lines(std::vector<std::string> &out, const Guild &g) {
     return news;
 }
 
+// Why today's prices are what they are, where the stall has something of it. first: what is
+// worth hearing before all else; more: the rest. Eight keepers do not all say it alike.
+void price_lines(std::vector<std::string> &first, std::vector<std::string> &more, const Talker &t, const Guild &g) {
+    const MarketLane &here = g.market.lane;
+    const auto way = [&](int map) -> const MarketWay & { return g.market.ways[static_cast<std::size_t>(map)]; };
+    const auto say = [&](const std::string (&ways)[3]) { return ways[static_cast<std::size_t>(t.stall) % 3u]; };
+    // At the hunters' stall their goods lie on top, at prices of their own.
+    const std::string what = t.shelf ? "My own wares from there are" : "What comes from there is";
+    int best = -1, shut = -1, quiet = -1;
+    for (const int map : here.cheaper) {
+        if (way(map).player) first.push_back("You cleared the road to the " + std::string(guild_map_name(map)) + "! " + what + " cheaper now, thanks to you.");
+        else if (best < 0 || way(map).off > way(best).off) best = map;
+    }
+    for (const int map : here.from) {
+        if (way(map).off != 0) continue;
+        if (way(map).lost_to >= 0) shut = shut < 0 ? map : shut;
+        else quiet = quiet < 0 ? map : quiet;
+    }
+    if (best >= 0) {
+        const std::string where = guild_map_name(best);
+        if (way(best).off >= 20) first.push_back(say({"One wagon after another from the " + where + "! " + what + " a real bargain today.",
+                                                      "The hunters keep the road to the " + where + " clear. " + what + " as cheap as it gets!",
+                                                      "Look at all this from the " + where + "! " + what + " a fifth cheaper today."}));
+        else more.push_back(say({"The hunters won in the " + where + ", so a wagon got through. " + what + " a little cheaper.",
+                                 "There was a wagon from the " + where + ", thanks to our hunters. " + what + " a bit cheaper.",
+                                 "Good news from the " + where + ", and a wagon right behind it! " + what + " cheaper today."}));
+    }
+    if (here.sale) more.push_back(say({"The trader has her sale today, so I go along with her price. I can't let her have all the customers!",
+                                       "Half price at the trader's, half price here. Whatever she has on sale, I do too.",
+                                       "Sale day! What the trader sells for half, I sell for half."}));
+    if (shut >= 0) {
+        const std::string where = guild_map_name(shut), who = guild_a(monster(way(shut).lost_to));
+        first.push_back(say({"No wagon from the " + where + ". The hunters lost to " + who + " there, so I can't go any lower.",
+                             "The road from the " + where + " is shut. Our hunters lost to " + who + " there. Maybe you could try?",
+                             "Nothing came from the " + where + ". The hunters lost to " + who + " there, and no driver dares to go."}));
+    } else if (best < 0 && first.empty() && !here.sale && g.market.moves && quiet >= 0)
+        more.push_back("No wagon from the " + std::string(guild_map_name(quiet)) + " of late. " + what + (t.shelf ? " at their usual price." : " at its usual price."));
+    // Why the last one of a thing is dearer.
+    if (t.shelf) for (const auto &[item, percent] : g.market.percent)
+        if (percent > 100 && market_left(g, item) == 1 && g.market.shown.count(item) != 0u && g.market.names.count(item) != 0u) {
+            more.push_back("One " + g.market.names.at(item) + " left, and a hunter needs it for armor. So it costs a little more.");
+            break;
+        }
+}
+
 void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g, const GuildHunter &h) {
     const GuildParty *p = nullptr;
     for (const GuildParty &q : g.parties) if (q.id == h.party) p = &q;
@@ -257,6 +302,15 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
             std::vector<std::string> goods;
             news = shelf_lines(goods, *g);
             out.insert(out.begin(), goods.begin(), goods.end());
+        }
+        if (t.sells && g != nullptr && g->market.lane.stall == t.stall && t.stall >= 0) {
+            std::vector<std::string> first, more;
+            price_lines(first, more, t, *g);
+            // The rest after the stall's own greeting, or the counter's news; the village's talk comes after that.
+            const std::size_t rest = std::max<std::size_t>(news, 1u);
+            out.insert(out.begin() + static_cast<std::ptrdiff_t>(rest), more.begin(), more.end());
+            out.insert(out.begin() + static_cast<std::ptrdiff_t>(news), first.begin(), first.end());
+            news = more.empty() ? news + first.size() : rest + first.size() + more.size();
         }
         if (!t.sells) out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
         else if (t.wares == 3) out.push_back("Off into the snow? Take something warm along. You'll thank me up there.");

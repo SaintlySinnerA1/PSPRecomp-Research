@@ -2,6 +2,7 @@
 // along, sell what they carve, and buy from each other; and get on as they did before.
 #include "../../../tests/host_check.hpp"
 #include "mhfu_guild.hpp"
+#include "mhfu_market.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -49,6 +50,7 @@ Guild guild(std::uint32_t seed, bool own_money = true) {
     Guild g;
     g.market.on = true;
     if (own_money) g.prices = kPrices;
+    g.market.moves = own_money;   // and the counter's prices with them
     guild_found(g, seed, kSizes);
     return g;
 }

@@ -16,4 +16,9 @@ bool stall_sells(int wares, unsigned item);
 // Those of on_offer that do, in that order, each once.
 std::vector<std::uint16_t> stall_stock(int wares, const std::vector<std::uint16_t> &on_offer);
 
+// The hunting map, in hunt_maps(), a thing comes from to the lane: where it, or what it is made
+// of, can be gathered, fished or carved by the game's own lists. -1: made by craftsmen, or won
+// from a big monster only; no road makes that cheaper.
+int stall_from(unsigned item);
+
 }  // namespace mhfu

@@ -74,6 +74,37 @@ bool still_wants(const Guild &g, const GuildHunter &h, int from) {
     return h.fate != Fate::Moved && guild_saves_for(h, from, back ? guild_untold(g, h) : -1);
 }
 
+// The counter's prices, by what lies there and who has use for it, as far as the village knows.
+int percent_of(const Guild &g, const MarketGoods &goods, int item) {
+    const Market &m = g.market;
+    bool asked = std::any_of(m.wants.begin(), m.wants.end(), [&](const MarketWant &w) { return w.item == item; });
+    for (const auto &[from, list] : goods.needed)
+        if (!asked && std::any_of(list.begin(), list.end(), [&, item = item](const auto &one) { return one.first == item; }))
+            asked = std::any_of(g.hunters.begin(), g.hunters.end(), [&, from = from](const GuildHunter &h) { return still_wants(g, h, from); });
+    return pieces(m, item) >= kPieces ? (asked ? 100 : 85) : asked ? 125 : 100;
+}
+void price_goods(Guild &g, const MarketGoods &goods) {
+    g.market.percent.clear();
+    if (g.market.moves) for (const MarketLot &l : g.market.lots) g.market.percent[l.item] = percent_of(g, goods, l.item);
+}
+
+// Hunts won on that map of late, since the last that was lost there.
+int busy(const Guild &g, const MarketRoad &r) {
+    return static_cast<int>(std::count_if(r.won.begin(), r.won.end(), [&](long long at) { return g.time - at < kRoadFor; }));
+}
+bool opened_by_player(const Guild &g, const MarketRoad &r) { return r.player_at >= 0 && r.player_at > r.lost_at && g.time - r.player_at < kRoadFor; }
+constexpr int kPlayerIsWorth = 2;
+void ways(Guild &g) {
+    for (std::size_t k = 0; k < kMaps; ++k) {
+        const MarketRoad &r = g.market.roads[k];
+        const int hunters = std::min(busy(g, r), 3);
+        const bool player = opened_by_player(g, r) && hunters < kPlayerIsWorth;
+        const int won = !g.market.moves ? 0 : player ? kPlayerIsWorth : hunters;
+        g.market.ways[k] = {kRoadOff[won], g.market.moves && won == 0 && r.lost_at >= 0 && g.time - r.lost_at < kRoadFor ? r.lost_to : -1,
+                            won > 0 && player};
+    }
+}
+
 // One who saves for armour and finds a piece for it on the counter buys it, at the counter's
 // price, from whoever brought it. Only at home, and one of them an hour. True if one did.
 bool deal(Guild &g, const MarketGoods &goods) {
@@ -87,13 +118,13 @@ bool deal(Guild &g, const MarketGoods &goods) {
         for (const auto &[from, list] : goods.needed)
             if (guild_saves_for(h, from))
                 for (const auto &one : list)
-                    if (const auto price = goods.price.find(one.first); price != goods.price.end() && pieces(m, one.first) > 0 && price->second <= guild_purse(h)) open.push_back({h.id, {from, one.first}});
+                    if (const auto price = goods.price.find(one.first); price != goods.price.end() && pieces(m, one.first) > 0 && market_price(g, goods, one.first) <= guild_purse(h)) open.push_back({h.id, {from, one.first}});
     }
     if (open.empty()) return false;
     const auto &[who, what] = open[roll(m, static_cast<unsigned>(open.size()))];
     const auto &[from, item] = what;
     const auto lot = std::find_if(m.lots.begin(), m.lots.end(), [&, item = item](const MarketLot &l) { return l.item == item; });
-    const int price = goods.price.at(item), seller = lot->hunter;
+    const int price = market_price(g, goods, item), seller = lot->hunter;
     m.lots.erase(lot);
     for (GuildHunter &h : g.hunters) {
         if (h.id == who) { guild_pay(h, -price); h.parts[static_cast<std::size_t>(from)] += 1; g.books.counter += price; }
@@ -157,6 +188,7 @@ bool market_lay_out(Guild &g, const MarketGoods &goods) {
     changed |= std::erase_if(m.lots, [&](const MarketLot &l) { return l.hunter != 0 && hunter(g, l.hunter) == nullptr; }) != 0u;
     // The player's small things find a taker; they would keep the hunters' away.
     changed |= std::erase_if(m.lots, [&](const MarketLot &l) { return l.hunter == 0 && l.from < 0 && g.time - l.time >= kSmallEvery; }) != 0u;
+    price_goods(g, goods);
     changed |= deal(g, goods);   // before anything new: what lies there has been seen
     if (!m.opened) {
         // The first time: one thing each, out of what they have hunted already. Not of a hunt
@@ -192,6 +224,8 @@ bool market_lay_out(Guild &g, const MarketGoods &goods) {
         changed = true;
     }
     changed |= ask(g, goods);
+    price_goods(g, goods);
+    ways(g);
     return changed;
 }
 
@@ -243,7 +277,53 @@ int market_take(Guild &g, const MarketGoods &goods, int item, int number) {
         m.lots.push_back({item, 0, from, from < 0 ? -1 : map_of(from, -1), g.time});
         ++took;
     }
+    if (took > 0 && m.moves && m.percent.count(item) == 0u) m.percent[item] = percent_of(g, goods, item);   // what lay there keeps its price
     return took;
+}
+
+void market_road(Guild &g, int map, bool won, int target, long long ended) {
+    if (!g.market.on || map < 0 || map >= static_cast<int>(kMaps)) return;
+    MarketRoad &r = g.market.roads[static_cast<std::size_t>(map)];
+    if (won && ended > r.lost_at) {
+        r.won.push_back(ended);
+        std::sort(r.won.begin(), r.won.end());
+        if (r.won.size() > 3u) r.won.erase(r.won.begin());
+    } else if (!won && ended > r.lost_at) {
+        r.lost_at = ended;
+        r.lost_to = target;
+        std::erase_if(r.won, [&](long long at) { return at <= ended; });   // news can come in another order than it happened
+    }
+}
+
+bool market_road_player(Guild &g, int map) {
+    if (!g.market.on || map < 0 || map >= static_cast<int>(kMaps)) return false;
+    MarketRoad &r = g.market.roads[static_cast<std::size_t>(map)];
+    const bool opens = busy(g, r) < kPlayerIsWorth && !opened_by_player(g, r);
+    r.player_at = g.time;   // kept in any case: an older loss may be told later
+    return opens;
+}
+
+int market_players_own(const Guild &g, int map, long long since, std::map<int, int> fell) {
+    for (const GuildParty &p : g.parties) {
+        const auto along = std::find_if(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return h.party == p.id && h.last.won && h.last.target >= 0 && h.last.map == map && h.last.at >= since; });
+        const bool there = p.state == PartyState::Out && p.hunt.by != GuildHunt::By::Guild && guild_hunt_map(p.hunt) == map;   // and has not noticed yet
+        const int target = along != g.hunters.end() ? along->last.target : there ? p.hunt.target : -1;
+        if (target < 0) continue;
+        const auto it = fell.find(guild_targets()[static_cast<std::size_t>(target)].kind);
+        if (it != fell.end() && it->second > 0) --it->second;
+    }
+    int own = 0;
+    for (const auto &[kind, number] : fell) own += number;
+    return own;
+}
+
+int market_lane_price(int day, int sells, int off) { return std::max(1, std::min(day, std::max(sells, (day * (100 - off) + 99) / 100))); }
+
+int market_price(const Guild &g, const MarketGoods &goods, int item) {
+    const auto price = goods.price.find(item);
+    if (price == goods.price.end()) return 0;
+    const auto percent = g.market.percent.find(item);
+    return !g.market.moves || percent == g.market.percent.end() ? price->second : (price->second * percent->second + 99) / 100;
 }
 
 std::vector<MarketWant> market_notes(const Guild &g) {
@@ -296,8 +376,15 @@ int market_buy(Guild &g, int item, int number) {
 
 std::string market_write(const Guild &g) {
     const Market &m = g.market;
-    if (!m.opened && m.notes.empty()) return "";
     std::ostringstream out;
+    for (std::size_t k = 0; k < kMaps; ++k) {
+        const MarketRoad &r = m.roads[k];
+        if (r.lost_at < 0 && r.won.empty()) continue;
+        out << "road " << k << ' ' << r.lost_at << ' ' << r.lost_to << ' ' << r.player_at;
+        for (const long long at : r.won) out << ' ' << at;
+        out << '\n';
+    }
+    if (!m.opened && m.notes.empty()) return out.str();
     out << "market " << m.dice << ' ' << (m.opened ? 1 : 0) << ' ' << m.small_at << '\n';
     for (const MarketNote &n : m.notes) out << "brought " << n.hunter << ' ' << n.from << ' ' << n.map << ' ' << n.time << '\n';
     for (const MarketLot &l : m.lots) out << "lot " << l.item << ' ' << l.hunter << ' ' << l.from << ' ' << l.map << ' ' << l.time << '\n';
@@ -329,6 +416,15 @@ void market_read(const std::string &tag, const std::string &line, Guild &g) {
     } else if (tag == "sold" || tag == "got") {
         MarketSale s;
         if (in >> s.hunter >> s.item >> s.number >> s.zenny >> s.time && s.item > 0 && s.item < 1261 && s.number > 0) (tag == "sold" ? m.sold : m.got).push_back(s);
+    } else if (tag == "road") {
+        int map = -1;
+        MarketRoad r;
+        if (in >> map >> r.lost_at >> r.lost_to >> r.player_at && map >= 0 && map < static_cast<int>(kMaps) && r.lost_at <= g.time && r.player_at <= g.time) {
+            if (r.lost_to < 0 || r.lost_to >= kGuildMonsters) r.lost_to = -1;
+            for (long long at = 0; in >> at && r.won.size() < 3u;) if (at > r.lost_at && at >= 0 && at <= g.time) r.won.push_back(at);   // one to come would never grow old
+            std::sort(r.won.begin(), r.won.end());
+            m.roads[static_cast<std::size_t>(map)] = r;
+        }
     } else if (tag == "deal") {
         MarketDeal d;
         if (in >> d.buyer >> d.seller >> d.item >> d.zenny >> d.time && d.item > 0 && d.item < 1261 && d.zenny > 0) m.deals.push_back(d);

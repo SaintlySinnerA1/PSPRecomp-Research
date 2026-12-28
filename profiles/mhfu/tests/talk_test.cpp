@@ -154,6 +154,68 @@ int main(int argc, char **) {
         keeper.wares = w;
         said.insert(talk_goodbye(keeper, nullptr, MarketTrade::None));
     }
+    // Today's prices: the road that is open, the one that is shut, the trader's sale; only at the stall that has it.
+    {
+        Guild g;
+        g.market.on = g.market.moves = true;
+        guild_found(g, 7u, {3, 2, 2, 2});
+        Talker keeper;
+        keeper.role = Role::Keeper;
+        keeper.wares = 0;
+        keeper.sells = true;
+        const auto at = [&](int stall, std::set<int> cheaper, std::set<int> from, bool sale = false) {
+            keeper.stall = stall;
+            keeper.shelf = stall == 1;
+            g.market.lane = {stall, sale, std::move(cheaper), std::move(from)};
+            const std::vector<std::string> lines = talk_lines(keeper, &g);
+            for (const std::string &l : lines) said.insert(l);
+            return lines;
+        };
+        for (int stall = 0; stall < 8; ++stall) {
+            g.market.ways = {};
+            const auto plain = at(stall, {}, {});
+            for (std::size_t map = 0; map < market::kMaps; ++map) {
+                const std::string where = guild_map_name(static_cast<int>(map));
+                const int m = static_cast<int>(map);
+                g.market.ways = {};
+                g.market.ways[map] = {20, -1, false};
+                check(at(stall, {m}, {}).front().find(where) != std::string::npos, "a bargain is said first");
+                g.market.ways[map] = {5, -1, false};
+                check(at(stall, {m}, {}).front() == plain.front() && at(stall, {m}, {})[1].find(where) != std::string::npos, "a little off: right after the greeting");
+                check(at(stall, {}, {m}) == plain, "nothing off a cheap thing, though a hunt was won: not a word");
+                // The player's road is said first, however busy another is.
+                g.market.ways[map] = {10, -1, true};
+                g.market.ways[(map + 1u) % market::kMaps] = {20, -1, false};
+                check(at(stall, {m, (m + 1) % 6}, {}).front().find("You cleared the road to the " + where) == 0u && has(at(stall, {m, (m + 1) % 6}, {}), guild_map_name((m + 1) % 6)), "thanks to the player, then the other");
+                g.market.ways = {};
+                check(at(stall, {}, {m}).front() == plain.front() && has(at(stall, {}, {m}), "No wagon from the " + where + " of late"), "nobody was there");
+                for (std::size_t k = 0; k < guild_targets().size(); ++k) {
+                    g.market.ways[map] = {0, static_cast<int>(k), false};
+                    const auto lines = at(stall, {}, {m});
+                    check(lines.front().find(where) != std::string::npos && lines.front().find("lost to " + guild_a(guild_targets()[k].name)) != std::string::npos, "why nothing came");
+                }
+                g.market.moves = false;
+                g.market.ways = {};
+                check(at(stall, {}, {m}) == plain, "the control");
+                g.market.moves = true;
+                g.market.lane.stall = (stall + 1) % 8;
+                check(talk_lines(keeper, &g) == plain, "another stall's keeper has not looked");
+            }
+            const auto sale = at(stall, {}, {0}, true);
+            check(sale.front() == plain.front() && sale.size() == plain.size() + 1u, "the sale, after the greeting");
+        }
+        // At the hunters' stall only the keeper's own things are meant, and the last of a thing has its reason.
+        g.market.opened = true;
+        g.market.names[700] = "Ceanataur Shell";
+        g.market.shown = {700};
+        g.market.lots = {{700, g.hunters.front().id, 9, 3, 0}};
+        g.market.percent = {{700, 125}};
+        g.market.ways[4] = {20, -1, false};
+        check(has(at(1, {4}, {}), "My own wares from there") && !has(at(1, {4}, {}), "What comes from there") && has(at(1, {4}, {}), "One Ceanataur Shell left"), "theirs have a price of their own");
+        check(!has(at(4, {4}, {}), "Ceanataur Shell left"), "said at that stall only");
+        g.market.percent = {{700, 100}};
+        check(!has(at(1, {4}, {}), "Ceanataur Shell left"), "and only when it is dearer");
+    }
     // The hunters' goods: the keeper and who brought them speak of what is there and what went.
     {
         Guild g;

@@ -37,6 +37,9 @@ constexpr int kMostWanted = 3;          // pieces on a note
 constexpr int kWantFor = 4 * 3600;      // so long a note hangs
 constexpr int kWantPays = 2;            // times what a shop pays
 constexpr int kDealEvery = 3600;        // so long after one bought something there does the next
+constexpr std::size_t kMaps = 6;        // hunt_maps()
+constexpr int kRoadFor = 150 * 60;      // so long a hunt that was won keeps a road busy
+constexpr int kRoadOff[4] = {0, 5, 10, 20};   // percent, by such hunts since the last that was lost there
 }  // namespace market
 
 // A won hunt a thing came home from. from: target * 3 + rank, as in GuildHunter::parts.
@@ -54,6 +57,20 @@ struct MarketDeal { int buyer{0}, seller{0}, item{0}, zenny{0}; long long time{0
 // note, or sold what lies there now.
 enum class MarketTrade { None, PlayerBought, PlayerSold, PlayerLeft };
 
+// The road from a hunting map: what comes along it to the lane's stalls costs less the more
+// hunts were won there of late. A hunt that is lost shuts it until somebody wins there
+// again. All of it as the village has heard it, dated by when the hunt ended.
+struct MarketRoad {
+    long long lost_at{-1};             // -1 never
+    int lost_to{-1};                   // in guild_targets()
+    long long player_at{-1};           // the player's own quest was cleared there, after that loss; -1 never
+    std::vector<long long> won;        // since that loss, the oldest first, as many as count
+};
+// The same as the stalls have it: settled when the village is loaded, and kept until the next load.
+struct MarketWay { int off{0}, lost_to{-1}; bool player{false}; };
+// What the stall that was opened last has to say of its prices; not saved.
+struct MarketLane { int stall{-1}; bool sale{false}; std::set<int> cheaper, from; };   // maps
+
 struct Market {
     bool on{false};          // PSPRECOMP_MHFU_MARKET=0 (a control) or no game: nothing is noted; not saved
     bool opened{false};
@@ -67,6 +84,11 @@ struct Market {
     std::vector<MarketDeal> deals;     // among themselves of late, the latest last
     std::map<int, std::string> names;  // the game's names of what lies there; not saved
     std::set<int> shown;               // what this player gets to see of it; not saved
+    bool moves{false};                 // prices do (mhfu_shelf.cpp); not saved
+    std::array<MarketRoad, market::kMaps> roads;
+    std::array<MarketWay, market::kMaps> ways;   // not saved
+    std::map<int, int> percent;        // of the game's price, for what lies on the counter; not saved
+    MarketLane lane;
 };
 
 // Out of the game's tables: what may lie there, and what a body gives.
@@ -101,6 +123,19 @@ int market_buy(Guild &g, int item, int number);
 // from now on, and a hunter may come to need it. The number that does.
 int market_take(Guild &g, const MarketGoods &goods, int item, int number);
 unsigned market_roll(Market &m, unsigned sides);   // its own dice
+// A hunt on that map has been told in the village; ended: when it was over.
+void market_road(Guild &g, int map, bool won, int target, long long ended);
+// The player's own quest there was cleared, and a big monster fell to the player: as good as two
+// hunts won by others, and no more on top of theirs. True if that makes things cheaper than they were.
+bool market_road_player(Guild &g, int map);
+// Of the big ones that fell on the player's quest (the game's kind: how many), since it began: those
+// that no party brought down. A party tells of its own; one that lost has left it to the player.
+int market_players_own(const Guild &g, int map, long long since, std::map<int, int> fell);
+// What a stall asks for a thing the store or the trader has for `day` zenny today and any shop
+// buys for `sells`: `off` percent less, rounded up, never more than `day`, never a gain.
+int market_lane_price(int day, int sells, int off);
+// What the counter asks for a piece: less when two lie there, more when one of them needs it.
+int market_price(const Guild &g, const MarketGoods &goods, int item);
 // What a row of the Sell list pays now: `each` while the notes want that many, else `usual`.
 // number: how many are being chosen in that row, 0 none yet. From then on its price only
 // falls: hunters come home and spend while the list is open, and nobody shall sell twenty

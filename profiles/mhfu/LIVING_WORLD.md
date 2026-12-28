@@ -415,4 +415,25 @@ may take it. They and the keeper speak of it.
 | The player cannot spoil it | `purse_test`: a player who trades each hour |
 | It is there in the game | `village_money`, `village_counter`; with `PSPRECOMP_MHFU_PURSES=0` neither |
 
-**Next:** prices on the lane that follow what is brought and what is wanted.
+## Milestone 06, fourth part: prices on the lane (2026-12-26)
+
+**Behaviour.** Each thing on the lane's stalls comes from one of the six hunting maps.
+Where the hunters won of late, a wagon gets through and it costs 5, 10 or 20% less;
+a hunt that is lost shuts the road until somebody wins there again, the player too.
+The keepers say why. They go along with the trader's half-price days. What the
+hunters sell costs more when one of them needs it and less when two lie there.
+The village's own shops, and the game's data, stay as they are.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| No price tells what the Elder has not heard | `prices_test`: 60 guilds, each party's return, and the last piece of a thing on the counter |
+| Every map is dear and cheap by turns | `prices_test`: each price on 10 to 45% of the looks, on each map |
+| Nothing can be sold at a gain | `prices_test`: never under what a shop pays |
+| What is shown is what is paid, to the last zenny | `village_prices`; with `PSPRECOMP_MHFU_LANE_PRICES=0` the game's price |
+| The player can open a road, and a party's kill is not the player's | `road_player`; `field_return`; `prices_test` |
+| The trader's half-price days hold on the lane | `village_sale`; with `PSPRECOMP_MHFU_LANE_PRICES=0` the full price |
+| Hunters get on as before | `purse_test` |
+
+**Next:** armour from the game's own recipes, counted first.

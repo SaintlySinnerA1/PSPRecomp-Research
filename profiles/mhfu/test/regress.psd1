@@ -1323,6 +1323,7 @@
             # The lane's stalls sell (LEARNINGS 2026-12-24 "The stalls are open"):
             # a word from the keeper, the store's own list with what lies on this
             # counter, a Herb for 20z, and a goodbye as the list is closed.
+            # At the game's own prices (LANE_PRICES=0; village_prices has the others).
             # Control PSPRECOMP_MHFU_VILLAGE_STALLS=0: only talk, no zenny spent.
             Name     = 'village_stall'
             Stop     = 8900
@@ -1330,10 +1331,44 @@
             Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6900:0x4000;7100:0x4000;7300:0x4000;7500:0x4000;7700:0x4000;7900:0x4000;8100:0x4000;8300:0x2000;8450:0x2000'
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_LOG_ZENNY = '1' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_LOG_ZENNY = '1'; PSPRECOMP_MHFU_LANE_PRICES = '0' }
             ShotAt   = @(7650, 8200, 8580)
             Expect   = @('stall 0 \(wares 0\) sells ([1-9]|[1-3]\d) of \d+: 163 [\s\S]*record \d+ says: [\s\S]*zenny: 257 -> 237[\s\S]*says: Thank you! Come again')
             Forbid   = @('zenny: 237 ->', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The same stall on a day without the trader's sale (day byte 0), after
+            # two hunts won in the Desert and two in the Forest and Hills: 10% off. For
+            # 257z the box gets fourteen Herbs at 18z, not one more. The keeper
+            # says first why nothing came from the Swamp.
+            # Control PSPRECOMP_MHFU_LANE_PRICES=0: twelve at 20z, 17z left.
+            Name     = 'village_prices'
+            Stop     = 8900
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6900:0x4000;7100:0x4000;7300:0x4000;7360:0x40;7420:0x40;7500:0x4000;7700:0x4000;7780:0x10;7800:0x10;7820:0x10;7840:0x10;7860:0x10;7880:0x10;7900:0x10;7920:0x10;7940:0x10;7960:0x10;7980:0x10;8000:0x10;8020:0x10;8040:0x10;8060:0x10;8080:0x10;8100:0x10;8120:0x10;8200:0x4000;8350:0x4000;8550:0x2000;8700:0x2000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_LOG_ZENNY = '1'; PSPRECOMP_MHFU_POKE = '0x44BD:00' }
+            ShotAt   = @(7650, 8190, 8580)
+            Expect   = @('the roads: Snowy Mountains -0%, Desert -10%[\s\S]*prices at stall 0: 163:20>18 [\s\S]*says: No wagon from the Swamp. The hunters lost to a Congalala there[\s\S]*zenny: 257 -> 5\D')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # The same on the trader's third day (day byte 3), when all of that day's list
+            # costs half: a Herb for 10z here too, and the keeper says so, asked again.
+            # Control PSPRECOMP_MHFU_LANE_PRICES=0: 20z.
+            Name     = 'village_sale'
+            Stop     = 9300
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6900:0x4000;7100:0x4000;7300:0x4000;7500:0x4000;7700:0x4000;7900:0x4000;8100:0x4000;8300:0x2000;8450:0x2000;8700:0x4000;8900:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_LOG_ZENNY = '1'; PSPRECOMP_MHFU_POKE = '0x44BD:03' }
+            ShotAt   = @(7650, 8200, 8580)
+            Expect   = @('prices at stall 0, her sale: 163:20>10 [\s\S]*zenny: 257 -> 247[\s\S]*says: [^\n]*(her sale today|Half price at the trader|Sale day)')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{
@@ -2124,7 +2159,24 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '4,142,500,9'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_FIELD_LOG = '60'
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26300)
-            Expect   = @('party 0 has slain a low rank Monoblos in the Desert', 'hunter \d goes back to camp from area 48, to area 143 at \(26\d\d, 2\d\d\d\)')
+            Expect   = @("the player's quest is cleared on map 1, 0 big ones, a party brought it down: no road opens by it", 'party 0 has slain a low rank Monoblos in the Desert', 'hunter \d goes back to camp from area 48, to area 143 at \(26\d\d, 2\d\d\d\)')
+            Forbid   = @('that opens the road', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The player alone fells a Monoblos (one hit) and clears the quest: the
+            # road from the Desert is open. Control: field_return, where a party
+            # fells it and tells of it: no road opens by the player.
+            Name     = 'road_player'
+            Stop     = 30000
+            FromSave = 'save_cleared36'
+            Script   = '@monoblos_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_MONSTER_HP = '60'
+                          PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26300)
+            Expect   = @("the player's quest is cleared on map 1, 1 big ones, by the player: that opens the road")
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },

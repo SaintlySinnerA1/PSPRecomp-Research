@@ -50,7 +50,7 @@ std::string without_market(const std::string &text) {
     std::string line, out;
     while (std::getline(in, line)) {
         bool ours = false;
-        for (const char *tag : {"market ", "brought ", "lot ", "sold ", "want ", "got "}) ours = ours || line.rfind(tag, 0) == 0;
+        for (const char *tag : {"market ", "brought ", "lot ", "sold ", "want ", "got ", "road "}) ours = ours || line.rfind(tag, 0) == 0;
         if (!ours) out += line + "\n";
     }
     return out;

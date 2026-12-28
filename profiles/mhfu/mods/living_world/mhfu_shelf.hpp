@@ -3,6 +3,7 @@
 // own shop list: they stand above what that stall sells, at the game's prices,
 // "x2" behind the name, and cannot be bought beyond what is there. What a hunter's note
 // asks for is worth twice as much in the Sell list there, as many as it asks for.
+// All the lane's stalls ask what the roads from the hunting maps make of the price.
 
 #include "mhfu_market.hpp"
 
@@ -21,7 +22,10 @@ void shelf_overlay_loaded(psprecomp::Runtime &rt);
 void shelf_vblank(psprecomp::Runtime &rt);
 // The stall's list opens: the goods go before its own. Every other shop's: stall -1.
 void shelf_opens(psprecomp::Runtime &rt, std::uint32_t shop, int stall, std::vector<std::uint16_t> &stock);
-void shelf_shown(std::uint32_t list);   // where that list was written; the shop sells from it now
+// Where that list was written: the shop sells from it now, at our prices. half: what the trader
+// with the big pack has at half price today.
+void shelf_shown(const psprecomp::GuestMemory &m, std::uint32_t list, int stall, const std::vector<std::uint16_t> &stock, const std::vector<std::uint16_t> &half);
+void shelf_memory_gone();               // the mods' memory was given back
 MarketTrade shelf_closes();             // what was done there last
 
 }  // namespace mhfu

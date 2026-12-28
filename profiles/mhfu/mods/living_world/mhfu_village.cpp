@@ -4474,6 +4474,7 @@ Talker talker(const Actor &a) {
     t.gear = a.gear;
     t.look = a.look;
     t.wares = a.home == 9 && a.stall >= 0 ? lane_wares(a.stall) : -1;
+    t.stall = t.wares >= 0 ? a.stall : -1;
     t.sells = t.wares >= 0 && stalls_sell();
     t.shelf = t.sells && a.stall == kShelfStall;
     t.soaked = a.been;
@@ -4604,12 +4605,15 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     std::vector<std::uint16_t> goods;   // the hunters'
     shelf_opens(rt, shop, a == nullptr ? -1 : a->stall, goods);
     if (a == nullptr) return;
-    std::vector<std::uint16_t> offer;
+    std::vector<std::uint16_t> offer, half;   // half: at half price today, with the trader (0x09A7FDD8)
     read_stock(m, m.load32(shop + 0x14u), offer);
     const std::vector<std::uint32_t> people = village_people(m);
     if (std::any_of(people.begin(), people.end(), [&](std::uint32_t npc) { return m.load8(npc + kNpcNumber) == kTypeTrader; })) {
         const std::uint32_t day = m.load8(m.load32(0x089CC558u) + 0x44BDu);
-        read_stock(m, m.load32(kTraderLists + 4u * (day < 5u ? day : 1u)), offer);
+        std::vector<std::uint16_t> hers;
+        read_stock(m, m.load32(kTraderLists + 4u * (day < 5u ? day : 1u)), hers);
+        offer.insert(offer.end(), hers.begin(), hers.end());
+        if (day == 3u || day == 4u) half = hers;
     }
     const int wares = lane_wares(a->stall);
     std::vector<std::uint16_t> stock = stall_stock(wares, offer);
@@ -4623,7 +4627,7 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
         if (i < stock.size()) items += " " + std::to_string(stock[i]);
     }
     m.store32(shop + 0x14u, g_stock_memory);
-    shelf_shown(g_stock_memory);
+    shelf_shown(m, g_stock_memory, a->stall, stock, half);
     std::fprintf(stderr, "[village] vblank=%llu stall %d (wares %d) sells %zu of %zu:%s\n", static_cast<unsigned long long>(g_vblank), a->stall, wares, stock.size(), offer.size(), items.c_str());
 }
 
@@ -4709,7 +4713,7 @@ void install_talk_hook(psprecomp::Runtime &rt) {
     if (g_show_text == nullptr) { std::fprintf(stderr, "[village] no talk: the message window is not where it was\n"); return; }
     rt.register_function(kShowText, &show_text_hook, "mhfu_show_text_hook");
     rt.set_guest_hook(kShowText, true);
-    vcs::lua_console_on_reset([] { g_line_memory = 0u; g_stock_memory = 0u; });   // a console reset frees mod memory
+    vcs::lua_console_on_reset([] { g_line_memory = 0u; g_stock_memory = 0u; shelf_memory_gone(); });   // a console reset frees mod memory
 }
 
 void install_village_hooks(psprecomp::Runtime &rt) {
