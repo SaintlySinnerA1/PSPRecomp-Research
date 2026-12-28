@@ -967,8 +967,16 @@ bool open_atrac_decoder(AtracContextState &state) {
         seek = state.header.total_samples;
     }
     if (!state.decoder.open(state.source_path, state.header.sample_rate,
-                            kAtracOutputChannels, seek))
+                            kAtracOutputChannels, seek)) {
+        // Said once a track, without a switch: MHFU went for weeks without its
+        // music because the decoder was missing and nothing reported it.
+        static std::unordered_set<std::string> reported;
+        if (reported.insert(state.source_path.string()).second)
+            std::cerr << "[atrac] cannot decode " << state.source_path.filename().string()
+                      << (state.header.atrac3plus ? " (ATRAC3+)" : " (ATRAC3)")
+                      << ": it stays silent\n";
         return false;
+    }
     state.decoder_eof = false;
     if (std::getenv("PSPRECOMP_ATRAC_DIAG") != nullptr)
         std::cerr << "[atrac] decoder opened id-source=\"" << state.source_path.string()
