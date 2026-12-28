@@ -11,8 +11,8 @@ Menu, MODS**, where each is Active or Inactive.
 Beside the built game each has a folder of the same name, `mods/<id>/`, with
 its `mod.ini` (`active = yes` or `no`) and its own settings. Take the folder
 away and the mod is not installed. The code is compiled into the game: these
-folders switch it, they do not carry it. Lua mods go beside them (a folder with
-a `mod.lua`; the console's `mods` lists those).
+folders switch it, they do not carry it. Lua mods (a folder with a `mod.lua`)
+do not run in this game yet; in Coded Arms they do.
 
 The list of mods and the switches each sets: `../host/mhfu_mods_rules.cpp`.
 The page: `../host/mhfu_mods_menu.cpp`. Used by both mods and so in

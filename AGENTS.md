@@ -46,6 +46,7 @@ Then read in this order:
 1. [docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md): what breaks when bringing up a game, and the fix (symptom → cause → fix). **Search it for the exact error text first.**
 2. [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md): the `PSPRECOMP_*` switches for testing and debugging. All 187 are listed in [docs/env_switches.tsv](docs/env_switches.tsv).
 2b. [docs/REFERENCES.md](docs/REFERENCES.md): outside PSP knowledge (pspsdk, uOFW, VFPU manual, hardware docs, PPSSPP) by subject, kept in a local library built by `tools/refs/fetch_refs.sh`. **Look things up there before guessing how the PSP behaves.**
+2c. [docs/PROJECT.md](docs/PROJECT.md): who makes this and how, the limits, the goals and the plan. [docs/GALLERY.md](docs/GALLERY.md): the pictures and clips.
 3. [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are. Check it before "fixing" something that looks odd.
 4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PROFILE_GUIDE.md](docs/PROFILE_GUIDE.md), [docs/SOURCE_PROVENANCE.md](docs/SOURCE_PROVENANCE.md): framework structure and rules.
 5. Each game has two files of its own:
@@ -68,7 +69,7 @@ Machine-readable data:
 
 ## Hard rules
 
-- **Never commit game data:** discs, BOOT.BIN, generated C++ (it is a translation of the game's code), extracted files, overlays, movies, saves, screenshots of the game (except small evidence shots in `docs/evidence/`, listed in its README), RAM dumps. Other games' files that mods import (Dragon Age models, for example) are game data too. Workspaces live outside the repo (we use `C:/dev/<game>/`).
+- **Never commit game data:** discs, BOOT.BIN, generated C++ (it is a translation of the game's code), extracted files, overlays, movies, saves, screenshots of the game (except small evidence shots and short silent clips in `docs/evidence/`, listed in its README, which has the limits), RAM dumps. Other games' files that mods import (Dragon Age models, for example) are game data too. Workspaces live outside the repo (we use `C:/dev/<game>/`).
 - **Third-party code:**
   - GPL projects (PPSSPP, MHForever, FreedomUniteRecomp) are **references only**: read them to learn behaviour, never copy code. NID names and hardware facts are fine.
   - MIT code may be borrowed with credit in the profile's third-party notes.

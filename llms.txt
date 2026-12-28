@@ -9,6 +9,9 @@
 - [docs/FRAMEWORK.md](docs/FRAMEWORK.md): layers, the game adapter, what is shared and what is per game
 - [docs/STANDARDS.md](docs/STANDARDS.md): units, axes, asset formats, skeleton names, capability names
 - [CONTRIBUTING.md](CONTRIBUTING.md): what never goes in, how work is done
+- [docs/PROJECT.md](docs/PROJECT.md): who makes this and how, limitations, goals, plan
+- [docs/GALLERY.md](docs/GALLERY.md): pictures and clips
+- [docs/YOUR_FIRST_MOD.md](docs/YOUR_FIRST_MOD.md): a first Lua mod for Coded Arms, in 40 lines
 
 ## Porting and debugging
 

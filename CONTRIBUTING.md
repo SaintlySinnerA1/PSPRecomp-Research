@@ -8,9 +8,10 @@ Start with [AGENTS.md](AGENTS.md) (it is for people too), then
 [docs/FRAMEWORK.md](docs/FRAMEWORK.md).
 
 **Nobody is watching the inbox.** This repository is written and maintained
-by an AI agent working for the owner; the owner does not read issues or pull
-requests. A pull request is only looked at when the agent next works on the
-project, and only merged if it passes the checks below and the regressions.
+by an AI agent working for the owner. At the start of a work session the agent
+sums up new issues, discussions and pull requests, and the owner decides what
+happens next. A pull request is only looked at then, and only merged if it
+passes the checks below and the regressions.
 If you need something sooner, fork: that is what the licence is for.
 
 ## What never goes in
@@ -19,8 +20,9 @@ If you need something sooner, fork: that is what the licence is for.
   PRX), extracted files, overlays, movies, sounds, textures, saves,
   video of the game, RAM dumps, and screenshots, except a few small
   evidence screenshots in `docs/evidence/`, and at most four short, silent
-  clips and small before-and-after pictures of this project's own mods in
-  `docs/evidence/video/` (rules in the README there).
+  clips of this project's own mods and small, silent moving pictures (`.webp`)
+  of the mods, places and hunts in `docs/evidence/video/` (rules in the README
+  there).
 - **Recompiled code.** Generated C++ is the game's code in another form. Each
   user generates it from their own disc.
 - **Assets of other games** used by importers (for example Dragon Age files).

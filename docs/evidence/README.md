@@ -1,6 +1,6 @@
 # Evidence screenshots
 
-Screenshots kept as proof of claims in the README and the journals. Each one
+Screenshots kept as proof of claims in the README, the [gallery](../GALLERY.md) and the journals. Each one
 was taken automatically by a scripted test run (`tools/test/run_game.ps1`)
 at a fixed frame (vblank), then shrunk to the PSP's 480×272 with
 `tools/test/shrink_png.js`. Runs are deterministic: the same build and
@@ -14,8 +14,8 @@ not scripted test frames. The later JPEGs of Monster Hunter keep a larger size.
 Rules (enforced by `tools/publish_check.js`): only here, at most 300 KB each,
 each listed below. In `video/` at most four short clips of this project's own
 mods: silent, at most 9 MB each, with a moving preview of at most 4 MB, and
-moving before-and-after pictures made of two such pictures, as small. No
-other video, no asset dumps, no full-size captures. Game
+moving before-and-after pictures as small, and short moving pictures
+(`.webp`, at most 4 MB) of places and hunts. No other video, no asset dumps, no full-size captures. Game
 images belong to their publishers and are shown only to document what this
 project's code does.
 
@@ -31,6 +31,27 @@ not play the mp4 files on their page: "View raw" there downloads them.
 | <a href="video/hall_camera.mp4"><img src="video/hall_camera.webp" alt="The Guild Hall with a turning camera" width="400"></a><br>[`video/hall_camera.mp4`](video/hall_camera.mp4) (preview: `video/hall_camera.webp`) | `film_hall`, 6,560 to 8,060 | The Guild Hall with the free camera turned a full circle, its crowd from `PSPRECOMP_MHFU_VILLAGE=1` (seed 1) |
 | <a href="video/dragon_fight.mp4"><img src="video/dragon_fight.webp" alt="The High Dragon fights in Coded Arms" width="400"></a><br>[`video/dragon_fight.mp4`](video/dragon_fight.mp4) (preview: `video/dragon_fight.webp`) | `film_dragon6` (Coded Arms) | Dragon Age's High Dragon fights soldiers inside Coded Arms, then breathes fire at the player, who shoots back. The `dao_dragon` mod, in a copy with a film camera: it places and turns the player, the dragon and the soldiers act by themselves |
 | <a href="video/horde_battle.mp4"><img src="video/horde_battle.webp" alt="Soldiers against darkspawn in Coded Arms" width="400"></a><br>[`video/horde_battle.mp4`](video/horde_battle.mp4) (preview: `video/horde_battle.webp`) | `film_horde5` (Coded Arms), 4,946 to 5,870 | Ferelden soldiers against a darkspawn horde, about 230 fighters at the start, each choosing its own opponent. Same mod, same kind of film camera |
+
+## Moving pictures
+
+Made on 2026-12-28 from the scenes named, every other frame the game drew saved,
+with a camera of our own on a fixed path (`PSPRECOMP_MHFU_VIEWS`) except on the
+hunts. No sound. Living World on. Most names, marks and icons over people's heads are
+turned off for the film; a few of the game's own still show. Where "Before" and
+"After" stand in the corner, two runs of one script are joined, the first with the
+mods, or the switch named in the row, off.
+
+| Picture | Scene | Shows |
+|---|---|---|
+| <img src="video/trailer.webp" alt="Trailer" width="320"><br>`video/trailer.webp` | the scenes below, and the village street | Half a minute of them all: the lower lane, the street, the Guild Hall, the Kitchen, the house, the Farm and two hunts |
+| <img src="video/ba_hall_room.webp" alt="The Guild Hall, before and after" width="320"><br>`video/ba_hall_room.webp` | the Guild Hall | Its crowd and firelight, looking towards the fireplace. Before: mods off |
+| <img src="video/ba_kitchen_wall.webp" alt="The Felyne Kitchen's fourth wall, before and after" width="320"><br>`video/ba_kitchen_wall.webp` | `kitchen_orbit` | The side the PSP's camera stood on: open and black before (`PSPRECOMP_MHFU_MAP_LOOK=0`), a wall with a door and windows after |
+| <img src="video/kitchen.webp" alt="The Felyne Kitchen" width="320"><br>`video/kitchen.webp` | `kitchen_orbit` | The Felyne Kitchen |
+| <img src="video/dining_room.webp" alt="The dining room" width="320"><br>`video/dining_room.webp` | the Guild Hall | The dining room the mod adds, with hunters and the hearth |
+| <img src="video/farm.webp" alt="Pokke Farm" width="320"><br>`video/farm.webp` | the Farm | Pokke Farm by day |
+| <img src="video/farm_cave.webp" alt="The cave with the great sword" width="320"><br>`video/farm_cave.webp` | `farm_cave` | The way in to the great sword |
+| <img src="video/hunt_jungle.webp" alt="A hunt in the Jungle" width="320"><br>`video/hunt_jungle.webp` | a hunt in the Jungle | A party of the village's hunters and the monster, both put there by the test, with the player among them |
+| <img src="video/hunt_mountains.webp" alt="A hunt in the Snowy Mountains" width="320"><br>`video/hunt_mountains.webp` | a hunt in the Snowy Mountains | The village's hunters by the lake (placed by the test) |
 
 ## Before and after
 
@@ -50,7 +71,6 @@ own camera would.
 | <img src="video/ba_pokke_hollow.webp" alt="The hollow, before and after" width="320"><br>`video/ba_pokke_hollow.webp` | `ba_off` and `ba_on`, 4,656, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12100, 700, 14500) towards (13800, -600, 13200) | The hollow below the lane. Before: mods off |
 | <img src="video/ba_pokke_backs.webp" alt="The cliff by the Farm Lift, before and after" width="320"><br>`video/ba_pokke_backs.webp` | `bb_off` and `bb_on`, 4,836, a test eye (`PSPRECOMP_MHFU_VIEWS`) at (12900, 200, 10200) towards (12800, -120, 11055) | The cliff by the Farm Lift: the bridge to the lane, guard rails, and land and sky behind. Before: mods off |
 | <img src="video/ba_pokke_crowd.webp" alt="The plaza, before and after" width="320"><br>`video/ba_pokke_crowd.webp` | `village_crowd`, 9,400 | The plaza. Before: `PSPRECOMP_MHFU_VILLAGE=0` and `_MAP_LOOK=0`; after with the Living World, its light too |
-| <img src="video/ba_hall_room.webp" alt="The Guild Hall, before and after" width="320"><br>`video/ba_hall_room.webp` | `hall_doorway`, 6,200 | The side of the Guild Hall where the PSP's camera stood, with the view turned round: open and dark before (mods off, light too), the way into the dining room after |
 | <img src="video/ba_light_pokke.webp" alt="Light in Pokke, before and after" width="320"><br>`video/ba_light_pokke.webp` | `sun_shadows` with the view at rest, 4,600 | The game's look and the mod's light, with the sun's shadows, of one moment |
 | <img src="video/ba_light_desert.webp" alt="Light in the Desert, before and after" width="320"><br>`video/ba_light_desert.webp` | `sun_hunt`, 25,200 | The same in the Desert |
 | <img src="video/ba_light_forest.webp" alt="Light in the Great Forest, before and after" width="320"><br>`video/ba_light_forest.webp` | `field_hypnoc`, 20,000 | The same in the Great Forest, by day, with hunters of the village after a Hypnocatrice (no sun's shadows there) |
@@ -110,6 +130,9 @@ Build: commit 98468e7 unless noted. Scenarios: `profiles/mhfu/test/regress.psd1`
 | <a href="mhfu/pokke_hot_spring_pool.jpg"><img src="mhfu/pokke_hot_spring_pool.jpg" alt="Pokke hot spring pool" width="320"></a><br>`mhfu/pokke_hot_spring_pool.jpg` | `village_bath`, 7,290 (build of 2026-12-22) | The hunter and two bathers in the first pool. The water and steam are the game's own materials |
 | <a href="mhfu/pokke_stair_springs.jpg"><img src="mhfu/pokke_stair_springs.jpg" alt="Pokke stair springs" width="320"></a><br>`mhfu/pokke_stair_springs.jpg` | run `cc_a`, 7,050 (build of 2026-12-22) | Stone basins of hot water step down beside a staircase into a stream; two visitors sit in them, a keepsake stall stands above |
 | <a href="mhfu/pokke_great_steps.jpg"><img src="mhfu/pokke_great_steps.jpg" alt="Pokke great steps" width="320"></a><br>`mhfu/pokke_great_steps.jpg` | run `film_tour3`, about 7,640 (build of 2026-12-22) | The great steps: a stone stairway down to the hot springs, stalls and visitors on the landings on one side, big pools on their own terraces on the other |
+| <a href="mhfu/story_tigrex.jpg"><img src="mhfu/story_tigrex.jpg" alt="A hunter talks about a Tigrex" width="320"></a><br>`mhfu/story_tigrex.jpg` | `hall_talk`, 7,600 (build of 2026-12-28) | Piers in the Guild Hall, about the hunt the simulation sent them on |
+| <a href="mhfu/story_wagon.jpg"><img src="mhfu/story_wagon.jpg" alt="Herbs for 19z at a stall" width="320"></a><br>`mhfu/story_wagon.jpg` | `village_prices`, 8,190 (build of 2026-12-28) | A Herb for 19z instead of 20z after the hunters' win in the Forest and Hills |
+| <a href="mhfu/story_fangs.jpg"><img src="mhfu/story_fangs.jpg" alt="Congalala Fangs for 1540z" width="320"></a><br>`mhfu/story_fangs.jpg` | `village_wanted`, 7,000 (build of 2026-12-28) | A hunter pays double for a part they need (the five fangs were put in the pouch by the test) |
 | <a href="mhfu/gallery_movies.jpg"><img src="mhfu/gallery_movies.jpg" alt="gallery movies" width="320"></a><br>`mhfu/gallery_movies.jpg` | `gall_all` | Gallery entries from a late save: PMF movies (top left two, bottom row) and in-engine Ecology scenes |
 | <a href="mhfu/gather_tools.jpg"><img src="mhfu/gather_tools.jpg" alt="gather tools" width="320"></a><br>`mhfu/gather_tools.jpg` | `snow_m2`, `snow_bug2`, `det_x` | Mining (Iron Ore, pickaxe), bug catching (Bitterbug, Royal Rhino, bugnet) and fishing (cast, hook, "You caught a Bomb Arrowana") in the Snowy Mountains |
 | <a href="mhfu/aim_bow.jpg"><img src="mhfu/aim_bow.jpg" alt="aim bow" width="320"></a><br>`mhfu/aim_bow.jpg` | `aim_bow_a` | The ranged aim bot: a bow (Hunter's Bow I) held on a Popo every frame by `aim_at`, arrows landing from one spot (`PSPRECOMP_HUNT_AIM`) |
@@ -123,6 +146,7 @@ Build: commit 98468e7. Scenarios: `profiles/codedarms/test/regress.psd1`.
 |---|---|---|
 | <a href="codedarms/training_2000_menu.png"><img src="codedarms/training_2000_menu.png" alt="training 2000 menu" width="320"></a><br>`codedarms/training_2000_menu.png` | `training`, 2,000 | Save loaded; the Sector 00 Training briefing before the level loads |
 | <a href="codedarms/training_6400_in_level.png"><img src="codedarms/training_6400_in_level.png" alt="training 6400 in level" width="320"></a><br>`codedarms/training_6400_in_level.png` | `training`, 6,400 | In the training level after the Lua probe spawned enemies and the scripted walk |
+| <a href="codedarms/fireworks.jpg"><img src="codedarms/fireworks.jpg" alt="fireworks" width="320"></a><br>`codedarms/fireworks.jpg` | run `fireworks`, 4,600 (2026-12-28) | The `fireworks` mod ([a first mod](../YOUR_FIRST_MOD.md)) in the training level. The same run without the command shows no sparks |
 
 ## Coded Arms × Dragon Age: Origins (crossover mods)
 

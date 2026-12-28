@@ -95,7 +95,7 @@ registers it before the runtime starts. It has three parts:
 
 Coded Arms implements most of it already (its addresses were found in the
 port); MHFU starts with camera, player position and overlays. A capability a
-game does not have yet is simply absent: mods check `game.has("health")`.
+game does not have yet is simply absent: mods will check `game.has("health")` (planned, not in Lua yet).
 
 ## 4. What is shared and what is per game
 

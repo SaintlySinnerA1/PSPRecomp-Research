@@ -30,8 +30,8 @@ not guessed, and recorded with how it was measured:
 | Dragon Age: Origins (asset source) | 1 | +Z | file format (converted (x, y, z) → (−x, z, y)) |
 
 **Lua:** functions that existed before this standard take game units and stay
-as they are (`inst:draw(x, y, z, ...)`, `render.box`). New code reads
-`game.units_per_metre()` instead of hard-coding a number, so the same mod
+as they are (`inst:draw(x, y, z, ...)`, `render.box`). New code will read
+`game.units_per_metre()` (planned, not in Lua yet) instead of hard-coding a number, so the same mod
 scales correctly in every game. Functions added from now on take metres
 (planned: a `world.*` table that converts at the boundary).
 
@@ -84,7 +84,7 @@ from the game's collision per area, for mod AI and for the test autopilot.
 **Entities** have: `id`, position, yaw, velocity, health / max health, team,
 alive. The player is entity 0.
 
-**Capabilities** (a mod checks `game.has(name)` before using one):
+**Capabilities** (a mod will check `game.has(name)` before using one; planned, not in Lua yet):
 
 | Capability | Gives |
 |---|---|
@@ -116,6 +116,6 @@ alive. The player is entity 0.
 ## 7. Versioning and evidence
 
 - The adapter interface carries a version number; a mod can ask for a minimum
-  (`game.sdk_version()`).
+  (`game.sdk_version()`; planned, not in Lua yet).
 - Claims in journals and docs say how they were verified: **built**,
   **booted**, **scripted run with screenshots**, or **played by a person**.

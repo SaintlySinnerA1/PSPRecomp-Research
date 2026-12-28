@@ -4,7 +4,7 @@ The goal: the whole game playable natively, start to finish, as on a PSP.
 This is the checklist; the journal ([LEARNINGS.md](LEARNINGS.md)) says how
 each item was done. Keep it current.
 
-✅ verified (test or played) · 🟡 partly works / open bug · ⬜ not checked yet · ➖ out of scope for now
+✅ verified (test or played) · 🟡 partly works / open bug · ❌ does not work · ⬜ not checked yet · ➖ out of scope for now
 
 "Verified" means a scripted regression (`test/regress.psd1`) where possible.
 Some items (feel, long play sessions) need a person to play.
@@ -58,8 +58,9 @@ Some items (feel, long play sessions) need a person to play.
 | 3D rendering, HUD | ✅ | |
 | Translucent overlays (dialog dimmer) | ✅ | DX12 blended with rounded alpha; fixed 2026-12-10 |
 | Minimap area shapes on a hunt | ✅ | `quest1` shot 18,270; fixed by the DX12 alpha fix (2026-12-10) |
-| Cutscenes / movies | ✅ | intro movie (`movie_0030.PMF`) plays all 1,890 frames with its sound (recorded at real speed, 2026-12-15). From a late save the Gallery has 17 entries and all play: 8 are PMF movies (002e, 002f, 0032, 0033, 0035, 0036, 0038, 0039) and 9 are in-engine Ecology scenes (run `gall_all`, 2026-12-15). In-engine story cutscenes play after quests. Seven PMF files (0031, 0034, 0037, 003a-003e) were not reached; they use the same decoder |
-| Music and sound effects | ✅ | the game mixes and the host plays them (real-time capture ~−20 dB, 2026-12-10). A village recording was listened to by a person: "sounds like the PSP" (2026-12-15). Test runs need `PSPRECOMP_FRAME_LIMIT=1` for audio |
+| Cutscenes / movies | ✅ | intro movie (`movie_0030.PMF`) plays all 1,890 frames with its sound (recorded at real speed, 2026-12-15). From a late save the Gallery has 17 entries and all play: 8 are PMF movies (002e, 002f, 0032, 0033, 0035, 0036, 0038, 0039) and 9 are in-engine Ecology scenes (run `gall_all`, 2026-12-15). In-engine story cutscenes play after quests. Eight PMF files (0031, 0034, 0037, 003a-003e) were not reached; they use the same decoder |
+| Background music | ❌ | silent in every place (found 2026-12-28): the tracks are ATRAC3, and the FFmpeg we ship decodes only ATRAC3+. LEARNINGS "The music has never played" |
+| Sound effects and movie sound | ✅ | the game mixes and the host plays them (real-time capture ~−20 dB, 2026-12-10). A village recording was listened to by a person: "sounds like the PSP" (2026-12-15). Test runs need `PSPRECOMP_FRAME_LIMIT=1` for audio |
 | Steady frame rate (game runs at 30 fps) | ✅ | realtime-speed diag: median 100%, min 96.7% (2026-12-10). A person watched many test runs and saw no stutter (2026-12-15) |
 
 ## 6. PC comforts

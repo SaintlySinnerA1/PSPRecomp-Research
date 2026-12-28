@@ -15,6 +15,8 @@ More about this game:
 
 ## Build
 
+The commands below run from your workspace folder and expect this repository in a folder called `PSPRecomp` inside it: `git clone https://github.com/SaintlySinnerA1/PSPRecomp-Research PSPRecomp`.
+
 The paths are examples; any directory outside the repo works. You need llvm-mingw, CMake, Ninja and Node.js on `PATH`.
 
 ```bash
