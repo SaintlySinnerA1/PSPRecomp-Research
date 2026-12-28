@@ -6550,9 +6550,9 @@ Found while taking before-and-after pictures: from inside the Guild Hall, the wa
   so every such ball lay by the map's corner (0, 0, 0). Whether a piece was drawn hung on whether the camera looked away from that corner. From the hall that took 38 of 57 pieces at one step of the
   camera. In the village it changed next to nothing (one picture of 52, and that by 0.3%, on a walk to the hot springs with the view turning).
 - **A sign of such a fault:** many pieces go at one step. With the right balls they come and go one by one, and fewer are drawn where they are truly out of view (17 for 55 on coming in).
-- **Open: the camera's walls depend on what is in view.** `stage_blocks` (`mhfu_camera.cpp`) reads the stage's triangles from the model in memory, where a piece left out has no triangles: 36,804 of 165,095
+- **Kept so: the camera's walls depend on what is in view.** `stage_blocks` (`mhfu_camera.cpp`) reads the stage's triangles from the model in memory, where a piece left out has no triangles: 36,804 of 165,095
   in the lane. The camera so goes through most of the lane's houses, which then turn see-through, where it would stop at them. With all of them (`PSPRECOMP_MHFU_MAP_CULL=0`) it was pushed close to the hunter
-  in several of the same 52 pictures. Which feels better is the owner's to say.
+  in several of the same 52 pictures. The owner chose to leave it (2026-12-28).
 
 ## 2026-12-28: The Great Forest
 
