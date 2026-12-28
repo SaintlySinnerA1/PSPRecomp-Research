@@ -1,7 +1,10 @@
 #pragma once
 // The hunters' goods (mhfu_market.hpp) on a stall of the Lower Lane, in the game's
 // own shop list: they stand above what that stall sells, at the game's prices,
-// "x2" behind the name, and cannot be bought beyond what is there.
+// "x2" behind the name, and cannot be bought beyond what is there. What a hunter's note
+// asks for is worth twice as much in the Sell list there, as many as it asks for.
+
+#include "mhfu_market.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -19,6 +22,6 @@ void shelf_vblank(psprecomp::Runtime &rt);
 // The stall's list opens: the goods go before its own. Every other shop's: stall -1.
 void shelf_opens(psprecomp::Runtime &rt, std::uint32_t shop, int stall, std::vector<std::uint16_t> &stock);
 void shelf_shown(std::uint32_t list);   // where that list was written; the shop sells from it now
-bool shelf_closes();                    // whether anything of theirs was sold
+MarketTrade shelf_closes();             // what was done there last
 
 }  // namespace mhfu

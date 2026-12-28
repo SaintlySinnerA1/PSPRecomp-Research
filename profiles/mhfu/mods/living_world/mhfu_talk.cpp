@@ -46,16 +46,31 @@ std::string hunter_called(const Guild &g, int id) {
     for (const GuildHunter &h : g.hunters) if (h.id == id) return h.name;
     return "";
 }
-// What the keeper has to say of the hunters' goods.
-void shelf_lines(std::vector<std::string> &out, const Guild &g) {
+// What the keeper has to say of the hunters' goods; how many of the lines are news.
+std::size_t shelf_lines(std::vector<std::string> &out, const Guild &g) {
     const Market &m = g.market;
-    const auto newest = std::find_if(m.lots.rbegin(), m.lots.rend(), [&](const MarketLot &l) { return l.from >= 0 && m.shown.count(l.item) != 0u; });
+    std::vector<std::string> notes;
+    for (const MarketWant &w : market_notes(g))
+        if (const std::string who = hunter_called(g, w.hunter), what = thing(g, w.item); !who.empty() && !what.empty())
+            notes.push_back(who + " is looking for " + what + " and pays " + std::to_string(w.each) + "z for one. Sell it to me, I'll pass it on.");
+    if (!notes.empty()) out.push_back(notes.front());
+    if (!m.deals.empty() && g.time - m.deals.back().time < market::kThanked) {
+        const MarketDeal &d = m.deals.back();
+        if (const std::string who = hunter_called(g, d.buyer), what = thing(g, d.item); !who.empty() && !what.empty())
+            out.push_back(who + " was here and took " + guild_a(what) + (d.seller == 0 ? ". One of yours, I think! It's for a set of armor." : " for " + std::to_string(d.zenny) + "z. It's for a set of armor."));
+    }
+    if (const auto yours = std::find_if(m.lots.rbegin(), m.lots.rend(), [&](const MarketLot &l) { return l.hunter == 0 && m.shown.count(l.item) != 0u; }); yours != m.lots.rend())
+        if (const std::string what = thing(g, yours->item); !what.empty()) out.push_back("That " + what + " you sold me? It's on the counter. Somebody will be glad of it.");
+    const std::size_t news = out.size();
+    if (!notes.empty()) out.insert(out.end(), notes.begin() + 1, notes.end());
+    const auto newest = std::find_if(m.lots.rbegin(), m.lots.rend(), [&](const MarketLot &l) { return l.from >= 0 && l.hunter != 0 && m.shown.count(l.item) != 0u; });
     if (newest != m.lots.rend()) {
         const std::string who = hunter_called(g, newest->hunter), what = thing(g, newest->item);
         if (!who.empty()) out.push_back(who + " leaves me a thing or two after a hunt. Every zenny goes to the hunter.");
         if (!who.empty() && !what.empty()) out.push_back("That " + what + "? " + who + " carved it off " + guild_a(monster(newest->from / 3)) + " in the " + guild_map_name(newest->map) + ".");
     } else if (m.lots.empty() && !m.sold.empty()) out.push_back("The hunters' things are sold out! Once they win again, they'll bring me more.");
     else if (m.opened) out.push_back("The hunters bring me what they can spare. Not much today, I'm afraid.");
+    return news;
 }
 
 void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g, const GuildHunter &h) {
@@ -72,6 +87,32 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
     if (const MarketSale *s = sale_of(g, h.id))
         if (const std::string what = thing(g, s->item); !what.empty())
             out.push_back(one_of(h, {"You bought my " + what + "? Every zenny goes into my gear. Thank you!", "So it was you who took that " + what + ". Use it well, will you?", "My " + what + " is sold! That's one step closer to better armor."}));
+    // What the player sold it, and what it still looks for.
+    for (auto s = g.market.got.rbegin(); s != g.market.got.rend(); ++s)
+        if (s->hunter == h.id && g.time - s->time < market::kThanked && h.set_at < s->time && !thing(g, s->item).empty()) {   // until it is made
+            out.push_back(one_of(h, {"That " + thing(g, s->item) + " you sold me is at the smith's already. My new armor is coming along!", "You had just the " + thing(g, s->item) + " I needed! The smith is happy, and so am I."}));
+            break;
+        }
+    // What they sell each other.
+    for (auto d = g.market.deals.rbegin(); d != g.market.deals.rend(); ++d) {
+        const std::string what = thing(g, d->item);
+        if (g.time - d->time >= market::kThanked || what.empty()) continue;
+        if (d->buyer == h.id && h.set_at < d->time) {   // until it is made
+            const std::string from = hunter_called(g, d->seller);
+            out.push_back("I found " + guild_a(what) + " at the stall by the bridge! " + (d->seller == 0 ? "Somebody must have sold it there. Lucky me!" : from.empty() ? "Just what my armor needs." : "It was " + from + "'s. Just what my armor needs."));
+            break;
+        }
+        if (const std::string who = hunter_called(g, d->buyer); d->seller == h.id && !who.empty()) {
+            out.push_back(who + " bought my " + what + " at the stall. Good to know where it goes!");
+            break;
+        }
+    }
+    // It could not pay for all it took along, on the hunt it is back from.
+    if (h.guild_paid >= 0 && h.guild_paid == p->hunt.started && p->state != PartyState::Out && g.time - h.guild_paid < 7200)
+        out.push_back(one_of(h, {"My zenny didn't stretch to everything for the last hunt. The Guild paid the rest. I'll make it up to them!", "I came up short before the last hunt. Good thing the Guild helps out with supplies."}));
+    for (const MarketWant &w : market_notes(g))
+        if (w.hunter == h.id && !thing(g, w.item).empty())
+            out.push_back(std::string("I'm saving up for ") + guild_targets()[static_cast<std::size_t>(w.from / 3)].armour + " armor. Got any " + thing(g, w.item) + "? Leave it at the stall by the bridge, I pay double!");
     // The player was there.
     if (fresh && last.caught)
         out.push_back(one_of(h, {"You caught that " + name + " alive! We softened it up for you, eh?", "A whiff of that bomb and the " + name + " was snoring! Teach me that some time.", "A capture! And I was ready to swing again. That was your " + name + ", friend."}));
@@ -195,6 +236,7 @@ void rumours(std::vector<std::string> &out, const Guild &g) {
 
 std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
     std::vector<std::string> out;
+    std::size_t news = 0u;   // of the counter
     if (t.role == Role::Hunter) {
         if (g != nullptr) for (const GuildHunter &h : g->hunters) if (h.id == t.hunter) hunter_lines(out, t, *g, h);
         if (out.empty()) {
@@ -213,7 +255,7 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         else out.push_back("Steam, snow, and something hot to eat. Can you think of anything better?");
         if (t.shelf && g != nullptr && g->market.on) {
             std::vector<std::string> goods;
-            shelf_lines(goods, *g);
+            news = shelf_lines(goods, *g);
             out.insert(out.begin(), goods.begin(), goods.end());
         }
         if (!t.sells) out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
@@ -265,15 +307,18 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         break;
     }
     // News first when there is any, then their own; who works or bathes the
-    // other way round.
+    // other way round, and the keeper after what is new on the counter.
     std::vector<std::string> heard;
     if (g != nullptr) rumours(heard, *g);
-    out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + 1, heard.begin(), heard.end());
+    out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + static_cast<std::ptrdiff_t>(std::max<std::size_t>(news, 1u)), heard.begin(), heard.end());
     return out;
 }
 
-std::string talk_goodbye(const Talker &who, const Guild *g, bool sold) {
-    if (who.shelf && sold && g != nullptr && !g->market.sold.empty())
+std::string talk_goodbye(const Talker &who, const Guild *g, MarketTrade trade) {
+    if (who.shelf && trade == MarketTrade::PlayerSold && g != nullptr && !g->market.got.empty())
+        if (const std::string name = hunter_called(*g, g->market.got.back().hunter); !name.empty()) return name + " has been waiting for that! I'll pass it on right away.";
+    if (who.shelf && trade == MarketTrade::PlayerLeft) return "I'll put that on the counter. Our hunters look here first, you know!";
+    if (who.shelf && trade == MarketTrade::PlayerBought && g != nullptr && !g->market.sold.empty())
         if (const std::string name = hunter_called(*g, g->market.sold.back().hunter); !name.empty()) return name + " will be over the moon! Come back any time.";
     switch (who.wares) {
     case 1: return "Come back any time! And don't lose that little figure in the snow.";

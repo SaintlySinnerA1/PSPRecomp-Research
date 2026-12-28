@@ -36,8 +36,8 @@ struct Talker {
 
 // Everything true of it now, what matters most first. guild may be null.
 std::vector<std::string> talk_lines(const Talker &who, const Guild *guild);
-// What a keeper says as the player closes its list; sold: something of a hunter's went.
-std::string talk_goodbye(const Talker &who, const Guild *guild, bool sold);
+// What a keeper says as the player closes its list, after a trade in the hunters' goods or none.
+std::string talk_goodbye(const Talker &who, const Guild *guild, MarketTrade trade);
 // Broken into rows for the box. Rows past the last are left out (none of ours has any).
 std::string talk_rows(const std::string &text);
 // "Kut-Ku Vest" to "Kut-Ku", "Hunter's Mail S" to "Hunter's S"; "" for a name

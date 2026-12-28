@@ -85,6 +85,8 @@ struct Pass {
     Guild &g;
     const GuildNote &note;
 
+    void gear(GuildHunter &h, int coins) { guild_pay(h, -100ll * coins); g.books.gear += 100ll * coins; }
+
     template <class F> void members(const GuildParty &p, F f) {
         for (GuildHunter &h : g.hunters) if (h.party == p.id) f(h);
     }
@@ -105,7 +107,7 @@ struct Pass {
             if (const int set = next_set(h); set >= 0) {   // that comes first
                 const int price = 2 * guild_price(h);
                 if (h.money < price) return;
-                h.money -= price;
+                gear(h, price);
                 h.parts[static_cast<std::size_t>(set)] -= kPartsForSet;
                 h.set = set;
                 h.armour = std::min(kTopLevel, h.armour + 2);
@@ -117,7 +119,7 @@ struct Pass {
             int &step = h.weapon < h.armour ? h.weapon : h.armour;
             const int price = guild_price(h);
             if (h.money < price || step >= kTopLevel) return;
-            h.money -= price;
+            gear(h, price);
             ++step;
             (&step == &h.armour ? h.set_at : h.weapon_at) = g.time;
             (&step == &h.armour ? h.set_price : h.weapon_price) = price;
@@ -160,7 +162,13 @@ struct Pass {
             m.along = guild_fit(g, m);
             m.fell = 0;
             m.health = kFull;
-            m.potions = kPotions;
+            if (m.along && guild_trades(g)) {   // nobody goes without: the Guild pays what a purse cannot
+                const int costs = guild_supplies(g, m, map), pays = static_cast<int>(std::min<long long>(costs, guild_purse(m)));
+                guild_pay(m, -pays);
+                g.books.supplies += pays;
+                if (pays < costs) { m.guild_paid = g.time; g.books.helped += costs - pays; }
+            }
+            if (m.along || !guild_trades(g)) m.potions = kPotions;
             m.back_at = 0;
         });
         p.hunt = h;
@@ -189,6 +197,7 @@ struct Pass {
         g.gone.push_back({it->id, it->party, it->name, it->female, it->fate, g.time, it->last.target, it->won, it->armour, it->slain, it->best});
         if (g.gone.size() > kGoneKept) g.gone.erase(g.gone.begin());
         ++g.ended[static_cast<std::size_t>(it->fate)];
+        g.books.left += guild_purse(*it);
         note(who(*it) + ", " + it->name + "," + (it->fate == Fate::Died ? " is dead" : it->fate == Fate::Invalid ? " has given up hunting" : " has left Pokke") + ", after " + std::to_string(it->won + it->lost) + " hunts");
         g.hunters.erase(it);
         p.opening = g.time + between(g, kGapLeast, kGapMost);
@@ -213,11 +222,34 @@ struct Pass {
         h.armour = between(g, 0, 2);
         h.skill = between(g, 5, 25);
         h.money = between(g, 0, 40);
+        g.books.came += guild_purse(h);
         h.came = g.time;
         h.name = name_for(g, h.female, h.look);
         note(who(h) + ", " + h.name + ", has come to Pokke, a beginner, and joins " + who(p));
         g.hunters.push_back(h);
         p.due = std::max(p.due, g.time + between(g, kRestLeast, kRestMost));
+    }
+
+    // The Guild's fee, and what the shop gives for the carves. One of them each keeps: for the
+    // counter by the bridge, or for its own armour. What the player caught is not carved. The
+    // fee is less by 45% of what carves usually bring: they get on as before (purse_test).
+    void earn(GuildHunter &m, const GuildHunt &h, bool won, bool caught) {
+        long long fee = won ? 2200 + 500 * level_of(h) : 500, carves = 0;
+        const auto body = g.prices.bodies.find(h.target * 3 + h.rank);
+        if (won && !caught && guild_trades(g) && body != g.prices.bodies.end()) {
+            const int cuts = std::max(0, body->second.carves - 1);
+            long long usual = 0;
+            for (const auto &[share, zenny] : body->second.pays) usual += static_cast<long long>(share) * zenny * cuts;
+            fee = std::max(500ll, fee - usual * 9 / 2000);
+            for (int k = 0; k < cuts; ++k) {
+                int left = static_cast<int>(market_roll(g.market, 100u));
+                for (const auto &[share, zenny] : body->second.pays)
+                    if (left < share) { carves += zenny; break; } else left -= share;
+            }
+        }
+        guild_pay(m, fee + carves);
+        g.books.fees += fee;
+        g.books.carves += carves;
     }
 
     void finish(GuildParty &p, bool won, const char *how, bool caught = false) {
@@ -234,7 +266,7 @@ struct Pass {
                 ++m.slain;
                 if (set_level(h.target * 3 + h.rank) > set_level(m.best)) m.best = h.target * 3 + h.rank;
             }
-            m.money += won ? 22 + 5 * level : 5;
+            earn(m, h, won, caught);
             if (won && level + 3 >= (m.weapon + m.armour) / 2 && between(g, 0, 99) < std::max(4, 60 - m.skill)) m.skill = std::min(100, m.skill + 1);   // the more it knows, the slower
             const bool down = m.back_at > g.time || m.health < kFull / 4;
             if (!won && down && between(g, 0, 99) < 60) {
@@ -363,6 +395,17 @@ const char *guild_map_name(int map) { return hunt_maps()[static_cast<std::size_t
 bool guild_fit(const Guild &g, const GuildHunter &h) { return h.fate == Fate::None && h.hurt_until <= g.time; }
 bool guild_laid_up(const Guild &g, const GuildHunter &h) { return h.fate == Fate::None && h.hurt_until > g.time; }
 // The first steps are cheap, a master's cost a fortune.
+bool guild_trades(const Guild &g) { return g.market.on && g.prices.potion > 0; }
+long long guild_purse(const GuildHunter &h) { return 100ll * h.money + h.change; }
+void guild_pay(GuildHunter &h, long long zenny) {
+    const long long has = std::clamp(guild_purse(h) + zenny, 0ll, 100ll * 1000000000);
+    h.money = static_cast<int>(has / 100);
+    h.change = static_cast<int>(has % 100);
+}
+int guild_supplies(const Guild &g, const GuildHunter &h, int map) {
+    const int weapon = guild_weapon(h);
+    return g.prices.potion * std::max(0, kPotions - std::max(0, h.potions)) + (weapon == 10 || weapon == 1 || weapon == 5 ? 0 : g.prices.whetstone) + (map == 0 ? g.prices.hot : map == 1 || map == 4 ? g.prices.cool : 0);
+}
 int guild_price(const GuildHunter &h) {
     const int level = std::min(h.weapon, h.armour);
     return 60 + 40 * level + 5 * level * level;
@@ -436,7 +479,9 @@ std::string guild_hunt_text(const GuildHunt &h) {
 
 void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
     const bool lives = g.lives, more = g.more, market = g.market.on;
+    GuildPrices prices = std::move(g.prices);
     g = Guild{};
+    g.prices = std::move(prices);
     g.lives = lives;
     g.more = more;
     g.market.on = market;
@@ -459,6 +504,7 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
             h.armour = base + between(g, 0, 2);
             h.skill = std::clamp(15 + 2 * base + between(g, 0, 20), 0, 100);
             h.money = between(g, 0, 40);
+            g.books.came += guild_purse(h);
             old_set(g, h);
             h.name = name_for(g, h.female, h.look);
             g.hunters.push_back(h);
@@ -591,10 +637,22 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters)   // only where it is not the first of its maps
         if (h.last.target >= 0 && h.last.map >= 0 && h.last.map != guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front()) out << "where " << h.id << ' ' << h.last.map << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
+    for (const GuildHunter &h : g.hunters) if (h.change != 0 || h.guild_paid >= 0) out << "purse " << h.id << ' ' << h.change << ' ' << h.guild_paid << '\n';
     return out.str() + market_write(g);
 }
 
 bool guild_wants_sets(const GuildHunter &h) { return wants_sets(h); }
+
+bool guild_saves_for(const GuildHunter &h, int from, int untold) {
+    const int parts = h.parts[static_cast<std::size_t>(from)] - (from == untold ? 1 : 0);
+    return wants_sets(h) && parts > 0 && parts < kPartsForSet && set_level(from) > set_level(h.set);
+}
+
+int guild_untold(const Guild &g, const GuildHunter &h) {
+    for (const GuildParty &p : g.parties)
+        if (p.id == h.party && h.last.won && h.last.target == p.hunt.target && h.last.at >= p.hunt.started && (p.state == PartyState::Back || h.last.caught)) return p.hunt.target * 3 + p.hunt.rank;
+    return -1;
+}
 
 bool guild_read(const std::string &text, Guild &g) {
     std::istringstream file(text);
@@ -655,6 +713,11 @@ bool guild_read(const std::string &text, Guild &g) {
             }
             for (GuildHunter &o : read.hunters) if (o.id == h.id) { o.set = h.set; o.parts = h.parts; }
             sets = true;
+        } else if (tag == "purse") {   // (a line that makes no sense costs under a hundred zenny)
+            int id = 0, change = 0;
+            long long paid = -1;
+            if (in >> id >> change >> paid && change >= 0 && change < 100)
+                for (GuildHunter &h : read.hunters) if (h.id == id) { h.change = change; h.guild_paid = paid; }
         } else if (tag == "company") {
             int id = 0, beside = 0, helped = 0;
             if (!(in >> id >> beside >> helped)) return false;
@@ -703,6 +766,9 @@ bool guild_read(const std::string &text, Guild &g) {
     read.lives = g.lives;
     read.more = g.more;
     read.market.on = g.market.on;
+    read.prices = g.prices;
+    read.books = {};
+    for (const GuildHunter &h : read.hunters) read.books.came += guild_purse(h);
     read.market.names = g.market.names;
     read.market.shown = g.market.shown;
     g = read;

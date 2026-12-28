@@ -218,7 +218,7 @@ PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:868
 PSPRECOMP_MHFU_GRID_GROW	profiles/mhfu/host/mhfu_stage_edit.cpp:1363		
 PSPRECOMP_MHFU_GROUND_DUMP	profiles/mhfu/host/mhfu_ground.cpp:505		Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
 PSPRECOMP_MHFU_GROUND_MERGE	profiles/mhfu/host/mhfu_ground.cpp:470		
-PSPRECOMP_MHFU_GUILD_BOARD	profiles/mhfu/mods/living_world/mhfu_guild_board.cpp:143		
+PSPRECOMP_MHFU_GUILD_BOARD	profiles/mhfu/mods/living_world/mhfu_guild_board.cpp:167		
 PSPRECOMP_MHFU_GUILD_LIVES	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:46		PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
 PSPRECOMP_MHFU_GUILD_MORE	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:48		PSPRECOMP_MHFU_GUILD_MORE=0: the monsters only on the first of their maps, as before 2026-12-26 (a control).
 PSPRECOMP_MHFU_GUILD_SEED	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:68		PSPRECOMP_MHFU_GUILD_SEED: the same first guild each time (tests).
@@ -251,6 +251,7 @@ PSPRECOMP_MHFU_ORBIT_CLEAR	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:22
 PSPRECOMP_MHFU_PHOTOS_DIR	profiles/mhfu/host/mhfu_photo.cpp:42		
 PSPRECOMP_MHFU_POKE	profiles/mhfu/host/mhfu_adapter.cpp:1038		
 PSPRECOMP_MHFU_POUCH	profiles/mhfu/host/mhfu_adapter.cpp:974		
+PSPRECOMP_MHFU_PURSES	profiles/mhfu/mods/living_world/mhfu_shelf.cpp:154		
 PSPRECOMP_MHFU_PUT	profiles/mhfu/host/mhfu_adapter.cpp:1471		PSPRECOMP_MHFU_PUT=vblank:x,y,z;...: puts the hunter there (tests of places a save cannot walk to).
 PSPRECOMP_MHFU_QUEST_CLEAR	profiles/mhfu/host/mhfu_adapter.cpp:942		
 PSPRECOMP_MHFU_QUEST_CLEAR_AT	profiles/mhfu/host/mhfu_adapter.cpp:946		
@@ -295,7 +296,7 @@ PSPRECOMP_MHFU_VILLAGE_SHADOWS	profiles/mhfu/mods/living_world/mhfu_village.cpp:
 PSPRECOMP_MHFU_VILLAGE_SPOTS	profiles/mhfu/host/mhfu_stage_edit.cpp:1061		PSPRECOMP_MHFU_VILLAGE_SPOTS=0: copies get no doors and hidden pieces keep theirs (the game's own spot table; a control).
 PSPRECOMP_MHFU_VILLAGE_STALLS	profiles/mhfu/mods/living_world/mhfu_village.cpp:1833		
 PSPRECOMP_MHFU_VILLAGE_SWEEP	profiles/mhfu/mods/living_world/mhfu_village.cpp:338		
-PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/mods/living_world/mhfu_village.cpp:4533		
+PSPRECOMP_MHFU_VILLAGE_TALK	profiles/mhfu/mods/living_world/mhfu_village.cpp:4560		
 PSPRECOMP_MHFU_VILLAGE_TEST	profiles/mhfu/mods/living_world/mhfu_village.cpp:82		
 PSPRECOMP_MHFU_VILLAGE_WALL_DUMP	profiles/mhfu/mods/living_world/mhfu_village.cpp:4362		
 PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:398	profiles/mhfu/mods/living_world/mhfu_village.cpp	PSPRECOMP_MHFU_VILLAGE_WARDROBE=1: every piece's name and models.

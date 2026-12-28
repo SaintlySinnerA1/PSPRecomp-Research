@@ -4512,13 +4512,40 @@ Actor *talking_actor(GuestMemory &m, std::uint32_t *at) {
 // follows, 0 = the talk ends here. The game's stories run to eight pages and
 // more; ours say two things (where the game has a next page) and stop.
 constexpr std::uint32_t kLineKind = 0x09A9F580u;
+
+// Runs the game's function to its end, for a hook that works on what it leaves:
+// called plainly, it can come back at a call into another piece of code, half
+// done (the runtime then goes on with that call). False: this is that run's own
+// call, and the function has been started; the hook does nothing more.
+bool run_whole(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx, std::uint32_t at, psprecomp::Runtime::RecompiledFunction original) {
+    static std::uint32_t running = 0u;
+    if (running == at) {
+        original(rt, ctx);
+        return false;
+    }
+    vcs::GuestCallNow call;
+    call.function = at;
+    for (int i = 0; i < 8; ++i) call.args[i] = ctx.gpr[4 + i];
+    struct Back {
+        std::uint32_t was;
+        psprecomp::AllegrexContext *base;
+        ~Back() { running = was; vcs::set_host_call_base(base); }
+    } back{running, vcs::host_call_base()};
+    running = at;
+    vcs::set_host_call_base(&ctx);
+    const vcs::GuestCallResult result = vcs::call_guest_now(rt, call);
+    ctx.gpr[2] = result.v0;
+    ctx.gpr[3] = result.v1;
+    ctx.pc = ctx.gpr[31];
+    return true;
+}
 psprecomp::Runtime::RecompiledFunction g_line_kind = nullptr;
 void line_kind_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     static std::uint32_t first = 0u, whom = 0u;
     static std::uint64_t asked = 0u;
     GuestMemory &m = rt.memory();
     const std::uint32_t line = ctx.gpr[5] & 0xFFFFu;
-    g_line_kind(rt, ctx);
+    if (!run_whole(rt, ctx, kLineKind, g_line_kind)) return;
     std::uint32_t key = 0u;
     const Actor *a = talking_actor(m, &key);
     if (a == nullptr) return;
@@ -4572,7 +4599,7 @@ void read_stock(const GuestMemory &m, std::uint32_t at, std::vector<std::uint16_
 void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     GuestMemory &m = rt.memory();
     const std::uint32_t shop = ctx.gpr[4];
-    g_store_list(rt, ctx);
+    if (!run_whole(rt, ctx, kStoreList, g_store_list)) return;
     const Actor *a = stall_keeper(m.load32(shop + 4u));
     std::vector<std::uint16_t> goods;   // the hunters'
     shelf_opens(rt, shop, a == nullptr ? -1 : a->stall, goods);
@@ -4603,17 +4630,17 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
 // What the shopkeeper has to tell (talk, villager, only looking): it marks each
 // piece of news as told in the player's save. At a stall it only looks, so she
 // still tells it herself; and no keeper wears her "!" for it.
-void only_look(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx, psprecomp::Runtime::RecompiledFunction story) {
+void only_look(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx, std::uint32_t at, psprecomp::Runtime::RecompiledFunction story) {
     const std::uint32_t npc = ctx.gpr[5];
     const Actor *ours = stall_keeper(npc);
     if (ours != nullptr && ours->stall == kLaneSmithy && ctx.gpr[6] == 0u) g_smith_greets = npc;
     if (ours != nullptr) ctx.gpr[6] = 1u;
-    story(rt, ctx);
-    if (ours != nullptr) rt.memory().store8(npc + 0x484u, 0u);
+    if (ours == nullptr) { story(rt, ctx); return; }
+    if (run_whole(rt, ctx, at, story)) rt.memory().store8(npc + 0x484u, 0u);
 }
-void store_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, g_store_story); }
+void store_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, kStoreStory, g_store_story); }
 // The village smith's, the same way: his first meeting is bit 0x51.
-void smith_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, g_smith_story); }
+void smith_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, kSmithStory, g_smith_story); }
 
 // After every lobby_task load, like the line's above.
 void hook_stalls(psprecomp::Runtime &rt) {
@@ -4660,7 +4687,7 @@ void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
                 const auto last = std::find(lines.begin(), lines.end(), a.told);
                 const bool leaving = t.sells && line == (forge ? kLineSmithGoodbye : kLineGoodbye);
                 if (!leaving) a.told = last == lines.end() || last + 1 == lines.end() ? lines.front() : *(last + 1);
-                const std::string words = leaving ? talk_goodbye(t, guild_live(), t.shelf && shelf_closes()) : a.told;
+                const std::string words = leaving ? talk_goodbye(t, guild_live(), t.shelf ? shelf_closes() : MarketTrade::None) : a.told;
                 if (g_line_memory == 0u) g_line_memory = vcs::mod::mod_alloc(rt, kLineRoom * kLines);
                 if (g_line_memory == 0u) break;
                 with = g_line_memory + kLineRoom * (++turn % kLines);

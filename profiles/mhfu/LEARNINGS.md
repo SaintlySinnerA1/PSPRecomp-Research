@@ -6611,3 +6611,45 @@ the lane), in the game's own Buy list, above what the stall has anyway (`mhfu_ma
 
 Regression `village_shelf` (one bought, none left, the keeper names who gets the money). Controls: `PSPRECOMP_MHFU_MARKET=0`, the stall's own thirteen things only; with 257z nothing is sold;
 `=1`, a new hunter sees the two small things only, `=2` knows all. By hand: two at once and no third, Buy (to Box), Sell, a trip to the Jungle with and without hunts meanwhile.
+
+## 2026-12-26: The hunters' notes
+
+The other way round: up to three hunters who save for a monster's armour ask for a piece of it, on a page of the Guild's list in the hall ("Wanted in Pokke"), and the keeper
+by the bridge buys it for them at twice what a shop pays (`ask()` and `market_buy()` in `mhfu_market.cpp`, the Sell list in `mhfu_shelf.cpp`).
+
+- **What armour is made of:** 0x0893B938, 2156 rows of 26 bytes up to kind 0xFF: kind (0 legs, 1 head, 2 chest, 3 arms, 4 waist), id at +2, then four times item and number.
+  The pieces for blades and for guns stand there one after the other with the same materials. A note asks only for what is in the recipes of the set the hunter would wear at that rank
+  and also on that monster's carve list (15% or more, in no shop): 44 of the 45 sets a hunter can earn have such a thing.
+- **The Sell list** (+0x24 = 1) shows the pouch's 24 places; a row's price is written by 0x09A7F038 and is both shown and paid (0x09A7FFD0). Written again before each drawing, it is enough:
+  the item's own record stays as it was, so no other shop pays more. 0x09A7FA60 is asked for each number here too, and stops at as many as the note wants.
+- **The village has its own pouch**, at GameSys+0x43C8 (24 times item and number); the one at +0x6AEA6 is the quest's. `PSPRECOMP_MHFU_POUCH` fills only the second. In the village: `PSPRECOMP_MHFU_POKE=0x43C8:a0020500`
+  (item 672, five).
+- **A purse counts in coins of 100z.** Rounded down, a purse could pay for one piece more than it held; rounded up now.
+- **What it does to the hunters:** a filled note counts as one more hunt of the three an armour takes. After 500 hours, 20 guilds: 11.1 sets with no player, 11.4 when the player buys all their goods, 12.1 when it also fills every note.
+- **The village goes on while a list is open.** A party comes home, spends its money, a note is worth nothing: the row's price was only ever raised, and a stack of 99 would have gone at the double
+  price with nobody paying. Now it is set at each picture, falls at once, and does not rise while a number is being chosen (+0x21 of the shop: 6 the list, 7 how many, 8 are you sure).
+- **News not told yet** (a third kill, a death) takes no note down: it would tell. News that is told takes it down at once, not at the next load (`still_wants()`).
+- Items' names are up to 16 letters ("MonoblosCarapace"): beside a name and a number they do not fit a row of the hall's paper. Two rows a note.
+
+Regression `village_wanted` (three sold at 2600z, 257z to 8057z, a fourth not taken, then the shop's 1300z again). Control `PSPRECOMP_MHFU_MARKET=0`: 1300z each and all five go, 257z to 6757z.
+`hall_list` turns the pages.
+
+## 2026-12-26: The hunters' own money
+
+Before, a hunter got the Guild's fee and paid for nothing but gear. Now a hunt costs supplies and brings carves, at the game's own prices, and hunters buy from each other
+(`earn()` and `guild_supplies()` in `mhfu_guild.cpp`, `deal()` and `market_take()` in `mhfu_market.cpp`, `read_prices()` in `mhfu_shelf.cpp`).
+
+- **Setting off:** potions up to ten (item 7, 66z), a whetstone for blades (153, 80z), a hot drink for the mountains (22, 250z), a cool one for the desert and the volcano (21, 300z). The prices are read from the
+  item table (0x0899D2B8, 24 bytes an item, what it costs at +0xC, what it brings at +0x10), so none is written down here. An empty purse: the Guild pays, and the hunter says so.
+- **Coming home:** the carves are rolled from the monster's own list (how many: byte +42 of its row at 0x09CD90B0) and sold at what a shop gives; one is kept for the armour or the counter.
+  The Guild's fee is less by 45% of what carves usually bring. The share was found by counting, not by taste: over 60 guilds for 500 hours the hunters win as often (73.6% against 72.8%) and wear armour as
+  good (10.05 levels against 10.07) as before. At 50% they fell behind, 0.3 levels.
+- **They buy at the counter too**, one deal an hour at most, what they need for the set they save for. And what the player sells there at the shop's price no longer vanishes: two of it lie on the counter, for
+  hunters or to be bought back at the full price.
+- **A hook that works after the game's function must run it to its end** (`run_whole()` in `mhfu_village.cpp`). The one that swaps the stall's list called the original plainly and then read its result. The original calls
+  into another piece of code, and depending on the timing the call came back there, half done, with no list yet; when it went on, it put the store's own list back. In one run of eight the keeper then sold none of the
+  hunters', and a sale at the note's price was the shop's. It looked like a flaky test. The same cure for the two shopkeepers' stories and for the "Next" of a talk.
+- **Without prices nothing changes:** the same dice, the same 500 hours, checked by the recorded sums of `guild_test` and `market_test`.
+
+Regressions `village_counter` (five hides sold, two of them on the counter afterwards) and `village_money` (a day passes during a quest: supplies, carves and a deal in the books).
+Control `PSPRECOMP_MHFU_PURSES=0`: sold and gone, no prices, no books, no deal. Rules: `purse_test`.

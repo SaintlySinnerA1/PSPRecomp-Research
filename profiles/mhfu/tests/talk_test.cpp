@@ -152,7 +152,7 @@ int main(int argc, char **) {
         Talker keeper;
         keeper.role = Role::Keeper;
         keeper.wares = w;
-        said.insert(talk_goodbye(keeper, nullptr, false));
+        said.insert(talk_goodbye(keeper, nullptr, MarketTrade::None));
     }
     // The hunters' goods: the keeper and who brought them speak of what is there and what went.
     {
@@ -183,7 +183,7 @@ int main(int argc, char **) {
         check(!has(talk_lines(other, &g), who.name + " leaves me"), "another stall does not speak of it");
         market_sell(g, 700, 1, 7200);
         check(has(talk_lines(keeper, &g), "sold out"), "all gone");
-        check(talk_goodbye(keeper, &g, true).find(who.name) == 0u && talk_goodbye(keeper, &g, false).find(who.name) == std::string::npos, "a word for the hunter only after a sale");
+        check(talk_goodbye(keeper, &g, MarketTrade::PlayerBought).find(who.name) == 0u && talk_goodbye(keeper, &g, MarketTrade::None).find(who.name) == std::string::npos, "a word for the hunter only after a sale");
         seller.role = Role::Hunter;
         seller.hunter = who.id;
         check(has(talk_lines(seller, &g), "Ceanataur Shell"), "who sold it says so");
@@ -193,8 +193,89 @@ int main(int argc, char **) {
             g.market.sold = {{h.id, 700, 1, 7200, g.time}};
             seller.hunter = h.id;
             for (const std::string &l : talk_lines(seller, &g)) said.insert(l);
-            said.insert(talk_goodbye(keeper, &g, true));
+            said.insert(talk_goodbye(keeper, &g, MarketTrade::PlayerBought));
         }
+        // Their notes: the keeper and who wrote it say the same, as long as the purse holds.
+        g.market.names[800] = "KhezuHide-Cream";   // among the longest
+        const Guild before = g;
+        for (GuildParty &p : g.parties) p.state = PartyState::Home;
+        int asking = 0;
+        for (GuildHunter &h : g.hunters)
+            for (int from = 0; from < 3 * kGuildMonsters; ++from) {
+                h.money = 1000;
+                h.fate = Fate::None;
+                h.set = -1;
+                h.parts.fill(0);
+                h.parts[static_cast<std::size_t>(from)] = 2;
+                if (!guild_saves_for(h, from)) continue;   // sells what it hunts
+                ++asking;
+                g.market.wants = {{h.id, from, 800, 2, 17850, g.time}};
+                seller.hunter = h.id;
+                const std::vector<std::string> asks = talk_lines(keeper, &g), own = talk_lines(seller, &g);
+                check(has(asks, h.name + " is looking for KhezuHide-Cream and pays 17850z") && has(own, "Got any KhezuHide-Cream?"), "what it looks for, and for how much");
+                for (const std::string &l : asks) said.insert(l);
+                for (const std::string &l : own) said.insert(l);
+                h.money = 0;
+                check(!has(talk_lines(keeper, &g), "is looking for"), "not with an empty purse");
+                h.money = 1000;
+            }
+        check(asking > 0, "some do");
+        market_buy(g, 800, 2);
+        seller.hunter = g.market.got.empty() ? 0 : g.market.got.back().hunter;
+        check(has(talk_lines(seller, &g), "KhezuHide-Cream") && !has(talk_lines(keeper, &g), "is looking for"), "it has it, and asks no more");
+        for (const GuildHunter &h : g.hunters) {
+            g.market.got = {{h.id, 800, 1, 17850, g.time}};
+            seller.hunter = h.id;
+            for (const std::string &l : talk_lines(seller, &g)) said.insert(l);
+            said.insert(talk_goodbye(keeper, &g, MarketTrade::PlayerSold));
+            check(talk_goodbye(keeper, &g, MarketTrade::PlayerSold).find(h.name) == 0u, "a word for who gets it");
+        }
+        g = before;
+        // What they sell each other, and what the player left there.
+        g.market.names[800] = "KhezuHide-Cream";
+        g.market.lots.clear();
+        for (GuildHunter &h : g.hunters)
+            for (const int seller_id : {0, g.hunters.front().id, g.hunters.back().id}) {
+                if (seller_id == h.id) continue;
+                h.set_at = -1;
+                g.market.deals = {{h.id, seller_id, 800, 9800, g.time}};
+                g.market.names[800] = "Iodrome Hide";
+                seller.hunter = h.id;
+                check(has(talk_lines(seller, &g), "I found an Iodrome Hide at") && has(talk_lines(keeper, &g), "took an Iodrome Hide"), "an, before a vowel");
+                g.market.names[800] = "KhezuHide-Cream";
+                seller.hunter = h.id;
+                const std::vector<std::string> own = talk_lines(seller, &g), says = talk_lines(keeper, &g);
+                check(has(own, "I found a KhezuHide-Cream") && has(says, h.name + " was here and took a KhezuHide-Cream"), "who bought it says so");
+                check(has(says, "9800z") == (seller_id != 0) && has(says, "One of yours") == (seller_id == 0), "and whose it was");
+                for (const std::string &l : own) said.insert(l);
+                for (const std::string &l : says) said.insert(l);
+                if (seller_id != 0) {
+                    seller.hunter = seller_id;
+                    const std::vector<std::string> sold = talk_lines(seller, &g);
+                    check(has(sold, h.name + " bought my KhezuHide-Cream"), "as does who sold it");
+                    for (const std::string &l : sold) said.insert(l);
+                }
+                g.time += market::kThanked;
+                check(!has(talk_lines(keeper, &g), "was here and took"), "not for ever");
+                g.time -= market::kThanked;
+            }
+        g.market.deals.clear();
+        g.market.lots = {{800, 0, 3, 0, g.time}};
+        g.market.shown = {800};
+        check(has(talk_lines(keeper, &g), "That KhezuHide-Cream you sold me?") && !has(talk_lines(keeper, &g), "carved it off"), "the player's own");
+        check(talk_lines(keeper, &g).size() > 2u && talk_lines(keeper, &g)[market_notes(g).empty() ? 0 : 1].find("you sold me?") != std::string::npos, "told before the rumours");
+        for (const std::string &l : talk_lines(keeper, &g)) said.insert(l);
+        said.insert(talk_goodbye(keeper, &g, MarketTrade::PlayerLeft));
+        g.time += 100000;
+        for (GuildHunter &h : g.hunters) {
+            for (GuildParty &p : g.parties) if (p.id == h.party) { p.state = PartyState::Home; h.guild_paid = p.hunt.started = g.time - 600; }
+            seller.hunter = h.id;
+            check(has(talk_lines(seller, &g), "Guild paid the rest") || has(talk_lines(seller, &g), "Guild helps out"), "whom the Guild helped says so");
+            for (const std::string &l : talk_lines(seller, &g)) said.insert(l);
+            h.guild_paid = g.time - 60000;
+            check(!has(talk_lines(seller, &g), "Guild helps out") && !has(talk_lines(seller, &g), "Guild paid"), "not of an old hunt");
+        }
+        g = before;
         g.time += market::kThanked;
         seller.hunter = g.hunters.back().id;
         check(!has(talk_lines(seller, &g), "Ceanataur Shell"), "for a while only");

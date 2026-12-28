@@ -99,6 +99,8 @@ struct GuildHunter {
     int set{-1};
     Fate fate{Fate::None};   // decided; it is gone once the Elder has heard (Moved: once packed, unseen)
     long long came{-1};      // when it came to Pokke, -1 from before
+    int change{0};           // zenny beside the coins, under a hundred
+    long long guild_paid{-1};   // when the Guild last paid for what it took along, -1 never
     int slain{0};            // monsters its hunts brought down (captures are not among them)
     int best{-1};            // the hardest of them, target * 3 + rank, -1 none
 };
@@ -156,6 +158,17 @@ struct GuildParty {
     long long seen_until{0}; // at home before the player's eyes (the Guild Hall): nobody goes before then; not saved
 };
 
+// What the game asks and pays, out of its tables (mhfu_shelf.cpp): with it hunters pay for
+// what they take along and sell what they carve. Without, a hunt costs nothing and the
+// Guild's fee is all there is, as before 2026-12-26.
+struct GuildPrices {
+    int potion{0}, whetstone{0}, hot{0}, cool{0};
+    struct Body { int carves{0}; std::vector<std::pair<int, int>> pays; };   // percent, zenny
+    std::map<int, Body> bodies;   // by target * 3 + rank
+};
+// Every zenny that came to the hunters and went, since the program started (tests, the log).
+struct GuildBooks { long long came{0}, fees{0}, carves{0}, sales{0}, supplies{0}, gear{0}, notes{0}, counter{0}, left{0}, helped{0}; };
+
 struct Guild {
     long long time{0};
     std::uint32_t dice{0x4755494Cu};
@@ -166,6 +179,8 @@ struct Guild {
     bool lives{true};                // false: nobody ever goes (a control; not saved)
     bool more{true};                 // false: every monster only on its first map (a control; not saved)
     Market market;                   // what they sell (mhfu_market.hpp)
+    GuildPrices prices;              // empty: a hunt costs nothing (a control, and before the first village); not saved
+    GuildBooks books;                // not saved
 };
 
 struct GuildTarget {
@@ -222,7 +237,17 @@ bool guild_laid_up(const Guild &g, const GuildHunter &h);   // hurt, and will be
 bool guild_lose(Guild &g, int hunter, Fate how, const GuildNote &note);
 int guild_rank(const GuildHunter &h);   // by its armour
 bool guild_wants_sets(const GuildHunter &h);   // saves for a monster's armour, and sells nothing
+// Whether the armour of that target and rank is on its way: some of the kills it
+// takes, not all, and better than what it has. `untold`: one kill fewer of these.
+bool guild_saves_for(const GuildHunter &h, int from, int untold = -1);
+// The target and rank of a win the Elder has not heard of yet, or the player's capture; -1 none.
+int guild_untold(const Guild &g, const GuildHunter &h);
 int guild_price(const GuildHunter &h);  // of what it buys next
+bool guild_trades(const Guild &g);      // they live by the game's prices
+long long guild_purse(const GuildHunter &h);   // in zenny
+void guild_pay(GuildHunter &h, long long zenny);   // to it, or from it
+// What it takes along for that map, over what it still has: potions, a whetstone for a blade, a drink against cold or heat.
+int guild_supplies(const Guild &g, const GuildHunter &h, int map);
 int guild_weapon(const GuildHunter &h);  // its class, the game's number (10 a bow, 1 and 5 bowguns)
 // By where it goes: most wear Pokke's own Mafumofu in the snow; in the desert
 // Leather, Chain or Hunter's. Who has a monster's set wears that anywhere.

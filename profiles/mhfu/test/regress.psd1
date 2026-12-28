@@ -1355,6 +1355,57 @@
             TimeoutMin = 15
         },
         @{
+            # A hunter's note filled at the same stall: five Monoblos Carapaces in
+            # the village's pouch (GameSys+0x43C8), three asked for at twice the
+            # price; the number stops there, the hunter pays and is glad.
+            # Control PSPRECOMP_MHFU_MARKET=0: 1300z each, and more than three go.
+            Name     = 'village_wanted'
+            Stop     = 8300
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6300:0x4000;6500:0x4000;6700:0x4000;6820:0x40;6900:0x4000;7040:0x4000;7090:0x10;7130:0x10;7170:0x10;7230:0x10;7300:0x4000;7450:0x4000;7850:0x2000;8000:0x2000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14060,11060;14105,10960'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '2'; PSPRECOMP_MHFU_GUILD_TEST = '0:36000'; PSPRECOMP_MHFU_POKE = '0x43C8:a0020500'; PSPRECOMP_MHFU_LOG_ZENNY = '1' }
+            ShotAt   = @(7000, 7200, 7400, 7600)
+            Expect   = @('is looking for MonoblosCarapace and pays 2600z[\s\S]*the player sells 3 MonoblosCarapace for 7800z to hunter 5, 0 still wanted[\s\S]*zenny: 257 -> 8057[\s\S]*has been waiting for that!')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # An ordinary sale at the same stall: five Giadrome Hides nobody has
+            # asked for, at the game's own price. Two of them lie on the counter
+            # when the stall is opened again; she says so when it closes.
+            # Control PSPRECOMP_MHFU_PURSES=0: sold the same, gone for good.
+            Name     = 'village_counter'
+            Stop     = 9400
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6300:0x4000;6500:0x4000;6700:0x4000;6820:0x40;6900:0x4000;7040:0x4000;7090:0x10;7130:0x10;7170:0x10;7230:0x10;7300:0x4000;7450:0x4000;7850:0x2000;8000:0x2000;8400:0x4000;8600:0x4000;8800:0x4000;8950:0x4000;9080:0x4000;9180:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14060,11060;14105,10960'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '2'; PSPRECOMP_MHFU_GUILD_TEST = '0:36000'; PSPRECOMP_MHFU_POKE = '0x43C8:58010500'; PSPRECOMP_MHFU_LOG_ZENNY = '1' }
+            ShotAt   = @(7400, 9060, 9300)
+            Expect   = @('the stall opens: 2 of the hunters. 5 kinds[\s\S]*the player sells 5 Giadrome Hide to the stall for 1200z, 2 more lie there[\s\S]*zenny: 257 -> 1457[\s\S]*says: I.ll put that on the counter[\s\S]*the stall opens: 3 of the hunters. 6 kinds')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
+            # A quest, and a day passing meanwhile: the hunters who hunt buy
+            # their potions, sell their carves, and one of them has bought what
+            # another had on the counter when the player is back.
+            # Control PSPRECOMP_MHFU_PURSES=0: no prices, no books, no deal.
+            Name     = 'village_money'
+            Stop     = 17500
+            FromSave = 'save_trained'
+            Script   = '@abandon_buttons.txt'
+            Walk     = '@abandon_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '2'; PSPRECOMP_MHFU_GUILD_TEST = '0:36000;5000:86400' }
+            ShotAt   = @(17400)
+            Expect   = @('prices: potion 66, whetstone 80, hot 250, cool 300, 45 bodies[\s\S]*test: 86400 s pass[\s\S]*hunter \d+ buys an? [^\n]* at the stall for \d+z, of hunter \d+[\s\S]*carves [1-9]\d*z, sales [1-9]\d*z; supplies [1-9]\d*z')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 20
+        },
+        @{
             # The smithy by the bridge: a word from the smith, the game's own
             # forging menu, a Buster Sword out of 3 Iron Ore as in craft, and a
             # goodbye. Control PSPRECOMP_MHFU_VILLAGE_STALLS=0: only talk.
@@ -1411,11 +1462,11 @@
             Stop     = 8000
             FromSave = 'save_cleared1'
             Script   = '@hall_lively_buttons.txt'
-            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4650,5000;4500,4720;b32768;u7300;b32;u7450;b32;u7600;b32;u7750;b16384'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;4650,5000;4500,4720;b32768;u7300;b32;u7420;b32;u7540;b32;u7660;b32;u7780;b16384'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_HALL_ARRIVE = '0'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_GUILD_MORE = '0'; PSPRECOMP_MHFU_GUILD_TEST = '0:360000' }
             ShotAt   = @(7900)
-            Expect   = @('in the hall is hunter \d+, \w+', 'the list is open: 3 pages, 9 hunters', 'page 2 of 3, Hung up the Weapon, [1-9]\d* names', 'page 3 of 3, In Memory, [1-9]\d* names', 'page 1 of 3, Hunters of Pokke, 9 names', 'the list is closed')
+            Expect   = @('in the hall is hunter \d+, \w+', 'the list is open: 4 pages, 9 hunters', 'page 2 of 4, Wanted in Pokke, \d names', 'page 3 of 4, Hung up the Weapon, [1-9]\d* names', 'page 4 of 4, In Memory, [1-9]\d* names', 'page 1 of 4, Hunters of Pokke, 9 names', 'the list is closed')
             Forbid   = @('the list is open[\s\S]*the list is open', 'paper is not where it was', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
@@ -2263,9 +2314,10 @@
             TimeoutMin = 20
         },
         @{
-            # The Congalala (since 2026-12-26), in the Swamp by day.
+            # The Congalala (since 2026-12-26), in the Swamp by day. It wanders, and the
+            # way to it is long: some runs meet it only at the second try.
             Name     = 'field_congalala'
-            Stop     = 29000
+            Stop     = 34000
             FromSave = 'save_cleared22'
             Script   = '@congalala_buttons.txt'
             Walk     = '@congalala_walk.txt'

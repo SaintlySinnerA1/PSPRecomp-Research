@@ -39,17 +39,20 @@ constexpr std::uint32_t kTalkOpen = 0x09B100C8u;
 constexpr std::uint32_t kLeft = 0x80u, kRight = 0x20u, kCross = 0x4000u, kCircle = 0x2000u, kSquare = 0x8000u, kL = 0x100u, kR = 0x200u;
 
 // ---- The pages -----------------------------------------------------------
-struct Page { std::string title, last; std::vector<GuildEntry> rows; };
+struct Page { std::string title, last; std::vector<GuildEntry> rows; bool wanted{false}; std::vector<MarketWant> wants{}; };
 std::vector<Page> pages(const Guild &g) {
     constexpr std::size_t kRows = 9;
     Page here{"Hunters of Pokke", "Now", {}}, left{"Hung up the Weapon", "Why", {}}, dead{"In Memory", "Fell to", {}};
     for (const GuildEntry &e : guild_list(g)) (e.fate == Fate::None ? here : e.fate == Fate::Died ? dead : left).rows.push_back(e);
     std::vector<Page> out;
-    for (const Page &p : {here, left, dead})
+    for (const Page &p : {here, left, dead}) {
+        // After who is here: what they look for (mhfu_market.hpp).
+        if (p.title == left.title && g.market.on) out.push_back({"Wanted in Pokke", "", {}, true, market_notes(g)});
         for (std::size_t at = 0; at == 0 || at < p.rows.size(); at += kRows) {
             out.push_back({p.title, p.last, {}});
             for (std::size_t k = at; k < std::min(p.rows.size(), at + kRows); ++k) out.back().rows.push_back(p.rows[k]);
         }
+    }
     return out;
 }
 std::string monster(int target) {   // short enough for its column
@@ -60,6 +63,12 @@ std::string last_word(const GuildEntry &e) {
     if (e.fate == Fate::Invalid) return "Injury";
     if (e.fate == Fate::Moved) return "Moved on";
     return e.now == GuildEntry::Now::Hunting ? "Hunting" : e.now == GuildEntry::Now::LaidUp ? "In bed" : "In Pokke";
+}
+
+std::string item_called(int item) {
+    const Guild *g = guild_live();
+    const auto name = g->market.names.find(item);
+    return name != g->market.names.end() ? name->second : "";
 }
 
 bool g_open = false;
@@ -83,11 +92,26 @@ void draw_page(const std::vector<Page> &all) {
     letters(x + w * 0.5f, y + 14.0f, p.title, yellow, 1);
     const float name = x + 16.0f, rank = x + 82.0f, slain = x + 158.0f, last = x + 172.0f;
     float ry = y + 36.0f;
-    letters(name, ry, "Name", orange);
-    letters(rank, ry, "Rank", orange);
-    letters(slain, ry, "Slain", orange, 2);
-    letters(last + 8.0f, ry, p.last, orange);
-    if (p.rows.empty()) letters(x + w * 0.5f, ry + 40.0f, "No one yet", white, 1);
+    if (p.wanted) {   // two rows a note: the longest names of things fill one
+        const float thing = x + 28.0f, number_at = x + 176.0f, each = x + w - 16.0f;
+        letters(name, ry, "Who looks for what", orange);
+        letters(each, ry, "For one", orange, 2);
+        for (const MarketWant &q : p.wants) {
+            ry += 22.0f;
+            for (const GuildHunter &h : guild_live()->hunters) if (h.id == q.hunter) letters(name, ry, h.name, white);
+            ry += 15.0f;
+            letters(thing, ry, item_called(q.item), white);
+            letters(number_at, ry, "x" + std::to_string(q.left), white, 2);
+            letters(each, ry, std::to_string(q.each) + "z", yellow, 2);
+        }
+        if (p.wants.empty()) letters(x + w * 0.5f, ry + 40.0f, "No notes today", white, 1);
+    } else {
+        letters(name, ry, "Name", orange);
+        letters(rank, ry, "Rank", orange);
+        letters(slain, ry, "Slain", orange, 2);
+        letters(last + 8.0f, ry, p.last, orange);
+    }
+    if (p.rows.empty() && !p.wanted) letters(x + w * 0.5f, ry + 40.0f, "No one yet", white, 1);
     static const char *const ranks[] = {"Low", "High", "G"};
     for (const GuildEntry &e : p.rows) {
         ry += 17.0f;
@@ -97,7 +121,7 @@ void draw_page(const std::vector<Page> &all) {
         letters(last + 8.0f, ry, last_word(e), white);
     }
     vcs::mod::hud_rect(x + 10.0f, y + h - 25.0f, w - 20.0f, 15.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.55f));
-    letters(x + 16.0f, y + h - 22.0f, "The Guild's record", orange);
+    letters(x + 16.0f, y + h - 22.0f, p.wanted ? "Sell at the bridge stall" : "The Guild's record", orange);
     paper_sign(PaperSign::Cross, x + w - 70.0f, y + h - 24.5f, 13.0f, 13.0f, white);
     letters(x + w - 54.0f, y + h - 22.0f, "Close", orange);
 }
@@ -175,7 +199,7 @@ void guild_board_vblank(psprecomp::Runtime &rt, int area, const float *hunter) {
             std::fprintf(stderr, "[guild] the list is closed\n");
             return;
         }
-        if (g_page != before) std::fprintf(stderr, "[guild] the list: page %zu of %zu, %s, %zu names\n", g_page + 1u, all.size(), all[g_page].title.c_str(), all[g_page].rows.size());
+        if (g_page != before) std::fprintf(stderr, "[guild] the list: page %zu of %zu, %s, %zu names\n", g_page + 1u, all.size(), all[g_page].title.c_str(), all[g_page].wanted ? all[g_page].wants.size() : all[g_page].rows.size());
         draw_page(all);
         return;
     }
@@ -194,6 +218,8 @@ void guild_board_vblank(psprecomp::Runtime &rt, int area, const float *hunter) {
         vcs::mod_input_capture(true);
         const std::vector<Page> all = pages(*g);
         std::fprintf(stderr, "[guild] the list is open: %zu pages, %zu hunters, %zu gone\n", all.size(), g->hunters.size(), g->gone.size());
+        for (const Page &p : all)
+            for (const MarketWant &w : p.wants) std::fprintf(stderr, "[guild]   %s: hunter %d, %s x%d, %dz\n", p.title.c_str(), w.hunter, item_called(w.item).c_str(), w.left, w.each);
         for (const Page &p : all)
             for (const GuildEntry &e : p.rows) std::fprintf(stderr, "[guild]   %s: %s, rank %d, %d slain, %s\n", p.title.c_str(), e.name.c_str(), e.rank, e.slain, last_word(e).c_str());
     }

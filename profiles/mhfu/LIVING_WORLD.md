@@ -381,4 +381,38 @@ hunts that are won. Hunters who save for a monster's armour sell nothing.
 | Only what the player's hunter knows | `village_shelf` with `PSPRECOMP_MHFU_MARKET=1`: two small things instead of five |
 | No other shop is touched | `village_stall`, `village_smith` and `hall_box` as before |
 
-**Next:** notes with what hunters look for, and their own money counted properly.
+## Milestone 06, second part: "Wanted in Pokke" (2026-12-26)
+
+**Behaviour.** Up to three hunters who save for a monster's armour hang up a note for
+a piece of it: a page of the Guild's list in the hall. The keeper of the keepsakes
+by the bridge speaks of it and buys it in the game's own Sell list, at twice a
+shop's price and no more than the hunter asked for. The hunter pays, says thanks
+and is one step nearer to the armour. A note hangs for four hours of play.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Sold at the note's price, up to the number asked, then the shop's price again | `village_wanted`; with `PSPRECOMP_MHFU_MARKET=0` 1300z each and all five go |
+| Never more than the hunter can pay, never for what lies on the counter | `market_test` |
+| The hall, the keeper and the hunter say the same | `talk_test`, `hall_list` |
+| The hunts are the same while the player sells nothing | `market_test`: 20 guilds for 500 hours |
+
+## Milestone 06, third part: the hunters' own money (2026-12-26)
+
+**Behaviour.** A hunt costs a hunter potions, a whetstone and a drink against heat or
+cold, and brings carves, all at the game's own prices. The Guild helps who cannot
+pay. Hunters buy what they need from each other at the keeper's counter by the
+bridge. What the player sells there lies on the counter afterwards, and a hunter
+may take it. They and the keeper speak of it.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Every zenny comes from somewhere and goes somewhere | `purse_test`: a trip, a deal and 500 hours, purse by purse |
+| Hunters get on as well as before | `purse_test`: 60 guilds for 500 hours, with and without |
+| The player cannot spoil it | `purse_test`: a player who trades each hour |
+| It is there in the game | `village_money`, `village_counter`; with `PSPRECOMP_MHFU_PURSES=0` neither |
+
+**Next:** prices on the lane that follow what is brought and what is wanted.

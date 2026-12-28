@@ -79,7 +79,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_ROAM=0`, `PSPRECOMP_MHFU_ROAM_KEEP=0` *(MHFU)* | Controls for roaming: the gate stays shut without a quest; going home takes everything back, as the game does for an abandoned quest |
 | `PSPRECOMP_MHFU_ROAM_QUEST=<number>` *(MHFU)* | Test: the quest underneath a trip (10101 none, 10104 Giadrome, 10105 Bulldrome, 10203 Khezu, 10302 Blangonga, 10401 Tigrex; the others in `places()`, `mhfu_roam.cpp`), for the place chosen |
 | `PSPRECOMP_MHFU_ROAM_PLACES=1` / `0` *(MHFU)* | Test: every map on the gate's page, whatever the player has done; or the Snowy Mountains only |
-| `PSPRECOMP_MHFU_MARKET=0` / `2` *(MHFU)* | The hunters sell nothing at the lane's stall (a control); or test: the player's hunter knows every item |
+| `PSPRECOMP_MHFU_MARKET=0` / `2` *(MHFU)* | The hunters sell nothing at the lane's stall and ask for nothing (a control); or test: the player's hunter knows every item |
+| `PSPRECOMP_MHFU_PURSES=0` *(MHFU)* | The hunters live by the Guild's fee alone: no supplies, no carves sold, no deals between them, and what the player sells at the stall is gone (a control) |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |
