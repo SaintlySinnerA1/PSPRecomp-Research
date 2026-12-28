@@ -334,16 +334,17 @@
         }
         @{
             # Fainting on such a trip costs nothing and never ends it: 'cart' with no goal
-            # and no end. Control: 'cart', which fails at the third.
+            # and no end. Control: 'cart', which fails at the third. (Long, as the test's hunter can stand
+            # at a rock with the monster behind it: two faints by 29000 then, once in thirteen runs.)
             Name     = 'roam_faint'
-            Stop     = 29000
+            Stop     = 37000
             FromSave = 'save_trained'
             Script   = '@cart_buttons.txt'
             Walk     = '@giadrome_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_HUNTER_HP = '1'; PSPRECOMP_MHFU_QUEST_HOLD = '1'
                           PSPRECOMP_HUNT = '12500'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000' }
-            ShotAt   = @(23000, 28900)
-            Expect   = @('kind 77 moved from area 99 to 98', '(?s)(fainted: back to the camp.*){3}', '\[roam\] vblank 28800: quest state 2')
+            ShotAt   = @(23000, 36900)
+            Expect   = @('kind 77 moved from area 99 to 98', '(?s)(fainted: back to the camp.*){3}', '\[roam\] vblank 36600: quest state 2')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'task: game_task ->')
             TimeoutMin = 30
         }
@@ -877,6 +878,22 @@
             Expect   = @('kind 77 moved from area 99 to 98', 'task: game_task -> arcade_task')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'killed 0x')
             TimeoutMin = 30
+        }
+        @{
+            # The Living World's lighting, on: Pokke, then the Guild Hall, each with its own look, and
+            # the 3D scene is lit from the first picture there. (That "neutral" changes nothing and
+            # that the HUD stays is seen by comparing shots: LEARNINGS, "Cinematic lighting".)
+            # Control PSPRECOMP_MHFU_LIGHTING=original: none of the lines.
+            Name     = 'lighting'
+            Stop     = 7000
+            FromSave = 'save_cleared1'
+            Script   = '@hall_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIGHTING = 'cinematic' }
+            ShotAt   = @(5700, 6900)
+            Expect   = @('\[lighting\] cinematic, strength 1\.00', 'stage 139, map 0: Pokke[\s\S]*stage 85, map 0: the Guild Hall', 'lit [1-9]\d*, between 0')
+            Forbid   = @('picture look', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
         }
         @{
             # The Guild Hall: save_cleared1 (made by finishing the Elder quest
@@ -2348,7 +2365,7 @@
         },
         @{
             # The Giadrome of the region the quests go to is dead: nobody is sent after it.
-            # Control: the same with save_lwpersist, where it lives.
+            # Control: ask_alive.
             Name     = 'ask_dead'
             Stop     = 5000
             FromSave = 'save_lwdead'
@@ -2356,6 +2373,17 @@
             Env      = @{ PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '0,0'; PSPRECOMP_MHFU_POKE = '0x4428:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' }
             Expect   = @('a Giadrome in the Snowy Mountains, party 0; not for this character, or none is left there')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        },
+        @{
+            # Its control: the same with the Giadrome alive, and the request is there.
+            Name     = 'ask_alive'
+            Stop     = 5000
+            FromSave = 'save_lwpersist'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '0,0'; PSPRECOMP_MHFU_POKE = '0x4428:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' }
+            Expect   = @('a Giadrome in the Snowy Mountains, party 0\r?\n')
+            Forbid   = @('none is left there', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         },
         @{

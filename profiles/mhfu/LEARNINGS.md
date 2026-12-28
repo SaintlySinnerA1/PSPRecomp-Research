@@ -6717,3 +6717,22 @@ A card of our own among the Elder's quests (`mhfu_asks.cpp` the rules, `mhfu_ask
 - A trip without a quest opens the road now like a quest does, when a big monster falls to the player.
 
 Regressions `ask_cleared`, `ask_party`, `ask_given`, `ask_over`, `ask_failed`, `ask_undone`, `ask_dead`. Rules: `asks_test`. Tests have requests off (`run_game.ps1`), or the first card of a level would shift.
+
+## 2026-12-26: Cinematic lighting, one pass over the 3D scene
+
+`host/psp/ge_picture_look_dx12.inl` (the pass), `mhfu_lighting_rules.cpp` (the numbers by place), `mhfu_lighting.cpp` (where the player is).
+
+- **Where it goes:** a picture of MHFU's is one clear, then all 3D, then all that is flat. The pass runs at the first flat draw after 3D, once. The game's own
+  dark veil over the lower screen is the first flat draw, so it lies over the lit scene as before. A picture that begins with something flat (pages with a figure on them) is left alone.
+- **At the scene's own surface, not at the window:** at the window the HUD would be lit too, and screenshots would not show it.
+- **Alpha is the PSP's stencil,** so the pass writes red, green and blue only.
+- **Warm light makes snow look dirty.** The tint fades out above 0.8 brightness.
+- **Before and after of the same moment:** `PSPRECOMP_MHFU_BETWEEN=2`, `PSPRECOMP_MHFU_LIGHTING_PAIR=1`, `PSPRECOMP_WINDOW=1`, several `PSPRECOMP_SHOT_BETWEEN` two vblanks apart. Shot v goes with
+  between v or v+2: run it once with the lighting off and take the two that are the same to the pixel.
+- **Only some scenes repeat to the pixel** from run to run: `roam_desert` does, the village and the hall do not (people). Compare builds there.
+- Try numbers without a build: `tools/test/look_sheet.js` puts the same formula on pictures.
+- **The glow is made 204 lines high at every resolution.** Made at a quarter of the picture it was as many pixels wide everywhere, so a thin rim at 8x and a pale mist at 1x. The review found it.
+- **Lava is dark:** about 150 of 255 in red, next to nothing in the rest, so no threshold that spares the rocks finds it. In the Volcano red counts extra (`glow_warm`). Everywhere would be wrong: the orange rug in the Guild Hall lit up like a lamp.
+- **A thing in the Desert camp's sky in some runs only is the Guild's balloon.** The game decides by itself whether it flies. Two pictures of `roam_desert` that differ in about 5000 pixels at (842..1052, 38..256) differ by it: run again.
+
+Regression `lighting`. Switches: DIAGNOSTICS.md.

@@ -26,6 +26,7 @@
 #include "mhfu_roam.hpp"
 #include "mhfu_roam_page.hpp"
 #include "mhfu_asks_host.hpp"
+#include "mhfu_lighting.hpp"
 #include "mhfu_pack_host.hpp"
 #include "mhfu_shelf.hpp"
 #include "mod/mod_hooks.hpp"
@@ -833,6 +834,7 @@ public:
         mhfu::install_field_hooks(runtime);
         mhfu::install_roam_hooks(runtime);
         mhfu::install_asks(runtime);
+        mhfu::install_lighting(runtime);
         mhfu::install_modern_controls();
         mhfu::install_model_viewer(runtime);
         mhfu::install_key_caps(runtime);

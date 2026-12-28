@@ -486,4 +486,24 @@ time, with an hour and a half between two. Hunting parties still choose their ow
 There are 17 pairs of monster and place (`mhfu_asks.cpp`). Rathian and Rathalos have no quest of their own in the
 village's list. English only, like the way out without a quest.
 
-**Next:** errands for the keepers on the lane (more for a player with two stars), then cinematic lighting.
+## Milestone 08, first two steps: cinematic lighting (2026-12-26)
+
+**Behaviour.** Off unless chosen: `mods/living_world/lighting.ini`, written at the first start, `lighting = original` or
+`cinematic`, with a strength from 0 to 2. Then the 3D scene has warmer light, cooler shadows, a little more contrast and slightly
+darker corners, by place (Pokke, houses, the Guild Hall, each hunting map, caves, the snowy peak) and gentler by night.
+Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`glow` in the file, 0 to 2), next to none on snow. HUD, menus, the title and movies are as they were.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Each place has its look, from the first picture there | `lighting`; with `original` none of it |
+| Off is the old game | `roam_desert`, build before and after: 0 pixels differ |
+| The pass alone changes nothing | `neutral` on `roam_desert`: 0 pixels without edge smoothing; with it 1 of 255 on 0.8% of the pixels, along edges |
+| The HUD stays | `roam_desert`: bars and letters have the same colours; only what shows through them is lit |
+| The pictures between look the same | `smooth_camera` with `PSPRECOMP_MHFU_BETWEEN=2`: 0 pixels differ |
+| The glow is as wide at every resolution | `hall_seat` at `InternalScale` 1, 3 and 8: 5.8, 7.1 and 7.1 of 255 brighter beside a fire; the first build, a fixed number of pixels wide: 1.3, 7.0, 13.8 |
+| Little cost | village, on the graphics card, with a wait after each picture: 1.68 ms without, 2.03 with all of it (0.12 of that is the glow) |
+| Every place has a row, a slip in the file does no harm | `lighting_test` |
+
+**Next:** the owner's word on the look; then light haze, and errands for the keepers on the lane.

@@ -320,6 +320,7 @@ struct Dx12GeState {
         std::vector<std::uint32_t> indices;
         std::vector<Dx12Batch> batches;
         GeViewFade fade{};
+        GePictureLook look{};
     };
     bool reprojection_enabled{};
     bool replaying{};
@@ -330,6 +331,19 @@ struct Dx12GeState {
     GePictureTurn picture_turn{};
     GePictureFade picture_fade{};           // ge_gpu_backend_set_picture_fade
     GeViewFade fade{};                      // this picture's; strength 0: none
+    GePictureLookOf picture_look{};         // ge_gpu_backend_set_picture_look
+    GePictureLook look{};                   // this picture's
+    GePictureLookCounts look_counts{};
+    bool look_world{};                      // the last picture had a 3D scene
+    bool look_failed{};
+    ComPtr<ID3D12RootSignature> look_root_signature;
+    ComPtr<ID3D12PipelineState> look_pipeline, glow_take_pipeline, glow_blur_pipeline;
+    struct GlowTexture {   // small, and the same height at every resolution
+        ComPtr<ID3D12Resource> image;
+        UINT rtv{}, srv{};
+        D3D12_RESOURCE_STATES state{};
+    };
+    std::array<GlowTexture, 2> glow{};
     bool between_replay{};                  // drawing one now
     SavedFrame between_saved;               // the picture on screen; valid once per picture
     Dx12FramebufferTarget between_target;   // its own surface, not in frame_targets
@@ -3803,6 +3817,12 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.cloud_history_valid = false;
     s.present_pixel_shader.Reset();
     s.present_vertex_shader.Reset();
+    s.look_pipeline.Reset();
+    s.glow_take_pipeline.Reset();
+    s.glow_blur_pipeline.Reset();
+    s.glow = {};
+    s.look_root_signature.Reset();
+    s.look_failed = false;
     s.pipelines.clear();
     s.textures.clear();
     s.retired_texture_blocks.clear();
@@ -3864,6 +3884,7 @@ void destroy_backend(Dx12GeState &s) noexcept {
 }
 
 #include "mod_render_dx12.inl"
+#include "ge_picture_look_dx12.inl"
 
 } // namespace
 
@@ -4911,6 +4932,11 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     // The mouse as it is now, not as it was when the game sent the list. (After
     // the wait above, which would age it.)
     if (!s.replaying && (s.picture_fade == nullptr || !s.picture_fade(s.fade))) s.fade = {};
+    if (s.picture_look != nullptr && !s.replaying) {
+        GePictureLook look;
+        s.look = s.picture_look(look, s.look_world) ? look : GePictureLook{};
+        if (!ensure_picture_look(s)) s.look = {};   // made at the first picture, not in play
+    }
     if (std::array<float, 16> turn; s.picture_turn != nullptr && !s.replaying && s.picture_turn(false, turn)) {
         turn_scene(s.batches, turn);
         turn_fade(s.fade, turn);
@@ -5182,6 +5208,26 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         if (index_bytes != 0u) s.list->IASetIndexBuffer(&ib);
         s.list->RSSetViewports(1u, &viewport);
     };
+    // The picture's look: once, after a clear and a 3D scene, before what is flat.
+    const bool look_asked = s.picture_look != nullptr;
+    bool look_cleared = false, look_world = false, look_flat_first = false, look_done = false;
+    const auto give_look = [&]() {
+        look_done = true;
+        if (!s.look.on || !record_picture_look(s, *current_target)) return;
+        ++(s.between_replay ? s.look_counts.between : s.look_counts.lit);
+        s.list->SetGraphicsRootSignature(s.root_signature.Get());
+        active_pipeline = nullptr;
+        active_pipeline_key = std::numeric_limits<std::uint64_t>::max();
+        bound_srv = bound_sampler = std::numeric_limits<std::uint32_t>::max();
+        active_transform_valid = false;
+        active_pixel_valid = false;
+        active_fade_valid = false;
+        active_scissor_valid = false;
+        active_blend_fix = std::numeric_limits<std::uint32_t>::max();
+        active_vertex_layout_valid = false;
+        active_topology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
+        s.list->RSSetViewports(1u, &viewport);
+    };
     bool cloud_depth_writing_world_seen = false;
     static bool cloud_trace_done = false;
     const bool trace_cloud_frame = !cloud_trace_done && cloud_camera != nullptr;
@@ -5308,6 +5354,16 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         }
 
         if (address == s.display_framebuffer) touched_display = true;
+        if (look_asked && !look_done && address == s.display_framebuffer) {
+            if (batch.draw.clear_mode) {   // one for the depth alone, or later: not a new picture
+                if (batch.draw.clear_color && !look_world && !look_flat_first) look_cleared = true;
+            } else if (turned_with_the_view(batch)) {
+                look_world = true;
+            } else if (batch.draw.through) {
+                if (!look_world) look_flat_first = true;
+                else if (look_cleared && !look_flat_first) give_look();
+            }
+        }
 
         const D3D12_PRIMITIVE_TOPOLOGY topology =
             batch.hardware_transform && batch.transform.primitive == 4u
@@ -5556,6 +5612,15 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 
     if (!mod_injected && (mod_scene_seen || mod_camera.synthetic)) inject_mod_world();
 
+    if (look_asked) {
+        if (look_world && look_cleared && !look_flat_first && !look_done && current_target != nullptr && current_address == s.display_framebuffer) give_look();
+        if (!s.replaying) {
+            s.look_world = look_world;
+            if (!look_world) ++s.look_counts.no_world;
+            else if (look_flat_first) ++s.look_counts.flat_first;
+            else if (!look_cleared) ++s.look_counts.no_clear;
+        }
+    }
     if (current_target != nullptr)
         resolve_target_for_sampling(s, *current_target, false);
 
@@ -5808,6 +5873,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::swap(s.indices, f.indices);
         std::swap(s.batches, f.batches);
         f.fade = s.fade;
+        f.look = s.look.between_too ? s.look : GePictureLook{};
         f.target = s.display_framebuffer;
         f.drawn_vblank = vblank;
         f.valid = true;
@@ -5819,6 +5885,8 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 }
 
 void ge_gpu_backend_set_picture_fade(GePictureFade fade) noexcept { state().picture_fade = fade; }
+void ge_gpu_backend_set_picture_look(GePictureLookOf look) noexcept { state().picture_look = look; }
+GePictureLookCounts ge_gpu_backend_picture_look_counts() noexcept { return state().look_counts; }
 void ge_gpu_backend_set_picture_turn(GePictureTurn turn) noexcept {
     Dx12GeState &s = state();
     s.picture_turn = turn;
@@ -5868,6 +5936,7 @@ bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
         std::swap(s.indices, f.indices);
         std::swap(s.batches, f.batches);
         std::swap(s.fade, f.fade);
+        std::swap(s.look, f.look);
     };
     borrow();
     turn_scene(s.batches, turn);
@@ -6567,6 +6636,8 @@ void ge_gpu_backend_set_display_framebuffer(std::uint32_t address) noexcept { st
 bool ge_gpu_backend_finish_color_frame(std::uint64_t) noexcept { return false; }
 void ge_gpu_backend_set_picture_turn(GePictureTurn) noexcept {}
 void ge_gpu_backend_set_picture_fade(GePictureFade) noexcept {}
+void ge_gpu_backend_set_picture_look(GePictureLookOf) noexcept {}
+GePictureLookCounts ge_gpu_backend_picture_look_counts() noexcept { return {}; }
 bool ge_gpu_backend_between_ready() noexcept { return false; }
 std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept { return {}; }
 bool ge_gpu_backend_idle() noexcept { return true; }

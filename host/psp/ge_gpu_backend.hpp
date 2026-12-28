@@ -683,6 +683,26 @@ struct GeViewFade {
 // Asked once for each picture of the game's, right before it is recorded.
 using GePictureFade = bool (*)(GeViewFade &fade);
 void ge_gpu_backend_set_picture_fade(GePictureFade fade) noexcept;
+// Another look for the 3D scene of a picture: one pass over it before the first
+// flat draw (HUD, menus), which stay as they are. A picture that does not begin
+// with a clear and a 3D scene is left alone. Numbers as parts of one, 0: none.
+struct GePictureLook {
+    bool on = false;
+    bool neutral = false;                // the whole pass, changing nothing (tests)
+    bool between_too = true;             // false: pictures between keep the game's look (tests: a pair)
+    float light = 0.0f, shadow = 0.0f;   // how much warmer (cooler: below 0) bright and dark parts are
+    float contrast = 0.0f, pivot = 0.4f;
+    float colour = 0.0f;                 // stronger colours
+    float corners = 0.0f;                // darker corners
+    float glow = 0.0f, glow_from = 0.85f; // light round what is brighter than that
+    float glow_warm = 0.0f;              // how much red counts as bright: lava
+};
+// Asked once for each picture of the game's, right before it is recorded. `world`:
+// the picture before had a 3D scene.
+using GePictureLookOf = bool (*)(GePictureLook &look, bool world);
+void ge_gpu_backend_set_picture_look(GePictureLookOf look) noexcept;
+struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0; };
+[[nodiscard]] GePictureLookCounts ge_gpu_backend_picture_look_counts() noexcept;
 // Whether the picture on screen can be drawn once more; and when it was shown.
 [[nodiscard]] bool ge_gpu_backend_between_ready() noexcept;
 [[nodiscard]] std::chrono::steady_clock::time_point ge_gpu_backend_last_shown() noexcept;

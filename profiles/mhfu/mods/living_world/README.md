@@ -12,6 +12,7 @@ A livelier and bigger Pokke. Off until it is made active.
 | `mhfu_pack`, `mhfu_pack_host` | the pack a beaten party leaves in the snow: when, what is in it, and how it lies there to be found |
 | `mhfu_asks`, `mhfu_asks_host` | what beaten hunters ask the player for: a card more on the Elder's list |
 | `mhfu_roam`, `mhfu_roam_page` | out of the gate without a quest, and the page that asks where to |
+| `mhfu_lighting`, `mhfu_lighting_rules` | the light of each place, over the 3D scene; off unless chosen in `lighting.ini` |
 | `mhfu_paper` | the game's quest paper, for pages of ours |
 | `mhfu_lane`, `mhfu_canteen` | the lower lane; the Guild Hall's dining room |
 
