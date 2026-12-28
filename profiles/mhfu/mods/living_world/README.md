@@ -10,6 +10,7 @@ A livelier and bigger Pokke. Off until it is made active.
 | `mhfu_bodies`, `mhfu_field`, `mhfu_moves` | hunters in the game's own armour, and meeting them on a quest |
 | `mhfu_market`, `mhfu_shelf` | what the hunters bring home and sell, ask for or buy from each other, the roads their wagons take, and a stall's lists and prices |
 | `mhfu_pack`, `mhfu_pack_host` | the pack a beaten party leaves in the snow: when, what is in it, and how it lies there to be found |
+| `mhfu_asks`, `mhfu_asks_host` | what beaten hunters ask the player for: a card more on the Elder's list |
 | `mhfu_roam`, `mhfu_roam_page` | out of the gate without a quest, and the page that asks where to |
 | `mhfu_paper` | the game's quest paper, for pages of ours |
 | `mhfu_lane`, `mhfu_canteen` | the lower lane; the Guild Hall's dining room |

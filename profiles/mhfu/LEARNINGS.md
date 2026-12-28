@@ -6700,3 +6700,20 @@ Hunters who lose in the Snowy Mountains leave a pack there, and the player can o
 - **Practice quests** lie on the same maps but belong to the school (0x6AF14, bit 4): no pack there. A test that used one looked like a fault for a while.
 
 Regressions `pack_found`, `pack_given` (its control), `pack_again`, `pack_failed`, `pack_lost`. Control `PSPRECOMP_MHFU_PACKS=0`. Rules: `pack_test`.
+
+## 2026-12-26: The hunters' request on the Elder's list
+
+A card of our own among the Elder's quests (`mhfu_asks.cpp` the rules, `mhfu_asks_host.cpp` the game). Nothing is drawn by us.
+
+- **The quest board** is the object at [0x09B23920]: mode +0x69 (0 the Elder, 1 Nekoht, 2 to 4 the Guild), thirteen lists of 80 quest numbers from
+  +0x80 (0xA0 bytes each), how many in each at +0x8BA, the CLEAR signs at +0x8A0. 0x09A87528 (board) runs once when the lists are made and gives the signs: a number it does not know counts as not done.
+- **A card is made by 0x09A87E18** (board, quest) into 0x09B04040, its six texts through the pointers at +0x14. For ours the game makes the card of the quest underneath, and three texts and the number (59001) are put over it.
+- **The number stands in the game's data at +0x6AF12** from the moment the quest is taken, also after it is given back: whether one is taken is the byte +0x12D91 of the village's work, [0x09B22E70]. At the gate (0x09A7B910) ours becomes the quest
+  underneath; 59001 must never reach the field, where it would load some other quest's file.
+- **The hunting log takes the title out of the quest's file** and prints with it as a format, so the file's texts are changed too, and a title has no '%'.
+- **The list is made anew each time the Elder is spoken to,** also with a quest already taken; only the next step asks for that. The first build forgot what was taken when the request had ended meanwhile, and the gate led to a gathering
+  quest. Three reviewers found it by reading. `ask_over` plays it, and fails on that build.
+- **Talk by who asked, not by the last hunt.** A hunter's memory holds one hunt, and the next begins minutes later: by it almost nobody was left to say thanks, and some thanked who had lost to such a monster since.
+- A trip without a quest opens the road now like a quest does, when a big monster falls to the player.
+
+Regressions `ask_cleared`, `ask_party`, `ask_given`, `ask_over`, `ask_failed`, `ask_undone`, `ask_dead`. Rules: `asks_test`. Tests have requests off (`run_game.ps1`), or the first card of a level would shift.

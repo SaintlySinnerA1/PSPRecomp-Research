@@ -340,7 +340,8 @@ struct Pass {
     }
 
     void home(GuildParty &p) {
-        market_road(g, guild_hunt_map(p.hunt), p.won, p.hunt.target, p.due - kNewsFor);   // told now; that was its end
+        const long long ended = p.due - kNewsFor;   // told now
+        market_road(g, guild_hunt_map(p.hunt), p.won, p.hunt.target, ended);
         pack_told(g, p.id);
         p.state = PartyState::Home;
         p.due = g.time + between(g, kRestLeast, kRestMost);
@@ -350,6 +351,7 @@ struct Pass {
             if (h.fate == Fate::Died || h.fate == Fate::Invalid) lost = h.id;
             going = going || h.fate != Fate::None;
         });
+        if (ask_told(g, p, ended, lost != 0)) note("the hunters did what they had asked the player for: the request is over");
         if (lost != 0) gone(p, lost);
         members(p, [&](GuildHunter &h) {
             if (h.fate != Fate::None) return;
@@ -484,12 +486,14 @@ void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
     const bool lives = g.lives, more = g.more, market = g.market.on, moves = g.market.moves;
     GuildPrices prices = std::move(g.prices);
     const Packs packs = g.packs;
+    const bool asks = g.asks.on;
     g = Guild{};
     g.prices = std::move(prices);
     g.lives = lives;
     g.more = more;
     g.market.on = market;
     g.market.moves = moves;
+    g.asks.on = asks;
     g.packs.on = packs.on;
     g.packs.chance = packs.chance;
     g.packs.maps = packs.maps;
@@ -648,7 +652,7 @@ std::string guild_write(const Guild &g) {
         if (h.last.target >= 0 && h.last.map >= 0 && h.last.map != guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front()) out << "where " << h.id << ' ' << h.last.map << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
     for (const GuildHunter &h : g.hunters) if (h.change != 0 || h.guild_paid >= 0) out << "purse " << h.id << ' ' << h.change << ' ' << h.guild_paid << '\n';
-    return out.str() + market_write(g) + pack_write(g);
+    return out.str() + market_write(g) + pack_write(g) + ask_write(g);
 }
 
 bool guild_wants_sets(const GuildHunter &h) { return wants_sets(h); }
@@ -767,6 +771,7 @@ bool guild_read(const std::string &text, Guild &g) {
         } else {
             market_read(tag, line, read);
             pack_read(tag, line, read);
+            ask_read(tag, line, read);
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
@@ -777,6 +782,7 @@ bool guild_read(const std::string &text, Guild &g) {
     read.lives = g.lives;
     read.more = g.more;
     read.market.on = g.market.on;
+    read.asks.on = g.asks.on;
     read.packs.on = g.packs.on;
     read.packs.chance = g.packs.chance;
     read.packs.maps = g.packs.maps;

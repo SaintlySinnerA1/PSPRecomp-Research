@@ -16,6 +16,8 @@ Guild *guild_live();
 void guild_vblank(bool playing, bool hunt);
 // Each vblank before that: whether the player's own quest has just been cleared, and where (area: a stage, -1 none).
 void guild_player_quest(const psprecomp::GuestMemory &m, bool hunt, int area);
+// The player goes home from a trip without a quest: what was brought down on it.
+void guild_player_trip(const psprecomp::GuestMemory &m);
 // The village is on screen this vblank: parties come and go there.
 void guild_watched();
 // What a party did, for the log; the guild is saved soon after.

@@ -4734,4 +4734,6 @@ void install_village_hooks(psprecomp::Runtime &rt) {
     });
 }
 
+bool run_game_whole(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx, std::uint32_t at, psprecomp::Runtime::RecompiledFunction original) { return run_whole(rt, ctx, at, original); }
+
 } // namespace mhfu

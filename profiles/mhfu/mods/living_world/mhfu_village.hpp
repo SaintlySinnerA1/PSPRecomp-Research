@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace psprecomp { class GuestMemory; class Runtime; }
+#include "psprecomp/runtime.hpp"
 
 namespace mhfu {
 
@@ -18,6 +18,10 @@ void village_vblank(psprecomp::Runtime &runtime);
 // need (game heap allocations into mod memory while a body is built; bodies
 // out of the object groups before the game frees them).
 void install_village_hooks(psprecomp::Runtime &runtime);
+
+// For a hook that works on what the game's function leaves: runs it to its end. False: this
+// is that run's own call, and the hook does nothing more.
+bool run_game_whole(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx, std::uint32_t at, psprecomp::Runtime::RecompiledFunction original);
 
 // The hunters to be seen in the Guild Hall: their names, their feet, and how
 // far above those the head is (less for one who sits).

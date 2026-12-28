@@ -2253,6 +2253,112 @@
             TimeoutMin = 20
         },
         @{
+            # The hunters' request for the Monoblos in the Desert is the first card of its level:
+            # taken, done (one hit) and paid as the village's own quest 10307 underneath, and over at
+            # home. 10307 has to be done before: the poke. Control: PSPRECOMP_MHFU_WORLD_QUESTS=0
+            # (the first card is another quest), and ask_undone.
+            Name     = 'ask_cleared'
+            Stop     = 47000
+            FromSave = 'save_cleared36'
+            Script   = '@ask_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff'
+                          PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(7200, 7420, 7700, 26300, 41000, 46900)
+            Expect   = @("on the Elder's list, level 4[\s\S]*request: quest 10307 underneath\r?\n[\s\S]*quest 10307 has the hunters' words[\s\S]*the player brought down the Monoblos they had asked for[\s\S]*\[asks\] \d+ losses heard of; nothing is asked for")
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The same, but the Monoblos is after a party's hunters too and falls to them: the
+            # quest is cleared and paid, the request is over, and nobody thanks the player for it.
+            Name     = 'ask_party'
+            Stop     = 47000
+            FromSave = 'save_cleared36'
+            Script   = '@ask_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_MONSTER_HP = '60'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff'
+                          PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
+            ShotAt   = @(26300)
+            Expect   = @("quest 10307 has the hunters' words[\s\S]*cleared on map 1, 0 big ones, a party brought it down[\s\S]*\[asks\] \d+ losses heard of; nothing is asked for")
+            Forbid   = @('the player brought down the', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The request is taken and given back to the Elder, then the village's own 10307, the
+            # seventh card now, is taken: out in the field it has the game's words, not theirs.
+            Name     = 'ask_given'
+            Stop     = 19500
+            FromSave = 'save_cleared36'
+            Script   = '@ask_given_buttons.txt'
+            Walk     = '@ask_given_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff' }
+            ShotAt   = @(10200, 13150, 13550, 15500, 16400, 19400)
+            Expect   = @("(on the Elder's list, level 4[\s\S]*){2}task: lobby_task -> game_task")
+            Forbid   = @("out of the gate for the hunters' request", "has the hunters' words", 'out of the gate with no quest', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The request is taken; a party tells that it has done it; the Elder is asked again and it
+            # is not given back: out of the gate it is still what it was. Control: the first build with
+            # requests (2026-12-26, as1), which went out on the gathering quest 10101 instead.
+            Name     = 'ask_over'
+            Stop     = 18000
+            FromSave = 'save_cleared36'
+            Script   = '@ask_over_buttons.txt'
+            Walk     = '@ask_over_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE = '0'; PSPRECOMP_MHFU_GUILD_TEST = '5150:4000'
+                          PSPRECOMP_MHFU_GUILD_SEED = '12'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff' }
+            ShotAt   = @(11650, 11800, 12150, 13000, 17900)
+            Expect   = @("the request is over[\s\S]*request: quest 10307 underneath\r?\n[\s\S]*quest 10307 has the hunters' words")
+            Forbid   = @('10101 underneath', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # The time runs out on the request: it stays on the list. Control: ask_cleared.
+            Name     = 'ask_failed'
+            Stop     = 24000
+            FromSave = 'save_cleared36'
+            Script   = '@ask_failed_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'; PSPRECOMP_MHFU_QUEST_TIME = '20'
+                          PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:ff' }
+            ShotAt   = @(18000, 23900)
+            Expect   = @("quest 10307 has the hunters' words[\s\S]*task: game_task -> lobby_task[\s\S]*losses heard of; a Monoblos in the Desert, party 0\r?\n")
+            Forbid   = @('brought down the Monoblos', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 20
+        },
+        @{
+            # Quest 10307 is not done yet by this one: the request is not for them, and is not on
+            # the list (the first meeting is the game's). Control: ask_cleared, with the bit set.
+            Name     = 'ask_undone'
+            Stop     = 7300
+            FromSave = 'save_cleared36'
+            Script   = '@ask_buttons.txt'
+            Walk     = '@monoblos_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '1,4'; PSPRECOMP_MHFU_POKE = '0x4450:00' }
+            ShotAt   = @(7200)
+            Expect   = @('a Monoblos in the Desert, party 0; not for this character')
+            Forbid   = @("on the Elder's list", 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        },
+        @{
+            # The Giadrome of the region the quests go to is dead: nobody is sent after it.
+            # Control: the same with save_lwpersist, where it lives.
+            Name     = 'ask_dead'
+            Stop     = 5000
+            FromSave = 'save_lwdead'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_SEED = '13'; PSPRECOMP_MHFU_WORLD_QUESTS = '1'; PSPRECOMP_MHFU_WORLD_QUEST = '0,0'; PSPRECOMP_MHFU_POKE = '0x4428:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' }
+            Expect   = @('a Giadrome in the Snowy Mountains, party 0; not for this character, or none is left there')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        },
+        @{
             # A monster that lives on two maps: the Daimyo Hermitaur in the Jungle by night
             # (quest 10206), a party after it there. The hunt autopilot only leads the player
             # to it. Control: the build before (a26ef5b), where nobody of the guild is ever on

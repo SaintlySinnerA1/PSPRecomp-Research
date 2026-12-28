@@ -461,4 +461,29 @@ of them gets the money. It lies there for three hours; then nobody finds it any 
 | No line says what the speaker cannot know, or what is not so | `pack_test` |
 | Hunts and the counter go on as before without packs | `pack_test`: 60 guilds, the same results |
 
-**Next:** quests that come from what happens in the world.
+## Milestone 07, first part: "The One That Beat Us" (2026-12-26)
+
+**Behaviour.** Hunters who lost a low rank hunt and told the Elder may ask the player for help. The
+Elder's list then has one card more, the first of its level: that monster, in that place, with the hunters
+as the client. Goal, time, fee, pay and rewards are those of the village's own quest for it, and only a quest this
+character has done before is asked for. The village and the hunters speak of it, and give thanks. If the hunters
+bring the monster down themselves first, or two and a half hours go by, the request is gone. There is one at a
+time, with an hour and a half between two. Hunting parties still choose their own quests.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Taken, done and paid like the game's own quest, and over at home | `ask_cleared`; with `PSPRECOMP_MHFU_WORLD_QUESTS=0` the card is not there |
+| Given back, it is gone, and the game's own quest is the game's | `ask_given` |
+| Failed, it stays on the list | `ask_failed` |
+| It stays what it was, once taken, whatever the hunters tell meanwhile | `ask_over` |
+| No thanks for what a party did | `ask_party` |
+| Nobody is sent to a first meeting, or after a monster that is dead in its region | `ask_undone`, `ask_dead` |
+| Never before the Elder was told; one at a time; the hunts are the same without | `asks_test` |
+| Now and then, not all the time | `asks_test`, 40 guilds for 50 hours: one in 5 hours with five stars done, one in 10 with three, one in 27 with two |
+
+There are 17 pairs of monster and place (`mhfu_asks.cpp`). Rathian and Rathalos have no quest of their own in the
+village's list. English only, like the way out without a quest.
+
+**Next:** errands for the keepers on the lane (more for a player with two stars), then cinematic lighting.

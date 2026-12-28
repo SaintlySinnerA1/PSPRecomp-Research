@@ -1,4 +1,5 @@
 #include "mhfu_roam.hpp"
+#include "mhfu_asks_host.hpp"
 #include "mhfu_bodies.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_maps.hpp"
@@ -188,6 +189,7 @@ bool refresh(GuestMemory &m) {
             if (large > large_ever || (small != 0u && (small_ever == 0u || small < small_ever)))
                 std::fprintf(stderr, "[roam] kind %u: sizes %u and %u on record (%u and %u before)\n", k, large, small, large_ever, small_ever);
         }
+    guild_player_trip(m);
     std::fprintf(stderr, "[roam] kept:%s; %u z and %u points for what is sold on return\n", pouch(m, hunter + kStartPouch).c_str(), worth, points);
     return true;
 }
@@ -335,7 +337,7 @@ void leave_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
         const char *name = hunt_maps()[static_cast<std::size_t>(g_place->map)].name;
         write_text(m, g + kName, name);
         std::fprintf(stderr, "[roam] out of the gate with no quest: %s (quest %u underneath)\n", name, g_quest);
-    }
+    } else asks_at_gate(m, ctx.gpr[4]);
     g_leave(rt, ctx);
 }
 
@@ -396,7 +398,7 @@ void set_up_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     if (out || every_quest()) {
         g_on = change_file(m, out);
         std::fprintf(stderr, "[roam] quest %u: %s\n", in_ram(g) ? m.load16(g + kQuestId) : 0u, g_on ? "no goal, no end" : "not a file we know, left as it is");
-    }
+    } else asks_set_up(m);
     g_set_up(rt, ctx);
 }
 
@@ -476,6 +478,15 @@ void roam_overlay_loaded(std::uint32_t base) {
 }
 
 bool roaming() { return g_on; }
+std::uint32_t roam_language(const GuestMemory &m) {
+    const std::uint32_t system = m.load32(kSystem);
+    return in_ram(system) ? std::min(m.load32(system + kLanguage), 8u) : 8u;
+}
+bool roam_gate_holds(const GuestMemory &m) { return gate_open() && g_leave != nullptr && g_set_up != nullptr && roam_language(m) < 2u && (m.load32(m.load32(kSystem) + kNetwork) & 1u) == 0u; }
+bool village_quest_done(const GuestMemory &m, std::uint16_t quest) {
+    const std::uint32_t g = m.load32(kGame);
+    return in_ram(g) && quest_done(m, g, quest);
+}
 bool roam_kept() { return g_refreshed; }
 
 void install_roam_hooks(psprecomp::Runtime &rt) {

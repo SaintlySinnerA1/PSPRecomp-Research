@@ -25,6 +25,7 @@
 #include "mhfu_field.hpp"
 #include "mhfu_roam.hpp"
 #include "mhfu_roam_page.hpp"
+#include "mhfu_asks_host.hpp"
 #include "mhfu_pack_host.hpp"
 #include "mhfu_shelf.hpp"
 #include "mod/mod_hooks.hpp"
@@ -817,6 +818,7 @@ public:
         mhfu::set_overlay_loaded_callback([](psprecomp::GuestMemory &memory, std::uint32_t base) {
             mhfu::village_overlay_loaded(memory, base);
             mhfu::roam_overlay_loaded(base);
+            mhfu::asks_overlay_loaded(base);
             mhfu::mods_menu_overlay_loaded(memory, base);
             mhfu::menu_mouse_overlay_loaded(memory);
         });
@@ -830,6 +832,7 @@ public:
         mhfu::install_mods_menu(runtime);
         mhfu::install_field_hooks(runtime);
         mhfu::install_roam_hooks(runtime);
+        mhfu::install_asks(runtime);
         mhfu::install_modern_controls();
         mhfu::install_model_viewer(runtime);
         mhfu::install_key_caps(runtime);
@@ -1507,7 +1510,7 @@ public:
             }
             mhfu::roam_gate_vblank(m, frame.hunt, frame.hunter);
             if (runtime_ != nullptr) mhfu::pack_vblank(*runtime_, frame);   // before the counter is laid out, and the save
-            if (runtime_ != nullptr && !frame.hunt && frame.hunter != 0u) mhfu::shelf_vblank(*runtime_);
+            if (runtime_ != nullptr && !frame.hunt && frame.hunter != 0u) { mhfu::shelf_vblank(*runtime_); mhfu::asks_vblank(*runtime_); }
             mhfu::guild_player_quest(m, frame.hunt, frame.area);
             mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);
         }

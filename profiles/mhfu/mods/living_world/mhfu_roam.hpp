@@ -26,6 +26,11 @@ void roam_overlay_loaded(std::uint32_t base);
 void roam_vblank(psprecomp::GuestMemory &memory, bool hunt, std::uint32_t hunter, const std::vector<std::uint32_t> &monsters, unsigned long long vblank);
 // The gate's page; once per vblank, once what is drawn over the picture may be added to.
 void roam_gate_vblank(psprecomp::GuestMemory &memory, bool hunt, std::uint32_t hunter);
+// The gate's way out is ours, and our words are for this language, alone.
+bool roam_gate_holds(const psprecomp::GuestMemory &memory);
+std::uint32_t roam_language(const psprecomp::GuestMemory &memory);   // 8 none
+// The player has cleared that quest of the village's.
+bool village_quest_done(const psprecomp::GuestMemory &memory, std::uint16_t quest);
 // This trip is one of those (from its first moment in the field until the village).
 bool roaming();
 // The last one that was given up was such a trip, and what was found on it is kept; until the next quest begins.

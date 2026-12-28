@@ -305,7 +305,7 @@ bool market_road_player(Guild &g, int map) {
     return opens;
 }
 
-int market_players_own(const Guild &g, int map, long long since, std::map<int, int> fell) {
+std::map<int, int> market_players_kills(const Guild &g, int map, long long since, std::map<int, int> fell) {
     for (const GuildParty &p : g.parties) {
         const auto along = std::find_if(g.hunters.begin(), g.hunters.end(), [&](const GuildHunter &h) { return h.party == p.id && h.last.won && h.last.target >= 0 && h.last.map == map && h.last.at >= since; });
         const bool there = p.state == PartyState::Out && p.hunt.by != GuildHunt::By::Guild && guild_hunt_map(p.hunt) == map;   // and has not noticed yet
@@ -314,8 +314,11 @@ int market_players_own(const Guild &g, int map, long long since, std::map<int, i
         const auto it = fell.find(guild_targets()[static_cast<std::size_t>(target)].kind);
         if (it != fell.end() && it->second > 0) --it->second;
     }
+    return fell;
+}
+int market_players_own(const Guild &g, int map, long long since, std::map<int, int> fell) {
     int own = 0;
-    for (const auto &[kind, number] : fell) own += number;
+    for (const auto &[kind, number] : market_players_kills(g, map, since, std::move(fell))) own += number;
     return own;
 }
 

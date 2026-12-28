@@ -84,6 +84,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_LANE_PRICES=0` *(MHFU)* | The Lower Lane's stalls ask the game's prices, whatever the hunters win or lose (a control) |
 | `PSPRECOMP_MHFU_PACKS=0` *(MHFU)* | Beaten hunters leave no pack behind (a control) |
 | `PSPRECOMP_MHFU_PACK="area,told[,x,y,z]"` *(MHFU, Living World)* | Test: the first party has just lost its pack in that area (92 to 100, the Snowy Mountains); told 1: the village knows. Without a place one is looked for as the player gets there. Logs `[pack]` |
+| `PSPRECOMP_MHFU_WORLD_QUESTS=0` *(MHFU)* | Beaten hunters ask the player for nothing (a control). The test runner sets it; a scene that wants requests sets 1 |
+| `PSPRECOMP_MHFU_WORLD_QUEST="map,target[,1]"` *(MHFU, Living World)* | Test: the first party has just lost to that monster there and asks for help (map in `hunt_maps()`, target in `guild_targets()`, e.g. `1,4` the Monoblos in the Desert); 1: it lost one of its own. The character must have done the quest. Logs `[asks]` |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

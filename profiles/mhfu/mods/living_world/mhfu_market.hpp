@@ -134,6 +134,7 @@ bool market_road_player(Guild &g, int map);
 // Of the big ones that fell on the player's quest (the game's kind: how many), since it began: those
 // that no party brought down. A party tells of its own; one that lost has left it to the player.
 int market_players_own(const Guild &g, int map, long long since, std::map<int, int> fell);
+std::map<int, int> market_players_kills(const Guild &g, int map, long long since, std::map<int, int> fell);   // the same, which
 // What a stall asks for a thing the store or the trader has for `day` zenny today and any shop
 // buys for `sells`: `off` percent less, rounded up, never more than `day`, never a gain.
 int market_lane_price(int day, int sells, int off);
