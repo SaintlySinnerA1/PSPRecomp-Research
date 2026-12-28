@@ -148,7 +148,57 @@ int main(int argc, char **) {
     lone.role = Role::Hunter;
     lone.armour = "Kut-Ku";
     for (const std::string &l : talk_lines(lone, nullptr)) said.insert(l);
-    for (int w = -1; w < 6; ++w) said.insert(talk_goodbye(w));
+    for (int w = -1; w < 6; ++w) {
+        Talker keeper;
+        keeper.role = Role::Keeper;
+        keeper.wares = w;
+        said.insert(talk_goodbye(keeper, nullptr, false));
+    }
+    // The hunters' goods: the keeper and who brought them speak of what is there and what went.
+    {
+        Guild g;
+        g.market.on = true;
+        guild_found(g, 7u, {3, 2, 2, 2});
+        Talker keeper, seller;
+        keeper.role = Role::Keeper;
+        keeper.wares = 1;
+        keeper.sells = keeper.shelf = true;
+        g.market.opened = true;
+        const GuildHunter &who = g.hunters.front();
+        check(has(talk_lines(keeper, &g), "Not much today"), "nothing there yet");
+        for (std::size_t t = 0; t < guild_targets().size(); ++t)
+            for (const int map : guild_targets()[t].maps) {
+                g.market.names[700] = "Ceanataur Shell";
+                g.market.shown = {700};
+                g.market.lots = {{700, who.id, static_cast<int>(t) * 3, map, 0}};
+                const std::vector<std::string> lines = talk_lines(keeper, &g);
+                check(has(lines, who.name + " leaves me") && has(lines, "Ceanataur Shell") && has(lines, guild_map_name(map)), "whose it is, what and from where");
+                for (const std::string &l : lines) said.insert(l);
+            }
+        g.market.shown.clear();
+        check(!has(talk_lines(keeper, &g), "Ceanataur Shell"), "no word of what this player does not see");
+        g.market.shown = {700};
+        Talker other = keeper;
+        other.shelf = false;
+        check(!has(talk_lines(other, &g), who.name + " leaves me"), "another stall does not speak of it");
+        market_sell(g, 700, 1, 7200);
+        check(has(talk_lines(keeper, &g), "sold out"), "all gone");
+        check(talk_goodbye(keeper, &g, true).find(who.name) == 0u && talk_goodbye(keeper, &g, false).find(who.name) == std::string::npos, "a word for the hunter only after a sale");
+        seller.role = Role::Hunter;
+        seller.hunter = who.id;
+        check(has(talk_lines(seller, &g), "Ceanataur Shell"), "who sold it says so");
+        seller.hunter = g.hunters.back().id;
+        check(!has(talk_lines(seller, &g), "Ceanataur Shell"), "and nobody else");
+        for (const GuildHunter &h : g.hunters) {
+            g.market.sold = {{h.id, 700, 1, 7200, g.time}};
+            seller.hunter = h.id;
+            for (const std::string &l : talk_lines(seller, &g)) said.insert(l);
+            said.insert(talk_goodbye(keeper, &g, true));
+        }
+        g.time += market::kThanked;
+        seller.hunter = g.hunters.back().id;
+        check(!has(talk_lines(seller, &g), "Ceanataur Shell"), "for a while only");
+    }
     for (const std::string &l : said) fits(l);
     if (argc > 1) for (const std::string &l : said) std::printf("%s\n", l.c_str());
     std::printf("%zu different lines\n", said.size());

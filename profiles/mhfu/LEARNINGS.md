@@ -6586,3 +6586,28 @@ are the quest's. Read from the code and then run, unless it says otherwise.
 - **Tests:** `roam_gate` (out, a Popo, carved, home with it), `roam_once` (the page closed again: one stays), `roam_jungle`, `_desert`, `_swamp`, `_forest`, `_volcano` (there, the monster, home), `roam_monster` (a Giadrome hunted, on the records, no quest ended),
   `roam_faint` (faints do not end it), `roam_hold` (every quest made such a trip). Controls: `PSPRECOMP_MHFU_ROAM=0`, the gate does nothing;
   `PSPRECOMP_MHFU_ROAM_KEEP=0`, all is taken back and one abandoned quest counted; `PSPRECOMP_MHFU_ROAM_QUEST=10101`, no Giadrome; `PSPRECOMP_MHFU_ROAM_PLACES=0`, no other map; `cart`, failed at the third faint.
+
+## 2026-12-26: The hunters' shelf
+
+First piece of an economy: the village's hunters sell a few of their own hides, scales and claws at the keepsakes by the bridge (stall 1 of
+the lane), in the game's own Buy list, above what the stall has anyway (`mhfu_market.cpp` the rules, `mhfu_shelf.cpp` the game's side).
+
+- **What may lie there** comes out of the game's tables: a thing on a body's carve list with 15% or more, rarity 3 at most (RARE-4 on the screen, which counts from one),
+  no flags (+4 of the item), 10,000z at most, and in none of the 22 lists the shops have (8 at 0x09B070A8, 5 at 0x09B070D0, 9 at 0x09B070F8). 36 kinds are left.
+  The original never sells monster materials; so it is few, two of a kind, and only what the player's hunter has held before (0x0885C5CC: a bit an item,
+  +0x6AC54 of the game's data). The price is the game's own, ten times what selling brings.
+- **Carve lists:** a row of 52 bytes a monster at 0x09CD90B0 (kind - 1), its first seven halfwords the body's list by rank (village low 1, high 2, G 5); the lists' addresses at
+  0x09CD7FB0; (percent, item) pairs up to 0xFFFF, each adding up to 100.
+- **The shop's object** (lobby_task): +0x10 the rows, +0x14 the list, +0x24 what it does (0 buy, 1 sell, 2 buy to the box), +0x40 the row, +0x44 how many, +0x48 rows in all;
+  a row is 16 bytes: price, name, state (1 grey), item at +0xC. 0x09A7FA60 (shop, item, number) says whether so many may be bought, for each row and each time the number goes
+  up: a 0 there makes a sold row grey and stops the number. 0x09A7FE08 is the sale, 0x09A7F038 makes the rows anew right after it, 0x09A80660 draws.
+- **Hooks do their part before the game's function**, never after: one that calls another hooked function comes back at that call. So a sale is noted in 0x09A7FE08 and settled in
+  0x09A7F038, if the money fell by just that price.
+- **Whose shop it is** is told by the list it sells from, the one the mod wrote. The first try asked whether the list was in RAM as the game sees it; the mod's memory is not, and nothing was counted.
+- **Goods are laid out when lobby_task loads:** at the start and after each hunt or trip, not on the way back from the hall or the farm. A hunter who died is not taken off
+  before the village knows: the empty place would tell.
+- **The hunts are the same** with the shelf and without, as long as nobody buys (its own dice; `market_test`, 20 guilds, 500 hours). What is paid goes to who brought it, 1 coin for 100z.
+- **A new guild wiped the switch** (`guild_found` starts from an empty Guild): the shelf would have stayed empty for every new player, while a test save worked. The unit test caught it.
+
+Regression `village_shelf` (one bought, none left, the keeper names who gets the money). Controls: `PSPRECOMP_MHFU_MARKET=0`, the stall's own thirteen things only; with 257z nothing is sold;
+`=1`, a new hunter sees the two small things only, `=2` knows all. By hand: two at once and no third, Buy (to Box), Sell, a trip to the Jungle with and without hunts meanwhile.

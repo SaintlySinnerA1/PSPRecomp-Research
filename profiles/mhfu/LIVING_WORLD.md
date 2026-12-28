@@ -362,3 +362,23 @@ only of kinds whose quest the player has done.
   trip (Rathalos and Rathian come together). No elder dragons.
 - English only: in other languages the gate stays as it was.
 - The way home is the menu, not a walk back to the camp.
+
+## Milestone 06, first part: the hunters' shelf (2026-12-26)
+
+**Behaviour.** Pokke's hunters leave a few things from their hunts with the keeper
+of the keepsakes by the lane's bridge. They stand in the game's own Buy list, two
+of a kind at most, at the game's price. The money goes to who brought them, who
+thanks the player; the keeper says whose they are. New things come home with the
+hunts that are won. Hunters who save for a monster's armour sell nothing.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Bought like anything else, and then gone | `village_shelf`; with `PSPRECOMP_MHFU_MARKET=0` only the stall's own things |
+| Only what hunters won, and never bare for long | `market_test`: 20 guilds for 500 hours |
+| New things after hunts, none without | a trip to the Jungle, with 20,000 s of hunts meanwhile and with none |
+| Only what the player's hunter knows | `village_shelf` with `PSPRECOMP_MHFU_MARKET=1`: two small things instead of five |
+| No other shop is touched | `village_stall`, `village_smith` and `hall_box` as before |
+
+**Next:** notes with what hunters look for, and their own money counted properly.

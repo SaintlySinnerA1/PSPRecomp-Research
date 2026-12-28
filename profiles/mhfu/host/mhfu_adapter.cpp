@@ -25,6 +25,7 @@
 #include "mhfu_field.hpp"
 #include "mhfu_roam.hpp"
 #include "mhfu_roam_page.hpp"
+#include "mhfu_shelf.hpp"
 #include "mod_render.hpp"
 #include "psp_host_shared.hpp"
 
@@ -1503,6 +1504,7 @@ public:
                 mhfu::guild_board_vblank(*runtime_, frame.area, there ? where : nullptr);
             }
             mhfu::roam_gate_vblank(m, frame.hunt, frame.hunter);
+            if (runtime_ != nullptr && !frame.hunt && frame.hunter != 0u) mhfu::shelf_vblank(*runtime_);
             mhfu::guild_vblank(frame.hunt || std::strstr(mhfu::resident_overlay(0), "lobby_task") != nullptr, frame.hunt);
         }
     }

@@ -33,6 +33,31 @@ int party_size(const Guild &g, int party) {
     return n;
 }
 
+// The last thing of its own the player bought of late, null none.
+const MarketSale *sale_of(const Guild &g, int hunter) {
+    for (auto s = g.market.sold.rbegin(); s != g.market.sold.rend(); ++s) if (s->hunter == hunter && g.time - s->time < market::kThanked) return &*s;
+    return nullptr;
+}
+std::string thing(const Guild &g, int item) {
+    const auto name = g.market.names.find(item);
+    return name == g.market.names.end() ? "" : name->second;
+}
+std::string hunter_called(const Guild &g, int id) {
+    for (const GuildHunter &h : g.hunters) if (h.id == id) return h.name;
+    return "";
+}
+// What the keeper has to say of the hunters' goods.
+void shelf_lines(std::vector<std::string> &out, const Guild &g) {
+    const Market &m = g.market;
+    const auto newest = std::find_if(m.lots.rbegin(), m.lots.rend(), [&](const MarketLot &l) { return l.from >= 0 && m.shown.count(l.item) != 0u; });
+    if (newest != m.lots.rend()) {
+        const std::string who = hunter_called(g, newest->hunter), what = thing(g, newest->item);
+        if (!who.empty()) out.push_back(who + " leaves me a thing or two after a hunt. Every zenny goes to the hunter.");
+        if (!who.empty() && !what.empty()) out.push_back("That " + what + "? " + who + " carved it off " + guild_a(monster(newest->from / 3)) + " in the " + guild_map_name(newest->map) + ".");
+    } else if (m.lots.empty() && !m.sold.empty()) out.push_back("The hunters' things are sold out! Once they win again, they'll bring me more.");
+    else if (m.opened) out.push_back("The hunters bring me what they can spare. Not much today, I'm afraid.");
+}
+
 void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g, const GuildHunter &h) {
     const GuildParty *p = nullptr;
     for (const GuildParty &q : g.parties) if (q.id == h.party) p = &q;
@@ -43,6 +68,10 @@ void hunter_lines(std::vector<std::string> &out, const Talker &t, const Guild &g
     if (p->state == PartyState::Back && fresh)
         out.push_back(p->won ? one_of(h, {"We're just back, and with good news! The Elder should hear it first, though.", "Phew, home at last! Let us see the Elder first, then I'll tell you everything."})
                              : one_of(h, {"We're just back. It... didn't go well. The Elder should hear it first.", "Not now, please. We have to tell the Elder that we failed."}));
+    // The player bought what it brought home.
+    if (const MarketSale *s = sale_of(g, h.id))
+        if (const std::string what = thing(g, s->item); !what.empty())
+            out.push_back(one_of(h, {"You bought my " + what + "? Every zenny goes into my gear. Thank you!", "So it was you who took that " + what + ". Use it well, will you?", "My " + what + " is sold! That's one step closer to better armor."}));
     // The player was there.
     if (fresh && last.caught)
         out.push_back(one_of(h, {"You caught that " + name + " alive! We softened it up for you, eh?", "A whiff of that bomb and the " + name + " was snoring! Teach me that some time.", "A capture! And I was ready to swing again. That was your " + name + ", friend."}));
@@ -182,6 +211,11 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
         else if (t.wares == 5) out.push_back("Mind the sparks! The old smithy was full to the roof, so they gave me a fire of my own.");
         else if (t.wares == 1) out.push_back("Keepsakes from Pokke! The little figures are carved by hand. No two are alike.");
         else out.push_back("Steam, snow, and something hot to eat. Can you think of anything better?");
+        if (t.shelf && g != nullptr && g->market.on) {
+            std::vector<std::string> goods;
+            shelf_lines(goods, *g);
+            out.insert(out.begin(), goods.begin(), goods.end());
+        }
         if (!t.sells) out.push_back("Sorry, I'm not allowed to sell to hunters yet. Guild rules, they tell me.");
         else if (t.wares == 3) out.push_back("Off into the snow? Take something warm along. You'll thank me up there.");
         else if (t.wares == 4) out.push_back("Milk for the bathers, and potions for the hunters. The Guild has no quarrel with that!");
@@ -238,8 +272,10 @@ std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
     return out;
 }
 
-std::string talk_goodbye(int wares) {
-    switch (wares) {
+std::string talk_goodbye(const Talker &who, const Guild *g, bool sold) {
+    if (who.shelf && sold && g != nullptr && !g->market.sold.empty())
+        if (const std::string name = hunter_called(*g, g->market.sold.back().hunter); !name.empty()) return name + " will be over the moon! Come back any time.";
+    switch (who.wares) {
     case 1: return "Come back any time! And don't lose that little figure in the snow.";
     case 2: return "Eat well, hunt well! See you.";
     case 3: return "Stay warm out there, won't you?";

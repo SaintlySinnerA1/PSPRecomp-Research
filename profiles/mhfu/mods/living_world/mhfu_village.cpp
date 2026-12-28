@@ -22,6 +22,7 @@
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_talk.hpp"
+#include "mhfu_shelf.hpp"
 #include "mhfu_stalls.hpp"
 
 #include "mhfu_overlays.hpp"
@@ -4474,6 +4475,7 @@ Talker talker(const Actor &a) {
     t.look = a.look;
     t.wares = a.home == 9 && a.stall >= 0 ? lane_wares(a.stall) : -1;
     t.sells = t.wares >= 0 && stalls_sell();
+    t.shelf = t.sells && a.stall == kShelfStall;
     t.soaked = a.been;
     t.lane = stage_edit_lane();
     return t;
@@ -4572,6 +4574,8 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     const std::uint32_t shop = ctx.gpr[4];
     g_store_list(rt, ctx);
     const Actor *a = stall_keeper(m.load32(shop + 4u));
+    std::vector<std::uint16_t> goods;   // the hunters'
+    shelf_opens(rt, shop, a == nullptr ? -1 : a->stall, goods);
     if (a == nullptr) return;
     std::vector<std::uint16_t> offer;
     read_stock(m, m.load32(shop + 0x14u), offer);
@@ -4581,7 +4585,8 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
         read_stock(m, m.load32(kTraderLists + 4u * (day < 5u ? day : 1u)), offer);
     }
     const int wares = lane_wares(a->stall);
-    const std::vector<std::uint16_t> stock = stall_stock(wares, offer);
+    std::vector<std::uint16_t> stock = stall_stock(wares, offer);
+    stock.insert(stock.begin(), goods.begin(), goods.end());
     if (stock.empty() || stock.size() >= kStockRoom) return;   // the store's own list, then
     if (g_stock_memory == 0u) g_stock_memory = vcs::mod::mod_alloc(rt, static_cast<std::uint32_t>(kStockRoom) * 2u);
     if (g_stock_memory == 0u) return;
@@ -4591,6 +4596,7 @@ void store_list_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
         if (i < stock.size()) items += " " + std::to_string(stock[i]);
     }
     m.store32(shop + 0x14u, g_stock_memory);
+    shelf_shown(g_stock_memory);
     std::fprintf(stderr, "[village] vblank=%llu stall %d (wares %d) sells %zu of %zu:%s\n", static_cast<unsigned long long>(g_vblank), a->stall, wares, stock.size(), offer.size(), items.c_str());
 }
 
@@ -4622,6 +4628,7 @@ void hook_stalls(psprecomp::Runtime &rt) {
     put(kStoreList, &store_list_hook, g_store_list, "mhfu_store_list_hook");
     put(kStoreStory, &store_story_hook, g_store_story, "mhfu_store_story_hook");
     put(kSmithStory, &smith_story_hook, g_smith_story, "mhfu_smith_story_hook");
+    shelf_overlay_loaded(rt);
 }
 
 void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
@@ -4653,7 +4660,7 @@ void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
                 const auto last = std::find(lines.begin(), lines.end(), a.told);
                 const bool leaving = t.sells && line == (forge ? kLineSmithGoodbye : kLineGoodbye);
                 if (!leaving) a.told = last == lines.end() || last + 1 == lines.end() ? lines.front() : *(last + 1);
-                const std::string words = leaving ? talk_goodbye(t.wares) : a.told;
+                const std::string words = leaving ? talk_goodbye(t, guild_live(), t.shelf && shelf_closes()) : a.told;
                 if (g_line_memory == 0u) g_line_memory = vcs::mod::mod_alloc(rt, kLineRoom * kLines);
                 if (g_line_memory == 0u) break;
                 with = g_line_memory + kLineRoom * (++turn % kLines);

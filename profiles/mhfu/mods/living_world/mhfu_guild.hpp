@@ -18,6 +18,8 @@
 // The monsters, their species numbers and the maps are the game's. How strong
 // each is here (level, work) is this mod's own measure, not the game's HP.
 
+#include "mhfu_market.hpp"
+
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -163,6 +165,7 @@ struct Guild {
     std::array<int, 4> ended{};      // by Fate, all of them
     bool lives{true};                // false: nobody ever goes (a control; not saved)
     bool more{true};                 // false: every monster only on its first map (a control; not saved)
+    Market market;                   // what they sell (mhfu_market.hpp)
 };
 
 struct GuildTarget {
@@ -218,6 +221,7 @@ bool guild_laid_up(const Guild &g, const GuildHunter &h);   // hurt, and will be
 // A party's hunt is lost and this hunter with it (tests).
 bool guild_lose(Guild &g, int hunter, Fate how, const GuildNote &note);
 int guild_rank(const GuildHunter &h);   // by its armour
+bool guild_wants_sets(const GuildHunter &h);   // saves for a monster's armour, and sells nothing
 int guild_price(const GuildHunter &h);  // of what it buys next
 int guild_weapon(const GuildHunter &h);  // its class, the game's number (10 a bow, 1 and 5 bowguns)
 // By where it goes: most wear Pokke's own Mafumofu in the snow; in the desert

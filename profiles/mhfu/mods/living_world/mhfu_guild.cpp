@@ -318,6 +318,7 @@ struct Pass {
         if (lost != 0) gone(p, lost);
         members(p, [&](GuildHunter &h) {
             if (h.fate != Fate::None) return;
+            if (h.last.at >= p.hunt.started && h.last.target == p.hunt.target) market_note(g, h, p.hunt.rank);   // was along
             shop(h);
             // It has made its name here: on to somewhere bigger, one at a time.
             if (going || !g.lives || !p.won || (h.armour < kMadeIt && h.won < kLongHere) || between(g, 0, 999) >= kMoveOn) return;
@@ -434,10 +435,11 @@ std::string guild_hunt_text(const GuildHunt &h) {
 }
 
 void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
-    const bool lives = g.lives, more = g.more;
+    const bool lives = g.lives, more = g.more, market = g.market.on;
     g = Guild{};
     g.lives = lives;
     g.more = more;
+    g.market.on = market;
     g.dice = seed != 0u ? seed : 1u;
     for (int k = 0; k < 8; ++k) roll(g);
     for (std::size_t s = 0; s < sizes.size(); ++s) {
@@ -589,8 +591,10 @@ std::string guild_write(const Guild &g) {
     for (const GuildHunter &h : g.hunters)   // only where it is not the first of its maps
         if (h.last.target >= 0 && h.last.map >= 0 && h.last.map != guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front()) out << "where " << h.id << ' ' << h.last.map << '\n';
     for (const GuildHunter &h : g.hunters) if (h.last.player != Company::None) out << "met " << h.id << ' ' << static_cast<int>(h.last.player) << '\n';
-    return out.str();
+    return out.str() + market_write(g);
 }
+
+bool guild_wants_sets(const GuildHunter &h) { return wants_sets(h); }
 
 bool guild_read(const std::string &text, Guild &g) {
     std::istringstream file(text);
@@ -687,6 +691,8 @@ bool guild_read(const std::string &text, Guild &g) {
             int id = 0, how = 0;
             if (!(in >> id >> how) || how < 0 || how > 3) return false;
             for (GuildHunter &h : read.hunters) if (h.id == id) h.last.player = static_cast<Company>(how);
+        } else {
+            market_read(tag, line, read);
         }
     }
     if (read.parties.empty() || read.hunters.empty()) return false;
@@ -696,6 +702,9 @@ bool guild_read(const std::string &text, Guild &g) {
     for (GuildHunter &h : read.hunters) if (h.last.target >= 0 && h.last.map < 0) h.last.map = guild_targets()[static_cast<std::size_t>(h.last.target)].maps.front();
     read.lives = g.lives;
     read.more = g.more;
+    read.market.on = g.market.on;
+    read.market.names = g.market.names;
+    read.market.shown = g.market.shown;
     g = read;
     return true;
 }

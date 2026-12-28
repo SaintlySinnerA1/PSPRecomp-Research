@@ -46,6 +46,9 @@ void load() {
     if (const char *lives = std::getenv("PSPRECOMP_MHFU_GUILD_LIVES"); lives != nullptr && *lives == '0') g_guild.lives = false;
     // PSPRECOMP_MHFU_GUILD_MORE=0: the monsters only on the first of their maps, as before 2026-12-26 (a control).
     if (const char *more = std::getenv("PSPRECOMP_MHFU_GUILD_MORE"); more != nullptr && *more == '0') g_guild.more = false;
+    // PSPRECOMP_MHFU_MARKET=0: they sell nothing (a control); 2 (test): the player knows every item.
+    const char *market = std::getenv("PSPRECOMP_MHFU_MARKET");
+    g_guild.market.on = market == nullptr || *market != '0';
     const char *fresh = std::getenv("PSPRECOMP_MHFU_WORLD_FRESH");
     std::string from = "founded";
     if (!(fresh != nullptr && *fresh == '1')) {

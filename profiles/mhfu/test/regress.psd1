@@ -1337,6 +1337,24 @@
             TimeoutMin = 15
         },
         @{
+            # The hunters' goods at the keepsakes by the bridge (LEARNINGS "The
+            # hunters' shelf"): the keeper's word about them, the first of them
+            # bought at the game's price, one fewer left, whose it was paid, and
+            # a goodbye with a name. MARKET=2: this hunter knows every item.
+            # Control PSPRECOMP_MHFU_MARKET=0: the stall's own things only.
+            Name     = 'village_shelf'
+            Stop     = 8300
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;6300:0x4000;6500:0x4000;6700:0x4000;6900:0x4000;7100:0x4000;7300:0x4000;7500:0x4000;7700:0x2000;7850:0x2000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14060,11060;14105,10960'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '872'; PSPRECOMP_MHFU_GUILD_TEST = '0:3480'; PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_MHFU_LOG_ZENNY = '1'; PSPRECOMP_MHFU_MARKET = '2' }
+            ShotAt   = @(6400, 6600, 6800, 7000, 7200, 7400, 7600, 7800, 7950)
+            Expect   = @('the stall opens: [\s\S]*the player buys 1 [\s\S]*says: ')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        },
+        @{
             # The smithy by the bridge: a word from the smith, the game's own
             # forging menu, a Buster Sword out of 3 Iron Ore as in craft, and a
             # goodbye. Control PSPRECOMP_MHFU_VILLAGE_STALLS=0: only talk.

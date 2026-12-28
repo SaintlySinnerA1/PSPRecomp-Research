@@ -1,0 +1,24 @@
+#pragma once
+// The hunters' goods (mhfu_market.hpp) on a stall of the Lower Lane, in the game's
+// own shop list: they stand above what that stall sells, at the game's prices,
+// "x2" behind the name, and cannot be bought beyond what is there.
+
+#include <cstdint>
+#include <vector>
+
+namespace psprecomp { class GuestMemory; class Runtime; }
+
+namespace mhfu {
+
+constexpr int kShelfStall = 1;   // of the lane's: the keepsakes nearest the bridge
+
+// After every load of the village's program: its functions are hooked anew, and
+// what came home since is laid out as soon as the guild is there.
+void shelf_overlay_loaded(psprecomp::Runtime &rt);
+void shelf_vblank(psprecomp::Runtime &rt);
+// The stall's list opens: the goods go before its own. Every other shop's: stall -1.
+void shelf_opens(psprecomp::Runtime &rt, std::uint32_t shop, int stall, std::vector<std::uint16_t> &stock);
+void shelf_shown(std::uint32_t list);   // where that list was written; the shop sells from it now
+bool shelf_closes();                    // whether anything of theirs was sold
+
+}  // namespace mhfu
