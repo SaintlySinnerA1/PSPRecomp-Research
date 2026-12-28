@@ -37,9 +37,13 @@ int main() {
             check(row.shade >= 50 && row.shade <= 100, "a place without its soft shadows");
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 2.0f}).shade <= 1.5f, "soft shadows too dark");
             check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 0.0f}).shade == 0.0f, "soft shadows that stay on");
+            check(row.fires >= 40 && row.fires <= 130, "a place whose fires give no light");
+            check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 1.0f, 2.0f}).fires <= 1.8f, "fires that burn the picture white");
+            check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f}).fires == 0.0f && light_with(row, {}).fires == 0.0f, "fires that stay on");
         }
     check(lighting_read("shadows = 0.5\n").shadows == 0.5f && lighting_read("shadows = 9\n").shadows == 2.0f && lighting_read("lighting = cinematic\n").shadows == 1.0f, "shadows");
     check(lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 0.25f})).shadows == 0.25f, "shadows read as written");
+    check(lighting_read("fires = 0.5\n").fires == 0.5f && lighting_read("lighting = cinematic\n").fires == 1.0f && lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 1.0f, 0.25f})).fires == 0.25f, "fires");
     // Snow must not turn to milk.
     check(place_light(139, 0).glow <= 5 && place_light(98, 11).glow <= 5 && place_light(97, 11).glow <= 5, "too much glow on snow");
     const PlaceLight off = light_with(place_light(139, 0), {});

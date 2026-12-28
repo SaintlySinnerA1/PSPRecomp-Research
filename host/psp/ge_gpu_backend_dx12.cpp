@@ -223,6 +223,13 @@ struct Dx12Texture : Dx12TextureImage {
     std::vector<std::byte> rgba8;
 };
 
+struct SceneLight {   // ge_picture_lights_dx12.inl
+    float at[3]{};        // in the space of the camera
+    float colour[3]{};    // as bright as one, times its area: the sum over what makes it up
+    float area = 0.0f, reach = 0.0f;
+    std::uint32_t parts = 0u;
+};
+
 struct Dx12FramebufferTarget {
     std::uint32_t address{};
     // Logical PSP coordinate/texture extent represented by this target. The
@@ -349,6 +356,13 @@ struct Dx12GeState {
     ComPtr<ID3D12RootSignature> shade_root_signature;
     std::array<ComPtr<ID3D12PipelineState>, 5> shade_pipelines;
     std::array<GlowTexture, 3> shade{};
+    std::vector<SceneLight> lights;         // of this picture (ge_picture_lights_dx12.inl)
+    struct KeptLight { std::array<float, 3> at{}, colour{}; float there = 0.0f, shown = 0.0f, own = 0.0f; std::uint32_t still = 0u; bool seen = false; };   // from the camera; 0 to 1: how much it is there, and has one of the eight places; its own time; for how many pictures in one place
+    std::vector<KeptLight> kept_lights;
+    std::uint32_t lights_known{};
+    struct ScenePiece { std::uint64_t key, weight; std::array<float, 16> map; };
+    std::vector<ScenePiece> scene_pieces;   // the last picture's, by their key
+    std::unordered_map<std::uint64_t, std::pair<std::uint64_t, std::array<float, 3>>> texture_glows;   // by its key, with its checksum
     bool shade_failed{};
     bool between_replay{};                  // drawing one now
     SavedFrame between_saved;               // the picture on screen; valid once per picture
@@ -4794,6 +4808,8 @@ void turn_fade(GeViewFade &f, const std::array<float, 16> &turn) noexcept {
         f.ground += up[k] * turn[12u + k];
     }
 }
+bool solid_in_the_scene(const Dx12Batch &b) noexcept;
+#include "ge_picture_lights_dx12.inl"
 #include "ge_picture_shade_dx12.inl"
 // What is drawn see-through if it stands in the way: the solid things (they
 // write depth), and the layers over them, which would else be left hanging.
@@ -4965,11 +4981,15 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         GePictureLook look;
         s.look = s.picture_look(look, s.look_world) ? look : GePictureLook{};
         if (!ensure_picture_look(s)) s.look = {};   // made at the first picture, not in play
-        if (s.look.shade > 0.0f && !ensure_picture_shade(s)) s.look.shade = 0.0f;
+        if (shade_wanted(s.look) && !ensure_picture_shade(s)) s.look.shade = s.look.fires = 0.0f;
+        const auto began = std::chrono::steady_clock::now();
+        follow_scene_lights(s);
+        s.look_counts.lights_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
     }
     if (std::array<float, 16> turn; s.picture_turn != nullptr && !s.replaying && s.picture_turn(false, turn)) {
         turn_scene(s.batches, turn);
         turn_fade(s.fade, turn);
+        turn_lights(s.lights, turn);
     }
     // PSPRECOMP_DX12_FRAME_TRACE=<vblank>: dump every batch of the first frame
     // finished at or after that vblank.
@@ -5243,7 +5263,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     bool look_cleared = false, look_world = false, look_flat_first = false, look_done = false;
     // Its shadows, after the last solid thing: what comes then lies over them.
     std::size_t last_solid = 0u;   // from 1
-    if (look_asked && s.look.on && s.look.shade > 0.0f)
+    if (look_asked && s.look.on && (s.look.shade > 0.0f || !s.lights.empty()))
         for (std::size_t k = s.batches.size(); k > 0u && last_solid == 0u; --k)
             if ((s.batches[k - 1u].draw.framebuffer_address & 0x001FFFF0u) == s.display_framebuffer && solid_in_the_scene(s.batches[k - 1u])) last_solid = k;
     bool shade_done = last_solid == 0u;
@@ -5989,10 +6009,13 @@ bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
     borrow();
     turn_scene(s.batches, turn);
     turn_fade(s.fade, turn);
+    const std::vector<SceneLight> lights = s.lights;
+    turn_lights(s.lights, turn);
     const std::uint64_t epoch = s.frame_epoch;
     s.replaying = s.between_replay = true;
     const bool drawn = ge_gpu_backend_finish_color_frame(vblank);
     s.replaying = s.between_replay = false;
+    s.lights = lights;
     if (!paced) s.between_fence = 0u;
     s.frame_epoch = epoch;
     borrow();

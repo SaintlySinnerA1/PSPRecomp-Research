@@ -9,7 +9,9 @@
 // point is (horizons to both sides of two lines through it, after Jimenez and
 // others, "Practical Realtime Strategies for Accurate Indirect Occlusion", 2016);
 // smooth, not across edges; over the picture, the samples that lie on one surface
-// together, the others after them.
+// together, the others after them. The third also lights each point from the fires
+// and lamps near it (GePictureLook::fires, ge_picture_lights_dx12.inl), so that
+// the last one can darken and lighten at once.
 
 constexpr const char *kPictureShadeShader = R"(
 cbuffer Shade : register(b0) {
@@ -18,6 +20,10 @@ cbuffer Shade : register(b0) {
     float depth_a; float depth_b;      // w = depth_a / (depth + depth_b)
     float reach; float strength;
     float fog_end; float fog_slope; float warm; int every;
+    // Where, and how far it reaches (0: none); then the colours, ten bits each, 1023 for twice
+    // as bright. Each by its name: root constants must not be an array read by a counter.
+    float4 light0, light1, light2, light3, light4, light5, light6, light7;
+    uint4 colours0123, colours4567;
 };
 #if SAMPLES > 1
 Texture2DMS<float> depth : register(t0);
@@ -25,7 +31,7 @@ Texture2DMS<float> depth : register(t0);
 Texture2D<float> depth : register(t0);
 #endif
 Texture2D<float> distances : register(t1);
-Texture2D<float> open : register(t2);
+Texture2D<float4> open : register(t2);   // x: how open; or, smooth, that in w and the light in xyz
 static const float kFar = 1.0e6;
 static const float kPi = 3.14159265;
 static const float kSteps[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -73,7 +79,7 @@ float3 along(int2 at, float2 middle, int2 one, float w) {
 float OpenPS(float4 position : SV_Position) : SV_Target {
     const int2 at = int2(position.xy);
     const float w = near(at);
-    if (w >= kFar * 0.5) return 1.0;
+    if (w >= kFar * 0.5 || strength <= 0.0) return 1.0;
     const float3 p = place(position.xy, w);
     const float3 across = along(at, position.xy, int2(1, 0), w), down = along(at, position.xy, int2(0, 1), w);
     float3 n = normalize(cross(down, across));
@@ -117,11 +123,24 @@ float OpenPS(float4 position : SV_Position) : SV_Target {
     }
     return lerp(1.0, saturate(seen * 0.5), saturate(wide - 1.0));
 }
+// The light of the fires and lamps at a point. A little of it goes round to what is turned
+// away: their light comes back from the ground and walls as well.
+float3 from_one(float4 light, uint c, float3 p, float3 n) {
+    const float3 to = light.xyz - p;
+    const float far = length(to), near_ = saturate(1.0 - far * far / max(1.0, light.w * light.w));
+    return float3(c & 1023, (c >> 10) & 1023, (c >> 20) & 1023) / 511.5 * near_ * near_ * saturate((dot(n, to) / max(far, 1.0) + 0.45) / 1.45);
+}
+float3 lit(float3 p, float3 n) {
+    float3 sum = from_one(light0, colours0123.x, p, n);
+    [branch] if (light1.w > 0.0) sum += from_one(light1, colours0123.y, p, n) + from_one(light2, colours0123.z, p, n) + from_one(light3, colours0123.w, p, n);
+    [branch] if (light4.w > 0.0) sum += from_one(light4, colours4567.x, p, n) + from_one(light5, colours4567.y, p, n) + from_one(light6, colours4567.z, p, n) + from_one(light7, colours4567.w, p, n);
+    return sum / (1.0 + 0.4 * max(sum.r, max(sum.g, sum.b)));   // several together do not burn it white
+}
 // The 4 by 4 of the pattern above, along the surface only (1/w is even on a plane).
-float SmoothPS(float4 position : SV_Position) : SV_Target {
+float4 SmoothPS(float4 position : SV_Position) : SV_Target {
     const int2 at = int2(position.xy);
     const float w = near(at), t = 1.0 / w;
-    if (w >= kFar * 0.5) return 1.0;
+    if (w >= kFar * 0.5) return float4(0.0, 0.0, 0.0, 1.0);
     const float tl = 1.0 / near(at + int2(-1, 0)), tr = 1.0 / near(at + int2(1, 0)), tu = 1.0 / near(at + int2(0, -1)), td = 1.0 / near(at + int2(0, 1));
     const bool right = !inside(at + int2(-1, 0)) || (inside(at + int2(1, 0)) && abs(tr - t) < abs(tl - t));
     const bool down = !inside(at + int2(0, -1)) || (inside(at + int2(0, 1)) && abs(td - t) < abs(tu - t));
@@ -132,18 +151,24 @@ float SmoothPS(float4 position : SV_Position) : SV_Target {
             const int2 q = clamp(at + int2(x, y), int2(0, 0), int2(small_size) - 1);
             const float off = abs(1.0 / near(q) - (t + dot(slope, float2(x, y)))) * w;
             const float part = saturate(1.0 - off / 0.03) + 1e-4;
-            sum += open.Load(int3(q, 0)) * part;
+            sum += open.Load(int3(q, 0)).x * part;
             all += part;
         }
-    return sum / all;
+    if (light0.w <= 0.0) return float4(0.0, 0.0, 0.0, sum / all);
+    const float3 p = place(position.xy, w);
+    float3 n = normalize(cross(along(at, position.xy, int2(0, 1), w), along(at, position.xy, int2(1, 0), w)));
+    if (dot(n, p) > 0.0) n = -n;
+    return float4(lit(p, n), sum / all);
 }
+// Half of what the picture is multiplied by: the blend doubles it, for up to twice as bright.
 float4 shade_at(float4 position, float w) {
-    if (w >= kFar * 0.5) return 1.0;
+    if (w >= kFar * 0.5) return 0.5;
     // The four around it that are as far away.
     const float2 from = (floor(position.xy) - every / 2) / every;
     const int2 at = int2(floor(from));
     const float2 f = from - at;
-    float sum = 0.0, all = 0.0;
+    float4 sum = 0.0;
+    float all = 0.0;
     [unroll] for (int j = 0; j < 4; ++j) {
         const int2 o = int2(j & 1, j >> 1), q = clamp(at + o, int2(0, 0), int2(small_size) - 1);
         const float part = (o.x ? f.x : 1.0 - f.x) * (o.y ? f.y : 1.0 - f.y) + 1e-3;
@@ -153,8 +178,8 @@ float4 shade_at(float4 position, float w) {
     }
     const float clear_air = fog_slope > 0.0 ? saturate((fog_end - w) * fog_slope) : 1.0;
     // Flat ground seen at a low angle comes out a little under 1: not shade.
-    const float shut = (1.0 - pow(saturate(sum / all * 1.04), 3.0 * strength)) * clear_air;
-    return float4(1.0 - shut * float3(1.0 - warm, 1.0, 1.0 + warm), 1.0);
+    const float shut = (1.0 - pow(max(1e-4, saturate(sum.w / all * 1.04)), 3.0 * strength)) * clear_air;
+    return float4((1.0 - shut * float3(1.0 - warm, 1.0, 1.0 + warm)) * (1.0 + sum.xyz / all * clear_air) * 0.5, 1.0);
 }
 #if SAMPLES > 1
 struct Part { float4 colour : SV_Target; uint which : SV_Coverage; };
@@ -181,7 +206,8 @@ Part RestPS(float4 position : SV_Position) { return part_of(position, true); }
 float4 ShadePS(float4 position : SV_Position) : SV_Target { return shade_at(position, away(depth_at(int2(position.xy), 0))); }
 #endif
 )";
-struct Dx12ShadeConstants { float small_size[2], full_size[2], back[4], depth_a, depth_b, reach, strength, fog_end, fog_slope, warm; std::int32_t every; };
+struct Dx12ShadeConstants { float small_size[2], full_size[2], back[4], depth_a, depth_b, reach, strength, fog_end, fog_slope, warm; std::int32_t every; float lights[8][4]; std::uint32_t light_colours[8]; };
+static_assert(sizeof(Dx12ShadeConstants) / 4u + 3u <= 64u);   // what a root signature holds
 
 UINT shade_every(const Dx12GeState &s) noexcept { return std::max(1u, (s.target_height + 543u) / 544u); }
 
@@ -216,7 +242,7 @@ bool ensure_picture_shade(Dx12GeState &s) noexcept {
     }
     const std::string source = "#define SAMPLES " + std::to_string(s.sample_count) + "\n" + kPictureShadeShader;
     constexpr std::array<const char *, 5> entries{"DistancePS", "OpenPS", "SmoothPS", "ShadePS", "RestPS"};
-    constexpr std::array<DXGI_FORMAT, 3> formats{DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8_UNORM};
+    constexpr std::array<DXGI_FORMAT, 3> formats{DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT};
     std::array<ComPtr<ID3D12PipelineState>, 5> made;
     for (std::size_t k = 0u; k < (s.sample_count > 1u ? 5u : 4u); ++k) {
         const bool on_scene = k >= 3u;
@@ -237,10 +263,10 @@ bool ensure_picture_shade(Dx12GeState &s) noexcept {
         pso.RasterizerState.DepthClipEnable = TRUE;
         D3D12_RENDER_TARGET_BLEND_DESC &blend = pso.BlendState.RenderTarget[0];
         // The scene's alpha is the PSP's stencil.
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE;
-        if (on_scene) {   // the scene, times this
+        blend.RenderTargetWriteMask = on_scene ? D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE : D3D12_COLOR_WRITE_ENABLE_ALL;
+        if (on_scene) {   // the scene, times this, twice
             blend.BlendEnable = TRUE;
-            blend.SrcBlend = D3D12_BLEND_ZERO;
+            blend.SrcBlend = D3D12_BLEND_DEST_COLOR;
             blend.DestBlend = D3D12_BLEND_SRC_COLOR;
             blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
             blend.SrcBlendAlpha = D3D12_BLEND_ZERO;
@@ -286,6 +312,9 @@ bool ensure_picture_shade(Dx12GeState &s) noexcept {
     return true;
 }
 
+// The shadows, the light of the fires, or both.
+bool shade_wanted(const GePictureLook &look) noexcept { return look.shade > 0.0f || look.fires > 0.0f; }
+
 // A solid thing of the scene: it hides what is behind it. MHFU's water, glass and
 // smoke write no depth or let every alpha pass; its leaves and fences do not.
 bool solid_in_the_scene(const Dx12Batch &b) noexcept {
@@ -306,9 +335,10 @@ bool record_picture_shade(Dx12GeState &s, Dx12FramebufferTarget &target, const D
     const UINT every = shade_every(s);
     const float w = static_cast<float>(std::max(1u, s.target_width / every)), h = static_cast<float>(std::max(1u, s.target_height / every));
     const float width = static_cast<float>(s.target_width), height = static_cast<float>(s.target_height);
-    const Dx12ShadeConstants constants{{w, h}, {width, height}, {1.0f / t.row0[0], t.row0[2] / t.row0[0], 1.0f / t.row1[1], t.row1[2] / t.row1[1]},
+    Dx12ShadeConstants constants{{w, h}, {width, height}, {1.0f / t.row0[0], t.row0[2] / t.row0[0], 1.0f / t.row1[1], t.row1[2] / t.row1[1]},
                                        t.row2[3], t.row2[2], s.look.shade_reach, s.look.shade,
-                                       t.fog[0], scene.draw.fog_enabled ? t.fog[1] : 0.0f, s.look.shade_warm, static_cast<std::int32_t>(every)};
+                                       t.fog[0], scene.draw.fog_enabled ? t.fog[1] : 0.0f, s.look.shade_warm, static_cast<std::int32_t>(every), {}, {}};
+    put_lights(s, constants.lights, constants.light_colours);
     const auto to = [&](Dx12GeState::GlowTexture &what, D3D12_RESOURCE_STATES then) {
         transition(s.list.Get(), what.image.Get(), what.state, then);
         what.state = then;

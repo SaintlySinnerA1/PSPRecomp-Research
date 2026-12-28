@@ -12,14 +12,16 @@ namespace mhfu {
 
 // Percent; the pivot is the brightness that contrast leaves as it is, glow_from
 // the one that the glow starts from, shade how much light the soft shadows take, glow_warm how much red counts as bright
-// (lava is dark; a rug is not a lamp, so in the Volcano only).
-struct PlaceLight { const char *name; float light, shadow, contrast, pivot, colour, glow, glow_from, glow_warm, corners, shade; };
+// (lava is dark; a rug is not a lamp, so in the Volcano only), fires how much flames and
+// lamps light what stands round them (100: as bright again, right beside one).
+struct PlaceLight { const char *name; float light, shadow, contrast, pivot, colour, glow, glow_from, glow_warm, corners, shade, fires; };
 struct LightingChoice {
     bool cinematic = false;
     float strength = 1.0f;   // 0 to 2
     float corners = 1.0f;    // 0 to 2, of the row's
     float glow = 1.0f;       // the same
     float shadows = 1.0f;    // the same: soft shadows where things touch
+    float fires = 1.0f;      // the same: the light of fires and lamps on what is near them
 };
 
 // ---- Rules, without the game (mhfu_lighting_rules.cpp) ----

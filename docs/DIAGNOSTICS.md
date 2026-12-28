@@ -90,6 +90,9 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_ERRAND="stall,item[,number]"` *(MHFU, Living World)* | Test: that keeper (0 to 7) asks for that, from the first load on, e.g. `1,202,3` iron ore by the bridge (the pairs: `errand_goods()`). Logs `[errands]` |
 | `PSPRECOMP_MHFU_LIGHTING=original\|cinematic[:strength]\|neutral` *(MHFU)* | Goes over the Living World's `lighting.ini`. `neutral`: the whole pass, changing nothing (a control). Logs `[lighting]` |
 | `PSPRECOMP_MHFU_SHADE=strength[:reach]` *(MHFU)* | The soft shadows alone, also with the lighting original (1 is full, 0 none; reach in the game's units, 350). `[lighting]` counts the pictures `shaded` |
+| `PSPRECOMP_MHFU_FIRES=strength[:flicker]` *(MHFU)* | The light of flames and lamps alone, also with the lighting original (1: twice as bright beside one; 0 none; flicker 0 to 1, 0.12). `[lighting]` counts lights and their cost |
+| `PSPRECOMP_GE_LIGHT_DIAG=vblank[,vblank...]` | What the renderer took for lights then, from the camera, and how the view had moved (`[ge-lights]`). Its printing is slow; it does not count for speed |
+| `PSPRECOMP_MHFU_FIELD_WEAPON=0` *(MHFU)* | Hunters in the field have the weapon on the back in a fight too, as before 2026-12-27 (a control). With `PSPRECOMP_MHFU_FIELD_LOG` each change is logged |
 | `PSPRECOMP_MHFU_VILLAGE_TABLES=0` *(MHFU)* | The hall's people walk as before 2026-12-27: through the tables (a control). Logs `walks through a table` |
 | `PSPRECOMP_MHFU_LIGHTING_PAIR=1` *(MHFU)* | The pictures between keep the game's look: before and after of one moment, with `PSPRECOMP_SHOT_BETWEEN` |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |

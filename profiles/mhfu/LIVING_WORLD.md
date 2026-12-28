@@ -267,6 +267,7 @@ for the row on the other five):
 | They take a ledge as the player does: by the hands and a pull up, down with a jump | `field_ledge`: 12 up, 11 down; control `PSPRECOMP_MHFU_FIELD_LEDGE=0` (le_f): none, they slide |
 | They read the monster's moves, any monster's: masters roll out of most, new ones guard, freeze or roll late or the wrong way | `field_read`. Hits taken for 100 attacks, three hunters with sword and shield, great sword and long sword, skill 10 against 95 (one or two fights each; single fights differ a lot): Giadrome 90 / 18, Khezu 31 / 17, Daimyo Hermitaur 77 / 53, Tigrex 42 / 24, Monoblos 33 / 26, Blangonga 20 / 12. Giadrome with `PSPRECOMP_MHFU_FIELD_READ=0`, the control: 130 |
 | They take the weapon out near the monster and put it away before they run far, climb, drink, cheer or leave, with the player's motions | `field_party`; the control, `PSPRECOMP_MHFU_FIELD_HANDS=0`, has it in the hand or on the back at once |
+| The weapon is seen in the hand while they fight (until 2026-12-27 it was drawn on the back) | the 27 field scenes forbid a blow with the weapon on the back; with `PSPRECOMP_MHFU_FIELD_WEAPON=0` every hunter's is |
 | They get onto the snowy peak, whose way in ends below a cliff | `PSPRECOMP_MHFU_FIELD_DOOR=1` with the Tigrex: 18 blows given (fm_tigrex_yc); control without the climb: 0, they stand at the bottom (fm_tigrex_nc) |
 | They can lose | pg_b (weak and wounded): three carts, "has lost", the two still there leave |
 | The player's capture is their win too | `field_capture`, three of three: they hold back as it falls asleep, "party 0 has captured", the player helped; with `PSPRECOMP_MHFU_CAPTURES=0` (cap_d3) a hunter strikes it two vblanks later and nothing is caught |
@@ -491,7 +492,8 @@ village's list. English only, like the way out without a quest.
 **Behaviour.** Off unless chosen: `mods/living_world/lighting.ini`, written at the first start, `lighting = original` or
 `cinematic`, with a strength from 0 to 2. Then the 3D scene has warmer light, cooler shadows, a little more contrast and slightly
 darker corners, by place (Pokke, houses, the Guild Hall, each hunting map, caves, the snowy peak) and gentler by night.
-Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`glow` in the file, 0 to 2), next to none on snow. HUD, menus, the title and movies are as they were.
+Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`glow` in the file, 0 to 2), next to none on snow. Since 2026-12-27 things that touch have soft shadows (`shadows`), and flames and
+lamps light the floor, walls and people near them, flickering (`fires`). HUD, menus, the title and movies are as they were.
 
 **Acceptance criteria, with evidence:**
 
@@ -505,6 +507,9 @@ Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`gl
 | The glow is as wide at every resolution | `hall_seat` at `InternalScale` 1, 3 and 8: 5.8, 7.1 and 7.1 of 255 brighter beside a fire; the first build, a fixed number of pixels wide: 1.3, 7.0, 13.8 |
 | Little cost | village, on the graphics card, with a wait after each picture: 1.68 ms without, 2.03 with all of it (0.12 of that is the glow) |
 | Every place has a row, a slip in the file does no harm | `lighting_test` |
+| Soft shadows in the picture | `lighting` counts the shaded pictures; with `PSPRECOMP_MHFU_SHADE=0` none |
+| Fires light what is near them and stay in their place while the camera turns | `fire_light`; with `PSPRECOMP_MHFU_FIRES=0` no light |
+| Little cost | Guild Hall's dining room, on the graphics card: 3.16 ms without the light of the fires, 3.26 with; the processor 0.1 to 0.16 ms |
 
 ## Milestone 09: one world per save slot (2026-12-26)
 

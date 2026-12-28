@@ -6805,6 +6805,36 @@ Regressions `errand_iron`, `errand_seeds`, `hall_list`. Control: `PSPRECOMP_MHFU
 
 Switch `PSPRECOMP_MHFU_SHADE`; regression `lighting` (shaded pictures are counted), unit test `mhfu_lighting`.
 
+## 2026-12-27: Light from fires and lamps
+
+`host/psp/ge_picture_lights_dx12.inl` finds the lights in the picture's own draws and follows them; the pass of the soft shadows lights each point from the eight that count most.
+
+- **What glows** is added to the picture (source alpha, destination fixed ffffff), tested against the depth: flames, halos, sparks, balls of fire, lava's haze. Warm ones only (red at least 1.2 times blue):
+  windows, steam and spells are not lamps. A sheet of more than 2.5 million square units is haze, not a fire; a pool of lava has up to 2.1 million.
+- **These draws are still in the game's own points** (`b.skin`, unpacked on the GPU), so the finder unpacks them itself (`skin_corner`). The first try skipped them and found nothing in the hall, only a sun in the lane.
+- **MHFU leaves the GE's view matrix empty**: the camera is in each mesh's own matrix. How the view moved comes from the map: the same mesh in two successive pictures, and the ground and walls outvote what walks (99% agree while the
+  camera goes round). Taking the heaviest draw's matrix as the place did not work: another draw was heaviest a moment later, and the lights gathered at the eye.
+- **A lamp out of sight still shines, a burst does not:** only what stayed in one place for 45 pictures is kept beside and behind the camera.
+- **An `RGBA` target needs its alpha written:** the write mask left it out, and the openness kept there was 0: a black picture.
+- **Time a function without its own printing:** 11.6 ms with the diagnostic's lines, 0.1 to 0.16 ms without. The graphics card pays 0.1 ms (Guild Hall, 1440x816, RX 6800M).
+- **Eight places, not the eight first of a sorted list:** the first build dimmed all eight by the ninth, so a spark could make the room jump. A light keeps its place, fades out when clearly weaker, and only then another comes in.
+- **Root constants must not be an array read by a counter** (`dynamicIndexed` in the disassembly): it worked on this card, the rules of Direct3D 12 do not promise it. Each light has its name in the shader.
+- Limits: walls do not stop the light (so its reach is short), at most eight lights, and what is multiplied stays dark where the texture is black. A game that uses the reprojected pictures of the renderer as well (Coded Arms does, MHFU not) would see the lights stay behind in them: they are not turned there.
+
+Switches `PSPRECOMP_MHFU_FIRES`, `PSPRECOMP_GE_LIGHT_DIAG`; regression `fire_light`.
+
+## 2026-12-27: Hunters who fought with the weapon on the back
+
+The owner saw it. All blows and hits were right; only the drawing was not.
+
+- **The core's hunter class (table 0x089BAF48) draws the weapon as in town:** its method +0x78, 0x088D3F68, always hangs it on the back, whatever the motion and the drawn bit. On a quest the player has another table, 0x089BB3CC (in game_task), with 0x09A933C0 there.
+- **That one goes by +0x7F2:** 0 or 1 in the hand, 2 on the back. The player's step sets it each picture with 0x09A92228 (object, 0), from class, motion (+0x324), how far the motion is, and the drawn bit; 0x09A70598 (object, place) sets the state of the weapon's own parts (+0x612; attacking with act +0x298 = 1).
+- So the weapon changes place in the middle of 1002 and 1003, as the player's does, and hangs on the back while a hunter is thrown (208): the game has that rule itself.
+- +0x7F4, the weapon's record, had been looked up with the player's model at set-up (`kWeaponRest`); it is looked up again for each hunter.
+- **Compare the memory of the player and of one of ours at the same moment.** That gave the table and the field in one look; pictures of a fight had not.
+
+Control `PSPRECOMP_MHFU_FIELD_WEAPON=0`; the 27 field scenes forbid `strikes with the weapon on the back`.
+
 ## 2026-12-27: Hunters who walked through the tables
 
 The owner saw one in the Guild Hall. Logged with `PSPRECOMP_MHFU_VILLAGE_LOG=6`: four times in one `hall_lively`, each a hunter getting up from a bench, up to the table's middle.

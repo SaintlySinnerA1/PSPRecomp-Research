@@ -273,6 +273,8 @@ struct FieldHunter {
     Reading reading;
     float way_x = 0, way_z = 0;   // Dodge: that way
     bool in_hand = false;         // the weapon: in its hand, or on its back
+    bool seen_in_hand = false;    // where the game draws it: half way through taking it out it changes over
+    bool told = false;            // struck with it on its back (never, a check)
     Do then = Do::Come;           // TakeOut, PutAway: what comes after
     int far = 0;                  // vblanks it has been far from the monster
     int hands_free = 0;           // a ledge ahead: it stays away for so long
@@ -444,6 +446,15 @@ void show(psprecomp::Runtime &rt, FieldHunter &h, int area) {
         if (data == 0u) continue;
         if (first) call_game(rt, kPlayChannel, {obj, id, data, ch});
         else call_game_f(rt, kBlendChannel, {obj, id, data, ch}, {8.0f});
+    }
+    static const bool log = std::getenv("PSPRECOMP_MHFU_FIELD_LOG") != nullptr;
+    const bool strikes = h.doing == Do::Swing || (h.doing == Do::Pose && h.motion >= 1400), seen = carry_weapon(rt, h.body, h.motion, strikes);
+    if (seen != h.seen_in_hand && log)
+        std::fprintf(stderr, "[field] vblank %lld: hunter %d has the weapon %s (class %d, motion %d)\n", g_vblank, h.guild, seen ? "in the hand" : "on the back", m.load8(obj + kObjKind), h.motion);
+    h.seen_in_hand = seen;
+    if (strikes && !seen && !h.told) {
+        h.told = true;
+        std::fprintf(stderr, "[field] vblank %lld: hunter %d strikes with the weapon on the back (class %d, motion %d)\n", g_vblank, h.guild, m.load8(obj + kObjKind), h.motion);
     }
     call_game_f(rt, kComposeBones, {obj + 0x80u, obj + 0x10u}, {1.0f, 1.0f, 1.0f});
 }

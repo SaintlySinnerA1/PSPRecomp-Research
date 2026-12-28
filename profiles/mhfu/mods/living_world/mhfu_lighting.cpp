@@ -28,6 +28,7 @@ psprecomp::Runtime *g_runtime = nullptr;
 LightingChoice g_choice;
 bool g_neutral = false, g_pair = false;
 float g_shade = -1.0f, g_reach = kReach;   // PSPRECOMP_MHFU_SHADE
+float g_fires = -1.0f, g_flicker = 0.12f;  // PSPRECOMP_MHFU_FIRES
 int g_stage = -1, g_map = -1, g_left = 0;
 vcs::GePictureLook g_now, g_goal, g_from;
 
@@ -45,11 +46,13 @@ bool where(int &stage, int &map) {
 
 void log_counts() {
     static std::uint32_t pictures = 0;
+    static std::uint64_t before = 0;
     if (++pictures % 600u != 0u) return;
     const vcs::GePictureLookCounts n = vcs::ge_gpu_backend_picture_look_counts();
-    std::fprintf(stderr, "[lighting] lit %llu, shaded %llu, between %llu, no scene %llu, no clear %llu, flat first %llu\n", static_cast<unsigned long long>(n.lit), static_cast<unsigned long long>(n.shaded),
+    std::fprintf(stderr, "[lighting] lit %llu, shaded %llu, between %llu, no scene %llu, no clear %llu, flat first %llu, %llu lights, %llu us a picture for them\n", static_cast<unsigned long long>(n.lit), static_cast<unsigned long long>(n.shaded),
                  static_cast<unsigned long long>(n.between), static_cast<unsigned long long>(n.no_world), static_cast<unsigned long long>(n.no_clear),
-                 static_cast<unsigned long long>(n.flat_first));
+                 static_cast<unsigned long long>(n.flat_first), static_cast<unsigned long long>(n.lights), static_cast<unsigned long long>((n.lights_us - before) / 600u));
+    before = n.lights_us;
 }
 
 bool picture_look(vcs::GePictureLook &look, bool world) {
@@ -66,7 +69,7 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
             const PlaceLight l = light_with(row, g_choice);
             const bool first = !g_goal.on;
             g_goal.on = true;
-            g_goal.light = l.light, g_goal.shadow = l.shadow, g_goal.contrast = l.contrast, g_goal.pivot = l.pivot, g_goal.colour = l.colour, g_goal.corners = l.corners, g_goal.glow = l.glow, g_goal.glow_from = l.glow_from, g_goal.glow_warm = l.glow_warm, g_goal.shade = g_shade >= 0.0f ? g_shade : l.shade;
+            g_goal.light = l.light, g_goal.shadow = l.shadow, g_goal.contrast = l.contrast, g_goal.pivot = l.pivot, g_goal.colour = l.colour, g_goal.corners = l.corners, g_goal.glow = l.glow, g_goal.glow_from = l.glow_from, g_goal.glow_warm = l.glow_warm, g_goal.shade = g_shade >= 0.0f ? g_shade : l.shade, g_goal.fires = g_fires >= 0.0f ? g_fires : l.fires;
             if (first) g_from.pivot = l.pivot, g_from.glow_from = l.glow_from, g_from.glow_warm = l.glow_warm;
             std::fprintf(stderr, "[lighting] stage %d, map %d: %s%s\n", stage, map, row.name, world ? ", before the player's eyes" : "");
         } else {
@@ -81,10 +84,11 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
     const float t = g_left > 0 ? 1.0f - static_cast<float>(--g_left) / kBlend : 1.0f;
     const auto between = [&](float vcs::GePictureLook::*part) { g_now.*part = g_from.*part + (g_goal.*part - g_from.*part) * t; };
     for (float vcs::GePictureLook::*part : {&vcs::GePictureLook::light, &vcs::GePictureLook::shadow, &vcs::GePictureLook::contrast, &vcs::GePictureLook::pivot,
-                                            &vcs::GePictureLook::colour, &vcs::GePictureLook::corners, &vcs::GePictureLook::glow, &vcs::GePictureLook::glow_from, &vcs::GePictureLook::glow_warm, &vcs::GePictureLook::shade})
+                                            &vcs::GePictureLook::colour, &vcs::GePictureLook::corners, &vcs::GePictureLook::glow, &vcs::GePictureLook::glow_from, &vcs::GePictureLook::glow_warm, &vcs::GePictureLook::shade, &vcs::GePictureLook::fires})
         between(part);
     g_now.on = g_goal.on || g_left > 0;
     g_now.shade_reach = g_reach;
+    g_now.flicker = g_flicker;
     look = g_now;
     if (g_neutral) look = {.on = g_now.on, .neutral = true};
     look.between_too = !g_pair;
@@ -127,7 +131,13 @@ void install_lighting(psprecomp::Runtime &runtime) {
         g_shade = std::max(0.0f, std::strtof(text, &end));
         if (*end == ':') g_reach = std::max(1.0f, std::strtof(end + 1, nullptr));
     }
-    const bool on = g_shade > 0.0f || g_neutral || (g_choice.cinematic && g_choice.strength > 0.0f);
+    // PSPRECOMP_MHFU_FIRES=strength[:flicker]: the light of flames and lamps, in every place.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_FIRES"); text != nullptr && *text != '\0') {
+        char *end = nullptr;
+        g_fires = std::max(0.0f, std::strtof(text, &end));
+        if (*end == ':') g_flicker = std::clamp(std::strtof(end + 1, nullptr), 0.0f, 1.0f);
+    }
+    const bool on = g_shade > 0.0f || g_fires > 0.0f || g_neutral || (g_choice.cinematic && g_choice.strength > 0.0f);
     std::fprintf(stderr, "[lighting] %s, strength %.2f (%s)\n", g_neutral ? "neutral" : g_choice.cinematic && g_choice.strength > 0.0f ? "cinematic" : on ? "soft shadows alone" : "original", static_cast<double>(g_choice.strength), from.c_str());
     if (on) vcs::ge_gpu_backend_set_picture_look(&picture_look);
 }

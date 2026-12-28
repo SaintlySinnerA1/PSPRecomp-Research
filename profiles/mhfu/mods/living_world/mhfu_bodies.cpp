@@ -37,6 +37,13 @@ constexpr std::uint32_t kTintHair = 0x088CEAB8u;       // (object): the head's f
 constexpr std::uint32_t kReadGear = 0x088D66F4u;       // (hunter)
 constexpr std::uint32_t kCoreSetUp = 0x088DCFCCu;      // (hunter), the core class's
 constexpr std::uint32_t kClearModel = 0x088626E4u;    // (object)
+// The weapon's draw. The core class's (town) hangs it on the back whatever the
+// hunter does; the player's on a quest puts it by +0x7F2: 0 and 1 in the hand,
+// 2 on the back. These three are in game_task, there only on a quest.
+constexpr std::uint32_t kCoreWeaponDraw = 0x088D3F68u, kQuestWeaponDraw = 0x09A933C0u;   // (object)
+constexpr std::uint32_t kWeaponPlace = 0x09A92228u;    // (object, 0): for +0x7F2, by its motion
+constexpr std::uint32_t kWeaponState = 0x09A70598u;    // (object, place): +0x612, of the weapon's own parts
+constexpr std::uint32_t kObjRest = 0x7F4u, kObjPlace = 0x7F2u, kObjAct = 0x298u;   // act: u8 what sort (1 an attack), u8 which
 constexpr std::uint32_t kSetUpStart = 0x27BDFFD0u;     // the preview class's set-up begins so (0x09AB53B0, in lobby_task)
 constexpr std::uint32_t kWeaponFiles = 0xD50u;         // + model (0x08866F6C)
 constexpr std::uint32_t kWeaponMotions = 0xD45u;       // + class
@@ -281,7 +288,36 @@ std::uint32_t build(psprecomp::Runtime &rt, const ArmourSet &set, bool female, c
 
 
 std::vector<void (*)(GuestMemory &)> g_before_free;
+
+// PSPRECOMP_MHFU_FIELD_WEAPON=0 (the control): the town's draw, always on the back.
+bool quest_weapons(const psprecomp::Runtime &rt) {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_WEAPON"); return v == nullptr || *v != '0'; }();
+    const GuestMemory &m = rt.memory();
+    return on && m.load32(kQuestWeaponDraw) == 0x27BDFC00u && m.load32(kWeaponPlace) == 0x27BDFFF0u && m.load32(kWeaponState) == 0x27BDFFF0u &&
+           m.load32(kWeaponState + 0x10u) == 0x90830612u && rt.function_at(kQuestWeaponDraw) != nullptr;
+}
 }  // namespace
+
+bool carry_weapon(psprecomp::Runtime &rt, HunterBody &body, int motion, bool strikes) {
+    GuestMemory &m = rt.memory();
+    const std::uint32_t obj = body.obj;
+    if (m.load32(obj + kObjMotions) == 0u || !quest_weapons(rt)) return false;
+    if (body.rest == 0u || m.load32(obj + kObjRest) != body.rest) {   // the core's set-up looked up the player's
+        call_game(rt, kWeaponRest, {obj, m.load16(obj + kObjWeaponModel)});
+        body.rest = m.load32(obj + kObjRest);
+        m.store8(obj + 0x612u, 0u);
+        call_game(rt, kWeaponShown, {obj, 0u});
+    }
+    m.store16(obj + 0x324u, static_cast<std::uint16_t>(motion));
+    m.store16(obj + 0x326u, static_cast<std::uint16_t>(motion + 100));
+    const std::uint32_t place = call_game(rt, kWeaponPlace, {obj, 0u}) & 0xFFFFu;
+    m.store16(obj + kObjPlace, static_cast<std::uint16_t>(place));
+    const std::uint16_t act = m.load16(obj + kObjAct);
+    m.store16(obj + kObjAct, strikes ? 1u : 0u);
+    call_game(rt, kWeaponState, {obj, place});
+    m.store16(obj + kObjAct, act);
+    return place != 2u;
+}
 
 void link_body(GuestMemory &m, std::uint32_t obj) {
     const std::uint32_t block = m.load32(kGameBlock);
@@ -457,7 +493,7 @@ bool build_body(psprecomp::Runtime &rt, const ArmourSet &set, bool female, Hunte
         for (const std::uint32_t at : g_body_memory) vcs::mod::mod_free(at);
         return false;
     }
-    body = HunterBody{obj, {0u, 0u}, g_body_memory};
+    body = HunterBody{obj, {0u, 0u}, 0u, g_body_memory};
     return true;
 }
 
@@ -504,6 +540,15 @@ bool install_body_hooks(psprecomp::Runtime &rt) {
             m.store8(obj + kObjWeaponClass, kind);
         }, "mhfu_body_core_set_up");
         rt.set_guest_hook(kCoreSetUp, true);
+    }
+    if (static const psprecomp::Runtime::RecompiledFunction draw = rt.function_at(kCoreWeaponDraw); draw != nullptr) {
+        rt.register_function(kCoreWeaponDraw, [](psprecomp::Runtime &r, psprecomp::AllegrexContext &ctx) {
+            // Ours with their class's motions are the hunters on a quest.
+            const std::uint32_t obj = ctx.gpr[4];
+            if (obj >= kModMemory && r.memory().load32(obj + kObjMotions) != 0u && quest_weapons(r)) ctx.pc = kQuestWeaponDraw;
+            else draw(r, ctx);
+        }, "mhfu_body_weapon_draw");
+        rt.set_guest_hook(kCoreWeaponDraw, true);
     }
     return true;
 }

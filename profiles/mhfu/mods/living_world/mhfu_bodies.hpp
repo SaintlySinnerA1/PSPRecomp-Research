@@ -47,6 +47,7 @@ constexpr std::uint32_t kComposeBones = 0x088640F8u;   // (motion block, matrix;
 struct HunterBody {
     std::uint32_t obj = 0u;
     std::uint32_t motion[2] = {0u, 0u};      // the ids it plays (0: to be set)
+    std::uint32_t rest = 0u;                 // its weapon's record (+0x7F4), once looked up
     std::vector<std::uint32_t> memory;       // mod memory it holds
 };
 // A weapon in its hand or on its back: its class (the game's, 0 to 10: 4 sword
@@ -62,6 +63,10 @@ const std::vector<int> &weapons_of(const psprecomp::GuestMemory &m, int kind, in
 Arms arms_of(const psprecomp::GuestMemory &m, int kind, int level, std::uint32_t look);
 // In the game's list of hunters: updated and drawn.
 void link_body(psprecomp::GuestMemory &m, std::uint32_t obj);
+// On a quest, every vblank after its motion is set: where its weapon is, by the
+// player's own rule (the motion and how far it is in it; the drawn bit, +0x410).
+// `strikes`: it is swinging or shooting. True: in the hand; false: on the back.
+bool carry_weapon(psprecomp::Runtime &rt, HunterBody &body, int motion, bool strikes);
 void unlink_body(psprecomp::GuestMemory &m, std::uint32_t obj);
 
 // The hooks bodies need: the game's allocations go into mod memory while one is

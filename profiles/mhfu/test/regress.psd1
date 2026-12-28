@@ -217,7 +217,7 @@
                           PSPRECOMP_MHFU_FIELD_PARTY = '0,99,1000,0,950'; PSPRECOMP_MHFU_FIELD_SKILL = '0'; PSPRECOMP_MHFU_FIELD_READ = '0'; PSPRECOMP_MHFU_FIELD_CLASS = '4' }
             ShotAt   = @(23900)
             Expect   = @('party 0 has lost to a low rank Giadrome in the Snowy Mountains: carted three times[\s\S]*party 0 leaves its pack at \(-?\d+, -?\d+, -?\d+\)')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'guest error')
             TimeoutMin = 20
         }
         @{
@@ -893,6 +893,22 @@
             ShotAt   = @(5700, 6900)
             Expect   = @('\[lighting\] cinematic, strength 1\.00', 'stage 139, map 0: Pokke[\s\S]*stage 85, map 0: the Guild Hall', 'lit [1-9]\d*, shaded [1-9]\d*, between 0')
             Forbid   = @('picture look', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
+            # The light of the fires: in the Guild Hall, while the camera goes round, the renderer finds
+            # the braziers, candles and hearth, and the map tells how the view moved (nearly all of it agrees).
+            # Control PSPRECOMP_MHFU_FIRES=0: no light at all.
+            Name     = 'fire_light'
+            Stop     = 6198
+            FromSave = 'save_cleared1'
+            Script   = '@hall_buttons.txt'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u9000'
+            Files    = @{ '{runs}\fire_light.look' = '0.02 0 6190 6095' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_LOOK_FILE = '{runs}\fire_light.look'; PSPRECOMP_MHFU_LIGHTING = 'cinematic'; PSPRECOMP_GE_LIGHT_DIAG = '6140,6190' }
+            ShotAt   = @(6140, 6195)
+            Expect   = @('vblank 6141: \d+ pieces[^\n]*the camera''s has 3[56]\d\d\d of 3[56]\d\d\d\r?\n', '(?s)(vblank 6141 lights: \([^\n]*reach \d+, 0\.[3-9][^\n]*\n.*?){8}', '(?s)(vblank 6191 lights: \([^\n]*reach \d+, 0\.[1-9][^\n]*\n.*?){8}')
+            Forbid   = @('vblank 6[0-9]+: [^\n]*: a cut', 'picture look', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         }
         @{
@@ -1993,12 +2009,12 @@
             Script   = '@giadrome_buttons.txt'
             Walk     = '@field_party_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,220,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
+                          PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,220,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'; PSPRECOMP_MHFU_FIELD_LOG = '600' }
             ShotAt   = @(13500, 15500)
             Expect   = @("this quest's monster is party 0's: health 52 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+ at part \d', 'is hit \(attack [0-9A-F]{4}\)',
                          'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there.*the player watched',
-                         "(?s)(hunter \d puts the weapon away.*?){3}")
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+                         "(?s)(hunter \d puts the weapon away.*?){3}", '(?s)(hunter \d has the weapon in the hand.*?){3}')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{
@@ -2015,7 +2031,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,900,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(14700, 16900)
             Expect   = @("party 0 in area 99, 3 of them, fighting[\s\S]*the game frees the quest's objects[\s\S]*the quest is over: \d bodies freed[\s\S]*task: game_task -> arcade_task")
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'task: game_task -> arcade_task[\s\S]*the quest is over: \d')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'task: game_task -> arcade_task[\s\S]*the quest is over: \d')
             TimeoutMin = 15
         },
         @{
@@ -2033,7 +2049,7 @@
                           PSPRECOMP_MHFU_FIELD_AGAIN = '3000,5,92'; PSPRECOMP_MHFU_WORLD_TEST = '15200:kill=77' }
             ShotAt   = @(15400)
             Expect   = @("this quest's monster is party 0's: health 216 of 240", 'party 0 is on another hunt now, after a low rank Tigrex', 'Giadrome #1 was slain')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'slain a low rank Tigrex')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'slain a low rank Tigrex')
             TimeoutMin = 15
         },
         @{
@@ -2049,7 +2065,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,900,3' }
             ShotAt   = @(12600)
             Expect   = @('Giadrome of Snowy Mountains North is dead: none in the field here', 'party 0 is on this map, after a low rank Giadrome')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', "this quest's monster is party 0's")
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', "this quest's monster is party 0's")
             TimeoutMin = 15
         },
         @{
@@ -2068,7 +2084,7 @@
                           PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6;12100:T:6;12140:Enter:6;12300:T:6;12340:Enter:6' }
             ShotAt   = @(13000)
             Expect   = @("this quest's monster is party 0's: health 96 of 240[\s\S]*party 0 and its monster stay in the region the player left[\s\S]*travelled from Snowy Mountains West to Snowy Mountains North[\s\S]*this quest's monster is party 0's: health \d\d of 240")
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'Giadrome #[234] wounded')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'Giadrome #[234] wounded')
             TimeoutMin = 15
         },
         @{
@@ -2087,13 +2103,13 @@
             Script   = '@giadrome_buttons.txt'
             Walk     = '@field_party_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'
-                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,250,0'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
+                          PSPRECOMP_MHFU_GUILD_SEED = '8'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,250,0'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
                           PSPRECOMP_MHFU_POUCH = '79:3,74:9'; PSPRECOMP_CTRL_STEPS = '0x090BDCA2.8=5:0x100>0x2000:50'; PSPRECOMP_MHFU_FIELD_LOG = '0'
                           PSPRECOMP_HUNT = '12620'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_RANGE = '260'; PSPRECOMP_HUNT_ATTACK = '0x8000'; PSPRECOMP_HUNT_CARVE = '0x2000'; PSPRECOMP_HUNT_SHEATHE = '0' }
             ShotAt   = @(14000, 15500, 17000)
             Expect   = @('trap 5, hit by \d+, drugged \d+ of 100, state 1', 'monster [0-9A-F]+ \(kind 77\) is captured, health [1-9]', 'Giadrome #\d+ was captured in Snowy Mountains',
                          'party 0 has captured a low rank Giadrome in the Snowy Mountains: caught by the player, with them there.*the player helped')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'has slain a low rank Giadrome')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'has slain a low rank Giadrome')
             TimeoutMin = 15
         },
         @{
@@ -2260,7 +2276,7 @@
                           PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13000, 14000)
             Expect   = @('hunter 1 of party 0 is on this map: .*weapon class 10', "(?s)(hunter 1's shot hits for .*?){12}", "(?s)(hunter 2's shot hits for .*?){6}", "(?s)(hunter 3's shot hits for .*?){6}")
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'strikes for')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'strikes for')
             TimeoutMin = 15
         },
         @{
@@ -2278,7 +2294,7 @@
                           PSPRECOMP_MHFU_FIELD_SKILL = '95'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13500, 15500)
             Expect   = @('party 0 in area 99, 3 of them, fighting', "(?s)(hunter \d rolls from \d+ at .*?){12}")
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', "(?s)(hunter \d is hit \(attack.*?){15}")
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', "(?s)(hunter \d is hit \(attack.*?){15}")
             TimeoutMin = 15
         },
         @{
@@ -2295,7 +2311,7 @@
                           PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(13500)
             Expect   = @('hunter 1 climbs a ledge of 200', 'hunter 2 climbs a ledge of 200', 'hunter 3 climbs a ledge of 200', "(?s)(hunter \d jumps down a ledge of 200.*?){3}")
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{
@@ -2311,7 +2327,7 @@
                           PSPRECOMP_HUNT = '13000'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_LOG = '1000' }
             ShotAt   = @(15000)
             Expect   = @('party 0 in area 99, 3 of them, fighting', 'party 0 has slain a low rank Giadrome.*the player helped')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'the player watched', 'the player left')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'the player watched', 'the player left')
             TimeoutMin = 20
         },
         @{
@@ -2329,7 +2345,7 @@
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(27000)
             Expect   = @('monster is party 0''s: health \d+ of \d{4}', 'party 0 in area 48, 3 of them, fighting', 'hunter \d is hit', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2347,15 +2363,16 @@
                           PSPRECOMP_HUNT = '15700'; PSPRECOMP_HUNT_KIND = '26'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_RANGE = '250'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26300)
             Expect   = @("the player's quest is cleared on map 1, 0 big ones, a party brought it down: no road opens by it", 'party 0 has slain a low rank Monoblos in the Desert', 'hunter \d goes back to camp from area 48, to area 143 at \(26\d\d, 2\d\d\d\)')
-            Forbid   = @('that opens the road', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'that opens the road', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
             # The player alone fells a Monoblos (one hit) and clears the quest: the
             # road from the Desert is open. Control: field_return, where a party
             # fells it and tells of it: no road opens by the player.
+            # (The autopilot looks for it, so the kill comes at 26000 to 29000, once after 30000.)
             Name     = 'road_player'
-            Stop     = 30000
+            Stop     = 36000
             FromSave = 'save_cleared36'
             Script   = '@monoblos_buttons.txt'
             Walk     = '@monoblos_walk.txt'
@@ -2499,7 +2516,7 @@
                           PSPRECOMP_HUNT = '15780'; PSPRECOMP_HUNT_KIND = '48'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(20000, 24000, 28000)
             Expect   = @('party 0 is on this map, after a \w+ rank Daimyo Hermitaur in the Jungle', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2514,7 +2531,7 @@
                           PSPRECOMP_HUNT = '16100'; PSPRECOMP_HUNT_KIND = '15'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(20000, 24000, 28000)
             Expect   = @('party 0 is on this map, after a \w+ rank Khezu in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2529,7 +2546,7 @@
                           PSPRECOMP_HUNT = '20520'; PSPRECOMP_HUNT_KIND = '27'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26000, 29000, 33000)
             Expect   = @('party 0 is on this map, after a \w+ rank Velocidrome in the Jungle', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2546,7 +2563,7 @@
                           PSPRECOMP_HUNT = '20520'; PSPRECOMP_HUNT_KIND = '27'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26800, 27400)
             Expect   = @('party 0 in area 117, 3 of them, looking for their monster', 'hunter 1: doing 18 for (9\d\d|1\d\d\d), motion 3')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2561,7 +2578,7 @@
                           PSPRECOMP_HUNT = '21720'; PSPRECOMP_HUNT_KIND = '28'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(27000, 30000, 34000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Gendrome in the Desert', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2578,7 +2595,7 @@
                           PSPRECOMP_HUNT = '16500'; PSPRECOMP_HUNT_KIND = '31'; PSPRECOMP_HUNT_WAIT_AREA = '158,10000,30,7500'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(20000, 24000, 28000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Iodrome in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2593,7 +2610,7 @@
                           PSPRECOMP_HUNT = '15940'; PSPRECOMP_HUNT_KIND = '31'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(20000, 24000, 28000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Iodrome in the Volcano', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2608,7 +2625,7 @@
                           PSPRECOMP_HUNT = '16020'; PSPRECOMP_HUNT_KIND = '22'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(24000, 25000, 26000, 27000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Basarios in the Volcano', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2623,7 +2640,7 @@
                           PSPRECOMP_HUNT = '15940'; PSPRECOMP_HUNT_KIND = '17'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(24000, 25000, 26000, 27000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Gravios in the Volcano', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2638,7 +2655,7 @@
                           PSPRECOMP_HUNT = '18380'; PSPRECOMP_HUNT_KIND = '1'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26000, 30000, 34000, 38000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Rathian in the Forest and Hills', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2653,7 +2670,7 @@
                           PSPRECOMP_HUNT = '18380'; PSPRECOMP_HUNT_KIND = '11'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26000, 30000, 34000, 38000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Rathalos in the Forest and Hills', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2668,7 +2685,7 @@
                           PSPRECOMP_HUNT = '16580'; PSPRECOMP_HUNT_KIND = '6'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(28000, 33000, 38000)
             Expect   = @('party 0 is on this map, after a[n]? \w+ rank Yian Kut-Ku in the Forest and Hills', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2684,7 +2701,7 @@
                           PSPRECOMP_HUNT = '16260'; PSPRECOMP_HUNT_KIND = '52'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(20000, 24000, 28000)
             Expect   = @('party 0 is on this map, after a \w+ rank Congalala in the Swamp', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{
@@ -2700,7 +2717,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,400,3'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99' }
             ShotAt   = @(14200, 23900)
             Expect   = @('party 0 in area 99, 3 of them, fighting', 'party 0 is out of sight', 'party 0 has slain a low rank Giadrome.*the player left them')
-            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'the player helped')
+            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'the player helped')
             TimeoutMin = 20
         },
         @{
