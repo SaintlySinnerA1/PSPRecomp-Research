@@ -41,29 +41,29 @@ PSPRECOMP_DEFLATE_DIAG	host/psp/vcs_profile.cpp:103	profiles/vcs/host/vcs_profil
 PSPRECOMP_DISC_READ_DIAG	host/psp/vcs_profile.cpp:597	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_DISPLAY_DIAG	host/psp/vcs_profile.cpp:10930	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_DMAC_DIAG	profiles/mhfu/host/mhfu_hle.cpp:309		PSPRECOMP_DMAC_DIAG=1: log copies of 64 KB or more (frame-sized blocks).
-PSPRECOMP_DX12_BATCH_MERGE	host/psp/ge_gpu_backend_dx12.cpp:1190	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
-PSPRECOMP_DX12_CLEAR_DISPLAY	host/psp/ge_gpu_backend_dx12.cpp:5410		
+PSPRECOMP_DX12_BATCH_MERGE	host/psp/ge_gpu_backend_dx12.cpp:1222	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_CLEAR_DISPLAY	host/psp/ge_gpu_backend_dx12.cpp:5474		
 PSPRECOMP_DX12_DEBUG	host/platform/dx12_presenter.cpp:497	profiles/vcs/host/dx12_presenter.cpp	
-PSPRECOMP_DX12_FRAME_TRACE	host/psp/ge_gpu_backend_dx12.cpp:4997		
-PSPRECOMP_DX12_FRAME_TRACE_FILE	host/psp/ge_gpu_backend_dx12.cpp:5003		PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the next frame (the file is deleted), for live sessions.
-PSPRECOMP_DX12_GE_READBACK	host/psp/ge_gpu_backend_dx12.cpp:3702	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
-PSPRECOMP_DX12_GE_STRICT	host/psp/ge_gpu_backend_dx12.cpp:4005	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
-PSPRECOMP_DX12_LEGACY_ALPHA_WRITE	host/psp/ge_gpu_backend_dx12.cpp:1069		
-PSPRECOMP_DX12_NATIVE_INDEXED_DRAW	host/psp/ge_gpu_backend_dx12.cpp:796	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_FRAME_TRACE	host/psp/ge_gpu_backend_dx12.cpp:5053		
+PSPRECOMP_DX12_FRAME_TRACE_FILE	host/psp/ge_gpu_backend_dx12.cpp:5059		PSPRECOMP_DX12_FRAME_TRACE_FILE=<path>: creating that file traces the next frame (the file is deleted), for live sessions.
+PSPRECOMP_DX12_GE_READBACK	host/psp/ge_gpu_backend_dx12.cpp:3748	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
+PSPRECOMP_DX12_GE_STRICT	host/psp/ge_gpu_backend_dx12.cpp:4054	profiles/vcs/host/ge_gpu_backend_dx12.cpp profiles/vcs/tools/dx12_ge_probe_main.cpp	
+PSPRECOMP_DX12_LEGACY_ALPHA_WRITE	host/psp/ge_gpu_backend_dx12.cpp:1101		
+PSPRECOMP_DX12_NATIVE_INDEXED_DRAW	host/psp/ge_gpu_backend_dx12.cpp:828	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
 PSPRECOMP_DX12_PACKED_0115	host/psp/ge_renderer.cpp:312	profiles/vcs/host/ge_renderer.cpp	
-PSPRECOMP_DX12_SKIN_REUSE	host/psp/ge_gpu_backend_dx12.cpp:3802		0 stores one record per skin draw
-PSPRECOMP_DX12_SKIP_BATCHES	host/psp/ge_gpu_backend_dx12.cpp:5371		
-PSPRECOMP_DX12_SKIP_FEEDBACK	host/psp/ge_gpu_backend_dx12.cpp:5388		
-PSPRECOMP_DX12_TEXTURE_HEAPS	host/psp/ge_gpu_backend_dx12.cpp:634		
-PSPRECOMP_DX12_TEXTURE_RESERVE	host/psp/ge_gpu_backend_dx12.cpp:3131		0 off, 1 on, 2 trace
-PSPRECOMP_DX12_TEXTURE_UPLOAD_RING	host/psp/ge_gpu_backend_dx12.cpp:3704	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
+PSPRECOMP_DX12_SKIN_REUSE	host/psp/ge_gpu_backend_dx12.cpp:3848		0 stores one record per skin draw
+PSPRECOMP_DX12_SKIP_BATCHES	host/psp/ge_gpu_backend_dx12.cpp:5435		
+PSPRECOMP_DX12_SKIP_FEEDBACK	host/psp/ge_gpu_backend_dx12.cpp:5452		
+PSPRECOMP_DX12_TEXTURE_HEAPS	host/psp/ge_gpu_backend_dx12.cpp:666		
+PSPRECOMP_DX12_TEXTURE_RESERVE	host/psp/ge_gpu_backend_dx12.cpp:3176		0 off, 1 on, 2 trace
+PSPRECOMP_DX12_TEXTURE_UPLOAD_RING	host/psp/ge_gpu_backend_dx12.cpp:3750	profiles/vcs/host/ge_gpu_backend_dx12.cpp	
 PSPRECOMP_EVENT_DIAG	host/psp/vcs_profile.cpp:8923	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_EVENT_DIAG_FILTER	host/psp/vcs_profile.cpp:8924	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_EVENT_DIAG_STOP_POLLS	host/psp/vcs_profile.cpp:9257	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_EXIT_AFTER_SAVE	host/psp/vcs_profile.cpp:5197		
 PSPRECOMP_FILE_OBJECT_DIAG	host/psp/vcs_profile.cpp:13536	profiles/vcs/host/vcs_profile.cpp src/runtime.cpp	
 PSPRECOMP_FILE_OBJECT_STOP_ON_NULL	src/runtime.cpp:740		
-PSPRECOMP_FLIP_PRESENT	host/psp/ge_gpu_backend_dx12.cpp:4883		
+PSPRECOMP_FLIP_PRESENT	host/psp/ge_gpu_backend_dx12.cpp:4935		
 PSPRECOMP_FONT_DIAG	profiles/mhfu/host/mhfu_font.cpp:125		
 PSPRECOMP_FPS_DIAG	profiles/codedarms/host/codedarms_adapter_moved.inc:196		
 PSPRECOMP_FPS_LOG	profiles/codedarms/host/codedarms_adapter_moved.inc:143		PSPRECOMP_FPS_LOG=1: every ~2 s print game frames per real second (Main_IncFrameCounter's u16 at 0x09BB4384) and the frame interval.
@@ -124,15 +124,16 @@ PSPRECOMP_GE_RENDER_TRACE_MIN_PIXELS	host/psp/vcs_profile.cpp:8105	profiles/vcs/
 PSPRECOMP_GE_RENDER_TRACE_START_VBLANK	host/psp/vcs_profile.cpp:8101	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_RENDER_TRACE_SUSPICIOUS_ONLY	host/psp/vcs_profile.cpp:8120	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_GE_SKIP_PCS	host/psp/vcs_profile.cpp:7912		
-PSPRECOMP_GE_TARGET_DIAG	host/psp/ge_gpu_backend_dx12.cpp:4084		
+PSPRECOMP_GE_SUN_DIAG	host/psp/ge_picture_sun_dx12.inl:25		
+PSPRECOMP_GE_TARGET_DIAG	host/psp/ge_gpu_backend_dx12.cpp:4133		
 PSPRECOMP_GE_TEX_WATCH	host/psp/vcs_profile.cpp:7930		
 PSPRECOMP_GE_TEX_WATCH_FROM	host/psp/vcs_profile.cpp:7926		
-PSPRECOMP_GE_TRANSFER_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5746	host/psp/vcs_profile.cpp	
+PSPRECOMP_GE_TRANSFER_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5810	host/psp/vcs_profile.cpp	
 PSPRECOMP_GE_TRANSFER_READBACK	host/psp/vcs_profile.cpp:6686		
-PSPRECOMP_GPU_DRAIN_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5806		PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it (serializes CPU and GPU; diagnostics only).
+PSPRECOMP_GPU_DRAIN_DIAG	host/psp/ge_gpu_backend_dx12.cpp:5870		PSPRECOMP_GPU_DRAIN_DIAG=1: run each frame's GPU work alone and time it (serializes CPU and GPU; diagnostics only).
 PSPRECOMP_GPU_SKIN	host/mod/mod_render_dx12.inl:803		
 PSPRECOMP_GPU_TIMING_DIAG	host/psp/legacy_vcs/vcs_project2dfx.cpp:590	host/psp/vcs_profile.cpp profiles/vcs/host/vcs_profile.cpp profiles/vcs/host/vcs_project2dfx.cpp	
-PSPRECOMP_GPU_WAIT_DIAG	host/psp/ge_gpu_backend_dx12.cpp:879		
+PSPRECOMP_GPU_WAIT_DIAG	host/psp/ge_gpu_backend_dx12.cpp:911		
 PSPRECOMP_GUEST_PROFILE	host/psp/guest_profiler.cpp:339		
 PSPRECOMP_GUEST_PROFILE_FILE	host/psp/guest_profiler.cpp:342		
 PSPRECOMP_GUEST_PROFILE_THREAD	host/psp/guest_profiler.cpp:343		
@@ -165,7 +166,7 @@ PSPRECOMP_HUNT_WARP	host/psp/vcs_profile.cpp:3200		PSPRECOMP_HUNT_WARP=1 (test b
 PSPRECOMP_INPUT_DIAG	host/psp/vcs_profile.cpp:1669	profiles/codedarms/host/codedarms_adapter_moved.inc profiles/mhfu/mods/modern_controls/mhfu_camera.cpp profiles/mhfu/mods/modern_controls/mhfu_key_caps.cpp profiles/mhfu/mods/modern_controls/mhfu_menu_mouse.cpp profiles/mhfu/mods/modern_controls/mhfu_model_viewer.cpp	
 PSPRECOMP_INTERNAL_HEIGHT	host/platform/vcs_config.cpp:798	profiles/vcs/host/vcs_config.cpp	
 PSPRECOMP_INTERNAL_WIDTH	host/platform/vcs_config.cpp:796	profiles/vcs/host/vcs_config.cpp	
-PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3520	profiles/codedarms/host/codedarms_adapter_moved.inc	
+PSPRECOMP_INTERP_DIAG	host/psp/ge_gpu_backend_dx12.cpp:3565	profiles/codedarms/host/codedarms_adapter_moved.inc	
 PSPRECOMP_IO_DIAG	host/psp/vcs_profile.cpp:13096	profiles/vcs/host/vcs_profile.cpp	
 PSPRECOMP_KEY_FILE	host/platform/display_window.cpp:1634		PSPRECOMP_KEY_FILE=<path>: a file naming keys ("f2", "f3 f5") is taken as those presses and deleted -- for testing without a real keyboard.
 PSPRECOMP_LOOK_FILE	profiles/codedarms/host/codedarms_adapter_moved.inc:511	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp	PSPRECOMP_LOOK_FILE=<path>: "yaw pitch" radians added every vblank, for testing the aiming path without a real mouse. Re-read every 6 vblanks.
@@ -219,7 +220,7 @@ PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/mods/living_world/mhfu_field.cpp:1235
 PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/mods/living_world/mhfu_field.cpp:1814		
 PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/mods/living_world/mhfu_field.cpp:1926		
 PSPRECOMP_MHFU_FIELD_WEAPON	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:294		
-PSPRECOMP_MHFU_FIRES	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:135		PSPRECOMP_MHFU_FIRES=strength[:flicker]: the light of flames and lamps, in every place.
+PSPRECOMP_MHFU_FIRES	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:149		PSPRECOMP_MHFU_FIRES=strength[:flicker]: the light of flames and lamps, in every place.
 PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:877		
 PSPRECOMP_MHFU_GRID_GROW	profiles/mhfu/host/mhfu_stage_edit.cpp:1363		
 PSPRECOMP_MHFU_GROUND_DUMP	profiles/mhfu/host/mhfu_ground.cpp:505		Debugging: the classes, one byte a quad (1 village floor, 2 open, 4 kept clear, 8 drawn, 16 firm floor), after a header of nx, nz, x0, z0, step.
@@ -240,8 +241,8 @@ PSPRECOMP_MHFU_KEYS	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:272
 PSPRECOMP_MHFU_KEY_CAPS	profiles/mhfu/mods/modern_controls/mhfu_key_caps.cpp:467		
 PSPRECOMP_MHFU_KEY_SCRIPT	profiles/mhfu/host/mhfu_mods.cpp:134	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp	
 PSPRECOMP_MHFU_LANE_PRICES	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:55		PSPRECOMP_MHFU_LANE_PRICES=0: the lane's stalls ask the game's prices (a control).
-PSPRECOMP_MHFU_LIGHTING	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:119		PSPRECOMP_MHFU_LIGHTING=original|cinematic[:strength]|neutral
-PSPRECOMP_MHFU_LIGHTING_PAIR	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:127		PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment.
+PSPRECOMP_MHFU_LIGHTING	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:133		PSPRECOMP_MHFU_LIGHTING=original|cinematic[:strength]|neutral
+PSPRECOMP_MHFU_LIGHTING_PAIR	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:141		PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment.
 PSPRECOMP_MHFU_LIVING_WORLD	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_world.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_LOG_POS	profiles/mhfu/host/mhfu_adapter.cpp:1317	profiles/mhfu/host/mhfu_map_look.cpp profiles/mhfu/mods/living_world/mhfu_lane.cpp	PSPRECOMP_MHFU_LOG_POS=N: log the hunter position (x, y, z) and area every N frames while a hunter is live.
 PSPRECOMP_MHFU_LOG_ZENNY	profiles/mhfu/host/mhfu_adapter.cpp:857		
@@ -273,12 +274,13 @@ PSPRECOMP_MHFU_ROAM_KEEP	profiles/mhfu/mods/living_world/mhfu_roam.cpp:124
 PSPRECOMP_MHFU_ROAM_PLACES	profiles/mhfu/mods/living_world/mhfu_roam.cpp:291		
 PSPRECOMP_MHFU_ROAM_QUEST	profiles/mhfu/mods/living_world/mhfu_roam.cpp:268		
 PSPRECOMP_MHFU_ROUND	profiles/mhfu/mods/living_world/mhfu_lane.cpp:2734		
-PSPRECOMP_MHFU_SHADE	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:129		PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
+PSPRECOMP_MHFU_SHADE	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:143		PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
 PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17		
 PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1384		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe
 PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1400		=vblanks in this area first
 PSPRECOMP_MHFU_SUMMON_AT	profiles/mhfu/host/mhfu_adapter.cpp:1428		
 PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1399		=area: only there
+PSPRECOMP_MHFU_SUN	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:155		PSPRECOMP_MHFU_SUN=strength: the shadows of the sun, where there is one.
 PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:746		
 PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/mods/living_world/mhfu_village.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/mods/living_world/mhfu_village.cpp:229		
@@ -357,7 +359,7 @@ PSPRECOMP_POKE_FILE	host/psp/vcs_profile.cpp:4019		PSPRECOMP_POKE_FILE=<path>: l
 PSPRECOMP_POOL_IDLE_SPIN	host/psp/ge_renderer.cpp:529		
 PSPRECOMP_POS_TRACE	profiles/codedarms/host/codedarms_adapter_moved.inc:146		PSPRECOMP_POS_TRACE=1: one line per game frame with the local player's position (+0x1E0) and yaw, for checking movement speed per frame.
 PSPRECOMP_PRESENT_DIAG	host/psp/vcs_profile.cpp:11239		
-PSPRECOMP_PRESENT_LOG	host/psp/ge_gpu_backend_dx12.cpp:3639		
+PSPRECOMP_PRESENT_LOG	host/psp/ge_gpu_backend_dx12.cpp:3685		
 PSPRECOMP_PROFILE_DISPATCH	src/runtime.cpp:231		
 PSPRECOMP_PROFILE_DISPATCH_COUNT	src/runtime.cpp:713		
 PSPRECOMP_PROFILE_DISPATCH_START	src/runtime.cpp:711		

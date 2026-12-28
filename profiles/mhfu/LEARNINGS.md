@@ -6816,12 +6816,33 @@ Switch `PSPRECOMP_MHFU_SHADE`; regression `lighting` (shaded pictures are counte
   camera goes round). Taking the heaviest draw's matrix as the place did not work: another draw was heaviest a moment later, and the lights gathered at the eye.
 - **A lamp out of sight still shines, a burst does not:** only what stayed in one place for 45 pictures is kept beside and behind the camera.
 - **An `RGBA` target needs its alpha written:** the write mask left it out, and the openness kept there was 0: a black picture.
-- **Time a function without its own printing:** 11.6 ms with the diagnostic's lines, 0.1 to 0.16 ms without. The graphics card pays 0.1 ms (Guild Hall, 1440x816, RX 6800M).
+- **Time a function without its own printing:** 11.6 ms with the diagnostic's lines, 0.15 to 0.3 ms without. The graphics card pays 0.2 ms (Guild Hall, 1440x816, RX 6800M).
 - **Eight places, not the eight first of a sorted list:** the first build dimmed all eight by the ninth, so a spark could make the room jump. A light keeps its place, fades out when clearly weaker, and only then another comes in.
 - **Root constants must not be an array read by a counter** (`dynamicIndexed` in the disassembly): it worked on this card, the rules of Direct3D 12 do not promise it. Each light has its name in the shader.
 - Limits: walls do not stop the light (so its reach is short), at most eight lights, and what is multiplied stays dark where the texture is black. A game that uses the reprojected pictures of the renderer as well (Coded Arms does, MHFU not) would see the lights stay behind in them: they are not turned there.
 
 Switches `PSPRECOMP_MHFU_FIRES`, `PSPRECOMP_GE_LIGHT_DIAG`; regression `fire_light`.
+
+## 2026-12-27: Shadows of the sun
+
+`host/psp/ge_picture_sun_dx12.inl` draws the scene from the sun into two depth maps; the pass of the soft shadows darkens what the sun does not reach.
+
+- **The game has a sun already:** the first light on people comes from one direction of the place, wherever they stand: (1, 1, -1) in Pokke, (0, 1, -1) on the farm. Ground painted dark in the plaza agrees with it. While the camera
+  turns, that light is a picture behind the map (3 degrees in the test), so the direction is in the lighting table, not read from the draws.
+- **The game draws only what the camera sees**, so a house behind the camera would lose its shadow. The place's pieces (the draws with the matrix of the place) are kept when first seen and drawn again only for a new piece or after a
+  long walk. What moves is drawn each picture of the game's, into a map of its own.
+- **The place is found by its matrix:** the camera times one size shared by the map's draws. People have the identity there (their points are already in the camera's space).
+- **A matrix's size is not the thing's size.** All meshes of one model share the scale of its packed points (64011 x 39204 x 83113 for the farm's props), so "larger than 20000 is the sky" threw out the gate, the carts and Pokke's lift:
+  on the farm only the hunter had a shadow, and every test passed. A review found it. Now the box of the points is measured: the ring of clouds over the farm is 12312 across, the largest real prop 1192.
+- **What has a matrix of its own is followed:** 15 pictures in one spot make it a piece of the place, a small step from one picture to the next marks its mesh as moving (the lift's gondolas, the farm's swaying flowers). Two flowers of one
+  kind side by side are not one that moved: the old spot must be empty.
+- **The village editor rebuilds the model** at another address, and the old houses went on casting (217 pieces instead of 55). The place's number rises with the model's generation now.
+- The painted mountains are not shaded: the effect ends between 6000 and 8000 units.
+- **Pictures between two of the game's use the same maps:** only the view turns, 0.1 ms each.
+- **A wall that faces away from the sun gets 0.6 of the shade.** All of it was too dark for the village's mood.
+- Limits: a house or person not yet seen casts nothing; people more than about 2600 away have only the game's round shadow; ground that is painted dark gets darker still; water, smoke and glass neither cast nor receive.
+
+Switches `PSPRECOMP_MHFU_SUN`, `PSPRECOMP_GE_SUN_DIAG`; regressions `sun_shadows`, `sun_farm`, unit test `mhfu_lighting`.
 
 ## 2026-12-27: Hunters who fought with the weapon on the back
 

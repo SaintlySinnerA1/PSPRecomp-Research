@@ -487,13 +487,13 @@ time, with an hour and a half between two. Hunting parties still choose their ow
 There are 17 pairs of monster and place (`mhfu_asks.cpp`). Rathian and Rathalos have no quest of their own in the
 village's list. English only, like the way out without a quest.
 
-## Milestone 08, first two steps: cinematic lighting (2026-12-26)
+## Milestone 08: cinematic lighting (2026-12-26, 2026-12-27)
 
 **Behaviour.** Off unless chosen: `mods/living_world/lighting.ini`, written at the first start, `lighting = original` or
 `cinematic`, with a strength from 0 to 2. Then the 3D scene has warmer light, cooler shadows, a little more contrast and slightly
 darker corners, by place (Pokke, houses, the Guild Hall, each hunting map, caves, the snowy peak) and gentler by night.
 Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`glow` in the file, 0 to 2), next to none on snow. Since 2026-12-27 things that touch have soft shadows (`shadows`), and flames and
-lamps light the floor, walls and people near them, flickering (`fires`). HUD, menus, the title and movies are as they were.
+lamps light the floor, walls and people near them, flickering (`fires`). In Pokke and on its farm the sun throws real shadows of houses, trees, fences and people (`sun`). HUD, menus, the title and movies are as they were.
 
 **Acceptance criteria, with evidence:**
 
@@ -509,7 +509,9 @@ lamps light the floor, walls and people near them, flickering (`fires`). HUD, me
 | Every place has a row, a slip in the file does no harm | `lighting_test` |
 | Soft shadows in the picture | `lighting` counts the shaded pictures; with `PSPRECOMP_MHFU_SHADE=0` none |
 | Fires light what is near them and stay in their place while the camera turns | `fire_light`; with `PSPRECOMP_MHFU_FIRES=0` no light |
-| Little cost | Guild Hall's dining room, on the graphics card: 3.16 ms without the light of the fires, 3.26 with; the processor 0.1 to 0.16 ms |
+| Little cost | Guild Hall's dining room, on the graphics card: 3.16 ms without the light of the fires, 3.38 with; the processor 0.15 to 0.3 ms |
+| The sun's shadows lie where the game's own sun puts them, and stay while the camera turns | `sun_shadows`, `sun_farm`; with `PSPRECOMP_MHFU_SUN=0` none |
+| Little cost | Pokke, on the graphics card: 2.39 ms without the sun, 2.62 with; in the crowd 3.36 and 3.81; a picture between two of the game's 0.1 ms more; the processor 0.1 ms |
 
 ## Milestone 09: one world per save slot (2026-12-26)
 

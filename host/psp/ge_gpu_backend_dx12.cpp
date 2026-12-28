@@ -308,6 +308,9 @@ struct Dx12GeState {
     std::vector<std::uint32_t> skin_refs;
     std::vector<std::byte> skin_data;
     std::size_t last_skin_record_bytes{};
+    // Each such draw as it came, before it went into a batch with others (ge_picture_sun_dx12.inl); only for a game with a look.
+    struct SkinDraw { std::uint32_t vertex_address, first_vertex, vertex_count, first_index, index_count; std::size_t record_at, record_bytes, raw_at, raw_bytes; };
+    std::vector<SkinDraw> skin_draws;
     bool reuse_skin_records{};
     std::vector<std::uint32_t> indices;
     std::vector<Dx12Batch> batches;
@@ -355,7 +358,10 @@ struct Dx12GeState {
     // Soft shadows (ge_picture_shade_dx12.inl): the distances, how open, the same smooth.
     ComPtr<ID3D12RootSignature> shade_root_signature;
     std::array<ComPtr<ID3D12PipelineState>, 5> shade_pipelines;
-    std::array<GlowTexture, 3> shade{};
+    std::array<GlowTexture, 4> shade{};     // and how much each point is turned to the sun
+    ComPtr<ID3D12Resource> shade_numbers;
+    std::byte *shade_numbers_at{};
+    std::uint32_t shade_slot{};
     std::vector<SceneLight> lights;         // of this picture (ge_picture_lights_dx12.inl)
     struct KeptLight { std::array<float, 3> at{}, colour{}; float there = 0.0f, shown = 0.0f, own = 0.0f; std::uint32_t still = 0u; bool seen = false; };   // from the camera; 0 to 1: how much it is there, and has one of the eight places; its own time; for how many pictures in one place
     std::vector<KeptLight> kept_lights;
@@ -364,6 +370,31 @@ struct Dx12GeState {
     std::vector<ScenePiece> scene_pieces;   // the last picture's, by their key
     std::unordered_map<std::uint64_t, std::pair<std::uint64_t, std::array<float, 3>>> texture_glows;   // by its key, with its checksum
     bool shade_failed{};
+    // The sun's shadows (ge_picture_sun_dx12.inl).
+    struct SunPiece { GeGpuDrawDescriptor draw{}; std::uint32_t first_vertex{}, vertex_count{}, first_index{}, index_count{}; bool strip{}, off{}; std::array<float, 4> uv{}; std::array<float, 16> to_place{}; };   // off: gone, or it moves after all
+    // A mesh with a matrix of its own (a cart, a flower bed, a lift): the box of its points,
+    // and where in the place it has been seen. One that stays there becomes a piece.
+    struct SunSpot { std::array<float, 16> at{}; std::uint32_t seen{}, unseen{}; std::int32_t piece{-1}; bool here{}, before{}, fresh{}; };   // drawn in this picture, in the last; new in this one
+    struct SunMesh { std::array<float, 3> low{}, high{}; bool moves{}; std::vector<SunSpot> spots; };
+    struct Sun {
+        bool ready{}, failed{}, on{};          // on: in this picture
+        std::array<ComPtr<ID3D12PipelineState>, 2> pipelines;
+        std::array<ComPtr<ID3D12Resource>, 2> maps;   // the place's, and near the camera what moves
+        std::array<UINT, 2> dsv{};
+        UINT srv{};                              // the maps', then the pieces' points
+        ComPtr<ID3D12Resource> buffer;           // the pieces: points, where each corner's are, corners
+        std::byte *mapped{};
+        std::size_t data_used{}, refs_used{}, indices_used{};
+        std::vector<SunPiece> pieces;
+        std::unordered_set<std::uint64_t> known;
+        std::unordered_map<std::uint64_t, SunMesh> meshes;
+        std::vector<std::uint8_t> not_near;      // by batch: not for the near map
+        std::uint32_t place{};
+        bool placed{}, far_drawn{}, full{};
+        std::array<float, 3> sizes{}, far_from{}, far_centre{}, near_centre{};
+        std::array<float, 16> map{}, view{};     // the place's matrix, and that without its size
+        std::array<std::array<float, 4>, 3> far_rows{}, near_rows{};
+    } sun;
     bool between_replay{};                  // drawing one now
     SavedFrame between_saved;               // the picture on screen; valid once per picture
     Dx12FramebufferTarget between_target;   // its own surface, not in frame_targets
@@ -411,6 +442,7 @@ struct Dx12GeState {
     ComPtr<ID3DBlob> packed_0115_vertex_shader;
     ComPtr<ID3DBlob> skin_vertex_shader;
     ComPtr<ID3DBlob> fade_pixel_shader, around_pixel_shader;   // PSMainFade, PSMainAround
+    ComPtr<ID3DBlob> sun_pixel_shader;                         // PSSun
     ComPtr<ID3DBlob> pixel_shader;
     std::unordered_map<std::uint64_t, ComPtr<ID3D12PipelineState>> pipelines;
     std::unordered_map<std::uint64_t, Dx12Texture> textures;
@@ -1628,6 +1660,15 @@ float4 PSMainAround(VSOut input) : SV_TARGET {
     if (max(off.x, off.y) < 1.0) discard;
     return PSMain(input);
 }
+// Seen from the sun (ge_picture_sun_dx12.inl): its depth, where there is something.
+void PSSun(VSOut input) {
+    float alpha = input.color.a;
+    if ((TextureControlPacked >> 24u) != 0u && ((TextureControlPacked >> 8u) & 0xFFu) != 0u) {
+        const float a = SourceTexture.Sample(SourceSampler, input.uv).a;
+        alpha = (TextureControlPacked & 7u) == 3u ? a : alpha * a;
+    }
+    if (alpha < 0.45) discard;
+}
 )HLSL";
     UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_WARNINGS_ARE_ERRORS;
     ComPtr<ID3DBlob> errors;
@@ -1679,6 +1720,10 @@ float4 PSMainAround(VSOut input) : SV_TARGET {
                        : hr_text(hr, "D3DCompile(DX12 GE around PS)");
         return false;
     }
+    errors.Reset();
+    // (Without it there are no sun shadows, and all else works.)
+    if (FAILED(vcs::cached_d3d_compile(shader, std::strlen(shader), "VCSNativeDX12GE", nullptr, nullptr, "PSSun", "ps_5_1", flags, 0u, &s.sun_pixel_shader, &errors)))
+        runtime_log_error("dx12 sun", errors ? std::string(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize()) : "its shader");
 
     const char *present = kCloudWorksPresentShaderHlsl;
     errors.Reset();
@@ -3561,6 +3606,7 @@ void clear_accumulation(Dx12GeState &s) noexcept {
     s.skin_refs.clear();
     s.skin_data.clear();
     s.last_skin_record_bytes = 0u;
+    s.skin_draws.clear();
     s.indices.clear();
     s.batches.clear();
     s.cloud_cameras.clear();
@@ -3863,8 +3909,11 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.look_failed = false;
     s.shade_pipelines = {};
     s.shade = {};
+    s.shade_numbers.Reset();
+    s.shade_numbers_at = nullptr;
     s.shade_root_signature.Reset();
     s.shade_failed = false;
+    s.sun = {};
     s.pipelines.clear();
     s.textures.clear();
     s.retired_texture_blocks.clear();
@@ -4705,6 +4754,8 @@ bool ge_gpu_backend_accumulate_hardware_skin(
         batch.index_count = indexed ? static_cast<std::uint32_t>(triangle_indices.size()) : 0u;
         batch.indexed = indexed;
         batch.skin = true;
+        if (s.picture_look != nullptr)
+            s.skin_draws.push_back({draw.vertex_address, first_vertex, batch.vertex_count, first_index, batch.index_count, record_at, record.size_bytes(), raw_offset, raw_vertices.size()});
         batch.logical_draw_count = logical;
         batch.framebuffer_feedback = framebuffer_feedback;
         batch.feedback_address = feedback_address;
@@ -4810,6 +4861,7 @@ void turn_fade(GeViewFade &f, const std::array<float, 16> &turn) noexcept {
 }
 bool solid_in_the_scene(const Dx12Batch &b) noexcept;
 #include "ge_picture_lights_dx12.inl"
+#include "ge_picture_sun_dx12.inl"
 #include "ge_picture_shade_dx12.inl"
 // What is drawn see-through if it stands in the way: the solid things (they
 // write depth), and the layers over them, which would else be left hanging.
@@ -4981,7 +5033,10 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         GePictureLook look;
         s.look = s.picture_look(look, s.look_world) ? look : GePictureLook{};
         if (!ensure_picture_look(s)) s.look = {};   // made at the first picture, not in play
-        if (shade_wanted(s.look) && !ensure_picture_shade(s)) s.look.shade = s.look.fires = 0.0f;
+        if (shade_wanted(s.look) && !ensure_picture_shade(s)) s.look.shade = s.look.fires = s.look.sun = 0.0f;
+        const auto sunrise = std::chrono::steady_clock::now();
+        follow_sun(s);
+        s.look_counts.sun_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - sunrise).count());
         const auto began = std::chrono::steady_clock::now();
         follow_scene_lights(s);
         s.look_counts.lights_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
@@ -4990,6 +5045,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         turn_scene(s.batches, turn);
         turn_fade(s.fade, turn);
         turn_lights(s.lights, turn);
+        turn_sun(s.sun, turn);
     }
     // PSPRECOMP_DX12_FRAME_TRACE=<vblank>: dump every batch of the first frame
     // finished at or after that vblank.
@@ -5198,6 +5254,14 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     s.list->SetGraphicsRootSignature(s.root_signature.Get());
     ID3D12DescriptorHeap *descriptor_heaps[]{s.srv_heap.Get(), s.sampler_heap.Get()};
     s.list->SetDescriptorHeaps(2u, descriptor_heaps);
+    if (s.sun.on && !s.replaying) {
+        const auto sunrise = std::chrono::steady_clock::now();
+        record_sun_maps(s, frame, vb, skin_vb, ib);
+        s.look_counts.sun_us += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - sunrise).count());
+        s.list->RSSetViewports(1u, &viewport);
+        s.list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (index_bytes != 0u) s.list->IASetIndexBuffer(&ib);
+    }
 
     ID3D12PipelineState *active_pipeline = nullptr;
     std::uint64_t active_pipeline_key = std::numeric_limits<std::uint64_t>::max();
@@ -5263,7 +5327,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     bool look_cleared = false, look_world = false, look_flat_first = false, look_done = false;
     // Its shadows, after the last solid thing: what comes then lies over them.
     std::size_t last_solid = 0u;   // from 1
-    if (look_asked && s.look.on && (s.look.shade > 0.0f || !s.lights.empty()))
+    if (look_asked && s.look.on && (s.look.shade > 0.0f || !s.lights.empty() || s.sun.on))
         for (std::size_t k = s.batches.size(); k > 0u && last_solid == 0u; --k)
             if ((s.batches[k - 1u].draw.framebuffer_address & 0x001FFFF0u) == s.display_framebuffer && solid_in_the_scene(s.batches[k - 1u])) last_solid = k;
     bool shade_done = last_solid == 0u;
@@ -6011,11 +6075,15 @@ bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
     turn_fade(s.fade, turn);
     const std::vector<SceneLight> lights = s.lights;
     turn_lights(s.lights, turn);
+    const auto sun_view = s.sun.view, sun_map = s.sun.map;
+    turn_sun(s.sun, turn);
     const std::uint64_t epoch = s.frame_epoch;
     s.replaying = s.between_replay = true;
     const bool drawn = ge_gpu_backend_finish_color_frame(vblank);
     s.replaying = s.between_replay = false;
     s.lights = lights;
+    s.sun.view = sun_view;
+    s.sun.map = sun_map;
     if (!paced) s.between_fence = 0u;
     s.frame_epoch = epoch;
     borrow();

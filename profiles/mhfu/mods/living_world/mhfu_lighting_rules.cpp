@@ -13,8 +13,9 @@ namespace mhfu {
 namespace {
 
 // The same numbers as in tools/test/look_sheet.js, which tries them on pictures.
-//                               light shadow contrast pivot colour glow, from, warm corners shade fires
-constexpr PlaceLight kPokke{"Pokke", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45};
+//                               light shadow contrast pivot colour glow, from, warm corners shade fires sun, from
+constexpr PlaceLight kPokke{"Pokke", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45, 38, {1, 1, -1}};
+constexpr PlaceLight kFarm{"Pokke Farm", 5, -7, 8, 0.65f, 8, 4, 0.85f, 0, 10, 90, 45, 38, {0, 1, -1}};
 constexpr PlaceLight kHouse{"a house", 6, 2, 6, 0.35f, 3, 40, 0.75f, 0, 10, 100, 80};
 constexpr PlaceLight kHall{"the Guild Hall", 8, 3, 8, 0.35f, 5, 60, 0.75f, 0, 12, 100, 60};
 constexpr PlaceLight kSnowy{"the Snowy Mountains", 2, -7, 8, 0.60f, 6, 4, 0.85f, 0, 10, 90, 60};
@@ -42,7 +43,7 @@ std::string trimmed(const std::string &text) {
 
 const PlaceLight &place_light(int stage, int map) {
     switch (map) {
-    case 0: return stage == 66 || stage == 13 ? kHouse : stage == 85 ? kHall : stage == 139 || stage == 46 ? kPokke : kOther;
+    case 0: return stage == 66 || stage == 13 ? kHouse : stage == 85 ? kHall : stage == 139 ? kPokke : stage == 46 ? kFarm : kOther;
     case 2: return kForest;
     case 3: return among(stage, {144, 147, 150}) ? kCave : kDesert;
     case 4: return among(stage, {154, 155, 159}) ? kCave : kSwamp;
@@ -59,7 +60,7 @@ const PlaceLight &place_light(int stage, int map) {
 
 PlaceLight light_with(const PlaceLight &row, const LightingChoice &choice) {
     const float k = choice.cinematic ? choice.strength / 100.0f : 0.0f;
-    return {row.name, row.light * k, row.shadow * k, row.contrast * k, row.pivot, row.colour * k, std::min(1.0f, row.glow * k * choice.glow), row.glow_from, row.glow_warm, row.corners * k * choice.corners, std::min(1.5f, row.shade * k * choice.shadows), std::min(1.8f, row.fires * k * choice.fires)};
+    return {row.name, row.light * k, row.shadow * k, row.contrast * k, row.pivot, row.colour * k, std::min(1.0f, row.glow * k * choice.glow), row.glow_from, row.glow_warm, row.corners * k * choice.corners, std::min(1.5f, row.shade * k * choice.shadows), std::min(1.8f, row.fires * k * choice.fires), std::min(0.9f, row.sun * k * choice.sun), {row.sun_from[0], row.sun_from[1], row.sun_from[2]}};
 }
 
 LightingChoice lighting_read(const std::string &text, LightingChoice now) {
@@ -72,7 +73,7 @@ LightingChoice lighting_read(const std::string &text, LightingChoice now) {
         if (name == "lighting") {
             if (value == "cinematic") now.cinematic = true;
             else if (value == "original") now.cinematic = false;
-        } else if (float *number = name == "strength" ? &now.strength : name == "corners" ? &now.corners : name == "glow" ? &now.glow : name == "shadows" ? &now.shadows : name == "fires" ? &now.fires : nullptr) {
+        } else if (float *number = name == "strength" ? &now.strength : name == "corners" ? &now.corners : name == "glow" ? &now.glow : name == "shadows" ? &now.shadows : name == "fires" ? &now.fires : name == "sun" ? &now.sun : nullptr) {
             char *end = nullptr;
             const float n = std::strtof(value.c_str(), &end);
             // A slip of the pen: as before.
@@ -91,6 +92,7 @@ std::string lighting_text(const LightingChoice &choice) {
         << "glow = " << choice.glow << "    ; 0 to 2: how much fires and bright light glow\n"
         << "shadows = " << choice.shadows << "    ; 0 to 2: how dark the soft shadows are where things touch\n"
         << "fires = " << choice.fires << "    ; 0 to 2: how much fires and lamps light what is near them\n"
+        << "sun = " << choice.sun << "    ; 0 to 2: how dark the shadows of the sun are, in Pokke and on its farm\n"
         << "corners = " << choice.corners << "    ; 0 to 2: how dark the corners of the picture get\n";
     return out.str();
 }

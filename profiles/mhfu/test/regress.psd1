@@ -912,6 +912,40 @@
             TimeoutMin = 10
         }
         @{
+            # The shadows of the sun: in Pokke, while the camera goes round twice, the place's pieces are
+            # kept as they come into view, what moves is drawn each picture, and the sun stands where
+            # the game's own first light on people comes from (the lighting table's 1, 1, -1; while the
+            # camera turns, the game's light is a picture behind it, 3 degrees here).
+            # Control PSPRECOMP_MHFU_SUN=0: no sun at all.
+            Name     = 'sun_shadows'
+            Stop     = 4640
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Files    = @{ '{runs}\sun_shadows.look' = '0.0261799 0 4630 4100' }
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_LOOK_FILE = '{runs}\sun_shadows.look'; PSPRECOMP_MHFU_LIGHTING = 'cinematic'; PSPRECOMP_GE_SUN_DIAG = '100' }
+            ShotAt   = @(4160, 4280)
+            Expect   = @('\[ge-sun\] vblank 39\d\d: \d+ pieces of the place, \d+ KB, [1-9]\d* moving, the far map drawn [1-9]\d* times, 0 textures missing, [1-9]\d* shaded; from \(0\.577 0\.577 -0\.577\); the first light on people: \(0\.577 0\.577 -0\.577\)', '(?s)(\[ge-sun\] vblank 4[1-6]\d\d: [6-9]\d+ pieces of the place, \d+ KB, [1-9]\d* moving, the far map drawn [1-9]\d* times, 0 textures missing, [1-9]\d* shaded; from \(0\.577 0\.577 -0\.577\); the first light on people: \(0\.5\d\d 0\.577 -0\.[56]\d\d\).*?){4}')
+            Forbid   = @('dx12 sun', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
+            # The same on the farm, where the sun stands elsewhere (0, 1, -1) and most of what there is
+            # (the gate, the shed, the carts, the flowers) has a matrix of its own: what stands still becomes
+            # a piece, what sways or walks is drawn each picture, the ring of clouds casts nothing. The first
+            # build took all of it for clouds: 26 pieces, 14 moving, and only the hunter had a shadow.
+            Name     = 'sun_farm'
+            Stop     = 7990
+            FromSave = 'save_test'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5800:0x4000;5920:0x4000;6040:0x4000;6160:0x4000;6280:0x4000;6400:0x4000;6520:0x4000;6640:0x4000;6760:0x4000;6880:0x4000;7000:0x4000;7120:0x4000;7240:0x4000;7360:0x4000;7480:0x4000;7600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11600,11500;11758,11792;11940,11900;12050,12090;12404,12117;u5600;b32768'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_LIGHTING = 'cinematic'; PSPRECOMP_GE_SUN_DIAG = '100' }
+            ShotAt   = @(7950)
+            Expect   = @('\[ge-sun\] mesh [0-9A-F]+ tex [0-9A-F]+, 84 corners, 123\d\d across', '(?s)(\[ge-sun\] vblank 7[89]\d\d: (3[5-9]|[4-9]\d) pieces of the place, \d+ KB, [4-9]\d moving, the far map drawn [1-9]\d* times, 0 textures missing, [1-9]\d* shaded; from \(-?0\.000 0\.707 -0\.707\); the first light on people: \(-?0\.000 0\.707 -0\.707\).*?){2}')
+            Forbid   = @('dx12 sun', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
             # The Guild Hall: save_cleared1 (made by finishing the Elder quest
             # delivery, End, Sell Yes, through the score pages, save Yes) lists
             # the Offline and Online Gathering Halls in the house door's Select

@@ -701,12 +701,18 @@ struct GePictureLook {
     float shade_warm = 0.0f;             // the shade's colour: above 0 warm, below 0 cool
     float fires = 0.0f;                  // how much flames and lamps light what stands round them
     float flicker = 0.0f;                // how much that light wavers; it does so by the picture's number
+    // The sun's shadows: how strong; where it is, from the place, in the place's own space; how
+    // much brighter a point in it is and how much darker one out of it (1: black), at full
+    // strength; and a number for the place: another one, and what was known of it is forgotten.
+    float sun = 0.0f;
+    std::array<float, 3> sun_from{0.0f, 1.0f, 0.0f}, sun_light{}, sun_dark{};
+    std::uint32_t place = 0u;
 };
 // Asked once for each picture of the game's, right before it is recorded. `world`:
 // the picture before had a 3D scene.
 using GePictureLookOf = bool (*)(GePictureLook &look, bool world);
 void ge_gpu_backend_set_picture_look(GePictureLookOf look) noexcept;
-struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0, shaded = 0, lights = 0, lights_us = 0; };   // lights: in the last picture; the processor's time for them in all
+struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0, shaded = 0, lights = 0, lights_us = 0, sun_pieces = 0, sun_far = 0, sun_missing = 0, sun_moving = 0, sun_us = 0; };   // lights: in the last picture; the processor's time for them in all
 [[nodiscard]] GePictureLookCounts ge_gpu_backend_picture_look_counts() noexcept;
 // Whether the picture on screen can be drawn once more; and when it was shown.
 [[nodiscard]] bool ge_gpu_backend_between_ready() noexcept;
