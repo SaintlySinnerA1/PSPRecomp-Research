@@ -331,3 +331,34 @@ help too. Kept in the save.
 **Captures.** A monster the player catches is a hunt won for the party after it,
 and counts as the player's help. They and Pokke tell it as a capture, not a kill.
 In the region's record the animal is gone, as a slain one is.
+
+## Milestone 05: out without a quest (2026-12-26)
+
+**Behaviour.** With no quest accepted, Pokke's gate says "Leave the Village", and
+a page of the game's quest paper asks where to: the Snowy Mountains, and each
+other map where the player has done a quest of the village's, with who of the
+village is hunting there. The hunter is out there with no goal and no end:
+gather, hunt, meet the parties; in the Snowy Mountains also travel between the
+regions. Fainting costs nothing. "Return Home" in the menu ends it, and what was
+found is kept. What large monster is about comes from the world: the one a
+party is after, else one the region has, else perhaps another passing through,
+only of kinds whose quest the player has done.
+
+**Acceptance criteria, with evidence:**
+
+| Criterion | Evidence |
+|---|---|
+| Out by the gate, home with the finds | `roam_gate`: a Popo hunted and carved, the meat in the pouch in Pokke; with `PSPRECOMP_MHFU_ROAM=0` the gate does nothing |
+| Keeping them is the mod's doing | `PSPRECOMP_MHFU_ROAM_KEEP=0`: pouch, money and points back to the start, one abandoned quest more |
+| No quest is marked | the save's fields before and after compared: only pouch, money, points and records |
+| It does not end by itself | `roam_faint`: still going after faints that fail the quest in `cart` |
+| A large monster, and nothing ends when it falls | `roam_monster`; with `PSPRECOMP_MHFU_ROAM_QUEST=10101` there is none |
+| The page closes again, and one stays | `roam_once` |
+| Each of the other maps, its monster there, and home | `roam_jungle`, `_desert`, `_swamp`, `_forest`, `_volcano`; with `PSPRECOMP_MHFU_ROAM_PLACES=0` the page has the first map only |
+| Every quest underneath brings its monster | all 28 tried once, 2026-12-26: the right kind on the right map |
+
+**Limits.**
+- Day or night is the quest's underneath, and there is one kind of large monster a
+  trip (Rathalos and Rathian come together). No elder dragons.
+- English only: in other languages the gate stays as it was.
+- The way home is the menu, not a walk back to the camp.

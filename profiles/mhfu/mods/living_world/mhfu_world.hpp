@@ -46,6 +46,9 @@ std::filesystem::path world_save_folder();
 // The region the hunter is in, and all the health of the animal that is this
 // monster in the game now (0: not one of the regions').
 int world_region();
+// The kinds of large monsters living in a region, and those that died there with none
+// come since; from the save when no quest was on yet.
+void world_kinds(int region, std::vector<int> &alive, std::vector<int> &dead);
 int world_monster_max(std::uint32_t monster);
 // Once per vblank, after the adapter's own work. Draws the world's on-screen
 // parts (region banner, travel menu, inspector) into the mod HUD.

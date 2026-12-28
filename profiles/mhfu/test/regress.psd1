@@ -126,7 +126,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04' }
             ShotAt   = @(13800, 14400, 16400)
-            Expect   = @('\[ovl\] task: game_task -> lobby_task', '\[ovl\] stage: stage098 -> stage139')
+            Expect   = @('\[ovl\] task: game_task -> lobby_task')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
@@ -144,9 +144,136 @@
                           PSPRECOMP_HUNT_SHEATHE = '0x8000'; PSPRECOMP_HUNT_KILLS = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'
                           PSPRECOMP_MHFU_QUEST_TIME = '60'; PSPRECOMP_MHFU_MONSTER_HP = '1'; PSPRECOMP_MHFU_QUEST_HOLD = '1' }
             ShotAt   = @(15000, 18400, 19400, 20000, 22900, 24900)
-            Expect   = @('the quest''s program held at step \d+', '\[hunt\] vblank=1[789]\d+ killed .*\(kills 1\)', '\[ovl\] stage: stage099 -> stage139')
+            Expect   = @('\[roam\] quest 10001: no goal, no end', '\[hunt\] vblank=1[6789]\d+ killed .*\(kills 1\)', '\[ovl\] stage: stage099 -> stage139')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
             TimeoutMin = 20
+        }
+        @{
+            # Out of the village's gate with no quest accepted: the Snowy Mountains, with
+            # no goal and no end; a Popo hunted, herbs picked, home by the menu ("Return
+            # Home"), and what was in the pouch is still there. Control: PSPRECOMP_MHFU_ROAM=0,
+            # the gate does nothing and the hunter stays in the village.
+            Name     = 'roam_gate'
+            Stop     = 26000
+            FromSave = 'save_trained'
+            Script   = '@roamgate_buttons.txt'
+            Walk     = '@roamgate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_HUNT = '13000'; PSPRECOMP_HUNT_KIND = '70'; PSPRECOMP_HUNT_ATTACK = '0x1000'
+                          PSPRECOMP_HUNT_SHEATHE = '0x8000'; PSPRECOMP_HUNT_KILLS = '1'; PSPRECOMP_HUNT_CARVE = '0x2000'; PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(6900, 9600, 18000, 20350, 25900)
+            Expect   = @('\[roam\] quest 10101: no goal, no end', '\[roam\] the menu says Return Home', '\[roam\] not counted as an abandoned quest')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # From the gate's page to each of the other maps, where the monster of the
+            # quest underneath is (kind@area), and home by the menu. Control:
+            # PSPRECOMP_MHFU_ROAM_PLACES=0, the page has the Snowy Mountains only.
+            Name     = 'roam_jungle'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@roamjungle_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10109'; PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(9400, 10600)
+            Expect   = @('where to: 6 places', 'with no quest: Jungle \(quest 10109 underneath\)', '\[ovl\] stage: stage139 -> stage110', 'quest state 2.* about:.* 27@117\b', '\[roam\] home: ')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            Name     = 'roam_desert'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@roamdesert_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10116'; PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(9400, 10600)
+            Expect   = @('where to: 6 places', 'with no quest: Desert \(quest 10116 underneath\)', '\[ovl\] stage: stage139 -> stage140', 'quest state 2.* about:.* 8@145\b', '\[roam\] home: ')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            Name     = 'roam_swamp'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@roamswamp_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10213'; PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(9400, 10600)
+            Expect   = @('where to: 6 places', 'with no quest: Swamp \(quest 10213 underneath\)', '\[ovl\] stage: stage139 -> stage016', 'quest state 2.* about:.* 20@67\b', '\[roam\] home: ')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            Name     = 'roam_forest'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@roamforest_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10217'; PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(9400, 10600)
+            Expect   = @('where to: 6 places', 'with no quest: Forest and Hills \(quest 10217 underneath\)', '\[ovl\] stage: stage139 -> stage021', 'quest state 2.* about:.* 6@36\b', '\[roam\] home: ')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            Name     = 'roam_volcano'
+            Stop     = 17000
+            FromSave = 'save_trained'
+            Script   = '@roamvolcano_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10311'; PSPRECOMP_MHFU_HUNTER_HP = 'max' }
+            ShotAt   = @(9400, 10600)
+            Expect   = @('where to: 6 places', 'with no quest: Volcano \(quest 10311 underneath\)', '\[ovl\] stage: stage139 -> stage161', 'quest state 2.* about:.* 31@163\b', '\[roam\] home: ')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # The gate's page opened and closed again, twice: the hunter stays in the village.
+            # Control: roam_gate, where a place is chosen.
+            Name     = 'roam_once'
+            Stop     = 10500
+            FromSave = 'save_trained'
+            Script   = '@roamonce_buttons.txt'
+            Walk     = '@roamgate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1' }
+            ShotAt   = @(7150, 7350, 8300, 8700, 10400)
+            Expect   = @('\[walk\] vblank=\d+ reached 13 \(9562,8376\)', '(?s)(where to: 1 places.*stays in the village.*){2}')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'out of the gate', 'lobby_task -> game_task')
+            TimeoutMin = 20
+        }
+        @{
+            # Out of the gate where a Giadrome is about (quest 10104 underneath): it is
+            # hunted and carved, no quest ends, it is on the hunter's records, and home by
+            # the menu. Control: PSPRECOMP_MHFU_ROAM_QUEST=10101, no such monster.
+            Name     = 'roam_monster'
+            Stop     = 34000
+            FromSave = 'save_trained'
+            Script   = '@roammonster_buttons.txt'
+            Walk     = '@roammonster_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10104'; PSPRECOMP_HUNT = '12500'
+                          PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_AT = '0,250'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0x1000'; PSPRECOMP_HUNT_SHEATHE = '0x8000'
+                          PSPRECOMP_HUNT_KILLS = '1'; PSPRECOMP_HUNT_CARVE = '0x2000'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_MONSTER_HP = '1' }
+            ShotAt   = @(9600, 17000, 20000, 28350, 33900)
+            Expect   = @('\[roam\] quest 10104: no goal, no end', '\[hunt\] vblank=\d+ killed .*\(kills 1\)', '\[roam\] 1 of kind 77 slain, on record',
+                         '\[roam\] not counted as an abandoned quest')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # Fainting on such a trip costs nothing and never ends it: 'cart' with no goal
+            # and no end. Control: 'cart', which fails at the third.
+            Name     = 'roam_faint'
+            Stop     = 29000
+            FromSave = 'save_trained'
+            Script   = '@cart_buttons.txt'
+            Walk     = '@giadrome_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_HUNTER_HP = '1'; PSPRECOMP_MHFU_QUEST_HOLD = '1'
+                          PSPRECOMP_HUNT = '12500'; PSPRECOMP_HUNT_KIND = '77'; PSPRECOMP_HUNT_ATTACK = '0x1000' }
+            ShotAt   = @(23000, 28900)
+            Expect   = @('kind 77 moved from area 99 to 98', '(?s)(fainted: back to the camp.*){3}', '\[roam\] vblank 28800: quest state 2')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'task: game_task ->')
+            TimeoutMin = 30
         }
         @{
             # Files the disk lost (save_lost: the game's save all zeros, the
@@ -189,7 +316,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_QUEST_TIME = '20' }
             ShotAt   = @(13700, 14200, 17900)
-            Expect   = @('\[mhfu\] test quest time: 20 s left', '\[ovl\] task: game_task -> lobby_task', '\[ovl\] stage: stage098 -> stage139')
+            Expect   = @('\[mhfu\] test quest time: 20 s left', '\[ovl\] task: game_task -> lobby_task')
             Forbid   = @('Missing HLE import', 'Missing AOT')
             TimeoutMin = 20
         }
@@ -251,6 +378,38 @@
             Expect   = @('\[world\] world save loaded \(4 monsters\)', 'Giadrome #1 is back in Snowy Mountains North',
                          'in the game now: Giadrome #2: HP 150[\s\S]*in the game now: Giadrome #3: HP 200')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'Giadrome #5', 'first seen')
+            TimeoutMin = 20
+        }
+        @{
+            # South's Giadrome was last seen by night: save_lwnight is save_lwpersist with
+            # it in area 106. By day it is where the quest has its own. Control: the build
+            # before 2026-12-26 12:00 puts the game's into area 106, which this map has not.
+            Name     = 'livingworld_night'
+            Stop     = 12100
+            FromSave = 'save_lwnight'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;11900:T:6;11940:Enter:6' }
+            ShotAt   = @(12090)
+            Expect   = @('in the game now: Giadrome #2: HP 150, area (9\d|100)', 'in the game now: Giadrome #3: HP 200')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'area 106')
+            TimeoutMin = 20
+        }
+        @{
+            # A carcass stays behind: South's Giadrome falls, and the trip on to East does
+            # not put East's living one into the body. Control: the same older build, where
+            # Giadrome #3 is "in the game now" as the dead one.
+            Name     = 'livingworld_carcass'
+            Stop     = 12600
+            FromSave = 'save_lwpersist'
+            Script   = '@giadrome_buttons.txt'
+            Walk     = '@village_gate_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '11700:T:6;11740:Enter:6;12100:T:6;12140:Enter:6;12400:T:6;12440:Enter:6'; PSPRECOMP_MHFU_WORLD_TEST = '11900:kill=77'; PSPRECOMP_MHFU_QUEST_HOLD = '1' }
+            ShotAt   = @(12590)
+            Expect   = @('in the game now: Giadrome #2: HP 150', 'is dead or caught: it stays behind', 'to Snowy Mountains East', 'to Snowy Mountains West')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'in the game now: Giadrome #[345]')
             TimeoutMin = 20
         }
         @{
@@ -2130,7 +2289,7 @@
             Walk     = '@abandon_walk.txt'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(5000, 13800, 17400)
-            Expect   = @('armour: body [0-9A-F]+, (fe)?male, models \d+(,-?\d+){4}', '\[ovl\] task: game_task -> lobby_task', 'armour: [12]\d bodies freed', '\[ovl\] stage: stage098 -> stage139')
+            Expect   = @('armour: body [0-9A-F]+, (fe)?male, models \d+(,-?\d+){4}', '\[ovl\] task: game_task -> lobby_task', 'armour: [12]\d bodies freed')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 20
         }

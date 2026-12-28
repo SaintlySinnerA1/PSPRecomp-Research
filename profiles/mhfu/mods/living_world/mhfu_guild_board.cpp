@@ -15,15 +15,14 @@
 #include "mhfu_controls.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_letters.hpp"
+#include "mhfu_paper.hpp"
 #include "mhfu_village.hpp"
-#include "mod_assets.hpp"
 #include "mod_render.hpp"
 #include "vcs_profile.hpp"
 
 #include "psprecomp/guest_memory.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -38,41 +37,6 @@ constexpr int kHall = 85;
 constexpr float kBoardX = 4640.0f, kBoardWide = 330.0f, kBoardNear = 4960.0f;
 constexpr std::uint32_t kTalkOpen = 0x09B100C8u;
 constexpr std::uint32_t kLeft = 0x80u, kRight = 0x20u, kCross = 0x4000u, kCircle = 0x2000u, kSquare = 0x8000u, kL = 0x100u, kR = 0x200u;
-
-// ---- The game's sheet of signs: 256 x 256, a byte a dot, 256 colours of 32 bit,
-// in the console's order of 16 x 8 blocks. There from the title on.
-constexpr std::uint32_t kSheet = 0x09156BA0u, kColours = 0x09166BB0u;
-constexpr int kSide = 256;
-struct Part { float x, y, w, h; };
-constexpr Part kPaper{88, 96, 131, 128}, kSquareSign{48, 0, 15, 15}, kCrossSign{16, 0, 15, 15}, kGreen{224, 138, 24, 16};
-std::uint32_t g_sheet = 0u;
-
-void take_sheet(const psprecomp::GuestMemory &m) {
-    if (g_sheet != 0u) return;
-    vcs::mod::Image image;
-    image.width = image.height = kSide;
-    image.rgba.resize(static_cast<std::size_t>(kSide) * kSide * 4u);
-    for (int y = 0; y < kSide; ++y)
-        for (int x = 0; x < kSide; ++x) {
-            const std::uint32_t at = kSheet + static_cast<std::uint32_t>(((y >> 3) * (kSide >> 4) + (x >> 4)) * 128 + (y & 7) * 16 + (x & 15));
-            const std::uint32_t c = m.load32(kColours + 4u * m.load8(at));
-            for (int k = 0; k < 4; ++k) image.rgba[static_cast<std::size_t>((y * kSide + x) * 4 + k)] = static_cast<std::uint8_t>(c >> (8 * k));
-        }
-    // Is it that sheet? The paper's middle is there, and nothing left of it.
-    const auto alpha = [&](int x, int y) { return image.rgba[static_cast<std::size_t>((y * kSide + x) * 4 + 3)]; };
-    if (alpha(150, 160) < 200 || alpha(100, 200) < 200 || alpha(200, 120) < 200 || alpha(86, 130) > 40) {
-        static bool said = false;
-        if (!said) std::fprintf(stderr, "[guild] the list: the game's paper is not where it was, plain instead\n");
-        said = true;
-        return;
-    }
-    g_sheet = vcs::mod::render_create_texture(image);
-}
-void part(const Part &p, float x, float y, float w, float h, std::uint32_t rgba) {
-    if (g_sheet == 0u) return;
-    constexpr float s = kSide;
-    vcs::mod::hud_image(g_sheet, x, y, w, h, rgba, p.x / s, p.y / s, (p.x + p.w) / s, (p.y + p.h) / s);
-}
 
 // ---- The pages -----------------------------------------------------------
 struct Page { std::string title, last; std::vector<GuildEntry> rows; };
@@ -105,8 +69,7 @@ void draw_page(const std::vector<Page> &all) {
     const Page &p = all[g_page];
     const std::uint32_t white = pack_rgba(1.0f, 1.0f, 1.0f, 1.0f), yellow = pack_rgba(1.0f, 1.0f, 0.24f, 1.0f), orange = pack_rgba(1.0f, 0.63f, 0.35f, 1.0f), green = pack_rgba(0.1f, 0.62f, 0.14f, 1.0f);
     const float x = 206.0f, y = 34.0f, w = 264.0f, h = 232.0f;
-    if (g_sheet != 0u) part(kPaper, x, y, w, h, white);
-    else vcs::mod::hud_rect(x, y, w, h, pack_rgba(0.45f, 0.42f, 0.37f, 0.96f));
+    paper(x, y, w, h);
     // The page's number between its arrows, over the paper.
     vcs::mod::hud_rect(x + 14.0f, 14.0f, 42.0f, 14.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.6f));
     for (int k = 0; k < 7; ++k) {
@@ -135,15 +98,15 @@ void draw_page(const std::vector<Page> &all) {
     }
     vcs::mod::hud_rect(x + 10.0f, y + h - 25.0f, w - 20.0f, 15.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.55f));
     letters(x + 16.0f, y + h - 22.0f, "The Guild's record", orange);
-    part(kCrossSign, x + w - 70.0f, y + h - 24.5f, 13.0f, 13.0f, white);
+    paper_sign(PaperSign::Cross, x + w - 70.0f, y + h - 24.5f, 13.0f, 13.0f, white);
     letters(x + w - 54.0f, y + h - 22.0f, "Close", orange);
 }
 
 // As the game's own "Depart on a Quest", top left.
 void draw_hint() {
     const std::uint32_t white = pack_rgba(1.0f, 1.0f, 1.0f, 1.0f);
-    for (int k = 0; k < 7; ++k) part(kGreen, 4.0f + 24.0f * static_cast<float>(k), 12.0f, 24.0f, 16.0f, white);
-    part(kSquareSign, 14.0f, 13.0f, 13.0f, 13.0f, white);
+    for (int k = 0; k < 7; ++k) paper_sign(PaperSign::Green, 4.0f + 24.0f * static_cast<float>(k), 12.0f, 24.0f, 16.0f, white);
+    paper_sign(PaperSign::Square, 14.0f, 13.0f, 13.0f, 13.0f, white);
     letters(30.0f, 15.5f, ":Hunters of Pokke", white);
 }
 
@@ -184,8 +147,10 @@ void guild_board_vblank(psprecomp::Runtime &rt, int area, const float *hunter) {
     static std::uint32_t was = 0u;
     static int pressed = 0;     // square: vblanks until the game has shown whether it takes it
     static bool letting_go = false;
-    const std::uint32_t now = vcs::mod_input_buttons(), down = now & ~was;
+    static int settle = 0;      // as on the gate's page (mhfu_roam_page.cpp)
+    const std::uint32_t now = vcs::mod_input_buttons(), down = settle > 0 ? 0u : now & ~was;
     was = now;
+    if (settle > 0) --settle;
     if (letting_go && now == 0u) {   // the button that closed it is not the game's
         letting_go = false;
         vcs::mod_input_capture(false);
@@ -218,13 +183,14 @@ void guild_board_vblank(psprecomp::Runtime &rt, int area, const float *hunter) {
     if (busy || letting_go) { pressed = 0; return; }
     draw_names(m, hunter[0], hunter[1], hunter[2]);
     if (!before_it) { pressed = 0; return; }
-    take_sheet(m);
+    paper_ready(m);
     draw_hint();
     // Someone standing there is talked to first: the game shows that within a few vblanks.
     if (pressed == 0 && (down & kSquare) != 0u) pressed = 14;
     else if (pressed > 0 && --pressed == 0) {
         g_open = true;
         g_page = 0;
+        settle = 3;
         vcs::mod_input_capture(true);
         const std::vector<Page> all = pages(*g);
         std::fprintf(stderr, "[guild] the list is open: %zu pages, %zu hunters, %zu gone\n", all.size(), g->hunters.size(), g->gone.size());

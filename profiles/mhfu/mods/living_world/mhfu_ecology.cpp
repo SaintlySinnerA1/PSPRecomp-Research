@@ -55,13 +55,14 @@ struct Pass {
         note(who(i, name) + why + " area " + std::to_string(from) + " for " + std::to_string(i.area) + " in " + r.name, false);
     }
 
-    void large(Region &r) {
+    void large(Region &r, bool here) {
+        const auto games = [&](const Individual &i) { return here && view.in_game.count(i.id) != 0u; };
         std::set<int> fought;
         if (eco.time % kFightEvery == 0) {
             for (std::size_t a = 0; a < r.roster.size(); ++a) {
                 for (std::size_t b = a + 1; b < r.roster.size(); ++b) {
                     Individual &x = r.roster[a], &y = r.roster[b];
-                    if (!x.alive || !y.alive || x.area < 0 || x.area != y.area) continue;
+                    if (!x.alive || !y.alive || games(x) || games(y) || x.area < 0 || x.area != y.area) continue;
                     const auto enough = [](const Individual &i) { return i.hp * 100 <= i.max_hp * kFleePercent; };
                     if (enough(x) || enough(y)) {  // the weaker one leaves; with nowhere to go they keep apart
                         Individual &loser = x.hp * static_cast<long long>(y.max_hp) <= y.hp * static_cast<long long>(x.max_hp) ? x : y;
@@ -76,15 +77,15 @@ struct Pass {
             }
         }
         for (Individual &i : r.roster) {
-            if (!i.alive) continue;
-            if (eco.time % kHealEvery == 0 && !fought.count(i.id) && i.hp < i.max_hp && (r.left_at < 0 || eco.time - r.left_at >= kRest))
+            if (!i.alive || games(i)) continue;
+            if (eco.time % kHealEvery == 0 && !fought.count(i.id) && i.hp < i.max_hp && (here || r.left_at < 0 || eco.time - r.left_at >= kRest))
                 i.hp = std::min(i.max_hp, i.hp + std::max(1, i.max_hp * kHealPercent / 100));
             if (i.next_move < 0) i.next_move = stay(eco);
             if (eco.time >= i.next_move && !fought.count(i.id)) move(i, r, " left");
             if (i.fed < 0) i.fed = eco.time;
             if (eco.time - i.fed < kFeedEvery) continue;
             for (auto &[key, herd] : r.population) {
-                if (key.first != i.area || herd.count < 2) continue;  // the last one gets away
+                if (key.first != i.area || herd.count < 2 || (here && key.first == view.area)) continue;  // the last one gets away
                 --herd.count;
                 herd.since = eco.time;
                 i.fed = eco.time;
@@ -151,7 +152,7 @@ void ecology_pass(Ecology &eco, std::vector<Region> &regions, int &next_id, int 
         if (eco.time % kTick != 0) continue;
         for (std::size_t k = 0; k < regions.size(); ++k) {
             const bool here = static_cast<int>(k) == view.region;
-            if (!here) pass.large(regions[k]);
+            pass.large(regions[k], here);
             pass.herds(regions[k], here);
             pass.newcomers(regions[k], here);
         }

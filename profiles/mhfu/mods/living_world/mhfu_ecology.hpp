@@ -17,7 +17,7 @@
 //     emptied area is found again by others after longer;
 //   - a dead large monster is replaced by a newcomer after longer still.
 // What the hunter could be looking at is left to the game: the large monsters
-// of the region he is in, and the herds of the area he is in.
+// of the region he is in that this quest brought, and the herds of the area he is in.
 
 #include <cstdint>
 #include <functional>
@@ -87,6 +87,7 @@ constexpr int kFightEvery = 60, kFightPercent = 4, kFleePercent = 40;
 struct EcologyView {
     int region{-1};  // the hunter's region and area; -1: nowhere
     int area{-1};
+    std::set<int> in_game{};  // the large monsters of that region the game has: it moves them itself
 };
 
 // loud: worth a line in the journal; otherwise only of use in a log.

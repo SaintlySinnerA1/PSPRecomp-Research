@@ -71,13 +71,25 @@ void in_view_is_the_games() {
     run.add(0, 100, 240, 97);
     run.regions[0].population[{97, kPopo}] = {2, 5, 0};
     run.regions[0].population[{96, kPopo}] = {2, 5, 0};
-    run.pass(3000, {0, 97});
+    run.pass(3000, {0, 97, {run.regions[0].roster[0].id}});
     const Individual &i = run.regions[0].roster[0];
     check(i.hp == 100 && i.area == 97, "a large monster of the hunter's region was changed");
     check(run.regions[0].population[{97, kPopo}].count == 2, "the herd in the hunter's area was changed");
     check(run.regions[0].population[{96, kPopo}].count == 5, "a herd in the next area did not grow back");
     run.pass(kGrowEvery - 10, {0, 96});
     check(run.regions[0].population[{97, kPopo}].count == 2, "grew at once when he left: the wait starts then");
+}
+
+// One of the hunter's region that this quest did not bring lives on by itself, but
+// takes nothing from the herd he is looking at.
+void unseen_in_view() {
+    Run run;
+    run.add(0, 100, 240, 97);
+    run.regions[0].population[{97, kPopo}] = {4, 5, 0};
+    run.regions[0].population[{96, kPopo}] = {4, 5, 0};
+    run.pass(3000, {0, 97, {99}});
+    check(run.regions[0].roster[0].hp == 240, "one the game does not have did not heal");
+    check(run.regions[0].population[{97, kPopo}].count == 4, "one the game does not have ate in the hunter's sight");
 }
 
 void moving() {
@@ -198,6 +210,7 @@ void learning() {
 int main() {
     healing();
     in_view_is_the_games();
+    unseen_in_view();
     moving();
     herds();
     feeding();

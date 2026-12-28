@@ -79,6 +79,9 @@ psprecomp_add_game(
         mods/living_world/mhfu_field.cpp      # the village's hunters, met on a quest
         mods/living_world/mhfu_moves.cpp      # what they learn of the monsters' moves
         mods/living_world/mhfu_people.cpp     # room for more than 20 people in the village
+        mods/living_world/mhfu_roam.cpp       # a hunting map without a quest
+        mods/living_world/mhfu_roam_page.cpp  # where to, asked at the gate
+        mods/living_world/mhfu_paper.cpp      # the game's quest paper, for pages of ours
         host/mhfu_stage_edit.cpp # stage editing (copies of village buildings)
         host/mhfu_ground.cpp     # new ground round the village
         mods/living_world/mhfu_lane.cpp       # the lower lane: homes on land of their own

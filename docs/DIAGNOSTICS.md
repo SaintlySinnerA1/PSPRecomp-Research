@@ -75,7 +75,10 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_HUNTS=0`, `PSPRECOMP_MHFU_FIELD_END=0` *(MHFU)* | Controls: a party keeps the monster it first had, whatever it hunts now and in any region; the hunters in the field go on after the game has freed the quest's objects |
 | `PSPRECOMP_MHFU_FIELD_LOG=N` *(MHFU)* | Every N vblanks: where each hunter in the field is, and what they do |
 | `PSPRECOMP_MHFU_FIELD_DOOR=1` *(MHFU)* | A party always comes into the area by its exit, not already at the monster (to test the way in: on the snowy peak it ends below a cliff). Logs `[field] ... climbs from` |
-| `PSPRECOMP_MHFU_QUEST_HOLD=1` *(MHFU)* | Test for roaming: a quest that has begun loses its clock and its goal; it ends by "Abandon Quest" only. Logs the quest's state |
+| `PSPRECOMP_MHFU_QUEST_HOLD=1` *(MHFU)* | Test: every quest becomes a trip without goal or end, as by the gate; "Return Home" ends it. Logs `[roam]` |
+| `PSPRECOMP_MHFU_ROAM=0`, `PSPRECOMP_MHFU_ROAM_KEEP=0` *(MHFU)* | Controls for roaming: the gate stays shut without a quest; going home takes everything back, as the game does for an abandoned quest |
+| `PSPRECOMP_MHFU_ROAM_QUEST=<number>` *(MHFU)* | Test: the quest underneath a trip (10101 none, 10104 Giadrome, 10105 Bulldrome, 10203 Khezu, 10302 Blangonga, 10401 Tigrex; the others in `places()`, `mhfu_roam.cpp`), for the place chosen |
+| `PSPRECOMP_MHFU_ROAM_PLACES=1` / `0` *(MHFU)* | Test: every map on the gate's page, whatever the player has done; or the Snowy Mountains only |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

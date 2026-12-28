@@ -279,6 +279,7 @@ struct FieldHunter {
     int eye = 0;                  // how well it reads this monster, 0 to 100
     bool counters = false;        // it got away: straight back at it
     int no_way = 0;               // tries in a row that found no way
+    int gone = 0;                 // looks since its party went home, and it out of sight
     int play_every = 0;           // Pose: the next motion every so many vblanks
 };
 
@@ -734,8 +735,23 @@ GuildParty *guild_party(Guild &g, int id) {
 // One hunter at a time, from the quest's start: a body is 420 KB and some 20 ms.
 void build_bodies(psprecomp::Runtime &rt, Guild &g, int map) {
     constexpr std::size_t kMost = 8;
-    if (g_vblank < 20 || g_vblank % 10 != 0 || g_here.size() >= kMost) return;
+    constexpr int kGoneFor = 60;   // ten vblanks each: nothing of the game's looks at it any more
+    if (g_vblank < 20 || g_vblank % 10 != 0) return;
     GuestMemory &m = rt.memory();
+    // On a trip without end parties come and go: who is home makes room, and comes
+    // back in what it wears then.
+    for (auto it = g_here.begin(); it != g_here.end();) {
+        FieldHunter &h = *it;
+        const GuildHunter *o = guild_hunter(g, h.guild);
+        const GuildParty *p = guild_party(g, h.party);
+        const bool out = h.guild == 0 || (o != nullptr && o->along && p != nullptr && p->state == PartyState::Out && guild_hunt_map(p->hunt) == map);
+        h.gone = out || h.doing != Do::Away ? 0 : h.gone + 1;
+        if (h.gone < kGoneFor) { ++it; continue; }
+        for (const std::uint32_t at : h.body.memory) vcs::mod::mod_free(at);
+        std::fprintf(stderr, "[field] hunter %d has gone home: its body is freed\n", h.guild);
+        it = g_here.erase(it);
+    }
+    if (g_here.size() >= kMost) return;
     scan_armour(m);
     for (const GuildParty &p : g.parties) {
         if (p.state != PartyState::Out || guild_hunt_map(p.hunt) != map) continue;

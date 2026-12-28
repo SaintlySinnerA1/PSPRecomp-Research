@@ -54,5 +54,8 @@ void turn_node(std::array<std::array<float, 3>, 4> &rows, const std::array<float
 
 // ---- In the game ----
 void install_key_caps(psprecomp::Runtime &rt);
+// On a page of ours, drawn over the picture: the key that does what the button does.
+// False, and nothing drawn, where the PSP's own is to be shown.
+bool draw_key_over(PspButton button, KeyPlace place, float x, float y, float size, std::uint32_t rgba);
 
 } // namespace mhfu

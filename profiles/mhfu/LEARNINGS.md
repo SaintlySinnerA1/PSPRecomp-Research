@@ -6540,18 +6540,49 @@ runs at all. `tools/test/read_scenes.ps1` reads it instead, still without runnin
 **`field_capture` again.** On 12 starts each (new: 13): the build before 10 caught, the new one 7, with `FIELD_SAFE=0` 9, with `GUILD_MORE=0` 8. No single change explains it, and the 24 of
 37 are the two in three known since 2026-12-24; a small effect cannot be ruled out with so few.
 
-## 2026-12-26: Roaming without a quest, the first step
+## 2026-12-26: Roaming without a quest
 
-Wanted: walk a hunting map with no quest on, and come home. The way is the game's own quest program with its goal and clock taken away, not a field loaded from the village: the
-village's program and the quest's lie in the same memory, and monsters, gathering and weapons are the quest's.
+Out of Pokke's gate with no quest accepted, about any of six hunting maps for as long as one likes, and home with what was found
+(`mods/living_world/mhfu_roam.cpp`). Underneath is one of the village's own quests, changed in memory as it is set up. A field cannot
+be loaded from the village as such: the village's program and the quest's lie in the same memory, and monsters, gathering and weapons
+are the quest's. Read from the code and then run, unless it says otherwise.
 
-- **A quest is a small program** in its file, 8 bytes a step, run by 0x0886E9F4. The step is the halfword at +0x1C of the timer's object (0x08A62D9C). At -1 the update 0x0886B0E0
-  returns early: no clock, no goal, no end. The state is the byte at +0x2E of the game object (0x089CC558): 2 on, 7 abandoned (3 cleared and 5 failed as read, not seen).
-- **Tested** (`roam_hold`, switch `PSPRECOMP_MHFU_QUEST_HOLD=1`): with 60 s left the clock stands still, areas change, a Popo is hunted long after the time, "Abandon Quest" leads
-  through its banner and the save question to the village. Control, the switch off: failed at the time limit.
-- **Abandoning takes back** what was gained (the game says so itself). As read at 0x08874DB8, not tested: for state 7 money and points come from the copy at
-  [0x08A62DD4]+0x104 and +0x108, and 0x088741D4 writes 0x60 bytes of the pouch from +0x568 of the hunter's record to the game object's +0x43C8. Refreshing those before would keep
-  what was gathered. The byte at +0x6A5EA of the game object goes up by one (abandoned quests, probably on the Guild Card).
-- **A quest file of our own** (as read, not tested): for a quest number from 60000 on the game loads no file and takes what is in 0x08A5C560 (at most 0x6800 bytes). That would give
-  roaming its own name, card and monsters.
-- **Open:** three faints while held, what the clock on screen shows, how the player sets out, the ecology's time (it is the quest's clock).
+- **A quest is a small program** in its file (offset at +0x10), 8 bytes a step, run by 0x0886E9F4; the step is the halfword at +0x1C of the
+  quest object ([0x08A62D9C]). Op 3 waits for the goal, 0x27 waits for ever, 0x1B sets where time over leads and prints the time limit, 0x2F
+  sets it without a word. Holding the step at -1 (the first try) also stops the clock, by which the regions and the hunters live: so it is
+  op 3 that becomes 0x27, and the clock gets five minutes whenever it is below 45.
+- **The file** is at 0x08A5C560 when 0x08869904 sets the quest up, 0x6800 bytes at most. The card (offset at +0): fee +4, reward +8, cost of a
+  faint +0xC, time +0x10 (30 a second), text tables by language +0x14, the two goals +0x20 and +0x28.
+- **The gate.** 0x09A7C0A8 says whether a quest is accepted, for the prompt (from 0x08836900) and for the gate (from 0x09AADAB4); 0x09A7B910 leaves.
+  The gate asks nothing itself, and the key that talks to people is the same one: so the answer is no, and a page asks where to (`mhfu_roam_page.cpp`).
+  Once chosen, the mod calls 0x09A7B910 as the gate does: the village's work, and the exit's number from +0x16 of the zone (s2 where the gate asks).
+- **The page** is on the game's own quest paper, taken out of memory (`mhfu_paper.cpp`, shared with the Guild's list), with the player's keys as signs.
+  Test shots leave it out, like all that is drawn over the picture: look at the window (docs/TESTING.md).
+- **The states** (byte +0x2E of the game object, [0x089CC558]): 2 on, 3 cleared, 5 failed, 7 abandoned. For 7, 0x08874DB8 puts pouch, money and points
+  back from copies: the pouch at +0x568 of the hunter's record, money and points at +0x104 and +0x108 of [0x08A62DD4]. Those are made anew just before
+  (hook on 0x08855410, called for every ending). Supplies lent for the quest are left out, and what is sold on return is paid, as after any other quest.
+- **State 7 also skips** the hunter's records (0x08879198 adds what was slain, +0x29C of the quest object, to +0x46E8 of the game object, and what was
+  caught, +0x350 to +0x44CC; 0x08874454 keeps the largest and smallest of each kind, +0x134 and +0x1E8 against +0x4580 and +0x4634): added by the mod. And it counts one abandoned quest (+0x6A5EA), writes the hunting log, and uses up the log's note of
+  every hundredth hour (+0x6ADD0): undone, and the log is not written.
+- **A faint** goes through 0x0886B064, which takes its cost off the reward and answers 0 while some is left. Answering 0 always keeps the trip going; 0x0886D28C
+  would then say "Reward decreased by 0z" and is kept quiet.
+- **Large monsters:** quests 10104, 10105, 10203, 10302 and 10401 bring a Giadrome, a Bulldrome, a Khezu, a Blangonga and a Tigrex to the same place (the Tigrex by night: map 21, not 11).
+  Which one is underneath: what a party from the village is hunting there, else one the region has, else by chance another or none. Never one whose own
+  quest the player has not done (0x0899C1C8 lists the numbers, +0x4428 of the game object has a bit for each), and none that died there with no
+  newcomer since.
+- **The other maps** work the same: gathering quests 10102 (Jungle), 10103 (Desert), 10201 (Swamp), 10202 (Forest and Hills), 10301 (Volcano), all with the same
+  program as 10101, and 28 quests that bring a monster (`places()`). Each was run once: the right kind on the right map, by day or by night. A map is on the
+  page once any of the village's quests there is done, also one that brings no large monster. The page says what a party is after only if it would be there: no
+  village quest brings a Gravios to the Swamp or a Velocidrome to Forest and Hills, where the guild's hunters do go after them.
+  (A single quest marked done for a test: `PSPRECOMP_MHFU_POKE`, the bit at +0x4428 of GameSys by its place in the list.) Forcing a quest the save has not done makes the game announce its gallery movie at the end: the test's doing.
+- **The regions' own life:** a monster of the player's region that the quest did not bring stood still, wounds and all. It lives on now, but takes nothing from
+  the herd in sight (the unit test caught that one). Bodies of the village's hunters were kept until the quest was over: on a trip without end they are freed
+  ten seconds after the party has gone home, so all nine can be met, in what they wear by then.
+- **Trips between regions with no quest to end:** a carcass, or a monster caught and asleep, stays listed for as long as the quest runs, and the next region's living one was put
+  into it. It stays behind now (`livingworld_carcass`). And one last seen by night (areas 101 to 109) was put there by day too, where the map has no such area (`livingworld_night`).
+  Both older than roaming, and found by reading for it; reproduced on the build before.
+- **In other languages the gate stays shut**: the menu's own words would say that everything is taken back.
+- **Costs, as after any quest:** used items stay used, the meal is over. The shops and the farm do not renew, as after an abandoned quest.
+- **Tests:** `roam_gate` (out, a Popo, carved, home with it), `roam_once` (the page closed again: one stays), `roam_jungle`, `_desert`, `_swamp`, `_forest`, `_volcano` (there, the monster, home), `roam_monster` (a Giadrome hunted, on the records, no quest ended),
+  `roam_faint` (faints do not end it), `roam_hold` (every quest made such a trip). Controls: `PSPRECOMP_MHFU_ROAM=0`, the gate does nothing;
+  `PSPRECOMP_MHFU_ROAM_KEEP=0`, all is taken back and one abandoned quest counted; `PSPRECOMP_MHFU_ROAM_QUEST=10101`, no Giadrome; `PSPRECOMP_MHFU_ROAM_PLACES=0`, no other map; `cart`, failed at the third faint.

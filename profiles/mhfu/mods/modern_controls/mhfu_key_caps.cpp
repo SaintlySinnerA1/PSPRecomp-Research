@@ -23,7 +23,9 @@
 #include "mhfu_menu_mouse.hpp"
 #include "mhfu_model_viewer.hpp"
 #include "mhfu_overlays.hpp"
+#include "mod/mod_assets.hpp"
 #include "mod/mod_hooks.hpp"
+#include "mod/mod_render.hpp"
 #include "psprecomp/guest_memory.hpp"
 #include "psprecomp/runtime.hpp"
 
@@ -253,6 +255,9 @@ bool draw_cap_at(Runtime &rt, std::uint32_t layer, int key, int wide, int x, int
 }
 
 bool shown() { return !vcs::display_window_pad_in_use(); }
+
+Runtime *g_runtime = nullptr;                    // set where the caps are on
+std::map<int, std::uint32_t> g_caps_over;        // key: its picture for pages of ours
 void said(const char *where, std::uint32_t from, int button, int key) {
     static const bool log = std::getenv("PSPRECOMP_INPUT_DIAG") != nullptr;
     if (!log) return;
@@ -433,6 +438,30 @@ void print_hook(Runtime &rt, AllegrexContext &ctx) {
 
 } // namespace
 
+bool draw_key_over(PspButton button, KeyPlace place, float x, float y, float size, std::uint32_t rgba) {
+    if (g_runtime == nullptr || !shown()) return false;
+    constexpr int kWide = 16;
+    const int key = modern_controls_key(button, place);
+    if (key == 0) return false;
+    std::uint32_t &picture = g_caps_over[key];
+    if (picture == 0u) {
+        const std::uint32_t at = cap_texture(*g_runtime, key, kWide);
+        if (at == 0u) return false;
+        const GuestMemory &m = g_runtime->memory();
+        vcs::mod::Image image;
+        image.width = static_cast<int>(kWide * 4);
+        image.height = static_cast<int>(kTexH);
+        for (std::uint32_t row = 0; row < kTexH; ++row)
+            for (std::uint32_t column = 0; column < kWide * 4u; ++column) {
+                const std::uint32_t c = m.load32(g_sheet + 4u * m.load8(at + row * kTexW + column));
+                for (int k = 0; k < 4; ++k) image.rgba.push_back(static_cast<std::uint8_t>(c >> (8 * k)));
+            }
+        picture = vcs::mod::render_create_texture(image);
+    }
+    vcs::mod::hud_image(picture, x, y, size, size, rgba, 0.0f, 0.0f, 1.0f, 1.0f);
+    return true;
+}
+
 void install_key_caps(Runtime &rt) {
     if (!modern_controls_enabled()) return;
     if (const char *e = std::getenv("PSPRECOMP_MHFU_KEY_CAPS"); e != nullptr && *e == '0') return;
@@ -451,6 +480,7 @@ void install_key_caps(Runtime &rt) {
         rt.register_function(h.at, h.ours, h.name);
         rt.set_guest_hook(h.at, true);
     }
+    g_runtime = &rt;
     vcs::lua_console_on_reset([] {   // a console reset frees mod memory
         g_sheet = 0u;
         g_words = 0u;

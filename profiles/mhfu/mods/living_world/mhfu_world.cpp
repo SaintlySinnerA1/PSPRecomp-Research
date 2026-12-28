@@ -89,6 +89,10 @@ const char *kind_name(int kind) {
     case 61: return "Blango";
     case 5: return "Bullfango";
     case 19: return "Vespoid";
+    case 68: return "Bulldrome";
+    case 51: return "Blangonga";
+    case 15: return "Khezu";
+    case 75: return "Tigrex";
     default: return nullptr;
     }
 }
@@ -326,6 +330,17 @@ std::string load_world() {
     }
 }
 
+// Four regions on the Snowy Mountains map (milestone 01: two, then four).
+void name_regions(World &w) {
+    w.regions.resize(4);
+    constexpr const char *names[4][2] = {{"north", "Snowy Mountains North"}, {"south", "Snowy Mountains South"},
+                                         {"east", "Snowy Mountains East"}, {"west", "Snowy Mountains West"}};
+    for (std::size_t r = 0; r < 4u; ++r) {
+        w.regions[r].key = names[r][0];
+        w.regions[r].name = names[r][1];
+    }
+}
+
 void reset(GuestMemory &m) {
     World &w = world();
     const bool inspector = w.inspector;
@@ -334,14 +349,7 @@ void reset(GuestMemory &m) {
     World before = std::move(w);
     w = World{};
     w.inspector = inspector;
-    // Four regions on the Snowy Mountains map (milestone 01: two, then four).
-    w.regions.resize(4);
-    constexpr const char *names[4][2] = {{"north", "Snowy Mountains North"}, {"south", "Snowy Mountains South"},
-                                         {"east", "Snowy Mountains East"}, {"west", "Snowy Mountains West"}};
-    for (std::size_t r = 0; r < 4u; ++r) {
-        w.regions[r].key = names[r][0];
-        w.regions[r].name = names[r][1];
-    }
+    name_regions(w);
     const bool newer = known && g_unsaved;   // what we have is newer than the file
     if (!newer) w.save_note = load_world();
     if (newer || (known && g_held)) {
@@ -540,11 +548,17 @@ void travel(const WorldFrame &f, int to) {
         if (const Individual *was = find_individual(from, id)) objects.push_back({object, was});
     std::map<std::uint32_t, int> kinds = w.kept_out;
     for (const auto &[object, was] : objects) kinds[object] = was->kind;
+    // A carcass, or one caught that sleeps on, stays behind: no other can be it.
+    std::vector<std::uint32_t> spent = w.captured;
+    for (const auto &[object, id] : w.bound)
+        if (static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) <= 0) spent.push_back(object);
+    for (const std::uint32_t object : spent) {
+        if (std::find(f.monsters.begin(), f.monsters.end(), object) == f.monsters.end()) continue;
+        m.aot_store8(object + kMonsterArea, kOutOfField);
+        kinds.erase(object);
+        std::fprintf(stderr, "[world] object 0x%08X is dead or caught: it stays behind\n", object);
+    }
     for (const auto &[object, kind] : kinds) {
-        if (std::find(w.captured.begin(), w.captured.end(), object) != w.captured.end()) {   // it sleeps on: no other can be it
-            m.aot_store8(object + kMonsterArea, kOutOfField);
-            continue;
-        }
         const Individual *was = nullptr;
         for (const auto &[o, i] : objects)
             if (o == object) was = i;
@@ -582,6 +596,11 @@ void travel(const WorldFrame &f, int to) {
             char text[96];
             std::snprintf(text, sizeof text, " first seen in %s (HP %d, area %d)", dest.name, i.hp, i.area);
             note(m, label(i) + text);
+        }
+        // Last seen by night, and this is a quest by day (other area numbers): where the quest had its own.
+        if (const auto spawn = w.spawns.find(kind); spawn != w.spawns.end() && (pick->area < 0 || night_area(pick->area) != night_area(f.area))) {
+            pick->area = spawn->second.area;
+            std::copy(std::begin(spawn->second.pos), std::end(spawn->second.pos), pick->pos);
         }
         write_object(m, object, *pick);
         bound[object] = pick->id;
@@ -676,7 +695,9 @@ void pass_time(GuestMemory &m, int seconds, int hunter_area) {
     static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_ECOLOGY"); return v == nullptr || *v != '0'; }();
     if (!on || seconds <= 0) return;
     World &w = world();
-    ecology_pass(w.eco, w.regions, w.next_id, seconds, EcologyView{w.current, hunter_area},
+    std::set<int> in_game;
+    for (const auto &[object, id] : w.bound) in_game.insert(id);
+    ecology_pass(w.eco, w.regions, w.next_id, seconds, EcologyView{w.current, hunter_area, in_game},
                  [](int from, int to) { return night_area(from) == night_area(to); },
                  [](int kind) { const char *name = kind_name(kind); return name != nullptr ? std::string(name) : "kind " + std::to_string(kind); },
                  [&m](const std::string &text, bool loud) {
@@ -895,6 +916,16 @@ std::vector<std::uint32_t> captured_monsters(GuestMemory &m, const std::vector<s
 }
 
 int world_region() { return world().current; }
+void world_kinds(int region, std::vector<int> &alive, std::vector<int> &dead) {
+    World &w = world();
+    if (w.regions.empty()) {
+        name_regions(w);
+        w.save_note = load_world();   // read again as the quest starts
+    }
+    if (region < 0 || region >= static_cast<int>(w.regions.size())) return;
+    for (const Individual &i : w.regions[static_cast<std::size_t>(region)].roster) (i.alive ? alive : dead).push_back(i.kind);
+    std::erase_if(dead, [&](int kind) { return std::find(alive.begin(), alive.end(), kind) != alive.end(); });
+}
 int world_monster_max(std::uint32_t monster) {
     World &w = world();
     const auto it = w.bound.find(monster);

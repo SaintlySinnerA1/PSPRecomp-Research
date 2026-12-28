@@ -8,6 +8,8 @@ A livelier and bigger Pokke. Off until it is made active.
 | `mhfu_guild`, `mhfu_guild_host`, `mhfu_guild_board` | the village's hunters: their quests, gear, luck and loss, and their list in the Guild Hall |
 | `mhfu_village`, `mhfu_people`, `mhfu_talk` | who is about, room for more than 20 people, what they say |
 | `mhfu_bodies`, `mhfu_field`, `mhfu_moves` | hunters in the game's own armour, and meeting them on a quest |
+| `mhfu_roam`, `mhfu_roam_page` | out of the gate without a quest, and the page that asks where to |
+| `mhfu_paper` | the game's quest paper, for pages of ours |
 | `mhfu_lane`, `mhfu_canteen` | the lower lane; the Guild Hall's dining room |
 
 What the hunters have done is kept with the save, in `SAVEDATA/LivingWorld`.
