@@ -36,7 +36,7 @@ using psprecomp::GuestMemory;
 using namespace map;
 
 constexpr std::uint32_t kPmoMagic = 0x006F6D70u, kPmoVersion = 0x00302E31u;
-constexpr std::uint32_t kVillageSize = 0x45BE0u, kHallSize = 0x3DA60u, kKitchenSize = 0x34400u, kKitchenMeshes = 7u;
+constexpr std::uint32_t kVillageSize = 0x45BE0u, kHallSize = 0x3DA60u, kKitchenSize = 0x34400u, kKitchenMeshes = 7u, kFarmSize = 0x28D40u, kFarmMeshes = 9u, kFarmSecondSize = 0x254A0u, kFarmSecondMeshes = 73u;
 constexpr std::uint16_t kVillageMeshes = 22u, kHallMeshes = 4u;
 constexpr float kPi = 3.14159265f;
 
@@ -185,7 +185,7 @@ void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     constexpr Plane room{-1.0f, 0.0f, 0.0f, -2700.0f};
     Group plaster(pmo, 18, 4, room), planks(pmo, 18, 5, room);
     const Vec inside{2300.0f, 150.0f, 1100.0f};
-    constexpr float x = 2706.0f, z0 = 500.0f, z1 = 1659.0f, foot = -22.0f, eaves = 306.0f;
+    constexpr float x = 2706.0f, z0 = 500.0f, z1 = 1659.0f, foot = -22.0f, eaves = 306.0f, under = -70.0f;   // under: the floor of the window side lies lower at the wall
     // The roof's edge, a little over it so no gap shows.
     static constexpr float roof[7][2] = {{454, 322}, {591, 378}, {801, 487}, {1026, 843}, {1335, 485}, {1562, 376}, {1754, 322}};
     auto roof_at = [](float z) {
@@ -198,7 +198,7 @@ void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
         const float up = y < 100.0f ? 0.6f + 0.4f * std::max(0.0f, y + 22.0f) / 122.0f : std::max(0.25f, 1.0f - (y - 100.0f) / 520.0f);
         return 0.42f * across * up;
     };
-    wall(plaster, {x, z0, x, z1, level(foot), level(eaves), 171.0f, 306.0f, 295.0f, dim, 150.0f, 3}, inside);
+    wall(plaster, {x, z0, x, z1, level(under), level(eaves), 171.0f, 306.0f, 295.0f, dim, 150.0f, 3}, inside);
     // The gable: rows of planks to the roof, split where the roof's edge bends.
     for (int k = 0; k < 6; ++k) {
         const float a = std::max(z0, roof[k][0]), b = std::min(z1, roof[k + 1][0]);
@@ -208,7 +208,11 @@ void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     }
     // The corners: beside the door side, and the end of the window side.
     wall(plaster, {2249.0f, z1 + 2.0f, x, z1, level(foot), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float t, float y) { return 0.8f * dim(0.3f + 0.6f * t, y); }, 130.0f, 3}, inside);
-    wall(plaster, {2636.0f, z0, x, z0, level(foot), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float, float y) { return 0.7f * dim(0.2f, y); }, 130.0f, 3}, inside);
+    wall(plaster, {2636.0f, z0, x, z0, level(under), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float, float y) { return 0.7f * dim(0.2f, y); }, 130.0f, 3}, inside);
+    // Two slits where the sky shone in (2026-12-28): that end's return, back to
+    // the recess, and behind the pillar by the item box.
+    wall(plaster, {2637.0f, z0 + 1.0f, 2637.0f, 440.0f, level(under), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float, float y) { return 0.4f * dim(0.2f, y); }, 130.0f, 3}, inside);
+    wall(plaster, {1676.0f, 1466.0f, 1762.0f, 1420.0f, level(under), level(240.0f), 171.0f, 306.0f, 295.0f, [](float, float) { return 0.10f; }, 130.0f, 2}, inside);
     // Beams and posts, and a plank door on the earth floor.
     constexpr float in = x - 4.0f;
     const float wood = 0.45f;
@@ -623,7 +627,7 @@ float g_look[3]{};   // the way the camera looks
 Record g_editor{0x09D639E0u, "village (editor)"};  // the editor's own model, with these pieces in it
 unsigned g_editor_generation = 0;
 std::vector<float> g_walls;  // the houses' backs, 9 floats a triangle (map_look_walls)
-Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}, {0x09D63B60u, "hot spring"}, {0x09D63D60u, "kitchen"}};
+Record g_records[] = {{0x09D639E0u, "village"}, {0x09D63960u, "house"}, {0x09D63AE0u, "hall"}, {0x09D63B60u, "hot spring"}, {0x09D63D60u, "kitchen"}, {0x09D64F60u, "farm"}, {0x09D650E0u, "farm, second"}};
 constexpr std::size_t kHallRecord = 2, kSpringRecord = 3;   // the village's second model: its own pool, and the lane's (mhfu_lane.cpp)
 constexpr std::uint32_t kSecondSize = 0x7330u, kSecondMeshes = 20u;
 std::vector<std::pair<std::uint32_t, unsigned>> g_free_later;  // display lists may still CALL into these
@@ -638,7 +642,7 @@ std::uint32_t known_map(GuestMemory &m, std::uint32_t record) {
     if (p < 0x08800000u || p >= 0x0A000000u || (p & 3u) != 0u) return 0u;
     if (m.load32(p) != kPmoMagic || m.load32(p + 4u) != kPmoVersion) return 0u;
     const std::uint32_t size = m.load32(p + 8u), meshes = m.load16(p + 0x1Cu);
-    if (!((size == kVillageSize && meshes == kVillageMeshes) || (size == kHallSize && meshes == kHallMeshes) || (size == kKitchenSize && meshes == kKitchenMeshes) || (size == kSecondSize && meshes == kSecondMeshes))) return 0u;
+    if (!((size == kVillageSize && meshes == kVillageMeshes) || (size == kHallSize && meshes == kHallMeshes) || (size == kKitchenSize && meshes == kKitchenMeshes) || (size == kFarmSize && meshes == kFarmMeshes) || (size == kFarmSecondSize && meshes == kFarmSecondMeshes) || (size == kSecondSize && meshes == kSecondMeshes))) return 0u;
     for (std::uint32_t k = 0; k < 3u; ++k)
         if (m.load32(record + 0x10u + 4u * k) != m.load32(p + 0x10u + 4u * k)) return 0u;
     return p;
@@ -847,6 +851,10 @@ std::vector<ExtraGroup> map_look_groups(const std::vector<std::uint8_t> &pmo, bo
         else hall_front(pmo, out);
     } else if (size == kKitchenSize && r16(pmo, 0x1Cu) == kKitchenMeshes) {
         kitchen_front(pmo, out);
+    } else if (size == kFarmSize && r16(pmo, 0x1Cu) == kFarmMeshes) {
+        farm_back(pmo, out);
+    } else if (size == kFarmSecondSize && r16(pmo, 0x1Cu) == kFarmSecondMeshes) {
+        farm_back_second(pmo, out);
     }
     return out;
 }

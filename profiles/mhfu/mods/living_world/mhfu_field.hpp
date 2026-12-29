@@ -14,6 +14,8 @@ bool field_watch(float &yaw);
 // Test: the middle of a party and its monster in this area, on the hunters'
 // ground, and how far the furthest of them is from it. False: nobody is here.
 bool field_middle(const psprecomp::GuestMemory &m, float at[3], float &spread);
+// Test: where that monster stands, and the middle of the hunters. False without either.
+bool field_sides(const psprecomp::GuestMemory &m, float monster[3], float hunters[3]);
 // Test: whether the place stands between the two.
 bool field_blocked(const float from[3], const float to[3]);
 void field_vblank(psprecomp::Runtime &rt, const WorldFrame &frame);

@@ -738,10 +738,12 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // the picture is taken from that eye towards that point (both as in a photo's
 // text), whatever the hunter does; "from" alone ends it. "from follow far down
 // yaw turn" hangs over a party's fight (field_middle) and goes with it: so far
-// off, looking down so many degrees, from that side, turning so many a second. Only what is drawn
+// off, looking down so many degrees, from that side, turning so many a second.
+// "from face far down side turn" stands behind the hunters and looks at their
+// monster past them: so far behind, so many degrees to a side. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false, follow = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -753,7 +755,8 @@ const std::vector<TestView> &test_views() {
             TestView v;
             if (!(in >> v.from)) continue;
             const std::streampos numbers = in.tellg();
-            if (std::string word; in >> word && word == "follow") {
+            if (std::string word; in >> word && (word == "follow" || word == "face")) {
+                v.face = word == "face";
                 v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2] >> v.to[0]);
                 out.push_back(v);
                 continue;
@@ -815,6 +818,46 @@ void follow_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[
     }
     look(now, now[3], now[4]);
 }
+// Behind the hunters, low, with their monster over them: both ends are springs,
+// and so is the way from it to them, which turns no faster than they walk round it.
+void face_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
+    static float now[9]{}, speed[9]{};   // the monster, the hunters, the way (x, z), the way down
+    static bool begun = false;
+    static std::uint64_t since = 0u;
+    if (since != v.from) { since = v.from; begun = false; }
+    constexpr float kDegree = 0.0174532925f;
+    const float side = (v.eye[2] + v.to[0] * static_cast<float>(g_vblank - v.from) / 60.0f) * kDegree;
+    const auto look = [&](const float s[9], float down) {
+        const float yaw = std::atan2(s[6], s[7]) + side, apart = std::hypot(s[3] - s[0], s[5] - s[2]);
+        const float far = v.eye[0] + std::min(apart, 900.0f);   // from the monster: past them, so far
+        to[0] = std::lerp(s[0], s[3], 0.35f); to[1] = std::lerp(s[1], s[4], 0.35f) + 130.0f; to[2] = std::lerp(s[2], s[5], 0.35f);
+        eye[0] = s[0] + std::sin(yaw) * std::cos(down * kDegree) * far;
+        eye[1] = std::lerp(s[1], s[4], 0.7f) + 60.0f + std::sin(down * kDegree) * far;
+        eye[2] = s[2] + std::cos(yaw) * std::cos(down * kDegree) * far;
+    };
+    float at[9]{};
+    if (field_sides(m, at, at + 3)) {
+        const float dx = at[3] - at[0], dz = at[5] - at[2], d = std::hypot(dx, dz);
+        if (!begun || std::hypot(at[0] - now[0], at[2] - now[2]) > 3000.0f) {
+            std::copy_n(at, 6, now);
+            now[6] = d > 1.0f ? dx / d : 0.0f; now[7] = d > 1.0f ? dz / d : 1.0f; now[8] = v.eye[1];
+            std::fill_n(speed, 9, 0.0f);
+        }
+        begun = true;
+        const bool clear = d > 160.0f;   // all about it: the side they were on stays
+        at[6] = clear ? dx / d : now[6];
+        at[7] = clear ? dz / d : now[7];
+        for (at[8] = v.eye[1]; at[8] < 60.0f; at[8] += 5.0f)
+            if (look(now, at[8]); !field_blocked(to, eye)) break;
+        constexpr float kStep = 1.0f / 60.0f;
+        for (int k = 0; k < 9; ++k) {
+            const float pull = k < 3 ? 5.0f : k < 6 ? 2.5f : k < 8 ? 1.3f : 3.0f;
+            speed[k] += (pull * pull * (at[k] - now[k]) - 2.0f * pull * speed[k]) * kStep;
+            now[k] += speed[k] * kStep;
+        }
+    }
+    look(now, now[8]);
+}
 std::mutex g_test_lock;
 bool g_test_on = false;
 Axes g_test_game{}, g_test_own{};   // the game's view, and ours
@@ -832,7 +875,8 @@ void test_view_vblank(psprecomp::GuestMemory &m) {
         to[k] = load_float(m, block + kTarget + 4u * k);
     }
     g_test_game = axes_of(eye, to);
-    if (now->follow) follow_fight(m, *now, eye, to);
+    if (now->face) face_fight(m, *now, eye, to);
+    else if (now->follow) follow_fight(m, *now, eye, to);
     g_test_own = now->follow ? axes_of(eye, to) : axes_of(now->eye, now->to);
 }
 void adjust_for_test(std::array<float, 12> &w) {
@@ -955,13 +999,16 @@ void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &project
     if (projection[15] != 0.0f) return;
     const int at = g_sent_at.load(std::memory_order_acquire);
     // His round shadow is drawn apart from him, about his feet (or on the ground
-    // under them; seen up to 31 aside): out of sight with it.
+    // under them; seen up to 31 aside): out of sight with it. Whoever else is in
+    // that circle stays: a body's matrix has size 1, a shadow's its model's (in the hundreds).
     if (at >= 0 && g_sent[at].hides) {
         const DrawnTurn &d = g_sent[at];
         const float v[3] = {w[9] - d.feet[0], w[10] - d.feet[1], w[11] - d.feet[2]};
         const float above = v[1] * d.up[1] + v[2] * d.up[2], aside = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - above * above;
-        if (aside < 40.0f * 40.0f && above > -400.0f && above < 60.0f)
+        const bool body = w[0] * w[0] + w[1] * w[1] + w[2] * w[2] < 100.0f;
+        if (!body && aside < 40.0f * 40.0f && above > -400.0f && above < 60.0f) {
             for (std::size_t k = 1u; k < 3u; ++k) w[9u + k] -= 100000.0f * d.up[k];
+        }
     }
     if (!test_views().empty()) adjust_for_test(w);
     turn_world(w, at >= 0 ? g_sent[at] : turn_now());

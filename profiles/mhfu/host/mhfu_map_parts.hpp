@@ -109,4 +109,9 @@ std::vector<ModelTriangle> model_triangles(const std::vector<std::uint8_t> &pmo,
 // The backs of Pokke's houses (mhfu_house_backs.cpp).
 void house_backs(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
 
+// The far side of Pokke Farm: sky, mountains, shore (mhfu_farm_back.cpp).
+void farm_back(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
+// The same for the farm's second model: clouds and water.
+void farm_back_second(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup> &out);
+
 } // namespace mhfu

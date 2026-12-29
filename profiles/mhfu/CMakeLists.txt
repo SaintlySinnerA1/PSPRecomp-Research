@@ -99,6 +99,7 @@ psprecomp_add_game(
         mods/living_world/mhfu_village_ground.cpp # where the village's own ground stops
         mods/living_world/mhfu_canteen.cpp    # the Guild Hall's dining room, south of it
         host/mhfu_map_look.cpp   # the town maps' unbuilt sides, for the free camera
+        host/mhfu_farm_back.cpp # the far side of Pokke Farm, for it
         host/mhfu_house_backs.cpp # the backs of Pokke's houses, for it
     LIBRARIES mhfu_generated_main mhfu_generated_ovl windowscodecs ole32
     INCLUDES "${MHFU_GENERATED_DIR}" "${MHFU_PROFILE_DIR}/mods/living_world" "${MHFU_PROFILE_DIR}/mods/modern_controls"

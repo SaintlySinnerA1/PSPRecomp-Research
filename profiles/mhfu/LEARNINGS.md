@@ -6987,3 +6987,21 @@ Found when the village's theme was recorded for a video: two minutes in Pokke ga
 - **A line that slides shows a change better than a dissolve** (the owner's choice): both pictures are sharp all the time, and the eye can follow the line. Two runs of one script with one views file match well enough for it, as only people and smoke move.
 - **Whoever stands still long enough gets talked to:** from about vblank 9,980 in `village_crowd` a talk box opens over the picture. Films there start again earlier.
 - **Open:** in `field_hypnoc` from a test view the Hypnocatrice, shadow and all, is gone for 40 vblanks (17,358 to 17,396), before that change and after it. Films of the same vblanks with the game's own camera show it all the time (a fight that ran differently, though). The films leave the moment out.
+
+## The far side of Pokke Farm (2026-12-28)
+
+The Farm (stage046) is an island in a lake, and its fixed cameras look north. Turned round, there was a sky like night with hard seams, and nothing under it.
+
+- **Two models, two records:** 0x09D64F60 (0x28D40 bytes, 9 meshes: sky, mountains, shore, ground) and 0x09D650E0 (0x254A0 bytes, 73 meshes: clouds, water, everything that moves). The cave of the great sword is stage017 with models of its own; it was complete already.
+- **The dark is only paint.** The sky's columns on that side have the same picture as the others and vertex colours near black (4 of 15 at the horizon, where the bright side has 12). The same triangles go over them, 0.8% nearer, in the bright side's colours by height. The game's own triangles stay.
+- **The clouds are a ring with a rhythm:** 18 columns, 20 degrees apart, the picture round every six. Four of the columns are missing on that side. Columns turned by 240 degrees fit there with their own UVs, and the ends take the game's own corners, so there is no seam and the clouds drift through it.
+- **The land is the north's own,** mirrored and turned, the mountains at 0.52 of their distance and height (the same size to the eye): this side's sky is only 33000 away, the north's 77000.
+- The water's surface is one flat mesh at y -33. It goes on round the south from the edges of the game's, in the same mesh, so its waves move alike. Its texture's scale and turn were read off the game's triangles.
+- All of it is added, 3 ms and 8 ms at load, off with `PSPRECOMP_MHFU_MAP_LOOK=0`.
+- **Open:** the pale beams that hang in the air there from the steps are the game's own: the light shafts of the cave, whose rock is not drawn on the Farm.
+- **Slits in the hunter's house:** the sky shone in beside the new corner and behind the pillar by the item box. Rays cast through the model from three places in the room, a quarter of a degree apart, named both to a few units. Looking at pictures had only said "about there".
+
+## A fight from the hunters' side (2026-12-28)
+
+- The owner found the fights from above "not cool enough". `V face far down side turn` puts the camera low behind the hunters, looking past them at the monster, with springs. Five settings in turn, 5 seconds each, over a whole fight; the best moments are cut from that.
+- **A hunter who blinked in the film** was our switch, not the game: whatever stood within 40 of the hidden player's feet was moved away with his round shadow, parts of a fighting hunter too. A log of the matrices caught there told them apart: a body's has size 1, a shadow's its model's (thousands). Only the second kind goes now.

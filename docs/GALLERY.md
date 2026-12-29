@@ -38,6 +38,8 @@ sides had to be built, from the game's own walls, roofs and rock.
 |---|---|
 | ![Pokke from behind, before and after](evidence/video/ba_behind_pokke.webp) | ![Behind the Guild Hall, before and after](evidence/video/ba_behind_hall.webp) |
 | The village from above, the hunter's house, a shop and the cliff by the Farm Lift | The Guild Hall, turned round: black before, the dining room after |
+| ![The far side of Pokke Farm, before and after](evidence/video/ba_farm_back.webp) | ![Inside the hunter's house, before and after](evidence/video/ba_house_inside.webp) |
+| The far side of Pokke Farm: a night-dark sky and no land before, the lake's other shore after | Inside the hunter's house: the wall on the camera's side was never built |
 
 ## Indoors and the Farm
 
@@ -47,8 +49,8 @@ sides had to be built, from the game's own walls, roofs and rock.
 | The Guild Hall: more hunters about, and firelight | The dining room, built from the hall's own pieces |
 | ![The Felyne Kitchen's fourth wall, before and after](evidence/video/ba_kitchen_wall.webp) | ![The Felyne Kitchen](evidence/video/kitchen.webp) |
 | The Felyne Kitchen had no fourth wall: the PSP's camera never turned that way | The Felyne Kitchen, towards the stoves |
-| ![Pokke Farm](evidence/video/farm.webp) | ![The cave with the great sword](evidence/video/farm_cave.webp) |
-| Pokke Farm | The cave with the great sword |
+| ![Pokke Farm](evidence/video/farm.webp) | ![The great sword in its cave](evidence/video/farm_sword.webp) |
+| Pokke Farm | The great sword in its cave |
 
 ## Hunts
 
@@ -57,8 +59,8 @@ a party on the player's map, where that monster lives; the fights play out by th
 
 | | |
 |---|---|
-| ![Village hunters and a Tigrex on the snowy peak, from above](evidence/video/hunt_tigrex.webp) | ![Village hunters and a Blangonga with its pack, from above](evidence/video/hunt_blangonga.webp) |
-| Three hunters under a Tigrex, by night on the peak of the Snowy Mountains | A Blangonga and its pack in the snow |
+| ![Village hunters and a Tigrex on the snowy peak](evidence/video/hunt_tigrex.webp) | ![Village hunters and a Blangonga with its pack](evidence/video/hunt_blangonga.webp) |
+| A Tigrex roars, charges and is held, by night on the peak of the Snowy Mountains | A Blangonga throws ice, leaps and is met with lances |
 | ![Village hunters and a Hypnocatrice, from above](evidence/video/hunt_forest.webp) | ![Village hunters and a Giadrome, from above](evidence/video/hunt_mountains.webp) |
 | After a Hypnocatrice in the Great Forest | Against a Giadrome in the Snowy Mountains |
 | ![Two hunters of the mod and the player under a Tigrex](evidence/mhfu/field_tigrex.jpg) | ![Three hunters of the mod and a Hypnocatrice in the Great Forest](evidence/mhfu/field_hypnoc.jpg) |

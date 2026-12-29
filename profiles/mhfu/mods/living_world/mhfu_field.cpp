@@ -2093,6 +2093,22 @@ bool field_middle(const GuestMemory &m, float at[3], float &spread) {
     return false;
 }
 
+bool field_sides(const GuestMemory &m, float monster[3], float hunters[3]) {
+    for (const PartyHere &p : g_parties) {
+        if (p.monster == 0u) continue;
+        float n = 0.0f;
+        std::fill_n(hunters, 3, 0.0f);
+        for (const FieldHunter &h : g_here) {
+            if (h.party != p.party || h.doing == Do::Away || h.doing == Do::Pose) continue;
+            hunters[0] += h.x; hunters[1] += h.y; hunters[2] += h.z; n += 1.0f;
+        }
+        if (n == 0.0f) continue;
+        for (std::uint32_t k = 0u; k < 3u; ++k) { hunters[k] /= n; monster[k] = loadf(m, p.monster + kObjAt + 4u * k); }
+        return true;
+    }
+    return false;
+}
+
 bool field_blocked(const float from[3], const float to[3]) { return g_ground.blocked({from[0], from[1], from[2]}, {to[0], to[1], to[2]}); }
 
 void install_field_hooks(psprecomp::Runtime &rt) {
