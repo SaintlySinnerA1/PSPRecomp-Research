@@ -2204,8 +2204,11 @@
             ShotAt   = @(13500, 15500)
             Expect   = @("this quest's monster is party 0's: health 52 of 240", 'party 0 in area 99, 3 of them, fighting', 'hunter \d+ strikes for \d+ at part \d', 'is hit \(attack [0-9A-F]{4}\)',
                          'party 0 has slain a low rank Giadrome in the Snowy Mountains: slain, with another hunter there.*the player watched',
-                         "(?s)(hunter \d puts the weapon away.*?){3}", '(?s)(hunter \d has the weapon in the hand.*?){3}')
-            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+                         "(?s)(hunter \d puts the weapon away.*?){3}", '(?s)(hunter \d has the weapon in the hand.*?){3}',
+                         # The large creatures' round shadows, on this map's patches of snow too (since 2026-12-29).
+                         # Control PSPRECOMP_MHFU_GROUND_SHADOW=0: 0 of them.
+                         '[1-9]\d* round shadows laid on the ground')
+            Forbid   = @('dx12 ground shadow', 'strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
         @{

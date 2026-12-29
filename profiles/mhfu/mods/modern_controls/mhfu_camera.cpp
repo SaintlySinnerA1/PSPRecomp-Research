@@ -1676,8 +1676,8 @@ float tilt_by(float pitch) {
     return std::clamp(now + pitch, low - game, kMaxElevation - game) - now;
 }
 bool between_allowed() {
-    static const int forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_BETWEEN"); return e == nullptr || *e == 0 ? -1 : *e == '0' ? 0 : 1; }();   // (2 is the check)
-    if (!late_allowed() || !vcs::display_window_enabled() || !test_views().empty()) return false;
+    static const int forced = [] { const char *e = std::getenv("PSPRECOMP_MHFU_BETWEEN"); return e == nullptr || *e == 0 ? -1 : *e == '0' ? 0 : *e == '2' ? 2 : 1; }();   // (2 is the check: also with a test's own views, nothing turns)
+    if (!late_allowed() || !vcs::display_window_enabled() || (!test_views().empty() && forced != 2)) return false;
     return forced >= 0 ? forced >= 1 : modern_controls_smooth_camera() && vcs::host_frame_limiter_on();
 }
 // Called by the host right before it records a picture (the guest's thread).

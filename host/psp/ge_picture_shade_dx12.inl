@@ -385,16 +385,19 @@ bool solid_in_the_scene(const Dx12Batch &b) noexcept {
            (!b.draw.blend_enabled || (b.draw.alpha_test_enabled && b.draw.alpha_reference >= 0x40u));
 }
 
+// The numbers of the scene's projection, by one of its draws. False: not one down -z only, as in fade_constants.
+bool seen_down_z(const Dx12FramebufferTarget &target, const Dx12Batch &scene, Dx12TransformConstants &t) noexcept {
+    Dx12Batch flat = scene;
+    flat.transform.model_to_clip = scene.transform.view_to_clip;
+    t = make_transform_constants(flat, target.logical_width != 0u ? target.logical_width : kReferenceWidth, target.logical_height != 0u ? target.logical_height : kReferenceHeight);
+    return std::fabs(t.row3[2] + 1.0f) <= 1e-3f && std::fabs(t.row3[3]) <= 1e-3f && std::fabs(t.row0[0]) >= 1e-6f && std::fabs(t.row1[1]) >= 1e-6f && std::fabs(t.row2[3]) >= 1e-6f;
+}
+
 // `scene` is one of the scene's draws, for the projection and the fog. Afterwards
 // `target` is drawn to again, with its depth; all else that was set is not.
 bool record_picture_shade(Dx12GeState &s, Dx12FramebufferTarget &target, const Dx12Batch &scene) noexcept {
-    if (!s.shade_pipelines[3] || target.depth_srv_index == 0u) return false;
-    Dx12Batch flat = scene;
-    flat.transform.model_to_clip = scene.transform.view_to_clip;
-    const Dx12TransformConstants t = make_transform_constants(flat, target.logical_width != 0u ? target.logical_width : kReferenceWidth,
-                                                              target.logical_height != 0u ? target.logical_height : kReferenceHeight);
-    // One down -z only, as in fade_constants.
-    if (std::fabs(t.row3[2] + 1.0f) > 1e-3f || std::fabs(t.row3[3]) > 1e-3f || std::fabs(t.row0[0]) < 1e-6f || std::fabs(t.row1[1]) < 1e-6f || std::fabs(t.row2[3]) < 1e-6f) return false;
+    Dx12TransformConstants t;
+    if (!s.shade_pipelines[3] || target.depth_srv_index == 0u || !seen_down_z(target, scene, t)) return false;
     const UINT every = shade_every(s);
     const float w = static_cast<float>(std::max(1u, s.target_width / every)), h = static_cast<float>(std::max(1u, s.target_height / every));
     const float width = static_cast<float>(s.target_width), height = static_cast<float>(s.target_height);

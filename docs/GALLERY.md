@@ -78,6 +78,8 @@ a party on the player's map, where that monster lives; the fights play out by th
 | Warmer light and shadows from the sun | The same in the Desert |
 | ![Light in the Great Forest, before and after](evidence/video/ba_light_forest.webp) | [![The Guild Hall with a turning camera](evidence/video/hall_camera.webp)](evidence/video/hall_camera.mp4) |
 | In the Great Forest (no sun's shadows there) | The Guild Hall with the free camera (the original's view is fixed). Click for the whole clip |
+| ![The round shadow of a Blangonga, cut off by the slope and whole](evidence/mhfu/monster_shadow.jpg) | |
+| A large monster's round shadow follows the ground (left the original's flat one) | |
 
 ## Three small stories
 

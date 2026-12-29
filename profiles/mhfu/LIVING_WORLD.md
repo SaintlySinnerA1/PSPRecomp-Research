@@ -511,6 +511,7 @@ lamps light the floor, walls and people near them, flickering (`fires`). By day 
 | Little cost | village, on the graphics card, with a wait after each picture: 1.68 ms without, 2.03 with all of it (0.12 of that is the glow) |
 | Every place has a row, a slip in the file does no harm | `lighting_test` |
 | Soft shadows in the picture | `lighting` counts the shaded pictures; with `PSPRECOMP_MHFU_SHADE=0` none |
+| A large monster's round shadow lies on the slope it stands on | `field_party` counts them; with `PSPRECOMP_MHFU_GROUND_SHADOW=0` none. Pictures of one moment: `docs/evidence/mhfu/monster_shadow.jpg` |
 | Fires light what is near them and stay in their place while the camera turns | `fire_light`; with `PSPRECOMP_MHFU_FIRES=0` no light |
 | Little cost | Guild Hall's dining room, on the graphics card: 3.16 ms without the light of the fires, 3.38 with; the processor 0.15 to 0.3 ms |
 | The sun's shadows lie where the game's own sun puts them, and stay while the camera turns | `sun_shadows`, `sun_farm`, `sun_hunt` (the Desert: another sun in each area, none in its caves); with `PSPRECOMP_MHFU_SUN=0` none |

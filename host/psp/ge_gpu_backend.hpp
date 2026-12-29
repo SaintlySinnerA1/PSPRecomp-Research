@@ -693,6 +693,7 @@ struct GePictureLook {
     bool neutral = false;                // the whole pass, changing nothing (tests)
     bool between_too = true;             // false: a picture between that a test keeps has the game's look (a pair)
     bool between_sun = true;             // false: the same, without the shadows of the sun alone
+    bool between_ground = true;          // false: the same, with the game's round shadows alone
     float light = 0.0f, shadow = 0.0f;   // how much warmer (cooler: below 0) bright and dark parts are
     float contrast = 0.0f, pivot = 0.4f;
     float colour = 0.0f;                 // stronger colours
@@ -710,12 +711,15 @@ struct GePictureLook {
     float sun = 0.0f;
     std::array<float, 3> sun_from{0.0f, 1.0f, 0.0f}, sun_light{}, sun_dark{};
     std::uint32_t place = 0u;
+    // The round shadows under large creatures, laid on the ground: how many corners the game's
+    // flat card for them has (0: they stay as the game draws them).
+    std::uint32_t ground_shadow = 0u;
 };
 // Asked once for each picture of the game's, right before it is recorded. `world`:
 // the picture before had a 3D scene.
 using GePictureLookOf = bool (*)(GePictureLook &look, bool world);
 void ge_gpu_backend_set_picture_look(GePictureLookOf look) noexcept;
-struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0, shaded = 0, lights = 0, lights_us = 0, sun_pieces = 0, sun_far = 0, sun_missing = 0, sun_moving = 0, sun_us = 0; };   // lights: in the last picture; the processor's time for them in all
+struct GePictureLookCounts { std::uint64_t lit = 0, no_world = 0, no_clear = 0, flat_first = 0, between = 0, shaded = 0, lights = 0, lights_us = 0, sun_pieces = 0, sun_far = 0, sun_missing = 0, sun_moving = 0, sun_us = 0, on_ground = 0; };   // lights: in the last picture; the processor's time for them in all
 [[nodiscard]] GePictureLookCounts ge_gpu_backend_picture_look_counts() noexcept;
 // Whether the picture on screen can be drawn once more; and when it was shown.
 [[nodiscard]] bool ge_gpu_backend_between_ready() noexcept;

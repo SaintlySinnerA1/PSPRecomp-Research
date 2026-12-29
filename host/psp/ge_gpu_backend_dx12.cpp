@@ -370,6 +370,12 @@ struct Dx12GeState {
     std::vector<ScenePiece> scene_pieces;   // the last picture's, by their key
     std::unordered_map<std::uint64_t, std::pair<std::uint64_t, std::array<float, 3>>> texture_glows;   // by its key, with its checksum
     bool shade_failed{};
+    // Round shadows laid on the ground (ge_picture_ground_dx12.inl).
+    ComPtr<ID3D12RootSignature> ground_root_signature;
+    std::array<ComPtr<ID3D12PipelineState>, 2> ground_pipelines;
+    std::array<GlowTexture, 2> ground_places;   // how far away all is, before the bodies and after them
+    D3D12_RECT ground_seen{};                   // where a card can be seen
+    bool ground_failed{};
     // The sun's shadows (ge_picture_sun_dx12.inl).
     struct SunPiece { GeGpuDrawDescriptor draw{}; std::uint32_t first_vertex{}, vertex_count{}, first_index{}, index_count{}; bool strip{}, off{}; std::array<float, 4> uv{}; std::array<float, 16> to_place{}; };   // off: gone, or it moves after all
     // A mesh with a matrix of its own (a cart, a flower bed, a lift): the box of its points,
@@ -3912,6 +3918,10 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.shade_numbers.Reset();
     s.shade_numbers_at = nullptr;
     s.shade_root_signature.Reset();
+    s.ground_pipelines = {};
+    s.ground_places = {};
+    s.ground_root_signature.Reset();
+    s.ground_failed = false;
     s.shade_failed = false;
     s.sun = {};
     s.pipelines.clear();
@@ -4876,6 +4886,7 @@ std::span<const Dx12Batch> scene_batches(const Dx12GeState &s) noexcept {
 #include "ge_picture_lights_dx12.inl"
 #include "ge_picture_sun_dx12.inl"
 #include "ge_picture_shade_dx12.inl"
+#include "ge_picture_ground_dx12.inl"
 // What is drawn see-through if it stands in the way: the solid things (they
 // write depth), and the layers over them, which would else be left hanging.
 // MHFU's layers let every alpha pass by >= (7); its smoke, shadows and signs
@@ -5193,6 +5204,19 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
                           << " cull=" << t.cull_enabled << " m2c=";
                 for (int k = 0; k < 16; ++k) std::cerr << t.model_to_clip[k] << (k == 15 ? "" : ",");
             }
+            // The mesh of a small thing drawn over the scene (a round shadow, a puff), in halves of
+            // a word: u v colour x y z as the game stores them. First its record: flags and colour.
+            std::cerr << " kind=" << (batch.packed_0115 ? "packed" : batch.skin ? "skin" : "plain");
+            if (batch.skin && !batch.draw.depth_write_enabled && batch.vertex_count <= 600u && (std::size_t{batch.first_vertex} + batch.vertex_count) * 2u <= s.skin_refs.size()) {
+                const auto word = [&](std::size_t at) { std::uint32_t v = 0u; if (at + 4u <= s.skin_data.size()) std::memcpy(&v, s.skin_data.data() + at, 4u); return v; };
+                const std::uint32_t record = s.skin_refs[2u * batch.first_vertex], end = word(record + 4u) >> 24u;
+                std::cerr << " record=" << std::hex << word(record) << ',' << word(record + 4u) << ',' << word(record + 12u) << std::dec << " mesh=";
+                for (std::uint32_t i = 0u; i < batch.vertex_count; ++i) {
+                    const std::size_t at = s.skin_refs[2u * (batch.first_vertex + i) + 1u];
+                    for (std::uint32_t k = 0u; k < end + 6u; k += 2u) std::cerr << static_cast<std::int16_t>(word((at + k) & ~std::size_t{3u}) >> (((at + k) & 2u) * 8u)) << ' ';
+                    std::cerr << ';';
+                }
+            }
             std::cerr << "\n";
         }
     }
@@ -5365,6 +5389,31 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         if (!s.between_replay) ++s.look_counts.shaded;
         forget_state();
     };
+    // The round shadows of large creatures: on the ground, in place of the game's cards.
+    thread_local std::vector<GroundCard> ground_cards;
+    ground_cards.clear();
+    GroundTimes ground = look_asked && s.look.on && s.look.ground_shadow != 0u && ensure_ground_shadow(s) ? find_ground_cards(s, ground_cards) : GroundTimes{};
+    // Before draw `next` (from 1). True: that is one of the cards, and it is on the ground already.
+    const auto give_ground = [&](std::size_t next) {
+        if (ground.step == 0 && next >= ground.first_body) {
+            if (!aim_ground_cards(s, *current_target, s.batches[ground.first_body - 1u], ground_cards)) { ground_cards.clear(); return false; }
+            record_ground_distances(s, *current_target, ground_cards, 0u);
+            ground.step = 1;
+            forget_state();
+        }
+        if (ground.step == 1 && next > ground.last_solid) {
+            record_ground_distances(s, *current_target, ground_cards, 1u);
+            ground.step = 2;
+            forget_state();
+        }
+        if (ground.step == 2 && next >= ground_cards.front().batch) {
+            const std::size_t laid = record_ground_shadows(s, *current_target, ground_cards);
+            if (!s.between_replay) s.look_counts.on_ground += laid;
+            ground.step = 3;
+            forget_state();
+        }
+        return ground.step == 3 && std::any_of(ground_cards.begin(), ground_cards.end(), [&](const GroundCard &c) { return c.batch == next; });
+    };
     const auto give_look = [&]() {
         look_done = true;
         if (!s.look.on || !record_picture_look(s, *current_target)) return;
@@ -5498,6 +5547,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
 
         if (address == s.display_framebuffer) touched_display = true;
         if (!shade_done && cloud_batch_index > last_solid && address == s.display_framebuffer) give_shade();
+        if (!ground_cards.empty() && address == s.display_framebuffer && give_ground(cloud_batch_index)) continue;
         if (look_asked && !look_done && address == s.display_framebuffer) {
             if (batch.draw.clear_mode) {   // one for the depth alone, or later: not a new picture
                 if (batch.draw.clear_color && !look_world && !look_flat_first) look_cleared = true;
@@ -6087,6 +6137,7 @@ bool ge_gpu_backend_draw_between(std::uint64_t vblank, bool paced) noexcept {
     if (s.between_snapshot_wanted) {   // a pair: only the picture that is kept, or the window would flicker
         if (!s.look.between_too) s.look = {};
         if (!s.look.between_sun) s.look.sun = 0.0f;
+        if (!s.look.between_ground) s.look.ground_shadow = 0u;
     }
     turn_scene(s.batches, turn);
     turn_fade(s.fade, turn);

@@ -32,7 +32,7 @@ constexpr int kBlend = 20;   // pictures from one look to the next, if the place
 
 psprecomp::Runtime *g_runtime = nullptr;
 LightingChoice g_choice;
-bool g_neutral = false, g_pair = false, g_pair_sun = false;
+bool g_neutral = false, g_pair = false, g_pair_sun = false, g_pair_ground = false;
 float g_shade = -1.0f, g_reach = kReach;   // PSPRECOMP_MHFU_SHADE
 float g_fires = -1.0f, g_flicker = 0.12f;  // PSPRECOMP_MHFU_FIRES
 float g_sun = -1.0f;                       // PSPRECOMP_MHFU_SUN
@@ -67,14 +67,18 @@ bool sun_of(int stage, std::array<float, 3> &from) {
     return std::isfinite(size) && size > 0.01f && from[1] > 0.2f * size;
 }
 
+// The card under a large monster: 552 corners, whatever monster (LEARNINGS 2026-12-29).
+constexpr std::uint32_t kGroundShadow = 552u;
+bool g_on_ground = true;
+
 void log_counts() {
     static std::uint32_t pictures = 0;
     static std::uint64_t before = 0, sun_before = 0;
     if (++pictures % 600u != 0u) return;
     const vcs::GePictureLookCounts n = vcs::ge_gpu_backend_picture_look_counts();
-    std::fprintf(stderr, "[lighting] lit %llu, shaded %llu, between %llu, no scene %llu, no clear %llu, flat first %llu, %llu lights, %llu us a picture for them, sun: %llu pieces of the place, drawn %llu times, %llu moving, %llu us\n", static_cast<unsigned long long>(n.lit), static_cast<unsigned long long>(n.shaded),
+    std::fprintf(stderr, "[lighting] lit %llu, shaded %llu, between %llu, no scene %llu, no clear %llu, flat first %llu, %llu lights, %llu us a picture for them, sun: %llu pieces of the place, drawn %llu times, %llu moving, %llu us, %llu round shadows laid on the ground\n", static_cast<unsigned long long>(n.lit), static_cast<unsigned long long>(n.shaded),
                  static_cast<unsigned long long>(n.between), static_cast<unsigned long long>(n.no_world), static_cast<unsigned long long>(n.no_clear),
-                 static_cast<unsigned long long>(n.flat_first), static_cast<unsigned long long>(n.lights), static_cast<unsigned long long>((n.lights_us - before) / 600u), static_cast<unsigned long long>(n.sun_pieces), static_cast<unsigned long long>(n.sun_far), static_cast<unsigned long long>(n.sun_moving), static_cast<unsigned long long>((n.sun_us - sun_before) / 600u));
+                 static_cast<unsigned long long>(n.flat_first), static_cast<unsigned long long>(n.lights), static_cast<unsigned long long>((n.lights_us - before) / 600u), static_cast<unsigned long long>(n.sun_pieces), static_cast<unsigned long long>(n.sun_far), static_cast<unsigned long long>(n.sun_moving), static_cast<unsigned long long>((n.sun_us - sun_before) / 600u), static_cast<unsigned long long>(n.on_ground));
     before = n.lights_us, sun_before = n.sun_us;
 }
 
@@ -119,9 +123,10 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
     g_now.flicker = g_flicker;
     if (std::array<float, 3> from{}; g_now.sun > 0.0f && g_stage >= 0 && sun_of(g_stage, from)) g_now.sun_from = from; else g_now.sun = 0.0f;
     g_now.sun_light = kSunLight, g_now.sun_dark = kSunDark;
+    g_now.ground_shadow = g_on_ground ? kGroundShadow : 0u;
     look = g_now;
     if (g_neutral) look = {.on = g_now.on, .neutral = true};
-    look.between_too = !g_pair, look.between_sun = !g_pair_sun;
+    look.between_too = !g_pair, look.between_sun = !g_pair_sun, look.between_ground = !g_pair_ground;
     return look.on;
 }
 
@@ -156,8 +161,8 @@ void install_lighting(psprecomp::Runtime &runtime) {
         g_neutral = value == "neutral";
         from = "PSPRECOMP_MHFU_LIGHTING";
     }
-    // PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment; =sun: they lack the sun's shadows alone.
-    if (const char *text = std::getenv("PSPRECOMP_MHFU_LIGHTING_PAIR"); text != nullptr) g_pair = *text == '1', g_pair_sun = std::strcmp(text, "sun") == 0;
+    // PSPRECOMP_MHFU_LIGHTING_PAIR=1: the pictures between keep the game's look, for before and after of one moment; =sun: they lack the sun's shadows alone; =ground: they have the game's round shadows.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_LIGHTING_PAIR"); text != nullptr) g_pair = *text == '1', g_pair_sun = std::strcmp(text, "sun") == 0, g_pair_ground = std::strcmp(text, "ground") == 0;
     // PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
     if (const char *text = std::getenv("PSPRECOMP_MHFU_SHADE"); text != nullptr && *text != '\0') {
         char *end = nullptr;
@@ -170,6 +175,8 @@ void install_lighting(psprecomp::Runtime &runtime) {
         g_fires = std::max(0.0f, std::strtof(text, &end));
         if (*end == ':') g_flicker = std::clamp(std::strtof(end + 1, nullptr), 0.0f, 1.0f);
     }
+    // PSPRECOMP_MHFU_GROUND_SHADOW=0: the round shadows under monsters as the game draws them, flat cards.
+    if (const char *text = std::getenv("PSPRECOMP_MHFU_GROUND_SHADOW"); text != nullptr) g_on_ground = *text != '0';
     // PSPRECOMP_MHFU_SUN=strength[:all]: the shadows of the sun, where there is one, or in every place.
     if (const char *text = std::getenv("PSPRECOMP_MHFU_SUN"); text != nullptr && *text != '\0') {
         g_sun = std::clamp(std::strtof(text, nullptr), 0.0f, 0.95f);

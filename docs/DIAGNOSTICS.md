@@ -39,7 +39,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_SHOT_DIR=dir` + `PSPRECOMP_SHOT_VBLANKS="v1,v2"` / `PSPRECOMP_SHOT_EVERY=N` *(MHFU)* | Save the DX12 frame at those vblanks as `shot_<v>.ppm`, at full speed. When no GPU frame comes (movies), the displayed RAM framebuffer is saved instead. Only one shot can be pending: list vblanks at least 2 apart |
 | `PSPRECOMP_FRAME_DUMP_DIR=dir` (+ `_START`, `_LIMIT`, `_DUPLICATES`) | Write the guest framebuffer each frame as PPM. **Software backend only**: DX12 renders on the GPU and the dump stays black |
 | `PSPRECOMP_MPEG_FRAME_DUMP_DIR=dir` | Write some decoded movie frames, to tell decoder output apart from presentation |
-| `PSPRECOMP_DX12_FRAME_TRACE_FILE=path` | Creating that file traces the next DX12 frame's batches |
+| `PSPRECOMP_DX12_FRAME_TRACE_FILE=path` | Creating that file traces the next DX12 frame's batches; a small mesh without depth write is listed corner by corner (`mesh=`) |
 | `PSPRECOMP_CLICK_FILE` / `_HOVER_FILE` / `_KEY_FILE` *(CA)* | Inject a click, pointer move or key presses from a file (menu and UI tests) |
 
 ## Why is it stuck?
@@ -96,7 +96,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_GE_LIGHT_DIAG=vblank[,vblank...]` | What the renderer took for lights then, from the camera, and how the view had moved (`[ge-lights]`). Its printing is slow; it does not count for speed |
 | `PSPRECOMP_MHFU_FIELD_WEAPON=0` *(MHFU)* | Hunters in the field have the weapon on the back in a fight too, as before 2026-12-27 (a control). With `PSPRECOMP_MHFU_FIELD_LOG` each change is logged |
 | `PSPRECOMP_MHFU_VILLAGE_TABLES=0` *(MHFU)* | The hall's people walk as before 2026-12-27: through the tables (a control). Logs `walks through a table` |
-| `PSPRECOMP_MHFU_LIGHTING_PAIR=1` or `sun` *(MHFU)* | The picture that `PSPRECOMP_SHOT_BETWEEN` keeps has the game's look, or all but the sun: before and after of one moment. Nothing flickers in the window |
+| `PSPRECOMP_MHFU_GROUND_SHADOW=0` *(MHFU)* | The round shadows of large monsters as the game draws them, flat and level, instead of laid on the ground. `[lighting]` counts the ones laid |
+| `PSPRECOMP_MHFU_LIGHTING_PAIR=1`, `sun` or `ground` *(MHFU)* | The picture that `PSPRECOMP_SHOT_BETWEEN` keeps has the game's look, or all but the sun, or all but the round shadows laid on the ground: before and after of one moment. Nothing flickers in the window |
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |
