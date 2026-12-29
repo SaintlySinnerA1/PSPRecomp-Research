@@ -15,12 +15,12 @@ struct GuildParty;
 struct MarketGoods;
 
 namespace pack {
-constexpr int kChance = 100;           // percent of such losses that leave one, if none lies on that map
+constexpr int kChance = 33;            // percent of such losses that leave one, if none lies on that map: the player finds one in two or three hours
 constexpr int kLies = 3 * 3600;        // then it is gone
 constexpr int kSpokenOf = 2 * 3600;    // so long the find is spoken of, and its goods lie on the counter
 constexpr int kTakes = 3;              // for who finds it
 constexpr std::size_t kRest = 2;       // for the counter
-constexpr unsigned kMaps = 1u;         // bit by hunt_maps(): the Snowy Mountains
+constexpr unsigned kMaps = 0x7Fu;      // bit by hunt_maps(): all of them (the first alone until 2026-12-29)
 }  // namespace pack
 
 struct GuildPack {
@@ -57,7 +57,7 @@ bool pack_home(Guild &g, int map);                             // the player is 
 bool pack_lay_out(Guild &g, const MarketGoods &goods);
 bool pack_spoken_of(const Guild &g, const GuildPack &p);       // brought home, and still news
 void pack_drop(Guild &g, int party, long long at);             // they left none after all
-int area_number(int area);                                     // as the game's own map has it, 0 on the other maps
+int area_number(int area);                                     // as the game's own map has it, 0 for the places without a number
 std::string pack_place_name(const GuildPack &p);               // "Snowy Mountains, area 4"
 std::string pack_write(const Guild &g);
 void pack_read(const std::string &tag, const std::string &line, Guild &g);

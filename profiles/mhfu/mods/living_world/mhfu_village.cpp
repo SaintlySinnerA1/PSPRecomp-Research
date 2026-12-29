@@ -4807,6 +4807,48 @@ void store_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
 // The village smith's, the same way: his first meeting is bit 0x51.
 void smith_story_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) { only_look(rt, ctx, kSmithStory, g_smith_story); }
 
+// Whom the player would talk to: lobby_task goes through the people and asks
+// this one for each (the talk, the player's hunter, the person, the best so
+// far; f12: how near), and takes who is most in front, then who is nearest. A
+// passer-by between the player and a counter was asked instead of the keeper.
+// While the player stands before a stall and faces its keeper, the keeper is
+// asked and nobody else of ours, walking or a customer beside the player (who
+// can be asked from a little further off, or from the side). PSPRECOMP_MHFU_VILLAGE_COUNTER=0: as it was.
+constexpr std::uint32_t kAskable = 0x09A79EF0u;
+psprecomp::Runtime::RecompiledFunction g_askable = nullptr;
+bool before_keeper(const GuestMemory &m, std::uint32_t hunter) {
+    static std::uint64_t at = ~0ull;
+    static bool is = false;
+    if (at == g_vblank) return is;
+    at = g_vblank;
+    is = false;
+    const float x = loadf(m, hunter + 0x200u), z = loadf(m, hunter + 0x208u);
+    for (const auto &[key, a] : g_actors) {
+        if (a.npc == 0u || a.hidden || a.home != 9 || a.stall < 0 || scene_of(key) != kVillageScene) continue;
+        const LanePlace front = lane_stall(a.stall, 100.0f);
+        const float dx = loadf(m, a.npc + kNpcPosition) - x, dz = loadf(m, a.npc + kNpcPosition + 8u) - z;
+        if (std::hypot(x - front.x, z - front.z) > 150.0f || std::hypot(dx, dz) >= 400.0f) continue;
+        const int off = static_cast<std::int16_t>(static_cast<int>(std::lround(std::atan2(-dz, dx) * 10430.378f)) + 0x4000 - static_cast<int>(m.load32(hunter + 0x1F4u)));
+        if (std::abs(off) < 0x2AAB) is = true;   // the game's own: 60 degrees to each side
+    }
+    return is;
+}
+void askable_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
+    GuestMemory &m = rt.memory();
+    const std::uint32_t npc = ctx.gpr[6];
+    if (before_keeper(m, ctx.gpr[5]))
+        for (const auto &[key, a] : g_actors) {
+            if (a.npc != npc || a.home == 9 || scene_of(key) != kVillageScene || record_of(key) < kOwnVillage) continue;
+            m.store32(npc + 0x2F4u, 0u);   // what it leaves for someone out of reach
+            m.store8(npc + 0x2FEu, 0u);
+            m.store16(npc + 0x2FCu, 0xFFFFu);
+            ctx.gpr[2] = 0u;
+            ctx.pc = ctx.gpr[31];
+            return;
+        }
+    g_askable(rt, ctx);
+}
+
 // After every lobby_task load, like the line's above.
 void hook_stalls(psprecomp::Runtime &rt) {
     if (!plan_enabled() || !stalls_sell()) return;
@@ -4820,6 +4862,7 @@ void hook_stalls(psprecomp::Runtime &rt) {
     put(kStoreList, &store_list_hook, g_store_list, "mhfu_store_list_hook");
     put(kStoreStory, &store_story_hook, g_store_story, "mhfu_store_story_hook");
     put(kSmithStory, &smith_story_hook, g_smith_story, "mhfu_smith_story_hook");
+    if (const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_COUNTER"); v == nullptr || *v != '0') put(kAskable, &askable_hook, g_askable, "mhfu_askable_hook");
     shelf_overlay_loaded(rt);
 }
 

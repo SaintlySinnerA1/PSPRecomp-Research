@@ -4,6 +4,7 @@
 #include "mhfu_maps.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <sstream>
 
@@ -18,13 +19,29 @@ struct Thing { int item, share; };
 // Out of the map's own gathering lists, and the hides of what lives there. Nothing lent (flag 4),
 // none of the tickets' things (2), rarity 3 at most: a small sum in a shop.
 const std::vector<Thing> &found(int map) {
-    static const std::vector<Thing> none, snowy = {{153, 18}, {202, 14}, {219, 12}, {161, 10}, {201, 10}, {292, 8}, {177, 8}, {328, 7}, {342, 7}, {321, 6}};
-    return map == 0 ? snowy : none;
+    static const std::vector<Thing> none, by_map[] = {
+        {{153, 18}, {202, 14}, {219, 12}, {161, 10}, {201, 10}, {292, 8}, {177, 8}, {328, 7}, {342, 7}, {321, 6}},      // Snowy Mountains
+        {{170, 16}, {202, 13}, {171, 11}, {203, 11}, {191, 10}, {254, 9}, {165, 8}, {360, 8}, {253, 7}, {358, 7}},      // Desert
+        {{177, 14}, {202, 14}, {203, 13}, {161, 11}, {201, 9}, {292, 8}, {178, 8}, {351, 8}, {349, 8}, {328, 7}},       // Jungle
+        {{191, 14}, {167, 12}, {164, 11}, {203, 11}, {180, 10}, {178, 9}, {201, 9}, {321, 8}, {366, 8}, {253, 8}},      // Swamp
+        {{202, 20}, {203, 15}, {153, 13}, {165, 11}, {201, 11}, {188, 8}, {171, 6}, {321, 6}, {366, 5}, {368, 5}},      // Volcano
+        {{163, 14}, {202, 13}, {203, 11}, {161, 11}, {185, 10}, {75, 9}, {189, 9}, {351, 8}, {349, 8}, {321, 7}},       // Forest and Hills
+        {{153, 14}, {161, 13}, {171, 11}, {177, 10}, {292, 10}, {219, 9}, {252, 9}, {182, 8}, {253, 8}, {328, 8}},      // Great Forest
+    };
+    return map >= 0 && map < static_cast<int>(std::size(by_map)) ? by_map[map] : none;
 }
 // Of these, what no shop of the village has.
 const std::vector<Thing> &rest(int map) {
-    static const std::vector<Thing> none, snowy = {{202, 30}, {219, 30}, {201, 25}, {254, 10}, {290, 5}};
-    return map == 0 ? snowy : none;
+    static const std::vector<Thing> none, by_map[] = {
+        {{202, 30}, {219, 30}, {201, 25}, {254, 10}, {290, 5}},
+        {{203, 30}, {202, 25}, {253, 20}, {254, 20}, {290, 5}},
+        {{202, 30}, {203, 30}, {201, 25}, {254, 10}, {198, 5}},
+        {{203, 30}, {201, 25}, {253, 20}, {219, 15}, {254, 10}},
+        {{202, 35}, {203, 30}, {201, 25}, {254, 5}, {290, 5}},
+        {{202, 30}, {203, 30}, {201, 20}, {253, 15}, {290, 5}},
+        {{219, 30}, {253, 30}, {203, 20}, {254, 20}},
+    };
+    return map >= 0 && map < static_cast<int>(std::size(by_map)) ? by_map[map] : none;
 }
 int pick(std::uint32_t &d, const std::vector<Thing> &of) {
     int all = 0;
@@ -106,7 +123,7 @@ bool pack_home(Guild &g, int map) {
 }
 
 bool pack_lay_out(Guild &g, const MarketGoods &goods) {
-    bool changed = false;
+    bool changed = false, cleared = false;
     for (GuildPack &o : g.packs.all) {
         if (o.home == 0 || o.told == 0 || o.laid) continue;   // the counter does not tell before they do
         o.laid = changed = true;
@@ -115,7 +132,8 @@ bool pack_lay_out(Guild &g, const MarketGoods &goods) {
         for (const GuildHunter &h : g.hunters)
             if (std::find(o.who.begin(), o.who.end(), h.id) != o.who.end() && (who == nullptr || (guild_wants_sets(*who) && !guild_wants_sets(h)))) who = &h;
         if (who == nullptr) continue;
-        std::erase_if(g.market.lots, [](const MarketLot &l) { return market_of_a_pack(l); });   // the last one's
+        if (!cleared) std::erase_if(g.market.lots, [](const MarketLot &l) { return market_of_a_pack(l); });   // the last one's
+        cleared = true;
         for (const int item : pack_holds(o).rest)   // (not what a keeper is out of just now)
             if (goods.pack.count(item) != 0u && market_left(g, item) < market::kPieces && !(g.errands.on && g.errands.open.item == item)) g.market.lots.push_back({item, who->id, -1, o.map, g.time});
     }
@@ -123,8 +141,16 @@ bool pack_lay_out(Guild &g, const MarketGoods &goods) {
 }
 
 int area_number(int area) {
-    // The numbers on the map, by which area leads to which.
-    static const std::map<int, int> known = {{99, 1}, {95, 2}, {94, 3}, {92, 4}, {93, 5}, {100, 6}, {96, 7}, {97, 8}};
+    // The numbers on the game's painted maps, by which area leads to which.
+    static const std::map<int, int> known = {
+        {99, 1}, {95, 2}, {94, 3}, {92, 4}, {93, 5}, {100, 6}, {96, 7}, {97, 8},                                        // Snowy Mountains
+        {146, 1}, {141, 2}, {143, 3}, {147, 4}, {145, 5}, {144, 6}, {142, 7}, {148, 8}, {149, 9}, {150, 10},            // Desert
+        {111, 1}, {112, 2}, {113, 3}, {114, 4}, {115, 5}, {119, 6}, {118, 7}, {117, 8}, {116, 9}, {120, 10},            // Jungle
+        {152, 1}, {153, 2}, {154, 3}, {160, 4}, {158, 5}, {157, 6}, {159, 7}, {156, 8}, {155, 9},                       // Swamp
+        {164, 1}, {165, 2}, {166, 3}, {162, 4}, {163, 5}, {168, 6}, {167, 7}, {169, 8}, {76, 9}, {77, 10},              // Volcano
+        {39, 1}, {38, 2}, {33, 3}, {37, 4}, {40, 5}, {32, 6}, {41, 7}, {35, 8}, {36, 9}, {34, 10}, {42, 11}, {43, 12},  // Forest and Hills
+        {248, 1}, {249, 2}, {250, 3}, {251, 4}, {252, 5}, {253, 6}, {254, 7}, {255, 8},                                 // Great Forest
+    };
     const auto it = known.find(map_by_day(area));
     return it == known.end() ? 0 : it->second;
 }

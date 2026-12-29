@@ -103,7 +103,8 @@ int main() {
             for (const GuildPack &p : with.packs.all) {
                 check(p.home != 0 || maps.insert(p.map).second, "two packs on a map");
                 check(with.time - p.at < pack::kLies + guild::kTick, "a pack lies too long");
-                check(p.map == 0 && map_of(p.area) == 0 && p.area == map_by_day(p.area) && p.area != hunt_maps()[0].camp, "a pack where no hunt was");
+                check(p.map >= 0 && map_of(p.area) == p.map && p.area == map_by_day(p.area) && p.area != hunt_maps()[static_cast<std::size_t>(p.map)].camp, "a pack where no hunt was");
+                check(area_number(p.area) > 0, "nobody can say which area");
                 check(!p.who.empty() && p.who.size() <= 4u, "nobody left it");
                 if (!seen.insert(p.at).second) continue;
                 ++left;
@@ -111,6 +112,11 @@ int main() {
                 const PackHolds h = pack_holds(p), again = pack_holds(p);
                 check(h.finder == again.finder && h.rest == again.rest, "its things change");
                 check(h.rest.size() == pack::kRest && std::none_of(h.finder.begin(), h.finder.end(), [](int i) { return i <= 0 || i >= 0x4ED || i == 0x80; }), "an empty pack");
+            }
+            if (k % 25 == 0) {   // with packs on several maps: all that anyone says of them fits (talk_of)
+                for (const GuildHunter &h : with.hunters) (void)talk_of(with, h.id);
+                (void)talk_of(with, 0);
+                (void)talk_of(with, -1);
             }
             if (k % 100 == 0) {
                 Guild back;
@@ -126,16 +132,28 @@ int main() {
         for (int k = 0; k < 20000; ++k) guild_pass(bits, 3, false, kQuiet);
         check(guild_write(once) == guild_write(bits), "it depends on how the time passes");
     }
-    std::printf("%.2f packs an hour are left in the snow\n", left / 3600.0);
-    check(areas.size() == 8u, "some area never has one");
+    std::printf("%.2f packs an hour are left, in %zu areas\n", left / 3600.0, areas.size());
+    std::set<int> maps_of;
+    for (const auto &[area, n] : areas) maps_of.insert(map_of(area));
+    check(maps_of.size() == hunt_maps().size(), "some map never has one");
+    check(areas.size() > 40u, "too few areas ever have one");
+    // Every area a hunt may end in has a number of its own, 1 and on, as painted.
+    for (const HuntMap &m : hunt_maps()) {
+        std::set<int> numbers;
+        for (const auto &[area, to] : m.links) check(area_number(area) > 0 && numbers.insert(area_number(area)).second, "two areas with one number, or none");
+        check(area_number(m.camp) == 0 && *numbers.rbegin() <= 12, "the camp has a number");
+    }
 
     // Brought home: told of only once the Elder knows, and paid to one who was there.
-    for (std::uint32_t seed = 20; seed < 32; ++seed) {
+    for (std::uint32_t seed = 20; seed < 41; ++seed) {   // each map in turn, one at a time
+        const int map = static_cast<int>((seed - 20u) % hunt_maps().size());
         Guild g = founded(seed, true);
+        g.packs.maps = 1u << map;
+        g.packs.chance = 100;
         std::set<std::pair<long long, bool>> done;
         for (int k = 0; k < 6000; ++k) {
             guild_pass(g, 200, false, kQuiet);
-            const GuildPack *lying = pack_on(g, 0);
+            const GuildPack *lying = pack_on(g, map);
             if (lying == nullptr || !done.insert({lying->at, lying->told != 0}).second) continue;
             const GuildPack was = *lying;
             Guild c = g;
@@ -146,7 +164,7 @@ int main() {
             }
             check(says(talk_of(c, -1), "had to leave a pack") == (was.told != 0), "the keeper knows too soon, or not at all");
             check((says(talk_of(c, 0), "left a pack") || says(talk_of(c, 0), "lost a pack")) == (was.told != 0), "the village knows too soon, or not at all");
-            check(pack_home(c, 0) && pack_on(c, 0) == nullptr && !pack_home(c, 0), "it is brought home twice");
+            check(pack_home(c, map) && pack_on(c, map) == nullptr && !pack_home(c, map), "it is brought home twice");
             ++homes;
             if (was.told == 0) {
                 ++early;
@@ -191,13 +209,13 @@ int main() {
                         const std::vector<std::string> lines = talk_of(d, h.id);
                         check(std::set<std::string>(lines.begin(), lines.end()).size() == lines.size(), what);
                         if (std::find(was.who.begin(), was.who.end(), h.id) == was.who.end()) continue;
-                        const bool lies = pack_on(d, 0) != nullptr;
+                        const bool lies = pack_on(d, map) != nullptr;
                         check(says(lines, "left another in the") == lies, what);
                         check(!lies || !says(lines, "earned it"), what);
                     }
                 };
                 twice("a second pack, and they are of two minds");
-                check(pack_home(d, 0), "the second one does not come home");
+                check(pack_home(d, map), "the second one does not come home");
                 twice("two packs home, and the thanks come twice");
                 for (const GuildHunter &h : d.hunters) check(!says(talk_of(d, h.id), "The rest is at the stall"), "the rest is said to be at the stall, but it was not laid out");
                 if (!died) {
@@ -230,8 +248,43 @@ int main() {
     std::printf("%d brought home, %d of them before the news, %d words for the dead\n", homes, early, mourned);
     check(homes > 100 && early > 10 && mourned > 0, "too few to tell");
 
+    // Two of one party's, on two maps, in either order; the second one in the list is home.
+    for (const bool newer : {false, true}) {
+        Guild g = founded(5, true);
+        g.packs.all.clear();
+        g.time = 100000;
+        GuildPack lies, home;
+        lies.party = home.party = g.parties.front().id;
+        for (const GuildHunter &h : g.hunters) if (h.party == lies.party) lies.who.push_back(h.id);
+        home.who = lies.who;
+        lies.map = 1; lies.area = 147; lies.seed = 11; lies.told = 95000;
+        home.map = 2; home.area = 112; home.seed = 13; home.told = 95000; home.home = 99000;
+        lies.at = newer ? 94000 : 92000;
+        home.at = 93000;
+        for (const bool first : {false, true}) {
+            g.packs.all = first ? std::vector<GuildPack>{home, lies} : std::vector<GuildPack>{lies, home};
+            const std::string where = "Desert, area 4";
+            check(says(talk_of(g, lies.who.front()), "now we've left another in the " + where) == newer && says(talk_of(g, lies.who.front()), "still lies in the " + where) != newer, "the packs in the wrong order");
+            check(says(talk_of(g, 0), "pack in the Desert") && says(talk_of(g, 0), "pack home"), "the village speaks of one only");
+            // Both home before the counter is laid out: the goods of both lie there.
+            Guild two = g;
+            check(pack_home(two, 1), "it does not come home");
+            market_lay_out(two, kGoods);
+            std::set<int> from;
+            for (const MarketLot &l : two.market.lots) if (market_of_a_pack(l)) from.insert(l.map);
+            check(from.size() == 2u, "the goods of one are lost");
+            // Then one comes home whose hunters are all gone: nobody sells it, and the others' goods stay.
+            const int lie = on_counter(two);
+            GuildPack nobody = home;
+            nobody.map = 3; nobody.area = 152; nobody.who = {9999}; nobody.home = nobody.at = two.time;
+            two.packs.all.push_back(nobody);
+            check(pack_lay_out(two, kGoods) && on_counter(two) == lie, "a pack of nobody's clears the counter");
+        }
+    }
     // It waits while the player is there, and the spot is that loss's own.
     Guild g = founded(9, true);
+    g.packs.maps = 1u;
+    g.packs.chance = 100;
     while (pack_on(g, 0) == nullptr) guild_pass(g, 10, false, kQuiet);
     const GuildPack p = *pack_on(g, 0);
     {

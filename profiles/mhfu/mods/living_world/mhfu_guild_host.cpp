@@ -69,6 +69,8 @@ void guild_take(const std::string *text, const std::string &read_from) {
         const char *seed = std::getenv("PSPRECOMP_MHFU_GUILD_SEED");
         guild_found(g_guild, seed != nullptr ? static_cast<std::uint32_t>(std::strtoul(seed, nullptr, 0)) : std::random_device{}(), {3, 2, 2, 2});
     }
+    // PSPRECOMP_MHFU_PACK_CHANCE=100 (test): how many of a hundred beaten parties leave a pack.
+    if (const char *chance = std::getenv("PSPRECOMP_MHFU_PACK_CHANCE"); chance != nullptr) g_guild.packs.chance = std::atoi(chance);
     // PSPRECOMP_MHFU_PACK="area,told[,x,y,z]" (test): the first party has just lost its pack there; told 1: the Elder knows.
     if (const char *text = std::getenv("PSPRECOMP_MHFU_PACK"); first && text != nullptr && g_guild.packs.on) {
         GuildPack p;

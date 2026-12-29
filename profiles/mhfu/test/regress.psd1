@@ -213,7 +213,7 @@
             FromSave = 'save_trained'
             Script   = '@pack_lost_buttons.txt'
             Walk     = '@field_party_walk.txt'
-            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_PACK_CHANCE = '100'; PSPRECOMP_MHFU_GUILD_SEED = '11'; PSPRECOMP_MHFU_SUMMON = '77'; PSPRECOMP_MHFU_SUMMON_IN = '99'
                           PSPRECOMP_MHFU_FIELD_PARTY = '0,99,1000,0,950'; PSPRECOMP_MHFU_FIELD_SKILL = '0'; PSPRECOMP_MHFU_FIELD_READ = '0'; PSPRECOMP_MHFU_FIELD_CLASS = '4' }
             ShotAt   = @(23900)
             Expect   = @('party 0 has lost to a low rank Giadrome in the Snowy Mountains: carted three times[\s\S]*party 0 leaves its pack at \(-?\d+, -?\d+, -?\d+\)')

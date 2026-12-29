@@ -443,9 +443,10 @@ The village's own shops, and the game's data, stay as they are.
 set takes 21 hunts of its monster (the median), the first piece about three. Hunters need three wins
 now. Whether that should be more is the owner's to say.
 
-## Milestone 06, fifth part: a pack left in the snow (2026-12-26)
+## Milestone 06, fifth part: a pack left behind (2026-12-26; every hunting map since 2026-12-29)
 
-**Behaviour.** Hunters carted for the third time in the Snowy Mountains leave their pack there. Once they
+**Behaviour.** One party in three that is carted for the third time leaves its pack there, whichever of the
+seven maps it hunts on, with things from that map in it. Once they
 have told the Elder, the village talks about it. It lies in the area where they fell: a sack with a bedroll, a horn,
 a pickaxe and a net, and it glints like what a monster drops. The player kneels at it, on a quest there or on a trip,
 and may take three things. Brought home, the rest is sold at the hunters' stall, and one
@@ -460,8 +461,8 @@ of them gets the money. It lies there for three hours; then nobody finds it any 
 | It is there on every trip of a session, not only the first | `pack_again` |
 | A hunt lost before the player's eyes leaves it where the last one fell | `pack_lost` |
 | Nothing is lost to a full pouch | by hand in the game: "Discard", and the thing is still in the pack |
-| A level place the player can reach, in every area | seen in seven of the eight; area 3 (stage 94) not visited |
-| No line says what the speaker cannot know, or what is not so | `pack_test` |
+| A level place the player can reach, in every area | Snowy Mountains: seen in seven of the eight. The six other maps: a tour of each: every area a hunt may end in, but those of the Desert it could not get to; four of Forest and Hills with the test warp. Brought home from one area of each map |
+| No line says what the speaker cannot know, or what is not so | `pack_test`; also with two packs of one party, on two maps |
 | Hunts and the counter go on as before without packs | `pack_test`: 60 guilds, the same results |
 
 ## Milestone 07, first part: "The One That Beat Us" (2026-12-26)

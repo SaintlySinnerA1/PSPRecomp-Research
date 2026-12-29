@@ -83,7 +83,10 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_PURSES=0` *(MHFU)* | The hunters live by the Guild's fee alone: no supplies, no carves sold, no deals between them, and what the player sells at the stall is gone (a control) |
 | `PSPRECOMP_MHFU_LANE_PRICES=0` *(MHFU)* | The Lower Lane's stalls ask the game's prices, whatever the hunters win or lose (a control) |
 | `PSPRECOMP_MHFU_PACKS=0` *(MHFU)* | Beaten hunters leave no pack behind (a control) |
-| `PSPRECOMP_MHFU_PACK="area,told[,x,y,z]"` *(MHFU, Living World)* | Test: the first party has just lost its pack in that area (92 to 100, the Snowy Mountains); told 1: the village knows. Without a place one is looked for as the player gets there. Logs `[pack]` |
+| `PSPRECOMP_MHFU_PACK="area,told[,x,y,z]"` *(MHFU, Living World)* | Test: the first party has just lost its pack in that area (the number of its stage by day, on any of the seven maps); told 1: the village knows. Without a place one is looked for as the player gets there. Logs `[pack]` |
+| `PSPRECOMP_MHFU_PACK_CHANCE=100` *(MHFU, Living World)* | Test: how many of a hundred beaten parties leave a pack (33) |
+| `PSPRECOMP_MHFU_PACK_TOUR=1` *(MHFU, Living World)* | Test, with `PSPRECOMP_MHFU_PACK`: the pack lies in whichever area the player comes to. With `PSPRECOMP_HUNT_ROAM=1` and a `PSPRECOMP_HUNT_KIND` nobody has, one run looks for a place in most areas of a map |
+| `PSPRECOMP_MHFU_VILLAGE_COUNTER=0` *(MHFU, Living World)* | At a stall a passer-by can be asked instead of its keeper, as before 2026-12-29 (a control) |
 | `PSPRECOMP_MHFU_WORLD_QUESTS=0` *(MHFU)* | Beaten hunters ask the player for nothing (a control). The test runner sets it; a scene that wants requests sets 1 |
 | `PSPRECOMP_MHFU_WORLD_QUEST="map,target[,1]"` *(MHFU, Living World)* | Test: the first party has just lost to that monster there and asks for help (map in `hunt_maps()`, target in `guild_targets()`, e.g. `1,4` the Monoblos in the Desert); 1: it lost one of its own. The character must have done the quest. Logs `[asks]` |
 | `PSPRECOMP_MHFU_ERRANDS=0` *(MHFU)* | The lane's keepers ask the player for nothing (a control). The test runner sets it; a scene that wants errands sets 1 |

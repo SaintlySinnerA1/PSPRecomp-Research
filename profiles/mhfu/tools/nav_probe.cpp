@@ -13,6 +13,8 @@
 // edge over 0 = bounds; BOUNDS_EDGE=<n> changes that limit to compare).
 // WALLS=1 adds the steep triangles of the wall mesh (*(0x09D19A90), same
 // layout); WALL_SKIP=<hex>,<hex> leaves wall triangles with those flags out.
+// Walls the player does not feel are left out (UNFELT=<hex>, upper half of the
+// flags; default 8004, the game adds 4000 at times; 0 = as before 2026-12-29).
 #include "nav/nav_grid.hpp"
 
 #include <algorithm>
@@ -111,6 +113,7 @@ int main(int argc, char **argv) {
         }
         std::cerr << "ivy: " << ivy << " triangles\n";
     }
+    const std::uint32_t unfelt = std::getenv("UNFELT") != nullptr ? static_cast<std::uint32_t>(std::strtoul(std::getenv("UNFELT"), nullptr, 16)) : 0x8004u;
     // Walls as Obstacles (the adapter's default; WALLS=1 adds them all as solid).
     const bool all_walls = std::getenv("WALLS") != nullptr && std::strcmp(std::getenv("WALLS"), "0") != 0;
     if (const std::uint32_t oh = dump.u32(0x09D19A90u) - 8u; !all_walls && dump.u32(oh) == 0x53544948u) {
@@ -118,7 +121,7 @@ int main(int argc, char **argv) {
         for (std::uint32_t r = dump.u32(oh + 0x24u); r + 56u <= oh + dump.u32(oh + 4u) && dump.has(r, 56u); r += 56u) {
             const float ny = dump.f32(r + 44u);
             const std::uint32_t fl = dump.u32(r) & 0x8000FFFFu;
-            if (ny >= 0.7f || fl == 0xA00u || fl == 0xA01u) continue;
+            if (ny >= 0.7f || fl == 0xA00u || fl == 0xA01u || ((dump.u32(r) >> 16u) & unfelt) != 0u) continue;
             host::CollisionTriangle t;
             for (int k = 0; k < 3; ++k) t.v[k] = {dump.f32(r + 4u + k * 12u), dump.f32(r + 8u + k * 12u), dump.f32(r + 12u + k * 12u)};
             t.normal = {dump.f32(r + 40u), ny, dump.f32(r + 48u)};
@@ -146,7 +149,7 @@ int main(int argc, char **argv) {
                 const float len = nx * nx + ny * ny + nz * nz;
                 if (!(len > 0.98f && len < 1.02f)) continue;
                 const std::uint32_t flags = dump.u32(r);
-                if (ny >= 0.7f || std::find(skip.begin(), skip.end(), flags) != skip.end()) continue;
+                if (ny >= 0.7f || ((flags >> 16u) & unfelt) != 0u || std::find(skip.begin(), skip.end(), flags) != skip.end()) continue;
                 host::CollisionTriangle t;
                 for (int k = 0; k < 3; ++k) t.v[k] = {dump.f32(r + 4u + k * 12u), dump.f32(r + 8u + k * 12u), dump.f32(r + 12u + k * 12u)};
                 t.normal = {nx, ny, nz};

@@ -748,6 +748,10 @@ public:
             const char *v = std::getenv("PSPRECOMP_MHFU_WALLS");
             return v != nullptr && std::strcmp(v, "0") != 0;
         }();
+        // Walls the player does not feel, by the upper half of their flags: the
+        // mask of the game's own mover (0x09C417E0; LEARNINGS 2026-12-29).
+        const std::uint32_t game = m.aot_load32(kGameSysPointer);
+        const std::uint32_t unfelt = 0x8004u | (in_ram(game) && (m.aot_load32(game + 0x6AF14u) & 2u) != 0u ? 0x4000u : 0u);
         // Ivy (wall flags 0xA00/0xA01, LEARNINGS 2026-12-10) is always passed
         // on, as Climbable: the grid links its foot to its top.
         if (const std::uint32_t hits = m.aot_load32(kWallHitsPointer) - 8u;
@@ -762,6 +766,7 @@ public:
                     std::memcpy(&flags, ram + offset, 4u);
                     std::memcpy(f, ram + offset + 4u, sizeof(f));
                     if (f[10] >= 0.7f) continue;  // walls only; floor comes from the floor mesh
+                    if (((flags >> 16u) & unfelt) != 0u) continue;
                     const bool ivy = (flags & 0x8000FFFFu) == 0xA00u || (flags & 0x8000FFFFu) == 0xA01u;  // not the side caps
                     host::CollisionTriangle w;
                     // Without PSPRECOMP_MHFU_WALLS=1 the walls come in as

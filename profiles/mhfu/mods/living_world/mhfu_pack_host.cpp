@@ -75,6 +75,7 @@ struct Trip {   // what this quest has seen of it
     int next{0}, got{0};
     int uses{0}, had{0}, asked{0};          // of the point, of the thing in the pouch, vblanks the answer is waited for
     bool wrong{false};                      // no place for it in this quest's file
+    bool nowhere{false};                    // and none in this area: asked again when the player comes back to it
     bool settled{false};                    // it is known whether it came home
 } g_trip;
 std::uint32_t g_block = 0u;                 // the lists, the points, the node: ours, kept for good
@@ -85,7 +86,7 @@ int g_area = -1;
 float g_at[3]{}, g_turn = 0.0f;
 unsigned g_frames = 0u;
 
-struct Search { std::uint64_t revision{0}; bool there{false}; host::Vec3 at{}; std::size_t of{0}; };
+struct Search { std::uint64_t revision{0}; bool there{false}; host::Vec3 at{}; std::size_t of{0}; int look{0}; };
 std::future<Search> g_search;
 long long g_searched = -1;
 std::array<int, pack::kTakes> g_found{};    // on the last trip, to say what is left of it at home
@@ -311,38 +312,65 @@ void look_for_place(const WorldFrame &f, const GuildPack &p) {
     g_search = std::async(std::launch::async, [triangles = std::move(triangles), marks = std::move(marks), points = std::move(points), from, revision, seed = p.seed] {
         Search out;
         out.revision = revision;
-        host::nav::NavGrid grid;
-        host::nav::Settings how;   // as the hunters' own (mhfu_field.cpp)
-        how.agent_radius = 60.0f;
-        how.climb = 320.0f;
-        how.drop = 1500.0f;
-        grid.build(triangles, how);
-        std::vector<host::Vec3> good;
-        std::vector<Point> about = points;
-        if (about.empty()) about.push_back({from, 800.0f});
-        for (const Point &p : about)
-            for (int k = 0; k < 32; ++k) {
-                const float a = static_cast<float>(k) * 6.2831853f / 16.0f, d = p.r + (k < 16 ? 200.0f : 420.0f);
-                host::Vec3 at{};
-                if (!grid.snap({p.at.x + d * std::sin(a), p.at.y, p.at.z + d * std::cos(a)}, 120.0f, at)) continue;
-                const auto near = [&](const host::Vec3 &o, float room) { return std::hypot(o.x - at.x, o.z - at.z) < room; };
-                if (near(from, 500.0f) || std::any_of(points.begin(), points.end(), [&](const Point &o) { return near(o.at, o.r + kReach); })) continue;
-                if (std::any_of(marks.begin(), marks.end(), [&](const host::Landmark &l) { return near(l.position, 450.0f); })) continue;
-                bool level = true;
-                for (int s = 0; s < 8 && level; ++s) {
-                    host::Vec3 by{};
-                    const float b = static_cast<float>(s) * 0.7853982f;
-                    level = grid.snap({at.x + 80.0f * std::sin(b), at.y, at.z + 80.0f * std::cos(b)}, 10.0f, by) && std::fabs(by.y - at.y) < 14.0f;
+        // First with every wall there is and no ledge, up or down. As a rule the long walls are left out (they can
+        // close a narrow way), and a pack lay behind one in the Volcano; and in the Forest one lay past a ledge
+        // that looks like one to climb and is not. Then with ledges, and last as a rule.
+        for (int look = 1; look <= 3; ++look) {
+            host::nav::Settings how;   // as the hunters' own (mhfu_field.cpp)
+            how.agent_radius = 60.0f;
+            how.climb = look == 1 ? 0.0f : 320.0f;
+            how.drop = look == 1 ? 0.0f : 1500.0f;   // the grid drops through walls (nav_grid.cpp, step 5)
+            if (look <= 2) how.obstacle_max_extent = 1e30f;
+            host::nav::NavGrid grid;
+            grid.build(triangles, how);
+            const auto way = [&](const host::Vec3 &a, const host::Vec3 &b) {   // how far to walk, < 0: no way
+                std::vector<host::Vec3> path;
+                if (!grid.find_path(a, b, path)) return -1.0f;
+                float length = 0.0f;
+                host::Vec3 at = a;
+                for (const host::Vec3 &p : path) { length += std::hypot(p.x - at.x, p.z - at.z); at = p; }
+                return length;
+            };
+            struct Spot { host::Vec3 at; bool beside; };   // beside: a few steps from where people gather
+            std::vector<Spot> good;
+            std::vector<Point> about = points;
+            if (about.empty()) about.push_back({from, 800.0f});
+            for (const Point &p : about) {
+                // A plant, which one stands before. (The wide ones are ore, in a wall, with a wrong side.)
+                host::Vec3 stand{};
+                const bool plant = !points.empty() && p.r <= 250.0f && grid.snap(p.at, 200.0f, stand) && std::fabs(stand.y - p.at.y) < 100.0f;
+                for (int k = 0; k < 32; ++k) {
+                    const float a = static_cast<float>(k) * 6.2831853f / 16.0f, d = p.r + (k < 16 ? 200.0f : 420.0f);
+                    host::Vec3 at{};
+                    if (!grid.snap({p.at.x + d * std::sin(a), p.at.y, p.at.z + d * std::cos(a)}, 120.0f, at)) continue;
+                    const auto near = [&](const host::Vec3 &o, float room) { return std::hypot(o.x - at.x, o.z - at.z) < room; };
+                    if (near(from, 500.0f) || std::any_of(points.begin(), points.end(), [&](const Point &o) { return near(o.at, o.r + kReach); })) continue;
+                    if (std::any_of(marks.begin(), marks.end(), [&](const host::Landmark &l) { return near(l.position, 450.0f); })) continue;
+                    bool level = true;
+                    for (int s = 0; s < 8 && level; ++s) {
+                        host::Vec3 by{};
+                        const float b = static_cast<float>(s) * 0.7853982f;
+                        level = grid.snap({at.x + 80.0f * std::sin(b), at.y, at.z + 80.0f * std::cos(b)}, 10.0f, by) && std::fabs(by.y - at.y) < 14.0f;
+                    }
+                    if (!level) continue;
+                    const float walk = plant ? way(stand, at) : -1.0f;
+                    good.push_back({at, walk >= 0.0f && walk < d + 250.0f});
                 }
-                if (level) good.push_back(at);
             }
-        // The first the player can reach, from one the seed names.
-        for (std::size_t k = 0; k < good.size() && !out.there; ++k) {
-            const host::Vec3 &at = good[(seed / 7u + k) % good.size()];
-            std::vector<host::Vec3> path;
-            if (grid.find_path(from, at, path)) { out.there = true; out.at = at; }
+            // The first the player can reach, from one the seed names, beside a plant if there is one: in the
+            // Forest one lay in a pocket between two of them. In some areas the way in on
+            // one side does not lead to the rest of it (a ledge): then one by another way in or out.
+            std::vector<host::Vec3> starts{from};
+            for (const host::Landmark &l : marks)
+                if (host::Vec3 at{}; l.kind == host::Landmark::Kind::Exit && grid.snap(l.position, 400.0f, at)) starts.push_back(at);
+            for (const bool beside : {true, false})
+                for (const host::Vec3 &start : starts)
+                    for (std::size_t k = 0; k < good.size() && !out.there; ++k)
+                        if (const Spot &s = good[(seed / 7u + k) % good.size()]; s.beside == beside && way(start, s.at) >= 0.0f) { out.there = true; out.at = s.at; }
+            out.of = good.size();
+            out.look = look;
+            if (out.there) break;
         }
-        out.of = good.size();
         return out;
     });
 }
@@ -407,10 +435,25 @@ void pack_vblank(Runtime &rt, const WorldFrame &f) {
         return;
     }
     if (!g_hooked) hook_all(rt);
-    if (f.area != g_area) { g_area = f.area; g_here = 0; }
+    if (f.area != g_area) {
+        g_area = f.area;
+        g_here = 0;
+        g_trip.nowhere = false;
+    }
     ++g_here;
     g_trip.on = true;
     g_trip.map = g->packs.player_map = map;
+    // PSPRECOMP_MHFU_PACK_TOUR=1 (test, with PSPRECOMP_MHFU_PACK): it lies in whichever area the player comes to.
+    static const bool tour = [] { const char *t = std::getenv("PSPRECOMP_MHFU_PACK_TOUR"); return t != nullptr && *t == '1'; }();
+    if (tour && g_here == 1 && !g_search.valid() && hunt_maps()[static_cast<std::size_t>(map)].camp != map_by_day(f.area))
+        for (GuildPack &o : g->packs.all)
+            if (o.map == map && o.home == 0 && o.area != map_by_day(f.area)) {
+                o.area = map_by_day(f.area);
+                o.placed = false;
+                ++o.at;
+                take_out(m);
+                g_trip.wrong = false;
+            }
     const GuildPack *p = world_region() == 0 ? pack_on(*g, map) : nullptr;
     if (p == nullptr || g_trip.wrong) { g_shown = false; if (put_in(m)) storef(m, points_at() + 0xCu, 0.0f); return; }
     if (g_trip.settled) return;   // the quest is over
@@ -444,12 +487,12 @@ void pack_vblank(Runtime &rt, const WorldFrame &f) {
     } else if (g_search.valid()) {
         if (g_search.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
         const Search found = g_search.get();
-        std::fprintf(stderr, "[pack] a place in area %d: %s of %zu\n", f.area, found.there ? "one" : "none", found.of);
+        std::fprintf(stderr, "[pack] a place in area %d: %s of %zu (look %d)\n", f.area, found.there ? "one" : "none", found.of, found.look);
         if (g_searched != p->at || !here) return;
-        if (!found.there) { g_trip.wrong = true; return; }
+        if (!found.there) { g_trip.nowhere = true; return; }
         if (pack_place(*g, p->party, p->at, f.area, static_cast<int>(found.at.x), static_cast<int>(found.at.y), static_cast<int>(found.at.z)))
             guild_note()("the pack in area " + std::to_string(p->area) + " lies at (" + std::to_string(p->x) + ", " + std::to_string(p->y) + ", " + std::to_string(p->z) + ")");
-    } else if (here && g_here > 60) look_for_place(f, *p);
+    } else if (here && g_here > 60 && !g_trip.nowhere) look_for_place(f, *p);
 }
 
 }  // namespace mhfu
