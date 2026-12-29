@@ -61,6 +61,10 @@ sides had to be built, from the game's own walls, roofs and rock.
 Hunters of the village go on hunts of their own. On these runs a test switch put
 a party on the player's map, where that monster lives; the fights play out by themselves.
 
+![Village hunters on their way through Forest and Hills and the Desert](evidence/video/hunters_exploring.webp)
+
+On the way they stop where something grows, gather, and wait for each other.
+
 | | |
 |---|---|
 | ![Village hunters and a Tigrex on the snowy peak](evidence/video/hunt_tigrex.webp) | ![Village hunters and a Blangonga with its pack](evidence/video/hunt_blangonga.webp) |
