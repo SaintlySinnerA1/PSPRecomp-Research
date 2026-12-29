@@ -175,22 +175,22 @@ PSPRECOMP_MAX_DISPATCHES	host/platform/main.cpp:105	profiles/vcs/host/main.cpp
 PSPRECOMP_MHFU_AIM_LOG	profiles/mhfu/host/mhfu_adapter.cpp:342		
 PSPRECOMP_MHFU_ATTACKS_TO_VIEW	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:963		
 PSPRECOMP_MHFU_BACKS_FADE	profiles/mhfu/host/mhfu_map_look.cpp:618		
-PSPRECOMP_MHFU_BETWEEN	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1608		(2 is the check)
+PSPRECOMP_MHFU_BETWEEN	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1638		(2 is the check)
 PSPRECOMP_MHFU_BOX	profiles/mhfu/host/mhfu_adapter.cpp:1078		
 PSPRECOMP_MHFU_BOX_MOUSE	profiles/mhfu/host/mhfu_adapter.cpp:184		PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
 PSPRECOMP_MHFU_CAMERA_AIM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:588		
 PSPRECOMP_MHFU_CAMERA_DISTANCE	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:977		
-PSPRECOMP_MHFU_CAMERA_EASE_OUT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1124		
+PSPRECOMP_MHFU_CAMERA_EASE_OUT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1154		
 PSPRECOMP_MHFU_CAMERA_FOLLOW	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:245		
 PSPRECOMP_MHFU_CAMERA_FOV	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:971		
-PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1019		
-PSPRECOMP_MHFU_CAMERA_LATE	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1406		
-PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1078		
+PSPRECOMP_MHFU_CAMERA_HOLD	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1049		
+PSPRECOMP_MHFU_CAMERA_LATE	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1436		
+PSPRECOMP_MHFU_CAMERA_LOG	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1108		
 PSPRECOMP_MHFU_CAMERA_SMOOTH	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:233		
-PSPRECOMP_MHFU_CAMERA_SOFT_WALLS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1092		
+PSPRECOMP_MHFU_CAMERA_SOFT_WALLS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1122		
 PSPRECOMP_MHFU_CAMERA_SPRINT	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:981		
-PSPRECOMP_MHFU_CAMERA_ZONES	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1261		
-PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:2086		
+PSPRECOMP_MHFU_CAMERA_ZONES	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:1291		
+PSPRECOMP_MHFU_CAMERA_ZOOM	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:2116		
 PSPRECOMP_MHFU_CAPTURES	profiles/mhfu/mods/living_world/mhfu_world.cpp:871		
 PSPRECOMP_MHFU_CONTROLS	profiles/mhfu/host/mhfu_mods_rules.cpp:22	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp profiles/mhfu/tests/mods_test.cpp	
 PSPRECOMP_MHFU_CONTROLS_LOG	profiles/mhfu/host/mhfu_adapter.cpp:1224	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp	
@@ -200,25 +200,25 @@ PSPRECOMP_MHFU_ERRAND	profiles/mhfu/mods/living_world/mhfu_shelf.cpp:358
 PSPRECOMP_MHFU_ERRANDS	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:64		PSPRECOMP_MHFU_ERRANDS=0: the lane's keepers ask the player for nothing (a control).
 PSPRECOMP_MHFU_FADE	profiles/mhfu/mods/modern_controls/mhfu_controls.cpp:987		
 PSPRECOMP_MHFU_FARM_ORBIT	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:201		
-PSPRECOMP_MHFU_FIELD_AGAIN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1798		
-PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/mods/living_world/mhfu_field.cpp:1267		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
-PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/mods/living_world/mhfu_field.cpp:783		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
-PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/mods/living_world/mhfu_field.cpp:1734		test
-PSPRECOMP_MHFU_FIELD_END	profiles/mhfu/mods/living_world/mhfu_field.cpp:2136		
-PSPRECOMP_MHFU_FIELD_HANDS	profiles/mhfu/mods/living_world/mhfu_field.cpp:473		
-PSPRECOMP_MHFU_FIELD_HUNTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:847		
-PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/mods/living_world/mhfu_field.cpp:555		
-PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/mods/living_world/mhfu_field.cpp:452		
-PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/mods/living_world/mhfu_field.cpp:1984		
-PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/mods/living_world/mhfu_field.cpp:1771		
-PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/mods/living_world/mhfu_field.cpp:1027		
-PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1208		
-PSPRECOMP_MHFU_FIELD_SAFE	profiles/mhfu/mods/living_world/mhfu_field.cpp:535		
-PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/mods/living_world/mhfu_field.cpp:2246		0: a control
-PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:2024		
-PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/mods/living_world/mhfu_field.cpp:1237		
-PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/mods/living_world/mhfu_field.cpp:1818		
-PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/mods/living_world/mhfu_field.cpp:1930		
+PSPRECOMP_MHFU_FIELD_AGAIN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1808		
+PSPRECOMP_MHFU_FIELD_BOOK	profiles/mhfu/mods/living_world/mhfu_field.cpp:1274		PSPRECOMP_MHFU_FIELD_BOOK=0 (test): they begin with nothing and learn it all.
+PSPRECOMP_MHFU_FIELD_CLASS	profiles/mhfu/mods/living_world/mhfu_field.cpp:785		PSPRECOMP_MHFU_FIELD_CLASS="10,1,5" (test): these classes in turn.
+PSPRECOMP_MHFU_FIELD_DOOR	profiles/mhfu/mods/living_world/mhfu_field.cpp:1744		test
+PSPRECOMP_MHFU_FIELD_END	profiles/mhfu/mods/living_world/mhfu_field.cpp:2162		
+PSPRECOMP_MHFU_FIELD_HANDS	profiles/mhfu/mods/living_world/mhfu_field.cpp:475		
+PSPRECOMP_MHFU_FIELD_HUNTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:849		
+PSPRECOMP_MHFU_FIELD_LEDGE	profiles/mhfu/mods/living_world/mhfu_field.cpp:557		
+PSPRECOMP_MHFU_FIELD_LOG	profiles/mhfu/mods/living_world/mhfu_field.cpp:454		
+PSPRECOMP_MHFU_FIELD_MOVES	profiles/mhfu/mods/living_world/mhfu_field.cpp:1995		
+PSPRECOMP_MHFU_FIELD_PARTY	profiles/mhfu/mods/living_world/mhfu_field.cpp:1781		
+PSPRECOMP_MHFU_FIELD_READ	profiles/mhfu/mods/living_world/mhfu_field.cpp:1029		
+PSPRECOMP_MHFU_FIELD_RUN	profiles/mhfu/mods/living_world/mhfu_field.cpp:1215		
+PSPRECOMP_MHFU_FIELD_SAFE	profiles/mhfu/mods/living_world/mhfu_field.cpp:537		
+PSPRECOMP_MHFU_FIELD_SEEN	profiles/mhfu/mods/living_world/mhfu_field.cpp:2272		0: a control
+PSPRECOMP_MHFU_FIELD_SHOTS	profiles/mhfu/mods/living_world/mhfu_field.cpp:2035		
+PSPRECOMP_MHFU_FIELD_SKILL	profiles/mhfu/mods/living_world/mhfu_field.cpp:1244		
+PSPRECOMP_MHFU_FIELD_TEST	profiles/mhfu/mods/living_world/mhfu_field.cpp:1828		
+PSPRECOMP_MHFU_FIELD_WATCH	profiles/mhfu/mods/living_world/mhfu_field.cpp:1941		
 PSPRECOMP_MHFU_FIELD_WEAPON	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:294		
 PSPRECOMP_MHFU_FIRES	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:168		PSPRECOMP_MHFU_FIRES=strength[:flicker]: the light of flames and lamps, in every place.
 PSPRECOMP_MHFU_GEAR	profiles/mhfu/host/mhfu_adapter.cpp:877		
@@ -234,7 +234,7 @@ PSPRECOMP_MHFU_HALL_ARRIVE	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:753
 PSPRECOMP_MHFU_HALL_CROWD	profiles/mhfu/mods/living_world/mhfu_village.cpp:889		
 PSPRECOMP_MHFU_HALL_ROOM	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_HALL_SEATS	profiles/mhfu/mods/living_world/mhfu_canteen.cpp:652		PSPRECOMP_MHFU_HALL_SEATS=0: the player's seats stay at the hall's own table, taken or not (a control).
-PSPRECOMP_MHFU_HIDE_PLAYER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:935		
+PSPRECOMP_MHFU_HIDE_PLAYER	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:965		
 PSPRECOMP_MHFU_HUNTER_DUMP	profiles/mhfu/host/mhfu_adapter.cpp:1293		
 PSPRECOMP_MHFU_HUNTER_HP	profiles/mhfu/host/mhfu_adapter.cpp:1356		
 PSPRECOMP_MHFU_ITEM_BAR	profiles/mhfu/mods/modern_controls/mhfu_item_bar.cpp:37		PSPRECOMP_MHFU_ITEM_BAR=0: the wheel presses L and circle, 1 to 4 do nothing.
@@ -282,7 +282,7 @@ PSPRECOMP_MHFU_SUMMON_AFTER	profiles/mhfu/host/mhfu_adapter.cpp:1400		=vblanks i
 PSPRECOMP_MHFU_SUMMON_AT	profiles/mhfu/host/mhfu_adapter.cpp:1428		
 PSPRECOMP_MHFU_SUMMON_IN	profiles/mhfu/host/mhfu_adapter.cpp:1399		=area: only there
 PSPRECOMP_MHFU_SUN	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:174		PSPRECOMP_MHFU_SUN=strength[:all]: the shadows of the sun, where there is one, or in every place.
-PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:750		
+PSPRECOMP_MHFU_VIEWS	profiles/mhfu/mods/modern_controls/mhfu_camera.cpp:752		
 PSPRECOMP_MHFU_VILLAGE	profiles/mhfu/host/mhfu_mods_rules.cpp:19	profiles/mhfu/mods/living_world/mhfu_canteen.cpp profiles/mhfu/mods/living_world/mhfu_village.cpp profiles/mhfu/tests/mods_test.cpp	The hunters on a quest and the guild's list come with the first.
 PSPRECOMP_MHFU_VILLAGE_ADD	profiles/mhfu/mods/living_world/mhfu_village.cpp:229		
 PSPRECOMP_MHFU_VILLAGE_APART	profiles/mhfu/mods/living_world/mhfu_village.cpp:3370		
@@ -320,7 +320,7 @@ PSPRECOMP_MHFU_VILLAGE_WARDROBE	profiles/mhfu/mods/living_world/mhfu_bodies.cpp:
 PSPRECOMP_MHFU_WALLS	profiles/mhfu/host/mhfu_adapter.cpp:748		
 PSPRECOMP_MHFU_WLAN_ON	profiles/mhfu/host/mhfu_hle.cpp:273		
 PSPRECOMP_MHFU_WORLD_ECOLOGY	profiles/mhfu/mods/living_world/mhfu_world.cpp:663		
-PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/mods/living_world/mhfu_field.cpp:2066		
+PSPRECOMP_MHFU_WORLD_FIELD	profiles/mhfu/mods/living_world/mhfu_field.cpp:2077		
 PSPRECOMP_MHFU_WORLD_FRESH	profiles/mhfu/mods/living_world/mhfu_slots.cpp:99		PSPRECOMP_MHFU_WORLD_FRESH=1: nothing is read, every character begins with a new world.
 PSPRECOMP_MHFU_WORLD_GUILD	profiles/mhfu/mods/living_world/mhfu_guild_host.cpp:172		
 PSPRECOMP_MHFU_WORLD_HIDE_AREA	profiles/mhfu/mods/living_world/mhfu_world.cpp:706		

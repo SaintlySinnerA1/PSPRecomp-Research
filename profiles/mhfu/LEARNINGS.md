@@ -5445,7 +5445,7 @@ MHFU 38/38 (sweep tag lane1).
   shield made the draw look for a shield (guest error at 0x00000150).
 - **Common motions, by filming them** (id and id + 100 are the two halves of a
   body): 1 idle, 3 run, 201 stagger, 208 thrown on the back, 216 up again, 402
-  drink, 620/622 cheer. With the weapon: 1001 ready, 1004 run, 1400s attacks.
+  a meal, 406 then 407 a potion (402 was read as drinking until 2026-12-28), 620/622 cheer. With the weapon: 1001 ready, 1004 run, 1400s attacks.
   Bit 0x8 of +0x410 is "drawn". The player runs at 8.0 a vblank.
 - **How a monster sees hunters.** It asks 0x088DCEBC(list, number) for four of them
   each step and keeps distance, angle and seen at +0x658, +0x698, +0x6D8.
@@ -7005,3 +7005,12 @@ The Farm (stage046) is an island in a lake, and its fixed cameras look north. Tu
 
 - The owner found the fights from above "not cool enough". `V face far down side turn` puts the camera low behind the hunters, looking past them at the monster, with springs. Five settings in turn, 5 seconds each, over a whole fight; the best moments are cut from that.
 - **A hunter who blinked in the film** was our switch, not the game: whatever stood within 40 of the hidden player's feet was moved away with his round shadow, parts of a fighting hunter too. A log of the matrices caught there told them apart: a body's has size 1, a shadow's its model's (thousands). Only the second kind goes now.
+
+## Potions, and films in 1080p (2026-12-28)
+
+- **Hunters of the village rubbed their bellies in a fight.** The owner saw it in the film. Motion 402 is what follows a meal, not a drink. The player's potion is 406 for 82 vblanks, then 407 for 130, and it heals at the change. Ours do the same now, at the same moment.
+- **The green light and its glints** come from 0x09C60DA0 (hunter, 0, which, bone, 0; size in f12). The potion calls it from 0x09AAC8A0 with which = 0, bone 10, size 4.0; 1, 2, 3, 5, 6, 7 and 9 are other items' lights. It takes any hunter object, ours too. Seen beside the player drinking in the same picture: the same rings.
+- **A fight filmed before a fix has the fault still in it.** The first hunt in the trailer was older than the repair of `PSPRECOMP_MHFU_HIDE_PLAYER`, and its hunters blinked. The other two had been filmed again, that one had not.
+- **The picture's size for a film** comes only from the settings file: `PSPRECOMP_CONFIG` names one with `InternalScale=4` (1920 x 1088, cropped by 8 lines). `PSPRECOMP_INTERNAL_WIDTH` and `_HEIGHT` change nothing in the renderer.
+- **The same script does not give the same hunt twice** (music and other threads move its luck), so a moment seen in a first run is not there in the second. Film the whole fight, cut afterwards. A minute of 1920 x 1088 pictures is 11 GB: make them into video a hundred at a time while the game runs.
+- `V drink far down side` in a views file cuts to whoever drinks, their monster behind them, and back. Its first version left the picture at 0, 0, 0 while nobody drank; two fights were filmed black before anyone looked.

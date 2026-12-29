@@ -81,15 +81,17 @@ constexpr std::uint32_t kObjBones = 0x190u, kBoneSize = 592u, kBoneMatrix = 0xD0
 // What a hunter's blow leaves on a monster (0x09C43558). Its own step (0x09A82CA0)
 // then takes the parts' damage off its health, and flinches or breaks by it.
 constexpr std::uint32_t kObjPartDamage = 0x3B8u, kObjHitBy = 0x3CAu, kObjWasHit = 0x285u, kObjHitPart = 0x286u, kObjLastBlow = 0x2F0u;
+// (hunter, 0, which, bone, 0; f12 its size): the light round one who has drunk; 0 is the potion's green.
+constexpr std::uint32_t kDrinkGlow = 0x09C60DA0u;
 constexpr std::uint32_t kBloodAt = 0x09C7BCA8u, kBloodFrom = 0x09C7B688u;   // (monster, place, 2 or 5, how much, kind, 1, size); (monster, bone, 0, how much, place, 1, size)
 
 float loadf(const GuestMemory &m, std::uint32_t a) { return std::bit_cast<float>(m.load32(a)); }
 void storef(GuestMemory &m, std::uint32_t a, float v) { m.store32(a, std::bit_cast<std::uint32_t>(v)); }
 
 // The common motions, as filmed one by one (LEARNINGS, 2026-12-22).
-constexpr int kIdle = 1, kRun = 3, kStagger = 201, kThrown = 208, kGetUp = 216, kDrink = 402, kCheers = 622;
+constexpr int kIdle = 1, kRun = 3, kStagger = 201, kThrown = 208, kGetUp = 216, kDrink = 406, kDrunk = 407, kCheers = 622;
 constexpr int kReady = 1001, kRunDrawn = 1004;
-constexpr int kStaggerFor = 26, kThrownFor = 52, kGetUpFor = 76, kDrinkFor = 196;
+constexpr int kStaggerFor = 26, kThrownFor = 52, kGetUpFor = 76, kDrinkFor = 82, kDrunkFor = 130;   // as the player's potion (402 is a meal, and the hand on the belly)
 
 struct Swing { int motion, length; };
 struct Weapon { int kind; float reach; std::array<Swing, 4> swings; int clip = 0; };   // clip: how many shots before it reloads (a bow: before it moves)
@@ -1200,6 +1202,11 @@ void strike(psprecomp::Runtime &rt, FieldHunter &h, PartyHere &here, const Guild
     call_game_f(rt, kBloodAt, {here.monster, where, 2u, 2u, 1u, 1u}, {0.8f});
 }
 
+// The potion's green light and its glints, as round the player (from 0x09AAC8A0).
+void drink_glow(psprecomp::Runtime &rt, const FieldHunter &h) {
+    if (rt.function_at(kDrinkGlow) != nullptr) call_game_f(rt, kDrinkGlow, {h.body.obj, 0u, 0u, 10u, 0u}, {4.0f});
+}
+
 // PSPRECOMP_MHFU_FIELD_RUN="x,y,z;x,y,z" (test): instead of fighting they run
 // from one place to the next and round again (over a ledge, say).
 const std::vector<host::Vec3> &run_between() {
@@ -1669,10 +1676,13 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             play(h, kDrink);
             break;
         case Do::Drink:
-            if (h.t < kDrinkFor) break;
-            if (o->potions > 0) { --o->potions; o->health = std::min(guild::kFull, o->health + 350); }
-            std::fprintf(stderr, "[field] vblank %lld: hunter %d drank, health %d\n", g_vblank, h.guild, o->health);
-            start(h, Do::Come);
+            if (h.t == kDrinkFor) {
+                if (o->potions > 0) { --o->potions; o->health = std::min(guild::kFull, o->health + 350); }
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d drank, health %d\n", g_vblank, h.guild, o->health);
+                play(h, kDrunk);
+                drink_glow(rt, h);
+            }
+            if (h.t >= kDrinkFor + kDrunkFor) start(h, Do::Come);
             break;
         case Do::Cheer:
             if (h.t >= h.wait && weapon(h, false, Do::Cheer)) break;
@@ -1842,6 +1852,7 @@ void test_poses(psprecomp::Runtime &rt, const WorldFrame &f) {
         for (int k = 1; h.play_every > 0 && g_vblank % h.play_every == 0 && k < 100; ++k) {
             const int next = h.motion / 100 * 100 + (h.motion + k) % 100;
             if (call_game(rt, kMotionData, {h.body.obj, static_cast<std::uint32_t>(next)}) == 0u) continue;
+            if (h.motion == kDrink && next == kDrunk) drink_glow(rt, h);
             h.motion = next;
             std::fprintf(stderr, "[field] vblank %lld: class %d plays %d\n", g_vblank, m.load8(h.body.obj + kObjKind), next);
             break;
@@ -2107,6 +2118,21 @@ bool field_sides(const GuestMemory &m, float monster[3], float hunters[3]) {
         return true;
     }
     return false;
+}
+
+int field_drinker(const GuestMemory &m, float hunter[3], float monster[3]) {
+    static int whose = 0;
+    const auto drinks = [](const FieldHunter &h) { return h.doing == Do::Drink; };
+    const FieldHunter *one = nullptr;
+    for (const FieldHunter &h : g_here) if (drinks(h) && (one == nullptr || h.guild == whose)) one = &h;
+    whose = one != nullptr ? one->guild : 0;
+    for (const PartyHere &p : g_parties) {
+        if (one == nullptr || p.party != one->party || p.monster == 0u) continue;
+        hunter[0] = one->x; hunter[1] = one->y; hunter[2] = one->z;
+        for (std::uint32_t k = 0u; k < 3u; ++k) monster[k] = loadf(m, p.monster + kObjAt + 4u * k);
+        return whose;
+    }
+    return 0;
 }
 
 bool field_blocked(const float from[3], const float to[3]) { return g_ground.blocked({from[0], from[1], from[2]}, {to[0], to[1], to[2]}); }

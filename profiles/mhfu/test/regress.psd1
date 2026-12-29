@@ -311,7 +311,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '15,251,1000,14'; PSPRECOMP_MHFU_FIELD_LOG = '60'
                           PSPRECOMP_HUNT = '10200'; PSPRECOMP_HUNT_KIND = '82'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(16000, 20000, 24000, 28000)
-            Expect   = @('with no quest: Great Forest \(quest 11005 underneath\)', 'party 0 is on this map, after a[n]? high rank Hypnocatrice in the Great Forest', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d')
+            Expect   = @('with no quest: Great Forest \(quest 11005 underneath\)', 'party 0 is on this map, after a[n]? high rank Hypnocatrice in the Great Forest', 'monster is party 0''s: health \d+ of \d+', 'party 0 in area \d+, 3 of them, fighting', 'strikes for \d+ at part \d', 'hunter \d+ drank, health \d+')
             Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         }

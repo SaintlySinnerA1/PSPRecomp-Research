@@ -60,8 +60,8 @@ a party on the player's map, where that monster lives; the fights play out by th
 | | |
 |---|---|
 | ![Village hunters and a Tigrex on the snowy peak](evidence/video/hunt_tigrex.webp) | ![Village hunters and a Blangonga with its pack](evidence/video/hunt_blangonga.webp) |
-| A Tigrex roars, charges and is held, by night on the peak of the Snowy Mountains | A Blangonga throws ice, leaps and is met with lances |
-| ![Village hunters and a Hypnocatrice, from above](evidence/video/hunt_forest.webp) | ![Village hunters and a Giadrome, from above](evidence/video/hunt_mountains.webp) |
+| A Tigrex by night on the peak of the Snowy Mountains; one hunter drinks a potion right before it | A Blangonga and its pack; at the end a hunter heals, with the light a potion gives |
+| ![Village hunters and a Hypnocatrice, close up](evidence/video/hunt_forest.webp) | ![Village hunters and a Giadrome, from above](evidence/video/hunt_mountains.webp) |
 | After a Hypnocatrice in the Great Forest | Against a Giadrome in the Snowy Mountains |
 | ![Two hunters of the mod and the player under a Tigrex](evidence/mhfu/field_tigrex.jpg) | ![Three hunters of the mod and a Hypnocatrice in the Great Forest](evidence/mhfu/field_hypnoc.jpg) |
 | After a Tigrex, at night on the peak | The same forest hunt a few seconds later: it comes down on them |

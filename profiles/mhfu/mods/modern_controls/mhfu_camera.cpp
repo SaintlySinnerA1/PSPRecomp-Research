@@ -740,10 +740,12 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // yaw turn" hangs over a party's fight (field_middle) and goes with it: so far
 // off, looking down so many degrees, from that side, turning so many a second.
 // "from face far down side turn" stands behind the hunters and looks at their
-// monster past them: so far behind, so many degrees to a side. Only what is drawn
+// monster past them: so far behind, so many degrees to a side. "from drink far
+// down side" cuts to whoever drinks a potion from then on, their monster behind
+// them, and back when they are done. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, drink = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -755,9 +757,10 @@ const std::vector<TestView> &test_views() {
             TestView v;
             if (!(in >> v.from)) continue;
             const std::streampos numbers = in.tellg();
-            if (std::string word; in >> word && (word == "follow" || word == "face")) {
+            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "drink")) {
+                v.drink = word == "drink";
                 v.face = word == "face";
-                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2] >> v.to[0]);
+                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || in >> v.to[0]);
                 out.push_back(v);
                 continue;
             }
@@ -858,13 +861,39 @@ void face_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[3]
     }
     look(now, now[8]);
 }
+// Before one who drinks, the monster behind them. The place is chosen when they
+// begin and stays; false: nobody drinks.
+bool drink_view(const psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
+    static int whose = 0;
+    static float eye_at[3]{}, to_at[3]{};
+    float hunter[3], monster[3];
+    const int who = field_drinker(m, hunter, monster);
+    if (who != 0 && who != whose) {
+        constexpr float kDegree = 0.0174532925f;
+        const float yaw = std::atan2(hunter[0] - monster[0], hunter[2] - monster[2]) + v.eye[2] * kDegree;
+        to_at[0] = hunter[0]; to_at[1] = hunter[1] + 95.0f; to_at[2] = hunter[2];
+        for (float down = v.eye[1]; down < 80.0f; down += 5.0f) {
+            eye_at[0] = to_at[0] + std::sin(yaw) * std::cos(down * kDegree) * v.eye[0];
+            eye_at[1] = to_at[1] + std::sin(down * kDegree) * v.eye[0];
+            eye_at[2] = to_at[2] + std::cos(yaw) * std::cos(down * kDegree) * v.eye[0];
+            if (!field_blocked(to_at, eye_at)) break;
+        }
+        std::fprintf(stderr, "[camera] vblank %llu: the film turns to hunter %d, who drinks\n", static_cast<unsigned long long>(g_vblank), who);
+    }
+    whose = who;
+    if (who == 0) return false;
+    std::copy_n(eye_at, 3, eye);
+    std::copy_n(to_at, 3, to);
+    return true;
+}
 std::mutex g_test_lock;
 bool g_test_on = false;
 Axes g_test_game{}, g_test_own{};   // the game's view, and ours
 void test_view_vblank(psprecomp::GuestMemory &m) {
     if (test_views().empty()) return;
     const TestView *now = nullptr;
-    for (const TestView &v : test_views()) if (g_vblank >= v.from) now = &v;
+    const TestView *drink = nullptr;
+    for (const TestView &v : test_views()) if (g_vblank >= v.from) (v.drink ? drink : now) = &v;
     const std::uint32_t block = m.aot_load32(kActiveCamera);
     const std::lock_guard<std::mutex> hold(g_test_lock);
     g_test_on = now != nullptr && now->on && in_ram(block);
@@ -877,7 +906,8 @@ void test_view_vblank(psprecomp::GuestMemory &m) {
     g_test_game = axes_of(eye, to);
     if (now->face) face_fight(m, *now, eye, to);
     else if (now->follow) follow_fight(m, *now, eye, to);
-    g_test_own = now->follow ? axes_of(eye, to) : axes_of(now->eye, now->to);
+    const bool drinks = drink != nullptr && drink_view(m, *drink, eye, to);
+    g_test_own = now->follow || drinks ? axes_of(eye, to) : axes_of(now->eye, now->to);
 }
 void adjust_for_test(std::array<float, 12> &w) {
     const std::lock_guard<std::mutex> hold(g_test_lock);
