@@ -274,7 +274,7 @@ PSPRECOMP_MHFU_ROAM	profiles/mhfu/mods/living_world/mhfu_roam.cpp:132
 PSPRECOMP_MHFU_ROAM_KEEP	profiles/mhfu/mods/living_world/mhfu_roam.cpp:126		
 PSPRECOMP_MHFU_ROAM_PLACES	profiles/mhfu/mods/living_world/mhfu_roam.cpp:293		
 PSPRECOMP_MHFU_ROAM_QUEST	profiles/mhfu/mods/living_world/mhfu_roam.cpp:270		
-PSPRECOMP_MHFU_ROUND	profiles/mhfu/mods/living_world/mhfu_lane.cpp:2768		
+PSPRECOMP_MHFU_ROUND	profiles/mhfu/mods/living_world/mhfu_lane.cpp:2790		
 PSPRECOMP_MHFU_SHADE	profiles/mhfu/mods/living_world/mhfu_lighting.cpp:162		PSPRECOMP_MHFU_SHADE=strength[:reach]: the soft shadows alone, in every place.
 PSPRECOMP_MHFU_SLOW_HOOK_DIAG	profiles/mhfu/host/mhfu_slow.hpp:17		
 PSPRECOMP_MHFU_SUMMON	profiles/mhfu/host/mhfu_adapter.cpp:1384		PSPRECOMP_MHFU_SUMMON=<kind>[,<kind>...]: when a monster of one of those kinds is in another area, move it into the hunter's (area byte, and 800 units from the hunter). Also, once per area visit, one in this area but more than 3000 units away (small monsters on ledges the navmesh cannot reach). Expe

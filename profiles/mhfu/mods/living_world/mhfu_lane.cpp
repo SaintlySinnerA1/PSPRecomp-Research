@@ -345,13 +345,13 @@ constexpr House kHouses[] = {
     {3735, -665, 90, 168, 145, 250, 425, 0, 0b0010, 0, 0, true, House::kBath},
     // The hollow, by the bridge: a bunkhouse for the hunters who pass through,
     // a guesthouse for those who come to bathe, three homes, and four of Felynes.
-    {13300, 12490, 90, 340, 200, 310, 590, 0, 0b0010, 0, 1, true, House::kBunk, true},
+    {13300, 12560, 90, 340, 200, 310, 590, 0, 0b0010, 0, 1, true, House::kBunk, true},
     {14230, 13960, -90, 330, 215, 500, 830, 2, 0b0011, 0, 0, true, House::kGuest, true},
     {14290, 12750, -90, 280, 205, 315, 600, 0, 0b0010, 0, 0, true, House::kHome, true},
     {13290, 13810, 90, 280, 205, 320, 640, 0, 0b0010, 150, 0, true, House::kHome, true},
     {13390, 14680, 128, 265, 200, 300, 560, 1, 0b0001, 0, -1, true, House::kHome, true},
-    {14250, 12010, 6, 135, 110, 170, 345, 0, 0b0010, 0, 0, true, House::kFelyne, true},
-    {13330, 11680, 24, 130, 108, 165, 330, 1, 0b0001, 0, 0, true, House::kFelyne, true},
+    {14290, 12010, 6, 135, 110, 170, 345, 0, 0b0010, 0, 0, true, House::kFelyne, true},
+    {13200, 13085, 10, 130, 108, 165, 330, 1, 0b0001, 0, 0, true, House::kFelyne, true},
     {14310, 14740, -78, 138, 112, 172, 350, 0, 0b0010, 0, 0, true, House::kFelyne, true},
     {14080, 15110, 197, 128, 108, 165, 335, 1, 0b0001, 0, 0, true, House::kFelyne, true},
     // The top street: a family's home, a hunters' cottage and two Felyne homes
@@ -373,9 +373,14 @@ static_assert(kHouses[kBathhouse].kind == House::kBath);
 // game's, so the bunkhouse stands here, the nearest the lane comes to the Hall.
 // The land's own directions are the map's: x east, z south.
 constexpr float kHollowHigh = -480.0f, kHollowLow = -700.0f, kHollowNorth = 11430.0f, kHollowStep = 13270.0f, kHollowSouth = 15430.0f;
-constexpr float kDownX = 13745.0f, kDownHalf = 108.0f, kDownHead = 11474.0f, kDownFoot = 12040.0f;   // the stair to it, straight south from the lane's edge
+constexpr float kDownX = 13970.0f, kDownHalf = 108.0f, kDownHead = 11474.0f, kDownFoot = 12040.0f;   // the stair to it, straight south from the lane's edge
 constexpr float kDown2X = 13770.0f, kDown2Half = 105.0f, kDown2Foot = 13640.0f;                      // and from one terrace to the other
 constexpr Vec kWell{13840, 0, 14560};
+// The game's Farm Lift lets its crates down here: over the cliff from the west at z
+// 11640 to 11900, ever lower, round at x 13740 with their bottoms at -600, and back.
+// So the land's north-west corner is a gully, its floor well under them.
+constexpr float kGullyFloor = -690.0f, kGullyEast = 13800.0f, kGullySouth = 11950.0f, kGullyRim = 12022.0f;
+bool in_gully(float x, float z) { return x < kGullyEast + 25.0f && z < kGullySouth; }
 float hollow_step(float x) { return kHollowStep + 45.0f * std::sin(x / 230.0f); }   // the edge between the two
 std::pair<float, float> hollow_sides(float z) {   // the east one runs in under the lane's own land
     const float t = smooth(kHollowSouth - 600.0f, kHollowSouth + 250.0f, z), f = 1.0f - 0.72f * t;
@@ -386,6 +391,7 @@ float hollow_only(float x, float z) {
     return std::lerp(kHollowHigh, kHollowLow, past) + 8.0f * std::sin(x / 190.0f + z / 240.0f) + 5.0f * std::sin(z / 110.0f - x / 300.0f);
 }
 float hollow_y(float x, float z) {
+    if (in_gully(x, z)) return kGullyFloor + 26.0f * std::sin(x / 130.0f + z / 90.0f) + 16.0f * std::sin(x / 61.0f - z / 47.0f) - 60.0f * smooth(13500.0f, 12950.0f, x);
     float y = hollow_only(x, z);
     for (const House &h : kHouses) {
         if (!h.hollow || (h.off > hollow_step(h.s)) != (z > hollow_step(x) + kBatter * 0.5f)) continue;
@@ -1386,7 +1392,9 @@ private:
         for (int k = 0; k <= 19; ++k) at.push_back(std::lerp(kHollowStep + kBatter, kHollowSouth, static_cast<float>(k) / 19.0f));
         const auto node = [&](std::size_t j, int i) {
             const auto [west, east] = hollow_sides(at[j]);
-            const float x = std::lerp(west, east, static_cast<float>(i) / kAcross);
+            float x = std::lerp(west, east, static_cast<float>(i) / kAcross);
+            // Two of the lines run along the gully's east bank.
+            if (i == 8 || i == 9) x = std::lerp(x, i == 8 ? kGullyEast : kGullyEast + 50.0f, smooth(12560.0f, 12100.0f, at[j]));
             const float bend = (hollow_step(x) - kHollowStep) * smooth(600.0f, 70.0f, std::fabs(at[j] - kHollowStep));
             Vec p = in_hollow(x, at[j] + bend);
             if (j == step || j == step + 1u) p.y = hollow_only(x, hollow_step(x) + (j == step ? 0.0f : kBatter));
@@ -1398,6 +1406,13 @@ private:
                 if (j == step) { retaining(a, b, e, d, a.x, b.x); continue; }
                 floor(a, b, e, d);
                 const float l = shade(a, b, d);
+                if (const auto [least, most] = std::minmax({a.y, b.y, e.y, d.y}); most - least > 110.0f || most < kGullyFloor + 60.0f) {   // the gully: its banks, the rock's picture down the slope, and its floor
+                    const bool bank = most - least > 110.0f;
+                    const Vec n = unit(cross(b - a, d - a));
+                    const auto v = [&](const Vec &p) { return bank ? Corner{p, along_face(p, n) / 420.0f, p.y > least + 110.0f ? 0.06f : 0.5f, p.y > least + 110.0f ? 0.86f : 0.6f} : Corner{p, p.x / 420.0f, std::lround((p.z - kHollowNorth) / 115.0f) % 2 == 0 ? 0.36f : 0.63f, 0.56f + 0.16f * hash(static_cast<int>(p.x * 0.3f + p.z))}; };
+                    m_.quad(kRock, v(a), v(b), v(e), v(d));
+                    continue;
+                }
                 m_.quad(kGrass, planar(a, 300.0f, l), planar(b, 300.0f, l), planar(e, 300.0f, l), planar(d, 300.0f, l));
             }
         std::vector<std::pair<Vec, Vec>> rim;
@@ -1464,17 +1479,19 @@ private:
     void hollow() {
         // The way down from the lane, and on to the lower terrace.
         const Vec west = on_land({kDownX - kDownHalf, 0, kDownHead}), east = on_land({kDownX + kDownHalf, 0, kDownHead});
+        if (std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr)
+            for (const float x : {west.x, kDownX, east.x}) { const float s = lane_at_x(x); const Vec p = place(s, -walk_south(s)); std::fprintf(stderr, "[lane] the hollow's stair: edge at s %.0f is %.0f,%.0f,%.0f; its head %.0f\n", s, p.x, p.y, p.z, west.y); }
         const float mid = kDownX;
         flight(west, east, kDownFoot, on_ground(in_hollow(mid, kDownFoot + 30.0f)) + 2.0f);
         for (const float z : {11245.0f, 11360.0f})
             soil([&](float a, float r) { const float w = r * (1.0f + 0.07f * std::sin(3.0f * a + z)); return on_land({kDownX + 150.0f * w * std::cos(a), 0, std::min(kDownHead, z + 125.0f * w * std::sin(a))}); }, 18, 0.0f, 0.66f, 1.0f, kWorn);
         const auto brow = [&](float x) { return on_land(in_hollow(x, hollow_step(x) - 1.0f)); };
         flight(brow(kDown2X - kDown2Half), brow(kDown2X + kDown2Half), kDown2Foot, on_ground(in_hollow(kDown2X, kDown2Foot + 30.0f)) + 2.0f);
-        low_path({{mid, kDownFoot - 20.0f}, {mid + 60.0f, 12330}, {mid + 80.0f, 12700}, {kDown2X + 20.0f, 13060}, {kDown2X, kHollowStep - 15.0f}}, 115.0f);
+        low_path({{mid, kDownFoot - 20.0f}, {mid - 60.0f, 12330}, {mid - 130.0f, 12700}, {kDown2X + 20.0f, 13060}, {kDown2X, kHollowStep - 15.0f}}, 115.0f);
         low_path({{kDown2X, kDown2Foot - 20.0f}, {kDown2X + 20.0f, 13960}, {kDown2X + 40.0f, 14330}}, 115.0f);
         low_path({{kWell.x + 20.0f, 14740}, {13800, 14980}, {13800, 15200}}, 90.0f);
         low_soil(kWell.x, kWell.z, 330.0f, 270.0f, kWorn);
-        low_soil(13610, 12490, 150.0f, 340.0f, kWorn);   // before the bunkhouse
+        low_soil(13610, 12560, 150.0f, 340.0f, kWorn);   // before the bunkhouse
         low_soil(13870, 14160, 150.0f, 230.0f, kWorn);    // and the guesthouse
         // The rail on the wall between the two, and along the open sides.
         for (const auto &[from, to] : {std::pair{12990.0f, kDown2X - kDown2Half}, std::pair{kDown2X + kDown2Half, 14560.0f}}) {
@@ -1490,13 +1507,13 @@ private:
         }
         // Where one can walk: to the rail on the open sides, and to the rock under the lane.
         std::vector<Vec> edge;
-        for (float z = 11560.0f; z < kHollowSouth - 150.0f; z += 190.0f) edge.push_back({hollow_sides(z).first + 62.0f, 0, z});
+        for (float z = kGullyRim + 18.0f; z < kHollowSouth - 150.0f; z += 190.0f) edge.push_back({hollow_sides(z).first + 62.0f, 0, z});
         const std::size_t corner = edge.size();
         const float south = kHollowSouth - 80.0f;
         for (int k = 0; k <= 5; ++k) edge.push_back({std::lerp(hollow_sides(south).first + 80.0f, hollow_sides(south).second - 60.0f, static_cast<float>(k) / 5.0f), 0, south});
         const std::size_t open = edge.size() + 1u;
         for (const auto &[x, z] : {std::pair{14400.0f, 15130.0f}, {14500.0f, 14900.0f}, {14480.0f, 14640.0f}, {14430.0f, 14360.0f}, {14425.0f, 14000.0f}, {14460.0f, 13500.0f}, {14530.0f, 13060.0f}, {14530.0f, 12560.0f}, {14470.0f, 12180.0f}, {14380.0f, 11960.0f}, {14180.0f, 11850.0f},
-                                   {13960.0f, 11740.0f}, {kDownX + kDownHalf, 11700.0f}, {kDownX - kDownHalf, 11690.0f}, {13560.0f, 11690.0f}, {13440.0f, 11530.0f}, {13110.0f, 11530.0f}}) edge.push_back({x, 0, z});
+                                   {kDownX + kDownHalf, 11800.0f}, {kDownX - kDownHalf, kGullyRim + 12.0f}, {13450.0f, kGullyRim + 18.0f}}) edge.push_back({x, 0, z});
         for (Vec &p : edge) p = on_land(in_hollow(p.x, p.z));
         for (std::size_t k = 0; k < edge.size(); ++k)
             if (const Vec &a = edge[k], &b = edge[(k + 1u) % edge.size()]; !(a.x == kDownX + kDownHalf && b.x == kDownX - kDownHalf)) wall(a, b);   // the stair's own sides close it there
@@ -1506,7 +1523,12 @@ private:
         const auto over = std::find_if(posts.begin(), posts.end(), [](const Vec &p) { return p.z > hollow_step(p.x); });
         post_rail({posts.begin(), over});
         post_rail({over, posts.end()});
-        post_rail({on_land(in_hollow(13030, 11520)), on_land(in_hollow(13180, 11518)), on_land(in_hollow(13330, 11520)), on_land(in_hollow(13440, 11522))});
+        std::vector<Vec> rim;   // along the gully, to the stair
+        for (int k = 0; k <= 5; ++k) rim.push_back(on_land(in_hollow(std::lerp(hollow_sides(kGullyRim).first + 48.0f, kDownX - kDownHalf, static_cast<float>(k) / 5.0f), kGullyRim)));
+        post_rail(rim);
+        // Fallen rock on the gully's floor, low enough for the crates, and at its foot.
+        for (const auto &[x, z, wide, high] : {std::array{13130.0f, 11905.0f, 62.0f, 80.0f}, {13335.0f, 11780.0f, 34.0f, 34.0f}, {13500.0f, 11930.0f, 46.0f, 60.0f}, {13620.0f, 11760.0f, 30.0f, 30.0f}, {13765.0f, 11935.0f, 40.0f, 56.0f}, {13260.0f, 11600.0f, 54.0f, 62.0f}, {13560.0f, 11580.0f, 40.0f, 50.0f}})
+            rock(in_hollow(x, z) + kUp * (high * 0.1f), wide, high, static_cast<int>(x) + 5, false);
 
         veil(low_spot(kWell.x, kWell.z, 20.0f), 90.0f, 80.0f, 280.0f);
         well(low_spot(kWell.x, kWell.z, 20.0f));
@@ -1515,18 +1537,18 @@ private:
         woodpile(low_spot(13290, 14260, 0.0f), 4, 200.0f);
         woodpile(low_spot(14400, 13170, 0.0f), 4, 170.0f);
         washing(low_spot(14060, 14830, 24.0f));
-        sled(low_spot(13190, 13120, 6.0f));
+        sled(low_spot(13480, 13120, 6.0f));
         veil(low_spot(13800, 15260, 0.0f), 200.0f, 90.0f, 240.0f);
         seat_with_parasol(low_spot(13800, 15260, 0.0f));
         m_.seen(0);
-        for (const auto &[x, z, turn] : {std::array{13590.0f, 14330.0f, 60.0f}, std::array{14010.0f, 12330.0f, -90.0f}}) {
+        for (const auto &[x, z, turn] : {std::array{13590.0f, 14330.0f, 60.0f}, std::array{14090.0f, 12330.0f, -90.0f}}) {
             const Spot p = low_spot(x, z, turn);
             m_.box(kWood, p.at(0, 34, 0), p.x * 74.0f, kUp * 4.0f, p.z * 22.0f, kPlanks, 0.95f);
             for (const float a : {-54.0f, 54.0f}) m_.box(kWood, p.at(a, 14, 0), p.x * 7.0f, kUp * 17.0f, p.z * 18.0f, kBark, 0.8f);
             block(p.o, p.x * 76.0f, p.z * 24.0f, 110);
         }
         // Lanterns on posts, where the ways turn.
-        for (const auto &[x, z] : {std::pair{mid + 150.0f, kDownFoot + 40.0f}, {13630.0f, 13120.0f}, {13990.0f, 14400.0f}, {13680.0f, 14860.0f}}) {
+        for (const auto &[x, z] : {std::pair{mid - 146.0f, kDownFoot + 30.0f}, {13630.0f, 13120.0f}, {13990.0f, 14400.0f}, {13680.0f, 14860.0f}}) {
             const Spot p = low_spot(x, z, 0.0f);
             m_.log(p.at(0, -15, 0), p.at(0, 226, 0), 7, 0.95f);
             m_.log(p.at(-4, 214, 0), p.at(42, 214, 0), 4, 0.9f);
@@ -1534,7 +1556,7 @@ private:
             block(p.o, p.x * 12.0f, p.z * 12.0f, 230);
         }
         blot_light_ = 0.84f;
-        for (const auto &[x, z, size] : {std::array{13120.0f, 13080.0f, 280.0f}, {13560.0f, 11860.0f, 330.0f}, {14080.0f, 12240.0f, 230.0f}, {13140.0f, 14240.0f, 300.0f}, {14330.0f, 15010.0f, 270.0f}, {13560.0f, 15130.0f, 330.0f}, {13530.0f, 13470.0f, 260.0f}, {14130.0f, 13140.0f, 200.0f}, {14300.0f, 14450.0f, 220.0f}})
+        for (const auto &[x, z, size] : {std::array{13120.0f, 13080.0f, 280.0f}, {13640.0f, 12720.0f, 250.0f}, {14180.0f, 12260.0f, 230.0f}, {13140.0f, 14240.0f, 300.0f}, {14330.0f, 15010.0f, 270.0f}, {13560.0f, 15130.0f, 330.0f}, {13530.0f, 13470.0f, 260.0f}, {14130.0f, 13140.0f, 200.0f}, {14300.0f, 14450.0f, 220.0f}})
             blot(size, static_cast<int>(x + z), [&, x = x, z = z](float a, float b) { return in_hollow(x + a, z + b); });
         blot_light_ = 1.0f;
     }
@@ -2514,14 +2536,14 @@ private:
             stand(k % 4 == 0 ? reeds : tuft, s, off, 0.8f + 0.5f * hash(k + 7), 6.28f * hash(k + 3), 4.0f, false);
         }
         if (std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr) std::fprintf(stderr, "[lane] %d triangles before the woods; a pine %zu, a tall one %zu\n", m_.triangles, pine.size(), tall.size());
-        for (const auto &[x, z, size, turn] : {std::array{13080.0f, 14390.0f, 0.5f, 0.7f}, {14390.0f, 15060.0f, 0.55f, 2.2f}, {14470.0f, 12260.0f, 0.5f, 4.0f}, {13450.0f, 15240.0f, 0.46f, 1.5f}, {13070.0f, 11860.0f, 0.52f, 3.4f}, {14430.0f, 13400.0f, 0.42f, 5.1f}}) {
+        for (const auto &[x, z, size, turn] : {std::array{13080.0f, 14390.0f, 0.5f, 0.7f}, {14390.0f, 15060.0f, 0.55f, 2.2f}, {14470.0f, 12260.0f, 0.5f, 4.0f}, {13450.0f, 15240.0f, 0.46f, 1.5f}, {13060.0f, 13480.0f, 0.46f, 3.4f}, {14430.0f, 13400.0f, 0.42f, 5.1f}}) {
             const Vec to = on_land(in_hollow(x, z)) - kUp * 40.0f;
             stand_at(pine, to, size, turn, 1.0f);
             block(to, Vec{34, 0, 0}, Vec{0, 0, 34}, 400);
         }
         for (int k = 0; k < 34; ++k) {
             const float x = 13020.0f + 1400.0f * hash(k * 3 + 811), z = 11640.0f + 3600.0f * hash(k * 5 + 977);
-            if (std::fabs(x - 13810.0f) < 260.0f || std::fabs(z - hollow_step(x)) < 70.0f || std::any_of(std::begin(kHouses), std::end(kHouses), [&](const House &h) { return h.hollow && std::hypot(x - h.s, z - h.off) < std::hypot(h.half_length, h.half_width) + 60.0f; })) continue;
+            if (std::fabs(x - 13810.0f) < 260.0f || (z < 12060.0f && x < 14090.0f) || std::fabs(z - hollow_step(x)) < 70.0f || std::any_of(std::begin(kHouses), std::end(kHouses), [&](const House &h) { return h.hollow && std::hypot(x - h.s, z - h.off) < std::hypot(h.half_length, h.half_width) + 60.0f; })) continue;
             stand_at(k % 4 == 0 ? reeds : tuft, on_land(in_hollow(x, z)) - kUp * 4.0f, 0.8f + 0.5f * hash(k + 7), 6.28f * hash(k + 3), 1.0f);
         }
         woods([&](const Vec &to, float high, float turn, bool other) { stand_at(other ? tall : pine, to, high / 2000.0f, turn, 0.95f); });
@@ -3495,7 +3517,7 @@ float lane_length() { return length(); }
 LanePlace lane_top(float along, float in) { return lane_place(along, top_brink(along) + in); }
 LanePlace lane_hollow(float x, float z) { return {x, hollow_y(x, z), z}; }
 LanePlace lane_down(float out) {   // along the stair to the hollow: 0 its head, 1 its foot
-    return {kDownX, std::lerp(row_at(300.0f).p.y, kHollowHigh, out), std::lerp(kDownHead, kDownFoot, out)};
+    return {kDownX, std::lerp(row_at(kDownX - 13445.0f).p.y, kHollowHigh, out), std::lerp(kDownHead, kDownFoot, out)};
 }
 // A house's middle and its own directions.
 struct Frame { Vec o, x, z; };

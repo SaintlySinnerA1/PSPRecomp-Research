@@ -27,6 +27,8 @@ Light and Controls the mod's hunters can be in both pictures.
 | More people about in the plaza | A walk through the lane: stalls, the great steps, the springs. Click, then "View raw", for the whole clip |
 | ![Bathers in a hot spring](evidence/video/spring_bathers.webp) | ![The bunkhouse in the hollow](evidence/video/pokke_hollow.webp) |
 | Villagers in one of the great pools | The hollow, from the bunkhouse to its stair |
+| ![The Farm Lift's crates over the hollow, before and after](evidence/video/ba_lift_gully.webp) | |
+| The Farm Lift's crates sank into the hollow's lawn; now they hang over a gully | |
 | ![The great steps](evidence/mhfu/pokke_great_steps.jpg) | ![Hunters at their cottages](evidence/mhfu/pokke_cottages.jpg) |
 | The great steps down to the springs | Pokke's own hunters at their homes |
 

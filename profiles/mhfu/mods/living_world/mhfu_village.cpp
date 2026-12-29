@@ -4069,7 +4069,7 @@ void hollow_plan(GuestMemory &m) {
         felyne_route(m, r, points);
         return r >= 0 ? 1 : 0;
     };
-    int cats = round({{13470.0f, 11890.0f}, {13700.0f, 12115.0f}, {13920.0f, 12190.0f}, {13940.0f, 12960.0f}, {13740.0f, 12620.0f}, {13700.0f, 12115.0f}});
+    int cats = round({{13480.0f, 12095.0f}, {13700.0f, 12115.0f}, {13920.0f, 12190.0f}, {13940.0f, 12960.0f}, {13740.0f, 12620.0f}, {13700.0f, 12115.0f}});
     cats += round({{14010.0f, 14590.0f}, {13880.0f, 14400.0f}, {13700.0f, 14380.0f}, {13720.0f, 13760.0f}, {13560.0f, 13480.0f}, {13720.0f, 13760.0f}, {13700.0f, 14380.0f}, {13880.0f, 14400.0f}});
     const LanePlace step = lane_door(kLaneHollowHome + 5, 46.0f);
     if (append_record(m, kVillageScene, kVillageScene, kRecordFelyne, 0x100u, step.x, step.y, step.z, kActionPause) >= 0) ++cats;

@@ -1182,7 +1182,7 @@
             Stop     = 14500
             FromSave = 'save_trained'
             Script   = '@village_buttons.txt'
-            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;13745,11100;13745,11420;13745,12100;13820,12700;13775,13160;13770,13720;13780,14350;13660,14560;13800,15120;13660,14560;13780,14350;13770,13720;13775,13160;13820,12700;13745,12100;13745,11420;13745,11100;14420,11285'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;13970,11130;13970,11420;13970,12080;13840,12700;13775,13160;13770,13720;13780,14350;13660,14560;13800,15120;13660,14560;13780,14350;13770,13720;13775,13160;13840,12700;13970,12080;13970,11420;13970,11130;14420,11285'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(6050, 6900, 12000)
             Expect   = @('the hollow: 3 who live there, 2 hunters at the bunkhouse, 3 Felynes', '\[walk\] vblank=\d+ reached 15 \(13800,15120\)', '\[walk\] vblank=\d+ reached 24 \(14420,11285\)', 'come out of the bunkhouse', 'comes out of the guesthouse', 'comes out of a home in the hollow', 'stop to talk in the hollow', 'sits at the hollow''s edge', 'at the hollow''s woodpile|at the well')
