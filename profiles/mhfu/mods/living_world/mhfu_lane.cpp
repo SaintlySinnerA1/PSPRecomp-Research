@@ -61,7 +61,18 @@ public:
         for (std::size_t k = 0; k < 3u; ++k) scale_[k] = rf(pmo, 0x10u + 4u * k);
         for (std::size_t k = 0; k < 2u; ++k) uv_scale_[k] = rf(pmo, r32(pmo, 0x20u) + static_cast<std::size_t>(mesh) * 0x18u + 4u * k);
     }
+    // PSPRECOMP_MHFU_LANE_DUMP=<file>: all that is drawn, a triangle a line, for the audit of
+    // edges without a rail (profiles/mhfu/tools/open_edges.js).
+    static std::FILE *dump() {
+        static std::FILE *const file = [] { const char *path = std::getenv("PSPRECOMP_MHFU_LANE_DUMP"); return path != nullptr && *path != 0 ? std::fopen(path, "w") : nullptr; }();
+        return file;
+    }
+    static void dump(char what, const float *a, const float *b, const float *c) {
+        std::fprintf(dump(), "%c %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f %.0f\n", what, static_cast<double>(a[0]), static_cast<double>(a[1]), static_cast<double>(a[2]), static_cast<double>(b[0]), static_cast<double>(b[1]),
+                     static_cast<double>(b[2]), static_cast<double>(c[0]), static_cast<double>(c[1]), static_cast<double>(c[2]));
+    }
     void quad(const Material &m, const Corner &a, const Corner &b, const Corner &c, const Corner &d) {
+        if (dump() != nullptr) { dump('l', &a.p.x, &b.p.x, &c.p.x); dump('l', &a.p.x, &c.p.x, &d.p.x); }
         const float du = std::floor(std::min({a.u, b.u, c.u, d.u}) + 1e-3f), dv = std::floor(std::min({a.v, b.v, c.v, d.v}) + 1e-3f);
         // In squares of the map, so that those behind the camera can be left out.
         // The country stays whole: each piece costs time too (squares of 2000 with
@@ -579,6 +590,10 @@ public:
         if (with_round()) lift_posts();
         if (std::getenv("PSPRECOMP_MHFU_LOG_POS") != nullptr) std::fprintf(stderr, "[lane] %d triangles before the range\n", m_.triangles);
         range(pmo);
+        if (Maker::dump() != nullptr) {
+            for (int mesh = 0; mesh < static_cast<int>((r32(pmo, 0x24u) - r32(pmo, 0x20u)) / 0x18u); ++mesh) for (const ModelTriangle &t : model_triangles(pmo, mesh)) Maker::dump('v', &t.corner[0].x, &t.corner[1].x, &t.corner[2].x);
+            std::fflush(Maker::dump());
+        }
         m_.finish(out_.groups);
         out_.houses = static_cast<int>(std::size(kHouses));
         out_.triangles = m_.triangles;
@@ -3000,6 +3015,15 @@ private:
         // The ledge to the bridge, both sides, just outside where one can walk.
         guard_rail({{12040, -60, 11480}, {12052, -60, 11365}, {12128, -80, 11248}, {12330, -100, 11215}, {12540, -120, 11192}, {12660, -130, 11170}});
         guard_rail({{12090, -80, 10893}, {12330, -100, 10893}, {12540, -120, 10896}, {12660, -130, 10940}});
+        // What was still open (2026-12-29: "we need more guard rails"), as found by
+        // profiles/mhfu/tools/open_edges.js: each just outside where one can walk.
+        guard_rail({{12090, -80, 10893}, {11950, -92, 10935}, {11830, -97, 10955}, {11700, -107, 10985}, {11600, -110, 11025}, {11535, -135, 11040}});   // the mound over the road
+        guard_rail({{12040, -60, 11480}, {12070, -68, 11600}, {12104, -60, 11690}, {12134, -52, 11770}, {12164, -46, 11850}, {12196, -44, 11935}, {12226, -46, 12012}});   // the lift's pit
+        guard_rail({{11715, -29, 11995}, {11870, -35, 11995}, {12030, -38, 11995}, {12052, -36, 12186}, {12200, -40, 12180}, {12320, -76, 12172}, {12420, -101, 12170}, {12585, -103, 12166}, {12588, -106, 12060}});   // its plank walk
+        guard_rail({{9786, -695, 10203}, {9784, -700, 10374}, {10090, -699, 10382}});   // the landing over the pond
+        guard_rail({{10200, -630, 10388}, {10193, -580, 10475}, {10184, -552, 10550}});  // the way up to the houses
+        guard_rail({{9640, -704, 10034}, {9492, -704, 10005}});   // between two of the village's own by the pond
+        guard_rail({{18635, -183, 11872}, {18790, -180, 11893}});   // the lane's end, between the pools' fence and the palisade
     }
     void road_on() {
         round_the_village([&] {

@@ -70,6 +70,12 @@ void link_body(psprecomp::GuestMemory &m, std::uint32_t obj);
 bool carry_weapon(psprecomp::Runtime &rt, HunterBody &body, int motion, bool strikes);
 void unlink_body(psprecomp::GuestMemory &m, std::uint32_t obj);
 
+// A hunt's motions have no walk, only the crouched one. The village has (2, and
+// 102 for the upper body): kept in mod memory when first seen there, for the
+// hunters met on a map. `obj`: a body in the village.
+void keep_walk(psprecomp::Runtime &rt, std::uint32_t obj);
+std::uint32_t kept_walk(std::uint32_t channel);   // 0: none yet
+
 // The hooks bodies need: the game's allocations go into mod memory while one is
 // built, and nothing of mod memory goes back to the game's heap. At start-up;
 // calling it again is harmless.

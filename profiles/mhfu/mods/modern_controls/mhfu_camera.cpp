@@ -740,6 +740,8 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // yaw turn" hangs over a party's fight (field_middle) and goes with it: so far
 // off, looking down so many degrees, from that side, turning so many a second.
 // "from with far down yaw turn n" does so with the n-th hunter alone (from 0).
+// "from lead far down side" goes ahead of a party under way and looks back at
+// it: the same, but so many degrees off the way they go (0: from the front).
 // "from face far down side turn" stands behind the hunters and looks at their
 // monster past them: so far behind, so many degrees to a side. "from head far
 // down side turn" stands before the monster, so many degrees off the way it
@@ -748,7 +750,7 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // them, and back when they are done. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false; int one = -1; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false, lead = false; int one = -1; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -760,11 +762,12 @@ const std::vector<TestView> &test_views() {
             TestView v;
             if (!(in >> v.from)) continue;
             const std::streampos numbers = in.tellg();
-            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "head" || word == "drink" || word == "with")) {
+            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "head" || word == "drink" || word == "with" || word == "lead")) {
                 v.drink = word == "drink";
+                v.lead = word == "lead";
                 v.face = word == "face";
                 v.head = word == "head";
-                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || in >> v.to[0]) && (word != "with" || in >> v.one);
+                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || v.lead || in >> v.to[0]) && (word != "with" || in >> v.one);
                 out.push_back(v);
                 continue;
             }
@@ -800,9 +803,15 @@ void follow_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[
     static bool begun = false;
     static std::uint64_t since = 0u;
     static int who = 0;   // "with": the one it follows
-    if (since != v.from) { since = v.from; begun = false; who = 0; }
+    static float goes = 0.0f;   // "lead": which way they do
+    static bool gone = false;
+    if (since != v.from) { since = v.from; begun = gone = false; who = 0; }
     constexpr float kDegree = 0.0174532925f;
-    const float yaw = (v.eye[2] + v.to[0] * static_cast<float>(g_vblank - v.from) / 60.0f) * kDegree;
+    if (const float way = std::atan2(speed[0], speed[2]); v.lead && begun && std::hypot(speed[0], speed[2]) > (gone ? 60.0f : 5.0f)) {
+        goes = gone ? goes + std::remainder(way - goes, 6.2831853f) / 90.0f : way;   // half of a turn in a second
+        gone = true;
+    }
+    const float yaw = v.lead ? goes + v.eye[2] * kDegree : (v.eye[2] + v.to[0] * static_cast<float>(g_vblank - v.from) / 60.0f) * kDegree;
     const auto look = [&](const float mid[3], float spread, float down) {
         const float far = v.eye[0] + std::clamp(spread - 250.0f, 0.0f, 700.0f) * 1.1f;
         to[0] = mid[0]; to[1] = mid[1] + 90.0f; to[2] = mid[2];
@@ -903,14 +912,16 @@ void face_head(const psprecomp::GuestMemory &m, const TestView &v, float eye[3],
     }
     look(now, now[5]);
 }
-// Before one who drinks, the monster behind them. The place is chosen when they
-// begin and stays; false: nobody drinks.
+// Over to one who drinks, the monster behind them, and back: a glide, no cut. The place is chosen when they
+// begin and stays until a while after; false: nobody drinks.
 bool drink_view(const psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
-    static int whose = 0;
+    static int whose = 0, stays = 0;
+    static float there = 0.0f;   // 0: the fight's view, 1: theirs
     static float eye_at[3]{}, to_at[3]{};
     float hunter[3], monster[3];
     const int who = field_drinker(m, hunter, monster);
-    if (who != 0 && who != whose) {
+    if (who != 0 && who != whose && there == 0.0f) {
+        whose = who;
         constexpr float kDegree = 0.0174532925f;
         const float yaw = std::atan2(hunter[0] - monster[0], hunter[2] - monster[2]) + v.eye[2] * kDegree;
         to_at[0] = hunter[0]; to_at[1] = hunter[1] + 95.0f; to_at[2] = hunter[2];
@@ -922,10 +933,15 @@ bool drink_view(const psprecomp::GuestMemory &m, const TestView &v, float eye[3]
         }
         std::fprintf(stderr, "[camera] vblank %llu: the film turns to hunter %d, who drinks\n", static_cast<unsigned long long>(g_vblank), who);
     }
-    whose = who;
-    if (who == 0) return false;
-    std::copy_n(eye_at, 3, eye);
-    std::copy_n(to_at, 3, to);
+    if (who != 0 && who == whose) stays = 50;
+    else if (stays > 0) --stays;
+    there = std::clamp(there + (stays > 0 ? 1.0f : -1.0f) / 55.0f, 0.0f, 1.0f);
+    if (there == 0.0f) { whose = 0; return false; }
+    const float part = there * there * (3.0f - 2.0f * there);
+    for (int k = 0; k < 3; ++k) {
+        eye[k] += (eye_at[k] - eye[k]) * part;
+        to[k] += (to_at[k] - to[k]) * part;
+    }
     return true;
 }
 std::mutex g_test_lock;
@@ -949,8 +965,9 @@ void test_view_vblank(psprecomp::GuestMemory &m) {
     if (now->head) face_head(m, *now, eye, to);
     else if (now->face) face_fight(m, *now, eye, to);
     else if (now->follow) follow_fight(m, *now, eye, to);
-    const bool drinks = drink != nullptr && drink_view(m, *drink, eye, to);
-    g_test_own = now->follow || drinks ? axes_of(eye, to) : axes_of(now->eye, now->to);
+    else { std::copy_n(now->eye, 3, eye); std::copy_n(now->to, 3, to); }
+    if (drink != nullptr) drink_view(m, *drink, eye, to);
+    g_test_own = axes_of(eye, to);
 }
 void adjust_for_test(std::array<float, 12> &w) {
     const std::lock_guard<std::mutex> hold(g_test_lock);
@@ -971,15 +988,21 @@ void adjust_for_test(std::array<float, 12> &w) {
             w[c * 3u + row] = turn[row][0] * from[c * 3u] + turn[row][1] * from[c * 3u + 1u] + turn[row][2] * from[c * 3u + 2u] + (c == 3u ? moved[row] : 0.0f);
 }
 
-// The game leaves out whom its own camera does not see, and whoever is far
-// behind it; a test view may look right at them (a monster was gone and its
+// The game leaves out whom its own camera does not see, whoever is far
+// behind it, and the pieces of a map that are (a piece of ground in the Desert:
+// what stood on it then stood over the far sand of the backdrop, LEARNINGS 2026-12-29); a test view may look right at them (a monster was gone and its
 // shadow walked on). With a test view all are seen, and their depth, which
 // also sorts them, is the test view's.
-constexpr std::uint32_t kIsSeen = 0x088160E8u, kQueues = 0x0884CBD8u;   // (camera, middle, radius); (list, kind, thing, place)
+constexpr std::uint32_t kIsSeen = 0x088160E8u, kIsAhead = 0x08816060u, kQueues = 0x0884CBD8u;   // (camera, middle, radius) both; (list, kind, thing, place)
 constexpr std::uint32_t kDepthRow = 0xB88u;   // of the camera's view matrix: x, y, z, 1, each 0x10 on
-psprecomp::Runtime::RecompiledFunction g_is_seen = nullptr, g_queues = nullptr;
+psprecomp::Runtime::RecompiledFunction g_is_seen = nullptr, g_is_ahead = nullptr, g_queues = nullptr;
 void seen_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
     if (float eye[3]; !camera_test_view(eye)) return g_is_seen(runtime, ctx);
+    ctx.gpr[2] = 1u;
+    ctx.pc = ctx.gpr[31];
+}
+void ahead_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ctx) {
+    if (float eye[3]; !camera_test_view(eye)) return g_is_ahead(runtime, ctx);
     ctx.gpr[2] = 1u;
     ctx.pc = ctx.gpr[31];
 }
@@ -2046,10 +2069,13 @@ void install_mouse_camera(psprecomp::Runtime &runtime) {
     }
     if (!test_views().empty()) {
         g_is_seen = runtime.function_at(kIsSeen);
+        g_is_ahead = runtime.function_at(kIsAhead);
         g_queues = runtime.function_at(kQueues);
-        if (g_is_seen != nullptr && g_queues != nullptr) {
+        if (g_is_seen != nullptr && g_is_ahead != nullptr && g_queues != nullptr) {
             runtime.register_function(kIsSeen, &seen_hook, "mhfu_camera_seen_hook");
             runtime.set_guest_hook(kIsSeen, true);
+            runtime.register_function(kIsAhead, &ahead_hook, "mhfu_camera_ahead_hook");
+            runtime.set_guest_hook(kIsAhead, true);
             runtime.register_function(kQueues, &queue_hook, "mhfu_camera_queues_hook");
             runtime.set_guest_hook(kQueues, true);
         }

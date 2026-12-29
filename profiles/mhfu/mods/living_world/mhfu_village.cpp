@@ -3285,6 +3285,7 @@ void dress_hunters(psprecomp::Runtime &rt) {
         m.store16(a.npc + kNpcModels, 0u);
         g_dressed.insert(a.npc);
         link_body(m, b.obj);
+        keep_walk(rt, b.obj);
         for (std::uint32_t i = 0; i < 0x40u; i += 4u) m.store32(b.obj + 0x10u + i, m.load32(a.npc + 0x10u + i));
         for (const std::uint32_t at : {0x200u, 0x210u, 0x260u, 0x490u})
             for (std::uint32_t i = 0; i < 12u; i += 4u) m.store32(b.obj + at + i, m.load32(a.npc + kNpcPosition + i));

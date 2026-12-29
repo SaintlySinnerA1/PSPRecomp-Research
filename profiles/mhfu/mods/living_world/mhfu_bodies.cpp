@@ -557,6 +557,28 @@ bool install_body_hooks(psprecomp::Runtime &rt) {
     }
     return true;
 }
+namespace { std::uint32_t g_walk[2] = {0u, 0u}; }
+std::uint32_t kept_walk(std::uint32_t channel) { return g_walk[channel]; }
+void keep_walk(psprecomp::Runtime &rt, std::uint32_t obj) {
+    if (g_walk[1] != 0u) return;
+    GuestMemory &m = rt.memory();
+    for (std::uint32_t ch = 0; ch < 2u; ++ch) {
+        if (g_walk[ch] != 0u) continue;
+        const std::uint32_t from = call_game(rt, kMotionData, {obj, 2u + ch * 100u});
+        if (from == 0u) return;
+        // What it is (20 bytes), and as many parts as +4 says, each with its size at +8: no address in it (0x0886025C).
+        const std::uint32_t parts = m.load32(from + 4u);
+        std::uint32_t size = 20u;
+        for (std::uint32_t k = 0; k < parts && parts < 200u && size < 0x20000u; ++k) size += m.load32(from + size + 8u);
+        if (parts == 0u || parts >= 200u || size >= 0x20000u) return;
+        const std::uint32_t at = vcs::mod::mod_alloc(rt, (size + 15u) & ~15u);
+        if (at == 0u) return;
+        for (std::uint32_t k = 0; k < size; k += 4u) m.store32(at + k, m.load32(from + k));
+        g_walk[ch] = at;
+        std::fprintf(stderr, "[body] the village's walk, channel %u: %u parts, %u bytes kept\n", ch, parts, size);
+    }
+}
+
 bool bodies_ready() { return g_heap_alloc != nullptr; }
 void before_objects_are_freed(void (*what)(GuestMemory &)) { g_before_free.push_back(what); }
 void people_from_mod_memory(bool (*when)()) { g_people_too = when; }
