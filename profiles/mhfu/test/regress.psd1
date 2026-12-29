@@ -2747,11 +2747,29 @@
             TimeoutMin = 20
         },
         @{
+            # A party that only passes through an area without a large monster stops at a
+            # plant on its way: all three gather there, wait for the last, and go on.
+            # Control: PSPRECOMP_MHFU_FIELD_STOPS=0.
+            Name     = 'field_gathering'
+            Stop     = 15500
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10109'; PSPRECOMP_MHFU_HUNTER_HP = 'max'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '7,111,1000,4'; PSPRECOMP_MHFU_FIELD_LOG = '60'; PSPRECOMP_MHFU_PACKS = '0'
+                          PSPRECOMP_GATHER = '10700'; PSPRECOMP_GATHER_BUTTON = '0x0'; PSPRECOMP_GATHER_KINDS = 'p'; PSPRECOMP_GATHER_ROAM = '1' }
+            ShotAt   = @(12200)
+            Expect   = @('party 0 in area 111, 3 of them, looking for their monster', 'hunter 1 gathers at', 'hunter 2 gathers at', 'hunter 3 gathers at', 'party 0 is out of sight')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 15
+        },
+        @{
             # A party that only passes (its Congalala is not on this quest) comes in at one exit
             # and walks through the area to another. Control: the build before, where
             # they were gone after 12 vblanks when both were the same exit, or stood still.
+            # The Velocidrome is there, so nobody stops for a plant (field_gathering).
             Name     = 'field_passing'
-            Stop     = 29000
+            Stop     = 32000
             FromSave = 'save_cleared6'
             Script   = '@velocidrome_buttons.txt'
             Walk     = '@velocidrome_walk.txt'
@@ -2760,7 +2778,7 @@
                           PSPRECOMP_HUNT = '20520'; PSPRECOMP_HUNT_KIND = '27'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ATTACK = '0'; PSPRECOMP_HUNT_RANGE = '900'; PSPRECOMP_HUNT_ROAM = '1' }
             ShotAt   = @(26800, 27400)
             Expect   = @('party 0 in area 117, 3 of them, looking for their monster', 'hunter 1: doing 18 for (9\d\d|1\d\d\d), motion 3')
-            Forbid   = @('strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Forbid   = @('gathers at', 'strikes with the weapon on the back', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 20
         },
         @{

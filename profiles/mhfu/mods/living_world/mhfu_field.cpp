@@ -5,6 +5,7 @@
 #include "mhfu_bodies.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_maps.hpp"
+#include "mhfu_answers.hpp"
 #include "mhfu_moves.hpp"
 #include "mhfu_world.hpp"
 #include "mod_hooks.hpp"
@@ -89,9 +90,9 @@ float loadf(const GuestMemory &m, std::uint32_t a) { return std::bit_cast<float>
 void storef(GuestMemory &m, std::uint32_t a, float v) { m.store32(a, std::bit_cast<std::uint32_t>(v)); }
 
 // The common motions, as filmed one by one (LEARNINGS, 2026-12-22).
-constexpr int kIdle = 1, kRun = 3, kStagger = 201, kThrown = 208, kGetUp = 216, kDrink = 406, kDrunk = 407, kCheers = 622;
+constexpr int kIdle = 1, kRun = 3, kGather = 405, kDrink = 406, kDrunk = 407, kCheers = 622;
 constexpr int kReady = 1001, kRunDrawn = 1004;
-constexpr int kStaggerFor = 26, kThrownFor = 52, kGetUpFor = 76, kDrinkFor = 82, kDrunkFor = 130;   // as the player's potion (402 is a meal, and the hand on the belly)
+constexpr int kGatherFor = 248, kDrinkFor = 82, kDrunkFor = 130;   // as the player's potion (402 is a meal, and the hand on the belly)
 
 struct Swing { int motion, length; };
 struct Weapon { int kind; float reach; std::array<Swing, 4> swings; int clip = 0; };   // clip: how many shots before it reloads (a bow: before it moves)
@@ -112,6 +113,13 @@ const Weapon kWeapons[] = {
     {1, 1000.0f, {{{1405, 54}, {1405, 54}, {1405, 54}, {1405, 54}}}, 6},
     {5, 1100.0f, {{{1405, 54}, {1405, 54}, {1405, 54}, {1405, 54}}}, 4},
 };
+// Of an attack: how hard (0: it wounds nobody), what it does (mhfu_answers.hpp), its weight.
+constexpr std::uint32_t kShotPower = 0x1Eu, kShotDoes = 0x1Fu, kShotWeight = 0x24u;
+// PSPRECOMP_MHFU_FIELD_ANSWERS=0 (the control): every blow is a wound, roars too.
+bool answers_on() {
+    static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_ANSWERS"); return v != nullptr && *v == '0'; }();
+    return !off;
+}
 // What they know of the monsters' moves (mhfu_moves.hpp): what came with the
 // program, and all that has been seen since.
 MoveBook g_book;
@@ -230,7 +238,7 @@ float extent(const std::vector<Place> &body, float x, float z, float angle, floa
     return far;
 }
 
-enum class Do { Away, Come, TakeOut, PutAway, Ready, Draw, Swing, Reload, Dodge, Guard, Lower, Stagger, Thrown, GetUp, Retreat, Drink, Fallen, Cheer, Leave, Pose };
+enum class Do { Away, Come, TakeOut, PutAway, Ready, Draw, Swing, Reload, Dodge, Guard, Lower, Stagger, Thrown, Cower, Retreat, Drink, Fallen, Cheer, Leave, Pose, Gather };
 
 // On a ledge: up it (a hop onto a low one; a leap, the hands on its edge, and
 // the pull up) or down (the jump and the landing).
@@ -266,7 +274,12 @@ struct FieldHunter {
     float angle = 0;              // its side of the monster
     float push_x = 0, push_z = 0; // thrown that way
     int pushed = 0;               // Guard: slides back for so long
+    Answer answer;                // Stagger, Thrown, Cower, Fallen: to the blow
+    float lift = 0;               // so high over the ground, flung up
     float to_x = 0, to_y = 0, to_z = 0;   // Retreat, Leave
+    struct Stop { host::Vec3 place, plant; };
+    std::vector<Stop> stops;      // Leave: what grows by the way, to look at first
+    int picks = 0;                // Gather: so many more times
     int safe = 0;                 // no blow touches it for so long
     long long blow_at = 0;        // when it last hurt the monster
     double owed = 0;              // parts of a point of its health
@@ -430,13 +443,13 @@ void show(psprecomp::Runtime &rt, FieldHunter &h, int area) {
     link_body(m, obj);
     m.store32(obj + kObjState, (m.load32(obj + kObjState) & ~kDrawnBit) | (h.in_hand ? kDrawnBit : 0u));
     m.store16(obj + kObjArea, static_cast<std::uint16_t>(area));
-    const std::uint32_t at[3] = {std::bit_cast<std::uint32_t>(h.x), std::bit_cast<std::uint32_t>(h.y), std::bit_cast<std::uint32_t>(h.z)};
+    const std::uint32_t at[3] = {std::bit_cast<std::uint32_t>(h.x), std::bit_cast<std::uint32_t>(h.y + h.lift), std::bit_cast<std::uint32_t>(h.z)};
     for (const std::uint32_t copy : {kObjAt, 0x200u, 0x210u, 0x260u, 0x490u})
         for (std::uint32_t k = 0; k < 3u; ++k) m.store32(obj + copy + 4u * k, at[k]);
     m.store16(obj + kObjFacing, static_cast<std::uint16_t>(static_cast<int>(h.facing * 65536.0f / kTurn)));
     for (std::uint32_t k = 0; k < 2u; ++k) {   // where the game has the player's
         storef(m, obj + kObjBalls + k * 0x20u, h.x);
-        storef(m, obj + kObjBalls + k * 0x20u + 4u, h.y + 70.0f + 27.0f * static_cast<float>(k));
+        storef(m, obj + kObjBalls + k * 0x20u + 4u, h.y + h.lift + 70.0f + 27.0f * static_cast<float>(k));
         storef(m, obj + kObjBalls + k * 0x20u + 8u, h.z);
         storef(m, obj + kObjBalls + k * 0x20u + 16u, 40.0f);
     }
@@ -468,7 +481,34 @@ void play(FieldHunter &h, int motion) {
     h.motion = motion;
     h.body.motion[0] = h.body.motion[1] = 1u;
 }
-void start(FieldHunter &h, Do what) { h.doing = what; h.t = 0; h.path_age = 1000; h.ledge.move = Ledge::Move::None; }
+void start(FieldHunter &h, Do what) { h.doing = what; h.t = 0; h.path_age = 1000; h.lift = 0.0f; h.ledge.move = Ledge::Move::None; }
+// Hit: thrown the blow's way, facing where it came from, or turned from it.
+void struck(FieldHunter &h, Do what, const Answer &answer, bool front) {
+    start(h, what);
+    h.answer = answer;
+    h.facing = front ? std::atan2(-h.push_x, -h.push_z) : std::atan2(h.push_x, h.push_z);
+    if (answer.phases[0].motion == 26) h.in_hand = false;   // a tremor: as the game, 0x09A90238
+    play(h, answer.phases[0].motion);
+}
+bool ground_for(const host::Vec3 &from, float x, float z, float room = 0.0f);
+// A vblank of that; true when it is over.
+bool answered(FieldHunter &h) {
+    int t = h.t;
+    std::size_t k = 0;
+    while (k < h.answer.phases.size() && t > h.answer.phases[k].length) t -= h.answer.phases[k++].length;
+    if (k == h.answer.phases.size() || h.answer.phases[k].length == 0) { h.lift = 0.0f; return true; }
+    const Phase &p = h.answer.phases[k];
+    if (t == 1 && k > 0) play(h, p.motion);
+    if (const float speed = p.from + (p.to - p.from) * static_cast<float>(t) / static_cast<float>(p.length); speed > 0.0f) {
+        const host::Vec3 to{h.x + h.push_x * speed, h.y, h.z + h.push_z * speed};
+        if (ground_for({h.x, h.y, h.z}, to.x, to.z, 40.0f)) { h.x = to.x; h.z = to.z; }   // against a wall it stays
+    }
+    if (h.answer.high > 0.0f) {
+        const float s = static_cast<float>(h.t) / static_cast<float>(h.answer.phases[0].length + h.answer.phases[1].length);
+        h.lift = s < 1.0f ? 4.0f * h.answer.high * s * (1.0f - s) : 0.0f;
+    }
+    return false;
+}
 
 // PSPRECOMP_MHFU_FIELD_HANDS=0 (the control): in the hand, or not, at once.
 bool hands_on() {
@@ -509,7 +549,11 @@ bool go(FieldHunter &h, float x, float y, float z, float near) {
     while (h.step < h.path.size() && std::hypot(h.path[h.step].x - h.x, h.path[h.step].z - h.z) < 30.0f) ++h.step;
     if (h.step >= h.path.size()) { h.motion = drawn ? kReady : kIdle; return false; }
     const float px = h.path[h.step].x - h.x, pz = h.path[h.step].z - h.z, pd = std::hypot(px, pz);
-    const float speed = drawn ? 5.0f : 8.0f;   // the player's: 8.0 a vblank with the weapon away
+    float speed = drawn ? 5.0f : 8.0f;   // the player's: 8.0 a vblank with the weapon away
+    // In a file, with room for what they carry: a little slower behind another.
+    if (h.doing == Do::Leave)
+        for (const FieldHunter &o : g_here)
+            if (&o != &h && o.party == h.party && o.doing == Do::Leave && std::hypot(o.x - h.x, o.z - h.z) < 170.0f && (o.x - h.x) * px + (o.z - h.z) * pz > 0.0f) speed = 6.0f;
     h.facing = turned(h.facing, std::atan2(px, pz), 0.18f);
     h.x += px / pd * std::min(speed, pd);
     h.z += pz / pd * std::min(speed, pd);
@@ -533,7 +577,7 @@ bool walkable(float x, float y, float z) {
 // Whether one can go from `from` straight to (x, z), with so much room after it
 // (a step of a roll, a hop, a lunge). From a place off the paths: as far as the floor goes.
 // PSPRECOMP_MHFU_FIELD_SAFE=0: any floor will do, as before 2026-12-26 (a control).
-bool ground_for(const host::Vec3 &from, float x, float z, float room = 0.0f) {
+bool ground_for(const host::Vec3 &from, float x, float z, float room) {
     static const bool safe = [] { const char *e = std::getenv("PSPRECOMP_MHFU_FIELD_SAFE"); return !(e != nullptr && *e == '0'); }();
     const float d = std::hypot(x - from.x, z - from.z), more = d > 0.0f ? room / d : 0.0f;
     float y = 0;
@@ -824,6 +868,9 @@ void away(GuestMemory &m, FieldHunter &h) {
     h.doing = Do::Away;
     h.in_hand = false;
     h.safe = 0;
+    h.lost = 0;
+    h.stops.clear();
+    h.picks = 0;
 }
 
 void save_book();
@@ -1031,8 +1078,91 @@ bool place_near(FieldHunter &h, float x, float y, float z, float far) {
 void leave(const WorldFrame &f, FieldHunter &h, int to) {
     host::Vec3 at{};
     start(h, Do::Leave);
+    h.lost = 0;
+    h.stops.clear();
     if (exit_to(f, to, at)) { h.to_x = at.x; h.to_y = at.y; h.to_z = at.z; }
     else { h.to_x = h.x; h.to_z = h.z; }
+}
+
+// The plants of an area, from the quest's own list of what is gathered where
+// (as mhfu_adapter.cpp reads it): what the player picks by hand.
+std::vector<host::Vec3> plants_in(const GuestMemory &m, int area) {
+    std::vector<host::Vec3> out;
+    const auto ram = [](std::uint32_t a) { return a >= 0x08800000u && a < 0x0C000000u; };
+    const std::uint32_t game = m.load32(0x089CC558u), quest = m.load32(0x08A62D9Cu);
+    if (!ram(game) || !ram(quest)) return out;
+    const std::uint32_t entry = 0x09CE4808u + 8u * m.load8(game + 0x6AF10u), count = m.load32(entry), ids = m.load32(entry + 4u), areas = m.load32(quest + 0x60u);
+    if (count == 0u || count > 32u || !ram(ids) || !ram(areas)) return out;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (m.load16(ids + 2u * i) != area || m.load32(areas + 4u * i) == 0u) continue;
+        std::uint32_t at = m.load32(areas + 4u * i) + m.load32(quest + 0x50u);
+        if (!ram(at) && at < vcs::mod::kModMemoryBase) return out;
+        if (at >= vcs::mod::kModMemoryBase) at += 24u;   // the first is the lost pack's (mhfu_pack_host.cpp)
+        for (int n = 0; n < 24 && loadf(m, at) != -1.0f; ++n, at += 24u)
+            if (m.load16(at + 20u) == 0u && loadf(m, at + 12u) <= 250.0f) out.push_back({loadf(m, at), loadf(m, at + 4u), loadf(m, at + 8u)});
+        break;
+    }
+    return out;
+}
+// A large monster is about: no time for flowers.
+bool danger(const GuestMemory &m, const WorldFrame &f) {
+    return std::any_of(f.monsters.begin(), f.monsters.end(), [&](std::uint32_t o) {
+        if (m.load16(o + kObjArea) != f.area || health_of(m, o) <= 0) return false;
+        const int kind = m.load8(o + kObjKind);
+        return health_of(m, o) > 1000 || std::any_of(guild_targets().begin(), guild_targets().end(), [&](const GuildTarget &t) { return t.kind == kind; });
+    });
+}
+// Nobody chases them: the party stops at one or two plants by the way, all of
+// them round it, and goes on together. What they find is not counted, and the player's plants stay whole.
+// PSPRECOMP_MHFU_FIELD_STOPS=0 (the control): straight through.
+void look_about(const GuestMemory &m, int area, FieldHunter &h, int nth) {
+    static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_STOPS"); return v != nullptr && *v == '0'; }();
+    h.stops.clear();
+    if (off) return;
+    std::vector<host::Vec3> path;
+    const auto leads = [&](const host::Vec3 &a, const host::Vec3 &b) { return g_ground.grid.find_path(a, b, path); };
+    const auto both_ways = [&](const host::Vec3 &a, const host::Vec3 &b) { return leads(a, b) && leads(b, a); };
+    // Each a place of its own round it, looking at it.
+    const auto beside = [&](const host::Vec3 &plant) {
+        const float way = std::atan2(h.x - plant.x, h.z - plant.z);
+        for (const float far : {125.0f, 90.0f, 60.0f})
+        for (const float turn : {0.0f, 0.12f, -0.12f, 0.24f, -0.24f, 0.4f}) {
+            const float a = way + (static_cast<float>((nth + 1) / 2) * (nth % 2 != 0 ? 0.25f : -0.25f) + turn) * kTurn;
+            host::Vec3 on{};
+            if (!g_ground.grid.snap({plant.x + std::sin(a) * far, plant.y, plant.z + std::cos(a) * far}, 40.0f, on) || std::fabs(on.y - plant.y) > 120.0f || !both_ways(plant, on)) continue;
+            if (std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && std::any_of(o.stops.begin(), o.stops.end(), [&](const FieldHunter::Stop &s) { return std::hypot(s.place.x - on.x, s.place.z - on.z) < std::min(130.0f, far + 15.0f); }); })) continue;
+            h.stops.push_back({on, plant});
+            return;
+        }
+        h.stops.push_back({plant, plant});   // no room: passes by it
+    };
+    for (const FieldHunter &o : g_here)
+        if (&o != &h && o.party == h.party && o.doing == Do::Leave && !o.stops.empty()) {   // where the first of them goes
+            const std::vector<FieldHunter::Stop> theirs = o.stops;
+            for (const FieldHunter::Stop &s : theirs) beside(s.plant);
+            return;
+        }
+    if (nth > 0) return;
+    const float whole = std::hypot(h.to_x - h.x, h.to_z - h.z);
+    std::vector<std::pair<float, host::Vec3>> near;   // by how much further it is
+    for (const host::Vec3 &p : plants_in(m, area)) {
+        host::Vec3 on{};
+        const float more = std::hypot(p.x - h.x, p.z - h.z) + std::hypot(h.to_x - p.x, h.to_z - p.z) - whole;
+        if (more > 3500.0f || !g_ground.grid.snap(p, 150.0f, on) || std::fabs(on.y - p.y) > 150.0f) continue;
+        if (std::any_of(near.begin(), near.end(), [&](const auto &n) { return std::hypot(n.second.x - on.x, n.second.z - on.z) < 400.0f; })) continue;   // the same patch
+        near.emplace_back(more, on);
+    }
+    std::sort(near.begin(), near.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    // Only what one can walk to, and on from to the way out.
+    const host::Vec3 here{h.x, h.y, h.z}, out{h.to_x, h.to_y, h.to_z};
+    const std::size_t most = static_cast<std::size_t>(between(1, 2));
+    std::size_t kept = 0;
+    for (std::size_t k = 0; k < near.size() && kept < most; ++k)
+        if (leads(here, near[k].second) && leads(near[k].second, out)) std::swap(near[kept++], near[k]);
+    near.resize(kept);
+    std::sort(near.begin(), near.end(), [&](const auto &a, const auto &b) { return std::hypot(a.second.x - h.x, a.second.z - h.z) < std::hypot(b.second.x - h.x, b.second.z - h.z); });
+    if (near.size() == 2 && !leads(near[0].second, near[1].second)) near.pop_back();
+    for (const auto &n : near) beside(n.second);
 }
 
 // PSPRECOMP_MHFU_FIELD_READ=0 (the control): they do not read the monster.
@@ -1055,15 +1185,21 @@ void leave_pack(Guild &g, const FieldHunter &h) {
 void take_blows(GuestMemory &m, Guild &g) {
     for (const Blow &b : g_blows)
         for (FieldHunter &h : g_here) {
-            if (h.body.obj != b.victim || h.safe > 0 || h.doing == Do::Away || h.doing == Do::Fallen || h.doing == Do::Pose) continue;
+            if (h.body.obj != b.victim || h.safe > 0 || h.doing == Do::Away || h.doing == Do::Fallen || h.doing == Do::Pose ||
+                h.ledge.move != Ledge::Move::None) continue;   // (not between two floors)
             GuildHunter *o = guild_hunter(g, h.guild);
             if (o == nullptr) continue;
             const float dx = h.x - b.x, dz = h.z - b.z, d = std::max(1.0f, std::hypot(dx, dz));
+            const int does = answers_on() ? m.load8(b.attack + kShotDoes) : between(0, 99) < 55 ? 2 : 1;
+            if (no_answer(does)) continue;
             learn_from_blow(m, b.owner, h.x, h.z);
+            const bool front = std::fabs(std::remainder(std::atan2(-dx, -dz) - h.facing, kTurn)) < kTurn * 0.25f;
+            Answer answer = answer_to(does, answers_on() ? m.load8(b.attack + kShotWeight) : 0, front);
+            if (answers_on() && m.load8(b.attack + kShotPower) == 0u) answer.wounds = false;
             // On the shield, if it is up and that way: pushed back, a scratch.
             if (h.doing == Do::Guard && h.t >= kGuardCounts && std::fabs(std::remainder(std::atan2(-dx, -dz) - h.facing, kTurn)) < 1.4f) {
                 const int before = o->health;
-                const bool out = !lance(h.weapon->kind) && guild_hurt(g, h.guild, 12, guild_note());
+                const bool out = answer.wounds && !lance(h.weapon->kind) && guild_hurt(g, h.guild, 12, guild_note());
                 std::fprintf(stderr, "[field] vblank %lld: hunter %d blocks (attack %04X), health %d to %d\n", g_vblank, h.guild, m.load16(b.attack + 0x1Au), before, out ? 0 : o->health);
                 if (out) leave_pack(g, h);
                 h.push_x = dx / d;
@@ -1074,9 +1210,7 @@ void take_blows(GuestMemory &m, Guild &g) {
                 if (out) {   // too much for it: carted, once
                     h.pushed = 0;
                     h.counters = false;
-                    start(h, Do::Fallen);
-                    play(h, kThrown);
-                    h.facing = std::atan2(-dx, -dz);
+                    struck(h, Do::Fallen, answer_to(2, 0, true), true);
                     h.safe = 1000;
                 }
                 continue;
@@ -1085,12 +1219,12 @@ void take_blows(GuestMemory &m, Guild &g) {
             // them, but for a monster it can read (then it is up to its feet).
             const PartyHere *from = nullptr;
             for (const PartyHere &q : g_parties) if (q.monster == b.owner && q.monster != 0u) from = &q;
-            const bool glancing = between(0, 99) < 15 + (from != nullptr && reading_on() && g_book.knows(m.load8(b.owner + kObjKind)) ? 0 : o->skill / 2);
+            const bool glancing = answer.wounds && between(0, 99) < 15 + (from != nullptr && reading_on() && g_book.knows(m.load8(b.owner + kObjKind)) ? 0 : o->skill / 2);
             const int before = o->health, carts = o->carts;
-            const bool out = !glancing && guild_hurt(g, h.guild, 100, guild_note());
-            const bool hard = !glancing && between(0, 99) < 55;
-            std::fprintf(stderr, "[field] vblank %lld: hunter %d is hit (attack %04X): %s, health %d to %d\n", g_vblank, h.guild, m.load16(b.attack + 0x1Au),
-                         out ? "carted" : glancing ? "glancing" : hard ? "thrown" : "staggers", before, o->carts != carts ? 0 : o->health);
+            const bool out = answer.wounds && !glancing && guild_hurt(g, h.guild, 100, guild_note());
+            if (glancing) answer = answer_to(1, 0, front);
+            std::fprintf(stderr, "[field] vblank %lld: hunter %d %s (attack %04X): %s (%02X), health %d to %d\n", g_vblank, h.guild, answer.wounds ? "is hit" : "is not hurt", m.load16(b.attack + 0x1Au),
+                         out ? "carted" : glancing ? "glancing" : answer.what, does, before, o->carts != carts ? 0 : o->health);
             if (from != nullptr) {
                 const float mx = loadf(m, b.owner + kObjAt), mz = loadf(m, b.owner + kObjAt + 8u);
                 std::fprintf(stderr, "[field]    in %d at %lld, doing %d for %d (blow %d), %.0f away at %.2f, planned %d at %d\n", from->motion, g_vblank - from->motion_at, static_cast<int>(h.doing), h.t,
@@ -1100,10 +1234,9 @@ void take_blows(GuestMemory &m, Guild &g) {
             if (out) leave_pack(g, h);
             h.push_x = dx / d;
             h.push_z = dz / d;
-            start(h, out ? Do::Fallen : hard ? Do::Thrown : Do::Stagger);
-            play(h, out || hard ? kThrown : kStagger);
-            h.facing = std::atan2(-dx, -dz);
-            h.safe = out ? 1000 : hard ? 200 : 60;
+            if (out) answer = answer_to(2, 0, front);
+            struck(h, out ? Do::Fallen : !answer.wounds ? Do::Cower : glancing || answer.phases[1].length == 0 ? Do::Stagger : Do::Thrown, answer, front);
+            h.safe = out ? 1000 : answer.safe;
         }
     g_blows.clear();
 }
@@ -1590,8 +1723,6 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             break;
         }
         case Do::Ready: {
-            if (weapon(h, true, Do::Ready)) break;
-            h.motion = kReady;
             h.facing = turned(h.facing, std::atan2(mx - h.x, mz - h.z), 0.08f);
             if (o->health < guild::kFull * 2 / 5 && o->potions > 0) {
                 const float dx = h.x - mx, dz = h.z - mz, d = std::max(1.0f, std::hypot(dx, dz));
@@ -1608,6 +1739,8 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             }
             float gap = 0;
             if (nearest(here->body, h.x, h.y + 90.0f, h.z, gap) == nullptr || gap > h.weapon->reach + 30.0f) { h.angle = std::atan2(h.x - mx, h.z - mz); start(h, Do::Come); break; }
+            if (weapon(h, true, Do::Ready)) break;   // not before: hurt, or far off, it only has to put it away again
+            h.motion = kReady;
             if (h.weapon->clip > 0) {
                 // Too near it, and not cornered here: back off first.
                 if (gap < kTooClose && h.missed == 0 && h.t < 2 && between(0, 2) != 0) { h.angle = std::atan2(h.x - mx, h.z - mz) + static_cast<float>(between(-60, 60)) / 100.0f; start(h, Do::Come); break; }
@@ -1664,22 +1797,12 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             start(h, Do::Ready);
             h.wait = between(5, h.weapon->clip > 0 ? 25 : 60);
             break;
-        case Do::Stagger:
-            if (h.t >= kStaggerFor) { start(h, Do::Ready); h.wait = 20; }
+        case Do::Stagger: case Do::Thrown: case Do::Cower:
+            if (answered(h)) { start(h, Do::Ready); h.wait = 20; }
             break;
-        case Do::Thrown: case Do::Fallen: {
-            if (h.t <= 28) {
-                host::Vec3 on{};
-                const host::Vec3 to{h.x + h.push_x * 9.0f, h.y, h.z + h.push_z * 9.0f};
-                if (g_ground.grid.snap(to, 60.0f, on) && std::fabs(on.y - h.y) < 60.0f) { h.x = to.x; h.z = to.z; }
-            }
-            if (h.doing == Do::Fallen) {
-                if (h.t > 300) away(m, h);   // the cart has it
-            } else if (h.t >= kThrownFor) { start(h, Do::GetUp); play(h, kGetUp); }
-            break;
-        }
-        case Do::GetUp:
-            if (h.t >= kGetUpFor) { start(h, Do::Ready); h.wait = 20; }
+        case Do::Fallen:   // it stays down until the cart has it
+            if (h.t <= h.answer.phases[0].length + h.answer.phases[1].length) (void)answered(h);
+            else if (h.t > 300) away(m, h);
             break;
         case Do::Retreat:
             if (weapon(h, false, Do::Retreat)) break;
@@ -1704,8 +1827,32 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
                 std::fprintf(stderr, "[field] vblank %lld: hunter %d goes back to camp from area %d, to area %d at (%.0f, %.0f)\n", g_vblank, h.guild, f.area, map_toward_camp(f.area), h.to_x, h.to_z);
             }
             break;
+        case Do::Gather:   // as the player: again after a third of a second
+            if (danger(m, f)) { h.stops.clear(); h.picks = 0; start(h, Do::Leave); break; }
+            if (h.t == kGatherFor) h.motion = kIdle;
+            if (h.t < kGatherFor + 22) break;
+            if (h.picks > 1) { --h.picks; start(h, Do::Gather); play(h, kGather); break; }
+            h.picks = 0;
+            // The others are not done yet, or on their way here: it waits for them.
+            if (h.t < 1500 && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.party == h.party && ((o.doing == Do::Gather && o.picks > 0) || (o.doing == Do::Leave && o.stops.size() > h.stops.size())); })) break;
+            start(h, Do::Leave);
+            break;
         case Do::Leave:
             if (weapon(h, false, Do::Leave)) break;
+            if (!h.stops.empty() && danger(m, f)) h.stops.clear();
+            if (!h.stops.empty()) {
+                const FieldHunter::Stop s = h.stops.front();
+                if (h.lost > 5 || h.t > 1500) { h.stops.erase(h.stops.begin()); h.lost = 0; h.t = 0; h.path_age = 1000; break; }   // no way there
+                if (!go(h, s.place.x, s.place.y, s.place.z, 40.0f)) break;   // (a path ends within 30)
+                h.stops.erase(h.stops.begin());
+                if (std::hypot(s.plant.x - s.place.x, s.plant.z - s.place.z) < 1.0f) break;   // no room round it: only passes
+                h.picks = between(1, 3);
+                h.facing = std::atan2(s.plant.x - h.x, s.plant.z - h.z);
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d gathers at (%.0f, %.0f), %d times\n", g_vblank, h.guild, s.plant.x, s.plant.z, h.picks);
+                start(h, Do::Gather);
+                play(h, kGather);
+                break;
+            }
             if (h.t > 1800 || h.lost > 5 || go(h, h.to_x, h.to_y, h.to_z, 80.0f)) away(m, h);
             break;
     }
@@ -1761,10 +1908,10 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
             each([&](FieldHunter &h, const GuildHunter &o) {
                 if (!o.along || o.back_at > g.time || h.doing != Do::Away) return;
                 start(h, Do::Come);
-                const float room = 60.0f + 90.0f * static_cast<float>(shown);
+                const float room = 60.0f + (here.crossing ? 150.0f : 90.0f) * static_cast<float>(shown);
                 if (!(!walked_in && place_near(h, loadf(m, here.monster + kObjAt), loadf(m, here.monster + kObjAt + 4u), loadf(m, here.monster + kObjAt + 8u), 450.0f)) &&
                     !(has_door && place_near(h, door.x, door.y, door.z, room))) { h.doing = Do::Away; return; }
-                if (here.crossing) leave(f, h, next);
+                if (here.crossing) { leave(f, h, next); if (!danger(m, f)) look_about(m, f.area, h, shown); }
                 h.blow_at = g_vblank;
                 h.safe = 60;
                 h.in_hand = !walked_in && !here.crossing;   // in the middle of it, or only coming
@@ -2084,6 +2231,25 @@ void log_attacks(const GuestMemory &m, std::uint32_t player) {
     objects = std::move(now_there);
 }
 
+// PSPRECOMP_MHFU_PLAYER_ACT="V:group,action;...": at vblank V of the quest the
+// player's hunter does that, by the game's own call (to see what a reaction
+// looks like; with _FIELD_SHOTS its motions are logged).
+void test_player_acts(psprecomp::Runtime &rt, std::uint32_t player) {
+    static const char *text = std::getenv("PSPRECOMP_MHFU_PLAYER_ACT");
+    for (const char *p = text; p != nullptr && *p != '\0';) {
+        long long when = 0;
+        unsigned group = 0, action = 0;
+        int used = 0;
+        if (std::sscanf(p, "%lld:%u,%u%n", &when, &group, &action, &used) != 3) return;
+        if (when == g_vblank) {
+            std::fprintf(stderr, "[shot] vblank %lld: the player is told %u:%u\n", g_vblank, group, action);
+            (void)call_game(rt, rt.memory().load32(rt.memory().load32(player) + 0x6Cu), {player, group, action, 12u});
+        }
+        p += used;
+        if (*p == ';') ++p;
+    }
+}
+
 bool field_enabled() {
     static const bool on = [] {
         const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_FIELD");
@@ -2113,6 +2279,12 @@ bool field_middle(const GuestMemory &m, float at[3], float &spread) {
         for (const FieldHunter &h : g_here) if (along(h)) spread = std::max(spread, std::hypot(h.x - at[0], h.z - at[2]));
         return true;
     }
+    return false;
+}
+
+bool field_one(int which, int &who, float at[3]) {
+    for (const FieldHunter &h : g_here)
+        if (h.doing != Do::Away && h.doing != Do::Pose && (who != 0 ? h.guild == who : which-- == 0)) { who = h.guild; at[0] = h.x; at[1] = h.y; at[2] = h.z; return true; }
     return false;
 }
 
@@ -2200,6 +2372,7 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     ++g_vblank;
     g_player = f.hunter + 0x40u;
     log_attacks(m, f.hunter + 0x40u);
+    test_player_acts(rt, f.hunter + 0x40u);
     log_moves(m);
     watch_monsters(m, f);
     if (f.area != g_area) {   // another area: whoever was seen in the last one is not here

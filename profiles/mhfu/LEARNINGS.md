@@ -5445,7 +5445,7 @@ MHFU 38/38 (sweep tag lane1).
   it runs and the weapon is put back. A great sword that had become a sword and
   shield made the draw look for a shield (guest error at 0x00000150).
 - **Common motions, by filming them** (id and id + 100 are the two halves of a
-  body): 1 idle, 3 run, 201 stagger, 208 thrown on the back, 216 up again, 402
+  body): 1 idle, 3 run, 201 stagger, 208 flung from behind (205 from the front), 216 up again, 402
   a meal, 406 then 407 a potion (402 was read as drinking until 2026-12-28), 620/622 cheer. With the weapon: 1001 ready, 1004 run, 1400s attacks.
   Bit 0x8 of +0x410 is "drawn". The player runs at 8.0 a vblank.
 - **How a monster sees hunters.** It asks 0x088DCEBC(list, number) for four of them
@@ -7083,3 +7083,28 @@ The review's faults were repaired by one agent for each area, and each repair lo
 - **PowerShell's short names win over functions:** a helper called `Rd` ran Remove-Item instead. It found nothing to remove. Give helpers full names.
 
 Regressions `village_counter`, `pack_lost` (with `PSPRECOMP_MHFU_PACK_CHANCE=100`), the other `pack_` scenes; controls `PSPRECOMP_MHFU_VILLAGE_COUNTER=0`, `PSPRECOMP_MHFU_PACKS=0`.
+
+## A roar is no blow, and parties that gather on their way (2026-12-29)
+
+- **What was wrong:** the owner saw our hunters thrown about by the Tigrex's roar, "unlike when the player gets shouted at". We took every attack that touched one for a wound. A roar is an attack too, with power 0: all three were on their backs and had lost 80 to 218 health.
+- **The game's own table.** An attack has its power at +0x1E, its kind at +0x1F and its weight at +0x24. When it lands (0x09C43000), kind and weight go to the hunter's +0x3CA and +0x3CC; the hunter's step in `game_task` jumps by the kind through the table at 0x09C0C270 and starts an action through the object's +0x6C.
+
+| Kind | What it does | Motions of the player (vblanks) |
+| --- | --- | --- |
+| 0x16 to 0x19, 0x1A to 0x1E | A roar, and a stronger one (ear plugs 0x5A, 0x5B stop them) | 211 for 94, 138, 182 or 226, then 212 for 120 |
+| 5, 6, 7 | Wind of wings | 218 then 226; 7: 227 for 170 |
+| 0x13, 0x14 | The ground shakes | 26 for 160 or 80 |
+| 2, 0x1F | Thrown | front 205, 206, 207; behind 208, 209, 216 |
+| 3, 4 | Flung up, some 265 high | front 213, 214, 215, 216; behind 219, 220, 215, 216 |
+| others, by weight | under 11 a stagger, else knocked down | 201; front 202, 216; behind 204, 207 |
+
+- **How the times were read:** `PSPRECOMP_MHFU_PLAYER_ACT` tells the player's own hunter to do an action (group, number) at a vblank, and `PSPRECOMP_MHFU_FIELD_SHOTS=1` writes each motion as it begins. No monster is needed, so every row is one short run.
+- The table is in `mhfu_answers.hpp`, without a type of the game's, so `moves_test` runs it alone. Control `PSPRECOMP_MHFU_FIELD_ANSWERS=0`: every touch is a wound again.
+- **A roar that reaches nobody proves nothing.** In the first two hunts the Tigrex roared from 1300 away. Several seeds were needed until a log said "covers its ears"; no scene of the regression counts on it, the unit test does.
+- **Parties that only pass** used to run straight through. Now they stop at one or two plants near their way, from the quest's own list of what grows where, stand round each with room for what they carry, pick with the player's motion (405, 248 vblanks, again after 22), and wait for the last of them. What they find is not counted, and the player's plants stay whole. Ore and insects are left out: those need a tool in the hand.
+- **A path ends within 30 of its goal.** Asked to come within 25, all but one stood beside the plant until their time ran out.
+- **75 apart is not apart** for people with a lance or a heavy bowgun on the back: bodies clear of each other, weapons through each other. Those who pass keep 150 and go slower behind another.
+
+- **What a second reading found** (all mended before this was committed): a thrown hunter slid through thin walls, as only the floor was asked and no wall; a roar in the middle of a climb left them between two floors; a party knelt down beside the player's own large monster; the lost pack's point is one of kind 0 as well, so they would have picked at it; a hurt hunter whom a roar reached drew the weapon only to put it away again to drink. The scene that had shown the gathering had a Velocidrome in it.
+
+Regressions `field_gathering` (all three gather; control `PSPRECOMP_MHFU_FIELD_STOPS=0`) and `field_passing` (a large monster is there: nobody does).

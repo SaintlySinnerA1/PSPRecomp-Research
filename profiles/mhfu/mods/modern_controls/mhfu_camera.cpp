@@ -739,6 +739,7 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // text), whatever the hunter does; "from" alone ends it. "from follow far down
 // yaw turn" hangs over a party's fight (field_middle) and goes with it: so far
 // off, looking down so many degrees, from that side, turning so many a second.
+// "from with far down yaw turn n" does so with the n-th hunter alone (from 0).
 // "from face far down side turn" stands behind the hunters and looks at their
 // monster past them: so far behind, so many degrees to a side. "from head far
 // down side turn" stands before the monster, so many degrees off the way it
@@ -747,7 +748,7 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // them, and back when they are done. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false; int one = -1; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -759,11 +760,11 @@ const std::vector<TestView> &test_views() {
             TestView v;
             if (!(in >> v.from)) continue;
             const std::streampos numbers = in.tellg();
-            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "head" || word == "drink")) {
+            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "head" || word == "drink" || word == "with")) {
                 v.drink = word == "drink";
                 v.face = word == "face";
                 v.head = word == "head";
-                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || in >> v.to[0]);
+                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || in >> v.to[0]) && (word != "with" || in >> v.one);
                 out.push_back(v);
                 continue;
             }
@@ -798,7 +799,8 @@ void follow_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[
     static float now[5]{}, speed[5]{};   // x, y, z of the middle, how far they spread, and the way down
     static bool begun = false;
     static std::uint64_t since = 0u;
-    if (since != v.from) { since = v.from; begun = false; }
+    static int who = 0;   // "with": the one it follows
+    if (since != v.from) { since = v.from; begun = false; who = 0; }
     constexpr float kDegree = 0.0174532925f;
     const float yaw = (v.eye[2] + v.to[0] * static_cast<float>(g_vblank - v.from) / 60.0f) * kDegree;
     const auto look = [&](const float mid[3], float spread, float down) {
@@ -809,7 +811,7 @@ void follow_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[
         eye[2] = to[2] + std::cos(yaw) * std::cos(down * kDegree) * far;
     };
     float at[5]{};
-    if (field_middle(m, at, at[3])) {
+    if (v.one >= 0 ? field_one(v.one, who, at) : field_middle(m, at, at[3])) {
         if (!begun || std::hypot(at[0] - now[0], at[2] - now[2]) > 3000.0f) { std::copy_n(at, 4, now); now[4] = v.eye[1]; std::fill_n(speed, 5, 0.0f); }
         begun = true;
         // Behind a wall or in one: from further above, over it.
