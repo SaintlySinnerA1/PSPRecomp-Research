@@ -736,10 +736,12 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // ---- A test's own views ----
 // PSPRECOMP_MHFU_VIEWS=<file>: lines "from ex ey ez tx ty tz": from that vblank
 // the picture is taken from that eye towards that point (both as in a photo's
-// text), whatever the hunter does; "from" alone ends it. Only what is drawn
+// text), whatever the hunter does; "from" alone ends it. "from follow far down
+// yaw turn" hangs over a party's fight (field_middle) and goes with it: so far
+// off, looking down so many degrees, from that side, turning so many a second. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false; float eye[3]{}, to[3]{}; };
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -750,6 +752,14 @@ const std::vector<TestView> &test_views() {
             std::istringstream in(text);
             TestView v;
             if (!(in >> v.from)) continue;
+            const std::streampos numbers = in.tellg();
+            if (std::string word; in >> word && word == "follow") {
+                v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2] >> v.to[0]);
+                out.push_back(v);
+                continue;
+            }
+            in.clear();
+            in.seekg(numbers);
             v.on = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2] >> v.to[0] >> v.to[1] >> v.to[2]);
             out.push_back(v);
         }
@@ -773,6 +783,38 @@ Axes axes_of(const float eye[3], const float to[3]) {
     std::copy_n(eye, 3, r.eye);
     return r;
 }
+// Over a fight: the middle and the distance are springs, so that a leap or a
+// charge does not shake the picture.
+void follow_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
+    static float now[5]{}, speed[5]{};   // x, y, z of the middle, how far they spread, and the way down
+    static bool begun = false;
+    static std::uint64_t since = 0u;
+    if (since != v.from) { since = v.from; begun = false; }
+    constexpr float kDegree = 0.0174532925f;
+    const float yaw = (v.eye[2] + v.to[0] * static_cast<float>(g_vblank - v.from) / 60.0f) * kDegree;
+    const auto look = [&](const float mid[3], float spread, float down) {
+        const float far = v.eye[0] + std::clamp(spread - 250.0f, 0.0f, 700.0f) * 1.1f;
+        to[0] = mid[0]; to[1] = mid[1] + 90.0f; to[2] = mid[2];
+        eye[0] = to[0] + std::sin(yaw) * std::cos(down * kDegree) * far;
+        eye[1] = to[1] + std::sin(down * kDegree) * far;
+        eye[2] = to[2] + std::cos(yaw) * std::cos(down * kDegree) * far;
+    };
+    float at[5]{};
+    if (field_middle(m, at, at[3])) {
+        if (!begun || std::hypot(at[0] - now[0], at[2] - now[2]) > 3000.0f) { std::copy_n(at, 4, now); now[4] = v.eye[1]; std::fill_n(speed, 5, 0.0f); }
+        begun = true;
+        // Behind a wall or in one: from further above, over it.
+        for (at[4] = v.eye[1]; at[4] < 78.0f; at[4] += 6.0f)
+            if (look(now, now[3], at[4]); !field_blocked(to, eye)) break;
+        constexpr float kStep = 1.0f / 60.0f;
+        for (int k = 0; k < 5; ++k) {
+            const float pull = k == 3 ? 1.8f : 3.0f;
+            speed[k] += (pull * pull * (at[k] - now[k]) - 2.0f * pull * speed[k]) * kStep;
+            now[k] += speed[k] * kStep;
+        }
+    }
+    look(now, now[3], now[4]);
+}
 std::mutex g_test_lock;
 bool g_test_on = false;
 Axes g_test_game{}, g_test_own{};   // the game's view, and ours
@@ -790,7 +832,8 @@ void test_view_vblank(psprecomp::GuestMemory &m) {
         to[k] = load_float(m, block + kTarget + 4u * k);
     }
     g_test_game = axes_of(eye, to);
-    g_test_own = axes_of(now->eye, now->to);
+    if (now->follow) follow_fight(m, *now, eye, to);
+    g_test_own = now->follow ? axes_of(eye, to) : axes_of(now->eye, now->to);
 }
 void adjust_for_test(std::array<float, 12> &w) {
     const std::lock_guard<std::mutex> hold(g_test_lock);
@@ -917,7 +960,7 @@ void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &project
         const DrawnTurn &d = g_sent[at];
         const float v[3] = {w[9] - d.feet[0], w[10] - d.feet[1], w[11] - d.feet[2]};
         const float above = v[1] * d.up[1] + v[2] * d.up[2], aside = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - above * above;
-        if (aside < 70.0f * 70.0f && above > -400.0f && above < 60.0f)
+        if (aside < 40.0f * 40.0f && above > -400.0f && above < 60.0f)
             for (std::size_t k = 1u; k < 3u; ++k) w[9u + k] -= 100000.0f * d.up[k];
     }
     if (!test_views().empty()) adjust_for_test(w);

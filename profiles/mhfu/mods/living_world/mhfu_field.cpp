@@ -2076,6 +2076,25 @@ bool field_watch(float &yaw) {
     return g_watching;
 }
 
+bool field_middle(const GuestMemory &m, float at[3], float &spread) {
+    for (const PartyHere &p : g_parties) {
+        float x = 0.0f, y = 0.0f, z = 0.0f, n = 0.0f;
+        const auto along = [&](const FieldHunter &h) { return h.party == p.party && h.doing != Do::Away && h.doing != Do::Pose; };
+        for (const FieldHunter &h : g_here) if (along(h)) { x += h.x; y += h.y; z += h.z; n += 1.0f; }
+        if (n == 0.0f) continue;
+        x /= n; y /= n; z /= n;
+        const bool with = p.monster != 0u;   // it counts as much as all of them
+        const float mx = with ? loadf(m, p.monster + kObjAt) : x, mz = with ? loadf(m, p.monster + kObjAt + 8u) : z;
+        at[0] = (x + mx) * 0.5f; at[1] = y; at[2] = (z + mz) * 0.5f;
+        spread = std::hypot(mx - at[0], mz - at[2]);
+        for (const FieldHunter &h : g_here) if (along(h)) spread = std::max(spread, std::hypot(h.x - at[0], h.z - at[2]));
+        return true;
+    }
+    return false;
+}
+
+bool field_blocked(const float from[3], const float to[3]) { return g_ground.blocked({from[0], from[1], from[2]}, {to[0], to[1], to[2]}); }
+
 void install_field_hooks(psprecomp::Runtime &rt) {
     if (!field_enabled() || !install_body_hooks(rt)) return;
     static const psprecomp::Runtime::RecompiledFunction hunter_at = rt.function_at(kHunterAt);

@@ -42,18 +42,23 @@ someone who is not there. Most names, marks and icons over people's heads are
 turned off for the film; a few of the game's own still show. Everyone in our camera's
 view is drawn, also whom the game's own camera would leave out. Where "Before" and
 "After" stand in the corner, two runs of one script are joined, the first with the
-mods, or the switch named in the row, off. In the pictures of Pokke's streets, springs,
+mods, or the switch named in the row, off; a line slides from the first to the second,
+on some also back (the way `tools/test/before_after_film.js` does it). In the pictures of Pokke's streets, springs,
 hollow and cliff too, names and marks are off and the player is not drawn.
 
 | Picture | Scene | Shows |
 |---|---|---|
-| <img src="video/trailer.webp" alt="Trailer" width="320"><br>`video/trailer.webp` | the scenes below, and `village_lane_people` (6,100 to 6,500), `village_bath` (9,300 to 9,700) and `village_crowd` (8,900 to 9,380) | Half a minute of them: the lower lane, the springs, the plaza, the Guild Hall, the Kitchen, the Farm and two hunts |
+| <img src="video/trailer.webp" alt="Trailer" width="320"><br>`video/trailer.webp` | the scenes below, and `village_lane_people` (6,100 to 6,500), `village_bath` (9,300 to 9,700) and `village_crowd` (8,900 to 9,890) | Half a minute of them: the lower lane, the springs, Pokke from behind, what is behind the Guild Hall, the Kitchen, the Farm and two hunts |
 | <img src="video/ba_hall_room.webp" alt="The Guild Hall, before and after" width="320"><br>`video/ba_hall_room.webp` | the Guild Hall | Its crowd and firelight, looking towards the fireplace. Before: mods off |
+| <img src="video/ba_behind_pokke.webp" alt="Pokke from behind, before and after" width="320"><br>`video/ba_behind_pokke.webp` | `village_crowd`, 8,900 to 9,890, test eyes | What the PSP's camera never showed: the village from above, the backs of the hunter's house and of a shop, the cliff by the Farm Lift. Before: mods off |
+| <img src="video/ba_behind_hall.webp" alt="Behind the Guild Hall, before and after" width="320"><br>`video/ba_behind_hall.webp` | `hall_seat`, 6,900 to 7,270, a test eye (`n_void3`) | The Guild Hall turned round to where the PSP's camera stands: black before (mods off), the dining room after |
 | <img src="video/ba_kitchen_wall.webp" alt="The Felyne Kitchen's fourth wall, before and after" width="320"><br>`video/ba_kitchen_wall.webp` | `kitchen_orbit` | The side the PSP's camera stood on: open and black before (`PSPRECOMP_MHFU_MAP_LOOK=0`), a wall with a door and windows after |
 | <img src="video/kitchen.webp" alt="The Felyne Kitchen" width="320"><br>`video/kitchen.webp` | `kitchen_orbit` | The Felyne Kitchen |
 | <img src="video/dining_room.webp" alt="The dining room" width="320"><br>`video/dining_room.webp` | the Guild Hall | The dining room the mod adds, with hunters and the hearth |
 | <img src="video/farm.webp" alt="Pokke Farm" width="320"><br>`video/farm.webp` | the Farm | Pokke Farm by day |
 | <img src="video/farm_cave.webp" alt="The cave with the great sword" width="320"><br>`video/farm_cave.webp` | `farm_cave` | The way in to the great sword |
+| <img src="video/hunt_tigrex.webp" alt="A hunt on the snowy peak" width="320"><br>`video/hunt_tigrex.webp` | `fm_tigrex_g1`, 34,736 to 35,156 (the quest "Absolute Power"; a party with `PSPRECOMP_MHFU_FIELD_PARTY=5,97,1000,14`), a camera that follows the fight | Three hunters of the village and a Tigrex on the peak of the Snowy Mountains, by night; one is thrown down |
+| <img src="video/hunt_blangonga.webp" alt="A hunt in the snow" width="320"><br>`video/hunt_blangonga.webp` | `fm_blangonga2_g1`, 30,408 to 30,816 (the Blangonga's urgent quest; `PSPRECOMP_MHFU_FIELD_PARTY=2,97,1000,6`), a camera that follows the fight | Three hunters of the village, a Blangonga and its pack in the snow by day |
 | <img src="video/hunt_forest.webp" alt="A hunt in the Great Forest" width="320"><br>`video/hunt_forest.webp` | `field_hypnoc`, 16,952 to 17,348, cropped | A party of the village's hunters after a Hypnocatrice, from above (placed by the test) |
 | <img src="video/hunt_mountains.webp" alt="A hunt in the Snowy Mountains" width="320"><br>`video/hunt_mountains.webp` | `field_party`, 13,200 to 13,500, cropped | The village's hunters and a Giadrome, from above (placed by the test) |
 

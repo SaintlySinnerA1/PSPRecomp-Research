@@ -5,7 +5,8 @@ How each one was made (the run, the frame, the switches) is in
 [evidence](evidence/README.md). The project's owner has not play-tested the
 newest work in them yet.
 
-Jump to: [the village](#pokke-village) · [indoors and the Farm](#indoors-and-the-farm) ·
+Jump to: [the village](#pokke-village) · [behind the PSP's camera](#behind-the-psps-camera) ·
+[indoors and the Farm](#indoors-and-the-farm) ·
 [hunts](#hunts) · [light](#light) · [three small stories](#three-small-stories) ·
 [controls](#controls) · [Coded Arms](#coded-arms)
 
@@ -27,6 +28,17 @@ Light and Controls the mod's hunters can be in both pictures.
 | ![The great steps](evidence/mhfu/pokke_great_steps.jpg) | ![Hunters at their cottages](evidence/mhfu/pokke_cottages.jpg) |
 | The great steps down to the springs | Pokke's own hunters at their homes |
 
+## Behind the PSP's camera
+
+On the PSP the camera in the village and indoors stands where the game puts it, so
+the game left out what it could never see. With a camera the player turns, those
+sides had to be built, from the game's own walls, roofs and rock.
+
+| | |
+|---|---|
+| ![Pokke from behind, before and after](evidence/video/ba_behind_pokke.webp) | ![Behind the Guild Hall, before and after](evidence/video/ba_behind_hall.webp) |
+| The village from above, the hunter's house, a shop and the cliff by the Farm Lift | The Guild Hall, turned round: black before, the dining room after |
+
 ## Indoors and the Farm
 
 | | |
@@ -41,10 +53,12 @@ Light and Controls the mod's hunters can be in both pictures.
 ## Hunts
 
 Hunters of the village go on hunts of their own. On these runs a test switch put
-a party on the player's map.
+a party on the player's map, where that monster lives; the fights play out by themselves.
 
 | | |
 |---|---|
+| ![Village hunters and a Tigrex on the snowy peak, from above](evidence/video/hunt_tigrex.webp) | ![Village hunters and a Blangonga with its pack, from above](evidence/video/hunt_blangonga.webp) |
+| Three hunters under a Tigrex, by night on the peak of the Snowy Mountains | A Blangonga and its pack in the snow |
 | ![Village hunters and a Hypnocatrice, from above](evidence/video/hunt_forest.webp) | ![Village hunters and a Giadrome, from above](evidence/video/hunt_mountains.webp) |
 | After a Hypnocatrice in the Great Forest | Against a Giadrome in the Snowy Mountains |
 | ![Two hunters of the mod and the player under a Tigrex](evidence/mhfu/field_tigrex.jpg) | ![Three hunters of the mod and a Hypnocatrice in the Great Forest](evidence/mhfu/field_hypnoc.jpg) |
