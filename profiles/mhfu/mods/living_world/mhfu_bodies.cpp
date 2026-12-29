@@ -471,11 +471,16 @@ const std::vector<int> &weapons_of(const GuestMemory &m, int kind, int rarity) {
     return it != all.end() ? it->second : none;
 }
 
+namespace {
+// 0xBBGGRR. Mostly dark and brown, some fair or red, the last grey.
+constexpr std::uint32_t kHairColours[] = {0x1C2024u, 0x24303Cu, 0x203450u, 0x284468u, 0x305880u, 0x24405Cu, 0x4078A0u, 0x68B0D8u, 0x2C48A8u, 0x9CA0A4u};
+}  // namespace
+
+std::uint32_t hair_colour_in_turn(std::uint32_t turn) { return kHairColours[turn % 9u * 4u % 9u]; }
+
 ArmourSet with_head(const ArmourSet &set, bool female, const std::string &head, int rank, bool gunner, std::uint32_t look) {
     ArmourSet s = set;
-    // Mostly dark and brown, some fair, red or grey.
-    static constexpr std::uint32_t colours[] = {0x1C2024u, 0x24303Cu, 0x203450u, 0x284468u, 0x305880u, 0x24405Cu, 0x4078A0u, 0x68B0D8u, 0x2C48A8u, 0x9CA0A4u};
-    s.hair = colours[static_cast<std::size_t>(guild_hair(look ^ 0x5C0Au, static_cast<int>(std::size(colours))))];
+    s.hair = kHairColours[static_cast<std::size_t>(guild_hair(look ^ 0x5C0Au, static_cast<int>(std::size(kHairColours))))];
     if (head == "-") s.model[2] = -guild_hair(look, kHairs);
     else if (const ArmourSet *other = head.empty() ? nullptr : set_called(female, head, rank, gunner); other != nullptr) s.model[2] = other->model[2];
     return s;

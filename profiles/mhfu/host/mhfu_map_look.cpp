@@ -174,13 +174,59 @@ void village_sky(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     std::fprintf(stderr, "[map] the village sky: %.0f degrees added from %.0f, its floor at %.0f, %zu of the game's columns\n", static_cast<double>(gap * 180.0f / kPi),
                  static_cast<double>(from * 180.0f / kPi), static_cast<double>(a[3].y), feet.size());
     sky.finish(out);
+    // The roof of both parts is a few texels drawn out to the apex: pale fans
+    // with a seam where they meet the clouds. No game camera looks up there; for
+    // a turned one a dome stands inside it, in the one blue of the texture's top
+    // row, which is what the clouds' upper edge has too. (Deeper overhead it was
+    // rings: the picture has too few shades.)
+    Group dome(pmo, 0, 0, {}, false, kMarkTurned);
+    constexpr int kSides = 24;
+    struct Ring { float out, up; bool foot; };   // of the rim's radius, of the apex's height
+    static constexpr Ring rings[] = {{0.95f, 0.0f, true}, {0.931f, 0.025f, false}, {0.65f, 0.58f, false}, {0.0f, 0.85f, false}};
+    // Its foot (and the ring over it, from there) is lower where the clouds are
+    // low, down over the ends of the fans; half see-through, so no line is left.
+    // (Not more than half: the game's alpha test would drop it.)
+    static constexpr float foot_at[kSides] = {0.14f, 0.15f, 0.165f, 0.18f, 0.18f, 0.18f, 0.18f, 0.18f, 0.18f, 0.165f, 0.15f, 0.14f,
+                                              0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f, 0.132f};
+    const auto ring_at = [&](int side, const Ring &ring) {
+        const float w = 2.0f * kPi * static_cast<float>(side) / kSides;
+        const float up = ring.up < 0.1f ? foot_at[side % kSides] + ring.up : ring.up;
+        float r = std::min(a[0].radius, b[0].radius);
+        for (const auto &[along, centre, limit] : {std::array{std::cos(w), apex.x, scale[0]}, std::array{std::sin(w), apex.z, scale[2]}})
+            if (std::fabs(along) > 1e-4f) r = std::min(r, (limit * 0.999f - std::copysign(centre, centre * along)) / std::fabs(along));
+        return Group::Corner{{apex.x + r * ring.out * std::cos(w), apex.y * up, apex.z + r * ring.out * std::sin(w)}, 0.25f, 0.0156f,
+                             static_cast<std::uint16_t>(ring.foot ? 0x9FFFu : 0xFFFFu)};
+    };
+    for (int side = 0; side < kSides; ++side)
+        for (std::size_t k = 0; k + 1u < std::size(rings); ++k) {
+            const Group::Corner a0 = ring_at(side, rings[k]), a1 = ring_at(side + 1, rings[k]), b0 = ring_at(side, rings[k + 1u]), b1 = ring_at(side + 1, rings[k + 1u]);
+            dome.triangle({a0, a1, b1});
+            if (rings[k + 1u].out > 0.0f) dome.triangle({a0, b1, b0});
+        }
+    dome.finish(out);
 }
 
 // ---- Rooms ----
+// A quad as two triangles, its front towards `inside`: a landscape laid so is one
+// block (Group's own quads get one for every plane they lie in).
+void lay_quad(Group &g, const std::array<Vertex, 4> &q, const Vec &inside) {
+    const Vec e{q[2].p.x - q[0].p.x, q[2].p.y - q[0].p.y, q[2].p.z - q[0].p.z}, f{q[3].p.x - q[1].p.x, q[3].p.y - q[1].p.y, q[3].p.z - q[1].p.z};
+    const Vec to{inside.x - q[0].p.x, inside.y - q[0].p.y, inside.z - q[0].p.z};
+    const bool front = (e.y * f.z - e.z * f.y) * to.x + (e.z * f.x - e.x * f.z) * to.y + (e.x * f.y - e.y * f.x) * to.z >= 0.0f;
+    const auto corner = [&](std::size_t k) {
+        const auto level = [&](float of) { return std::clamp(std::lround(q[k].light * of * 15.0f), 0l, 15l); };
+        return Group::Corner{q[k].p, q[k].u, q[k].v, static_cast<std::uint16_t>(0xF000l | level(g.tint.z) << 8 | level(g.tint.y) << 4 | level(g.tint.x))};
+    };
+    g.triangle({corner(0), corner(front ? 1 : 2), corner(front ? 2 : 1)});
+    g.triangle({corner(0), corner(front ? 2 : 3), corner(front ? 3 : 2)});
+}
+
 // The hunter's house (meshes 18 to 21 of the village model): the wall on the
 // side of the game's camera (+x), under the edge of the roof that is there,
 // and the two corners beside it. Mesh 18's material 4 is the plaster of the
-// room's other walls, 5 its planks.
+// room's other walls, 5 its planks. The door on to the earth floor stands open:
+// the game painted daylight there. Outside it lies snow (mesh 15, the mountains
+// the windows show) and stand firs (mesh 17).
 void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     constexpr Plane room{-1.0f, 0.0f, 0.0f, -2700.0f};
     Group plaster(pmo, 18, 4, room), planks(pmo, 18, 5, room);
@@ -198,39 +244,147 @@ void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
         const float up = y < 100.0f ? 0.6f + 0.4f * std::max(0.0f, y + 22.0f) / 122.0f : std::max(0.25f, 1.0f - (y - 100.0f) / 520.0f);
         return 0.42f * across * up;
     };
-    wall(plaster, {x, z0, x, z1, level(under), level(eaves), 171.0f, 306.0f, 295.0f, dim, 150.0f, 3}, inside);
-    // The gable: rows of planks to the roof, split where the roof's edge bends.
+    constexpr float door0 = 1119.0f, door1 = 1291.0f, lintel = 214.0f;
+    auto panel = [&](float a, float b, float low, int rows) {  // a little of the daylight beside the door
+        wall(plaster, {x, a, x, b, level(low), level(eaves), 171.0f, 306.0f, 295.0f, [=](float t, float y) {
+            const float z = std::lerp(a, b, t), away = std::hypot(std::max({0.0f, door0 - z, z - door1}), std::max(0.0f, y - lintel));
+            return dim((z - z0) / (z1 - z0), y) + 0.10f * std::exp(-away / 90.0f);
+        }, 110.0f, rows}, inside);
+    };
+    panel(z0, door0, under, 3);
+    panel(door0, door1, lintel, 1);
+    panel(door1, z1, under, 3);
+    // The gable: rows of planks, split where the roof's edge bends, and on behind
+    // the roof: looking up from close by one saw the sky over their edge.
     for (int k = 0; k < 6; ++k) {
         const float a = std::max(z0, roof[k][0]), b = std::min(z1, roof[k + 1][0]);
         if (a >= b) continue;
-        wall(planks, {x, a, x, b, level(eaves), [=](float t) { return roof_at(std::lerp(a, b, t)) + 14.0f; }, 140.0f, 148.0f, 850.0f,
+        wall(planks, {x, a, x, b, level(eaves), [=](float t) { return roof_at(std::lerp(a, b, t)) + 140.0f; }, 140.0f, 148.0f, 850.0f,
                       [=](float t, float y) { return dim((std::lerp(a, b, t) - z0) / (z1 - z0), y); }, 115.0f, 2}, inside);
     }
     // The corners: beside the door side, and the end of the window side.
-    wall(plaster, {2249.0f, z1 + 2.0f, x, z1, level(foot), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float t, float y) { return 0.8f * dim(0.3f + 0.6f * t, y); }, 130.0f, 3}, inside);
+    wall(plaster, {2249.0f, z1 + 2.0f, x, z1, level(under), level(490.0f), 171.0f, 306.0f, 295.0f, [dim](float t, float y) { return 0.8f * std::min(1.0f, 0.35f + 2.0f * t) * dim(0.3f + 0.6f * t, y); }, 75.0f, 3}, inside);
+    // A post where it meets the game's own wall, which is darker and stands a little back.
+    beam(planks, {2249.0f, foot, z1 - 4.0f}, {2249.0f, 372.0f, z1 - 4.0f}, 34.0f, 0.26f, inside, true, 140.0f, 148.0f);
     wall(plaster, {2636.0f, z0, x, z0, level(under), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float, float y) { return 0.7f * dim(0.2f, y); }, 130.0f, 3}, inside);
     // Two slits where the sky shone in (2026-12-28): that end's return, back to
     // the recess, and behind the pillar by the item box.
     wall(plaster, {2637.0f, z0 + 1.0f, 2637.0f, 440.0f, level(under), level(375.0f), 171.0f, 306.0f, 295.0f, [dim](float, float y) { return 0.4f * dim(0.2f, y); }, 130.0f, 3}, inside);
     wall(plaster, {1676.0f, 1466.0f, 1762.0f, 1420.0f, level(under), level(240.0f), 171.0f, 306.0f, 295.0f, [](float, float) { return 0.10f; }, 130.0f, 2}, inside);
-    // Beams and posts, and a plank door on the earth floor.
+    // Beams and posts, and the door on the earth floor: open outward, on to the snow.
     constexpr float in = x - 4.0f;
     const float wood = 0.45f;
     beam(planks, {in, eaves, z0}, {in, eaves, z1}, 34.0f, wood, inside, false, 140.0f, 148.0f);
-    beam(planks, {in, foot + 12.0f, z0}, {in, foot + 12.0f, z1}, 26.0f, wood * 0.8f, inside, false, 140.0f, 148.0f);
+    for (const auto &[a, b] : {std::array{z0, door0}, std::array{door1, z1}}) beam(planks, {in, foot + 12.0f, a}, {in, foot + 12.0f, b}, 26.0f, wood * 0.8f, inside, false, 140.0f, 148.0f);
     for (const float z : {z0 + 14.0f, 800.0f, 1105.0f, 1305.0f, z1 - 14.0f})
         beam(planks, {in - 1.0f, foot, z}, {in - 1.0f, eaves + 12.0f, z}, 28.0f, wood, inside, false, 140.0f, 148.0f);
     beam(planks, {in - 1.0f, 226.0f, 1105.0f}, {in - 1.0f, 226.0f, 1305.0f}, 24.0f, wood, inside, false, 140.0f, 148.0f);
-    wall(planks, {in, 1119.0f, in, 1291.0f, level(foot), level(214.0f), 140.0f, 148.0f, 214.0f, [](float t, float y) { return 0.34f + 0.12f * t + 0.04f * y / 214.0f; }, 90.0f, 2}, inside);
-    beam(planks, {in - 2.0f, 60.0f, 1121.0f}, {in - 2.0f, 60.0f, 1289.0f}, 16.0f, wood * 0.75f, inside, false, 140.0f, 148.0f);
-    beam(planks, {in - 2.0f, 160.0f, 1121.0f}, {in - 2.0f, 160.0f, 1289.0f}, 16.0f, wood * 0.75f, inside, false, 140.0f, 148.0f);
+    // The earth floor ends a little before the wall: a dark strip under that gap.
+    planks.quad({Vertex{{2670.0f, foot - 5.0f, 1000.0f}, 0.0f, 0.0f, 0.12f}, Vertex{{2670.0f, foot - 5.0f, z1}, 0.0f, 1.5f, 0.12f}, Vertex{{x + 1.0f, foot - 5.0f, z1}, 0.25f, 1.5f, 0.12f}, Vertex{{x + 1.0f, foot - 5.0f, 1000.0f}, 0.25f, 0.0f, 0.12f}}, inside);
+    {
+        const Vec yard{x + 90.0f, 100.0f, (door0 + door1) * 0.5f};
+        constexpr float sill = x + 24.0f, open_x = sill + 168.0f, open_z = door1 + 26.0f;   // how thick the wall is; where the door's far edge stands
+        const auto day = [](float t, float) { return 0.55f + 0.35f * t; };
+        for (const float z : {door0, door1}) wall(planks, {x - 4.0f, z, sill, z, level(foot), level(lintel), 140.0f, 148.0f, lintel, day, 90.0f, 1}, yard);
+        planks.quad({Vertex{{x - 4.0f, lintel, door0}, 0.0f, 0.0f, 0.4f}, Vertex{{x - 4.0f, lintel, door1}, 0.0f, 1.16f, 0.4f}, Vertex{{sill, lintel, door1}, 0.2f, 1.16f, 0.6f}, Vertex{{sill, lintel, door0}, 0.2f, 0.0f, 0.6f}}, yard);
+        planks.quad({Vertex{{x - 6.0f, foot + 3.0f, door0}, 0.0f, 0.0f, 0.6f}, Vertex{{x - 6.0f, foot + 3.0f, door1}, 0.0f, 1.16f, 0.6f}, Vertex{{sill, foot + 3.0f, door1}, 0.2f, 1.16f, 0.9f}, Vertex{{sill, foot + 3.0f, door0}, 0.2f, 0.0f, 0.9f}}, yard);
+        planks.quad({Vertex{{x - 6.0f, foot - 14.0f, door0}, 0.0f, 0.0f, 0.35f}, Vertex{{x - 6.0f, foot - 14.0f, door1}, 0.0f, 1.16f, 0.35f}, Vertex{{x - 6.0f, foot + 3.0f, door1}, 0.12f, 1.16f, 0.5f}, Vertex{{x - 6.0f, foot + 3.0f, door0}, 0.12f, 0.0f, 0.5f}}, inside);
+        wall(planks, {sill, door1, open_x, open_z, level(foot + 4.0f), level(lintel - 2.0f), 140.0f, 148.0f, lintel, day, 90.0f, 2}, yard);
+        for (const float y : {60.0f, 160.0f}) beam(planks, {sill + 3.0f, y, door1 - 2.0f}, {open_x - 4.0f, y, open_z - 3.0f}, 16.0f, 0.5f, yard, true, 140.0f, 148.0f);
+        // Snow, rising to a bank, and the mountains over it; no wider than one sees through the
+        // door: the far parts on the left would stand in the game's own window by the bed. There
+        // a bank close by and a fir hide where they begin.
+        Group snow(pmo, 15, 0, room), firs(pmo, 17, 0, room);
+        snow.facing = firs.facing = room;
+        snow.tint = {0.93f, 0.97f, 1.0f};
+        struct Ring { float r, y, light; };
+        static constexpr Ring rings[] = {{0.0f, -24.0f, 1.0f}, {260.0f, -22.0f, 1.0f}, {620.0f, 6.0f, 0.94f}, {1000.0f, 74.0f, 0.86f}, {1500.0f, 112.0f, 0.95f}};
+        static constexpr float ridge[] = {0, 0, 125, 230, 390, 290, 210, 340, 250};
+        constexpr int kParts = 8;
+        const auto out_there = [&](int k, float r, float y) {
+            const float a = kPi * (static_cast<float>(k) / kParts - 0.5f);
+            return Vec{sill - 2.0f + r * std::cos(a), y, yard.z + r * std::sin(a) + (r == 0.0f ? 130.0f * (static_cast<float>(k) / kParts * 2.0f - 1.0f) : 0.0f)};
+        };
+        for (int k = 0; k < kParts; ++k) {
+            for (std::size_t j = 0; j + 1u < (k < 2 ? 3u : std::size(rings)); ++j) {
+                const auto at = [&](int i, const Ring &g) {
+                    const float uneven = g.r == 620.0f && i < 3 ? 90.0f : g.r > 300.0f && i % 2 == 1 ? 16.0f : 0.0f;
+                    return Vertex{out_there(i, g.r, g.y + uneven), 0.02f + 0.045f * static_cast<float>(i), 0.02f + 0.00008f * g.r, g.light};
+                };
+                lay_quad(snow, {at(k, rings[j]), at(k + 1, rings[j]), at(k + 1, rings[j + 1u]), at(k, rings[j + 1u])}, yard);
+            }
+            if (k < 2) continue;
+            const auto rock = [&](int i, bool top) { return Vertex{out_there(i, 1500.0f, top ? ridge[i] : 40.0f), 0.3f * static_cast<float>(i), top ? 0.02f : 0.42f, top ? 0.95f : 0.85f}; };
+            lay_quad(snow, {rock(k, false), rock(k + 1, false), rock(k + 1, true), rock(k, true)}, yard);
+        }
+        struct Fir { float x, z, foot, tall; };
+        static constexpr Fir stand[] = {{3520, 1040, 10, 250}, {3790, 1330, 60, 290}, {3700, 1160, 40, 220}, {3125, 805, 70, 230}, {3380, 1880, 0, 280}, {3560, 1560, 10, 260}};
+        for (const Fir &f : stand) {
+            const float dx = f.x - x, dz = f.z - yard.z, l = std::hypot(dx, dz), w = f.tall * 0.27f;
+            for (const float side : {-1.0f, 1.0f})
+                for (const bool top : {false, true}) {   // the picture has half a fir, in two pieces
+                    const auto at = [&](float s, float h) {
+                        const float out = w * s * side * (top ? 0.48f : 1.0f);
+                        return Vertex{{f.x - dz / l * out, f.foot + f.tall * (top ? 0.45f + 0.55f * h : 0.46f * h), f.z + dx / l * out}, (top ? 0.247f : 0.495f) - (top ? 0.118f : 0.24f) * s, (top ? 0.995f : 0.925f) - (top ? 0.48f : 0.41f) * h, 0.9f};
+                    };
+                    lay_quad(firs, {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f), at(0.0f, 1.0f)}, yard);
+                }
+        }
+        snow.finish(out);
+        firs.finish(out);
+    }
+    // The room's own things once more, on the bare wall: its hide between two posts,
+    // and a shelf with the jug, a bowl and books from the dresser.
+    struct Kept { int mesh; std::uint8_t material; Vec lo, hi; };
+    const auto lay = [&](const Kept &from, const std::function<Vec(const Vec &)> &to, float light) {
+        Group g(pmo, from.mesh, from.material, room);
+        g.colour = [light](const Vec &) { return Vec{light, light, light}; };
+        for (const ModelTriangle &t : model_triangles(pmo, from.mesh)) {
+            if (t.material != from.material) continue;
+            std::array<Group::Corner, 3> c;
+            bool all = true;
+            for (std::size_t k = 0; k < 3u; ++k) {
+                const auto &p = t.corner[k];
+                all = all && p.x > from.lo.x && p.x < from.hi.x && p.y > from.lo.y && p.y < from.hi.y && p.z > from.lo.z && p.z < from.hi.z;
+                c[k] = {to({p.x, p.y, p.z}), p.u, p.v, p.colour};
+            }
+            if (all) g.triangle(c);
+        }
+        g.finish(out);
+    };
+    lay({20, 1, {1900, -5, 680}, {2350, 5, 1100}}, [](const Vec &p) { return Vec{2697.0f, 152.0f + (p.x - 2127.0f) * 0.52f, 952.0f + (p.z - 892.0f) * 0.58f}; }, 0.62f);
+    constexpr float shelf = 190.0f;
+    planks.quad({Vertex{{in, shelf, 560.0f}, 0.0f, 0.0f, 0.3f}, Vertex{{in, shelf, 752.0f}, 0.0f, 1.3f, 0.3f}, Vertex{{in - 58.0f, shelf, 752.0f}, 0.4f, 1.3f, 0.42f}, Vertex{{in - 58.0f, shelf, 560.0f}, 0.4f, 0.0f, 0.42f}}, {2500.0f, 400.0f, 656.0f});
+    planks.quad({Vertex{{in, shelf - 8.0f, 560.0f}, 0.0f, 0.0f, 0.1f}, Vertex{{in, shelf - 8.0f, 752.0f}, 0.0f, 1.3f, 0.1f}, Vertex{{in - 58.0f, shelf - 8.0f, 752.0f}, 0.4f, 1.3f, 0.16f}, Vertex{{in - 58.0f, shelf - 8.0f, 560.0f}, 0.4f, 0.0f, 0.16f}}, {2500.0f, 0.0f, 656.0f});
+    beam(planks, {in - 58.0f, shelf - 4.0f, 560.0f}, {in - 58.0f, shelf - 4.0f, 752.0f}, 9.0f, 0.5f, inside, false, 140.0f, 148.0f);
+    // Its ends, and two brackets under it that run out from the wall.
+    Group small(pmo, 18, 5, room);
+    small.facing = room;
+    for (const auto &[z, out_z] : {std::array{560.0f, 0.0f}, std::array{752.0f, 1300.0f}})
+        lay_quad(small, {Vertex{{in, shelf - 8.5f, z}, 0.0f, 0.0f, 0.3f}, Vertex{{in - 58.0f, shelf - 8.5f, z}, 0.0f, 0.4f, 0.4f}, Vertex{{in - 58.0f, shelf + 0.5f, z}, 0.06f, 0.4f, 0.45f}, Vertex{{in, shelf + 0.5f, z}, 0.06f, 0.0f, 0.35f}}, {in - 29.0f, shelf, out_z});
+    for (const float z : {585.0f, 727.0f}) {
+        constexpr float low = shelf - 56.0f, top = shelf - 8.0f, half = 6.0f;
+        for (const float s : {-half, half})
+            lay_quad(small, {Vertex{{in, low, z + s}, 0.0f, 0.0f, 0.2f}, Vertex{{in - 10.0f, low, z + s}, 0.07f, 0.0f, 0.24f}, Vertex{{in - 46.0f, top, z + s}, 0.33f, 0.32f, 0.3f}, Vertex{{in, top, z + s}, 0.0f, 0.32f, 0.2f}}, {in - 20.0f, shelf, z + 100.0f * s});
+        lay_quad(small, {Vertex{{in - 10.0f, low, z - half}, 0.0f, 0.0f, 0.4f}, Vertex{{in - 10.0f, low, z + half}, 0.09f, 0.0f, 0.4f}, Vertex{{in - 46.0f, top, z + half}, 0.09f, 0.4f, 0.3f}, Vertex{{in - 46.0f, top, z - half}, 0.0f, 0.4f, 0.3f}}, inside);
+    }
+    small.finish(out);
+    const auto stand_on = [&](const Kept &from, float z) {
+        lay(from, [&](const Vec &p) { return Vec{in - 29.0f + p.x - (from.lo.x + from.hi.x) * 0.5f, shelf + p.y - from.lo.y - 1.0f, z + p.z - (from.lo.z + from.hi.z) * 0.5f}; }, 0.8f);
+    };
+    stand_on({19, 0, {2186, 43, 1502}, {2225, 105, 1556}}, 720.0f);
+    stand_on({19, 0, {1840, 35, 1129}, {1911, 89, 1206}}, 648.0f);
+    stand_on({19, 0, {1829, 54, 817}, {1878, 92, 876}}, 588.0f);
     plaster.finish(out);
     planks.finish(out);
 }
 
-// The Felyne Kitchen: the front (+z), where the game's camera stands: planks
-// under the edge of the roof, the door one comes in by, two windows, and the
-// roof, the sills and the awnings of the side windows on to it. In mesh 2:
+// The Felyne Kitchen: the front (+z), where the game's camera stands. The
+// hunter's house lies behind it (one comes in there through a passage with two
+// blue cloths before it), so it has no windows (it had two; the owner,
+// 2026-12-29): planks under the edge of the roof, the end of that passage with
+// the same cloths, and shelves; and the roof, the sills and the awnings of the
+// side windows on to it. In mesh 2:
 // material 3 is the room's planks (they run along u), 0 its timber (a strip of
 // the texture), 1 and 2 the roof from below. The sky (mesh 0) is a ring with one
 // side left out, behind this wall; and some of the food that hangs about hangs
@@ -240,8 +394,7 @@ void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     constexpr Plane room{0.0f, 0.0f, -1.0f, -z};
     Group planks(pmo, 2, 3, room), timber(pmo, 2, 0, room), low_roof(pmo, 2, 1, room), high_roof(pmo, 2, 2, room);
     const Vec inside{4950.0f, 150.0f, 5700.0f};
-    constexpr float door0 = 4785.0f, door1 = 4955.0f, lintel = 222.0f, sill = 126.0f, head = 262.0f;
-    static constexpr float windows[2][2] = {{4440.0f, 4660.0f}, {5110.0f, 5370.0f}};
+    constexpr float door0 = 4785.0f, door1 = 4955.0f, lintel = 222.0f, passage = 190.0f;
     // The game's own edges (x, y, z), and where they meet the wall (x, y).
     struct Edge { float x, y, z, to_x, to_y, v, light; };
     static constexpr Edge roof[] = {{4260, 351, 6099, 4180, 345, 0.98f, 0.04f}, {4460, 442, 6179, 4434, 445, 0.50f, 0.04f}, {4778, 560, 6195, 4776, 563, 0.02f, 0.02f},
@@ -263,12 +416,10 @@ void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     for (int k = 3; k > 0; --k) top.push_back({left[k].to_x, left[k].to_y});
     for (const Edge &e : roof) top.push_back({e.to_x, e.to_y});
     for (int k = 1; k < 4; ++k) top.push_back({right[k].to_x, right[k].to_y});
-    auto dim = [](float x, float y) {  // light of the windows and the hearth; dark under the roof and in the corners
-        float day = 0.0f;
-        for (const auto &w : windows) day = std::max(day, std::exp(-std::max({0.0f, w[0] - x, x - w[1]}) / 160.0f));
+    auto dim = [](float x, float y) {  // light of the side windows and the hearth; dark under the roof
         const float side = std::exp(-std::max(0.0f, std::min(x - 4260.0f, 5650.0f - x)) / 150.0f);
         const float up = y < 80.0f ? 0.65f + 0.35f * std::max(0.0f, y) / 80.0f : std::max(0.12f, 1.0f - std::max(0.0f, y - 180.0f) / 330.0f);
-        return (0.30f + 0.18f * day + 0.10f * side) * up;
+        return (0.38f + 0.12f * side) * up;
     };
     auto panel = [&](float x0, float x1, float y0, const std::function<float(float)> &y1, float most) {
         const int n = std::max(1, static_cast<int>(std::ceil((x1 - x0) / 110.0f)));
@@ -284,15 +435,10 @@ void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
                 planks.quad({at(a, c), at(b, c), at(b, d), at(a, d)}, inside);
             }
     };
-    // Up to the plate with the openings, and the gable over it.
-    const float cuts[] = {4260.0f, windows[0][0], windows[0][1], door0, door1, windows[1][0], windows[1][1], 5640.0f};
-    for (int k = 0; k < 7; ++k) {
-        const float a = cuts[k], b = cuts[k + 1];
-        if (k == 1 || k == 5) panel(a, b, foot, level(sill), sill);
-        if (k == 1 || k == 5) panel(a, b, head, level(plate), plate);
-        if (k == 3) panel(a, b, lintel, level(plate), plate);
-        if (k % 2 == 0) panel(a, b, foot, level(plate), plate);
-    }
+    // Up to the plate with the doorway, and the gable over it.
+    panel(4260.0f, door0, foot, level(plate), plate);
+    panel(door0, door1, lintel, level(plate), plate);
+    panel(door1, 5640.0f, foot, level(plate), plate);
     for (std::size_t k = 0; k + 1 < top.size(); ++k) {
         const auto p = top[k], q = top[k + 1];
         // A little way up behind the roof, so no gap shows.
@@ -305,11 +451,22 @@ void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
             panel(std::max(p[0], 4260.0f), std::min(q[0], 5640.0f), plate, under, most);
         }
     }
-    // The door: upright boards.
-    for (int k = 0; k < 2; ++k) {
-        const float y0 = k == 0 ? 0.0f : 111.0f, y1 = k == 0 ? 111.0f : lintel;
-        auto at = [&](float x, float y) { return Vertex{{x, y, z - 1.0f}, y / 300.0f, (x - door0) / 125.0f, 0.30f + 0.10f * (x - door0) / (door1 - door0) + 0.06f * y / lintel}; };
-        planks.quad({at(door0, y0), at(door1, y0), at(door1, y1), at(door0, y1)}, inside);
+    // The passage to the house: into the dark, as its other end is.
+    {
+        const Vec middle{(door0 + door1) * 0.5f, 111.0f, z + 20.0f};
+        for (int k = 0; k < 2; ++k) {
+            const float a = z + passage * 0.5f * static_cast<float>(k), b = a + passage * 0.5f, la = k == 0 ? 0.24f : 0.07f, lb = k == 0 ? 0.07f : 0.0f;
+            auto at = [&](float x, float y, bool far, float u, float v) { return Vertex{{x, y, far ? b : a}, u, v, far ? lb : la}; };
+            for (const float x : {door0, door1})
+                for (int r = 0; r < 2; ++r) {
+                    const float y0 = 111.0f * static_cast<float>(r), y1 = y0 + 111.0f;
+                    planks.quad({at(x, y0, false, 0.0f, 1.0f), at(x, y0, true, 0.32f, 1.0f), at(x, y1, true, 0.32f, 0.11f), at(x, y1, false, 0.0f, 0.11f)}, middle);
+                }
+            for (const float y : {1.0f, lintel})
+                planks.quad({at(door0, y, false, 0.0f, 0.0f), at(door1, y, false, 0.57f, 0.0f), at(door1, y, true, 0.57f, 0.76f), at(door0, y, true, 0.0f, 0.76f)}, middle);
+        }
+        auto end = [&](float x, float y) { return Vertex{{x, y, z + passage - 1.0f}, 0.1f, 0.1f, 0.0f}; };
+        planks.quad({end(door0, 0.0f), end(door1, 0.0f), end(door1, lintel), end(door0, lintel)}, middle);
     }
     // Timber along the wall and up it, a strip of the texture for every 172 units.
     auto strip = [&](float x0, float y0, float x1, float y1, float width, float light, float in) {
@@ -327,13 +484,63 @@ void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     };
     strip(4180.0f, plate, 5649.0f, plate, 40.0f, 0.30f, 4.0f);
     for (const float x : {4275.0f, 4725.0f, 5015.0f, 5632.0f}) strip(x, foot, x, x == 5015.0f ? 880.0f : plate, 44.0f, 0.38f, 6.0f);
-    for (const auto &w : windows) {
-        for (const float y : {sill, head}) strip(w[0] - 16.0f, y, w[1] + 16.0f, y, 24.0f, 0.62f, 5.0f);
-        for (const float x : {w[0], (w[0] + w[1]) * 0.5f, w[1]}) strip(x, sill, x, head, x == w[0] || x == w[1] ? 24.0f : 14.0f, 0.55f, 4.5f);
+    // A shelf to either side: two of the back wall's, with all that stands on them, turned round.
+    struct Shelf { float x0, x1, x; };   // where it is on the back wall, and its middle here
+    static constexpr Shelf shelves[] = {{4650.0f, 4944.0f, 4550.0f}, {4999.0f, 5294.0f, 5240.0f}};
+    struct Part { int mesh; std::uint8_t material; };
+    static constexpr Part kept[] = {{3, 9}, {4, 0}, {4, 1}, {4, 4}, {4, 5}, {4, 6}, {5, 4}, {5, 12}, {5, 14}};
+    constexpr float back = 4526.0f, deep = 103.0f;
+    // (An eye right at the wall, where the player's camera can stand, would be among the jars: not drawn from there.)
+    static constexpr Plane before{0.0f, 0.0f, -1.0f, -(z - deep - 30.0f)};
+    for (const Part &p : kept) {
+        Group g(pmo, p.mesh, p.material, room);
+        g.facing = before;
+        for (const ModelTriangle &t : model_triangles(pmo, p.mesh)) {
+            if (t.material != p.material) continue;
+            for (const Shelf &s : shelves) {
+                std::array<Group::Corner, 3> c;
+                bool in = true;
+                for (std::size_t k = 0; k < 3u; ++k) {
+                    const auto &q = t.corner[k];
+                    in = in && q.x > s.x0 && q.x < s.x1 && q.y > 95.0f && q.y < 312.0f && q.z > back - 2.0f && q.z < back + 122.0f;
+                    c[k] = {Vec{s.x - (q.x - (s.x0 + s.x1) * 0.5f), q.y, z - 1.0f - (q.z - back)}, q.u, q.v, q.colour};
+                }
+                if (in) g.triangle(c);
+            }
+        }
+        g.finish(out);
     }
+    Group ends(pmo, 2, 3, room);
+    ends.facing = before;
+    for (const Shelf &s : shelves)
+        for (const float side : {-1.0f, 1.0f}) {
+            const float x = s.x + side * ((s.x1 - s.x0) * 0.5f - 2.0f);
+            auto at = [&](float y, float zz, unsigned light) { return Group::Corner{{x, y, zz}, (y - 92.0f) / 300.0f, (z - zz) / 125.0f, static_cast<std::uint16_t>(0xF000u | light * 0x111u)}; };
+            const Group::Corner a = at(92.0f, z, 3u), b = at(92.0f, z - deep, 5u), c = at(307.0f, z - deep, 4u), d = at(307.0f, z, 2u);
+            for (const auto &t : {std::array{a, b, c}, std::array{a, c, d}, std::array{c, b, a}, std::array{d, c, a}}) ends.triangle(t);   // (seen from both sides)
+        }
+    ends.finish(out);
     for (const float x : {door0, door1}) strip(x, foot, x, lintel, 26.0f, 0.46f, 5.0f);
     strip(door0 - 13.0f, lintel, door1 + 13.0f, lintel, 28.0f, 0.46f, 6.0f);
-    for (const float y : {52.0f, 172.0f}) strip(door0 + 13.0f, y, door1 - 13.0f, y, 16.0f, 0.36f, 3.0f);
+    strip(door0, 206.0f, door1, 206.0f, 10.0f, 0.5f, 12.0f);
+    // The passage's two cloths: the half with the mark of the one the room has by its way in, twice.
+    {
+        Group cloth(pmo, 5, 1, room);
+        cloth.facing = {0.0f, 0.0f, -1.0f, -z};
+        for (const ModelTriangle &t : model_triangles(pmo, 5)) {
+            if (t.material != 1 || !std::all_of(std::begin(t.corner), std::end(t.corner), [](const auto &q) { return q.x > 4465.0f && q.x < 4545.0f && q.y > 295.0f && q.z > 5880.0f; })) continue;
+            for (const float from : {door0 + 3.0f, door1 - 83.0f}) {
+                std::array<Group::Corner, 3> c;
+                for (std::size_t k = 0; k < 3u; ++k) {
+                    const auto &q = t.corner[k];
+                    const float along = std::clamp(((q.x - 4474.0f) * 0.857f - (q.z - 5928.0f) * 0.515f) / 71.0f, 0.0f, 1.0f), down = (403.0f - q.y) / 103.0f;
+                    c[k] = {Vec{from + 80.0f * (1.0f - along), 206.0f - 92.0f * down, z - 13.0f - 5.0f * down * (0.5f - along)}, 0.59f + (q.u - 0.59f) * 0.86f, q.v, 0xF999u};   // short of the slit in the cloth
+                }
+                cloth.triangle(c);
+            }
+        }
+        cloth.finish(out);
+    }
     // The low walls under the side windows, and their sills.
     auto low_wall = [&](float x0, float z0, float x1, float sill0, float sill1, float light) {
         auto at = [&](float x, float y, float zz, float u, float v, float l) { return Vertex{{x, y, zz}, u, v, l}; };
@@ -353,7 +560,7 @@ void kitchen_front(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     // From the left wall (+x) to this one, a quarter turn.
     struct Hung { std::uint8_t material; float x0, x1, z0, z1, x, dy; };
     static constexpr Hung hung[] = {{18, 4525, 4552, 5780, 5830, 4725, 50}, {18, 4525, 4552, 5780, 5830, 5015, 50},
-                                    {16, 4475, 4525, 5590, 5670, 4350, 12}, {16, 4530, 4575, 5715, 5780, 5505, 58}};
+                                    {16, 4475, 4525, 5590, 5670, 4340, 12}, {16, 4530, 4575, 5715, 5780, 5505, 58}};
     const std::vector<ModelTriangle> food = model_triangles(pmo, 5);
     for (const Hung &h : hung) {
         Group g(pmo, 5, h.material, room);

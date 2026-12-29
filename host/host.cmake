@@ -139,7 +139,8 @@ function(psprecomp_add_game)
             target_link_options(${GAME_TARGET} PRIVATE -Wl,--stack,67108864 -static)
         endif()
         add_custom_command(TARGET ${GAME_TARGET} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
+            # (only what differs, so that a build can link while a copied game runs)
+            COMMAND ${CMAKE_COMMAND} -E $<IF:$<VERSION_GREATER_EQUAL:${CMAKE_VERSION},3.26>,copy_directory_if_different,copy_directory>
                 "${PSPRECOMP_FFMPEG_DIR}/bin" "$<TARGET_FILE_DIR:${GAME_TARGET}>"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${PSPRECOMP_FFMPEG_DIR}/COPYING.LGPLv2.1"

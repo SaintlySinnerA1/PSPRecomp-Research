@@ -680,6 +680,7 @@ struct Actor {
     int lodge = -1;                // one of a party that lives in this one of the two newer cottages (lodgers)
     bool indoors = false;          // hidden, and in there
     bool been = false;             // a bather: has soaked once this visit
+    bool begun = false;            // a visitor: has been out once this visit
     int party = -1;                // hunters who go out and come back together (-1: on its own)
     bool quest = false;            // took a quest from the Elder: reports to him on its return
     int packing = -1;              // in the Guild Hall: its party (g_packing) leaves on a quest once all are done here
@@ -981,14 +982,29 @@ int new_group(const std::vector<int> &keys) {
     return id;
 }
 
+// The class of the weapon on a hunter's back: the guild's hunters have their own,
+// the others one by their looks. And whether one of these carries a big one (all
+// but the sword and shield, 4, and the dual blades, 6): they stand further apart.
+std::uint32_t look_pick(int key);
+int weapon_carried(const Actor &a) {
+    static constexpr int classes[] = {0, 2, 3, 4, 6, 7, 8, 9, 10, 1, 5};
+    return a.guild > 0 || a.member > 0 ? a.weapon : classes[(look_pick(a.key) >> 7) % std::size(classes)];
+}
+bool big_weapon(int kind) { return kind >= 0 && kind != 4 && kind != 6; }
+bool big_weapon(const Actor &a) { return a.hunter && big_weapon(weapon_carried(a)); }
+bool big_weapons(const std::vector<int> &keys) {
+    return std::any_of(keys.begin(), keys.end(), [](int k) { return big_weapon(g_actors[k]); });
+}
+
 using Spots = std::vector<std::array<float, 2>>;
-// Places for n people around (cx, cz), facing in.
-Spots ring(float cx, float cz, int n) {
+// Places for n people around (cx, cz), facing in; wide with big weapons about.
+Spots ring(float cx, float cz, int n, bool wide = false) {
     Spots out;
     // 116 apart for two, 118 for three. At 96 (48), with walks ending up
     // to 30 short, pairs stood 60-80 apart and armour clipped (the owner's
     // third play test, 2026-12-20; run auth3: 266 samples under 60).
-    const float r = n <= 2 ? 58.0f : n == 3 ? 68.0f : 84.0f, a0 = static_cast<float>(rand_in(0, 359)) * 3.14159265f / 180.0f;
+    // With a lance or a hammer on a back even that looked like a hug: about 148.
+    const float r = (n <= 2 ? 58.0f : n == 3 ? 68.0f : 84.0f) + (wide ? 16.0f : 0.0f), a0 = static_cast<float>(rand_in(0, 359)) * 3.14159265f / 180.0f;
     for (int i = 0; i < n; ++i) {
         const float a = a0 + static_cast<float>(i) * 2.0f * 3.14159265f / static_cast<float>(n);
         out.push_back({cx + r * std::sin(a), cz + r * std::cos(a)});
@@ -996,14 +1012,14 @@ Spots ring(float cx, float cz, int n) {
     return out;
 }
 // Places for n people side by side at (cx, cz), all facing face.
-Spots row(float cx, float cz, int face, int n) {
+Spots row(float cx, float cz, int face, int n, bool wide = false) {
     Spots out;
     const float a = static_cast<float>(face) * 3.14159265f / 32768.0f, px = std::cos(a), pz = -std::sin(a);
-    // Four stand two behind two: a row of four is 195 wide.
-    const int across = n > 3 ? 2 : n;
+    // Four stand two behind two: a row of four is 195 wide. With big weapons on their backs three do too.
+    const int across = n > 3 || (wide && n > 2) ? 2 : n;
     for (int i = 0; i < n; ++i) {
-        const float off = (static_cast<float>(i % across) - static_cast<float>(across - 1) / 2.0f) * (n > 3 ? 80.0f : 65.0f);
-        const float back = static_cast<float>(i / across) * 85.0f;
+        const float off = (static_cast<float>(i % across) - static_cast<float>(across - 1) / 2.0f) * (wide ? 115.0f : n > 3 ? 80.0f : 65.0f);
+        const float back = static_cast<float>(i / across) * (wide ? 115.0f : 85.0f);
         out.push_back({cx + px * off - std::sin(a) * back, cz + pz * off - std::cos(a) * back});
     }
     return out;
@@ -1081,11 +1097,12 @@ bool place_taken(int scene, float px, float pz, const std::vector<int> &keys = {
 
 // A circle for keys round a place, turned so that no one else stands on a spot.
 Spots circle(int scene, float cx, float cz, const std::vector<int> &keys) {
-    Spots best = ring(cx, cz, static_cast<int>(keys.size()));
+    const bool wide = big_weapons(keys);
+    Spots best = ring(cx, cz, static_cast<int>(keys.size()), wide);
     if (!full_scene(scene)) return best;
     float clear = -1.0f;
     for (int tries = 0; tries < 8 && clear < 80.0f; ++tries) {
-        const Spots at = tries == 0 ? best : ring(cx, cz, static_cast<int>(keys.size()));
+        const Spots at = tries == 0 ? best : ring(cx, cz, static_cast<int>(keys.size()), wide);
         float c = 1e9f;
         for (const auto &p : at) c = std::min(c, nearest_stander(scene, p[0], p[1], keys));
         if (c > clear) { clear = c; best = at; }
@@ -1155,7 +1172,7 @@ void depart(Stage &s, int scene, const std::vector<int> &keys, int group) {
     if (scene == kVillageScene && s.quest >= 0 && !busy && !hall) {   // another party with the Elder: straight out
         const int face = node_face(s, s.quest, s.quest_x, s.quest_z);
         const Node &n = s.graph->nodes[s.quest];
-        meet(s, as, group, s.quest, row(n.x, n.z, face, static_cast<int>(as.size())));
+        meet(s, as, group, s.quest, row(n.x, n.z, face, static_cast<int>(as.size()), big_weapons(keys)));
         const int time = rand_in(kMinute / 3, crowd() ? kMinute / 2 : kMinute);
         for (std::size_t i = 0; i < as.size(); ++i)
             talk(*as[i], group, Mood::Shop, crowd() ? time : rand_in(kMinute / 3, kMinute), n.x, n.z, face, -1,
@@ -1344,7 +1361,7 @@ void report(Stage &s, int scene, const std::vector<int> &keys, int group, int ho
     const int face = node_face(s, s.quest, s.quest_x, s.quest_z), size = static_cast<int>(as.size());
     const bool won = how < 0 ? rand_in(0, 99) < 80 : how == 1;
     const int time = rand_in(kMinute / 5, kMinute / 3);
-    meet(s, as, group, s.quest, row(n.x, n.z, face, size));
+    meet(s, as, group, s.quest, row(n.x, n.z, face, size, big_weapons(keys)));
     for (std::size_t i = 0; i < as.size(); ++i) {
         talk(*as[i], group, Mood::Shop, time, n.x, n.z, face, -1,
              i == 0 ? note(won ? "[village] scene %d: record %d tells the Elder of a quest done (%d in the party)"
@@ -1365,7 +1382,7 @@ bool visit(Stage &s, int scene, const std::vector<int> &keys, int group) {
     const float x = smith ? s.smith_x : s.counter_x, z = smith ? s.smith_z : s.counter_z;
     const int face = smith ? s.smith_face : face_to(x, z, s.shop_x, s.shop_z), n = static_cast<int>(keys.size());
     auto as = actors_of(keys);
-    meet(s, as, group, smith ? s.smith_node : s.counter_node, row(x, z, face, n));
+    meet(s, as, group, smith ? s.smith_node : s.counter_node, row(x, z, face, n, big_weapons(keys)));
     const int time = visit_length();
     for (std::size_t i = 0; i < as.size(); ++i)
         talk(*as[i], group, Mood::Shop, time, x, z, face, -1,
@@ -1458,11 +1475,11 @@ void arrival(Stage &s, int scene, std::vector<int> keys) {
                  i == 0 ? note("[village] scene %d: record %d waits for room at the board or the counter (%d)", scene, record_of(keys[0]), n) : nullptr);
     }
     if (board) {
-        meet(s, as, group, s.quest, row(b.x, b.z, 0x8000, n));
+        meet(s, as, group, s.quest, row(b.x, b.z, 0x8000, n, big_weapons(keys)));
         for (Actor *a : as) talk(*a, group, n > 1 ? Mood::Board : Mood::Alone, visit_length(), b.x, b.z, 0x8000);
     }
     if (counter) {
-        meet(s, as, group, s.shop, row(c.x, c.z, 0xC000, n));
+        meet(s, as, group, s.shop, row(c.x, c.z, 0xC000, n, big_weapons(keys)));
         for (Actor *a : as) talk(*a, group, Mood::Shop, rand_in(kMinute / 3, kMinute), c.x, c.z, 0xC000);
     }
     const int meal = roll < 55 ? meal_length() : 0;
@@ -1519,7 +1536,7 @@ void argue(Stage &s, int scene, int a, int b, GuestMemory &m, int place = -1) {
     if (scene == kHallScene) {   // over a quest at the board
         const Node &n = s.graph->nodes[static_cast<std::size_t>(s.quest)];
         cx = n.x; cz = n.z + 40.0f;
-        meet(s, as, group, s.quest, row(n.x, n.z + 40.0f, 0x8000, 2));
+        meet(s, as, group, s.quest, row(n.x, n.z + 40.0f, 0x8000, 2, big_weapons(keys)));
     } else {
         const int at = place >= 0 ? place : nearest_gather(s, m, *as[0], keys);
         const Node &n = s.graph->nodes[static_cast<std::size_t>(at)];
@@ -1698,7 +1715,7 @@ void free_seat(int key) {
 // ---- The lower lane's people (mhfu_lane.cpp; only with a layout that has it) -----
 // The village's graph with the way there and the lane added to it: from the
 // house path (10) over the ledge beside the Farm Lift and the bridge.
-struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_seat[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4], top_door[2], top_seat, top_yard, lodge_door[2], lodge_yard[2], lodge_gear[2]; };
+struct LaneNodes { int family_door, cottage_door, yard, wood, ore, end, upper_door[2], view, bow, gate, pool[kLanePools], way_top, way_foot, way_seat[kLaneGreat], way_look[kLaneGreat], chat[2 * kLaneGreat + 2], bath_door, foot_bath, seat[2], cascade[kLaneCascades], stall[kLaneStalls], bunk_door, guest_door, low_door[3], well, low_wood, low_seat, low_chat[4], top_door[2], top_seat, top_yard, lodge_door[2], lodge_yard[2], lodge_gear[2]; };
 LaneNodes g_lane_nodes{};
 Graph lane_graph(const Graph &village) {
     Graph g = village;
@@ -1738,7 +1755,7 @@ Graph lane_graph(const Graph &village) {
     // The hot springs: from the road under their arch and down the great steps,
     // a landing with a stall and a pool to each, to the old pools at the foot.
     const auto on_way = [&](float down, float aside, int from) { const LanePlace p = lane_way(down, aside); return add(p.x, p.z, from); };
-    int landing = on_way(40.0f, 0.0f, along(2850.0f, -265.0f, turning));
+    int landing = g_lane_nodes.way_top = on_way(40.0f, 0.0f, along(2850.0f, -265.0f, turning));
     for (int k = 0; k < kLaneGreat; ++k) {
         const float down = kLaneTier * static_cast<float>(k);
         landing = on_way(down + 190.0f, 0.0f, landing);
@@ -1746,10 +1763,11 @@ Graph lane_graph(const Graph &village) {
         const LanePlace p = lane_stall(5 + k, 92.0f);
         const int by_stall = g_lane_nodes.stall[5 + k] = add(p.x, p.z, landing);
         g_lane_nodes.way_seat[k] = on_way(down + 238.0f, -315.0f, by_stall);
+        g_lane_nodes.way_look[k] = on_way(down + 140.0f, 130.0f, landing);   // by the pool's side of the landing
         g_lane_nodes.chat[2 * k] = on_way(down + 455.0f, 300.0f, by_pool);
         g_lane_nodes.chat[2 * k + 1] = on_way(down + 85.0f, -300.0f, landing);
     }
-    const int bottom = on_way(kLaneTier * kLaneGreat + 80.0f, -40.0f, landing);
+    const int bottom = g_lane_nodes.way_foot = on_way(kLaneTier * kLaneGreat + 80.0f, -40.0f, landing);
     g_lane_nodes.seat[0] = along(kLaneSeats[0].at, kLaneSeats[0].off - 62.0f, bottom);
     // By the last landing's yard to the old pools: the bathhouse, the wide
     // pool, and round to the two under the road's wall.
@@ -1963,7 +1981,19 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
             const float beside = static_cast<float>(i % 5 - 2);
             const bool guest = i % 2 == 0;
             const int lodging = guest ? g_lane_nodes.guest_door : g_lane_nodes.bath_door;
-            enter(a, s, 0, note(guest ? "[village] scene %d: visitor %d comes out of the guesthouse" : "[village] scene %d: visitor %d comes out of the bathhouse", scene, record_of(k)), lodging);
+            // Seven who came out of two doors together went in a line over the grass
+            // behind the stalls, the bathhouse's way round, and nobody was on the
+            // great steps. The first time each is out already, on the steps, and goes
+            // up and down them from landing to landing; later from its door. The
+            // seventh comes out of the guesthouse from the start, for the hollow.
+            enum class See { Stall, Bench, Pool };
+            struct Sight { See what; int tier; };
+            static constexpr Sight first[][3] = {{{See::Stall, 0}, {See::Pool, 2}, {See::Stall, 1}}, {{See::Pool, 1}, {See::Stall, 2}, {See::Bench, 0}}, {{See::Bench, 1}, {See::Pool, 0}, {See::Stall, 2}},
+                                                 {{See::Pool, 2}, {See::Stall, 0}, {See::Bench, 1}}, {{See::Stall, 2}, {See::Pool, 0}, {See::Bench, 2}}, {{See::Bench, 2}, {See::Stall, 1}, {See::Pool, 1}}};
+            const bool out = !a.begun && i < static_cast<int>(std::size(first));
+            a.begun = true;
+            const auto place_of = [&](const Sight &q) { return q.what == See::Stall ? g_lane_nodes.stall[5 + q.tier] : q.what == See::Bench ? g_lane_nodes.way_seat[q.tier] : g_lane_nodes.way_look[q.tier]; };
+            enter(a, s, 0, note(out ? "[village] scene %d: visitor %d is on the great steps" : guest ? "[village] scene %d: visitor %d comes out of the guesthouse" : "[village] scene %d: visitor %d comes out of the bathhouse", scene, record_of(k)), out ? place_of(first[i][0]) : lodging);
             const auto sit_at = [&](int node, float at, float off, const char *what) {
                 const LanePlace seat = lane_place(at, off), front = lane_place(at, off - 200.0f);
                 walk_path(a, g, node);
@@ -1976,28 +2006,40 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
                 walk_path(a, g, node);
                 stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_place(node, at, off), note(what, scene, record_of(k)));
             };
+            const auto bench = [&](int tier) {   // by one of the great steps' stalls
+                const LanePlace seat = lane_way_bench(tier, i % 2 == 0 ? -36.0f : 36.0f), front = lane_way(kLaneTier * static_cast<float>(tier), -330.0f);
+                const Node &by = g.nodes[static_cast<std::size_t>(g_lane_nodes.way_seat[tier])];
+                walk_path(a, g, g_lane_nodes.way_seat[tier]);
+                walk_to(a, seat.x, seat.z);
+                stand(a, rand_in(kMinute / 2, kMinute), kPoseSit, face_to(seat.x, seat.z, front.x, front.z), note("[village] scene %d: visitor %d sits by a stall", scene, record_of(k)));
+                walk_to(a, by.x, by.z);
+            };
+            const auto at_stall = [&](int stall) {
+                const LanePlace p = lane_stall(stall, 92.0f + 8.0f * static_cast<float>(i % 2), 46.0f * beside * (stall < 5 ? 1.0f : 0.8f));
+                walk_path(a, g, g_lane_nodes.stall[stall]);
+                walk_to(a, p.x, p.z);
+                const LanePlace to = lane_stall(stall, 0.0f);
+                stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_to(p.x, p.z, to.x, to.z), note("[village] scene %d: visitor %d at a stall", scene, record_of(k)));
+            };
+            const auto over_pool = [&](int tier) {   // from a landing, over its pool
+                const float down = kLaneTier * static_cast<float>(tier);
+                const LanePlace p = lane_way(down + 180.0f + 75.0f * beside, 130.0f), to = lane_way(down + 200.0f, 700.0f);
+                walk_path(a, g, g_lane_nodes.way_look[tier]);
+                walk_to(a, p.x, p.z);
+                stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_to(p.x, p.z, to.x, to.z), note("[village] scene %d: visitor %d looks out over a great pool", scene, record_of(k)));
+            };
+            if (out)
+                for (const Sight &q : first[i]) {
+                    if (q.what == See::Stall) at_stall(5 + q.tier);
+                    else if (q.what == See::Bench) bench(q.tier);
+                    else over_pool(q.tier);
+                }
             int stop = i;   // each begins elsewhere
-            for (int n = 0; n < 3; ++n, stop += rand_in(1, 3)) {
-                switch (stop % 12) {
-                case 10: case 11: {   // on the bench by one of the great steps' stalls
-                    const int tier = rand_in(0, kLaneGreat - 1);
-                    const LanePlace seat = lane_way_bench(tier, i % 2 == 0 ? -36.0f : 36.0f), front = lane_way(kLaneTier * static_cast<float>(tier), -330.0f);
-                    const Node &by = g.nodes[static_cast<std::size_t>(g_lane_nodes.way_seat[tier])];
-                    walk_path(a, g, g_lane_nodes.way_seat[tier]);
-                    walk_to(a, seat.x, seat.z);
-                    stand(a, rand_in(kMinute / 2, kMinute), kPoseSit, face_to(seat.x, seat.z, front.x, front.z), note("[village] scene %d: visitor %d sits by a stall", scene, record_of(k)));
-                    walk_to(a, by.x, by.z);
-                    break;
-                }
-                case 0: case 2: case 6: case 9: {
-                    const int stall = n == 0 ? (5 + i) % kLaneStalls : rand_in(0, kLaneStalls - 1);
-                    const LanePlace p = lane_stall(stall, 92.0f + 8.0f * static_cast<float>(i % 2), 46.0f * beside * (stall < 5 ? 1.0f : 0.8f));
-                    walk_path(a, g, g_lane_nodes.stall[stall]);
-                    walk_to(a, p.x, p.z);
-                    const LanePlace to = lane_stall(stall, 0.0f);
-                    stand(a, rand_in(kMinute / 4, kMinute / 2), -1, face_to(p.x, p.z, to.x, to.z), note("[village] scene %d: visitor %d at a stall", scene, record_of(k)));
-                    break;
-                }
+            for (int n = 0; n < 3 && !out; ++n, stop += rand_in(1, 3)) {
+                switch (stop % 14) {
+                case 10: case 11: bench(i / 2 % kLaneGreat); break;   // its own place: no two on one
+                case 12: case 13: over_pool(rand_in(0, kLaneGreat - 1)); break;
+                case 0: case 2: case 6: case 9: at_stall(n == 0 ? (5 + i) % kLaneStalls : rand_in(0, kLaneStalls - 1)); break;
                 case 1: case 5: sit_at(g_lane_nodes.foot_bath, kLaneFootBathAt + 55.0f * beside, kLaneFootBathOff, "[village] scene %d: visitor %d rests at the foot bath"); break;
                 case 8: {   // the lowest basin by a stair, looking up at it
                     const int c = rand_in(0, kLaneCascades - 1);
@@ -2011,8 +2053,8 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
                     break;
                 }
                 case 3: case 7: {
-                    const LaneSeat &b = kLaneSeats[stop % 12 / 4];
-                    sit_at(g_lane_nodes.seat[stop % 12 / 4], b.at + 32.0f * beside, b.off, "[village] scene %d: visitor %d sits under a parasol");
+                    const LaneSeat &b = kLaneSeats[stop % 14 / 4];
+                    sit_at(g_lane_nodes.seat[stop % 14 / 4], b.at + 32.0f * beside, b.off, "[village] scene %d: visitor %d sits under a parasol");
                     break;
                 }
                 default: look_at(g_lane_nodes.view, 2750.0f, -600.0f, "[village] scene %d: visitor %d looks out from the upper street"); break;
@@ -2023,12 +2065,13 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
             continue;
         }
         if (a.home >= 5) {   // a bather: one pool, often another, and in again
-            enter(a, s, 0, note("[village] scene %d: record %d comes out of the bathhouse", scene, record_of(k)), g_lane_nodes.bath_door);
             // Each its own place in every pool, clear of the way in.
             static constexpr float places[4][2] = {{-0.52f, 0.2f}, {0.5f, 0.2f}, {-0.3f, -0.45f}, {0.32f, -0.45f}};
             const float *own = places[a.home - 5];
             int pool = 3 + (a.home - 5) % kLaneGreat;   // the great ones first
             if (a.been) pool = rand_in(0, kLanePools - 1);
+            const bool in = !a.been && a.home % 2 == 1;   // two of the four are there from the start
+            enter(a, s, 0, note(in ? "[village] scene %d: record %d is at the great pools" : "[village] scene %d: record %d comes out of the bathhouse", scene, record_of(k)), in ? g_lane_nodes.pool[pool] : g_lane_nodes.bath_door);
             a.been = true;
             const int count = rand_in(1, 2);
             for (int n = 0; n < count; ++n, pool = (pool + 1) % kLanePools) {
@@ -2093,13 +2136,15 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
         if (two.size() != 2u || !both) continue;
         const int group = new_group(two);
         auto as = actors_of(two);
-        for (std::size_t i = 0; i < 2u; ++i) enter(*as[i], s, static_cast<int>(i) * 80, i > 0u ? nullptr : note(bunk ? "[village] scene %d: records %d and %d come out of the bunkhouse" : "[village] scene %d: records %d and %d go for a walk by the springs", scene, record_of(two[0]), record_of(two[1])), lodging);
+        // The bathhouse's pairs begin at the head and at the foot of the great steps.
+        const int from = as[0]->been || bunk || pair % 2 == 1 ? lodging : pair == 0 ? g_lane_nodes.way_top : g_lane_nodes.way_foot;
+        for (std::size_t i = 0; i < 2u; ++i) enter(*as[i], s, static_cast<int>(i) * 80, i > 0u ? nullptr : note(bunk ? "[village] scene %d: records %d and %d come out of the bunkhouse" : "[village] scene %d: records %d and %d go for a walk by the springs", scene, record_of(two[0]), record_of(two[1])), from);
         const int places = bunk ? static_cast<int>(std::size(g_lane_nodes.low_chat)) : 2 * kLaneGreat + 2;
         const int *spots = bunk ? g_lane_nodes.low_chat : g_lane_nodes.chat;
         int at = as[0]->been ? rand_in(0, places - 1) : bunk ? 0 : pair * 2 + 1;
         for (int n = 0; n < 3; ++n, at = (at + rand_in(1, places - 1)) % places) {
             const Node &c = g.nodes[static_cast<std::size_t>(spots[at])];
-            meet(s, as, group, spots[at], ring(c.x, c.z, 2));
+            meet(s, as, group, spots[at], ring(c.x, c.z, 2, big_weapons(two)));
             for (std::size_t i = 0; i < 2u; ++i) talk(*as[i], group, Mood::Chat, rand_in(kMinute / 2, kMinute + kMinute / 2), c.x, c.z, -1, -1, i > 0u ? nullptr : note(bunk ? "[village] scene %d: records %d and %d stop to talk in the hollow (%d)" : "[village] scene %d: records %d and %d stop to talk by the springs (%d)", scene, record_of(two[0]), record_of(two[1]), at));
         }
         for (std::size_t i = 0; i < 2u; ++i) {
@@ -2122,7 +2167,7 @@ void lane_people(GuestMemory &m, Stage &s, int scene) {
         guild_told(*guild_live(), p->id);
     }
     const Node &c = g.nodes[static_cast<std::size_t>(g_lane_nodes.yard)];
-    meet(s, as, group, g_lane_nodes.yard, ring(c.x, c.z, n));
+    meet(s, as, group, g_lane_nodes.yard, ring(c.x, c.z, n, big_weapons(cottage)));
     for (Actor *a : as) talk(*a, group, Mood::Chat, rand_in(kMinute / 3, kMinute), c.x, c.z);
     if (!out) { depart(s, scene, cottage, group); return; }
     for (int i = 0; i < n; ++i) {
@@ -2148,7 +2193,7 @@ void home_to_lodge(Stage &s, int scene, const std::vector<int> &keys, int group)
     const int k = as.front()->lodge, yard = g_lane_nodes.lodge_yard[k];
     const Node &c = s.graph->nodes[static_cast<std::size_t>(yard)];
     if (as.size() > 1u) {
-        meet(s, as, group, yard, ring(c.x, c.z, static_cast<int>(as.size())));
+        meet(s, as, group, yard, ring(c.x, c.z, static_cast<int>(as.size()), big_weapons(keys)));
         const int time = rand_style(kMinute / 3, kMinute * 2 / 3);
         for (Actor *a : as)
             talk(*a, group, Mood::Chat, time, c.x, c.z, -1, -1,
@@ -2186,7 +2231,7 @@ void lodgers(Stage &s, int scene) {
         }
         const Node &c = s.graph->nodes[static_cast<std::size_t>(yard)];
         if (off) {
-            meet(s, as, group, yard, ring(c.x, c.z, n));
+            meet(s, as, group, yard, ring(c.x, c.z, n, big_weapons(in)));
             const int time = rand_style(kMinute / 10, kMinute / 6);
             for (Actor *a : as) talk(*a, group, Mood::Chat, time, c.x, c.z);
             depart(s, scene, in, group);
@@ -2482,8 +2527,14 @@ bool way_clear(const GuestMemory &m, int scene, float x, float y, float z, float
 bool spot_clear(const Actor &a, float x, float z) {
     if (float px = x, pz = z; round_tables() && out_of_table(scene_of(a.key), 35.0f, 35.0f, px, pz)) return false;
     for (const Other &o : g_others) {
-        if (o.npc == a.npc || o.walking) continue;
-        if ((o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) < kPersonal * kPersonal) return false;
+        if (o.npc == a.npc || o.walking || (o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) >= kPersonal * kPersonal) continue;
+        // Unless it is just setting off itself: of three called to one talk the
+        // last went to the middle, the first two still standing where it was to be.
+        const bool goes = std::any_of(g_actors.begin(), g_actors.end(), [&](const auto &e) {
+            const Actor &p = e.second;
+            return p.npc == o.npc && o.npc != 0u && !p.tasks.empty() && p.tasks.front().what == Do::Walk && std::hypot(p.tasks.front().x - x, p.tasks.front().z - z) > kPersonal;
+        });
+        if (!goes) return false;
     }
     for (const auto &[k, o] : g_actors) {
         if (k == a.key || scene_of(k) != scene_of(a.key) || o.npc == 0u || o.hidden || !o.claimed) continue;
@@ -2693,7 +2744,7 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
             // Wider round people standing still who are not where it is
             // going (its company): walkers cut through conversations, 58
             // behind a talker (auth3, vblank 9610).
-            const bool company = (o.x - t.x) * (o.x - t.x) + (o.z - t.z) * (o.z - t.z) < 140.0f * 140.0f;
+            const bool company = (o.x - t.x) * (o.x - t.x) + (o.z - t.z) * (o.z - t.z) < 160.0f * 160.0f;
             const float reach = !o.walking && !company ? kAvoidStill : kAvoid;
             if (d < 1.0f || d > reach) continue;
             const float ahead = (rx * ux + rz * uz) / d;
@@ -2786,6 +2837,8 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
             }
         }
         const int role = speaker == a.key || t.group < 0 ? 1 : 0;
+        // A little to one side with a big weapon on its back, so that it points past the others.
+        const int aside = t.mood == Mood::Chat && big_weapon(a) ? 0x900 : 0;
         if (t.seat >= 0) set_facing(m, npc, t.face);
         else if (t.face >= 0) turn_toward(m, npc, t.face, kStandTurn);
         else if (role == 1 || speaker < 0 || g_actors[speaker].npc == 0u) {
@@ -2802,10 +2855,10 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
                     ++with;
                 }
             const float fx = with > 0 ? sx / static_cast<float>(with) : t.x, fz = with > 0 ? sz / static_cast<float>(with) : t.z;
-            if ((fx - x) * (fx - x) + (fz - z) * (fz - z) > 1.0f) turn_toward(m, npc, face_to(x, z, fx, fz), kStandTurn);
+            if ((fx - x) * (fx - x) + (fz - z) * (fz - z) > 1.0f) turn_toward(m, npc, face_to(x, z, fx, fz) + aside, kStandTurn);
         } else {
             const std::uint32_t other = g_actors[speaker].npc;
-            turn_toward(m, npc, face_to(x, z, loadf(m, other + kNpcPosition), loadf(m, other + kNpcPosition + 8u)), kStandTurn);
+            turn_toward(m, npc, face_to(x, z, loadf(m, other + kNpcPosition), loadf(m, other + kNpcPosition + 8u)) + aside, kStandTurn);
         }
         // One base loop for the whole turn; now and then a one-off accent,
         // which plays its own length and goes back to the base.
@@ -2886,7 +2939,7 @@ std::size_t max_bodies() {
 // Clothes for those who are no hunters: guests, bathers, who keeps a stall.
 // The game's own pieces that look like clothes, by model number (legs, body,
 // head, chest, arms, waist; 0 is nothing worn there: the hair, and what a
-// hunter has on under the armour; below 0 another hair). PSPRECOMP_MHFU_VILLAGE_WARDROBE=1 lists
+// hunter has on under the armour; take_body gives each its own hair). PSPRECOMP_MHFU_VILLAGE_WARDROBE=1 lists
 // every piece; =2 lines these up on the lane.
 struct Outfit { const char *name; bool female; ArmourSet set; };
 constexpr Outfit kOutfits[] = {
@@ -2901,6 +2954,7 @@ constexpr Outfit kOutfits[] = {
     {"obituary", false, {{210, 0, 228, 241, 234, 213}}}, {"butterfly", true, {{211, 0, 228, 240, 234, 213}}},
     {"haori", false, {{149, 0, 0, 197, 169, 158}}}, {"helper", true, {{36, 0, 53, 49, 49, 37}}},
     {"bather", false, {{0, 0, -5, 0, 0, 0}}}, {"bather", true, {{0, 0, -9, 0, 0, 0}}},
+    {"warm coat", false, {{205, 0, 0, 236, 229, 208}}}, {"warm coat", true, {{206, 0, 0, 235, 229, 208}}},   // mafumofu, the hood off
 };
 
 constexpr int outfit_called(std::string_view name, bool female) {
@@ -3067,14 +3121,19 @@ int take_body(psprecomp::Runtime &rt, Actor &a) {
     const std::uint32_t look = known ? a.look : look_pick(a.key);
     if (own == nullptr)
         set = with_head(set, female, known ? a.clothes.head : guild_head(look, a.tier * 10 + 3, a.tier > 0, true, true), known ? a.clothes.rank : a.tier, a.clothes.gunner, look);
+    else {   // plain clothes: twenty in a row have twenty hair styles and nine have nine colours, so who sits together differs
+        const std::uint32_t turn = g_look_seed % 180u + static_cast<std::uint32_t>(record_of(a.key));
+        if (set.model[2] <= 0) set.model[2] = -static_cast<int>(turn * 7u % static_cast<std::uint32_t>(kHairs));
+        set.hair = hair_colour_in_turn(turn);
+        std::fprintf(stderr, "[village] record %d in plain clothes, %s: hair %06X, style %d\n", record_of(a.key), own->name, set.hair, -set.model[2]);
+    }
     if (a.try_hair >= 0) set.model[2] = -a.try_hair;
     a.wears = own != nullptr ? std::string() : talk_set_name(armour_name(rt.memory(), 3, set.chest));
     Body b;
     static const bool armed = [] { const char *v = std::getenv("PSPRECOMP_MHFU_VILLAGE_ARMS"); return v == nullptr || *v != '0'; }();
     Arms arms;
     if (armed && own == nullptr) {
-        static const int classes[] = {0, 2, 3, 4, 6, 7, 8, 9, 10, 1, 5};
-        arms = arms_of(rt.memory(), known ? a.weapon : classes[(look >> 7) % std::size(classes)], known ? a.weapon_level : a.tier * 10 + 3, look);
+        arms = arms_of(rt.memory(), weapon_carried(a), known ? a.weapon_level : a.tier * 10 + 3, look);
         arms.carried = true;
         std::fprintf(stderr, "[village] record %d carries a weapon of class %d, model %d\n", record_of(a.key), arms.kind, arms.model);
     }
@@ -3805,14 +3864,16 @@ void apply_hall_plan(GuestMemory &m) {
     std::shuffle(seats.begin(), seats.end(), g_rng);
     const int sitting = rand_in(2, 3);
     int slot = 0;   // of the village's own hunters who are at home (hall_member)
-    const auto eat = [&](const std::vector<int> &at, int people) {
+    const auto eat = [&](const std::vector<int> &at, int people, bool own = true) {
         std::vector<int> table;
         for (int k = 0; k < people; ++k) {
             const Seat &seat = s.seats[static_cast<std::size_t>(at[static_cast<std::size_t>(k)])];
             if (Actor *a = add_hunter(m, kHallScene, kTypeRival, seat.x, 4.0f, seat.z)) {
                 s.seat_by[static_cast<std::size_t>(at[static_cast<std::size_t>(k)])] = a->key;
-                a->hall_slot = slot++;
-                wear(*a);
+                if (own) {
+                    a->hall_slot = slot++;
+                    wear(*a);
+                }
                 table.push_back(a->key);
             }
         }
@@ -3865,8 +3926,8 @@ void apply_hall_plan(GuestMemory &m) {
     std::fprintf(stderr, "[village] hall plan: %d at the table, %d at the quest board, %d coming in; Guild Hall has %d records\n",
                  at_table, reading, coming, scene_count(m, kHallScene));
     // Two tables of the dining room are taken too.
+    std::vector<int> tables = {1, 2, 3};
     if (canteen_on()) {
-        std::vector<int> tables = {1, 2, 3};
         std::shuffle(tables.begin(), tables.end(), g_rng);
         int more = 0;
         for (int t = 0; t < 2; ++t) {
@@ -3878,7 +3939,8 @@ void apply_hall_plan(GuestMemory &m) {
         std::fprintf(stderr, "[village] dining room: %d at two of its tables\n", more);
     }
     // More hunters passing through than the game's list holds (mhfu_people.cpp):
-    // two parties stand about and talk, the others come in later.
+    // one party stands about and talks, the second sits at the table left over (with
+    // a place free for the player), the others come in by the door later, together.
     if (int left = hall_more(); left > 0) {
         // The dice as they were afterwards: how many are here must not change
         // what everyone in the village does.
@@ -3887,13 +3949,20 @@ void apply_hall_plan(GuestMemory &m) {
         const int all = left;
         std::vector<int> places = s.gather;
         std::shuffle(places.begin(), places.end(), g_rng);
-        int standing = 0;
+        int standing = 0, sitting_too = 0;
         for (int party = 0; left > 0; ++party) {
             const int n = left <= 3 ? left : left == 4 ? 2 : rand_in(2, 3);
             left -= n;
-            const bool here = party < 2 && n > 1;
+            if (party == 1) {
+                std::vector<int> at;
+                for (int k = 0; k < 4; ++k) at.push_back(tables.back() * 4 + k);
+                std::shuffle(at.begin(), at.end() - 1, g_rng);   // the last, by the way between the tables, stays the player's
+                sitting_too = eat(at, n, false);
+                continue;
+            }
+            const bool here = party == 0 && n > 1;
             const Node &at = here ? s.graph->nodes[static_cast<std::size_t>(places[static_cast<std::size_t>(party)])] : door;
-            const Spots spots = here ? ring(at.x, at.z, n) : Spots(static_cast<std::size_t>(n), {door.x, door.z});
+            const Spots spots = here ? ring(at.x, at.z, n, true) : Spots(static_cast<std::size_t>(n), {door.x, door.z});
             const std::uint64_t due = g_vblank + static_cast<std::uint64_t>(rand_in(600, 3600));
             std::vector<int> keys;
             for (const auto &spot : spots)
@@ -3908,7 +3977,7 @@ void apply_hall_plan(GuestMemory &m) {
             const int group = new_group(keys);
             for (int k : keys) talk(g_actors[k], group, Mood::Chat, visit_length(), at.x, at.z);
         }
-        std::fprintf(stderr, "[village] hall: %d more hunters, %d standing about; %d records\n", all, standing, scene_count(m, kHallScene));
+        std::fprintf(stderr, "[village] hall: %d more hunters, %d standing about, %d at the last table; %d records\n", all, standing, sitting_too, scene_count(m, kHallScene));
         g_rng = dice;
         g_looks = looks;
     }
@@ -3934,7 +4003,8 @@ void guild_plan(GuestMemory &m, Stage &s, const Guild &g, std::vector<std::array
                 if (std::none_of(taken.begin(), taken.end(), [&](const auto &q) { return std::hypot(q[0] - n.x, q[1] - n.z) < 290.0f; })) at = node;
             }
         const Node *c = at >= 0 ? &kVillage.nodes[static_cast<std::size_t>(at)] : nullptr;
-        const Spots places = c != nullptr ? ring(c->x, c->z, fit) : Spots{};
+        const bool wide = std::any_of(members.begin(), members.end(), [&](const GuildHunter *h) { return guild_fit(g, *h) && big_weapon(guild_weapon(*h)); });
+        const Spots places = c != nullptr ? ring(c->x, c->z, fit, wide) : Spots{};
         if (c != nullptr) taken.push_back({c->x, c->z});
         std::vector<int> here;
         for (const GuildHunter *h : members) {
@@ -4025,6 +4095,21 @@ void hollow_plan(GuestMemory &m) {
     g_rng = dice;
     g_looks = looks;
     std::fprintf(stderr, "[village] the hollow: %d who live there, %d hunters at the bunkhouse, %d Felynes; village has %d records\n", people, hunters, cats, scene_count(m, kVillageScene));
+}
+
+// One who sits in a great pool all day: which pool, the clothes, and where in it.
+struct Soaker { int pool, outfit; float along, across; };
+bool add_soaker(GuestMemory &m, const Soaker &q) {
+    const LanePlace p = lane_in_pool(q.pool, q.along, q.across);
+    const int r = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeChat, p.x, p.y, p.z);
+    if (r < 0) return false;
+    Actor &a = add_actor(kVillageScene, r);
+    a.home = 9;
+    a.outfit = q.outfit;
+    a.post_pose = kPoseSit;
+    a.post = p;
+    a.post_look = lane_in_pool(q.pool, 0.0f, 0.0f);
+    return true;
 }
 
 void apply_plan(GuestMemory &m) {
@@ -4138,6 +4223,12 @@ void apply_plan(GuestMemory &m) {
     // One or two more people about the plaza: copies of the man (record 3)
     // or of the women (10, 11), with the women's talk. In the crowd more of
     // them than hunters.
+    // The man (3) and one of the two who chat (10) are one model in two colours, and
+    // with looks by dice alone four of him stood about at once. So whoever is
+    // about the plaza comes by turns, most in Pokke's warm clothes, each with its own hair.
+    struct Townsman { int record, outfit; };
+    static constexpr Townsman town[] = {{kRecordHunter, outfit_called("warm coat", true)}, {kRecordHunter, outfit_called("warm coat", false)}, {11, -1}, {kRecordHunter, outfit_called("mafumofu", true)}, {kRecordMan, -1}};
+    int townsmen = 0;
     const int people = crowd() ? rand_in(7, 9) : rand_in(1, 2);
     for (int k = 0; k < people; ++k) {
         const int looks[] = {kRecordMan, 10, 11};
@@ -4150,15 +4241,17 @@ void apply_plan(GuestMemory &m) {
             taken.push_back({kVillage.nodes[static_cast<std::size_t>(start)].x, kVillage.nodes[static_cast<std::size_t>(start)].z});
         }
         const Node &n = kVillage.nodes[static_cast<std::size_t>(start)];
-        const int r = append_record(m, kVillageScene, kVillageScene, s.lane && (k == 2 || k == 3) && people > 6 ? kRecordHunter : look, kTypeChat, n.x, -704.0f, n.z);
+        const Townsman *in = crowd() && !(s.lane && k < 4) ? &town[static_cast<std::size_t>(townsmen++) % std::size(town)] : nullptr;
+        const int r = append_record(m, kVillageScene, kVillageScene, in != nullptr ? in->record : s.lane && (k == 2 || k == 3) && people > 6 ? kRecordHunter : look, kTypeChat, n.x, -704.0f, n.z);
         if (r < 0) continue;
         Actor &a = add_actor(kVillageScene, r);
         a.node = start;
+        if (in != nullptr) a.outfit = in->outfit;
         if (s.lane && (k == 2 || k == 3) && people > 6) {   // and two are guests of the bathhouse
             a.home = 3 + k;
             a.outfit = k == 2 ? 0 : 1;
             a.hidden = true;
-            a.ready_at = g_vblank + (k == 2 ? 200u : 420u);
+            a.ready_at = g_vblank + (k == 2 ? 0u : 420u);
         }
         if (s.lane && k < 2 && people > 4) {   // two of them live on the lane's upper street
             a.home = 3 + k;
@@ -4199,9 +4292,9 @@ void apply_plan(GuestMemory &m) {
     // clothes).
     struct Visitor { int home, outfit; unsigned ready; };
     static constexpr Visitor visitors[] = {{7, outfit_called("helper", true) + 1, 640}, {8, outfit_called("helper", true) + 2, 900}, {10, outfit_called("t-shirt", false), 260},
-                                           {11, outfit_called("maiden", true), 340}, {12, outfit_called("t-shirt", true), 700}, {13, outfit_called("healer", true), 980},
+                                           {11, outfit_called("maiden", true), 340}, {12, outfit_called("warm coat", false), 700}, {13, outfit_called("healer", true), 980},
                                            {14, outfit_called("mafumofu", true), 1300}, {15, outfit_called("t-shirt", true), 160}, {16, outfit_called("mafumofu", true), 520},
-                                           {20, outfit_called("maiden", true), 120}, {20, outfit_called("t-shirt", false), 120}, {21, outfit_called("healer", true), 420}};
+                                           {20, outfit_called("maiden", true), 120}, {20, outfit_called("t-shirt", false), 120}, {21, outfit_called("warm coat", true), 420}};
     for (const Visitor &v : visitors) {
         if (!s.lane || !crowd()) break;
         const LanePlace p = lane_place(4200.0f, -200.0f);
@@ -4211,7 +4304,9 @@ void apply_plan(GuestMemory &m) {
         a.home = v.home;
         a.outfit = v.outfit;
         a.hidden = true;
-        a.ready_at = g_vblank + v.ready;
+        // Who begins out in the open is there from the start, or one sees them appear.
+        const bool out = v.home == 7 || (v.home >= 10 && v.home <= 15) || v.home == 20;
+        a.ready_at = g_vblank + (out ? 0u : v.ready);
     }
     // Townspeople in pairs, who talk by the springs.
     for (int k = 0; s.lane && crowd() && k < 5; ++k) {
@@ -4222,7 +4317,7 @@ void apply_plan(GuestMemory &m) {
         Actor &a = add_actor(kVillageScene, r);
         a.home = k == 0 ? 21 : k < 3 ? 22 : 23;
         a.hidden = true;
-        a.ready_at = g_vblank + (k == 0 ? 420u : k < 3 ? 60u : 900u);
+        a.ready_at = g_vblank + (k == 0 ? 420u : k < 3 ? 0u : 900u);
     }
     for (int k = 0; s.lane && crowd() && k < kLaneStalls; ++k) {   // who keep the lane's stalls
         const int looks[] = {10, kRecordMan, 11};
@@ -4239,20 +4334,8 @@ void apply_plan(GuestMemory &m) {
         a.post_pose = kPoseSit;
     }
     // Who sits in the great pools all day: which one, and where in it.
-    struct Soaker { int pool, outfit; float along, across; };
     static constexpr Soaker soakers[] = {{3, outfit_called("helper", true) + 2, 0.1f, -0.72f}, {4, 0, -0.42f, -0.7f}, {4, outfit_called("helper", true) + 1, 0.42f, -0.7f}, {5, 1, 0.0f, -0.74f}};
-    for (const Soaker &q : soakers) {
-        if (!s.lane || !crowd()) break;
-        const LanePlace p = lane_in_pool(q.pool, q.along, q.across);
-        const int r = append_record(m, kVillageScene, kVillageScene, kRecordHunter, kTypeChat, p.x, p.y, p.z);
-        if (r < 0) break;
-        Actor &a = add_actor(kVillageScene, r);
-        a.home = 9;
-        a.outfit = q.outfit;
-        a.post_pose = kPoseSit;
-        a.post = p;
-        a.post_look = lane_in_pool(q.pool, 0.0f, 0.0f);
-    }
+    for (const Soaker &q : soakers) if (!s.lane || !crowd() || !add_soaker(m, q)) break;
     // The basins by the stairs are the Felynes' (the owner: "could just be for
     // the cats lol"): which one, how far along it.
     struct Bathing { int cascade, tier; float aside; };
@@ -4290,6 +4373,9 @@ void apply_plan(GuestMemory &m) {
                  scene_count(m, kVillageScene), s.lane ? "; two of the hunters and one more live on the lower lane" : "");
     apply_hall_plan(m);
     if (s.lane && crowd()) hollow_plan(m);
+    // Company for them, across the water too; last, for the others' numbers.
+    static constexpr Soaker more[] = {{3, 0, -0.4f, -0.72f}, {4, 1, 0.05f, 0.7f}, {5, 0, -0.42f, -0.72f}, {5, 1, 0.3f, 0.7f}};
+    for (const Soaker &q : more) if (!s.lane || !crowd() || !add_soaker(m, q)) break;
 }
 
 // PSPRECOMP_MHFU_VILLAGE_PEOPLE="11:x,z;x,z|4.8:x,z,stand,pose,face": people

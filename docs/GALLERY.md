@@ -20,11 +20,13 @@ Light and Controls the mod's hunters can be in both pictures.
 | | |
 |---|---|
 | ![The streets of the lower lane, before and after](evidence/video/ba_pokke_streets.webp) | ![The hot springs, before and after](evidence/video/ba_pokke_springs.webp) |
-| The lower lane and its top street: new streets where the map ended | Hot springs on terraces, with a bathhouse and stalls |
+| Along the lower lane: new streets where the map ended | Hot springs on terraces, with a bathhouse and stalls |
 | ![The hollow, before and after](evidence/video/ba_pokke_hollow.webp) | ![The cliff by the Farm Lift, before and after](evidence/video/ba_pokke_backs.webp) |
 | The hollow: a bunkhouse and homes below the lane | The cliff by the Farm Lift: a bridge, guard rails and land behind it |
 | ![The plaza, before and after](evidence/video/ba_pokke_crowd.webp) | [![A walk through the lower lane](evidence/video/lane_tour.webp)](evidence/video/lane_tour.mp4) |
 | More people about in the plaza | A walk through the lane: stalls, the great steps, the springs. Click, then "View raw", for the whole clip |
+| ![Bathers in a hot spring](evidence/video/spring_bathers.webp) | ![The bunkhouse in the hollow](evidence/video/pokke_hollow.webp) |
+| Villagers in one of the great pools | The hollow, from the bunkhouse to its stair |
 | ![The great steps](evidence/mhfu/pokke_great_steps.jpg) | ![Hunters at their cottages](evidence/mhfu/pokke_cottages.jpg) |
 | The great steps down to the springs | Pokke's own hunters at their homes |
 
@@ -60,9 +62,9 @@ a party on the player's map, where that monster lives; the fights play out by th
 | | |
 |---|---|
 | ![Village hunters and a Tigrex on the snowy peak](evidence/video/hunt_tigrex.webp) | ![Village hunters and a Blangonga with its pack](evidence/video/hunt_blangonga.webp) |
-| A Tigrex by night on the peak of the Snowy Mountains; one hunter drinks a potion right before it | A Blangonga and its pack; at the end a hunter heals, with the light a potion gives |
+| A Tigrex by night on the peak of the Snowy Mountains; greatsword, dual blades and light bowgun | A Blangonga and its pack: hunting horn, sword and shield, heavy bowgun |
 | ![Village hunters and a Hypnocatrice, close up](evidence/video/hunt_forest.webp) | ![Village hunters and a Giadrome, from above](evidence/video/hunt_mountains.webp) |
-| After a Hypnocatrice in the Great Forest | Against a Giadrome in the Snowy Mountains |
+| A Hypnocatrice in the Great Forest: long sword, hammer and bow | Against a Giadrome in the Snowy Mountains |
 | ![Two hunters of the mod and the player under a Tigrex](evidence/mhfu/field_tigrex.jpg) | ![Three hunters of the mod and a Hypnocatrice in the Great Forest](evidence/mhfu/field_hypnoc.jpg) |
 | After a Tigrex, at night on the peak | The same forest hunt a few seconds later: it comes down on them |
 

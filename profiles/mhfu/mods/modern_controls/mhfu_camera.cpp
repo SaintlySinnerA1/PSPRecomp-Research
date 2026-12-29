@@ -740,12 +740,14 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // yaw turn" hangs over a party's fight (field_middle) and goes with it: so far
 // off, looking down so many degrees, from that side, turning so many a second.
 // "from face far down side turn" stands behind the hunters and looks at their
-// monster past them: so far behind, so many degrees to a side. "from drink far
+// monster past them: so far behind, so many degrees to a side. "from head far
+// down side turn" stands before the monster, so many degrees off the way it
+// looks (0: on the side without hunters). "from drink far
 // down side" cuts to whoever drinks a potion from then on, their monster behind
 // them, and back when they are done. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, drink = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -757,9 +759,10 @@ const std::vector<TestView> &test_views() {
             TestView v;
             if (!(in >> v.from)) continue;
             const std::streampos numbers = in.tellg();
-            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "drink")) {
+            if (std::string word; in >> word && (word == "follow" || word == "face" || word == "head" || word == "drink")) {
                 v.drink = word == "drink";
                 v.face = word == "face";
+                v.head = word == "head";
                 v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || in >> v.to[0]);
                 out.push_back(v);
                 continue;
@@ -861,6 +864,43 @@ void face_fight(const psprecomp::GuestMemory &m, const TestView &v, float eye[3]
     }
     look(now, now[8]);
 }
+// Before the monster, a little to one side of the way it looks and at its
+// height, the hunters about it: it turns as the monster does, only softer, and
+// goes higher where something of the place or a hunter is in the way.
+void face_head(const psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
+    static float now[6]{}, speed[6]{};   // the monster, the way to the eye (x, z), the way down
+    static bool begun = false;
+    static float sign = 1.0f;
+    static std::uint64_t since = 0u;
+    if (since != v.from) { since = v.from; begun = false; }
+    constexpr float kDegree = 0.0174532925f;
+    const float side = std::fabs(v.eye[2]) * kDegree, turn = v.to[0] * static_cast<float>(g_vblank - v.from) / 60.0f * kDegree;
+    const auto look = [&](const float s[6], float down) {
+        const float yaw = std::atan2(s[3], s[4]) + turn;
+        const float on = v.eye[0] * 0.22f;   // (a big one's head is far before its middle)
+        to[0] = s[0] + std::sin(yaw) * on; to[1] = s[1] + 150.0f; to[2] = s[2] + std::cos(yaw) * on;
+        eye[0] = s[0] + std::sin(yaw) * std::cos(down * kDegree) * v.eye[0];
+        eye[1] = s[1] + 110.0f + std::sin(down * kDegree) * v.eye[0];
+        eye[2] = s[2] + std::cos(yaw) * std::cos(down * kDegree) * v.eye[0];
+    };
+    float at[6]{}, hunters[3], facing = 0.0f;
+    if (field_sides(m, at, hunters, &facing)) {
+        const bool cut = !begun || std::hypot(at[0] - now[0], at[2] - now[2]) > 3000.0f;
+        if (cut) sign = std::remainder(std::atan2(hunters[0] - at[0], hunters[2] - at[2]) - facing, 6.2831853f) > 0.0f ? -1.0f : 1.0f;
+        at[3] = std::sin(facing + sign * side); at[4] = std::cos(facing + sign * side);
+        if (cut) { std::copy_n(at, 5, now); now[5] = v.eye[1]; std::fill_n(speed, 6, 0.0f); }
+        begun = true;
+        for (at[5] = v.eye[1]; at[5] < 50.0f; at[5] += 5.0f)
+            if (look(now, at[5]); !field_blocked(to, eye) && field_nearest(eye) > 230.0f) break;
+        constexpr float kStep = 1.0f / 60.0f;
+        for (int k = 0; k < 6; ++k) {
+            const float pull = k < 3 ? 4.0f : k < 5 ? 1.6f : 3.0f;
+            speed[k] += (pull * pull * (at[k] - now[k]) - 2.0f * pull * speed[k]) * kStep;
+            now[k] += speed[k] * kStep;
+        }
+    }
+    look(now, now[5]);
+}
 // Before one who drinks, the monster behind them. The place is chosen when they
 // begin and stays; false: nobody drinks.
 bool drink_view(const psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
@@ -904,7 +944,8 @@ void test_view_vblank(psprecomp::GuestMemory &m) {
         to[k] = load_float(m, block + kTarget + 4u * k);
     }
     g_test_game = axes_of(eye, to);
-    if (now->face) face_fight(m, *now, eye, to);
+    if (now->head) face_head(m, *now, eye, to);
+    else if (now->face) face_fight(m, *now, eye, to);
     else if (now->follow) follow_fight(m, *now, eye, to);
     const bool drinks = drink != nullptr && drink_view(m, *drink, eye, to);
     g_test_own = now->follow || drinks ? axes_of(eye, to) : axes_of(now->eye, now->to);

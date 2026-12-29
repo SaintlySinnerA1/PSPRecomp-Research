@@ -1149,7 +1149,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14839,11512;15090,11675;15160,11501;15227,11199;15160,11501;15427,11635;15574,10798;15901,10827;15907,10752'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(6150, 6800, 7500)
-            Expect   = @('the lower lane: 24 houses', '\[map\] hot spring: 4 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', '= scene 1 record 12 \(type 0C[^\n]* at 15200,-165,11173', '= scene 1 record 12 \(type 0C[^\n]* at 16383,6,11057')
+            Expect   = @('the lower lane: 24 houses', '\[map\] hot spring: 5 groups added', '\[walk\] vblank=\d+ stuck at [^ ]* before 11 \(15227,11199\)', '\[walk\] vblank=\d+ reached 14 \(15574,10798\)', '\[walk\] vblank=\d+ reached 16 \(15907,10752\)', '= scene 1 record 12 \(type 0C[^\n]* at 15200,-165,11173', '= scene 1 record 12 \(type 0C[^\n]* at 16383,6,11057')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached 11 ', 'stuck at [^ ]* before ([1-9]|10|1[2-6]) ')
             TimeoutMin = 15
         },
@@ -1169,7 +1169,7 @@
             Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16862,11677;17333,11513;17429,11943;17333,11513;16862,11677;16200,11960;16085,12100;16230,12565;16305,12695;16112,12889;15865,13052;15415,13312;15865,13052;16112,12889;15980,12732;15244,13157;15464,13538;16200,13113;16112,12889;16305,12695;16585,13180;16865,13664;17125,14034;17444,13827;17651,13546;17354,13071;17421,12524;17540,12574;17647,12643;17682,12830;17735,13115;17647,12643'
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_LOG_POS = '30'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LOG = '30' }
             ShotAt   = @(7500, 8400, 9200, 9700, 10900)
-            Expect   = @('the lower lane: 24 houses', '\[map\] hot spring: 4 groups added', '\[map\] the cloud wall: 60 points', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(15865,13052\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15415,13312\)', '\[walk\] vblank=\d+ reached 28 \(15464,13538\)', '\[walk\] vblank=\d+ reached 34 \(17125,14034\)', '\[walk\] vblank=\d+ reached 41 \(17682,12830\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 42 \(17735,13115\)', '\[walk\] vblank=\d+ reached 43 \(17647,12643\)', 'keeper \d+ gets up for a customer', 'keeper \d+ sits down', 'stop to talk by the springs')
+            Expect   = @('the lower lane: 24 houses', '\[map\] hot spring: 5 groups added', '\[map\] the cloud wall: 60 points', '\[walk\] vblank=\d+ stuck at [^ ]* before 14 \(17429,11943\)', '\[walk\] vblank=\d+ reached 22 \(15865,13052\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 23 \(15415,13312\)', '\[walk\] vblank=\d+ reached 28 \(15464,13538\)', '\[walk\] vblank=\d+ reached 34 \(17125,14034\)', '\[walk\] vblank=\d+ reached 41 \(17682,12830\)', '\[walk\] vblank=\d+ stuck at [^ ]* before 42 \(17735,13115\)', '\[walk\] vblank=\d+ reached 43 \(17647,12643\)', 'keeper \d+ gets up for a customer', 'keeper \d+ sits down', 'stop to talk by the springs', 'in plain clothes, bather: hair [0-9A-F]{6}, style \d+')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'reached (14|23|42) ', 'stuck at [^ ]* before ([1-9]|1[0-35-9]|2[0-24-9]|3[0-9]|4[013]) ')
             TimeoutMin = 15
         },
@@ -1338,7 +1338,7 @@
                            # The houses' backs (mhfu_house_backs.cpp): only the sky's piece in the
                            # game's own view, the backs once the view is turned (control
                            # PSPRECOMP_MHFU_MAP_LOOK=0: no [map] line).
-                           '\[map\] village: 4[34] groups added', '\[map\] village: 1 of 4[34] pieces drawn', '\[map\] village: [12]\d of 4[34] pieces drawn',
+                           '\[map\] village: 50 groups added', '\[map\] village: 1 of 50 pieces drawn', '\[map\] village: [12]\d of 50 pieces drawn',
                            'pos frame 4320 area 139 \(11088, -4, 12121\) camera eye \(115\d\d, 376, 120\d\d\)', 'pos frame 4640 area 139 \(10[78]\d\d, -?\d+, 120\d\d\) camera eye \(112\d\d')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'pos frame 4320 [^\n]* camera eye \(11355, 376, 12499\)')
             TimeoutMin = 10
@@ -1405,7 +1405,7 @@
                          '\[camera\] stage model 0x[0-9A-F]+: 118\d\d triangles',
                          'pos frame 619[01] area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)',
                          # The walls the maps lack (mhfu_map_look.cpp): the hall's only with the eye inside.
-                         '\[map\] house: 5 of 5 pieces drawn', '\[map\] hall: 0 of 8 pieces drawn, eye \(4421, \d+, 6159\)', '\[map\] hall: 8 of 8 pieces drawn')
+                         '\[map\] house: 19 of 24 pieces drawn, eye \(2523, 170, 1428\)', '\[map\] hall: 0 of 8 pieces drawn, eye \(4421, \d+, 6159\)', '\[map\] hall: 8 of 8 pieces drawn')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'camera eye \(2484, 170, 1461\)')
             TimeoutMin = 15
         },
@@ -1752,7 +1752,7 @@
         @{
             # The dining room through its doorway, from the hall. Its pieces were all left out there as
             # out of view (their bounds lacked the model's scale): a black hole with lamps in it.
-            # Control: the build before 2026-12-28 (19 of 71), or PSPRECOMP_MHFU_MAP_CULL=0 (57, all).
+            # Control: the build before 2026-12-28 (19 of the 71 it had then), or PSPRECOMP_MHFU_MAP_CULL=0 (57, all).
             Name     = 'hall_doorway'
             Stop     = 6320
             FromSave = 'save_cleared1'
@@ -1763,8 +1763,8 @@
                           PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1' }
             ShotAt   = @(6200, 6310)
             # The game's daylight on the old way out's floor is gone too: its white sheet, and what is baked into the stone.
-            Expect   = @('hall: 5\d of 71 pieces drawn, eye \(46\d\d, 300, 53\d\d\), turned view', 'the old entrance: 179 corners without its daylight', 'the light on the old entrance''s floor is out: 15 corners')
-            Forbid   = @('hall: [1-3]\d of 71 pieces drawn, eye \(4[67]\d\d, 300, 5[3-5]\d\d\)', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            Expect   = @('hall: 7\d of 106 pieces drawn, eye \(46\d\d, 300, 53\d\d\), turned view', 'the old entrance: 179 corners without its daylight', 'the light on the old entrance''s floor is out: 15 corners')
+            Forbid   = @('hall: [1-5]\d of 106 pieces drawn, eye \(4[67]\d\d, 300, 5[3-5]\d\d\)', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 10
         }
         @{
@@ -2038,7 +2038,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_CAMERA_LOG = '2'; PSPRECOMP_MHFU_LOG_POS = '60'; PSPRECOMP_LOOK_FILE = '{runs}\kitchen_orbit.look' }
             ShotAt   = @(6990, 7060, 7160, 7240, 7340)
-            Expect   = @('stage066 -> stage013', 'vblank=699[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=706[01] drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=712[01] drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410', 'kitchen: 0 of 25 pieces drawn, eye \(4803, 21\d, 6329\)[\s\S]*kitchen: 2[2-5] of 25 pieces drawn')
+            Expect   = @('stage066 -> stage013', 'vblank=699[01] drawn: camera 2, record 0x[0-9A-F]+ kind 3, eye \(4803, 212, 6329\)[\s\S]*vblank=706[01] drawn: camera 2,[^\n]*heading 11\d\d\d, reach 410[\s\S]*vblank=712[01] drawn: camera 2,[^\n]*heading 24\d\d\d, reach 410', 'kitchen: 0 of \d+ pieces drawn, eye \(4803, 21\d, 6329\)[\s\S]*kitchen: [23]\d of \d+ pieces drawn')
             Forbid   = @('guest error', 'Missing HLE import', 'Missing AOT')
             TimeoutMin = 15
         }
@@ -2152,7 +2152,7 @@
             Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
                           PSPRECOMP_MHFU_GUILD_SEED = '43373'; PSPRECOMP_MHFU_VILLAGE_LOG = '60'; PSPRECOMP_MHFU_LOG_POS = '30' }
             ShotAt   = @(7100, 11400)
-            Expect   = @('hall: 8 more hunters, [456] standing about', 'vblank=708[01] n=2[5-8] \([5-8] on our list\)', 'people: 20 on the game''s list, [5-8] on ours, all freed', 'vblank=1140[01] n=2[5-8] \([5-8] on our list\)')
+            Expect   = @('hall: 8 more hunters, [23] standing about, [23] at the last table', 'vblank=708[01] n=2[5-8] \([5-8] on our list\)', 'people: 20 on the game''s list, [5-8] on ours, all freed', 'vblank=1140[01] n=2[5-8] \([5-8] on our list\)')
             Forbid   = @('/(sunk|above)\d+', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },

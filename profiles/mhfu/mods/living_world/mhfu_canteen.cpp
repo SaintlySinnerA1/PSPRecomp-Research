@@ -34,7 +34,6 @@ using psprecomp::GuestMemory;
 constexpr float kFront = kCanteenFrom, kBack = kCanteenTo, kLeft = 3790.0f, kRight = 6130.0f;
 constexpr float kPlate = 306.0f, kEaves = 378.0f, kRidge = 640.0f;
 constexpr float kRidgeZ = (kFront + kBack) * 0.5f;
-constexpr float kOutside = kBack + 48.0f;
 constexpr float kPosts[] = {4650.0f, 5905.0f};
 
 float roof_at(float z) { return std::lerp(kEaves, kRidge, 1.0f - std::fabs(z - kRidgeZ) / (kBack - kRidgeZ)); }
@@ -72,6 +71,20 @@ Vec firelight(const Vec &p) {
 }
 
 float glow(float, float y, float) { return y < 250.0f ? 1.0f : std::max(0.55f, 1.0f - (y - 250.0f) / 700.0f); }
+
+// A quad as two triangles, its front towards `in`: a landscape laid so is one
+// block (Group's own quads get one for every plane they lie in).
+void lay_quad(Group &g, const std::array<Vertex, 4> &q, const Vec &in) {
+    const Vec e{q[2].p.x - q[0].p.x, q[2].p.y - q[0].p.y, q[2].p.z - q[0].p.z}, f{q[3].p.x - q[1].p.x, q[3].p.y - q[1].p.y, q[3].p.z - q[1].p.z};
+    const Vec to{in.x - q[0].p.x, in.y - q[0].p.y, in.z - q[0].p.z};
+    const bool front = (e.y * f.z - e.z * f.y) * to.x + (e.z * f.x - e.x * f.z) * to.y + (e.x * f.y - e.y * f.x) * to.z >= 0.0f;
+    const auto corner = [&](std::size_t k) {
+        const auto grey = std::clamp(std::lround(q[k].light * 15.0f), 0l, 15l);
+        return Group::Corner{q[k].p, q[k].u, q[k].v, static_cast<std::uint16_t>(0xF000l | grey << 8 | grey << 4 | grey)};
+    };
+    g.triangle({corner(0), corner(front ? 1 : 2), corner(front ? 2 : 1)});
+    g.triangle({corner(0), corner(front ? 2 : 3), corner(front ? 3 : 2)});
+}
 
 // A squared timber: six sides, seen from everywhere.
 void box(Group &g, const Vec &lo, const Vec &hi, float dark = 1.0f) {
@@ -552,10 +565,76 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
         beam(far_timber, {at, -4.0f, fw - 1.0f}, {at, kEaves, fw - 1.0f}, 44.0f, 0.95f, south, true, 212.0f, 232.0f);
     for (const float at : {kDoor0 - 14.0f, kDoor1 + 14.0f}) beam(far_timber, {at, -4.0f, fw - 2.0f}, {at, kPlate, fw - 2.0f}, 40.0f, 0.75f, south, true, 212.0f, 232.0f);
     beam(far_timber, {kDoor0 - 34.0f, kLintel, fw - 2.0f}, {kDoor1 + 34.0f, kLintel, fw - 2.0f}, 34.0f, 0.7f, south, true, 212.0f, 232.0f);
-    constexpr float mid = (kDoor0 + kDoor1) * 0.5f;
-    for (const float s : {-1.0f, 1.0f})
-        outside.quad({Vertex{{mid, 350.0f, kOutside}, 1.5f, 0.0f, 1.0f}, Vertex{{mid + s * 480.0f, 350.0f, kOutside}, 1.5f + s * 0.96f, 0.0f, 1.0f},
-                      Vertex{{mid + s * 480.0f, -40.0f, kOutside}, 1.5f + s * 0.96f, 0.99f, 1.0f}, Vertex{{mid, -40.0f, kOutside}, 1.5f, 0.99f, 1.0f}}, south);
+    // The way out, as one sees it from in here: the door's two leaves open on to a
+    // small porch, then snow with a fence, and the hall's landscape (mesh 0) round it.
+    // (It was that landscape alone, close behind the opening, and looked like a screen.)
+    // The clouds' corner of the picture is the snow.
+    {
+        constexpr float mid = (kDoor0 + kDoor1) * 0.5f, edge = kBack + 230.0f, ground_y = -26.0f;
+        const Vec yard{mid, 120.0f, kBack + 60.0f};
+        Group wood(pmo, 1, 13, inside, true);
+        wood.tint = {0.90f, 0.95f, 1.0f};
+        const auto day = [](float t, float) { return 0.42f + 0.40f * t; };
+        for (const float s : {-1.0f, 1.0f}) {
+            const float hinge = mid + s * (kDoor1 - mid), far_x = hinge + s * 34.0f, far_z = kBack + 176.0f;
+            wall(wood, {hinge, kBack, far_x, far_z, level(4.0f), level(kLintel - 3.0f), 212.0f, 232.0f, kLintel, day, 90.0f, 1}, yard);
+            for (const float y : {52.0f, 206.0f}) beam(wood, {hinge - s * 4.0f, y, kBack + 6.0f}, {far_x - s * 4.0f, y, far_z - 6.0f}, 20.0f, 0.5f, yard, false, 212.0f, 232.0f);
+            box(wood, {mid + s * 205.0f - 13.0f, ground_y, edge - 26.0f}, {mid + s * 205.0f + 13.0f, 300.0f, edge}, 0.55f);
+        }
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 2; ++j) {
+                const auto at = [&](int a, int b) {
+                    const float px = mid + 240.0f * (static_cast<float>(a) * 0.5f - 1.0f), pz = std::lerp(kBack, edge, static_cast<float>(b) * 0.5f);
+                    return Vertex{{px, 4.0f, pz}, pz / 165.0f, px / 163.0f, 0.55f + 0.2f * static_cast<float>(b)};
+                };
+                wood.quad({at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)}, yard);
+                const auto over = [&](int a, int b) {
+                    Vertex v = at(a, b);
+                    v.p.y = 312.0f - 16.0f * static_cast<float>(b);
+                    v.light = 0.22f + 0.1f * static_cast<float>(b);
+                    return v;
+                };
+                wood.quad({over(i, j), over(i + 1, j), over(i + 1, j + 1), over(i, j + 1)}, yard);
+            }
+        // Boards hang from the roof in front and at both sides: over the landscape there is nothing.
+        wall(wood, {mid - 240.0f, edge - 2.0f, mid + 240.0f, edge - 2.0f, level(196.0f), level(286.0f), 212.0f, 232.0f, 286.0f, [](float, float y) { return 0.44f - 0.0018f * (y - 196.0f); }, 120.0f, 1}, yard);
+        for (const float s : {-1.0f, 1.0f})
+            wall(wood, {mid + s * 240.0f, kBack, mid + s * 240.0f, edge, level(196.0f), level(312.0f), 212.0f, 232.0f, 312.0f, [](float t, float) { return 0.22f + 0.14f * t; }, 120.0f, 1}, yard);
+        // The snow and what is round it, in a half circle: no wider than one sees through the door.
+        struct Ring { float r, y, light; };
+        static constexpr Ring rings[] = {{0.0f, ground_y, 1.0f}, {420.0f, ground_y, 1.0f}, {700.0f, -2.0f, 0.93f}, {1000.0f, 62.0f, 0.86f}, {1300.0f, 96.0f, 0.97f}};
+        constexpr int kParts = 10;
+        const auto out_there = [&](int i, float r, float y) {
+            const float a = 3.14159265f * (static_cast<float>(i) / kParts - 0.5f);
+            return Vec{mid + r * std::sin(a), y, edge - 40.0f + r * std::cos(a)};
+        };
+        // The picture's two sides do not join: it is laid to and fro.
+        static constexpr float across[kParts + 1] = {0.66f, 0.99f, 0.66f, 0.34f, 0.01f, 0.34f, 0.66f, 0.99f, 0.66f, 0.34f, 0.01f};
+        outside.facing = inside;
+        for (int i = 0; i < kParts; ++i) {
+            for (std::size_t j = 0; j + 1u < std::size(rings); ++j) {
+                const auto at = [&](int k, const Ring &g) { return Vertex{out_there(k, g.r, g.y + (g.r > 500.0f && k % 2 == 1 ? 18.0f : 0.0f)), 0.02f + 0.07f * static_cast<float>(k % 3), 0.02f + 0.00012f * g.r, g.light}; };
+                lay_quad(outside, {at(i, rings[j]), at(i + 1, rings[j]), at(i + 1, rings[j + 1u]), at(i, rings[j + 1u])}, yard);
+            }
+            const auto view = [&](int k, float y, float v) { return Vertex{out_there(k, 1300.0f, y), across[k], v, 1.0f}; };
+            // No higher, and lower at the sides: over the roof or past it it would show from the hall.
+            const auto top = [](int k) { return k > 2 && k < kParts - 2 ? 820.0f : k == 2 || k == kParts - 2 ? 640.0f : 400.0f; };
+            lay_quad(outside, {view(i, 40.0f, 0.99f), view(i + 1, 40.0f, 0.99f), view(i + 1, top(i + 1), 0.01f), view(i, top(i), 0.01f)}, yard);
+        }
+        // The fence, with snow on its rail.
+        constexpr float fence_z = edge + 330.0f;
+        for (int k = -4; k <= 4; ++k) {
+            if (k == 0) continue;
+            const float px = mid - 40.0f + 150.0f * static_cast<float>(k);
+            box(wood, {px - 9.0f, ground_y, fence_z - 9.0f}, {px + 9.0f, 66.0f, fence_z + 9.0f}, 0.6f);
+        }
+        for (const float s : {-1.0f, 1.0f}) {
+            const float a = mid - 40.0f + s * 140.0f, b = mid - 40.0f + s * 640.0f;
+            for (const float y : {14.0f, 48.0f}) beam(wood, {a, y, fence_z - 11.0f}, {b, y, fence_z - 11.0f}, 13.0f, 0.6f, yard, true, 212.0f, 232.0f);
+            lay_quad(outside, {Vertex{{a, 54.0f, fence_z - 12.0f}, 0.03f, 0.10f, 0.9f}, Vertex{{b, 54.0f, fence_z - 12.0f}, 0.26f, 0.10f, 0.9f}, Vertex{{b, 63.0f, fence_z - 8.0f}, 0.26f, 0.06f, 1.0f}, Vertex{{a, 63.0f, fence_z - 8.0f}, 0.03f, 0.06f, 1.0f}}, yard);
+        }
+        wood.finish(out);
+    }
     // The roof: two slopes, seen from below.
     for (int k = 0; k < kPanels; ++k)
         for (int r = 0; r < 8; ++r) {
@@ -629,6 +708,11 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
     banner(cloth, {kRight - 10.0f, 200.0f, 6960.0f}, {0.0f, 0.0f, 105.0f}, 95.0f, south);
     banner(cloth_far, {5085.0f, 200.0f, kBack - 10.0f}, {105.0f, 0.0f, 0.0f}, 95.0f, south);
     banner(cloth_far, {5495.0f, 200.0f, kBack - 10.0f}, {105.0f, 0.0f, 0.0f}, 95.0f, south);
+    // The Felynes' short cloths over the way out.
+    for (int k = 0; k < 3; ++k) {
+        const float a = std::lerp(kDoor0, kDoor1, static_cast<float>(k) / 3.0f) + 2.0f, b = a + (kDoor1 - kDoor0) / 3.0f - 4.0f, z = kBack - 12.0f;
+        cloth_far.quad({Vertex{{a, 252.0f, z}, 0.02f, 0.515f, 1.0f}, Vertex{{b, 252.0f, z}, 0.485f, 0.515f, 1.0f}, Vertex{{b, 184.0f, z + 4.0f}, 0.485f, 0.985f, 1.0f}, Vertex{{a, 184.0f, z + 4.0f}, 0.02f, 0.985f, 1.0f}}, south);
+    }
     for (const Group *g : {&plaster, &timber, &roof, &plaster_s, &timber_s, &in_plaster, &in_timber, &in_roof, &boards, &porch, &outside, &far_plaster, &far_timber, &side_plaster, &side_timber}) g->finish(out);
     for (const Group *g : {&ground, &stone, &red, &yellow, &cloth, &cloth_front, &cloth_far}) g->finish(out);
     for (const Mover *f : {&furniture, &front_things, &on_front}) f->finish(out);

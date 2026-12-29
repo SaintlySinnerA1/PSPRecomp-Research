@@ -680,6 +680,17 @@ void keep_apart(const GuestMemory &m, std::uint32_t player) {
     }
 }
 
+// Each blade has a side of the monster to themselves: two who struck from the
+// same one stood in each other (run d_bla).
+void own_side(FieldHunter &h, float mx, float mz) {
+    if (h.weapon->clip > 0) return;
+    for (const FieldHunter &o : g_here) {
+        if (&o == &h || o.party != h.party || o.weapon->clip > 0 || o.doing == Do::Away || o.doing == Do::Pose || std::hypot(o.x - mx, o.z - mz) > 900.0f) continue;
+        const float theirs = o.doing == Do::Come ? o.angle : std::atan2(o.x - mx, o.z - mz), off = std::remainder(h.angle - theirs, kTurn);
+        if (std::fabs(off) < 0.75f) h.angle = theirs + (off < 0.0f ? -0.85f : 0.85f);
+    }
+}
+
 // An exit of this area: the one leading to `to` (any number of the map's), or
 // the one farthest from the player (but never a secret place no hunt goes to).
 bool exit_to(const WorldFrame &f, int to, host::Vec3 &at) {
@@ -1550,6 +1561,7 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             h.wait = h.then == Do::Ready ? between(5, 25) : 0;
             break;
         case Do::Come: {
+            if (h.t < 2) own_side(h, mx, mz);
             const float d = std::hypot(sx - h.x, sz - h.z);
             // An archer or gunner shoots from wherever the shot is good.
             if (h.weapon->clip > 0 && h.t >= 45 && h.t % 10 == 5 && h.ledge.move == Ledge::Move::None) {
@@ -2104,7 +2116,14 @@ bool field_middle(const GuestMemory &m, float at[3], float &spread) {
     return false;
 }
 
-bool field_sides(const GuestMemory &m, float monster[3], float hunters[3]) {
+float field_nearest(const float at[3]) {
+    float best = 1e9f;
+    for (const FieldHunter &h : g_here)
+        if (h.doing != Do::Away && h.doing != Do::Pose) best = std::min(best, std::hypot(h.x - at[0], h.y + 90.0f - at[1], h.z - at[2]));
+    return best;
+}
+
+bool field_sides(const GuestMemory &m, float monster[3], float hunters[3], float *facing) {
     for (const PartyHere &p : g_parties) {
         if (p.monster == 0u) continue;
         float n = 0.0f;
@@ -2115,6 +2134,7 @@ bool field_sides(const GuestMemory &m, float monster[3], float hunters[3]) {
         }
         if (n == 0.0f) continue;
         for (std::uint32_t k = 0u; k < 3u; ++k) { hunters[k] /= n; monster[k] = loadf(m, p.monster + kObjAt + 4u * k); }
+        if (facing != nullptr) *facing = static_cast<float>(m.load16(p.monster + kObjFacing)) * kTurn / 65536.0f;
         return true;
     }
     return false;

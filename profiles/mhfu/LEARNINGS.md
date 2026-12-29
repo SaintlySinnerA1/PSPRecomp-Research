@@ -5235,7 +5235,8 @@ MHFU 38/38 (sweep tag lane1).
 - The hill south of the lane rose through the new shelf and buried the lower
   pool; the hill dips under it now.
 - A sheet of steam that is nearly flat shows as a white line when seen along
-  its edge: they are curved now.
+  its edge: they were curved for a while, and are flat, thin and many since
+  2026-12-29 (see "What a slow camera shows").
 - **Frame time is the people, not the scenery** (uncapped, nothing else
   running, one run each; a game frame is two vblanks, 33 ms): with no
   villagers 15 ms a frame anywhere on the lane (run tr_f0). With them, 34 at
@@ -6946,7 +6947,7 @@ The owner asked whether it had been tried since the Farm's crash. It had not. By
 
 The Kitchen (stage013; model record 0x09D63D60, size 0x34400, 7 meshes) was made for a camera that stands at (4803, 212, 6329) and looks one way. The front (+z) was open: no wall, the roof ending at z 6195 and the side walls at 6100 and 6208, the floor at 6290.
 
-- `kitchen_front` builds it at z 6291 from the room's own planks, timber and roof: a door where one comes in, two windows, and the roof, the sills and the side windows' awnings carried on to it. Some of the food that hangs on the left wall hangs here too.
+- `kitchen_front` builds it at z 6291 from the room's own planks, timber and roof: a door where one comes in, two windows (both gone since 2026-12-29, see "What lies behind a wall"), and the roof, the sills and the side windows' awnings carried on to it. Some of the food that hangs on the left wall hangs here too.
 - **Through the new windows it was black.** The sky is a ring of eight sides with one left out, just behind this wall: (60946, 50138) to (-46893, 43864). It has that side now, in its neighbours' picture.
 - **Two edges that only meet show the sky in a dotted line.** The added roof starts 24 units inside the game's and 4 over it, and the wall runs 12 up behind the roof.
 - In the game's own view nothing of it is drawn (0 of 25 pieces): the eye stands outside.
@@ -7014,3 +7015,41 @@ The Farm (stage046) is an island in a lake, and its fixed cameras look north. Tu
 - **The picture's size for a film** comes only from the settings file: `PSPRECOMP_CONFIG` names one with `InternalScale=4` (1920 x 1088, cropped by 8 lines). `PSPRECOMP_INTERNAL_WIDTH` and `_HEIGHT` change nothing in the renderer.
 - **The same script does not give the same hunt twice** (music and other threads move its luck), so a moment seen in a first run is not there in the second. Film the whole fight, cut afterwards. A minute of 1920 x 1088 pictures is 11 GB: make them into video a hundred at a time while the game runs.
 - `V drink far down side` in a views file cuts to whoever drinks, their monster behind them, and back. Its first version left the picture at 0, 0, 0 while nobody drank; two fights were filmed black before anyone looked.
+
+## What lies behind a wall (2026-12-29)
+
+The owner saw the trailer: "Back of the house kitchen shows windows towards outside... it should be just walls considering it's the entrance to your house". The wall had been designed from inside its own room.
+
+- **House and Kitchen are one building in two models.** The house's west wall (x about 1600, white plaster) has a dark passage with two blue cloths, z 882 to 1016; the prompt for the Kitchen is there. One comes into the Kitchen at its front, so its front wall (z 6291) is the other side of that wall. The Kitchen's +x is the house's -z, and both have the game's own windows there.
+- So: no windows; the passage's other end, dark, with the two cloths (the Kitchen has them itself by its way in: mesh 5, material 1); and on each side a shelf of jars, tubs and gourds, copies of two of the back wall's, turned round. All of it is taken from the room's own model at run time.
+- **Before building a wall, ask what the game has on its other side,** and look at the models of both places.
+
+## Hair in plain clothes (2026-12-29)
+
+- "Everyone has the same hair color of grey?": hair files are grey and a routine lays the colour on (see "Weapons, hair and helmets in town"), but bodies in the game's plain clothes took another way through `mhfu_bodies.cpp` that never called it. Colours go round in turn now, so nobody beside a neighbour has theirs, and the bare heads go through all 20 styles.
+- The test had asked for hair colours of *hunters*. `village_bath` asks for the bathers' now.
+
+## Filming fights and the village, once more (2026-12-29)
+
+Ten agents looked at every clip of the trailer picture by picture; about eighty faults, most of them real.
+
+- **`V head far down side turn`** stands before the monster, so many degrees off the way it looks, on the side without hunters; it goes higher when something or somebody is within 230 of the eye. `face` stands behind the hunters, and a monster that turns to one of them shows its back there: a third of the old film was tails.
+- **Weapons and people:** the three films had the same party (guild seed 7: lance, gunlance, gun). `PSPRECOMP_MHFU_GUILD_SEED` gives others, `PSPRECOMP_MHFU_FIELD_CLASS="7,2,10"` their weapons in turn.
+- **Two who fight hand to hand stood in each other** when they chose the same side. Each has a side of their own now (`own_side`).
+- **The talk marks** (yellow bubbles, the red arrow) are quads in the frame's own display list and a small shared model. Films leave them out with `PSPRECOMP_GE_SKIP_PCS=0A400000-0A4FFFFF,0A500000-0A5DFFFF,095A0000-095C3000` (the switch takes ranges now). Skipping only the addresses a texture watch names is not enough: lists in a row are folded into one draw, known by its first, and the second is drawn when the first is left out.
+- **A build could not link while a copied game ran:** the step after it copies FFmpeg's DLLs, which that game holds. Only files that differ are copied now.
+
+## What a slow camera shows (2026-12-29)
+
+The review's faults were repaired by one agent for each area, and each repair looked at by another who had to find what was still wrong. Not quite half needed a second round, so the second pair of eyes paid for itself.
+
+- **The game's fir texture holds a body and a tip as two pictures** in one sheet. Stretched over a whole tree it is smeared, with a square top; ours are drawn in two pieces now. **Coordinates must stay a little inside each piece** (0.495, not 0.5): right on the edge the filter mixes the clear texels beside it in, and a line of sky runs down every tree.
+- **On a steep face the texture must run down the slope,** not along x and z: seen from above that is fine, from the side it is stretched into bands. The rock's picture is moss at both ends and bare only in its middle; repeated whole it drew moss in level stripes across the cliffs.
+- **Hot water without a new texture:** the green water of the game's own pool can only get darker by multiplying. With TFUNC set to *add* the corner's colour (and set back after the piece), the same picture becomes a milky turquoise. Three coats, a deep one, a middle and a thin top, let an arm go on under water and hide what is deeper; the game draws them after the people.
+- **Steam** as bent sheets folds over itself from the side, and the fold is a hard edge. Flat sheets, thin (0.24 to 0.3 at most) and faded to all four sides, many at different turns, show none.
+- **Shadow patches on a snowy roof:** its faces lie at a very low angle to the sun, where the shadow map cannot say light or shade, so whole triangles went dark. How deep a shadow may be goes by the angle now (0.6 at a cosine of 0.15 to 1.0 at 0.55); whether the sun reaches a face stays as it was, which the dunes need. Flat ground is at 0.577: nothing changed there.
+- **A place outside a door is seen through the windows too.** The snow laid outside the house's new door showed as a floating rectangle in the game's own window until it was cut to what the door shows.
+- **Somebody who begins outdoors must be there from the first vblank.** Visitors were given a first place on the great steps but kept the staggered times made for coming out of a door, so they appeared on the stones in full view, bent for one picture. Only a camera on the spot at that moment showed it.
+- **A row of hunters needs room for what is on their backs:** 80 apart is enough for people and too little for a hunting horn. Three armed hunters stand two and one, 115 apart.
+- **Three games and several video encoders at once starve each other:** a village scene took 487 s beside eight encoders, a like one 72 after they ended. Encode at low priority, or after the runs. Watch the disk as well: 181 old copies of the game had filled 18 GB.
+- **The Farm Lift's crates** ride out from the arm and come down to about y -650 with the mod off; our hollow's ground there is at -480, so they sink into the grass. Open: it needs a shaft along x 12,900 to 13,800, z 11,650 to 11,930.

@@ -32,7 +32,7 @@ Texture2D<float> depth : register(t0);
 #endif
 Texture2D<float> distances : register(t1);
 Texture2D<float4> open : register(t2);   // x: how open; or, smooth, that in w and the light in xyz
-Texture2D<float> facing : register(t3);  // how much a point is turned to the sun
+Texture2D<float> facing : register(t3);  // how much a point is turned to the sun: 0 at a cosine of -0.05, 1 from 0.55 on
 Texture2D<float> far_sun : register(t4);
 Texture2D<float> near_sun : register(t5);
 SamplerComparisonState seen_from : register(s0);
@@ -169,7 +169,7 @@ Smooth SmoothPS(float4 position : SV_Position) {
     const float3 p = place(position.xy, w);
     float3 n = normalize(cross(along(at, position.xy, int2(0, 1), w), along(at, position.xy, int2(1, 0), w)));
     if (dot(n, p) > 0.0) n = -n;
-    return of(float4(light0.w > 0.0 ? lit(p, n) : 0.0, sum / all), smoothstep(-0.05, 0.2, dot(n, to_sun.xyz)));
+    return of(float4(light0.w > 0.0 ? lit(p, n) : 0.0, sum / all), saturate((dot(n, to_sun.xyz) + 0.05) / 0.6));
 }
 // How much of the sun comes to a point: what stands between, softly over the points round it.
 float through_map(Texture2D<float> map, float3 at, float size) {
@@ -178,13 +178,16 @@ float through_map(Texture2D<float> map, float3 at, float size) {
     const float2 edge = saturate((0.5 - abs(at.xy - 0.5)) * 16.0);
     return lerp(1.0, sum * 0.25, edge.x * edge.y * (at.z < 1.0 ? 1.0 : 0.0));
 }
-float3 sun_at(float2 position, float w, float turned) {
+float3 sun_at(float2 position, float w, float facing_) {
     const float2 ndc = float2(position.x / full_size.x * 2.0 - 1.0, 1.0 - position.y / full_size.y * 2.0);
     const float4 p = float4((ndc.x * back.x + back.y) * w, (ndc.y * back.z + back.w) * w, -w, 1.0);
     const float3 a = float3(dot(far_map[0], p), dot(far_map[1], p), dot(far_map[2], p)), b = float3(dot(near_map[0], p), dot(near_map[1], p), dot(near_map[2], p));
     // What faces away from the sun gets less of the shade: the game's own colours have some there.
+    // All of it only what is well turned to the sun: a roof in the shade of its own ridge has faces
+    // a little to both sides of the edge, and those turned to it stood out as dark triangles.
+    const float turned = smoothstep(0.0, 0.42, facing_), deep = lerp(0.6, 1.0, smoothstep(0.33, 1.0, facing_));
     // And nothing far off: the mountains, waterfalls and the painted sky have their light in them.
-    const float shut_out = (1.0 - turned * min(through_map(far_sun, a, 4096.0), through_map(near_sun, b, 4096.0))) * lerp(0.6, 1.0, turned);
+    const float shut_out = (1.0 - turned * min(through_map(far_sun, a, 4096.0), through_map(near_sun, b, 4096.0))) * deep;
     return lerp(lerp(sun_light.rgb, sun_dark.rgb, shut_out), 1.0, saturate(w / 1500.0 - 2.0));
 }
 // Half of what the picture is multiplied by: the blend doubles it, for up to twice as bright.

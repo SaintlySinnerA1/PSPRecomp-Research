@@ -7922,20 +7922,26 @@ bool execute_ge_list(psprecomp::Runtime &runtime, GeListRecord &list,
             // PSPRECOMP_GE_TEX_WATCH=start,end (hex): log draws that sample a
             // texture (level 0) or render into a framebuffer inside that range.
             // PSPRECOMP_GE_SKIP_PCS=hex,hex,...: do not draw the PRIM commands at
-            // these display-list addresses. Diagnostic only, to find which draw
-            // causes a wrong picture (vertex pointers are not advanced).
+            // these display-list addresses (hex-hex: from there to there; a run
+            // of lists in a row is one draw, known by its first). Diagnostic
+            // only, to find which draw causes a wrong picture (vertex pointers
+            // are not advanced).
             {
-                static const std::vector<std::uint32_t> skip = [] {
-                    std::vector<std::uint32_t> list;
+                static const std::vector<std::pair<std::uint32_t, std::uint32_t>> skip = [] {
+                    std::vector<std::pair<std::uint32_t, std::uint32_t>> list;
                     if (const char *v = std::getenv("PSPRECOMP_GE_SKIP_PCS")) {
                         std::stringstream stream(v);
                         std::string item;
                         while (std::getline(stream, item, ','))
-                            if (!item.empty()) list.push_back(static_cast<std::uint32_t>(std::strtoul(item.c_str(), nullptr, 16)));
+                            if (!item.empty()) {
+                                const std::size_t dash = item.find('-');
+                                const auto from = static_cast<std::uint32_t>(std::strtoul(item.c_str(), nullptr, 16));
+                                list.emplace_back(from, dash == std::string::npos ? from : static_cast<std::uint32_t>(std::strtoul(item.c_str() + dash + 1u, nullptr, 16)));
+                            }
                     }
                     return list;
                 }();
-                if (!skip.empty() && std::find(skip.begin(), skip.end(), op_pc) != skip.end()) break;
+                if (std::any_of(skip.begin(), skip.end(), [&](const auto &s) { return op_pc >= s.first && op_pc <= s.second; })) break;
             }
             // PSPRECOMP_GE_TEX_WATCH_FROM=<vblank> starts it later: heavy logging
             // slows the host enough to change scripted-walk outcomes.

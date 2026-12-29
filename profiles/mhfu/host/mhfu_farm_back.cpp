@@ -71,10 +71,20 @@ void farm_sky(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     std::fprintf(stderr, "[map] the farm's sky: %d triangles in daylight\n", count);
 }
 
+// How far the copied shore has gone down into the lake at a place: 0 not at all,
+// 1 all the way, behind the near mountain, which cut both its ends off upright.
+constexpr float kInLake = -45.0f;   // the water is at -33
+float into_lake(const Vec &p) {
+    const float b = bearing(p.x, p.z), t = std::clamp(std::min((b - 118.0f) / 9.0f, (157.0f - b) / 11.0f), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 // The land of a mesh, mirrored and turned about the farm: what lies at a
 // bearing comes to `turn` less that bearing, `scale` times as far and as high,
-// which looks the same size from the farm.
-void farm_land(const Bytes &pmo, int mesh, float turn, float scale, std::vector<ExtraGroup> &out) {
+// which looks the same size from the farm. `shore`: the land, its picture in the
+// water and its trees go down into the lake as above, and where they are all the
+// way down nothing is laid.
+void farm_land(const Bytes &pmo, int mesh, float turn, float scale, bool shore, bool trees, std::vector<ExtraGroup> &out) {
     const float s = std::sin(turn * kDegree) * scale, c = std::cos(turn * kDegree) * scale;
     const std::vector<ModelTriangle> all = model_triangles(pmo, mesh);
     std::array<bool, 256> done{};
@@ -89,6 +99,20 @@ void farm_land(const Bytes &pmo, int mesh, float turn, float scale, std::vector<
                 const auto &p = t.corner[k];
                 const float x = p.x - kFarmX, z = p.z - kFarmZ;
                 to[k] = {Vec{kFarmX + s * z - c * x, p.y * scale, kFarmZ + c * z + s * x}, p.u, p.v, p.colour};
+            }
+            if (shore) {
+                const std::array<float, 3> down{into_lake(to[0].p), into_lake(to[1].p), into_lake(to[2].p)};
+                if (std::min({down[0], down[1], down[2]}) > (trees ? 0.6f : 0.99f)) continue;
+                for (std::size_t k = 0; k < 3u; ++k) {
+                    // A tree goes with its foot: the corner over or under this one that is nearest the water.
+                    const auto &p = t.corner[k];
+                    float foot = p.y;
+                    if (trees)
+                        for (const ModelTriangle &o : all)
+                            for (const auto &q : o.corner)
+                                if (std::fabs(q.x - p.x) < 40.0f && std::fabs(q.z - p.z) < 40.0f && q.y * p.y > 0.0f && std::fabs(q.y) < std::fabs(foot)) foot = q.y;
+                    to[k].p.y += (kInLake - foot * scale) * down[k];
+                }
             }
             g.triangle(to);
         }
@@ -164,20 +188,24 @@ void farm_water(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     };
     // Between the game's edge, the ground and a line round the coast.
     static constexpr At west{7132, 5648}, a{8587, 6675}, b{8587, 5300}, c{9433, 7117}, d{10600, 5000}, e{11000, 6800}, f{12500, 5000}, g{12700, 6800}, h{14000, 5500}, i{13300, 8800}, j{14354, 9006}, east{14920, 8086};
+    // Corners of the line below, on this side of it too: between them a thin slit let the sky through.
+    static constexpr At m{9600, 5100}, n{14600, 6700};
     put(west, {7989, 6886}, a);
     put(west, a, b);
     put(b, a, c);
-    put(b, c, d);
+    put(b, c, m);
+    put(m, c, d);
     put(d, c, e);
     put(d, e, f);
     put(f, e, g);
     put(f, g, h);
     put(h, g, i);
     put(h, i, j);
-    put(h, j, east);
+    put(h, j, n);
+    put(n, j, east);
     put(i, {13789, 9927}, j);
     // From that line and the game's outer edge to the far shore.
-    static constexpr std::array<At, 17> line{{{2293, 6478}, {4582, 6280}, {5602, 6029}, {6622, 5775}, west, b, {9600, 5100}, d, f, h, {14600, 6700}, east, {15280, 8476}, {15625, 8841}, {16387, 9732}, {17112, 10668}, {17719, 11533}}};
+    static constexpr std::array<At, 17> line{{{2293, 6478}, {4582, 6280}, {5602, 6029}, {6622, 5775}, west, b, m, d, f, h, n, east, {15280, 8476}, {15625, 8841}, {16387, 9732}, {17112, 10668}, {17719, 11533}}};
     static constexpr std::array<float, 17> towards{267, 258, 250, 241, 232, 219, 206, 192, 173, 142, 118, 98, 89, 82, 72, 62, 53};
     constexpr int kRings = 5;
     const auto at = [&](std::size_t k, int ring) {
@@ -203,9 +231,9 @@ void farm_back(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     farm_sky(pmo, out);
     // The mountains, near enough to stand before this side's sky and clouds,
     // which are closer than the north's; and the shore with its wood.
-    farm_land(pmo, 1, 150.0f, 0.52f, out);
-    farm_land(pmo, 2, 150.0f, 1.0f, out);
-    farm_land(pmo, 3, 150.0f, 1.0f, out);
+    farm_land(pmo, 1, 150.0f, 0.52f, false, false, out);
+    farm_land(pmo, 2, 150.0f, 1.0f, true, false, out);
+    farm_land(pmo, 3, 150.0f, 1.0f, true, true, out);
 }
 
 } // namespace mhfu

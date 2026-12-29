@@ -35,6 +35,7 @@ const ArmourSet *set_called(bool female, const std::string &name, int rank, bool
 // That set with the hunter's own head on it (guild_head).
 constexpr int kHairs = 20;
 ArmourSet with_head(const ArmourSet &set, bool female, const std::string &head, int rank, bool gunner, std::uint32_t look);
+std::uint32_t hair_colour_in_turn(std::uint32_t turn);   // for those with no look of their own; nine turns in a row have nine colours, none grey
 // The name of an armour piece (part 0 legs, 2 head, 3 chest, 4 arms, 5 waist).
 std::string armour_name(const psprecomp::GuestMemory &m, int part, int index);
 
