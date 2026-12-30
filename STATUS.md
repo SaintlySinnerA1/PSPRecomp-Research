@@ -430,6 +430,7 @@ each session; they are suggestions, not commitments.
   Later that day: they net insects by themselves, parties show in areas where
   they were hidden (`field_back`), fishing seen by night and in Forest and
   Hills, and a hornet's sting no longer takes as much as a Tigrex's blow.
+  And they fight off a small monster that strikes them, then go on (`field_small`).
 
 - **2026-12-29** From the owner's look at the trailer: a hunter without legs in the
   Guild Hall (a texture in main memory taken for the screen, in the shared

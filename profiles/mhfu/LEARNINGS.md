@@ -7180,3 +7180,15 @@ Regression `field_fishing` (a plant, then the lake).
 - **`PSPRECOMP_WALK_WARP=1`** puts the player at the exit of each `xN` step, then walks the last bit. Forest and Hills 42 is about 30 seconds of game from the camp that way; on foot the walker never got there. One exit did not answer to it, Jungle 112 to 113: the walker says so after 660 vblanks and goes on to the next step.
 
 Regression `field_back` (in, plants, insects, out the same way).
+
+## A party fights off small monsters (2026-12-30)
+
+- **Before:** one Conga struck one of three, and all three ran out of the area. At the lake of the Great Forest (251) they never got to fish because of it.
+- **Now** a party on its way turns on the small monster that struck one of them, then on others of its kind within 900, puts the weapons away and goes on with what it had yet to look at (`skirmish` in `mhfu_field.cpp`). It is only after a blow: they start nothing.
+- **They still run** from a large monster, when one of them is under a quarter of its health with no potion left, and after a minute of fighting. Control `PSPRECOMP_MHFU_FIELD_SMALL=0`: they run at once.
+- **What a blow takes** is not the hunt's share of a large monster but 20 and 8 for each level of the weapon, give or take 40 %. The game takes its own part off for the hide. No part of it counts for their hunt.
+- **A blade never caught one at first.** They went for a place on its side, as with a large monster, and it had jumped away. They strike now from wherever it comes within reach.
+- **Large is a matter of kind only.** The old rule also called anything over 1000 health large.
+- **Found by a second reading, not by the tests:** the next one was picked by its flat distance, so one on top of a cliff would have had them put up there at once (`climb`, meant for a large monster's perch). They take only one that somebody can walk to within 1600, and back from (a drop is a way down only), and let go of one they cannot follow. And after a fight those already at a plant had one stop less than those still on their way, so the party could part: all go on to the same stop.
+
+Regression `field_small` (struck, felled, on to the lake).

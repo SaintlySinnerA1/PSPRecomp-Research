@@ -110,6 +110,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_ANSWERS=0` *(MHFU)* | Control: every attack that touches a hunter in the field is a wound, a roar or the wind of wings too, as before 2026-12-29 |
 | `PSPRECOMP_MHFU_FIELD_STOPS=0` *(MHFU)* | Control: a party that only passes goes straight through, without a stop at a plant |
 | `PSPRECOMP_MHFU_FIELD_TOOLS=0` *(MHFU)* | Control: they gather plants only, no ore and no insects. `2` (test): insects only, however far |
+| `PSPRECOMP_MHFU_FIELD_SMALL=0` *(MHFU)* | Control: a party on its way runs from a small monster that strikes it (else it fights it off and goes on) |
 | `PSPRECOMP_MHFU_FIELD_BACK=0` *(MHFU)* | Control: where an area has no way across, no party is seen (else it comes in, gathers and leaves by the same exit) |
 | `PSPRECOMP_MHFU_FIELD_FISH=0` *(MHFU)* | Control: nobody fishes. `2` (test): they go to the lake of the area however far it is, and stop at nothing else |
 | `PSPRECOMP_MHFU_PLAYER_ACT="V:group,action;..."` *(MHFU)* | Test: the player's hunter does that action of the game's at vblank V of the quest (a roar, wind, a throw), to time its motions |

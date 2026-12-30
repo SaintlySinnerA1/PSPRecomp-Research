@@ -2782,6 +2782,22 @@
             TimeoutMin = 15
         },
         @{
+            # A Conga of the Great Forest strikes a party on its way to the lake: they turn on
+            # it, fell it, put the weapons away and go on to fish.
+            # Control: PSPRECOMP_MHFU_FIELD_SMALL=0 (they run from it, out of the area).
+            Name     = 'field_small'
+            Stop     = 14600
+            FromSave = 'save_trained'
+            Script   = '@roamgreat_stay_buttons.txt'
+            Walk     = '@roamplace_great_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_WARP = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '11201'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '3'; PSPRECOMP_MHFU_FIELD_PARTY = '5,251,1000,14'; PSPRECOMP_MHFU_FIELD_FISH = '2'; PSPRECOMP_MHFU_FIELD_LOG = '60'; PSPRECOMP_MHFU_PACKS = '0'; PSPRECOMP_RTC_FIXED = '1800000000' }
+            ShotAt   = @(11900)
+            Expect   = @('warped to the exit to area 251', 'party 0 in area 251, 3 of them, looking for their monster', 'party 0 turns on a small one \(kind 57', 'party 0 has felled it \(kind 57\), and goes on', 'hunter 2 puts the weapon away', 'hunter \d fishes at')
+            Forbid   = @('has had enough of it', 'finds no way out', 'has no motion', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 15
+        },
+        @{
             # A party stops at a plant and then at the lake of the Snowy Mountains: two of them
             # fish side by side, the third keeps watch. Whether a fish bites is chance.
             # Control: PSPRECOMP_MHFU_FIELD_FISH=0 (they take the plant and go on).
