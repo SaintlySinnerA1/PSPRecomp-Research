@@ -7135,7 +7135,7 @@ Regressions `field_gathering` (three abreast, at a walk), `village_lane`, `villa
 - **A new way every 40 vblanks can lead nowhere.** Above the ore in the Jungle a hunter turned round and round at the edge for 3,000 vblanks. A way over an edge begins at a cell of the grid behind it and ends 200 further on; at a walk that takes over 100 vblanks, and each new way began behind the hunter again. It had been so since they walk (earlier the same day), only shorter. The way is kept now while the next place is more than 100 above or below, for 240 at most. All three mine within 210 vblanks of the first; it had been 370, or never.
 - **What the second reading found:** the net's motion was cut off (184 long, not 162), points that are not on the quest (+0x16 is 0xFF) were counted, and the tools' faster step stayed on in the control without the group.
 - Fishing was left out here and came the day after (below).
-- Seen in the field: ore in the Jungle (area 111) and the Desert (147). The net so far only on a posed hunter: no party in our tests passed near insects. In the Volcano (163) a party passed without a stop.
+- Seen in the field: ore in the Jungle (area 111) and the Desert (147). The net at that time only on a posed hunter; in the field since 2026-12-30 (below). In the Volcano (163) a party passed without a stop.
 
 Regression `field_gathering` (they gather, then mine).
 
@@ -7167,3 +7167,16 @@ The owner watched the trailer and named each of these.
 - **When:** the lake must be at most 3500 out of their way, with no large monster about. Seen so in the Snowy Mountains (99). Jungle 114, Desert 144, Swamp 154 and Great Forest 249 were seen with `PSPRECOMP_MHFU_FIELD_FISH=2`, which lifts the limit; the last three have other ways through that are near enough. Two side by side: 99 and 154. Not seen: 113 and 116 (Jungle), 142 (Desert, too far from every way through), 251 (Great Forest), 42 (Forest and Hills), and any lake by night.
 
 Regression `field_fishing` (a plant, then the lake).
+
+## Parties nobody could see, and nets that were never swung (2026-12-30)
+
+- **The net was built but out of reach.** No party of ours used it by itself. The gathering code left out every spot wider than 500, and the Swamp's and the Jungle's meadows are 800 to 1000 wide. Insects can be caught anywhere in their meadow, so the hunters now go to the place in it nearest to their way (`meadow`).
+- **The nearest plants always won.** A party that stops twice now does two different things if there are any. `PSPRECOMP_MHFU_FIELD_TOOLS=2` (test): insects only, however far.
+- **An exit's centre can lie on a scrap of ground.** Behind an unseen edge there is a small piece of floor, 117 cells in Forest and Hills 42, cut off from the 1,701 of the area. Our landing point was on it, so the grid said there was no way through, and a party there was never shown. `NavGrid::snap_main` takes the nearest ground of a large connected piece instead (a quarter of the largest or more). In area 42 parties walk through and fish now; before, "0 of them".
+- **Where there is still no way across**, as in the Swamp's first area (152), a party comes in, gathers, and leaves by the exit it came by, but only if there is something to gather. Control `PSPRECOMP_MHFU_FIELD_BACK=0`. In a dead end that exit is the player's own, so they wait until the player is 1800 from it; the first build would have put three hunters round the player at the door (found by a second reading; seen right in Great Forest 255).
+- **Two more lakes with a shore set back:** Forest and Hills 42 (300) and Great Forest 251 (240). In 42 they stood on the pond with the fish under their feet: the log looked right, the picture did not.
+- **A Vespoid hit as hard as a Tigrex.** Every blow on a hunter took the same share of its health. A small monster's takes a quarter now (608 to 573, where it had been 478 to 307). Large or small goes by the game's own list of kinds (`large_kind`), not by the health it has left: a Gypceros starts at 1200 and would have turned weak halfway through a fight.
+- **By night:** seen in the Great Forest (259), two lines out, one fish landed. In 251 by day they came to the shore and cast, then a small monster drove them off.
+- **`PSPRECOMP_WALK_WARP=1`** puts the player at the exit of each `xN` step, then walks the last bit. Forest and Hills 42 is about 30 seconds of game from the camp that way; on foot the walker never got there. One exit did not answer to it, Jungle 112 to 113: the walker says so after 660 vblanks and goes on to the next step.
+
+Regression `field_back` (in, plants, insects, out the same way).

@@ -373,6 +373,12 @@ struct Pass {
 
 }  // namespace
 
+const std::vector<int> &large_kinds() {
+    static const std::vector<int> all{1, 6, 8, 11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 31, 33, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 59, 60, 64, 65, 67, 68, 75, 77, 78, 81, 82, 83, 84, 85, 86, 87, 89};
+    return all;
+}
+bool large_kind(int kind) { return std::find(large_kinds().begin(), large_kinds().end(), kind) != large_kinds().end(); }
+
 const std::vector<GuildTarget> &guild_targets() {
     static const std::vector<GuildTarget> all = {
         {"Giadrome", "Giadrome", "Giaprey", 77, {0}, 0, 16, "Giadrome never comes alone. Clear out the Giaprey first, or they'll nip at your back."},

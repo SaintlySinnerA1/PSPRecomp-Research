@@ -2402,7 +2402,7 @@ bool area_settled() {
     return display_vblank_index >= since + 120u;
 }
 
-bool exit_position(int area, float &x, float &z, float *centre_x = nullptr, float *centre_z = nullptr) {
+bool exit_position(int area, float &x, float &z, float *centre_x = nullptr, float *centre_z = nullptr, float *ground_y = nullptr) {
     // An area can have several exits to the same neighbour (MHFU 93/102 has
     // two each to 92 and 94); take the nearest one the navmesh can reach
     // from the player, else the nearest.
@@ -2437,6 +2437,7 @@ bool exit_position(int area, float &x, float &z, float *centre_x = nullptr, floa
     }
     x = pick->x;
     z = pick->z;
+    if (ground_y != nullptr) *ground_y = pick->y;
     if (centre_x != nullptr && centre_z != nullptr) {  // the zone centre nearest the walk-to point
         const host::Vec3 *best = &centres.front();
         for (const auto &c : centres)
@@ -2661,11 +2662,23 @@ void run_walk(psprecomp::GuestMemory &memory) {
             check_vblank = 0u;
             return;
         }
-        if (exit_to >= 0 && !exit_position(exit_to, goal_x, goal_z)) {
+        float centre_x = 0.0f, centre_z = 0.0f, exit_y = 0.0f;
+        if (exit_to >= 0 && !exit_position(exit_to, goal_x, goal_z, &centre_x, &centre_z, &exit_y)) {
             static std::uint64_t warned = ~0ull;
             if (warned != next) std::cerr << "[walk] vblank=" << display_vblank_index << " no exit to area " << exit_to << " here\n";
             warned = next;
             return;
+        }
+        // PSPRECOMP_WALK_WARP=1 (tests): put the player at the exit first, to
+        // reach an area far from the start in seconds; the last steps are walked.
+        static const bool warp = parse_environment_u64("PSPRECOMP_WALK_WARP") != 0u && host::game().has(host::kCapTeleport);
+        static std::size_t warped = ~std::size_t{0};
+        if (warp && exit_to >= 0 && warped != next) {
+            warped = next;
+            if (host::game().teleport({goal_x, exit_y + 30.0f, goal_z})) {
+                std::cerr << "[walk] vblank=" << display_vblank_index << " warped to the exit to area " << exit_to << " at (" << goal_x << ',' << goal_z << ")\n";
+                return;
+            }
         }
         if (const int type = config.spot[next]; type >= 0) {
             std::vector<host::Landmark> marks;
@@ -2756,6 +2769,21 @@ void run_walk(psprecomp::GuestMemory &memory) {
                 return;
             }
         }
+        // At the walk-to point and still in this area: the zone's trigger is
+        // further out. On toward the zone's centre, as the hunt does.
+        static std::size_t at_exit = ~std::size_t{0};
+        static std::uint64_t at_exit_since = 0u;
+        if (exit_to >= 0 && at_exit == next) {
+            const std::uint64_t waited = display_vblank_index - at_exit_since;
+            if (waited >= 660u) {
+                std::cerr << "[walk] vblank=" << display_vblank_index << " at the exit to area " << exit_to << " but the area did not change\n";
+                ++next;
+                check_vblank = 0u;
+            } else if (const float d = std::hypot(centre_x - me.x, centre_z - me.z); waited >= 60u && d > 20.0f) {
+                steer_stick(eye, target, (centre_x - me.x) / d, (centre_z - me.z) / d);
+            }
+            return;
+        }
         const RouteStep step = follow_route(next, goal_x, goal_z, me, goal_x, goal_z, true);
         if (exit_to >= 0 && step == RouteStep::LeftArea) {
             std::int32_t area = -1;
@@ -2765,7 +2793,11 @@ void run_walk(psprecomp::GuestMemory &memory) {
             check_vblank = 0u;
             return;
         }
-        if (exit_to >= 0 && step == RouteStep::Done) return;  // at the exit: the area change follows
+        if (exit_to >= 0 && step == RouteStep::Done) {  // at the exit: the area change follows
+            at_exit = next;
+            at_exit_since = display_vblank_index;
+            return;
+        }
         switch (step) {
         case RouteStep::Walk: break;
         case RouteStep::Wait: return;

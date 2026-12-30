@@ -58,6 +58,10 @@ public:
 
     // The walkable layer nearest to (x, y, z) within `search` units; false if none.
     bool snap(const Vec3 &point, float search, Vec3 &snapped) const;
+    // The same, but not on a scrap of ground cut off from the rest (less than a
+    // quarter of the largest connected piece) when there is better within
+    // `further` more. Exit zones often have their centre behind an unseen edge.
+    bool snap_main(const Vec3 &point, float search, float further, Vec3 &snapped) const;
 
     std::size_t link_count() const;
     std::string describe() const;  // size, cells, layers, walkable count
@@ -75,6 +79,8 @@ private:
         std::uint32_t first{};  // into layers_
         std::uint8_t count{};
     };
+    void find_regions() const;
+    bool snap_to(const Vec3 &point, float search, Vec3 &snapped, bool main) const;
     int index(int cx, int cz) const { return cz * width_ + cx; }
     bool cell_of(float x, float z, int &cx, int &cz) const;
     int layer_near(int cx, int cz, float y, float tolerance) const;  // layer index or -1
@@ -87,6 +93,7 @@ private:
     std::vector<Cell> cells_;
     std::vector<Layer> layers_;
     std::vector<std::vector<std::uint32_t>> links_;  // ledge links per layer (climb / drop targets)
+    mutable std::vector<std::uint8_t> main_;  // per layer: part of a large connected piece (made when first asked for)
     mutable std::string why_;
 };
 

@@ -61,6 +61,7 @@ bool NavGrid::build(const std::vector<CollisionTriangle> &triangles, const Setti
     cells_.clear();
     layers_.clear();
     links_.clear();
+    main_.clear();
     float min_x = std::numeric_limits<float>::max(), min_z = min_x, max_x = -min_x, max_z = -min_x;
     for (const auto &t : triangles) {
         if (t.kind != CollisionTriangle::Kind::Solid || t.normal.y < settings_.floor_min_normal_y) continue;
@@ -400,7 +401,48 @@ std::size_t NavGrid::link_count() const {
     return n;
 }
 
-bool NavGrid::snap(const Vec3 &point, float search, Vec3 &snapped) const {
+bool NavGrid::snap(const Vec3 &point, float search, Vec3 &snapped) const { return snap_to(point, search, snapped, false); }
+
+bool NavGrid::snap_main(const Vec3 &point, float search, float further, Vec3 &snapped) const {
+    if (!snap(point, search, snapped)) return false;
+    if (main_.empty()) find_regions();
+    int cx, cz;
+    if (!cell_of(snapped.x, snapped.z, cx, cz)) return true;
+    const int l = layer_near(cx, cz, snapped.y, 1.0f);
+    if (Vec3 better; l >= 0 && main_[static_cast<std::size_t>(l)] == 0u && snap_to(point, search + further, better, true)) snapped = better;
+    return true;
+}
+
+// Which layers hang together, whichever way a ledge between them goes.
+void NavGrid::find_regions() const {
+    std::vector<std::uint32_t> of(layers_.size());
+    for (std::size_t i = 0; i < of.size(); ++i) of[i] = static_cast<std::uint32_t>(i);
+    const auto root = [&](std::uint32_t l) {
+        while (of[l] != l) l = of[l] = of[of[l]];
+        return l;
+    };
+    for (int cz = 0; cz < depth_; ++cz)
+        for (int cx = 0; cx < width_; ++cx) {
+            const Cell &c = cells_[index(cx, cz)];
+            for (std::uint32_t l = c.first; l < c.first + c.count; ++l) {
+                if (!layers_[l].walkable) continue;
+                for (const auto &[nx, nz] : {std::pair{cx + 1, cz}, std::pair{cx, cz + 1}}) {
+                    if (nx >= width_ || nz >= depth_) continue;
+                    const int n = layer_near(nx, nz, layers_[l].height, settings_.step);
+                    if (n >= 0 && layers_[static_cast<std::size_t>(n)].walkable) of[root(l)] = root(static_cast<std::uint32_t>(n));
+                }
+                for (const std::uint32_t n : links_[l]) of[root(l)] = root(n);
+            }
+        }
+    std::vector<std::uint32_t> size(layers_.size(), 0u);
+    std::uint32_t most = 0u;
+    for (std::uint32_t l = 0; l < layers_.size(); ++l)
+        if (layers_[l].walkable) most = std::max(most, ++size[root(l)]);
+    main_.assign(layers_.size(), 0u);
+    for (std::uint32_t l = 0; l < layers_.size(); ++l) main_[l] = layers_[l].walkable && size[root(l)] * 4u >= most ? 1u : 0u;
+}
+
+bool NavGrid::snap_to(const Vec3 &point, float search, Vec3 &snapped, bool main) const {
     if (empty()) return false;
     int cx, cz;
     cell_of(point.x, point.z, cx, cz);
@@ -414,7 +456,7 @@ bool NavGrid::snap(const Vec3 &point, float search, Vec3 &snapped) const {
             const Cell &c = cells_[index(nx, nz)];
             for (int k = 0; k < c.count; ++k) {
                 const Layer &l = layers_[c.first + k];
-                if (!l.walkable) continue;
+                if (!l.walkable || (main && main_[c.first + k] == 0u)) continue;
                 const float x = min_x_ + (nx + 0.5f) * settings_.cell, z = min_z_ + (nz + 0.5f) * settings_.cell;
                 const float d = std::hypot(x - point.x, z - point.z) + std::abs(l.height - point.y) * 0.5f;
                 if (d < best) { best = d; snapped = {x, l.height, z}; found = true; }

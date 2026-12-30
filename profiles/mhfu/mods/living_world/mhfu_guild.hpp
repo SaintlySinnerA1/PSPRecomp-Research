@@ -198,6 +198,8 @@ struct GuildTarget {
     const char *advice;   // what hunters say of it: the game's own monster behaves so
     int least{0};         // the lowest rank the game has it at: 1 high
 };
+const std::vector<int> &large_kinds();             // the game's own list of the large monsters (0x0886D644)
+bool large_kind(int kind);
 const std::vector<GuildTarget> &guild_targets();   // the save has their numbers: new ones only at the end
 std::string guild_a(const std::string &name);      // "a Khezu", "an Iodrome"
 const char *guild_map_name(int map);

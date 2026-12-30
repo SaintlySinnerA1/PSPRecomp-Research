@@ -106,9 +106,26 @@ void ledges() {
     check(!grid.build({}, s) && grid.empty() && grid.link_count() == 0,
           "failed rebuild retained the previous area's ledge links");
 }
+// A scrap of floor cut off from the rest: an exit's centre often lies on one.
+void scraps() {
+    Mesh mesh;
+    floor_strip(mesh, 0, 300, 0);
+    floor_strip(mesh, 360, 400, 0);
+    Settings s = settings();
+    NavGrid grid;
+    Vec3 plain, main;
+    const Vec3 exit{385, 0, 95};
+    check(grid.build(mesh, s) && grid.snap(exit, 20, plain) && plain.x > 360, "the nearest ground is the scrap");
+    check(grid.snap_main(exit, 20, 100, main) && main.x < 300, "stayed on a scrap with the main ground near");
+    check(grid.snap_main(exit, 20, 20, main) && main.x == plain.x, "no main ground near: the plain answer");
+    check(grid.snap_main(start, 20, 100, main) && grid.snap(start, 20, plain) && main.x == plain.x && main.z == plain.z, "moved a point of the main ground");
+    floor_strip(mesh, 400, 560, 0);
+    check(grid.build(mesh, s) && grid.snap_main(exit, 20, 100, main) && main.x > 360, "a large piece counts as ground of its own");
+}
 } // namespace
 
 int main() {
+    scraps();
     paths();
     layers();
     ledges();

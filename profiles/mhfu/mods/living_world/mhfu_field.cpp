@@ -333,6 +333,7 @@ struct FieldHunter {
     int play_every = 0;           // Pose: the next motion every so many vblanks
 };
 
+struct BackWay { int to; host::Vec3 at; };   // an exit to come in and leave by
 struct PartyHere {
     int party = -1;
     std::uint32_t monster = 0;    // the game's, when the quest has the one they hunt
@@ -350,6 +351,8 @@ struct PartyHere {
     float pace = 1.0f;            // 1 its slowest, less in a rage
     bool on_screen = false;
     bool crossing = false;        // seen looking for it, theirs is not on this quest
+    int waits = -1;               // on this visit of the player's (g_visit) it waits to come in by one of `backs`
+    std::vector<BackWay> backs;
     // Which hunt of theirs this is, and in which of the world's regions.
     long long started = -1;
     int target = -1, region = 0;
@@ -372,7 +375,7 @@ bool g_watching = false;                  // the camera is on one of them (test)
 float g_watch_yaw = 0;
 long long g_vblank = 0;                   // on this quest
 std::uint32_t g_player = 0;               // the player's hunter
-int g_area = -1, g_area_for = 0;
+int g_area = -1, g_area_for = 0, g_visit = 0;
 std::uint32_t g_dice = 0x9E3779B9u;
 bool g_soon = false;                      // test: the party follows at once
 
@@ -872,7 +875,7 @@ bool exit_to(const WorldFrame &f, int to, host::Vec3 &at) {
     for (const host::Landmark &l : marks) {
         if (l.kind != host::Landmark::Kind::Exit || std::find(secret.begin(), secret.end(), by_day(l.to_area)) != secret.end()) continue;
         host::Vec3 on{};
-        if (!g_ground.grid.snap(l.position, 700.0f, on)) continue;
+        if (!g_ground.grid.snap_main(l.position, 700.0f, 400.0f, on)) continue;
         const float d = by_day(l.to_area) == to ? 1e9f : std::hypot(l.position.x - px, l.position.z - pz);
         if (d > best) { best = d; at = on; }
     }
@@ -890,7 +893,11 @@ std::vector<int> open_ways(const WorldFrame &f, const std::vector<int> &links) {
 }
 // A way through for those who only pass: in at one exit (`door`, as far from the
 // player as may be), out to one of those areas by another, and a path between.
-bool way_through(const WorldFrame &f, const std::vector<int> &links, int &next, host::Vec3 &door) {
+// With no such way (one exit, or a cliff between): `backs`, to come in and leave by
+// the same one, for those who come for what is there.
+bool way_through(const WorldFrame &f, const std::vector<int> &links, int &next, host::Vec3 &door, std::vector<BackWay> &backs) {
+    static const bool one_way = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_BACK"); return v != nullptr && *v == '0'; }();   // the control
+    backs.clear();
     std::vector<host::Landmark> marks;
     if (f.landmarks == nullptr || !f.landmarks(marks)) return false;
     const float px = loadf(*f.memory, f.hunter + 0x80u), pz = loadf(*f.memory, f.hunter + 0x88u);
@@ -900,7 +907,7 @@ bool way_through(const WorldFrame &f, const std::vector<int> &links, int &next, 
         host::Vec3 on{};
         const int to = by_day(l.to_area);
         if (l.kind != host::Landmark::Kind::Exit || (to != hunt_maps()[static_cast<std::size_t>(std::max(0, map_of(f.area)))].camp && std::find(links.begin(), links.end(), to) == links.end())) continue;
-        if (g_ground.grid.snap(l.position, 700.0f, on)) ways.push_back({to, on, std::hypot(l.position.x - px, l.position.z - pz)});
+        if (g_ground.grid.snap_main(l.position, 700.0f, 400.0f, on)) ways.push_back({to, on, std::hypot(l.position.x - px, l.position.z - pz)});
     }
     std::sort(ways.begin(), ways.end(), [](const Way &a, const Way &b) { return a.d > b.d; });
     const std::size_t first = static_cast<std::size_t>(between(0, static_cast<int>(links.size()) - 1));
@@ -912,6 +919,8 @@ bool way_through(const WorldFrame &f, const std::vector<int> &links, int &next, 
         for (const Way &w : ways)
             if (w.to != next && g_ground.grid.find_path(w.at, out, path)) { door = w.at; return true; }
     }
+    for (const Way &w : ways)
+        if (!one_way && std::find(links.begin(), links.end(), w.to) != links.end()) backs.push_back({w.to, w.at});
     next = links[first];
     return false;
 }
@@ -1353,8 +1362,12 @@ void tell_group(const FieldHunter &first) {
 
 // What grows, lies and flies in an area, from the quest's own list of what is gathered where
 // (as mhfu_adapter.cpp reads it): what the player picks by hand, mines and nets.
-// PSPRECOMP_MHFU_FIELD_TOOLS=0 (the control): plants only.
-struct Growth { host::Vec3 at; int motion; };
+// PSPRECOMP_MHFU_FIELD_TOOLS=0 (the control): plants only. 2 (test): insects, however far they are, and nothing else.
+bool insects_only() {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_TOOLS"); return v != nullptr && *v == '2'; }();
+    return on;
+}
+struct Growth { host::Vec3 at; int motion; float wide; };
 std::vector<Growth> plants_in(const GuestMemory &m, int area) {
     static const bool tools = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_TOOLS"); return v == nullptr || *v != '0'; }();
     std::vector<Growth> out;
@@ -1372,21 +1385,23 @@ std::vector<Growth> plants_in(const GuestMemory &m, int area) {
         {
             const int kind = m.load16(at + 20u);
             if (m.load16(at + 22u) == 0xFFu) continue;   // not on this quest
-            if (kind != 0 && !(tools && (kind == 3 || kind == 4))) continue;
-            if (loadf(m, at + 12u) > (kind == 0 ? 250.0f : 500.0f)) continue;
-            out.push_back({{loadf(m, at), loadf(m, at + 4u), loadf(m, at + 8u)}, kind == 3 ? kMine : kind == 4 ? kNet : kGather});
+            if (insects_only() ? kind != 4 : kind != 0 && !(tools && (kind == 3 || kind == 4))) continue;
+            if (kind != 4 && loadf(m, at + 12u) > (kind == 0 ? 250.0f : 500.0f)) continue;   // (insects are caught anywhere in their meadow, however wide)
+            out.push_back({{loadf(m, at), loadf(m, at + 4u), loadf(m, at + 8u)}, kind == 3 ? kMine : kind == 4 ? kNet : kGather, loadf(m, at + 12u)});
         }
         break;
     }
     return out;
+}
+bool is_large(const GuestMemory &m, std::uint32_t o) {
+    return large_kind(m.load8(o + kObjKind)) || health_of(m, o) > 1000;
 }
 // A large monster is about: no time for flowers.
 bool danger(const GuestMemory &m, const WorldFrame &f) {
     return std::any_of(f.monsters.begin(), f.monsters.end(), [&](std::uint32_t o) {
         if (m.load16(o + kObjArea) != f.area || health_of(m, o) <= 0) return false;
         if (std::find(f.captured.begin(), f.captured.end(), o) != f.captured.end()) return false;   // it sleeps on
-        const int kind = m.load8(o + kObjKind);
-        return health_of(m, o) > 1000 || std::any_of(guild_targets().begin(), guild_targets().end(), [&](const GuildTarget &t) { return t.kind == kind; });
+        return is_large(m, o);
     });
 }
 // Nobody chases them: the party stops at one or two plants by the way, all of
@@ -1399,8 +1414,9 @@ constexpr float kLookAhead = 300.0f;
 // `from` there, and from there to `out`: a lake may lie below a ledge nobody climbs back up.
 bool shore(int area, const host::Landmark &spot, int nth, const host::Vec3 &from, const host::Vec3 &out, host::Vec3 &on) {
     std::vector<host::Vec3> path;
-    // Walls the grid does not know hold the player back from the middle of these two.
-    const float behind = by_day(area) == 144 ? 180.0f : by_day(area) == 154 ? 270.0f : 0.0f;
+    // Walls the grid does not know hold the player back from the middle of these.
+    const int day = by_day(area);
+    const float behind = day == 144 ? 180.0f : day == 154 ? 270.0f : day == 42 ? 300.0f : day == 251 ? 240.0f : 0.0f;
     int failed = 0;
     const float dx = std::sin(spot.facing), dz = std::cos(spot.facing), side = nth == 0 ? 0.0f : nth % 2 != 0 ? 150.0f : -150.0f;
     for (float back = behind; back * back + side * side < spot.radius * spot.radius; back += 30.0f) {
@@ -1419,6 +1435,14 @@ std::vector<host::Landmark> waters(const WorldFrame &f) {
     if (off || f.landmarks == nullptr || f.area == 50 || !f.landmarks(marks)) return {};   // (50, the desert by night: a floor lies over that lake)
     std::erase_if(marks, [](const host::Landmark &l) { return l.kind != host::Landmark::Kind::Spot || l.game_type != kFishingSpot; });
     return marks;
+}
+// The place of a meadow nearest to the way from a to b, well inside it.
+host::Vec3 meadow(const host::Vec3 &middle, float wide, const host::Vec3 &a, const host::Vec3 &b) {
+    const float dx = b.x - a.x, dz = b.z - a.z, all = dx * dx + dz * dz;
+    const float t = all < 1.0f ? 0.0f : std::clamp(((middle.x - a.x) * dx + (middle.z - a.z) * dz) / all, 0.0f, 1.0f);
+    const float x = a.x + dx * t - middle.x, z = a.z + dz * t - middle.z, off = std::hypot(x, z), most = wide * 0.7f;
+    const float s = off <= most ? 1.0f : most / off;
+    return {middle.x + x * s, middle.y, middle.z + z * s};
 }
 void look_about(const GuestMemory &m, const WorldFrame &f, FieldHunter &h, int nth) {
     static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_STOPS"); return v != nullptr && *v == '0'; }();
@@ -1466,23 +1490,27 @@ void look_about(const GuestMemory &m, const WorldFrame &f, FieldHunter &h, int n
             return;
         }
     if (nth > 0) return;
-    const float whole = std::hypot(h.to_x - h.x, h.to_z - h.z);
+    const float whole = std::hypot(h.to_x - h.x, h.to_z - h.z), most_further = whole < 400.0f ? 7000.0f : 3500.0f;   // (in and out the same way: it is what they came for)
     struct Near { float first; host::Vec3 second, look; int motion; };
     std::vector<Near> near;   // by how much further it is
     const host::Vec3 start_at{h.x, h.y, h.z};
     static const bool any = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_FISH"); return v != nullptr && *v == '2'; }();
-    for (const host::Landmark &spot : waters(f)) {
+    for (const host::Landmark &spot : insects_only() ? std::vector<host::Landmark>{} : waters(f)) {
         host::Vec3 on{};
         const float more = std::hypot(spot.position.x - h.x, spot.position.z - h.z) + std::hypot(h.to_x - spot.position.x, h.to_z - spot.position.z) - whole;
-        if ((more > 3500.0f && !any) || !shore(f.area, spot, 0, start_at, {h.to_x, h.to_y, h.to_z}, on)) continue;
+        if ((more > most_further && !any) || !shore(f.area, spot, 0, start_at, {h.to_x, h.to_y, h.to_z}, on)) continue;
         near.push_back({more - 1000.0f, on, {on.x + std::sin(spot.facing) * kLookAhead, on.y, on.z + std::cos(spot.facing) * kLookAhead}, kCast});   // (rather than one more plant)
         break;
     }
-    for (const auto &[p, motion] : plants_in(m, f.area)) {
+    for (const auto &[middle, motion, wide] : plants_in(m, f.area)) {
         if (any) break;
-        host::Vec3 on{};
+        host::Vec3 on{}, p = middle;
+        if (motion == kNet) {
+            p = meadow(middle, wide, start_at, {h.to_x, h.to_y, h.to_z});
+            if (!g_ground.grid.snap(p, 150.0f, on) || std::fabs(on.y - p.y) > 150.0f || !leads(start_at, on)) p = middle;
+        }
         const float more = std::hypot(p.x - h.x, p.z - h.z) + std::hypot(h.to_x - p.x, h.to_z - p.z) - whole;
-        if (more > 3500.0f || !g_ground.grid.snap(p, 150.0f, on) || std::fabs(on.y - p.y) > 150.0f) continue;
+        if ((more > most_further && !insects_only()) || !g_ground.grid.snap(p, 150.0f, on) || std::fabs(on.y - p.y) > 150.0f) continue;
         if (std::any_of(near.begin(), near.end(), [&](const auto &n) { return std::hypot(n.second.x - on.x, n.second.z - on.z) < 400.0f; })) continue;   // the same patch
         near.push_back({more, on, p, motion});
     }
@@ -1491,8 +1519,17 @@ void look_about(const GuestMemory &m, const WorldFrame &f, FieldHunter &h, int n
     const host::Vec3 &here = start_at, out{h.to_x, h.to_y, h.to_z};
     const std::size_t most = static_cast<std::size_t>(between(1, 2));
     std::size_t kept = 0;
-    for (std::size_t k = 0; k < near.size() && kept < most; ++k)
-        if (leads(here, near[k].second) && leads(near[k].second, out)) std::swap(near[kept++], near[k]);
+    const auto take = [&](bool other) {
+        for (std::size_t k = kept; k < near.size();) {
+            if (other && near[k].motion == near[0].motion) { ++k; continue; }
+            if (!leads(here, near[k].second) || !leads(near[k].second, out)) { near.erase(near.begin() + static_cast<std::ptrdiff_t>(k)); continue; }
+            std::rotate(near.begin() + static_cast<std::ptrdiff_t>(kept), near.begin() + static_cast<std::ptrdiff_t>(k), near.begin() + static_cast<std::ptrdiff_t>(k) + 1);
+            ++kept;
+            return true;
+        }
+        return false;
+    };
+    if (take(false) && most > 1 && !take(true)) take(false);   // who stops twice does two different things, if there are
     static const bool log = std::getenv("PSPRECOMP_MHFU_FIELD_LOG") != nullptr;
     for (std::size_t k = 0; log && k < near.size(); ++k)
         std::fprintf(stderr, "[field] by their way: %d at (%.0f, %.0f), %.0f further%s\n", near[k].motion, near[k].second.x, near[k].second.z, near[k].first, k < kept ? ", they stop there" : "");
@@ -1509,6 +1546,8 @@ bool reading_on() {
 }
 
 void learn_from_blow(const GuestMemory &m, std::uint32_t monster, float x, float z);
+// How hard a blow is, in hundredths of a large monster's: a hornet or a boar only scratches.
+int force_of(const GuestMemory &m, const Blow &b) { return b.owner != 0u && !is_large(m, b.owner) ? 25 : 100; }
 // Carted for the third time: their pack lies where that one fell.
 void leave_pack(Guild &g, const FieldHunter &h) {
     const GuildParty *p = guild_party(g, h.party);
@@ -1536,7 +1575,7 @@ void take_blows(GuestMemory &m, Guild &g) {
             // On the shield, if it is up and that way: pushed back, a scratch.
             if (h.doing == Do::Guard && h.t >= kGuardCounts && std::fabs(std::remainder(std::atan2(-dx, -dz) - h.facing, kTurn)) < 1.4f) {
                 const int before = o->health;
-                const bool out = answer.wounds && !lance(h.weapon->kind) && guild_hurt(g, h.guild, 12, guild_note());
+                const bool out = answer.wounds && !lance(h.weapon->kind) && guild_hurt(g, h.guild, force_of(m, b) / 8, guild_note());
                 std::fprintf(stderr, "[field] vblank %lld: hunter %d blocks (attack %04X), health %d to %d\n", g_vblank, h.guild, m.load16(b.attack + 0x1Au), before, out ? 0 : o->health);
                 if (out) leave_pack(g, h);
                 h.push_x = dx / d;
@@ -1558,7 +1597,7 @@ void take_blows(GuestMemory &m, Guild &g) {
             for (const PartyHere &q : g_parties) if (q.monster == b.owner && q.monster != 0u) from = &q;
             const bool glancing = answer.wounds && between(0, 99) < 15 + (from != nullptr && reading_on() && g_book.knows(m.load8(b.owner + kObjKind)) ? 0 : o->skill / 2);
             const int before = o->health, carts = o->carts;
-            const bool out = answer.wounds && !glancing && guild_hurt(g, h.guild, 100, guild_note());
+            const bool out = answer.wounds && !glancing && guild_hurt(g, h.guild, force_of(m, b), guild_note());
             if (glancing) answer = answer_to(1, 0, front);
             std::fprintf(stderr, "[field] vblank %lld: hunter %d %s (attack %04X): %s (%02X), health %d to %d\n", g_vblank, h.guild, answer.wounds ? "is hit" : "is not hurt", m.load16(b.attack + 0x1Au),
                          out ? "carted" : glancing ? "glancing" : answer.what, does, before, o->carts != carts ? 0 : o->health);
@@ -2261,7 +2300,10 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
                 if (s.motion == kCast) fishing_starts(m, h.body.obj, h.line, between(700, 1200));
                 break;
             }
-            if (h.t > (group_on() && h.calm ? 6000 : 1800) || h.lost > 5 || go(h, h.to_x, h.to_y, h.to_z, 80.0f)) away(m, h);
+            if (const bool stays = h.t > (group_on() && h.calm ? 6000 : 1800) || h.lost > 5; stays || go(h, h.to_x, h.to_y, h.to_z, 80.0f)) {
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d %s (%.0f, %.0f)\n", g_vblank, h.guild, stays ? "finds no way out, gone at" : "goes out by the exit at", h.x, h.z);
+                away(m, h);
+            }
             break;
     }
     if (h.doing == Do::Away) return;
@@ -2301,32 +2343,56 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
         const bool same = by_day(f.area) == hunt.area && here.region == g_region;
         const bool now = same && g.time >= hunt.found_at && (here.monster == 0u || here.area == f.area);
         if (now && !here.on_screen) {
-            here.on_screen = true;
-            hunt.by = By::Field;
-            here.crossing = here.monster == 0u;
+            const bool crossing = here.monster == 0u, waits = crossing && here.waits == g_visit;
+            if (waits && (g_vblank % 60 != 0 || danger(m, f))) continue;
             int shown = 0;
             host::Vec3 door{}, out{};
             const std::vector<int> links = open_ways(f, map_links(map_of(f.area), hunt.area));
             int next = 0;
             static const bool by_door = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_DOOR"); return v != nullptr && *v == '1'; }();   // test
-            const bool walked_in = by_door || g_area_for > 600 || here.crossing;   // the player was here first
-            // Where there is no way through (one exit only, or a cliff between), nobody is seen.
-            const bool has_door = here.crossing ? way_through(f, links, next, door) : exit_to(f, -1, door);
-            if (here.crossing) here.area = next;
-            each([&](FieldHunter &h, const GuildHunter &o) {
-                if (!o.along || o.back_at > g.time || h.doing != Do::Away) return;
+            const bool walked_in = by_door || g_area_for > 600 || crossing;   // the player was here first
+            // Where there is no way through (one exit only, or a cliff between), nobody is seen who has nothing to do there.
+            bool back = waits, idle = false;
+            bool has_door = !crossing ? exit_to(f, -1, door) : !waits && way_through(f, links, next, door, here.backs);
+            if (crossing && !has_door && !here.backs.empty() && !danger(m, f)) back = true;
+            const auto come = [&] { each([&](FieldHunter &h, const GuildHunter &o) {
+                if (idle || !o.along || o.back_at > g.time || h.doing != Do::Away) return;
                 start(h, Do::Come);
-                const float room = 60.0f + (here.crossing ? 150.0f : 90.0f) * static_cast<float>(shown);
+                const float room = 60.0f + (crossing ? 150.0f : 90.0f) * static_cast<float>(shown);
                 if (!(!walked_in && place_near(h, loadf(m, here.monster + kObjAt), loadf(m, here.monster + kObjAt + 4u), loadf(m, here.monster + kObjAt + 8u), 450.0f)) &&
                     !(has_door && place_near(h, door.x, door.y, door.z, room))) { h.doing = Do::Away; return; }
-                if (here.crossing) { leave(f, h, next, true); if (!danger(m, f)) look_about(m, f, h, shown); }
+                if (crossing) { leave(f, h, next, true); if (!danger(m, f)) look_about(m, f, h, shown); }
+                if (back && h.stops.empty()) { h.doing = Do::Away; idle = true; return; }
                 h.blow_at = g_vblank;
                 h.safe = 60;
-                h.in_hand = !walked_in && !here.crossing;   // in the middle of it, or only coming
+                h.in_hand = !walked_in && !crossing;   // in the middle of it, or only coming
                 ++shown;
-            });
+            }); };
+            if (!back) come();
+            // Not out of nowhere beside the player, who may have come in by that very exit: only once they went on.
+            while (back && shown == 0 && !here.backs.empty()) {
+                const float px = loadf(m, f.hunter + 0x80u), pz = loadf(m, f.hunter + 0x88u);
+                const auto by = std::find_if(here.backs.begin(), here.backs.end(), [&](const BackWay &w) { return std::hypot(w.at.x - px, w.at.z - pz) > 1800.0f; });
+                if (by == here.backs.end()) break;
+                next = by->to;
+                door = by->at;
+                here.backs.erase(by);   // (one with nothing to do near it is not asked again)
+                has_door = true;
+                idle = false;
+                come();
+            }
+            if (back && shown == 0 && !here.backs.empty()) {
+                if (!waits) std::fprintf(stderr, "[field] vblank %lld: party %d waits to come in where the player stands\n", g_vblank, here.party);
+                here.waits = g_visit;
+                continue;
+            }
+            here.on_screen = true;
+            here.waits = -1;
+            hunt.by = By::Field;
+            here.crossing = crossing;
+            if (crossing) here.area = next;
             std::fprintf(stderr, "[field] vblank %lld: party %d in area %d, %d of them, %s\n", g_vblank, here.party, f.area, shown,
-                         here.crossing ? "looking for their monster" : "fighting");
+                         back ? "in and out the same way" : here.crossing ? "looking for their monster" : "fighting");
         } else if (!now && here.on_screen) {
             out_of_sight(g, here);
         } else if (now) {
@@ -2791,6 +2857,7 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
     if (f.area != g_area) {   // another area: whoever was seen in the last one is not here
         g_area = f.area;
         g_area_for = 0;
+        ++g_visit;
         g_blows.clear();
         g_shots.clear();
         g_seen.clear();

@@ -185,12 +185,10 @@ namespace {
 // What fell and what was caught, a halfword a kind, of the big ones; a party's own left out.
 std::map<int, int> players_kills(const GuestMemory &m, const Guild &g, bool *any = nullptr) {
     constexpr std::uint32_t kSlain = 0x29Cu, kCaught = 0x350u;
-    // The game's own list of the big ones (0x0886D644).
-    constexpr std::uint8_t kBig[] = {1, 6, 8, 11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 31, 33, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 59, 60, 64, 65, 67, 68, 75, 77, 78, 81, 82, 83, 84, 85, 86, 87, 89};
     const std::uint32_t quest = m.load32(kQuestObject);
     std::map<int, int> fell;
     if (quest < 0x08800000u || quest >= 0x0A000000u) return fell;
-    for (const std::uint32_t kind : kBig) for (const std::uint32_t list : {kSlain, kCaught}) if (const int n = m.load16(quest + list + 2u * kind); n > 0) fell[static_cast<int>(kind)] += n;
+    for (const int kind : large_kinds()) for (const std::uint32_t list : {kSlain, kCaught}) if (const int n = m.load16(quest + list + 2u * static_cast<std::uint32_t>(kind)); n > 0) fell[kind] += n;
     if (any != nullptr) *any = !fell.empty();
     return market_players_kills(g, g_quest_map, g_quest_began, std::move(fell));
 }

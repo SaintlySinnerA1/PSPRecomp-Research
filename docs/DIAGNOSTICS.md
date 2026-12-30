@@ -21,6 +21,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_NAV_FLOOR_NY`, `_STEP`, `_CLIMB`, `_DROP` | Navmesh overrides: the least floor normal y (0.7), the step height (45), ledge climbs and drops (the game adapter's `movement_limits()` sets the defaults; MHFU: drop 1500, no climb) |
 | `PSPRECOMP_GATHER=<vblank>` + `_BUTTON`, `_TOOL_BUTTON`, `_TAPS` (8), `_KINDS` (`p` plant, `m` mining, `b` bug, `o` other), `_ROAM=N`, `_HOME=area` | Gather autopilot (games with the `gather` capability): route to the nearest wanted point, tap until it is used up, then the next. `_TOOL_BUTTON` is tapped instead at mining and bug points (default `_BUTTON`). `_ROAM` takes N exits to explore further areas (games with `landmarks`); `_HOME` walks back to that area at the end. Waits for the walk and the hunt. Each area visit logs every gather point and landmark spot with the game's type number. Logs `[gather]`. MHFU: `_BUTTON=0x2000` (○, plants), `_TOOL_BUTTON=0x8000` (□, with the pickaxe or bugnet selected) |
 | walk step `b<mask>` in `PSPRECOMP_WALK` | Tap these buttons (6 vblanks down, 24 up), then the next step. Logs `[walk] tapped` |
+| `PSPRECOMP_WALK_WARP=1` | Each walk step `xN` first puts the player at that exit (games with `teleport`), then walks the last bit: reaches a far area in seconds. Logs `[walk] ... warped to the exit to area N` |
 | walk step `xN` in `PSPRECOMP_WALK` | Walk into the exit to area N (games with `landmarks`); done when the area id is N |
 | `PSPRECOMP_NAV_PPM=<dir>` | Write the navmesh grid and each planned route as `nav_<vblank>.ppm` (top-down: green walkable by height, red blocked, yellow route). Logs `[mesh]` / `[nav]` |
 | `PSPRECOMP_NAV_AREA_GRACE=<vblanks>` | After an area change, wait this long before a stalled route counts as stuck (default 1200: area intros) |
@@ -108,6 +109,8 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_ANSWERS=0` *(MHFU)* | Control: every attack that touches a hunter in the field is a wound, a roar or the wind of wings too, as before 2026-12-29 |
 | `PSPRECOMP_MHFU_FIELD_STOPS=0` *(MHFU)* | Control: a party that only passes goes straight through, without a stop at a plant |
+| `PSPRECOMP_MHFU_FIELD_TOOLS=0` *(MHFU)* | Control: they gather plants only, no ore and no insects. `2` (test): insects only, however far |
+| `PSPRECOMP_MHFU_FIELD_BACK=0` *(MHFU)* | Control: where an area has no way across, no party is seen (else it comes in, gathers and leaves by the same exit) |
 | `PSPRECOMP_MHFU_FIELD_FISH=0` *(MHFU)* | Control: nobody fishes. `2` (test): they go to the lake of the area however far it is, and stop at nothing else |
 | `PSPRECOMP_MHFU_PLAYER_ACT="V:group,action;..."` *(MHFU)* | Test: the player's hunter does that action of the game's at vblank V of the quest (a roar, wind, a throw), to time its motions |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |

@@ -2766,6 +2766,22 @@
             TimeoutMin = 15
         },
         @{
+            # The Swamp's first area has no way across for hunters: a party comes in, gathers,
+            # nets insects and leaves by the exit it came by. The player is put at the exit
+            # (PSPRECOMP_WALK_WARP). Control: PSPRECOMP_MHFU_FIELD_BACK=0 (nobody is seen there).
+            Name     = 'field_back'
+            Stop     = 15300
+            FromSave = 'save_trained'
+            Script   = '@roamswamp_stay_buttons.txt'
+            Walk     = '@roamplace_swamp_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WALK_WARP = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10201'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '5,152,1000,14'; PSPRECOMP_MHFU_FIELD_LOG = '60'; PSPRECOMP_MHFU_PACKS = '0'; PSPRECOMP_RTC_FIXED = '1800000000' }
+            ShotAt   = @(13250)
+            Expect   = @('warped to the exit to area 152', 'party 0 in area 152, 3 of them, in and out the same way', 'hunter 1 gathers at', 'hunter 1 swings a net at', 'hunter 2 swings a net at', 'hunter 1 goes out by the exit at', 'hunter 2 goes out by the exit at', 'party 0 is out of sight')
+            Forbid   = @('finds no way out', 'has no motion', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 15
+        },
+        @{
             # A party stops at a plant and then at the lake of the Snowy Mountains: two of them
             # fish side by side, the third keeps watch. Whether a fish bites is chance.
             # Control: PSPRECOMP_MHFU_FIELD_FISH=0 (they take the plant and go on).
