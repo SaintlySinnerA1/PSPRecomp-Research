@@ -63,7 +63,7 @@ a party on the player's map, where that monster lives; the fights play out by th
 
 ![Village hunters on their way through Forest and Hills and the Desert](evidence/video/hunters_exploring.webp)
 
-On the way they stop where something grows, gather, and wait for each other.
+On the way they stop where something grows or where there is ore, gather or mine, and wait for each other.
 
 | | |
 |---|---|

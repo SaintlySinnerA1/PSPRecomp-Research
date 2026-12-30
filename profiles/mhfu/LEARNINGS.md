@@ -7101,7 +7101,7 @@ Regressions `village_counter`, `pack_lost` (with `PSPRECOMP_MHFU_PACK_CHANCE=100
 - **How the times were read:** `PSPRECOMP_MHFU_PLAYER_ACT` tells the player's own hunter to do an action (group, number) at a vblank, and `PSPRECOMP_MHFU_FIELD_SHOTS=1` writes each motion as it begins. No monster is needed, so every row is one short run.
 - The table is in `mhfu_answers.hpp`, without a type of the game's, so `moves_test` runs it alone. Control `PSPRECOMP_MHFU_FIELD_ANSWERS=0`: every touch is a wound again.
 - **A roar that reaches nobody proves nothing.** In the first two hunts the Tigrex roared from 1300 away. Several seeds were needed until a log said "covers its ears"; no scene of the regression counts on it, the unit test does.
-- **Parties that only pass** used to run straight through. Now they stop at one or two plants near their way, from the quest's own list of what grows where, stand round each with room for what they carry, pick with the player's motion (405, 248 vblanks, again after 22), and wait for the last of them. What they find is not counted, and the player's plants stay whole. Ore and insects are left out: those need a tool in the hand.
+- **Parties that only pass** used to run straight through. Now they stop at one or two plants near their way, from the quest's own list of what grows where, stand round each with room for what they carry, pick with the player's motion (405, 248 vblanks, again after 22), and wait for the last of them. What they find is not counted, and the player's plants stay whole. Ore and insects need a tool in the hand; how they got it is further down.
 - **A path ends within 30 of its goal.** Asked to come within 25, all but one stood beside the plant until their time ran out.
 - **75 apart is not apart** for people with a lance or a heavy bowgun on the back: bodies clear of each other, weapons through each other. Those who pass keep 150 and go slower behind another.
 
@@ -7124,3 +7124,17 @@ Regressions `field_gathering` (all three gather; control `PSPRECOMP_MHFU_FIELD_S
 - New rails: the mound over the road, the lift's pit and its plank walk, the landing over the pond, the way up to the houses, a gap by the pond, the lane's end. Each stands just outside where one can walk, so none is in anybody's way. The Farm has the game's own fence along the shore, and its pier has to stay open.
 
 Regressions `field_gathering` (three abreast, at a walk), `village_lane`, `village_crowd`.
+
+## Hunters mine and swing a net (2026-12-29)
+
+- **What it is:** a party on its way stops at ore and insects as well as at plants. The points come from the same list of the quest (kind at +0x14: 0 plants, 3 ore, 4 insects). They play the player's motions: 415 for the pickaxe (148 vblanks at 2.2 a frame), 418 for the net (168). Control `PSPRECOMP_MHFU_FIELD_TOOLS=0`: plants only.
+- **The tool in the hand** is drawn by 0x088D168C (hunter), which looks at the motion at +0x324: 415 is mesh 70 on bone 14, 418 is mesh 71 on bone 18. The game calls it for its own hunters only, so ours swung empty hands. We call it with the weapon's own drawing.
+- **The sounds of a motion**, swing by swing, are in 0x09C48C78 (hunter), once a frame. It first walks the record of the weapon at rest, at +0x7F4, which ours have only once a weapon was in the hand: reading it ended the game with an address of 0x10, and the message named an audio call, only because our hook ran while the game waited there. For the length of the call the pointer goes to an empty table.
+- **The sparks** are made by 0x09C59358 (place, 7, facing), from the player's own mining code and not from the motion's. To find it we wrapped the 210 functions of `game_sub` that other code calls and logged only between 36 and 56 of the motion: one call came twice in two swings, at 48. The place is 120 before the hunter, so they stand 125 to 180 from the ore itself (not from the floor beside it, which can be 150 off).
+- **A test that passes can still be blind.** The first build passed `field_gathering` and ended the game in a posed scene. The scene now asks for "pickaxe lands, sparks fly".
+- **A new way every 40 vblanks can lead nowhere.** Above the ore in the Jungle a hunter turned round and round at the edge for 3,000 vblanks. A way over an edge begins at a cell of the grid behind it and ends 200 further on; at a walk that takes over 100 vblanks, and each new way began behind the hunter again. It had been so since they walk (earlier the same day), only shorter. The way is kept now while the next place is more than 100 above or below, for 240 at most. All three mine within 210 vblanks of the first; it had been 370, or never.
+- **What the second reading found:** the net's motion was cut off (184 long, not 162), points that are not on the quest (+0x16 is 0xFF) were counted, and the tools' faster step stayed on in the control without the group.
+- Fishing is left out: the places to fish are of another list, and the rod has motions of its own.
+- Seen in the field: ore in the Jungle (area 111) and the Desert (147). The net so far only on a posed hunter: no party in our tests passed near insects. In the Volcano (163) a party passed without a stop.
+
+Regression `field_gathering` (they gather, then mine).

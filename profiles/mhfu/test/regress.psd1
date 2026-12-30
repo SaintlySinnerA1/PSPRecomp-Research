@@ -2750,6 +2750,7 @@
             # A party that only passes through an area without a large monster stops at a
             # plant on its way: all three gather there, wait for the last, and go on.
             # They walk, side by side. Controls: PSPRECOMP_MHFU_FIELD_STOPS=0 (nobody gathers),
+            # PSPRECOMP_MHFU_FIELD_TOOLS=0 (they do, but nobody mines),
             # PSPRECOMP_MHFU_FIELD_GROUP=0 (at a run, one behind the other, as before 2026-12-29).
             Name     = 'field_gathering'
             Stop     = 17500
@@ -2760,7 +2761,7 @@
                           PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '7,111,1000,4'; PSPRECOMP_MHFU_FIELD_LOG = '60'; PSPRECOMP_MHFU_PACKS = '0'
                           PSPRECOMP_GATHER = '10700'; PSPRECOMP_GATHER_BUTTON = '0x0'; PSPRECOMP_GATHER_KINDS = 'p'; PSPRECOMP_GATHER_ROAM = '1' }
             ShotAt   = @(12200)
-            Expect   = @('party 0 in area 111, 3 of them, looking for their monster', 'party 0 walks, 3 of them, [23]\d\d wide, (\d\d|1[0-3]\d) deep', 'hunter 1 gathers at', 'hunter 2 gathers at', 'hunter 3 gathers at', 'party 0 is out of sight')
+            Expect   = @('party 0 in area 111, 3 of them, looking for their monster', 'party 0 walks, 3 of them, [23]\d\d wide, (\d\d|1[0-3]\d) deep', 'hunter 1 gathers at', 'hunter 2 gathers at', 'hunter \d mines at', 'pickaxe lands, sparks fly', 'hunter 3 gathers at', 'party 0 is out of sight')
             Forbid   = @('has no motion', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
             TimeoutMin = 15
         },
