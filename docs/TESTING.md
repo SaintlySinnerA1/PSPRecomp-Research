@@ -19,6 +19,10 @@ script plus what it must see.
 | Before and after | `tools/test/before_after.js` | two pictures of one place as a moving one, a line sliding from the first to the second (needs ffmpeg) |
 | Before and after, moving | `tools/test/before_after_film.js` | the same of two films of one camera path (`PSPRECOMP_MHFU_VIEWS`), for a place that has to be seen from all round |
 | Regression | `tools/test/regress.ps1` | runs `profiles/<game>/test/regress.psd1` (read by `read_scenes.ps1`: PowerShell's own reader stops at about 5000 values), PASS/FAIL per scenario |
+| On a computer that runs hot | `tools/test/cool_run.ps1` | the same scenarios one at a time: waits for it to cool, runs the game in Windows' efficiency mode, stops it at 95 °C, writes each result down at once |
+| Find a variable | `tools/ram_dumps.js` | which places in the RAM dumps held these values at these vblanks, and what a stretch of memory held at each |
+| Read the game's code | `tools/mips_text.js` | an overlay as text, who calls a function, who uses a field (your own files; the output stays on your computer) |
+| Links in the notes | `tools/check_links.js` | files and headings that Markdown links to and that are not there |
 
 Details of every switch: [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
