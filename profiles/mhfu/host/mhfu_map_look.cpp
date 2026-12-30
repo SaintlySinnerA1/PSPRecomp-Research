@@ -221,12 +221,109 @@ void lay_quad(Group &g, const std::array<Vertex, 4> &q, const Vec &inside) {
     g.triangle({corner(0), corner(front ? 2 : 3), corner(front ? 3 : 2)});
 }
 
+// The part of a triangle where a corner's axis (0 x, 2 z) is over, or under, a line.
+std::vector<std::array<Group::Corner, 3>> clipped(const std::array<Group::Corner, 3> &t, int axis, float line, bool over) {
+    const auto side = [&](const Group::Corner &c) { return ((axis == 0 ? c.p.x : c.p.z) - line) * (over ? 1.0f : -1.0f); };
+    std::vector<Group::Corner> kept;
+    for (std::size_t k = 0; k < 3u; ++k) {
+        const Group::Corner &a = t[k], &b = t[(k + 1u) % 3u];
+        const float da = side(a), db = side(b);
+        if (da >= 0.0f) kept.push_back(a);
+        if ((da >= 0.0f) == (db >= 0.0f)) continue;
+        const float f = da / (da - db);
+        Group::Corner c{{std::lerp(a.p.x, b.p.x, f), std::lerp(a.p.y, b.p.y, f), std::lerp(a.p.z, b.p.z, f)}, std::lerp(a.u, b.u, f), std::lerp(a.v, b.v, f), 0u};
+        for (unsigned shift = 0u; shift < 16u; shift += 4u)
+            c.colour = static_cast<std::uint16_t>(c.colour | std::lround(std::lerp(static_cast<float>(a.colour >> shift & 15u), static_cast<float>(b.colour >> shift & 15u), f)) << shift);
+        kept.push_back(c);
+    }
+    std::vector<std::array<Group::Corner, 3>> out;
+    for (std::size_t k = 2; k < kept.size(); ++k) out.push_back({kept[0], kept[k - 1u], kept[k]});
+    return out;
+}
+
+// What the hunter's house has outside its door and the windows by the bed: the
+// village, where the house stands in it (the owner, 2026-12-29: "looks just snow,
+// when outside is the village?"). Room and village are one model, so its pieces
+// (meshes 1 to 14, but the house's own) lie here once more, turned so that the
+// front door is the room's, and the mountains (mesh 15) go on behind them. The
+// game's own view has the windows by the bed in it and stays as it is: what only
+// they show is there once the camera is turned.
+void village_outside(const Bytes &pmo, const Plane &room, std::vector<ExtraGroup> &out) {
+    constexpr int kHouse = 7, kHost = 18;
+    constexpr Vec door{10240.0f, -216.0f, 11397.0f}, sill{2730.0f, -24.0f, 1205.0f};
+    constexpr float kTurn = 0.184f, kFar = 4200.0f;   // the front looks that much south of east
+    const float c = std::cos(kTurn), s = std::sin(kTurn);
+    const auto here = [&](float x, float y, float z) {
+        const float dx = x - door.x, dz = z - door.z;
+        return Vec{sill.x + c * dx + s * dz, sill.y + y - door.y, sill.z - s * dx + c * dz};
+    };
+    // Where the room is, nothing; nor what neither the door nor the windows can show.
+    constexpr float x0 = 1500.0f, x1 = 2728.0f, z0 = 395.0f, z1 = 1780.0f, low = -240.0f;
+    std::size_t taken = 0;
+    for (int mesh = 1; mesh <= 14; ++mesh) {
+        if (mesh == kHouse) continue;
+        // (its material, twice; and one, where only the windows by the bed show it)
+        std::vector<std::pair<int, Group>> groups;
+        for (const ModelTriangle &t : model_triangles(pmo, mesh)) {
+            std::array<Group::Corner, 3> k;
+            float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+            for (std::size_t j = 0; j < 3u; ++j) {
+                const auto &p = t.corner[j];
+                k[j] = {here(p.x, p.y, p.z), p.u, p.v, p.colour};
+                const float at[3] = {k[j].p.x, k[j].p.y, k[j].p.z};
+                for (std::size_t a = 0; a < 3u; ++a) { lo[a] = std::min(lo[a], at[a]); hi[a] = std::max(hi[a], at[a]); }
+            }
+            std::vector<std::array<Group::Corner, 3>> parts{k};
+            if (hi[0] > x0 && lo[0] < x1 && hi[2] > z0 && lo[2] < z1 && hi[1] > low) {   // in the room: what of it is past its walls
+                if (lo[2] < z0 && hi[0] < x1 && lo[1] > 40.0f) continue;   // a tree in the window: not half of it
+                parts = clipped(k, 0, x1, true);
+                for (const auto &rest : clipped(k, 0, x1, false))
+                    for (const auto &part : clipped(rest, 2, z0, false)) parts.push_back(part);
+            }
+            const bool by_door = hi[0] > x1, by_window = lo[2] < z0;
+            if (!by_door && !by_window) continue;
+            if (std::hypot((lo[0] + hi[0]) * 0.5f - 2300.0f, (lo[2] + hi[2]) * 0.5f - 900.0f) > kFar) continue;
+            const int key = 2 * t.material + (by_door ? 0 : 1);
+            auto g = std::find_if(groups.begin(), groups.end(), [&](const auto &have) { return have.first == key; });
+            if (g == groups.end()) g = groups.insert(groups.end(), {key, Group(pmo, kHost, t.material, room, false, by_door ? kMark : kMarkTurned)});
+            for (const auto &part : parts) g->second.triangle(part);
+            ++taken;
+        }
+        const std::size_t from = out.size();
+        for (const auto &[key, g] : groups) g.finish(out);
+        for (std::size_t k = from; k < out.size(); ++k) out[k].material_mesh = mesh;
+    }
+    // The game has mountains (mesh 15) only before the windows, from the west to the north:
+    // they go on past their end, mirrored there so that they meet, round to the south-east.
+    const std::vector<ModelTriangle> range = model_triangles(pmo, 15);
+    constexpr float mid_x = 2100.0f, mid_z = 900.0f;
+    const auto angle = [](float x, float z) { return std::atan2(z - mid_z, x - mid_x); };
+    float left = 10.0f, right = -10.0f;
+    for (const ModelTriangle &t : range)
+        for (const auto &p : t.corner) { left = std::min(left, angle(p.x, p.z)); right = std::max(right, angle(p.x, p.z)); }
+    const float wide = right - left;
+    for (int n = 1; !range.empty() && n <= 2; ++n) {
+        Group more(pmo, 15, range.front().material, room);
+        more.facing = room;
+        for (const ModelTriangle &t : range) {
+            std::array<Group::Corner, 3> to;
+            for (std::size_t j = 0; j < 3u; ++j) {
+                const auto &p = t.corner[j];
+                const float r = std::hypot(p.x - mid_x, p.z - mid_z), in = angle(p.x, p.z) - left, a = left + wide * static_cast<float>(n) + (n % 2 != 0 ? wide - in : in);
+                to[j] = {{mid_x + r * std::cos(a), p.y, mid_z + r * std::sin(a)}, p.u, p.v, p.colour};
+            }
+            more.triangle(to);
+        }
+        more.finish(out);
+    }
+    std::fprintf(stderr, "[map] outside the hunter's house: %zu triangles of the village, mountains %.0f to %.0f degrees\n", taken, static_cast<double>(left * 180.0f / kPi), static_cast<double>((left + 3.0f * wide) * 180.0f / kPi));
+}
+
 // The hunter's house (meshes 18 to 21 of the village model): the wall on the
 // side of the game's camera (+x), under the edge of the roof that is there,
 // and the two corners beside it. Mesh 18's material 4 is the plaster of the
 // room's other walls, 5 its planks. The door on to the earth floor stands open:
-// the game painted daylight there. Outside it lies snow (mesh 15, the mountains
-// the windows show) and stand firs (mesh 17).
+// the game painted daylight there. Outside it lies the village.
 void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
     constexpr Plane room{-1.0f, 0.0f, 0.0f, -2700.0f};
     Group plaster(pmo, 18, 4, room), planks(pmo, 18, 5, room);
@@ -291,48 +388,31 @@ void house_walls(const Bytes &pmo, std::vector<ExtraGroup> &out) {
         planks.quad({Vertex{{x - 6.0f, foot - 14.0f, door0}, 0.0f, 0.0f, 0.35f}, Vertex{{x - 6.0f, foot - 14.0f, door1}, 0.0f, 1.16f, 0.35f}, Vertex{{x - 6.0f, foot + 3.0f, door1}, 0.12f, 1.16f, 0.5f}, Vertex{{x - 6.0f, foot + 3.0f, door0}, 0.12f, 0.0f, 0.5f}}, inside);
         wall(planks, {sill, door1, open_x, open_z, level(foot + 4.0f), level(lintel - 2.0f), 140.0f, 148.0f, lintel, day, 90.0f, 2}, yard);
         for (const float y : {60.0f, 160.0f}) beam(planks, {sill + 3.0f, y, door1 - 2.0f}, {open_x - 4.0f, y, open_z - 3.0f}, 16.0f, 0.5f, yard, true, 140.0f, 148.0f);
-        // Snow, rising to a bank, and the mountains over it; no wider than one sees through the
-        // door: the far parts on the left would stand in the game's own window by the bed. There
-        // a bank close by and a fir hide where they begin.
-        Group snow(pmo, 15, 0, room), firs(pmo, 17, 0, room);
-        snow.facing = firs.facing = room;
-        snow.tint = {0.93f, 0.97f, 1.0f};
-        struct Ring { float r, y, light; };
-        static constexpr Ring rings[] = {{0.0f, -24.0f, 1.0f}, {260.0f, -22.0f, 1.0f}, {620.0f, 6.0f, 0.94f}, {1000.0f, 74.0f, 0.86f}, {1500.0f, 112.0f, 0.95f}};
-        static constexpr float ridge[] = {0, 0, 125, 230, 390, 290, 210, 340, 250};
-        constexpr int kParts = 8;
-        const auto out_there = [&](int k, float r, float y) {
-            const float a = kPi * (static_cast<float>(k) / kParts - 0.5f);
-            return Vec{sill - 2.0f + r * std::cos(a), y, yard.z + r * std::sin(a) + (r == 0.0f ? 130.0f * (static_cast<float>(k) / kParts * 2.0f - 1.0f) : 0.0f)};
-        };
-        for (int k = 0; k < kParts; ++k) {
-            for (std::size_t j = 0; j + 1u < (k < 2 ? 3u : std::size(rings)); ++j) {
-                const auto at = [&](int i, const Ring &g) {
-                    const float uneven = g.r == 620.0f && i < 3 ? 90.0f : g.r > 300.0f && i % 2 == 1 ? 16.0f : 0.0f;
-                    return Vertex{out_there(i, g.r, g.y + uneven), 0.02f + 0.045f * static_cast<float>(i), 0.02f + 0.00008f * g.r, g.light};
-                };
-                lay_quad(snow, {at(k, rings[j]), at(k + 1, rings[j]), at(k + 1, rings[j + 1u]), at(k, rings[j + 1u])}, yard);
-            }
-            if (k < 2) continue;
-            const auto rock = [&](int i, bool top) { return Vertex{out_there(i, 1500.0f, top ? ridge[i] : 40.0f), 0.3f * static_cast<float>(i), top ? 0.02f : 0.42f, top ? 0.95f : 0.85f}; };
-            lay_quad(snow, {rock(k, false), rock(k + 1, false), rock(k + 1, true), rock(k, true)}, yard);
-        }
-        struct Fir { float x, z, foot, tall; };
-        static constexpr Fir stand[] = {{3520, 1040, 10, 250}, {3790, 1330, 60, 290}, {3700, 1160, 40, 220}, {3125, 805, 70, 230}, {3380, 1880, 0, 280}, {3560, 1560, 10, 260}};
-        for (const Fir &f : stand) {
-            const float dx = f.x - x, dz = f.z - yard.z, l = std::hypot(dx, dz), w = f.tall * 0.27f;
-            for (const float side : {-1.0f, 1.0f})
-                for (const bool top : {false, true}) {   // the picture has half a fir, in two pieces
-                    const auto at = [&](float s, float h) {
-                        const float out = w * s * side * (top ? 0.48f : 1.0f);
-                        return Vertex{{f.x - dz / l * out, f.foot + f.tall * (top ? 0.45f + 0.55f * h : 0.46f * h), f.z + dx / l * out}, (top ? 0.247f : 0.495f) - (top ? 0.118f : 0.24f) * s, (top ? 0.995f : 0.925f) - (top ? 0.48f : 0.41f) * h, 0.9f};
-                    };
-                    lay_quad(firs, {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f), at(0.0f, 1.0f)}, yard);
-                }
-        }
-        snow.finish(out);
-        firs.finish(out);
     }
+    {   // A plank before the sill: the ground outside does not reach it everywhere.
+        const Vec above{x + 60.0f, 200.0f, 1205.0f};
+        constexpr float top = foot + 2.5f, near_x = x + 22.0f, far_x = x + 72.0f, a = 1108.0f, b = 1350.0f;
+        planks.quad({Vertex{{near_x, top, a}, 0.0f, 0.0f, 0.7f}, Vertex{{near_x, top, b}, 0.0f, 1.6f, 0.7f}, Vertex{{far_x, top, b}, 0.34f, 1.6f, 0.8f}, Vertex{{far_x, top, a}, 0.34f, 0.0f, 0.8f}}, above);
+    }
+    // A dark shell close behind it all. The game's roof and walls do not quite meet
+    // (a slit along the ridge beam, hairlines between the roof's pieces), and over
+    // the cloths of the way to the Kitchen there was sky: found by casting rays from
+    // forty places in the room (2026-12-29).
+    {
+        Group shell(pmo, 18, 5, room);
+        constexpr float west = 1470.0f, east = x + 2.0f, floor = -78.0f, dark = 0.05f;
+        static constexpr float over[][2] = {{470, 345}, {591, 405}, {700, 460}, {801, 515}, {900, 672}, {1026, 876}, {1150, 726}, {1335, 516}, {1562, 406}, {1700, 368}, {1764, 350}};
+        const auto dim_quad = [&](const Vec &a, const Vec &b, const Vec &c, const Vec &d) { shell.quad({Vertex{a, 0, 0, dark}, Vertex{b, 1, 0, dark}, Vertex{c, 1, 1, dark}, Vertex{d, 0, 1, dark}}, inside); };
+        for (std::size_t k = 0; k + 1u < std::size(over); ++k) {
+            const float za = over[k][0], zb = over[k + 1u][0], ya = over[k][1], yb = over[k + 1u][1];
+            dim_quad({west, ya, za}, {east, ya, za}, {east, yb, zb}, {west, yb, zb});
+            dim_quad({west, floor, za}, {west, floor, zb}, {west, yb, zb}, {west, ya, za});
+        }
+        dim_quad({west, floor, 1764.0f}, {east, floor, 1764.0f}, {east, 350.0f, 1764.0f}, {west, 350.0f, 1764.0f});
+        dim_quad({west, floor, 470.0f}, {east, floor, 470.0f}, {east, floor, 1764.0f}, {west, floor, 1764.0f});
+        shell.finish(out);
+    }
+    village_outside(pmo, room, out);
     // The room's own things once more, on the bare wall: its hide between two posts,
     // and a shelf with the jug, a bowl and books from the dresser.
     struct Kept { int mesh; std::uint8_t material; Vec lo, hi; };

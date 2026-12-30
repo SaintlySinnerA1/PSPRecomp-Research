@@ -2037,6 +2037,11 @@ const Dx12FramebufferTarget *find_framebuffer_target(const Dx12GeState &s,
     return found == s.frame_targets.end() ? nullptr : &found->second;
 }
 
+// The target a texture is, if it is one (ge_texture_may_be_target).
+Dx12FramebufferTarget *find_sampled_target(Dx12GeState &s, std::uint32_t texture_address) noexcept {
+    return ge_texture_may_be_target(texture_address) ? find_framebuffer_target(s, texture_address) : nullptr;
+}
+
 void note_framebuffer_logical_extent(Dx12GeState &s, std::uint32_t address,
                                      std::uint32_t width, std::uint32_t height) noexcept {
     address &= 0x001FFFF0u;
@@ -4191,7 +4196,7 @@ void ge_gpu_backend_record_draw(const GeGpuDrawDescriptor &draw) noexcept {
     // be mapped into the correct coordinate space at finish_color_frame().
     if (draw.texture_enabled) {
         const std::uint32_t feedback = draw.texture_address & 0x001FFFF0u;
-        if (Dx12FramebufferTarget *feedback_target = find_framebuffer_target(s, feedback)) {
+        if (Dx12FramebufferTarget *feedback_target = find_sampled_target(s, draw.texture_address)) {
             if (feedback == s.display_framebuffer) {
                 feedback_target->logical_width = kReferenceWidth;
                 feedback_target->logical_height = kReferenceHeight;
@@ -4262,8 +4267,7 @@ bool ge_gpu_backend_texture_needed(GeGpuDrawDescriptor &draw) noexcept {
     Dx12GeState &s = state();
     if (!s.enabled || !draw.texture_enabled || draw.texture_format > 10u ||
         draw.texture_width == 0u || draw.texture_height == 0u) return false;
-    const std::uint32_t feedback_address = draw.texture_address & 0x001FFFF0u;
-    if (find_framebuffer_target(s, feedback_address) != nullptr) {
+    if (find_sampled_target(s, draw.texture_address) != nullptr) {
         ++s.report.texture_cache_hits;
         return false; // native GPU->GPU framebuffer feedback: no CPU decode
     }
@@ -4312,7 +4316,7 @@ bool ge_gpu_backend_texture_signature_needed(const GeGpuDrawDescriptor &draw) no
     Dx12GeState &s = state();
     if (!s.enabled || !draw.texture_enabled || draw.texture_width == 0u || draw.texture_height == 0u)
         return false;
-    if (find_framebuffer_target(s, draw.texture_address) != nullptr)
+    if (find_sampled_target(s, draw.texture_address) != nullptr)
         return false; // framebuffer target already has authoritative content on the GPU
     Dx12Texture *found = find_cached_texture(s, texture_key(draw));
     return found == nullptr || found->last_used_epoch != s.frame_epoch ||
@@ -4321,7 +4325,7 @@ bool ge_gpu_backend_texture_signature_needed(const GeGpuDrawDescriptor &draw) no
 
 bool ge_gpu_backend_is_framebuffer_feedback_texture(const GeGpuDrawDescriptor &draw) noexcept {
     const Dx12GeState &s = state();
-    return s.enabled && draw.texture_enabled &&
+    return s.enabled && draw.texture_enabled && ge_texture_may_be_target(draw.texture_address) &&
            find_framebuffer_target(s, draw.texture_address) != nullptr;
 }
 GeGpuWidescreenHud ge_gpu_backend_widescreen_hud(
@@ -4364,7 +4368,7 @@ bool ge_gpu_backend_adopt_shared_texture(const GeGpuDrawDescriptor &) noexcept {
 bool ge_gpu_backend_texture_available(const GeGpuDrawDescriptor &draw) noexcept {
     Dx12GeState &s = state();
     if (!s.enabled || !draw.texture_enabled) return false;
-    if (const auto *target = find_framebuffer_target(s, draw.texture_address))
+    if (const auto *target = find_sampled_target(s, draw.texture_address))
         return target->color != nullptr;
     Dx12Texture *found = find_cached_texture(s, texture_key(draw));
     if (found == nullptr || !found->image) return false;
@@ -4443,7 +4447,7 @@ void ge_gpu_backend_accumulate_color_triangles(
         }
         const std::uint32_t feedback_address = draw.texture_address & 0x001FFFF0u;
         const bool framebuffer_feedback = draw.texture_enabled &&
-            find_framebuffer_target(s, feedback_address) != nullptr;
+            find_sampled_target(s, draw.texture_address) != nullptr;
         Dx12Batch batch{};
         batch.draw = draw;
         batch.first_vertex = first;
@@ -4531,7 +4535,7 @@ void ge_gpu_backend_accumulate_hardware_triangles(
         const std::uint32_t logical = std::max<std::uint32_t>(1u, transform.logical_prim_batches);
         const std::uint32_t feedback_address = draw.texture_address & 0x001FFFF0u;
         const bool framebuffer_feedback = draw.texture_enabled &&
-            find_framebuffer_target(s, feedback_address) != nullptr;
+            find_sampled_target(s, draw.texture_address) != nullptr;
         Dx12Batch batch{};
         batch.draw = draw;
         batch.first_vertex = first_vertex;
@@ -4635,7 +4639,7 @@ bool ge_gpu_backend_accumulate_hardware_packed_0115(
         const std::uint32_t logical = std::max<std::uint32_t>(1u, transform.logical_prim_batches);
         const std::uint32_t feedback_address = draw.texture_address & 0x001FFFF0u;
         const bool framebuffer_feedback = draw.texture_enabled &&
-            find_framebuffer_target(s, feedback_address) != nullptr;
+            find_sampled_target(s, draw.texture_address) != nullptr;
         Dx12Batch batch{};
         batch.draw = draw;
         batch.first_vertex = first_vertex;
@@ -4755,7 +4759,7 @@ bool ge_gpu_backend_accumulate_hardware_skin(
         const std::uint32_t logical = std::max<std::uint32_t>(1u, transform.logical_prim_batches);
         const std::uint32_t feedback_address = draw.texture_address & 0x001FFFF0u;
         const bool framebuffer_feedback = draw.texture_enabled &&
-            find_framebuffer_target(s, feedback_address) != nullptr;
+            find_sampled_target(s, draw.texture_address) != nullptr;
         Dx12Batch batch{};
         batch.draw = draw;
         batch.first_vertex = first_vertex;

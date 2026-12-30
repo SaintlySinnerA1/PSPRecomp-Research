@@ -93,8 +93,9 @@ void storef(GuestMemory &m, std::uint32_t a, float v) { m.store32(a, std::bit_ca
 // (2 is the village's walk: kept_walk. A hunt has only 49, the crouched one.)
 constexpr int kIdle = 1, kWalk = 2, kRun = 3, kGather = 405, kMine = 415, kNet = 418, kDrink = 406, kDrunk = 407, kCheers = 622;
 constexpr int kReady = 1001, kRunDrawn = 1004;
-// A vblank: the player's run; a walk (the game's own steps are 1.5 long, so they play a little faster); at 4 one becomes the other.
-constexpr float kRunPace = 8.0f, kStroll = 1.9f, kWalkSteps = 1.5f, kBreaksIntoRun = 4.0f;
+// A vblank: the player's run; a walk, as much ground as the motion's planted foot covers (measured on the
+// bones, 2026-12-29; at 1.9 with legs for 1.5 the feet slipped back under them); at 4 one becomes the other.
+constexpr float kRunPace = 8.0f, kStroll = 2.6f, kWalkSteps = 2.6f, kBreaksIntoRun = 4.0f;
 constexpr std::uint32_t kChannels = 0x80u, kChannelStep = 0x14u;   // 64 bytes each: its time at +0x10, what it gains a frame at +0x14 (+0x18: where a motion that repeats begins again)
 constexpr float kPlayStep = 2.0f, kToolStep = 2.2f;   // what it gains when played (0x08864274); with a pickaxe or a net in hand (0x09AA0FCC)
 // What a hunter's motion sounds and looks like, at its moments (hunter), once a frame of the game: the
@@ -499,7 +500,7 @@ void show(psprecomp::Runtime &rt, FieldHunter &h, int area) {
     // The feet go as fast as the hunter does. (Always set: easing into the next motion keeps the last one's step.)
     if (group_on()) {
         const bool feet = h.doing == Do::Leave && h.pace > 0.0f && (h.motion == kWalk || h.motion == kRun);
-        const float by = feet ? std::clamp(h.pace / (h.motion == kWalk ? kWalkSteps : kRunPace), 0.7f, 2.2f) : 1.0f;
+        const float by = feet ? std::clamp(h.pace / (h.motion == kWalk ? kWalkSteps : kRunPace), 0.55f, 2.2f) : 1.0f;
         for (std::uint32_t ch = 0; ch < 2u; ++ch) storef(m, obj + kChannels + ch * 64u + kChannelStep, kPlayStep * by);
     }
     const bool tool = h.motion == kMine || h.motion == kNet;

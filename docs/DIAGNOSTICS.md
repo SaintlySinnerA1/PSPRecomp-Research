@@ -69,6 +69,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_FIELD_GROUP=0` *(MHFU)* | Control: a party that passes runs in a file, not side by side at a walk |
 | `PSPRECOMP_MHFU_VILLAGE_WALL_DUMP=<file>` *(MHFU)* | Pokke's floor and walls, a triangle a line, once the village is up |
 | `PSPRECOMP_MHFU_LANE_DUMP=<file>` *(MHFU, Living World)* | All that is drawn of Pokke, the game's and ours, a triangle a line. With the one above: `profiles/mhfu/tools/open_edges.js` finds drops without a rail |
+| `PSPRECOMP_MOD_MEMORY_SHIFT=<hex bytes>` | Small blocks of the mods' memory begin that much higher. What the mods give the game (textures, objects) lies elsewhere then, as it does with another set of mods: finds faults that hang on an address. |
 | `PSPRECOMP_MHFU_FIELD_SKILL="10,50,95"` *(MHFU)* | How well the hunters in the field read their monster, 0 to 100, in turn, whatever their skill |
 | `PSPRECOMP_MHFU_FIELD_READ=0` *(MHFU)* | Control: they do not read the monster's moves, neither roll nor guard |
 | `PSPRECOMP_MHFU_FIELD_MOVES=1` *(MHFU)* | Each move of a party's monster, when its attacks can hit in it, and where the hunters stood |

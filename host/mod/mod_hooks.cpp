@@ -379,6 +379,18 @@ void remove_all_hooks(psprecomp::Runtime &runtime) {
 }
 
 std::uint32_t mod_alloc(psprecomp::Runtime &runtime, std::uint32_t size) {
+    // PSPRECOMP_MOD_MEMORY_SHIFT=<hex>: all small blocks begin that much higher (for tests: a
+    // fault that depends on an address, such as a texture on a multiple of 2 MB).
+    static const bool shifted = [] {
+        const char *v = std::getenv("PSPRECOMP_MOD_MEMORY_SHIFT");
+        for (std::uint32_t left = v != nullptr ? static_cast<std::uint32_t>(std::strtoul(v, nullptr, 16)) & ~15u : 0u; left != 0u;) {
+            const std::uint32_t part = std::min(left, 0x40000u);
+            if (g_heap.take(part) == 0u) break;
+            left -= part;
+        }
+        return v != nullptr;
+    }();
+    (void)shifted;
     const std::uint32_t address = g_heap.take(size);
     if (address == 0u) return 0u;
     for (std::uint32_t i = 0, n = ModHeap::rounded(size); i < n; i += 4u) runtime.memory().store32(address + i, 0u);

@@ -378,8 +378,8 @@ void motion_sweep(psprecomp::Runtime &rt, std::uint64_t vblank) {
 // or 1, never leaves its first step), but their animations come from the
 // lobby pack: people play a pair at once (channel 0 from an even group,
 // channel 1 the same index + 100). Motion 2 (+102) is a plain walk whose root
-// motion moves the villager itself, about 1.5 units a vblank the way it faces
-// (vmc2 against vmc620). So the mod steers: each vblank it turns the villager
+// motion moves the villager itself, about 2.8 units a vblank the way it faces
+// (5.6 to 5.9 a frame of the game, measured on 2026-12-29). So the mod steers: each vblank it turns the villager
 // (+0x1F4, u16, 0x10000 a turn) toward its next point, puts it on the floor and
 // keeps the game's copies of its position in step; at a point it stands for a
 // while in the motion the game gave it.
@@ -628,8 +628,9 @@ std::uint32_t talk_target(GuestMemory &m) {
     return in_ram(hunter) ? m.load32(hunter + 0x2F4u) : 0u;
 }
 constexpr int kOwnVillage = 16, kOwnHall = 8;   // the records from here on are ours: the game has as many
-constexpr float kRootSpeed = 1.5f;  // motion 2's root motion a vblank (vmc2)
+constexpr float kRootSpeed = 2.7f;  // motion 2's root motion a vblank: 5.6 to 5.9 a frame of the game, and its feet cover as much (2026-12-29)
 constexpr float kRunSpeed = 3.0f;   // motion 3 (a run), when the game does not animate it
+constexpr int kFrameAtMost = 4;     // vblanks one frame of the game takes, at most
 constexpr std::uint32_t kMotionWalk = 2u, kMotionRun = 3u;
 
 std::uint64_t g_vblank = 0u;
@@ -710,6 +711,7 @@ struct Actor {
     int stalled = 0;
     float last_x = 0.0f, last_z = 0.0f;
     bool moved = false;
+    int still = 0;   // vblanks since the game last moved it
     bool talking = false;          // to the hunter
     float lane = -1.0f;            // walks this far to one side of the way (-1: not drawn yet)
     bool claimed = false;          // standing at, or walking to, claim_x, claim_z
@@ -2763,10 +2765,13 @@ void run_actor(psprecomp::Runtime &rt, Actor &a) {
         turn_toward(m, npc, want, static_cast<int>(static_cast<float>(kWalkTurn) * boost));
         // The walk's root motion moves it the way it faces, but only while
         // the game animates it: far from the hunter (about 1800 on, vhunt8g)
-        // the game stops, so when it has not moved since the last vblank the
-        // mod moves it.
+        // the game stops, so when it has not moved it for some vblanks the mod
+        // does. (Some: the game's frame is two vblanks, now and then more. The
+        // mod used to add its own step between any two, and people near the
+        // hunter slid along a third faster than their feet.)
         float step = 0.0f;
-        if (a.moved && std::fabs(x - a.last_x) + std::fabs(z - a.last_z) < 0.3f) step = t.run ? kRunSpeed : kRootSpeed;
+        a.still = a.moved && std::fabs(x - a.last_x) + std::fabs(z - a.last_z) < 0.3f ? a.still + 1 : 0;
+        if (a.still > kFrameAtMost) step = t.run ? kRunSpeed : kRootSpeed;
         const float f = static_cast<float>(m.load16(npc + kNpcFacing)) * (3.14159265f / 32768.0f);
         float nx = x + std::sin(f) * step, nz = z + std::cos(f) * step;
         if (round_tables()) out_of_table(scene_of(a.key), 15.0f, 22.0f, nx, nz);
@@ -3397,7 +3402,7 @@ constexpr float kTouch = 56.0f;        // a body in armour is about 50 across
 constexpr float kTouchFelyne = 42.0f;
 constexpr std::uint32_t kFelyneClass = 2u;   // +0x1E8
 std::map<std::uint32_t, std::array<float, 2>> g_felyne_at;   // where each was, to see it walk
-constexpr float kPushMax = 4.0f;       // a vblank: a walk is 1.5, a run 3
+constexpr float kPushMax = 6.0f;       // a vblank: two who walk share it, and each walks 2.8
 constexpr std::uint32_t kWallHitsPointer = 0x09D19A90u;
 int g_pushes = 0;
 float g_nearest = 1e9f;                // the nearest two came, over the cost line's window

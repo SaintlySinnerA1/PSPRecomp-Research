@@ -21,6 +21,15 @@ inline constexpr std::uint32_t kGeDrawMark = 0x4D4600u;
 // The mark of draws that are left out of the picture.
 inline constexpr std::uint32_t kGeDrawLeftOut = 0xFFu;
 
+// Whether a texture can be a picture drawn before. Those are known by their place
+// in the 2 MB of video memory; a texture in main memory at a multiple of 2 MB
+// (0x0B800000) has the same low bits as the screen and is none.
+constexpr bool ge_texture_may_be_target(std::uint32_t texture_address) noexcept {
+    return (texture_address & 0x0FFFFFFFu) < 0x08000000u;
+}
+static_assert(ge_texture_may_be_target(0x04088000u) && ge_texture_may_be_target(0x00044000u) && ge_texture_may_be_target(0x44000000u));
+static_assert(!ge_texture_may_be_target(0x0B800000u) && !ge_texture_may_be_target(0x08800000u) && !ge_texture_may_be_target(0x4B800000u));
+
 struct GeGpuDrawDescriptor {
     std::uint32_t primitive{};
     std::uint32_t vertex_count{};
