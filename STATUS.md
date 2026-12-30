@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-28*
+*Last updated: 2026-12-30*
 
 ---
 
@@ -397,7 +397,7 @@ Forest too, `field_hypnoc`, `field_narga`, `field_great_night`), roaming without
 Issues and Discussions are open on the public repository (2026-12-18).
 AGENTS.md "Community submissions" says how to check them at the start of
 each session; they are suggestions, not commitments.
-- **Last checked:** 2026-12-25. No issues or pull requests updated since
+- **Last checked:** 2026-12-30. No issues or pull requests updated since
   the previous check and no discussions.
 - **Waiting on the owner:** none.
 
@@ -423,6 +423,18 @@ each session; they are suggestions, not commitments.
   small and are listed in [docs/evidence](docs/evidence/README.md).
 
 ## Log (newest first, about two weeks)
+
+- **2026-12-30** Hunters fish: a party may stop at a lake near its way. Two cast
+  their lines side by side and the third keeps watch (`field_fishing`). When one
+  of them is struck and runs, the others drop what they do and run too.
+
+- **2026-12-29** From the owner's look at the trailer: a hunter without legs in the
+  Guild Hall (a texture in main memory taken for the screen, in the shared
+  renderer), the village outside the hunter's house, feet that hold the ground,
+  and room for each at a plant. Before that, the same day: hunters answer a roar
+  as the player does, walk as a group, and stop to gather, mine and net on
+  their way; more guard rails; lost packs on seven maps. The clips were
+  filmed again with the names of the places.
 
 - **2026-12-28** The trailer and the clips were filmed again, as the owner asked:
   the player is not in the trailer (`PSPRECOMP_MHFU_HIDE_PLAYER=1`), the people

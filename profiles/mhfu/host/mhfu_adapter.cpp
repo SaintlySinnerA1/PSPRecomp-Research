@@ -484,6 +484,7 @@ public:
             l.game_type = m.aot_load16(r + 2u);
             l.position = {f(r + 4u), f(r + 8u), f(r + 12u)};
             l.radius = f(r + 16u);
+            l.facing = static_cast<float>(m.aot_load16(r + 20u)) * 6.2831853f / 65536.0f;
             out.push_back(l);
         }
         std::uint32_t exits = m.aot_load32(table + 48u);

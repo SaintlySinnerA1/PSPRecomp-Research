@@ -3,6 +3,7 @@
 #include "mhfu_field.hpp"
 
 #include "mhfu_bodies.hpp"
+#include "mhfu_fishing.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_maps.hpp"
 #include "mhfu_answers.hpp"
@@ -106,6 +107,7 @@ constexpr std::uint32_t kMotionHeard = 0x09C48C78u, kObjMoments = 0x7F4u;
 // The sparks and chips where a pickaxe lands: (place, 7, facing), 120 before the hunter, when the motion is at 48.
 constexpr std::uint32_t kSparks = 0x09C59358u;
 constexpr float kPickLands = 48.0f, kPickReach = 120.0f;
+constexpr int kWaitsFor = 2400;   // the others, while one fishes
 constexpr int kGatherFor = 248, kMineFor = 148, kNetFor = 168, kDrinkFor = 82, kDrunkFor = 130;   // as the player's potion (402 is a meal, and the hand on the belly)
 
 struct Swing { int motion, length; };
@@ -306,6 +308,7 @@ struct FieldHunter {
     int below = 0;                // waits below a ledge that another climbs
     bool catches_up = false;
     int gathers = 0;              // Gather: with this motion
+    Fishing line;                 // ... and that with a rod
     float heard = -1.0f;          // the motion's time when its sounds were last asked for
     int told_motion = 0;          // (the log's)
     int safe = 0;                 // no blow touches it for so long
@@ -506,8 +509,8 @@ void show(psprecomp::Runtime &rt, FieldHunter &h, int area) {
     const bool tool = h.motion == kMine || h.motion == kNet;
     if (!tool && loadf(m, obj + kChannels + kChannelStep) == kToolStep)
         for (std::uint32_t ch = 0; ch < 2u; ++ch) storef(m, obj + kChannels + ch * 64u + kChannelStep, kPlayStep);
-    if (tool) {
-        for (std::uint32_t ch = 0; ch < 2u; ++ch) storef(m, obj + kChannels + ch * 64u + kChannelStep, kToolStep);
+    if (tool || (with_rod(h.motion) && h.motion != kLineOut)) {
+        for (std::uint32_t ch = 0; tool && ch < 2u; ++ch) storef(m, obj + kChannels + ch * 64u + kChannelStep, kToolStep);
         if (const float now = loadf(m, obj + kChannels + 0x10u); now != h.heard && rt.function_at(kMotionHeard) != nullptr && m.load32(kMotionHeard) == 0x27BDFFF0u) {
             const bool lands = h.motion == kMine && h.heard < kPickLands && now >= kPickLands;
             h.heard = now;
@@ -986,6 +989,7 @@ void build_bodies(psprecomp::Runtime &rt, Guild &g, int map) {
 }
 
 void away(GuestMemory &m, FieldHunter &h) {
+    fishing_ends(m, h.body.obj, h.line);
     if (h.doing != Do::Away) unlink_body(m, h.body.obj);
     h.doing = Do::Away;
     h.in_hand = false;
@@ -1003,6 +1007,7 @@ void quest_over(GuestMemory &m) {
         for (const PartyHere &p : g_parties) guild_release(*g, p.party);
     if (!g_here.empty()) std::fprintf(stderr, "[field] the quest is over: %zu bodies freed\n", g_here.size());
     for (FieldHunter &h : g_here) {
+        h.line = Fishing{};   // the game has cleared its floats away by now, and its list with them
         away(m, h);
         for (const std::uint32_t at : h.body.memory) vcs::mod::mod_free(at);
     }
@@ -1387,7 +1392,35 @@ bool danger(const GuestMemory &m, const WorldFrame &f) {
 // Nobody chases them: the party stops at one or two plants by the way, all of
 // them round it, and goes on together. What they find is not counted, and the player's plants stay whole.
 // PSPRECOMP_MHFU_FIELD_STOPS=0 (the control): straight through.
-void look_about(const GuestMemory &m, int area, FieldHunter &h, int nth) {
+// PSPRECOMP_MHFU_FIELD_FISH=0 (the control): no water, only plants, ore and insects. 2 (test): however far it is, and nothing else.
+constexpr float kLookAhead = 300.0f;
+// Where the nth of them stands to fish at a spot: as near the water as one can walk, side by side,
+// all turned the way the game turns the player there (the float goes some 300 to 450 that way).
+// `from` there, and from there to `out`: a lake may lie below a ledge nobody climbs back up.
+bool shore(int area, const host::Landmark &spot, int nth, const host::Vec3 &from, const host::Vec3 &out, host::Vec3 &on) {
+    std::vector<host::Vec3> path;
+    // Walls the grid does not know hold the player back from the middle of these two.
+    const float behind = by_day(area) == 144 ? 180.0f : by_day(area) == 154 ? 270.0f : 0.0f;
+    int failed = 0;
+    const float dx = std::sin(spot.facing), dz = std::cos(spot.facing), side = nth == 0 ? 0.0f : nth % 2 != 0 ? 150.0f : -150.0f;
+    for (float back = behind; back * back + side * side < spot.radius * spot.radius; back += 30.0f) {
+        const float x = spot.position.x - dx * back + dz * side, z = spot.position.z - dz * back - dx * side;
+        if (!g_ground.grid.snap({x, spot.position.y, z}, 25.0f, on) || std::fabs(on.y - spot.position.y) > 52.0f) continue;   // (the game asks for 50, and one shore lies just at that)
+        if (std::hypot(on.x - spot.position.x, on.z - spot.position.z) > spot.radius) continue;
+        if (!g_ground.grid.find_path(on, out, path)) continue;   // (from there first: out on the water that is soon answered)
+        if (g_ground.grid.find_path(from, on, path)) return true;
+        if (++failed == 3) return false;   // (each of these went through all the ground there is)
+    }
+    return false;
+}
+std::vector<host::Landmark> waters(const WorldFrame &f) {
+    static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_FISH"); return v != nullptr && *v == '0'; }();
+    std::vector<host::Landmark> marks;
+    if (off || f.landmarks == nullptr || f.area == 50 || !f.landmarks(marks)) return {};   // (50, the desert by night: a floor lies over that lake)
+    std::erase_if(marks, [](const host::Landmark &l) { return l.kind != host::Landmark::Kind::Spot || l.game_type != kFishingSpot; });
+    return marks;
+}
+void look_about(const GuestMemory &m, const WorldFrame &f, FieldHunter &h, int nth) {
     static const bool off = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_STOPS"); return v != nullptr && *v == '0'; }();
     h.stops.clear();
     if (off) return;
@@ -1396,17 +1429,28 @@ void look_about(const GuestMemory &m, int area, FieldHunter &h, int nth) {
     const auto both_ways = [&](const host::Vec3 &a, const host::Vec3 &b) { return leads(a, b) && leads(b, a); };
     // Each a place of its own round it, looking at it.
     const auto beside = [&](const host::Vec3 &plant, const host::Vec3 &look, int motion) {
-        const bool tool = motion != kGather;   // a pickaxe lands 120 before the hunter: so far from the ore itself, not from the floor by it
+        // Two of them fish; the look tells which way. A third keeps watch.
+        const bool fishes = motion == kCast;
+        if (fishes && nth < 2) {
+            for (const host::Landmark &spot : waters(f)) {
+                host::Vec3 on{};
+                if (std::hypot(spot.position.x - plant.x, spot.position.z - plant.z) > spot.radius + 1.0f || !shore(f.area, spot, nth, plant, plant, on)) continue;
+                h.stops.push_back({on, plant, {on.x + std::sin(spot.facing) * kLookAhead, on.y, on.z + std::cos(spot.facing) * kLookAhead}, motion});
+                return;
+            }
+        }
+        const bool tool = motion != kGather && !fishes;   // a pickaxe lands 120 before the hunter: so far from the ore itself, not from the floor by it
         const host::Vec3 round = tool ? look : plant;
         const float way = std::atan2(h.x - round.x, h.z - round.z);
         // (who kneels needs 140 to the next, or they are inside each other; the last two rings are for who only watches)
         for (const float far : {tool ? 150.0f : 125.0f, tool ? 125.0f : 90.0f, tool ? 180.0f : 60.0f, 240.0f, 320.0f})
         for (const float turn : {0.0f, 0.12f, -0.12f, 0.24f, -0.24f, 0.4f}) {
             const bool watches = far > 200.0f;
-            if (watches ? nth == 0 : !tool && far < 80.0f && nth > 0) continue;
+            if (watches ? nth == 0 : fishes || (!tool && far < 80.0f && nth > 0)) continue;
             const float a = way + (static_cast<float>((nth + 1) / 2) * (nth % 2 != 0 ? 0.25f : -0.25f) + turn) * kTurn;
             host::Vec3 on{};
             if (!g_ground.grid.snap({round.x + std::sin(a) * far, plant.y, round.z + std::cos(a) * far}, 40.0f, on) || std::fabs(on.y - plant.y) > 120.0f || !both_ways(plant, on)) continue;
+            if (fishes && ((on.x - plant.x) * (look.x - plant.x) + (on.z - plant.z) * (look.z - plant.z)) / kLookAhead > 60.0f) continue;   // not out before the lines
             if (std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && std::any_of(o.stops.begin(), o.stops.end(), [&](const FieldHunter::Stop &s) { return std::hypot(s.place.x - on.x, s.place.z - on.z) < (tool ? 130.0f : 140.0f); }); })) continue;
             if (watches) h.stops.push_back({on, plant, {2.0f * on.x - plant.x, on.y, 2.0f * on.z - plant.z}, kIdle});   // no room at it: it keeps watch, its back to them
             else h.stops.push_back({on, plant, look, motion});
@@ -1425,7 +1469,17 @@ void look_about(const GuestMemory &m, int area, FieldHunter &h, int nth) {
     const float whole = std::hypot(h.to_x - h.x, h.to_z - h.z);
     struct Near { float first; host::Vec3 second, look; int motion; };
     std::vector<Near> near;   // by how much further it is
-    for (const auto &[p, motion] : plants_in(m, area)) {
+    const host::Vec3 start_at{h.x, h.y, h.z};
+    static const bool any = [] { const char *v = std::getenv("PSPRECOMP_MHFU_FIELD_FISH"); return v != nullptr && *v == '2'; }();
+    for (const host::Landmark &spot : waters(f)) {
+        host::Vec3 on{};
+        const float more = std::hypot(spot.position.x - h.x, spot.position.z - h.z) + std::hypot(h.to_x - spot.position.x, h.to_z - spot.position.z) - whole;
+        if ((more > 3500.0f && !any) || !shore(f.area, spot, 0, start_at, {h.to_x, h.to_y, h.to_z}, on)) continue;
+        near.push_back({more - 1000.0f, on, {on.x + std::sin(spot.facing) * kLookAhead, on.y, on.z + std::cos(spot.facing) * kLookAhead}, kCast});   // (rather than one more plant)
+        break;
+    }
+    for (const auto &[p, motion] : plants_in(m, f.area)) {
+        if (any) break;
         host::Vec3 on{};
         const float more = std::hypot(p.x - h.x, p.z - h.z) + std::hypot(h.to_x - p.x, h.to_z - p.z) - whole;
         if (more > 3500.0f || !g_ground.grid.snap(p, 150.0f, on) || std::fabs(on.y - p.y) > 150.0f) continue;
@@ -1434,11 +1488,14 @@ void look_about(const GuestMemory &m, int area, FieldHunter &h, int nth) {
     }
     std::sort(near.begin(), near.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
     // Only what one can walk to, and on from to the way out.
-    const host::Vec3 here{h.x, h.y, h.z}, out{h.to_x, h.to_y, h.to_z};
+    const host::Vec3 &here = start_at, out{h.to_x, h.to_y, h.to_z};
     const std::size_t most = static_cast<std::size_t>(between(1, 2));
     std::size_t kept = 0;
     for (std::size_t k = 0; k < near.size() && kept < most; ++k)
         if (leads(here, near[k].second) && leads(near[k].second, out)) std::swap(near[kept++], near[k]);
+    static const bool log = std::getenv("PSPRECOMP_MHFU_FIELD_LOG") != nullptr;
+    for (std::size_t k = 0; log && k < near.size(); ++k)
+        std::fprintf(stderr, "[field] by their way: %d at (%.0f, %.0f), %.0f further%s\n", near[k].motion, near[k].second.x, near[k].second.z, near[k].first, k < kept ? ", they stop there" : "");
     near.resize(kept);
     std::sort(near.begin(), near.end(), [&](const auto &a, const auto &b) { return std::hypot(a.second.x - h.x, a.second.z - h.z) < std::hypot(b.second.x - h.x, b.second.z - h.z); });
     if (near.size() == 2 && !leads(near[0].second, near[1].second)) near.pop_back();
@@ -1880,6 +1937,11 @@ bool react(const GuestMemory &m, FieldHunter &h, const PartyHere &here) {
     return true;
 }
 
+// One of its party was struck and runs, and this one has not taken fright yet.
+bool others_run(const FieldHunter &h) {
+    return group_on() && h.calm && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.party == h.party && o.doing == Do::Leave && !o.calm && o.stops.empty() && o.t > 20; });
+}
+
 void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) {
     GuestMemory &m = rt.memory();
     ++h.t;
@@ -2109,25 +2171,39 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             break;
         case Do::Gather: {   // as the player: again after a third of a second
             if (danger(m, f)) { h.stops.clear(); h.picks = 0; start(h, Do::Leave); break; }
-            const int takes = h.gathers == kMine ? kMineFor : h.gathers == kNet ? kNetFor : kGatherFor;
+            if (others_run(h)) {   // nobody stays behind with a line in the water
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d leaves it and runs with the others\n", g_vblank, h.guild);
+                h.stops.clear();
+                h.picks = 0;
+                h.calm = false;
+                start(h, Do::Leave);
+                break;
+            }
+            if (h.line.on) {
+                if (const int to = fishing_goes_on(rt, h.body.obj, h.line, h.motion, h.guild, g_vblank); to != 0) { h.motion = to; break; }
+                h.motion = kIdle;
+            }
+            const int takes = h.gathers == kCast ? 0 : h.gathers == kMine ? kMineFor : h.gathers == kNet ? kNetFor : kGatherFor;
             if (h.t == takes) h.motion = kIdle;
             if (h.t < takes + 22) break;
             if (h.picks > 1) { --h.picks; start(h, Do::Gather); play(h, h.gathers); break; }
             h.picks = 0;
             // The others are not done yet, or on their way here: it waits for them.
-            if (h.t < 1500 && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.party == h.party && ((o.doing == Do::Gather && o.picks > 0) || (o.doing == Do::Leave && o.stops.size() > h.stops.size())); })) break;
+            if (h.t < kWaitsFor && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.party == h.party && ((o.doing == Do::Gather && o.picks > 0) || (o.doing == Do::Leave && o.stops.size() > h.stops.size())); })) break;
             start(h, Do::Leave);
             break;
         }
         case Do::Leave:
             if (weapon(h, false, Do::Leave)) break;
+            if (group_on() && here->crossing && !h.calm && h.t > 600 && !danger(m, f)) h.calm = true;   // the fright is over
             if ((!h.stops.empty() || h.calm) && danger(m, f)) { h.stops.clear(); h.calm = false; if (group_on()) { h.t = 0; h.path_age = 1000; } }
+            if (!h.stops.empty() && others_run(h)) { h.stops.clear(); h.calm = false; h.t = 0; h.path_age = 1000; }
             if (group_on()) {
                 if (h.below > 0) { --h.below; h.motion = kIdle; break; }
                 h.heading = turned(h.heading, h.facing, h.t < 60 ? 0.15f : 0.03f);
                 FieldHunter &first = first_of(h);
                 // The others are at a plant it had no room at: it waits by them.
-                if (h.stops.empty() && h.calm && h.wait < 1500 && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.party == h.party && o.doing == Do::Gather && std::hypot(o.x - h.x, o.z - h.z) < 700.0f; })) {
+                if (h.stops.empty() && h.calm && h.wait < kWaitsFor && std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.party == h.party && o.doing == Do::Gather && std::hypot(o.x - h.x, o.z - h.z) < 700.0f; })) {
                     ++h.wait;
                     h.motion = kIdle;
                     break;
@@ -2149,6 +2225,21 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
             if (!h.stops.empty()) {
                 const FieldHunter::Stop s = h.stops.front();
                 if (h.lost > 5 || h.t > (group_on() ? 3600 : 1500)) { h.stops.erase(h.stops.begin()); h.lost = 0; h.t = 0; h.path_age = 1000; break; }   // no way there
+                if (s.motion == kCast && std::hypot(s.place.x - h.x, s.place.z - h.z) < 90.0f) {
+                    // Somebody is there already, the player or another hunter: it looks on.
+                    const auto on_it = [&](float x, float z) { return std::hypot(x - s.place.x, z - s.place.z) < 80.0f; };
+                    if (on_it(loadf(m, f.hunter + 0x80u), loadf(m, f.hunter + 0x88u)) ||
+                        std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && o.doing == Do::Gather && on_it(o.x, o.z); })) {
+                        h.stops.erase(h.stops.begin());
+                        h.picks = 1;
+                        h.gathers = kIdle;
+                        h.facing = std::atan2(s.look.x - h.x, s.look.z - h.z);
+                        std::fprintf(stderr, "[field] vblank %lld: hunter %d finds its place at the water taken\n", g_vblank, h.guild);
+                        start(h, Do::Gather);
+                        h.motion = kIdle;
+                        break;
+                    }
+                }
                 if (!go(h, s.place.x, s.place.y, s.place.z, 40.0f)) break;   // (a path ends within 30)
                 if (const float dx = s.place.x - h.x, dz = s.place.z - h.z, d = std::hypot(dx, dz); d > 6.0f && s.motion != kIdle) {   // the last steps too, or two kneel in one place
                     const float step = std::min(h.pace, d);
@@ -2159,14 +2250,15 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
                     break;
                 }
                 h.stops.erase(h.stops.begin());
-                if (std::hypot(s.plant.x - s.place.x, s.plant.z - s.place.z) < 1.0f) break;   // no room round it: only passes
-                h.picks = s.motion == kIdle ? 1 : between(1, 3);
+                if (s.motion != kCast && std::hypot(s.plant.x - s.place.x, s.plant.z - s.place.z) < 1.0f) break;   // no room round it: only passes
+                h.picks = s.motion == kIdle || s.motion == kCast ? 1 : between(1, 3);
                 h.facing = std::atan2(s.look.x - h.x, s.look.z - h.z);
                 h.gathers = s.motion;
-                std::fprintf(stderr, "[field] vblank %lld: hunter %d %s at (%.0f, %.0f), %d times\n", g_vblank, h.guild, s.motion == kMine ? "mines" : s.motion == kNet ? "swings a net" : s.motion == kIdle ? "keeps watch" : "gathers", s.plant.x, s.plant.z, h.picks);
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d %s at (%.0f, %.0f), %d times\n", g_vblank, h.guild, s.motion == kMine ? "mines" : s.motion == kNet ? "swings a net" : s.motion == kIdle ? "keeps watch" : s.motion == kCast ? "fishes" : "gathers", s.plant.x, s.plant.z, h.picks);
                 start(h, Do::Gather);
                 if (s.motion == kIdle) h.motion = kIdle;
                 else play(h, s.motion);
+                if (s.motion == kCast) fishing_starts(m, h.body.obj, h.line, between(700, 1200));
                 break;
             }
             if (h.t > (group_on() && h.calm ? 6000 : 1800) || h.lost > 5 || go(h, h.to_x, h.to_y, h.to_z, 80.0f)) away(m, h);
@@ -2227,7 +2319,7 @@ void on_and_off(GuestMemory &m, const WorldFrame &f, Guild &g) {
                 const float room = 60.0f + (here.crossing ? 150.0f : 90.0f) * static_cast<float>(shown);
                 if (!(!walked_in && place_near(h, loadf(m, here.monster + kObjAt), loadf(m, here.monster + kObjAt + 4u), loadf(m, here.monster + kObjAt + 8u), 450.0f)) &&
                     !(has_door && place_near(h, door.x, door.y, door.z, room))) { h.doing = Do::Away; return; }
-                if (here.crossing) { leave(f, h, next, true); if (!danger(m, f)) look_about(m, f.area, h, shown); }
+                if (here.crossing) { leave(f, h, next, true); if (!danger(m, f)) look_about(m, f, h, shown); }
                 h.blow_at = g_vblank;
                 h.safe = 60;
                 h.in_hand = !walked_in && !here.crossing;   // in the middle of it, or only coming
@@ -2744,6 +2836,7 @@ void field_vblank(psprecomp::Runtime &rt, const WorldFrame &f) {
         }
         aim_shots(m);
         for (FieldHunter &h : g_here) act(rt, f, h, *g);
+        for (FieldHunter &h : g_here) if (h.line.on && h.doing != Do::Gather) fishing_ends(m, h.body.obj, h.line);   // hit, or a monster has come
         keep_apart(m, f.hunter);
     }
     for (FieldHunter &h : g_here) if (h.doing != Do::Away) show(rt, h, f.area);

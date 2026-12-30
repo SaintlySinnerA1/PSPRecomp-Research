@@ -108,6 +108,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_GUILD_MORE=0` *(MHFU)* | The guild as it was before 2026-12-26: six monsters, each on its first map. Scenes that need what a seed used to give set it |
 | `PSPRECOMP_MHFU_FIELD_ANSWERS=0` *(MHFU)* | Control: every attack that touches a hunter in the field is a wound, a roar or the wind of wings too, as before 2026-12-29 |
 | `PSPRECOMP_MHFU_FIELD_STOPS=0` *(MHFU)* | Control: a party that only passes goes straight through, without a stop at a plant |
+| `PSPRECOMP_MHFU_FIELD_FISH=0` *(MHFU)* | Control: nobody fishes. `2` (test): they go to the lake of the area however far it is, and stop at nothing else |
 | `PSPRECOMP_MHFU_PLAYER_ACT="V:group,action;..."` *(MHFU)* | Test: the player's hunter does that action of the game's at vblank V of the quest (a roar, wind, a throw), to time its motions |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |

@@ -2766,6 +2766,22 @@
             TimeoutMin = 15
         },
         @{
+            # A party stops at a plant and then at the lake of the Snowy Mountains: two of them
+            # fish side by side, the third keeps watch. Whether a fish bites is chance.
+            # Control: PSPRECOMP_MHFU_FIELD_FISH=0 (they take the plant and go on).
+            Name     = 'field_fishing'
+            Stop     = 17300
+            FromSave = 'save_trained'
+            Script   = '@elderquest_buttons.txt'
+            Walk     = '@fishing_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_LANE = '0'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_GUILD_SEED = '7'; PSPRECOMP_MHFU_FIELD_PARTY = '0,99,1000,4'; PSPRECOMP_MHFU_FIELD_LOG = '60'; PSPRECOMP_MHFU_PACKS = '0' }
+            ShotAt   = @(16300)
+            Expect   = @('hunter 1 gathers at', 'hunter 1 fishes at', 'hunter 2 fishes at', "hunter 1's float lies on the water", "hunter 2's float lies on the water", 'hunter 1 (lands item|pulls the line in)', 'hunter 2 (lands item|pulls the line in)', 'hunter 3 keeps watch')
+            Forbid   = @('has no float', 'has no motion', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 15
+        },
+        @{
             # A party that only passes (its Congalala is not on this quest) comes in at one exit
             # and walks through the area to another. Control: the build before, where
             # they were gone after 12 vblanks when both were the same exit, or stood still.

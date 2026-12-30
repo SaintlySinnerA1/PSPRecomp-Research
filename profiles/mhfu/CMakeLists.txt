@@ -86,6 +86,7 @@ psprecomp_add_game(
         host/mhfu_draw_room.cpp  # more room for the game's drawing commands
         mods/living_world/mhfu_ecology.cpp    # what changes in its regions meanwhile
         mods/living_world/mhfu_village.cpp    # Lively Pokke (villager scripts)
+        mods/living_world/mhfu_fishing.cpp    # a hunter of ours with a rod
         mods/living_world/mhfu_bodies.cpp     # hunter bodies in real armour, for the village and the field
         mods/living_world/mhfu_field.cpp      # the village's hunters, met on a quest
         mods/living_world/mhfu_moves.cpp      # what they learn of the monsters' moves

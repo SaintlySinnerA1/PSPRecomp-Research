@@ -1,6 +1,7 @@
 // Hunter bodies of our own. See mhfu_bodies.hpp.
 
 #include "mhfu_bodies.hpp"
+#include "mhfu_fishing.hpp"
 
 #include "mhfu_guild.hpp"
 #include "psprecomp/guest_memory.hpp"
@@ -41,7 +42,7 @@ constexpr std::uint32_t kClearModel = 0x088626E4u;    // (object)
 // hunter does; the player's on a quest puts it by +0x7F2: 0 and 1 in the hand,
 // 2 on the back. These three are in game_task, there only on a quest.
 constexpr std::uint32_t kCoreWeaponDraw = 0x088D3F68u, kQuestWeaponDraw = 0x09A933C0u;   // (object)
-constexpr std::uint32_t kToolDraw = 0x088D168Cu;   // (hunter): what its motion (+0x324) has in the hand: 415 a pickaxe, 418 a net
+constexpr std::uint32_t kToolDraw = 0x088D168Cu;   // (hunter): what its motion (+0x324) has in the hand: 415 a pickaxe, 418 a net, 804 to 809 a rod
 constexpr std::uint32_t kWeaponPlace = 0x09A92228u;    // (object, 0): for +0x7F2, by its motion
 constexpr std::uint32_t kWeaponState = 0x09A70598u;    // (object, place): +0x612, of the weapon's own parts
 constexpr std::uint32_t kObjRest = 0x7F4u, kObjPlace = 0x7F2u, kObjAct = 0x298u;   // act: u8 what sort (1 an attack), u8 which
@@ -553,7 +554,7 @@ bool install_body_hooks(psprecomp::Runtime &rt) {
             const std::uint32_t obj = ctx.gpr[4];
             if (obj < kModMemory || r.memory().load32(obj + kObjMotions) == 0u || !quest_weapons(r)) { draw(r, ctx); return; }
             // The game draws a tool for its own hunters only: here for ours, with the weapon.
-            if (const int motion = r.memory().load16(obj + 0x324u); motion == 415 || motion == 418) {
+            if (const int motion = r.memory().load16(obj + 0x324u); motion == 415 || motion == 418 || with_rod(motion)) {
                 psprecomp::AllegrexContext *const base = vcs::host_call_base();
                 vcs::set_host_call_base(&ctx);
                 call_game(r, kToolDraw, {obj});

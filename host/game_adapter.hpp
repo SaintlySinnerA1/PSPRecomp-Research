@@ -108,6 +108,7 @@ struct Landmark {
     std::int32_t to_area{-1};      // exits
     Vec3 arrival;                  // exits
     std::uint32_t game_type{};     // spots: the game's own type number
+    float facing{};                // spots: which way one is turned there, radians (0 is +z, a quarter +x)
 };
 
 struct CameraState {
