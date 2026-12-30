@@ -7192,3 +7192,39 @@ Regression `field_back` (in, plants, insects, out the same way).
 - **Found by a second reading, not by the tests:** the next one was picked by its flat distance, so one on top of a cliff would have had them put up there at once (`climb`, meant for a large monster's perch). They take only one that somebody can walk to within 1600, and back from (a drop is a way down only), and let go of one they cannot follow. And after a fight those already at a plant had one stop less than those still on their way, so the party could part: all go on to the same stop.
 
 Regression `field_small` (struck, felled, on to the lake).
+
+## The equipment box, the sets and the smithy's info with the mouse (2026-12-30)
+
+- **The item grid went deaf to the pointer once somebody had been at the equipment.** Its cursor was read as a word;
+  the equipment's cursor is the upper half of it. Both are halfwords: 0x09B1A988 the items, 0x09B1A98A the equipment.
+  The step after them (0x09B1A980) also keeps a 1 in its top byte from the first change of gear on, so three bytes of it count.
+- **The box's screens** share one block, 0x09B1A948. +0x30 says which: 1 items, 2 equipment, bit 4 the sets (with 2 beside it only
+  until the first step back: "6 is the sets" was wrong), bit 8 a piece's info beside the list. +0x36 is the line of the box's menu. +0x37 for the sets: 1 put one on, 2 change one, 3 keep what is worn. +0x3A is the step. +0x47 Yes (0) or No,
+  +0x5D the skills are up, +0x7F the set, +0x80 the part (6 is "Register"), +0x82 the row of its list, seven to a page.
+- **How long that list is** the game keeps nowhere: 0x09AEA658 counts the box's pieces of that kind each time, and so do we,
+  so a blank row takes no click. The parts are kinds 5 and 6, then 1, 2, 3, 4, 0 (table 0x09B0AEB0).
+- **A click used to be worse than nothing there.** The picture has no highlight the navigator knows, or the wrong one: a click on
+  the arrow for the next set opened "Register current equipment here?".
+- **The smithy's and the shops' info** is the byte 0x62 of the shop (0x09B22E70): 1 the piece, 2 the skills. Its pages turn
+  with left and right, not L and R as in the box. While "OK?" is asked over it, the byte before is 8, not 6, and the click is
+  the navigator's: the first version of this swallowed it.
+- **One block, many screens that look alike to it.** A second reading found what the first tests had not: "Sort?" (+0x5F) lies
+  over a grid that goes on reading as open, so a click on No did nothing and one on a square said Yes; the armour's colours (+0x37
+  is 4 or 5) read as the equipment's grid; the skills page of a set (+0x54 is 2) lies over its parts; and the two lines under
+  "Arrange Items" and "Sell Item" read as the items' grid. Each has its own test now.
+- **Selling, arranging, and how many.** Lines 4 and 5 of the menu show the items' grid for equipment too, with the equipment's
+  cursor. +0x38, three bytes: selling 0x101 the grid, 0x10101 how many, 0x20101 Yes or No; arranging 0x101 and 0x10101, both the
+  grid; taking out 0x201 how many (0x10201 when the slot in the bag was asked first, and that 1 stays when the grid comes back); combining 0x101 the first thing, 0x201 the second; putting in 0x10001 how many (its number stands at the bottom right). At equipment for
+  sale +0x5D is 2 while its info hides the grid, and left and right turn that, not L and R. +0x5C is
+  the notice that a worn piece cannot be sold (0xFF: none); it hears cross only.
+- **The smithy's own grid**, to improve a piece or put decorations on and off (+0x69 is 4), is in the shop's block: page at +0x7A, square at +0x7C, and both as one
+  number at +0x80, which is the one acted on. All three have to be written, and
+  not between a click and the cross it sends: a pointer still moving would choose the neighbour.
+  Its info box shows one piece and stands lower than a list's two. Which decoration is tab 10 (on) or 14 (off).
+- **Skills have pages too**, five lines each in the box and nine at the smithy, and only a hunter in odd pieces fills more than
+  one: `PSPRECOMP_MHFU_GEAR=0:2,1:1,2:229,3:4,4:23` wears 22 kinds. The smithy takes decorations from the box, not the bag.
+- **Not reached, so not done:** the equipment counter's own Sell grid (a Felyne's shop), and the armour's colours, which this save has not unlocked; there
+  the pointer is the navigator's, as before.
+
+Regressions `equip_mouse`, `set_mouse`, `sell_mouse`, `sort_mouse`, `take_mouse`, `combine_mouse` (control `PSPRECOMP_MHFU_BOX_MOUSE=0`) and `info_mouse`, `jewel_mouse`, `improve_mouse`, `skill_mouse` (control
+`PSPRECOMP_MHFU_MENU_MOUSE=0`).

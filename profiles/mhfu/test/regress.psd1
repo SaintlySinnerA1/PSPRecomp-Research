@@ -2456,6 +2456,180 @@
             TimeoutMin = 10
         }
         @{
+            # Dressing with the mouse alone: the list before the grid still takes its click;
+            # a square asks, the same square again puts the sword on, "Confirm" the jacket,
+            # "Cancel" leaves the mittens. The info's arrow turns nothing while the skills are
+            # shown. Then the item box, which a change of gear had left deaf to the pointer.
+            # Controls: PSPRECOMP_MHFU_BOX_MOUSE=0, and the build before 2026-12-30.
+            Name     = 'equip_mouse'
+            Stop     = 9120
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_BOX = '202:20,203:5,204:3,289:2,290:1,292:9,298:2,340:4,382:6,163:9,177:5'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.2,0.33:0;7720:Click@0.5,0.265:0;7860:Click@0.085,0.352:0;7940:Click@0.085,0.352:0;8040:Click@0.127,0.41:0;8120:Click@0.27,0.18:0;8240:Click@0.17,0.41:0;8300:Click@0.40,0.18:0;8380:R:6;8440:Hover@0.21,0.352:0;8500:Click@0.965,0.86:0;8560:R:6;8620:Esc:6;8720:Esc:6;8820:Click@0.2,0.21:0;8960:Hover@0.669,0.17:0;9040:Click@0.669,0.17:0' }
+            ShotAt   = @(8030, 8230, 8370, 9110)
+            Expect   = @('direct click 0.085,0.352 press 0x4000[\s\S]*direct click 0.085,0.352 press 0x4000[\s\S]*direct click 0.127,0.41 press 0x4000[\s\S]*direct click 0.27,0.18 press 0x4000[\s\S]*direct click 0.17,0.41 press 0x4000[\s\S]*direct click 0.4,0.18 press 0x2000[\s\S]*direct click 0.965,0.86 press 0x0\s[\s\S]*direct click 0.669,0.17 press 0x4000')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # Equipment sets with the mouse alone: the next set and back, a weapon and a jacket
+            # for the first, the info's own page arrow beside the list, a blank row (nothing),
+            # a click on the skills lying over the parts (nothing: "Register" is under them),
+            # "Register", No under the pointer and then Yes taken, a click beside the words
+            # (nothing), and, one step back and no further, the set put on from the other line.
+            # Controls: PSPRECOMP_MHFU_BOX_MOUSE=0, and the build before 2026-12-30.
+            Name     = 'set_mouse'
+            Stop     = 9490
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_BOX = '202:20,203:5,204:3,289:2,290:1,292:9,298:2,340:4,382:6,163:9,177:5'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.2,0.33:0;7720:Click@0.5,0.385:0;7850:Click@0.985,0.05:0;7920:Click@0.483,0.05:0;7990:Click@0.7,0.2:0;8070:R:6;8140:Click@0.965,0.949:0;8200:R:6;8260:Click@0.15,0.49:0;8340:Click@0.7,0.235:0;8410:Click@0.15,0.86:0;8470:Click@0.15,0.42:0;8530:R:6;8580:R:6;8630:Click@0.7,0.475:0;8690:R:6;8750:Click@0.7,0.475:0;8820:Hover@0.293,0.23:0;8880:Click@0.2,0.6:0;8940:Hover@0.2,0.23:0;9000:Click@0.293,0.23:0;9080:Esc:6;9170:Click@0.5,0.325:0;9290:Click@0.7,0.2:0;9370:Click@0.2,0.23:0' }
+            ShotAt   = @(7910, 8190, 8330, 8460, 8520, 8680, 8810, 8870, 9070, 9360, 9480)
+            Expect   = @('direct click 0.985,0.05 press 0x20[\s\S]*direct click 0.483,0.05 press 0x80[\s\S]*direct click 0.7,0.2 press 0x4000[\s\S]*direct click 0.965,0.949 press 0x200[\s\S]*direct click 0.15,0.49 press 0x4000[\s\S]*direct click 0.7,0.235 press 0x4000[\s\S]*direct click 0.15,0.86 press 0x0\s[\s\S]*direct click 0.15,0.42 press 0x4000[\s\S]*direct click 0.7,0.475 press 0x0\s[\s\S]*direct click 0.7,0.475 press 0x4000[\s\S]*direct click 0.2,0.6 press 0x0\s[\s\S]*direct click 0.293,0.23 press 0x4000[\s\S]*direct click 0.7,0.2 press 0x4000[\s\S]*direct click 0.2,0.23 press 0x4000')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # The rest of the item box with the mouse alone: two Earth Crystals out (the number's
+            # arrows, and the number itself for done), put in again; two sold for Yes; for a sword
+            # No, then the page of its info turned, and a click on the grid behind (nothing); two
+            # pieces of equipment change places.
+            # Control: PSPRECOMP_MHFU_BOX_MOUSE=0.
+            Name     = 'sell_mouse'
+            Stop     = 10960
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u11000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_BOX = '202:20,203:5,204:3,289:2,290:1,292:9,298:2,340:4,382:6,163:9,177:5'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.2,0.21:0;7720:Click@0.61,0.17:0;7820:Click@0.85,0.27:0;7920:Click@0.49,0.17:0;7980:Click@0.49,0.17:0;8040:Click@0.49,0.29:0;8100:Click@0.49,0.232:0;8180:E:6;8260:Esc:6;8340:Click@0.2,0.15:0;8440:C:6;8520:Click@0.93,0.795:0;8580:Click@0.93,0.905:0;8640:Click@0.93,0.795:0;8700:Click@0.93,0.85:0;8800:E:6;8900:Esc:6;9060:Click@0.2,0.444:0;9180:Click@0.45,0.38:0;9310:Click@0.61,0.17:0;9410:Click@0.49,0.17:0;9470:Click@0.2,0.8:0;9530:Click@0.49,0.232:0;9630:Click@0.2,0.29:0;9740:Esc:6;9820:Click@0.45,0.44:0;9950:Click@0.61,0.17:0;10040:Click@0.293,0.29:0;10120:R:6;10190:Click@0.95,0.79:0;10250:Click@0.61,0.17:0;10310:R:6;10370:Esc:6;10450:Esc:6;10530:Click@0.2,0.386:0;10650:Click@0.45,0.38:0;10780:Click@0.61,0.17:0;10860:Click@0.669,0.17:0' }
+            ShotAt   = @(7910, 8090, 8170, 8430, 8570, 8690, 8790, 8890, 9400, 9620, 9730, 10030, 10110, 10240, 10300, 10770, 10940)
+            Expect   = @('direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.49,0.17 press 0x10\s[\s\S]*direct click 0.49,0.17 press 0x10\s[\s\S]*direct click 0.49,0.29 press 0x40\s[\s\S]*direct click 0.49,0.232 press 0x4000\s[\s\S]*direct click 0.93,0.795 press 0x10\s[\s\S]*direct click 0.93,0.905 press 0x40\s[\s\S]*direct click 0.93,0.795 press 0x10\s[\s\S]*direct click 0.93,0.85 press 0x4000\s[\s\S]*direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.49,0.17 press 0x10\s[\s\S]*direct click 0.2,0.8 press 0x0\s[\s\S]*direct click 0.49,0.232 press 0x4000\s[\s\S]*direct click 0.2,0.29 press 0x4000\s[\s\S]*direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.293,0.29 press 0x4000\s[\s\S]*direct click 0.95,0.79 press 0x20\s[\s\S]*direct click 0.61,0.17 press 0x0\s[\s\S]*direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.669,0.17 press 0x4000\s')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # "Sort?" lies over the equipment grid: No, by a click, leaves the box as it was, and
+            # the grid takes clicks again. Control: none of its own (the build of 2026-12-30 14:05
+            # had the click on No do nothing, and one on a square say Yes).
+            Name     = 'sort_mouse'
+            Stop     = 8260
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.2,0.33:0;7720:Click@0.5,0.265:0;7860:Tab:6;7960:Click@0.33,0.18:0;8120:Click@0.127,0.41:0' }
+            ShotAt   = @(7950, 8110, 8240)
+            Expect   = @('click step=1 target=0.33,0.18[\s\S]*direct click 0.127,0.41 press 0x4000')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # Attaching decorations with the mouse: the grid's pages and a piece under the
+            # pointer, a page of its info, a click on the text (nothing), then a piece with
+            # room for one, and beside the jewel to put on its pages, one on and one back.
+            # Control: PSPRECOMP_MHFU_MENU_MOUSE=0.
+            Name     = 'jewel_mouse'
+            Stop     = 10120
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6600:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000;7600:0x4000;7800:0x4000;8000:0x4000;8200:0x4000;8400:0x4000;8600:0x4000'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '8760:S:6;8800:S:6;8860:E:6;9000:S:6;9060:E:6;9200:Hover@0.575,0.22:0;9270:Click@0.77,0.04:0;9340:Click@0.59,0.04:0;9410:R:6;9480:Click@0.95,0.757:0;9550:Click@0.6,0.3:0;9610:R:6;9680:Click@0.665,0.224:0;9820:R:6;9920:Click@0.95,0.478:0;10020:Click@0.84,0.478:0'
+                          PSPRECOMP_MHFU_BOX = '944:3,945:3,946:3,947:3,950:3,951:3' }
+            ShotAt   = @(9260, 9330, 9470, 9540, 9600, 9670, 9810, 9910, 10010, 10110)
+            Expect   = @('info page on[\s\S]*direct click 0.6,0.3 press 0x0[\s\S]*piece 13\s[\s\S]*info page on[\s\S]*info page back')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # Improving a piece with the mouse: the grid's pages, a page of the first piece's info,
+            # then another piece, which asks "Improve this piece?" (the pointer slides on to the
+            # next one a moment later: the jacket must stay, not the mittens).
+            # Control: PSPRECOMP_MHFU_MENU_MOUSE=0.
+            Name     = 'improve_mouse'
+            Stop     = 9760
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6600:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000;7600:0x4000;7800:0x4000;8000:0x4000;8200:0x4000;8400:0x4000;8600:0x4000'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '8760:S:6;8860:E:6;9000:S:6;9080:E:6;9240:Click@0.77,0.04:0;9320:Click@0.59,0.04:0;9400:R:6;9480:Click@0.95,0.757:0;9560:R:6;9640:Click@0.62,0.224:0;9641:Hover@0.665,0.224:0' }
+            ShotAt   = @(9310, 9390, 9470, 9550, 9630, 9750)
+            Expect   = @('info page on[\s\S]*piece 12\s')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # The smithy's skills page has pages of its own for a hunter in five odd pieces: on, on
+            # and back with its arrows, and a click on the names (nothing).
+            # Control: PSPRECOMP_MHFU_MENU_MOUSE=0.
+            Name     = 'skill_mouse'
+            Stop     = 10130
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6600:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000;7600:0x4000;7800:0x4000;8000:0x4000;8200:0x4000;8400:0x4000;8600:0x4000;8740:0x40;8800:0x4000;9000:0x4000;9200:0x4000'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'; PSPRECOMP_MHFU_GEAR = '0:2,1:1,2:229,3:4,4:23'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '9650:R:6;9730:R:6;9810:Click@0.985,0.135:0;9890:Click@0.985,0.135:0;9970:Click@0.485,0.135:0;10050:Click@0.7,0.6:0' }
+            ShotAt   = @(9800, 9880, 9960, 10040, 10120)
+            Expect   = @('info page on[\s\S]*info page on[\s\S]*info page back[\s\S]*direct click 0.7,0.6 press 0x0')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # Combining out of the box with the mouse: the grid is Take Out's, for the first
+            # thing and for the second. Control: PSPRECOMP_MHFU_BOX_MOUSE=0.
+            Name     = 'combine_mouse'
+            Stop     = 8090
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u9000'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_BOX = '202:20,203:5,204:3,289:2,290:1,292:9,298:2,340:4,382:6,163:9,177:5'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.2,0.27:0;7720:Hover@0.669,0.17:0;7790:Click@0.61,0.17:0;7890:Hover@0.73,0.17:0;7960:Click@0.669,0.17:0' }
+            ShotAt   = @(7780, 7880, 7950, 8070)
+            Expect   = @('direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.669,0.17 press 0x4000\s')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # The skills beside the equipment with the mouse (five odd pieces have five pages of
+            # them); a worn piece cannot be sold, and a click anywhere takes that away; an item
+            # taken out twice, the second time with some in the bag already, after which the
+            # grid still takes a click; and put in twice.
+            # Control: PSPRECOMP_MHFU_BOX_MOUSE=0.
+            Name     = 'take_mouse'
+            Stop     = 11150
+            FromSave = 'save_cleared1'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;9640,10440;b32768;u6500;2100,1300;u7300;b32768;u12500'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'; PSPRECOMP_MHFU_BOX = '202:20,203:5,204:3,289:2,290:1,292:9,298:2,340:4,382:6,163:9,177:5'; PSPRECOMP_MHFU_GEAR = '0:2,1:1,2:229,3:4,4:23'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '7600:Click@0.2,0.33:0;7720:Click@0.5,0.265:0;7860:R:6;7940:Click@0.985,0.05:0;8020:Click@0.985,0.05:0;8100:Click@0.485,0.05:0;8180:R:6;8260:Esc:6;8360:Esc:6;8460:Click@0.2,0.444:0;8580:Click@0.45,0.44:0;8720:Click@0.589,0.18:0;8800:Click@0.2,0.7:0;8880:Click@0.669,0.17:0;8960:Esc:6;9040:Esc:6;9140:Esc:6;9240:Click@0.2,0.21:0;9380:Click@0.61,0.17:0;9480:Click@0.85,0.27:0;9580:Click@0.49,0.17:0;9660:Click@0.49,0.232:0;9760:E:6;9860:Click@0.61,0.17:0;9960:Click@0.49,0.17:0;10040:Click@0.49,0.232:0;10140:E:6;10240:Click@0.669,0.17:0;10340:Esc:6;10420:Esc:6;10520:Click@0.2,0.15:0;10640:C:6;10740:Click@0.93,0.85:0;10860:E:6;10960:C:6;11060:Click@0.93,0.795:0' }
+            ShotAt   = @(7930, 8010, 8090, 8170, 8790, 8870, 8950, 9650, 9750, 9850, 10030, 10130, 10230, 10330, 10730, 10950, 11140)
+            Expect   = @('direct click 0.985,0.05 press 0x200\s[\s\S]*direct click 0.985,0.05 press 0x200\s[\s\S]*direct click 0.485,0.05 press 0x100\s[\s\S]*direct click 0.589,0.18 press 0x4000\s[\s\S]*direct click 0.2,0.7 press 0x4000\s[\s\S]*direct click 0.669,0.17 press 0x4000\s[\s\S]*direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.49,0.17 press 0x10\s[\s\S]*direct click 0.49,0.232 press 0x4000\s[\s\S]*direct click 0.61,0.17 press 0x4000\s[\s\S]*direct click 0.49,0.17 press 0x10\s[\s\S]*direct click 0.49,0.232 press 0x4000\s[\s\S]*direct click 0.669,0.17 press 0x4000\s[\s\S]*direct click 0.93,0.85 press 0x4000\s[\s\S]*direct click 0.93,0.795 press 0x10\s')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
+            # What the smithy says about a helmet, with the mouse: the arrows of both halves
+            # turn its pages, a click on the text does nothing. E asks, and a click on No
+            # answers: only then does an arrow turn a page again (the fourth).
+            # Controls: PSPRECOMP_MHFU_MENU_MOUSE=0, and the build before 2026-12-30.
+            Name     = 'info_mouse'
+            Stop     = 10520
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;5000:0x4000;5200:0x4000;5400:0x4000;5600:0x4000;5800:0x4000;6000:0x4000;6200:0x4000;6400:0x4000;6600:0x4000;6800:0x4000;7000:0x4000;7200:0x4000;7400:0x4000;7600:0x4000;7800:0x4000;8000:0x4000;8200:0x4000;8400:0x4000;8600:0x4000;8740:0x40;8800:0x4000;9000:0x4000;9200:0x4000'
+            Walk     = '4000@10300,11150;11365,9415'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_WINDOW = '1'; PSPRECOMP_INPUT_DIAG = '1'
+                          PSPRECOMP_MHFU_ZENNY = '50000'; PSPRECOMP_RTC_FIXED = '1800000000'
+                          PSPRECOMP_MHFU_BOX = '201:20,202:20,203:20,204:20,292:20,289:20,290:20,298:20'
+                          PSPRECOMP_MHFU_KEY_SCRIPT = '9620:S:6;9700:R:6;9800:Click@0.95,0.92:0;9870:Click@0.95,0.48:0;9940:Click@0.84,0.92:0;10010:Click@0.7,0.7:0;10080:E:6;10200:Click@0.436,0.327:0;10400:Click@0.95,0.92:0' }
+            ShotAt   = @(9860, 9930, 10000, 10070, 10190, 10390, 10510)
+            Expect   = @('info page on[\s\S]*info page on[\s\S]*info page back[\s\S]*direct click 0.7,0.7 press 0x0[\s\S]*click step=0 target=0.436[\s\S]*info page on')
+            Forbid   = @('Missing HLE import', 'Missing AOT')
+            TimeoutMin = 10
+        }
+        @{
             # The same party with a bow, a light and a heavy bowgun: the game's
             # own arrows and bullets, from the hunters and into the monster.
             # The bow's twelve hits are the point: with the arrow's owner

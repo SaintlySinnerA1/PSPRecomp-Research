@@ -30,6 +30,7 @@
 #include "psprecomp/runtime.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -265,6 +266,49 @@ bool list_pointer(float x, float y, bool click) {
     return live;
 }
 
+// What a shop or the smithy says about a piece (their list is at 0x40 of the shop
+// that mhfu_model_viewer.cpp tells of; its byte 0x22: 0 the list, 1 the piece beside
+// the one worn, 2 the skills). Left and right turn both halves' pages. The byte
+// before it is 8 while "OK?" is asked over the page: that is still the navigator's.
+// The smithy's own grid, ten by ten, to improve a piece or put decorations on and off:
+// the page at 0x7A of the shop, the square at 0x7C, both as one number at 0x80.
+bool shop_info_pointer(GuestMemory &m, float x, float y, bool click) {
+    if (std::strstr(resident_overlay(0), "lobby_task") == nullptr) return false;
+    const std::uint32_t shop = m.load32(0x09B22E70u);
+    if (!in_ram(shop) || (m.load32(shop) != 0xAu && m.load32(shop) != 0xBu)) return false;
+    const std::uint8_t shows = m.load8(shop + 0x62u), tab = m.load8(shop + 0x61u);
+    const bool smithy = m.load32(shop) == 0xBu, grid = smithy && m.load8(shop + 0x69u) == 4u, jewels = m.load8(shop + 0x63u) == 3u;
+    if (grid && tab == 6u && shows == 0u) {
+        if (!click && menu_mouse_choosing()) return true;   // the piece just clicked, not the one the pointer slides onto
+        const int column = static_cast<int>(std::floor((x - 242.0f) / 22.1f)), row = static_cast<int>(std::floor((y - 31.0f) / 20.0f));
+        if (y >= 2.0f && y < 22.0f) {
+            if (click && x >= 268.0f && x < 310.0f) menu_mouse_press(0x100u);
+            if (click && x >= 346.0f && x < 388.0f) menu_mouse_press(0x200u);
+        } else if (column >= 0 && column <= 9 && row >= 0 && row <= 9) {
+            const std::uint32_t at = static_cast<std::uint32_t>(row * 10 + column), page = m.load16(shop + 0x7Au);
+            if (page > 9u) return false;
+            m.store32(shop + 0x7Cu, at);
+            m.store32(shop + 0x80u, page * 100u + at);
+            if (click) menu_mouse_press(kCross);
+            if (log_on() && click) std::fprintf(stderr, "[menu-mouse] frame %llu: piece %u\n", static_cast<unsigned long long>(g_frame), page * 100u + at);
+        }
+        return true;
+    }
+    if (shows != 1u && shows != 2u) return false;
+    // 6 a list or a grid, 4 and 7 the smithy's other lists, 10 and 14 which decoration to put on or take off.
+    const bool lists = tab == 6u || (smithy && (tab == 4u || (tab == 7u && m.load32(shop + 0x88u) != 0u) || (jewels && (tab == 10u || tab == 14u))));
+    if (!lists) return false;
+    // One piece from a grid stands lower than the two of a list; the skills' arrows are at the top corners.
+    const bool on_line = shows == 2u ? y >= 26.0f && y < 48.0f : grid ? y >= 195.0f && y < 217.0f : (y >= 119.0f && y < 141.0f) || (y >= 239.0f && y < 261.0f);
+    const bool back = shows == 2u ? x >= 222.0f && x < 250.0f : x >= 388.0f && x < 420.0f, on = shows == 2u ? x >= 455.0f : x >= 440.0f && x < 470.0f;
+    const std::uint32_t turn = !on_line ? 0u : back ? kPadLeft : on ? kPadRight : 0u;
+    if (click && turn != 0u) {
+        menu_mouse_press(turn);
+        if (log_on()) std::fprintf(stderr, "[menu-mouse] frame %llu: info page %s\n", static_cast<unsigned long long>(g_frame), turn == kPadLeft ? "back" : "on");
+    }
+    return true;
+}
+
 }  // namespace
 
 std::uint64_t menu_mouse_frame() { return g_frame; }
@@ -284,7 +328,7 @@ bool menu_mouse_choosing() { return g_press != 0u || (g_pressed_at != 0u && g_fr
 bool menu_mouse_pointer(GuestMemory &memory, float x, float y, bool click) {
     if (g_runtime == nullptr) return false;
     if (model_viewer_pointer(x, y, click)) return true;
-    return language_pointer(memory, x, y, click) || mods_menu_pointer(memory, x, y, click) || quantity_pointer(x, y, click) || list_pointer(x, y, click);
+    return language_pointer(memory, x, y, click) || mods_menu_pointer(memory, x, y, click) || quantity_pointer(x, y, click) || list_pointer(x, y, click) || shop_info_pointer(memory, x, y, click);
 }
 
 void install_menu_mouse(Runtime &rt) {

@@ -371,8 +371,9 @@ Forest too, `field_hypnoc`, `field_narga`, `field_great_night`), roaming without
    gamepad layout, exact bow and bowgun aim, pointer on Yes/No and the item
    box; 2026-12-25: a click takes the row or language under it, and the view goes
    with the mouse at once; the player's keys in the game's prompts, keys for menus, and the
-   smith's models with the mouse; play test open). The equipment box and the smithy's info pages were
-   not tried with the pointer.
+   smith's models with the mouse; 2026-12-30: the equipment box, its sets, selling and
+   arranging, how many to take or put, the smithy's info pages, improving and decorations; the equipment
+   counter's Sell grid not reached; play test open).
 6. **Ways of working** (review of DS-930, 2026-12-20): next a backup
    remote, scratch tools moved into tools/, a "Tested:"
    line in commits, fresh-context review of shared-host changes.
@@ -424,6 +425,11 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-30** The mouse works in all of the item box (gear, sets, selling, arranging,
+  how many), in the smithy's info pages, improving and decorations (`equip_mouse`, `set_mouse`,
+  `sell_mouse`, `take_mouse`, `combine_mouse`, `sort_mouse`, `info_mouse`, `improve_mouse`, `jewel_mouse`,
+  `skill_mouse`), and still among the items
+  after a change of gear, where it had gone dead.
 - **2026-12-30** Hunters fish: a party may stop at a lake near its way. Two cast
   their lines side by side and the third keeps watch (`field_fishing`). When one
   of them is struck and runs, the others drop what they do and run too.

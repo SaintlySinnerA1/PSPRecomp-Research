@@ -178,21 +178,146 @@ GuestMemory *g_vblank_memory = nullptr;  // set for the length of on_vblank
 // The item box's grid, ten by ten, in the house and in the hall (found
 // 2026-12-24 by moving it: right, right, down, left, R = 0, 1, 2, 12, 11, 111).
 // Its cursor is a pulsing frame, so it is not looked for in the picture.
-constexpr std::uint32_t kBoxGridOpen = 0x09B1A978u, kBoxGridTaking = 0x09B1A980u, kBoxGridCursor = 0x09B1A988u;
+// The equipment's grid is its twin (2026-12-30): kBoxGridOpen 2 instead of 1, and
+// its cursor is the halfword after the items'. The game keeps both, so the two read
+// as one word are out of range once somebody has been at the equipment.
+// kBoxGridTaking there: 1 the list before it, 0x101 the grid, 0x10101 "Confirm, Cancel"
+// for the marked piece (its top byte is 1 from the first change of gear on, at the items
+// too); and kEquipSkills is 1 while the skills take the right half.
+constexpr std::uint32_t kBoxGridOpen = 0x09B1A978u, kBoxGridTaking = 0x09B1A980u, kBoxGridCursor = 0x09B1A988u, kEquipSkills = 0x09B1A9A5u, kBoxNotice = 0x09B1A9A4u;
+
+// The box's equipment sets (2026-12-30): kBoxGridOpen has bit 4 (the 2 beside it goes
+// after one step back), and kSetScreen 1 to put one on,
+// 2 to change one, 3 to keep what is worn as one. kSetStep, the byte after
+// kBoxGridTaking's two: 0 which set, 1 its parts (when changing) or Yes/No, 2 the
+// list for a part (kBoxGridOpen + 8 with its info beside it), above that Yes/No again. lobby_task's 0x09AE0500 reads them;
+// the list's rows are 0x09AEA658's count: pieces of that kind in the box.
+constexpr std::uint32_t kSetScreen = 0x09B1A97Fu, kSetStep = 0x09B1A982u, kSetAnswer = 0x09B1A98Fu, kSetPart = 0x09B1A9C8u, kSetListRow = 0x09B1A9CAu,
+                        kSetPage = 0x09B1A99Cu, kBoxLine = 0x09B1A97Eu, kBoxSorts = 0x09B1A9A7u;
+std::uint32_t set_list_rows(GuestMemory &m, std::uint32_t part) {
+    constexpr std::uint8_t kinds[] = {5, 1, 2, 3, 4, 0};   // weapon (6: a gunner's), head, chest, arms, waist, legs
+    const std::uint32_t sys = m.aot_load32(kGameSysPointer);
+    if (!in_ram(sys) || part >= std::size(kinds)) return 0u;
+    std::uint32_t rows = 0u;
+    for (std::uint32_t i = 0; i < kEquipmentBoxSlots; ++i) {
+        const std::uint32_t slot = sys + kEquipmentBox + i * 12u, kind = m.aot_load8(slot + 1u);
+        if (m.aot_load8(slot) != 0u && m.aot_load16(slot + 2u) != 0u && (part == 0u ? kind == 5u || kind == 6u : kind == kinds[part])) ++rows;
+    }
+    return rows;
+}
+std::uint32_t equipment_set_pointer(GuestMemory &m, float x, float y, bool click) {
+    constexpr std::uint32_t kLeft = 0x0080u, kRight = 0x0020u, kCross = 0x4000u;
+    const std::uint32_t screen = m.aot_load8(kSetScreen), step = m.aot_load8(kSetStep);
+    if (screen < 1u || screen > 3u || step > 6u) return vcs::kMenuPointerUnknown;
+    if (step == 0u) {
+        if (y >= 16.0f && y < 66.0f && x >= 670.0f && x < 730.0f) return click ? kLeft : 0u;
+        if (y >= 16.0f && y < 66.0f && x >= 1380.0f) return click ? kRight : 0u;
+        return click && m.aot_load8(kSetPage) < 2u && x >= 680.0f && y >= 66.0f && y < 430.0f ? kCross : 0u;   // the set itself
+    }
+    if (screen != 2u || step > 2u) {
+        const int answer = y < 160.0f || y >= 214.0f ? -1 : x >= 230.0f && x < 350.0f ? 0 : x >= 380.0f && x < 480.0f ? 1 : -1;
+        if (answer < 0) return 0u;
+        m.aot_store8(kSetAnswer, static_cast<std::uint8_t>(answer));
+        return click ? kCross : 0u;
+    }
+    if (step == 1u) {
+        if (m.aot_load8(kSetPage) >= 2u) return 0u;   // the skills lie over the parts
+        const int part = static_cast<int>(std::floor((y - 75.0f) / 48.0f));
+        if (x < 690.0f || part < 0 || part > 6) return 0u;   // the seventh is "Register"
+        m.aot_store8(kSetPart, static_cast<std::uint8_t>(part));
+        return click ? kCross : 0u;
+    }
+    if (y >= 260.0f && y < 306.0f) {
+        if (x >= 400.0f && x < 465.0f) return click ? kLeft : 0u;
+        if (x >= 590.0f && x < 655.0f) return click ? kRight : 0u;
+    }
+    if ((m.aot_load8(kBoxGridOpen) & 8u) != 0u && y >= 750.0f && y < 802.0f) {   // the piece's pages
+        if (x >= 1125.0f && x < 1232.0f) return click ? 0x0100u : 0u;
+        if (x >= 1296.0f && x < 1410.0f) return click ? 0x0200u : 0u;
+    }
+    const int line = static_cast<int>(std::floor((y - 315.0f) / 60.0f));
+    if (x >= 655.0f || line < 0 || line > 6) return 0u;
+    const std::uint32_t row = m.aot_load16(kSetListRow) / 7u * 7u + static_cast<std::uint32_t>(line);
+    if (row >= set_list_rows(m, m.aot_load8(kSetPart))) return 0u;
+    m.aot_store16(kSetListRow, static_cast<std::uint16_t>(row));
+    return click ? kCross : 0u;
+}
+
 std::uint32_t box_grid_pointer(GuestMemory &m, float u, float v, bool click) {
     // PSPRECOMP_MHFU_BOX_MOUSE=0: the pointer does nothing on the grid (a control).
     static const bool on = [] { const char *e = std::getenv("PSPRECOMP_MHFU_BOX_MOUSE"); return e == nullptr || *e != '0'; }();
     if (!on || std::strstr(mhfu::resident_overlay(0), "lobby_task") == nullptr) return vcs::kMenuPointerUnknown;
-    const std::uint32_t now = m.aot_load32(kBoxGridCursor);
-    if (m.aot_load32(kBoxGridOpen) != 1u || m.aot_load32(kBoxGridTaking) != 1u || now >= 1000u) return vcs::kMenuPointerUnknown;
+    const std::uint32_t which = m.aot_load32(kBoxGridOpen);
+    if ((which & 4u) != 0u && m.aot_load16(kBoxGridTaking) == 0x101u) return equipment_set_pointer(m, u * 1440.0f, v * 816.0f, click);
+    const std::uint32_t taking = m.aot_load32(kBoxGridTaking) & 0xFFFFFFu, line = m.aot_load8(kBoxLine);
+    // "Arrange Items" and "Sell Item" (lines 4 and 5 of the box's menu) have two lines of
+    // their own first, items (kSetScreen 0) or equipment (1), and show both in the items' grid.
+    const bool two_lines = line == 4u || line == 5u;
+    // The same numbers, but the armour's colours: no grid.
+    if (which == 2u && m.aot_load8(kSetScreen) != 0u) return vcs::kMenuPointerUnknown;
+    // "Sort?" lies over the grid and hears its buttons first: a square would say Yes.
+    if (m.aot_load8(kBoxSorts) != 0u) return vcs::kMenuPointerUnknown;
+    const bool asks = which == 2u && taking == 0x10101u;
+    if (which == 0u && line == 0u && taking == 0x10001u) {   // how many to put in
+        const float x = u * 1440.0f, y = v * 816.0f;
+        if (!click || x < 1302.0f || x >= 1380.0f || y < 622.0f || y >= 764.0f) return 0u;
+        return y < 672.0f ? 0x0010u : y < 716.0f ? 0x4000u : 0x0040u;
+    }
+    const bool how_many = (line == 5u && taking == 0x10101u) || (line == 1u && (taking & 0xFFFFu) == 0x201u);   // to sell; to take out (the third byte: into which slot was asked first)
+    const bool price = line == 5u && taking == 0x20101u, info = two_lines && m.aot_load8(kEquipSkills) >= 2u;
+    // "You are wearing that" waits for cross over the grid that sells, and nothing else is heard.
+    if (which == 1u && line == 5u && m.aot_load8(kBoxNotice) < 0x80u) return click ? 0x4000u : 0u;
+    if (which == 1u && (how_many || price || info)) {
+        const float x = u * 1440.0f, y = v * 816.0f;
+        if (info) {   // what it says about a piece hides the grid; left and right turn its pages
+            if (!click || y < 616.0f || y >= 668.0f) return 0u;
+            return x >= 1170.0f && x < 1245.0f ? 0x0080u : x >= 1335.0f && x < 1410.0f ? 0x0020u : 0u;
+        }
+        if (price) {
+            const int answer = y < 212.0f || y >= 262.0f ? -1 : x >= 230.0f && x < 350.0f ? 0 : x >= 380.0f && x < 495.0f ? 1 : -1;
+            if (answer < 0) return 0u;
+            m.aot_store8(kSetAnswer, static_cast<std::uint8_t>(answer));
+            return click ? 0x4000u : 0u;
+        }
+        if (!click || x < 672.0f || x >= 750.0f || y < 112.0f || y >= 264.0f) return 0u;
+        return y < 164.0f ? 0x0010u : y < 212.0f ? 0x4000u : 0x0040u;   // the arrow, the number, the arrow
+    }
+    const bool items = two_lines ? taking == 0x101u || (line == 4u && taking == 0x10101u) : line == 2u ? taking == 0x101u || taking == 0x201u : (line == 1u ? taking & 0xFFFFu : taking) == 1u;   // 2 combines: the first thing, the second
+    if (!(which == 1u && items) && !(which == 2u && taking == 0x101u) && !asks) return vcs::kMenuPointerUnknown;
+    const std::uint32_t cursor = kBoxGridCursor + (which == 2u || (two_lines && m.aot_load8(kSetScreen) == 1u) ? 2u : 0u), now = m.aot_load16(cursor);
+    if (now >= 1000u) return vcs::kMenuPointerUnknown;
     const float x = u * 1440.0f, y = v * 816.0f;
+    if (which == 2u) {
+        const int column = static_cast<int>(std::floor((x - 32.0f) / 60.0f)), row = static_cast<int>(std::floor((y - 263.0f) / 48.0f));
+        const bool square = column >= 0 && column <= 9 && row >= 0 && row <= 9;
+        if (asks) {   // the piece once more, or the word, puts it on; anything else is no answer
+            if (y >= 120.0f && y < 170.0f && x >= 470.0f && x < 645.0f) return click ? 0x2000u : 0u;
+            const bool yes = (y >= 120.0f && y < 170.0f && x >= 310.0f && x < 470.0f) || (square && now % 100u == static_cast<std::uint32_t>(row * 10 + column));
+            return click && yes ? 0x4000u : 0u;
+        }
+        if (y >= 212.0f && y < 260.0f) {   // the page's arrows: triangle with L or R
+            if (x >= 34.0f && x < 256.0f) return click ? 0x1100u : 0u;
+            if (x >= 420.0f && x < 632.0f) return click ? 0x1200u : 0u;
+        }
+        if (m.aot_load8(kEquipSkills) == 1u && y >= 16.0f && y < 66.0f) {   // the arrows over the skills
+            if (x >= 670.0f && x < 775.0f) return click ? 0x0100u : 0u;
+            if (x >= 1345.0f) return click ? 0x0200u : 0u;
+        }
+        if (m.aot_load8(kEquipSkills) == 0u && ((y >= 306.0f && y < 362.0f) || (y >= 684.0f && y < 740.0f))) {   // the arrows of what it says about them
+            if (x >= 1138.0f && x < 1232.0f) return click ? 0x0100u : 0u;
+            if (x >= 1306.0f && x < 1420.0f) return click ? 0x0200u : 0u;
+        }
+        if (!square) return 0u;
+        m.aot_store16(cursor, static_cast<std::uint16_t>(now / 100u * 100u + static_cast<std::uint32_t>(row * 10 + column)));
+        return click ? 0x4000u : 0u;
+    }
     if (y >= 38.0f && y < 84.0f) {   // the page's arrows
         if (x >= 800.0f && x < 930.0f) return click ? 0x0100u : 0u;
         if (x >= 1035.0f && x < 1165.0f) return click ? 0x0200u : 0u;
     }
     const int column = static_cast<int>(std::floor((x - 820.0f) / 57.0f)), row = static_cast<int>(std::floor((y - 117.0f) / 60.0f));
     if (column < 0 || column > 9 || row < 0 || row > 9) return 0u;
-    m.aot_store32(kBoxGridCursor, now / 100u * 100u + static_cast<std::uint32_t>(row * 10 + column));
+    m.aot_store16(cursor, static_cast<std::uint16_t>(now / 100u * 100u + static_cast<std::uint32_t>(row * 10 + column)));
     return click ? 0x4000u : 0u;
 }
 
