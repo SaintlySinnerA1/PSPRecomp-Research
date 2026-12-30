@@ -836,6 +836,7 @@ void keep_apart(const GuestMemory &m, std::uint32_t player) {
         if (h.doing == Do::Away || h.doing == Do::Fallen || h.doing == Do::Pose || h.ledge.move != Ledge::Move::None) continue;
         for (const FieldHunter &o : g_here)
             if (&o != &h && o.doing != Do::Away && std::fabs(o.y - h.y) < 200.0f) {
+                if (h.doing == Do::Gather && o.party == h.party && o.doing == Do::Leave) continue;   // who walks by goes round who kneels, or pushes them on to the plant
                 if (group_on() && o.party == h.party && h.doing == Do::Leave && o.doing == Do::Leave) aside(h, o);
                 else off(h, o.x, o.z, 75.0f);
             }
@@ -1398,19 +1399,24 @@ void look_about(const GuestMemory &m, int area, FieldHunter &h, int nth) {
         const bool tool = motion != kGather;   // a pickaxe lands 120 before the hunter: so far from the ore itself, not from the floor by it
         const host::Vec3 round = tool ? look : plant;
         const float way = std::atan2(h.x - round.x, h.z - round.z);
-        for (const float far : {tool ? 150.0f : 125.0f, tool ? 125.0f : 90.0f, tool ? 180.0f : 60.0f})
+        // (who kneels needs 140 to the next, or they are inside each other; the last two rings are for who only watches)
+        for (const float far : {tool ? 150.0f : 125.0f, tool ? 125.0f : 90.0f, tool ? 180.0f : 60.0f, 240.0f, 320.0f})
         for (const float turn : {0.0f, 0.12f, -0.12f, 0.24f, -0.24f, 0.4f}) {
+            const bool watches = far > 200.0f;
+            if (watches ? nth == 0 : !tool && far < 80.0f && nth > 0) continue;
             const float a = way + (static_cast<float>((nth + 1) / 2) * (nth % 2 != 0 ? 0.25f : -0.25f) + turn) * kTurn;
             host::Vec3 on{};
             if (!g_ground.grid.snap({round.x + std::sin(a) * far, plant.y, round.z + std::cos(a) * far}, 40.0f, on) || std::fabs(on.y - plant.y) > 120.0f || !both_ways(plant, on)) continue;
-            if (std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && std::any_of(o.stops.begin(), o.stops.end(), [&](const FieldHunter::Stop &s) { return std::hypot(s.place.x - on.x, s.place.z - on.z) < std::min(130.0f, far + 15.0f); }); })) continue;
-            h.stops.push_back({on, plant, look, motion});
+            if (std::any_of(g_here.begin(), g_here.end(), [&](const FieldHunter &o) { return &o != &h && std::any_of(o.stops.begin(), o.stops.end(), [&](const FieldHunter::Stop &s) { return std::hypot(s.place.x - on.x, s.place.z - on.z) < (tool ? 130.0f : 140.0f); }); })) continue;
+            if (watches) h.stops.push_back({on, plant, {2.0f * on.x - plant.x, on.y, 2.0f * on.z - plant.z}, kIdle});   // no room at it: it keeps watch, its back to them
+            else h.stops.push_back({on, plant, look, motion});
             return;
         }
         h.stops.push_back({plant, plant, look, motion});   // no room: passes by it
     };
     for (const FieldHunter &o : g_here)
-        if (&o != &h && o.party == h.party && o.doing == Do::Leave && !o.stops.empty()) {   // where the first of them goes
+        if (&o != &h && o.party == h.party && o.doing == Do::Leave && !o.stops.empty() &&
+            std::none_of(o.stops.begin(), o.stops.end(), [](const FieldHunter::Stop &s) { return s.motion == kIdle; })) {   // where the first of them goes (one who watches does not tell what is there)
             const std::vector<FieldHunter::Stop> theirs = o.stops;
             for (const FieldHunter::Stop &s : theirs) beside(s.plant, s.look, s.motion);
             return;
@@ -2144,14 +2150,23 @@ void act(psprecomp::Runtime &rt, const WorldFrame &f, FieldHunter &h, Guild &g) 
                 const FieldHunter::Stop s = h.stops.front();
                 if (h.lost > 5 || h.t > (group_on() ? 3600 : 1500)) { h.stops.erase(h.stops.begin()); h.lost = 0; h.t = 0; h.path_age = 1000; break; }   // no way there
                 if (!go(h, s.place.x, s.place.y, s.place.z, 40.0f)) break;   // (a path ends within 30)
+                if (const float dx = s.place.x - h.x, dz = s.place.z - h.z, d = std::hypot(dx, dz); d > 6.0f && s.motion != kIdle) {   // the last steps too, or two kneel in one place
+                    const float step = std::min(h.pace, d);
+                    h.x += dx / d * step;
+                    h.z += dz / d * step;
+                    h.facing = turned(h.facing, std::atan2(dx, dz), 0.18f);
+                    h.motion = gait(h, step);
+                    break;
+                }
                 h.stops.erase(h.stops.begin());
                 if (std::hypot(s.plant.x - s.place.x, s.plant.z - s.place.z) < 1.0f) break;   // no room round it: only passes
-                h.picks = between(1, 3);
+                h.picks = s.motion == kIdle ? 1 : between(1, 3);
                 h.facing = std::atan2(s.look.x - h.x, s.look.z - h.z);
                 h.gathers = s.motion;
-                std::fprintf(stderr, "[field] vblank %lld: hunter %d %s at (%.0f, %.0f), %d times\n", g_vblank, h.guild, s.motion == kMine ? "mines" : s.motion == kNet ? "swings a net" : "gathers", s.plant.x, s.plant.z, h.picks);
+                std::fprintf(stderr, "[field] vblank %lld: hunter %d %s at (%.0f, %.0f), %d times\n", g_vblank, h.guild, s.motion == kMine ? "mines" : s.motion == kNet ? "swings a net" : s.motion == kIdle ? "keeps watch" : "gathers", s.plant.x, s.plant.z, h.picks);
                 start(h, Do::Gather);
-                play(h, s.motion);
+                if (s.motion == kIdle) h.motion = kIdle;
+                else play(h, s.motion);
                 break;
             }
             if (h.t > (group_on() && h.calm ? 6000 : 1800) || h.lost > 5 || go(h, h.to_x, h.to_y, h.to_z, 80.0f)) away(m, h);
