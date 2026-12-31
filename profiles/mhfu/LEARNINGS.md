@@ -7326,3 +7326,27 @@ Regressions `light_shaft` (control `PSPRECOMP_GE_BLEND=0`) and `mist_sheets` (co
 - **A measuring trap:** the wait for the GPU said 10 ms a picture, and the patch search was blamed and rewritten to no effect. Timestamps round each
   pass showed a third of that, spread over some eighty passes, a third of it plain enlarging: no single step to blame. What the wait adds is not the passes.
 - **Shimmer** (camera moved by a hair, eight pictures, mean change): top and middle of the picture 7 % less, the bottom 2 % more.
+
+## Haze without steps: all the shades of a colour (2026-12-31)
+
+- **Seen while looking at the new textures** on five more maps (Volcano, Jungle, Swamp, Snowy Mountains, Great Forest): the
+  Swamp's sky went dark in 25 even steps, one every 32.5 lines at 3x, right across the picture. It was there with every part of our
+  lighting off, and with the old textures.
+- **What it is:** one draw over the whole picture, four corners and no texture, a fade from light to dark. The game draws into a 16-bit
+  framebuffer (32 shades of a colour, 64 of green). The PSP blends in full colours, rounds when it writes and can lay a pattern of dots
+  over the edges. Our DX12 shader rounded each draw's colour *before* it was blended, into a target that has 8 bits a colour in
+  any case: the few shades were bought for nothing, and every haze, sky and soft light had them.
+- **Now:** `FullColor` keeps all of them (`[Rendering]`, on for MHFU, off in the parity presets and for Coded Arms, where nobody has
+  looked yet). Steps in the Swamp: 15 before, none after. It costs nothing.
+- **"It rained that day" was wrong.** The Jungle's sky had fine streaks with the sharper textures and none without. The first guess was
+  the weather, which differs between two trips; the same pair walked again gave the same. The sky there is one row of a cloud, drawn out upwards:
+  the grain we add to that row, small as it is, moved the edges of the 32 shades up and down.
+- **Rounding is not grain.** The textures' own colours go in steps of 8, which alone varies by 2 to 3 where nothing is. The sharper copies took
+  that for grain and laid more of it over the sky. What varies by less than 4 is left alone now. Streaks in that sky (pixel against its
+  neighbours, shades of 255): 0.29 in the original, 0.41 with the copies, 0.29 with all colours, 0.24 with both.
+- **Found by the review:** the game keeps some finished pictures and draws them again behind a menu (the rewards). Our copy into its memory cut
+  the shades off (`r >> 3`), which was exact only as long as the shader had rounded them before. It takes the nearest shade now.
+- **The other maps:** nothing else found. Cut-outs and soft pictures are told apart with room to spare on all of them (cut-outs up to 0.10 partly
+  clear, soft from 0.14, the line at 0.11).
+
+Regression `full_color` (control `PSPRECOMP_DX12_FULL_COLOR=0`).

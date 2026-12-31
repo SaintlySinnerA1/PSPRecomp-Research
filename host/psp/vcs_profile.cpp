@@ -6622,12 +6622,14 @@ std::vector<PendingFramebufferCopy> pending_framebuffer_copies;
 
 std::uint16_t pack_psp_16bit(std::uint32_t r, std::uint32_t g, std::uint32_t b, std::uint32_t a,
                              std::uint32_t format) {
+    // The nearest shade. (Cut off, a picture kept in full colours comes out darker by up to 7 of 255.)
+    const auto to = [](std::uint32_t v, std::uint32_t top) { return (std::min(v, 255u) * top + 127u) / 255u; };
     switch (format) {
-    case 0u: return static_cast<std::uint16_t>((r >> 3u) | ((g >> 2u) << 5u) | ((b >> 3u) << 11u));
-    case 1u: return static_cast<std::uint16_t>((r >> 3u) | ((g >> 3u) << 5u) | ((b >> 3u) << 10u) |
+    case 0u: return static_cast<std::uint16_t>(to(r, 31u) | (to(g, 63u) << 5u) | (to(b, 31u) << 11u));
+    case 1u: return static_cast<std::uint16_t>(to(r, 31u) | (to(g, 31u) << 5u) | (to(b, 31u) << 10u) |
                                                ((a >= 128u ? 1u : 0u) << 15u));
-    default: return static_cast<std::uint16_t>((r >> 4u) | ((g >> 4u) << 4u) | ((b >> 4u) << 8u) |
-                                               ((a >> 4u) << 12u));
+    default: return static_cast<std::uint16_t>(to(r, 15u) | (to(g, 15u) << 4u) | (to(b, 15u) << 8u) |
+                                               (to(a, 15u) << 12u));
     }
 }
 

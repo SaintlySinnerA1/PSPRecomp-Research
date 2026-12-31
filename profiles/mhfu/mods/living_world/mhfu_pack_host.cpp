@@ -359,12 +359,13 @@ void look_for_place(const WorldFrame &f, const GuildPack &p) {
             }
             // The first the player can reach, from one the seed names, beside a plant if there is one: in the
             // Forest one lay in a pocket between two of them. In some areas the way in on
-            // one side does not lead to the rest of it (a ledge): then one by another way in or out.
+            // one side does not lead to the rest of it (a ledge): then one by another way in or out, and only
+            // when none can be reached from here (the ground by an exit may lie behind a wall).
             std::vector<host::Vec3> starts{from};
             for (const host::Landmark &l : marks)
-                if (host::Vec3 at{}; l.kind == host::Landmark::Kind::Exit && grid.snap(l.position, 400.0f, at)) starts.push_back(at);
-            for (const bool beside : {true, false})
-                for (const host::Vec3 &start : starts)
+                if (host::Vec3 at{}; l.kind == host::Landmark::Kind::Exit && grid.snap_main(l.position, 700.0f, 400.0f, at)) starts.push_back(at);
+            for (const host::Vec3 &start : starts)
+                for (const bool beside : {true, false})
                     for (std::size_t k = 0; k < good.size() && !out.there; ++k)
                         if (const Spot &s = good[(seed / 7u + k) % good.size()]; s.beside == beside && way(start, s.at) >= 0.0f) { out.there = true; out.at = s.at; }
             out.of = good.size();

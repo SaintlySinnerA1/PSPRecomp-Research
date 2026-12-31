@@ -391,6 +391,11 @@ void apply_rendering_key(VcsConfiguration &config, const std::string &key,
             warning(config, line, "Rendering.AnisotropicFiltering must be between 1 and 16");
         return;
     }
+    if (key == "fullcolor" || key == "fullcolour") {
+        if (!parse_bool(value, config.rendering.full_color))
+            warning(config, line, "Rendering.FullColor expects true/false");
+        return;
+    }
     if (key == "sharpertextures") {
         if (!parse_bool(value, config.rendering.sharper_textures))
             warning(config, line, "Rendering.SharperTextures expects true/false");

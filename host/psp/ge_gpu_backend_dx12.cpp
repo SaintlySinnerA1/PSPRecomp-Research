@@ -853,6 +853,17 @@ std::uint32_t packed_alpha_control(const GeGpuDrawDescriptor &draw) noexcept {
            ((draw.alpha_mask & 0xFFu) << 24u);
 }
 
+// The GE worked in full colours and rounded to a 16-bit framebuffer's 32 or 64 shades only when it wrote, with a
+// pattern of dots over the edges. The shader rounds before blending and has no dots, so haze laid over a picture
+// had steps in it. The render target is 8 bits a colour in any case: with this on, nothing is rounded.
+bool full_color_wanted() noexcept {
+    static const bool on = [] {   // PSPRECOMP_DX12_FULL_COLOR: 0 or 1 over the setting
+        const char *v = std::getenv("PSPRECOMP_DX12_FULL_COLOR");
+        return v != nullptr && *v != '\0' ? *v != '0' : vcs_configuration().rendering.full_color;
+    }();
+    return on;
+}
+
 Dx12PixelConstants make_pixel_constants(const GeGpuDrawDescriptor &draw,
                                         bool sampled_texture) noexcept {
     Dx12PixelConstants out{};
@@ -862,6 +873,12 @@ Dx12PixelConstants make_pixel_constants(const GeGpuDrawDescriptor &draw,
     out.fog_control = (draw.fog_color & 0x00FFFFFFu) |
         (static_cast<std::uint32_t>(draw.fog_enabled ? 0xFFu : 0u) << 24u);
     out.framebuffer_format = draw.framebuffer_format & 3u;
+    if (out.framebuffer_format != 3u && full_color_wanted()) {
+        static bool said = false;
+        if (!std::exchange(said, true))
+            std::cerr << "[ge-color] 8 bits a colour kept; the game's framebuffer has format " << out.framebuffer_format << '\n';
+        out.framebuffer_format = 3u;   // 8888
+    }
     return out;
 }
 

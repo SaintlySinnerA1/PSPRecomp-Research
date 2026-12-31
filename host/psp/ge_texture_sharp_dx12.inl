@@ -271,7 +271,9 @@ float grain(int2 p, int scale, int2 small) {
 [numthreads(8, 8, 1)] void Join(int3 id : SV_DispatchThreadID) {
     if (any(id.xy >= Size)) return;
     const float4 n = rd(P, id.xy, Size);
-    const float v = max(0.0, n.w), a = sqrt(v / (1.0 + v / 576.0));
+    // The textures' colours go in steps of 8: that alone varies by 2 to 3 where nothing is, and is no grain. A sky
+    // drawn from one row of such a cloud showed it as lines from top to bottom.
+    const float v = max(0.0, n.w - 4.0), a = sqrt(v / (1.0 + v / 576.0));
     float g = .6 * grain(id.xy, int(Factor), Size / int(Factor));
     if (Mode == 1u) g += .8 * rd(S, id.xy, Size).x;
     wr(id.xy, float4(rd(D, id.xy, Size).rgb + 1.25 * n.rgb + a * g, 0));

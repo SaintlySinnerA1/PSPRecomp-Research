@@ -427,6 +427,10 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-31** Haze, skies and soft light without steps: the DX12 renderer rounded every draw to the PSP's 32 or 64 shades
+  before blending it (`FullColor`, on for MHFU, off for Coded Arms until somebody has looked). The sharper textures looked at on
+  the Volcano, Jungle, Swamp, Snowy Mountains and Great Forest; a smooth sky gets no grain now (LEARNINGS, "Haze without steps";
+  `full_color`; play test open). Research 36a merged.
 - **2026-12-31** Sharper textures: the world is drawn from copies of the game's own textures, four times as
   fine, made on the graphics card at run time (`SharperTextures`, on for MHFU, off for Coded Arms). Menus stay
   as they are (LEARNINGS, "Sharper textures"; `sharp_textures`; play test open).

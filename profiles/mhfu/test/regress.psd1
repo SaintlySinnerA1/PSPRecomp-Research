@@ -1080,6 +1080,21 @@
             TimeoutMin = 10
         }
         @{
+            # The Swamp's camp by day: a fade from light to dark over the whole picture, in the framebuffer's 32
+            # shades a step every 32 lines, right across the sky (FullColor in the settings file). The shot shows it.
+            # Control PSPRECOMP_DX12_FULL_COLOR=0: no such line, and the steps are back.
+            Name     = 'full_color'
+            Stop     = 11040
+            FromSave = 'save_trained'
+            Script   = '@roamswamp_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_WINDOW = '1' }
+            ShotAt   = @(10980)
+            Expect   = @('\[ge-color\] 8 bits a colour kept; the game''s framebuffer has format [012]\s', 'stage151')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
             # The Swamp's mist by night, two sheets that go with the eye, made for the game's view of 50
             # degrees: with ours of 58 they ended before the right and the lower edge of the picture.
             # Control PSPRECOMP_MHFU_SHEETS=0: as the game has them, no line; the build before the same.

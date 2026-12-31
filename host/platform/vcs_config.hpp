@@ -97,6 +97,9 @@ struct RenderingConfiguration {
     // made from the textures themselves (ge_texture_sharp_dx12.inl), with smaller
     // levels for the distance. DirectX 12 only; menus stay as they are.
     bool sharper_textures{false};
+    // Colours kept at 8 bits where the game draws into a 16-bit framebuffer, which
+    // has 32 or 64 shades of each. DirectX 12 only; the parity presets keep the few.
+    bool full_color{false};
     // Multisample count for the 3D render target: 1, 2, 4, 8 or 16. Unlike the
     // other image-quality options this defaults to on, because it is the one
     // that fixes geometric aliasing at the source rather than after the fact.
