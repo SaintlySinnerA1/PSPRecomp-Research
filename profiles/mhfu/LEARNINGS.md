@@ -6902,6 +6902,10 @@ Switches `PSPRECOMP_MHFU_SUN`, `PSPRECOMP_GE_SUN_DIAG`; regressions `sun_shadows
   side and never less than 40 degrees of height.
 - **A glare is no proof of a moon.** The byte at +0x330 is 2 in every area, caves too, with a made-up place in some. In four of the snow's six night areas it is the day's sun, number for number, and their skies
   have no moon in any picture. The first version took it for one; a second reading looked into the files. The snow goes by the game's own light, as by day.
+- **Every area with a shade by night has been looked at** (2026-12-31, the last four in pairs with the final numbers: the Desert's 49, the snow's 105, 106 and 109). How much of the lower half of the picture gets darker: 2 to 43% in the snow, 72 to 82% at the
+  Desert 49's entrance, which lies under cliffs. In its middle the sand is lit and the great rock's shadow has an edge there, so it keeps its 0.18. One view of a place is not the place: judge it from its middle too.
+- **The purple ring round the Desert's moon, over the cliffs too, is not ours:** it is there with the game's own look and with `PSPRECOMP_GE_BLEND=0`, and that picture has none but the usual blend factors. (Not compared with a PSP.)
+- To get there: `PSPRECOMP_HUNT_WAIT_AREA=49,10500,300,11000` with `PSPRECOMP_HUNT_WARP=1`. Leave `PSPRECOMP_MHFU_SUN` unset to see an area's own strength; `:all` overrides it.
 
 Regression `moon_shadows`. The log says of each place where its light and its glare are (`[lighting] stage …`).
 
