@@ -23,11 +23,12 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
-**Camera verification (2026-12-25).** [Check a turn, aim and effect coverage](docs/TESTING.md#camera-regression-and-projection-coverage)
+**Camera verification (2026-12-27).** [Check a turn, aim and effect coverage](docs/TESTING.md#camera-regression-and-projection-coverage)
 with recorded or headless MHFU runs. The corner and bow controls
-distinguish frozen views, wall jumps and missed FOV changes. The
-Monoblos probe reached one of seven overlay projection sites at both
-50° and 58°. See research queue #35 and #36.
+distinguish frozen views, wall jumps and missed FOV changes. [Effect probes](docs/TESTING.md#projection-triggers)
+now cover the Smoke Bomb and kitchen flowers. Of seven projection
+sites, three ran with scripted play, three more with redirected exits
+and one only with edited layer flags. See #35, #36 and #36a.
 
 **Navigation reports (2026-12-25).** [Replay and compare walks](docs/TESTING.md#navigation-regression-reports)
 with copied saves. The reporter checks stage loads and hunter positions

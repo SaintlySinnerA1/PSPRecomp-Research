@@ -122,10 +122,19 @@ module.exports = { inventory, trace, coverage, audit };
 if (require.main === module) {
   try {
     const { positionals: [work, dir, ...tags], values: v } = parseArgs({ allowPositionals: true,
-      options: { "require-all": { type: "boolean" } } });
-    if (!work || (dir && !tags.length) || (v["require-all"] && !dir))
-      throw Error("Expected WORK [RUNS TAG ... [--require-all]]");
+      options: { "require-all": { type: "boolean" }, "require-site": { type: "string" } } });
+    const required = v["require-site"];
+    if (!work || (dir && !tags.length) || ((v["require-all"] || required !== undefined) && !dir))
+      throw Error("Expected WORK [RUNS TAG ... [--require-all] [--require-site RA]]");
     const result = audit(work, dir, tags);
+    if (required !== undefined) {
+      const site = result.sites.find(s => s.ra === required);
+      if (!site) throw Error("Unknown projection return address " + required);
+      if (!site.observed.length) {
+        console.error("Missing projection return address " + required);
+        process.exitCode = 1;
+      }
+    }
     console.log(JSON.stringify(result, null, 2));
     if (v["require-all"] && result.observed !== result.candidates) process.exitCode = 1;
   } catch (e) { console.error(e.message); process.exitCode = 2; }
