@@ -426,6 +426,9 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-31** Sharper textures: the world is drawn from copies of the game's own textures, four times as
+  fine, made on the graphics card at run time (`SharperTextures`, on for MHFU, off for Coded Arms). Menus stay
+  as they are (LEARNINGS, "Sharper textures"; `sharp_textures`; play test open).
 - **2026-12-31** The skies of the other maps looked at for a line like the one in Pokke's clouds: only the
   Swamp's had one, thin and faint, and it is gone (LEARNINGS, "The skies of the other maps", with the areas not seen).
 - **2026-12-31** Leftover faults in the look of Pokke: our own hills are no longer drawn out into

@@ -391,6 +391,11 @@ void apply_rendering_key(VcsConfiguration &config, const std::string &key,
             warning(config, line, "Rendering.AnisotropicFiltering must be between 1 and 16");
         return;
     }
+    if (key == "sharpertextures") {
+        if (!parse_bool(value, config.rendering.sharper_textures))
+            warning(config, line, "Rendering.SharperTextures expects true/false");
+        return;
+    }
     if (key == "internalwidth") {
         if (!parse_u32(value, 480u, 16384u, config.rendering.internal_width))
             warning(config, line, "Rendering.InternalWidth must be between 480 and 16384");

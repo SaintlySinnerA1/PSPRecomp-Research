@@ -93,6 +93,10 @@ struct RenderingConfiguration {
     // none, so 1 is what the parity presets keep. Only applies to the DirectX 12
     // backend, and only to mipmapped world textures.
     std::uint32_t anisotropic_filtering{1u};
+    // The scene's textures drawn from copies four times as wide and high that are
+    // made from the textures themselves (ge_texture_sharp_dx12.inl), with smaller
+    // levels for the distance. DirectX 12 only; menus stay as they are.
+    bool sharper_textures{false};
     // Multisample count for the 3D render target: 1, 2, 4, 8 or 16. Unlike the
     // other image-quality options this defaults to on, because it is the one
     // that fixes geometric aliasing at the source rather than after the fact.

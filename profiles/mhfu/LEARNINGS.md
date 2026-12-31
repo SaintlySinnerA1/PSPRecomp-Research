@@ -7299,3 +7299,30 @@ Regressions `light_shaft` (control `PSPRECOMP_GE_BLEND=0`) and `mist_sheets` (co
 - **Not photographed:** Desert 145, 146 and 148 to 150, Snowy Mountains 100 by day, Forest and Hills 32, 37 and 38, Jungle 117 and 119.
 - **A whitish see-through card on the ground of the Forest and Hills' camp** (stage 21) is the game's own: a strip that fades downward, its
   picture among the map's own, and the software renderer draws it the same.
+
+## Sharper textures (2026-12-31)
+
+- **What the game has:** its 3D textures are 64x64 or 128x128, some 32x32, with 16 or 256 colours. Of 224 seen on trips through the village and
+  the Forest and Hills one was larger. They ask for smooth filtering between levels and carry only one level: smeared close by, restless far off.
+- **What is done:** each texture drawn in the scene is copied once on the graphics card, four times as wide and high, with all its smaller levels
+  (`host/psp/ge_texture_sharp_dx12.inl`). The original stays for menus, shadows and tests. No art is stored or shipped: the copy is worked out from
+  the texture itself at run time.
+- **Four ways were written and compared** on the same 18 pictures by two readers: detail borrowed from the picture's own smaller copy,
+  edges followed, noise added by a rule, and a mixture. The first won narrowly. Its fault was that it turned grain into shards, so grain and
+  structure are parted first (does a 5x5 patch come back near by?) and only structure is copied; grain is laid over at its own strength.
+- **What keeps it the game's own picture:** shrunk again a copy is within 2 to 5 of 255 of its source, and no colour may leave the range of the nine
+  source texels round it (a tenth more allowed, or sand and grass go flat).
+- **Leaves:** a cut-out edge is a height whose level line moves until every texel keeps its coverage. In the smaller levels alpha is raised so that as
+  many texels pass one half as in the source: averaged leaves would thin out with distance.
+- **Not touched:** menus and letters (pixel art, drawn unfiltered), textures the game rewrites (one must stay the same for three pictures), render
+  targets, and any with levels of its own.
+- **Cost** (RX 6800M): 3 to 4.6 ms for a 128x128 texture, one a picture (or four of 64x64), for about a second after an area loads; afterwards
+  nothing measurable (forest 1.3 ms a picture with, 1.5 without). 43 MB for the village; at most a quarter of the video memory that is
+  free, and 512 MB. The work is timed on the card: a slower one gets pauses in between, one that needs more than 12 ms makes no copies.
+- **Found by the review, not by eye:** colour for clear texels was also given to half-clear ones, so the red rim of every flame turned the yellow of
+  its middle; the check "shrunk again it is the same" had left those texels out. And a picture that is faint all over (alpha under 32) would have
+  been taken for a cut-out and vanished; none is known, the rule counts what shows now. Copies also have heaps of their own: in the shared
+  one they would have pushed out the reserve that keeps area loads short.
+- **A measuring trap:** the wait for the GPU said 10 ms a picture, and the patch search was blamed and rewritten to no effect. Timestamps round each
+  pass showed a third of that, spread over some eighty passes, a third of it plain enlarging: no single step to blame. What the wait adds is not the passes.
+- **Shimmer** (camera moved by a hair, eight pictures, mean change): top and middle of the picture 7 % less, the bottom 2 % more.

@@ -1066,6 +1066,20 @@
             TimeoutMin = 10
         }
         @{
+            # The village drawn from sharper copies of its textures (SharperTextures in the settings file):
+            # by vblank 4600 most of them are made (60 of 90; the rest are menus and small ones), 43 MB of video memory.
+            # Control PSPRECOMP_DX12_SHARP_TEXTURES=0: no such line, sharp=0.
+            Name     = 'sharp_textures'
+            Stop     = 4640
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Env      = @{ PSPRECOMP_WINDOW = '1'; PSPRECOMP_DX12_SHARP_TEXTURES = '1'; PSPRECOMP_DX12_FRAME_TRACE = '4600' }
+            ShotAt   = @(4600)
+            Expect   = @('\[sharp\] ready in \d+ ms', '\[frame-trace\] vblank=\d+ .* sharp=[4-9]\d sharp_bytes=[1-9]\d{7} ')
+            Forbid   = @('\[sharp\] (not used|no more|.*too slow)', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
             # The Swamp's mist by night, two sheets that go with the eye, made for the game's view of 50
             # degrees: with ours of 58 they ended before the right and the lower edge of the picture.
             # Control PSPRECOMP_MHFU_SHEETS=0: as the game has them, no line; the build before the same.

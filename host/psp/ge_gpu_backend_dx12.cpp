@@ -208,6 +208,9 @@ struct TextureReserve {
     unsigned hits{};
 };
 
+enum class SharpState : std::uint8_t { None, Waiting, Ready, Refused };
+constexpr std::size_t kSharpPasses = 19u;
+
 struct Dx12Texture : Dx12TextureImage {
     GeGpuDrawDescriptor descriptor{};
     ComPtr<ID3D12Resource> pending_upload;
@@ -221,6 +224,34 @@ struct Dx12Texture : Dx12TextureImage {
     std::uint64_t active_version_key{};
     std::uint64_t last_used_epoch{};
     std::vector<std::byte> rgba8;
+    // The larger copy the scene is drawn with (ge_texture_sharp_dx12.inl).
+    Dx12TextureImage sharp;
+    std::uint64_t sharp_bytes{};
+    std::uint64_t sharp_epoch{};
+    std::uint32_t sharp_srv{};
+    std::uint32_t sharp_seen{};
+    SharpState sharp_state{SharpState::None};
+    bool sharp_filled{};   // it has clear texels, and in the copy those have a colour made for them
+};
+
+struct Dx12Sharp {
+    ComPtr<ID3D12RootSignature> root;
+    std::array<ComPtr<ID3D12PipelineState>, kSharpPasses> pipelines;
+    ComPtr<ID3D12Resource> scratch, out;
+    D3D12_RESOURCE_STATES out_state{D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
+    std::vector<std::uint64_t> queue;          // keys of textures
+    std::array<std::uint32_t, 4> samplers{};   // by clamp u, clamp v
+    std::uint64_t bytes{};
+    std::uint32_t alive{}, made{};
+    bool failed{};
+    // How long the work takes on this card, and how many pictures to leave out after it.
+    ComPtr<ID3D12QueryHeap> clock;
+    ComPtr<ID3D12Resource> clock_result;
+    const std::uint64_t *times{};                          // two for each frame slot
+    std::array<std::uint32_t, kFrameCount> timed_work{};   // result texels in between; 0: nothing to read
+    std::uint64_t ticks_per_second{};
+    double least_us{};                                     // of the fastest so far, for one full picture's work
+    std::uint32_t timed{}, rest{}, pause{};
 };
 
 struct SceneLight {   // ge_picture_lights_dx12.inl
@@ -272,6 +303,7 @@ struct Dx12RetiredSrv {
 struct Dx12TextureHeap {
     ComPtr<ID3D12Heap> heap;
     UINT64 size{};
+    bool copies{};                  // for the sharper copies alone
     std::map<UINT64, UINT64> free;  // offset -> bytes
 };
 
@@ -463,6 +495,7 @@ struct Dx12GeState {
     std::vector<Dx12RetiredSrv> retired_texture_srvs;
     std::vector<Dx12TextureHeap> texture_heaps;
     TextureReserve reserve;
+    Dx12Sharp sharp;
     std::vector<Dx12RetiredBlock> retired_texture_blocks;
     std::unordered_map<std::uint64_t, std::uint32_t> sampler_cache;
     std::unordered_set<std::uint32_t> known_frame_targets;
@@ -667,6 +700,10 @@ void retire_texture_srv(Dx12GeState &s, std::uint32_t index) noexcept {
 
 constexpr UINT64 kTextureHeapBytes = 64ull * 1024ull * 1024ull;
 
+void drop_sharp_texture(Dx12GeState &s, Dx12Texture &texture) noexcept;
+bool sharp_textures_wanted() noexcept;
+bool ensure_sharp_textures(Dx12GeState &s) noexcept;
+
 bool texture_heaps_enabled() noexcept {
     static const bool on = [] {
         const char *v = std::getenv("PSPRECOMP_DX12_TEXTURE_HEAPS");
@@ -711,7 +748,7 @@ void reap_retired_texture_blocks(Dx12GeState &s) noexcept {
 
 // The block returns to its heap once every frame that could sample the
 // texture has finished, as retire_texture_srv does for the descriptor.
-void retire_texture_block(Dx12GeState &s, Dx12Texture &texture) noexcept {
+void retire_texture_block(Dx12GeState &s, Dx12TextureImage &texture) noexcept {
     if (texture.block_heap == 0xFFFFFFFFu) return;
     UINT64 retire_after = 0u;
     for (const Dx12FrameResources &frame : s.frames)
@@ -723,7 +760,7 @@ void retire_texture_block(Dx12GeState &s, Dx12Texture &texture) noexcept {
     texture.block_heap = 0xFFFFFFFFu;
 }
 
-bool add_texture_heap(Dx12GeState &s, UINT64 bytes) noexcept {
+bool add_texture_heap(Dx12GeState &s, UINT64 bytes, bool copies = false) noexcept {
     D3D12_HEAP_DESC desc{};
     desc.SizeInBytes = bytes;
     desc.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -732,6 +769,7 @@ bool add_texture_heap(Dx12GeState &s, UINT64 bytes) noexcept {
     Dx12TextureHeap heap{};
     if (FAILED(s.device->CreateHeap(&desc, IID_PPV_ARGS(&heap.heap)))) return false;
     heap.size = bytes;
+    heap.copies = copies;
     heap.free.emplace(0u, bytes);
     s.texture_heaps.push_back(std::move(heap));
     return true;
@@ -750,12 +788,15 @@ void discard_texture_reserve(Dx12GeState &s) noexcept {
     s.reserve.stopped = true;
 }
 
-// Speculation must never grow the heaps or displace a required allocation.
-bool allocate_texture_block(Dx12GeState &s, UINT64 size, UINT64 alignment,
-                            std::uint32_t &heap_index, UINT64 &offset, bool speculative) noexcept {
+// Speculation must never grow the heaps or displace a required allocation. The
+// sharper copies have heaps of their own: they are many times as large, and in
+// the shared ones they would push the reserve out.
+bool allocate_texture_block(Dx12GeState &s, UINT64 size, UINT64 alignment, std::uint32_t &heap_index,
+                            UINT64 &offset, bool speculative, bool copies = false) noexcept {
     if (size == 0u || size > kTextureHeapBytes / 2u) return false;
     reap_retired_texture_blocks(s);
     const auto fit = [&](std::uint32_t h) -> bool {
+        if (s.texture_heaps[h].copies != copies) return false;
         std::map<UINT64, UINT64> &free = s.texture_heaps[h].free;
         for (auto it = free.begin(); it != free.end(); ++it) {
             const UINT64 start = (it->first + alignment - 1u) & ~(alignment - 1u);
@@ -774,12 +815,12 @@ bool allocate_texture_block(Dx12GeState &s, UINT64 size, UINT64 alignment,
     for (std::uint32_t h = 0u; h < s.texture_heaps.size(); ++h)
         if (fit(h)) return true;
     if (speculative) return false;
-    if (!s.reserve.side64.empty() || !s.reserve.side128.empty()) {
+    if (!copies && (!s.reserve.side64.empty() || !s.reserve.side128.empty())) {
         discard_texture_reserve(s);
         for (std::uint32_t h = 0u; h < s.texture_heaps.size(); ++h)
             if (fit(h)) return true;
     }
-    if (!add_texture_heap(s, kTextureHeapBytes)) return false;
+    if (!add_texture_heap(s, kTextureHeapBytes, copies)) return false;
     return fit(static_cast<std::uint32_t>(s.texture_heaps.size() - 1u));
 }
 
@@ -3221,7 +3262,7 @@ D3D12_RESOURCE_DESC texture_image_desc(std::uint32_t base_width, std::uint32_t b
 }
 
 bool create_placed_texture(Dx12GeState &s, D3D12_RESOURCE_DESC desc,
-                           Dx12TextureImage &image, bool speculative) noexcept {
+                           Dx12TextureImage &image, bool speculative, bool copies = false) noexcept {
     desc.Alignment = D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT;
     auto info = s.device->GetResourceAllocationInfo(0u, 1u, &desc);
     if (info.Alignment != D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT) {
@@ -3231,7 +3272,7 @@ bool create_placed_texture(Dx12GeState &s, D3D12_RESOURCE_DESC desc,
     std::uint32_t heap = 0u;
     UINT64 offset = 0u;
     if (info.SizeInBytes == ~UINT64{0} || (speculative && info.SizeInBytes > 65536u) ||
-        !allocate_texture_block(s, info.SizeInBytes, info.Alignment, heap, offset, speculative))
+        !allocate_texture_block(s, info.SizeInBytes, info.Alignment, heap, offset, speculative, copies))
         return false;
     if (FAILED(s.device->CreatePlacedResource(s.texture_heaps[heap].heap.Get(), offset, &desc,
                                               D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
@@ -3283,6 +3324,26 @@ unsigned prepare_spare_texture(Dx12GeState &s) noexcept {
     return side;
 }
 
+// PSPRECOMP_DX12_TEXTURE_DUMP=<existing folder>: every picture the game loads, as raw RGBA8
+// (all its levels), once each; the name says size, format, levels, filter, edges and 2D or 3D.
+void dump_texture(const GeGpuDrawDescriptor &draw, std::uint32_t width, std::uint32_t height, std::uint32_t levels,
+                  std::uint64_t checksum, const std::vector<std::byte> &pixels) {
+    static const char *folder = std::getenv("PSPRECOMP_DX12_TEXTURE_DUMP");
+    if (folder == nullptr || *folder == '\0') return;
+    static std::set<std::uint64_t> seen;
+    if (!seen.insert(checksum ^ (draw.through ? 1u : 0u)).second) return;
+    char name[160];
+    std::snprintf(name, sizeof name, "/%s_%016llx_%ux%u_f%u_m%u_%c%c%c_%c%c.rgba", draw.through ? "2d" : "3d",
+                  static_cast<unsigned long long>(checksum), width, height, draw.texture_format, levels,
+                  draw.texture_min_linear ? 'l' : 'n', draw.texture_mag_linear ? 'l' : 'n',
+                  !draw.texture_mipmap_enabled ? '0' : draw.texture_mipmap_linear ? 'l' : 'n',
+                  draw.texture_clamp_u ? 'c' : 'w', draw.texture_clamp_v ? 'c' : 'w');
+    if (std::FILE *file = std::fopen((std::string(folder) + name).c_str(), "wb")) {
+        std::fwrite(pixels.data(), 1u, pixels.size(), file);
+        std::fclose(file);
+    }
+}
+
 bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
                             std::uint32_t base_width, std::uint32_t base_height,
                             std::uint32_t mip_levels, std::vector<std::byte> packed) noexcept {
@@ -3300,6 +3361,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
     if (packed.size() != expected) return false;
     const std::uint64_t key = texture_key(draw);
     const std::uint64_t checksum = fnv1a64(packed);
+    dump_texture(draw, base_width, base_height, mip_levels, checksum, packed);
     if (auto found = s.textures.find(key); found != s.textures.end()) {
         found->second.signature_epoch = s.texture_flush_epoch;
         if (found->second.checksum == checksum) {
@@ -3312,6 +3374,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
         // after its own fence completes, so replacing a palette/streamed texture can
         // never free the old D3D12 resource while either of the two submitted frames
         // is still sampling it.
+        drop_sharp_texture(s, found->second);
         for (Dx12FrameResources &retire : s.frames)
             retire.transient_resources.push_back(found->second.image);
         retire_texture_srv(s, found->second.srv_index);
@@ -3334,6 +3397,7 @@ bool prepare_texture_upload(Dx12GeState &s, const GeGpuDrawDescriptor &draw,
             ++s.report.rejected_texture_decodes;
             return false;
         }
+        drop_sharp_texture(s, victim->second);
         for (Dx12FrameResources &retire : s.frames)
             retire.transient_resources.push_back(victim->second.image);
         retire_texture_srv(s, victim->second.srv_index);
@@ -3928,6 +3992,7 @@ bool create_backend(Dx12GeState &s, std::string &error) noexcept {
     if (!create_cloud_target_pipeline(s, error)) return false;
     if (!create_cloud_resolve_pipeline(s, error)) return false;
     if (!create_cloud_composite_pipeline(s, error)) return false;
+    if (sharp_textures_wanted()) (void)ensure_sharp_textures(s);   // now, not in play
     s.vertices.reserve(262144u);
     s.packed_0115_vertices.reserve(2621440u);
     s.skin_refs.reserve(524288u);
@@ -4005,6 +4070,7 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.ground_failed = false;
     s.shade_failed = false;
     s.sun = {};
+    s.sharp = {};
     s.pipelines.clear();
     s.textures.clear();
     s.retired_texture_blocks.clear();
@@ -4065,6 +4131,7 @@ void destroy_backend(Dx12GeState &s) noexcept {
     s.enabled = false;
 }
 
+#include "ge_texture_sharp_dx12.inl"
 #include "mod_render_dx12.inl"
 #include "ge_picture_look_dx12.inl"
 
@@ -5205,6 +5272,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
         std::cerr << "[frame-trace] vblank=" << vblank << " display=0x" << std::hex
                   << s.display_framebuffer << std::dec << " batches=" << s.batches.size() << " srv=" << s.next_srv
                   << " samplers=" << s.next_sampler << " textures=" << s.textures.size() << " cache_bytes=" << s.texture_cache_bytes
+                  << " sharp=" << s.sharp.alive << " sharp_bytes=" << s.sharp.bytes
                   << " pending=" << s.pending_texture_keys.size() << " free_srv=" << s.free_texture_srvs.size()
                   << " evicted=" << s.report.evicted_textures << " rejected=" << s.report.rejected_texture_decodes
                   << " hits=" << s.report.texture_cache_hits << " uploads=" << s.report.decoded_texture_uploads
@@ -5353,6 +5421,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
     }
 
     record_pending_texture_uploads(s, frame);
+    record_sharp_textures(s, frame);
 
     const D3D12_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(s.target_width),
                                   static_cast<float>(s.target_height), 0.0f, 1.0f};
@@ -5749,8 +5818,10 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             } else {
                 if (Dx12Texture *texture = find_cached_texture(s, texture_key(batch.draw));
                     texture != nullptr && texture->image) {
-                    srv_index = texture->srv_index;
-                    sampler_index = texture->sampler_index;
+                    const bool sharp = sharp_textures_wanted() && turned_with_the_view(batch) &&
+                        (!texture->sharp_filled || texture_alpha_is_seen(batch.draw)) && sharp_texture_ready(s, texture_key(batch.draw), *texture);
+                    srv_index = sharp ? texture->sharp_srv : texture->srv_index;
+                    sampler_index = sharp ? sharp_sampler(s, texture->descriptor) : texture->sampler_index;
                 }
             }
         }
