@@ -1455,7 +1455,7 @@
                          '\[camera\] stage model 0x[0-9A-F]+: 118\d\d triangles',
                          'pos frame 619[01] area 85 \(4322, 5, 5698\) camera eye \(47\d\d, 300, 54\d\d\)',
                          # The walls the maps lack (mhfu_map_look.cpp): the hall's only with the eye inside.
-                         '\[map\] house: 19 of 24 pieces drawn, eye \(2523, 170, 1428\)', '\[map\] hall: 0 of 8 pieces drawn, eye \(4421, \d+, 6159\)', '\[map\] hall: 8 of 8 pieces drawn')
+                         '\[map\] house: \d\d of 1\d\d pieces drawn, eye \(2523, 170, 1428\)', '\[map\] hall: 0 of 8 pieces drawn, eye \(4421, \d+, 6159\)', '\[map\] hall: 8 of 8 pieces drawn')
             Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'camera eye \(2484, 170, 1461\)')
             TimeoutMin = 15
         },

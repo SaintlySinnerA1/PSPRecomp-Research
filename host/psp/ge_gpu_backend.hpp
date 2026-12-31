@@ -720,6 +720,10 @@ struct GePictureLook {
     float sun = 0.0f;
     std::array<float, 3> sun_from{0.0f, 1.0f, 0.0f}, sun_light{}, sun_dark{};
     std::uint32_t place = 0u;
+    // A round wall the place's sky is painted on: its middle (x, z), how far away it stands at
+    // height 0 (0: none) and how much farther for each unit up, in the place's own space.
+    // No shadow falls on it. Known only together with the sun.
+    std::array<float, 4> sky_wall{};
     // The round shadows under large creatures, laid on the ground: how many corners the game's
     // flat card for them has (0: they stay as the game draws them).
     std::uint32_t ground_shadow = 0u;

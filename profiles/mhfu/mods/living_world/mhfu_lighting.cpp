@@ -4,6 +4,7 @@
 #include "mhfu_lighting.hpp"
 
 #include "ge_gpu_backend.hpp"
+#include "mhfu_map_look.hpp"
 #include "mhfu_mods.hpp"
 #include "mhfu_overlays.hpp"
 #include "mhfu_stage_edit.hpp"
@@ -39,6 +40,7 @@ float g_shade = -1.0f, g_reach = kReach;   // PSPRECOMP_MHFU_SHADE
 float g_fires = -1.0f, g_flicker = 0.12f;  // PSPRECOMP_MHFU_FIRES
 float g_sun = -1.0f;                       // PSPRECOMP_MHFU_SUN
 bool g_sun_all = false;                    // the same: in every place
+constexpr int kPokkeStage = 139;
 std::uint32_t g_places = 0u;
 unsigned g_built = 0u;                     // stage_edit_model_generation
 int g_built_left = 0;                      // pictures
@@ -150,6 +152,7 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
         }
     const bool night = by_night(g_map);
     g_now.sun_light = night ? kMoonLight : kSunLight, g_now.sun_dark = night ? kMoonDark : kSunDark;
+    g_now.sky_wall = g_stage == kPokkeStage ? map_look_clouds() : std::array<float, 4>{};
     g_now.ground_shadow = g_on_ground ? kGroundShadow : 0u;
     look = g_now;
     if (g_neutral) look = {.on = g_now.on, .neutral = true};

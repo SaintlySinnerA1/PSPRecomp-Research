@@ -2720,10 +2720,7 @@ private:
                 const float tile = d < 3600.0f ? 425.0f : d < 7500.0f ? 1700.0f : 3400.0f;
                 Corner c[4];
                 if (const Vec n = unit(cross(p[2] - p[0], p[3] - p[1])); d < 7500.0f && std::fabs(n.y) < 0.6f) {   // too steep for grass: it was drawn out into streaks
-                    for (int k = 0; k < 4; ++k) {
-                        const float down = p[k].y / 290.0f, part = down - 2.0f * std::floor(down * 0.5f);
-                        c[k] = {p[k], along_face(p[k], n) / 420.0f + 160.0f, 0.33f + 0.3f * (part < 1.0f ? part : 2.0f - part), 0.62f, 0.02f};
-                    }
+                    for (int k = 0; k < 4; ++k) c[k] = {p[k], hill_across(p[k], n), hill_down(p[k]), 0.62f, 0.02f};   // as valley() has it
                     far_piece(kRock, c[0], c[1], c[2], c[3]);
                     continue;
                 }
@@ -2889,10 +2886,12 @@ private:
                     Corner c[4];
                     for (std::size_t k = 0; k < 4u; ++k) {
                         c[k] = q[k].first;
-                        if (steep) {   // along the slope and down it, the bare rock in the texture's middle (its moss made level stripes)
-                            const float down = c[k].p.y / 290.0f, part = down - 2.0f * std::floor(down * 0.5f);
-                            c[k].u = along_face(c[k].p, cross(q[2].first.p - q[0].first.p, q[3].first.p - q[1].first.p)) / 420.0f;
-                            c[k].v = 0.33f + 0.3f * (part < 1.0f ? part : 2.0f - part);
+                        if (steep) {
+                            // As the hillsides beside it. (Bare rock folded back every 290 of height was drawn
+                            // out into streaks: one of these squares can fall more than that.)
+                            c[k].u = hill_across(c[k].p, cross(q[2].first.p - q[0].first.p, q[3].first.p - q[1].first.p));
+                            c[k].v = hill_down(c[k].p);
+                            c[k].light = std::min(1.0f, 0.2f + 0.85f * c[k].light);
                         }
                     }
                     m_.quad(steep ? kRock : kGrass, c[0], c[1], c[2], c[3]);

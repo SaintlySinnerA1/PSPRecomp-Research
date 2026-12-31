@@ -5344,8 +5344,8 @@ MHFU 38/38 (sweep tag lane1).
   the bathhouse is one too.
 - **The cloud bank again** (first met 2026-12-19). The way's foot is 31600 from
   the middle of the turning cloud ring, and the camera there stood in its wall:
-  the picture hazed over, and people and water were gone (sp_c). The 31047
-  written then is the wall's ten corners: between them it comes in to 29530.
+  the picture hazed over, and people and water were gone (sp_c). The wall
+  is ten flat panels, 31047 out in their middles and 32645 at the corners.
   Scaling the model would move the lane's water, which is in our copy of it, so
   `push_clouds` moves the wall's own 30 corners (60 points) out with the
   camera, and only once it is within 700 of the wall. Same walk: hazed for 7400
@@ -7260,3 +7260,24 @@ Regressions `equip_mouse`, `set_mouse`, `sell_mouse`, `sort_mouse`, `take_mouse`
   picture is turned between two of the game's. Bodies are at the eye as well (their bones have the place), but at size 1.
 
 Regressions `light_shaft` (control `PSPRECOMP_GE_BLEND=0`) and `mist_sheets` (control `PSPRECOMP_MHFU_SHEETS=0`).
+
+## Hillsides that were drawn out into streaks, and a line down the clouds (2026-12-31)
+
+- **Rock with stripes** on our own hills round Pokke. Where both directions of a picture follow the same direction on the
+  surface (say distance outward for one and height for the other, on a slope that sinks as it goes out), it is drawn out into
+  streaks: up to 55,000 units for one width of the picture. One rule for all of them now (`mhfu_map_parts.hpp`): down the
+  picture by height, across it by the way the face looks, with bends that are gentle beside both. The hill behind the bell
+  tower was five flat strips, and is one uneven hillside with more firs.
+- **A picture folded every 290 units of height** made bands on the lane's wooded slopes. The same rule there.
+- **A grey line down the clouds, and a dark wedge beside it**, were our own soft shadows: the ring of cloud is ten flat panels, and
+  where two of them meet the pass saw the corner of a room. How far away it is does not tell the ring from the village: its
+  middle is far to the north, and on the south side it comes within 3000 units, nearer than our own houses and firs (seen
+  with a build that paints distance as colour).
+  Tried first: clouds that write no depth. The line went, and the mist and slopes behind them came through the mountains. Now the
+  pass is told where the wall stands (`GePictureLook::sky_wall`) and shades nothing at it or beyond. The wall leans outward going
+  down, so three homes of the hollow stand farther out than its top; the limit leans as well. With the sun's shadows
+  switched off (`sun = 0`) the place is not known and the line is back.
+- **What is left at the joint is the game's:** its two strips of cloud are cut a pixel short. It stays, as the game's own.
+- **The dining room's door** showed a hill beside its own mirror image: a picture whose sides do not join is laid to and fro, and
+  one turn lay in sight. It lies once across the doorway now, with the turns behind the door frame.
+- `hall_orbit` still asked for the 24 pieces the hunter's house had before the village was laid outside its door.

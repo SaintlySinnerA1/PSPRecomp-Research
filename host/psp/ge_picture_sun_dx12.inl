@@ -514,7 +514,7 @@ void record_sun_maps(Dx12GeState &s, const Dx12FrameResources &frame, const D3D1
 }
 
 // What the shade pass reads. `at` is a point as the camera sees it.
-struct Dx12SunConstants { std::array<Row, 3> far_map, near_map; Row to_sun, light, dark; };
+struct Dx12SunConstants { std::array<Row, 3> far_map, near_map; Row to_sun, light, dark; std::array<Row, 3> sky; };
 Dx12SunConstants sun_constants(const Dx12GeState &s) noexcept {
     const Dx12GeState::Sun &sun = s.sun;
     Dx12SunConstants out{};
@@ -535,5 +535,7 @@ Dx12SunConstants sun_constants(const Dx12GeState &s) noexcept {
         out.light[c] = 1.0f + s.look.sun * s.look.sun_light[c];
         out.dark[c] = 1.0f - std::min(0.95f, s.look.sun * s.look.sun_dark[c]);
     }
+    if (const auto [x, z, out_there, lean] = s.look.sky_wall; out_there > 0.0f)
+        out.sky = rows_from_view({Row{1.0f / out_there, 0.0f, 0.0f, -x / out_there}, Row{0.0f, lean / out_there, 0.0f, 0.0f}, Row{0.0f, 0.0f, 1.0f / out_there, -z / out_there}}, sun.view);
     return out;
 }

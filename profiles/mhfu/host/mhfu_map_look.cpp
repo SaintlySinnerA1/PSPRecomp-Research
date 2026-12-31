@@ -737,8 +737,8 @@ struct Record {
 
 // ---- The clouds round the village ----
 // The game's second model has a ring of cloud (mesh 1) that turns about world
-// (6017, 0, -15508). Its wall has ten corners 31047 out, so between them it
-// comes in to 29530, and one end of the lane's springs is 31600 out: the
+// (6017, 0, -15508). Its wall is ten flat panels: 31047 out in their middles,
+// 32645 at the corners (29530 was a first reckoning, kept as room), and one end of the lane's springs is 31600 out: the
 // camera stood in the cloud, which hid the people and the water behind its
 // depth (run sp_c, 2026-12-22; LEARNINGS 2026-12-19 for the first time). The
 // model is our copy while the lane is up, with the lane's water in it, so not
@@ -1265,5 +1265,15 @@ void map_look_vblank(psprecomp::Runtime &rt, const float eye[3], const float tar
 }
 
 const std::vector<float> &map_look_walls() { return g_walls; }
+
+// Its panels are nearest in their middle: 31046 at the top, 2850 to 5500 up, and 32520 at the
+// foot, so 31470 or more at 900 up. Above that this is within all of them; lower down, behind
+// the mountains, only within their corners: three homes of the hollow stand 31800 out.
+std::array<float, 4> map_look_clouds() {
+    if (g_rt == nullptr || g_cloud_wall.empty()) return {};
+    const Record &r = g_records[kSpringRecord];
+    const float k = r.ours != 0u && g_rt->memory().load32(r.at) == r.ours ? g_cloud_out : 1.0f;   // else the game's own
+    return {kCloudX, kCloudZ, 31964.0f * k, -0.55f * k};
+}
 
 } // namespace mhfu

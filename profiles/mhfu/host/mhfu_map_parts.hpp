@@ -31,6 +31,28 @@ inline void put16(Bytes &b, std::uint16_t v) { b.push_back(static_cast<std::uint
 
 struct Vec { float x, y, z; };
 
+// Hills and hollows without a pattern: 0 to 1, smooth, about one of each per unit.
+inline float rough(float x, float y) {
+    const float i = std::floor(x), j = std::floor(y), f = x - i, g = y - j;
+    const auto at = [](float a, float b) { const float s = std::sin(a * 127.1f + b * 311.7f) * 43758.5453f; return s - std::floor(s); };
+    const float p = f * f * (3.0f - 2.0f * f), q = g * g * (3.0f - 2.0f * g);
+    return std::lerp(std::lerp(at(i, j), at(i + 1.0f, j), p), std::lerp(at(i, j + 1.0f), at(i + 1.0f, j + 1.0f), p), q);
+}
+
+// The picture of the village's hillsides (texture 25: moss at both ends, rock in
+// its middle) on a hill of any shape. Down it by the height, bent over the map so
+// that moss and rock lie in patches and not in level stripes; across it by
+// whichever of eight directions the face runs nearest to. By the distance along
+// the piece instead, a slope that sinks as it goes along had both going one way,
+// and was drawn out into streaks. The bends are gentle for the same reason.
+inline float hill_down(const Vec &p) {
+    return 20.0f - (p.y - 0.3f * (p.x + p.z)) / 600.0f + 0.8f * rough(p.x / 900.0f + 3.0f, p.z / 900.0f) + 0.15f * rough(p.x / 300.0f, p.z / 300.0f + 5.0f);
+}
+inline float hill_across(const Vec &p, const Vec &normal) {
+    const float x = std::fabs(normal.z), z = std::fabs(normal.x), half = (normal.x * normal.z > 0.0f ? p.x - p.z : p.x + p.z) * 0.7071068f;
+    return 40.0f + (x > 2.4142f * z ? p.x : z > 2.4142f * x ? p.z : half) / 500.0f;
+}
+
 // The front of a piece: it is drawn only while the eye is in front of it.
 struct Plane { float x = 0, y = 0, z = 0, d = 0; };  // in front: x*ex + y*ey + z*ez > d
 

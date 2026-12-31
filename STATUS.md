@@ -426,6 +426,9 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-31** Leftover faults in the look of Pokke: our own hills are no longer drawn out into
+  streaks, the line and dark wedge in the clouds are gone (our soft shadows took the joint of two
+  panels of sky for the corner of a room), and no mirrored hill outside the dining room.
 - **2026-12-31** The last four areas with moonlight shadows (Desert 49, snow 105, 106, 109)
   seen in pairs with the final strengths: all stay as they are.
 - **2026-12-30** Moonlight throws shadows: in the Desert away from its moon, in the Snowy

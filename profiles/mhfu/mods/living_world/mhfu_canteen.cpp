@@ -608,8 +608,9 @@ void canteen_groups(const std::vector<std::uint8_t> &pmo, std::vector<ExtraGroup
             const float a = 3.14159265f * (static_cast<float>(i) / kParts - 0.5f);
             return Vec{mid + r * std::sin(a), y, edge - 40.0f + r * std::cos(a)};
         };
-        // The picture's two sides do not join: it is laid to and fro.
-        static constexpr float across[kParts + 1] = {0.66f, 0.99f, 0.66f, 0.34f, 0.01f, 0.34f, 0.66f, 0.99f, 0.66f, 0.34f, 0.01f};
+        // The picture's two sides do not join: it is laid to and fro. Once over all that
+        // is straight ahead: where it turned back there, a hill stood beside its own mirror image.
+        static constexpr float across[kParts + 1] = {0.745f, 0.5f, 0.255f, 0.01f, 0.255f, 0.5f, 0.745f, 0.99f, 0.745f, 0.5f, 0.255f};
         outside.facing = inside;
         for (int i = 0; i < kParts; ++i) {
             for (std::size_t j = 0; j + 1u < std::size(rings); ++j) {

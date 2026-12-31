@@ -40,6 +40,7 @@ cbuffer Sun : register(b1) {             // ge_picture_sun_dx12.inl
     float4 far_map[3], near_map[3];
     float4 to_sun;                       // w: 0 for none
     float4 sun_light, sun_dark;
+    float4 sky_x, sky_y, sky_z;          // GePictureLook::sky_wall; all 0 for none
 };
 static const float kFar = 1.0e6;
 static const float kPi = 3.14159265;
@@ -190,6 +191,13 @@ float3 sun_at(float2 position, float w, float facing_) {
     const float shut_out = (1.0 - turned * min(through_map(far_sun, a, 4096.0), through_map(near_sun, b, 4096.0))) * deep;
     return lerp(lerp(sun_light.rgb, sun_dark.rgb, shut_out), 1.0, saturate(w / 1500.0 - 2.0));
 }
+// 0 at a wall the sky is painted on and beyond it. Where two of its panels met, the corner
+// was shaded as one of a room: a grey line down the clouds.
+float before_the_sky(float2 position, float w) {
+    const float2 ndc = float2(position.x / full_size.x * 2.0 - 1.0, 1.0 - position.y / full_size.y * 2.0);
+    const float4 p = float4((ndc.x * back.x + back.y) * w, (ndc.y * back.z + back.w) * w, -w, 1.0);
+    return saturate((1.0 + dot(sky_y, p) - length(float2(dot(sky_x, p), dot(sky_z, p)))) * 200.0);
+}
 // Half of what the picture is multiplied by: the blend doubles it, for up to twice as bright.
 float4 shade_at(float4 position, float w) {
     if (w >= kFar * 0.5) return 0.5;
@@ -207,7 +215,7 @@ float4 shade_at(float4 position, float w) {
         turned += facing.Load(int3(q, 0)) * weight;
         all += weight;
     }
-    const float clear_air = fog_slope > 0.0 ? saturate((fog_end - w) * fog_slope) : 1.0;
+    const float clear_air = (fog_slope > 0.0 ? saturate((fog_end - w) * fog_slope) : 1.0) * before_the_sky(position.xy, w);
     // Flat ground seen at a low angle comes out a little under 1: not shade.
     const float shut = (1.0 - pow(max(1e-4, saturate(sum.w / all * 1.04)), 3.0 * strength)) * clear_air;
     float3 sun = 1.0;

@@ -478,21 +478,33 @@ public:
     // A sheet of rows and columns of points, its front towards `towards`
     // (or drawn from everywhere: `plane` all zero).
     struct Point { Vec p; float u, v, light; };
-    void sheet(int mesh, std::uint8_t material, const std::vector<std::vector<Point>> &rows, const Vec &towards, const Plane &plane = {}) {
+    void sheet(int mesh, std::uint8_t material, const std::vector<std::vector<Point>> &rows, const Vec &towards, const Plane &plane = {}, bool hill = false) {
         for (std::size_t r = 0; r + 1u < rows.size(); ++r)
-            for (std::size_t c = 0; c + 1u < rows[r].size(); ++c)
+            for (std::size_t c = 0; c + 1u < rows[r].size(); ++c) {
+                const Vec face = cross(rows[r + 1u][c + 1u].p - rows[r][c].p, rows[r + 1u][c].p - rows[r][c + 1u].p);
                 for (const auto &k : {std::array{&rows[r][c], &rows[r][c + 1u], &rows[r + 1u][c + 1u]}, std::array{&rows[r][c], &rows[r + 1u][c + 1u], &rows[r + 1u][c]}}) {
                     Triangle t{{}, material, -1};
                     for (std::size_t q = 0; q < 3u; ++q) {
                         const auto level = static_cast<std::uint16_t>(std::clamp(std::lround(k[q]->light * 15.0f), 0l, 15l));
                         t.c[q] = {k[q]->p, k[q]->u, k[q]->v, static_cast<std::uint16_t>(0xF000u | level << 8 | level << 4 | level)};
+                        if (hill) {
+                            t.c[q].u += hill_across(k[q]->p, face);
+                            t.c[q].v += hill_down(k[q]->p);
+                        }
                     }
                     const Vec area = cross(t.c[1].p - t.c[0].p, t.c[2].p - t.c[0].p);
                     if (dot(area, area) < 1.0f) continue;
                     if (dot(area, towards - t.c[0].p) < 0.0f) std::swap(t.c[1], t.c[2]);
                     add(mesh, t, plane);
                 }
+            }
     }
+    // A hillside, its picture as hill_down() and hill_across() lay it: a point's
+    // own u and v are what is added to that.
+    void hill(const std::vector<std::vector<Point>> &rows, const Vec &towards) { sheet(10, 0, rows, towards, {}, true); }
+    // What to add at `p` for the picture to be at v there, as on the edge of the
+    // game's own card, when the hill's other pieces meet it at `middle`.
+    static float meet(const Vec &p, float v, const Vec &middle, float v_middle) { return v - hill_down(p) - std::round(v_middle - hill_down(middle)); }
 
     // The hunter's house: the hole the dormer leaves in the mirrored slope,
     // and the wall the entrance lacks on the side the game's camera is on.
@@ -596,7 +608,8 @@ public:
         struct Column { Vec top, foot; };
         // From a hill's own edge outwards: rows between the top and the foot.
         // own: the first points down the first column, where the card's edge is not straight.
-        const auto slope = [&](const std::vector<Column> &columns, float u0, float v0, float u_by, float v_by, const Vec &towards, const std::vector<Vec> &own = {}) {
+        // v0, v_by: the picture down that edge; two columns on it is the hill's own.
+        const auto slope = [&](const std::vector<Column> &columns, float v0, float v_by, const Vec &towards, const std::vector<Vec> &own) {
             constexpr int n = 10;
             std::vector<std::vector<Point>> rows(n + 1);
             float along = 0.0f;
@@ -605,28 +618,60 @@ public:
                 for (int r = 0; r <= n; ++r) {
                     const float k = static_cast<float>(r) / n;
                     Vec p = columns[c].top + (columns[c].foot - columns[c].top) * k;
-                    if (c == 0u && !own.empty()) {
+                    if (c == 0u) {
                         const auto q = static_cast<std::size_t>(r), last = own.size() - 1u;
                         p = q <= last ? own[q] : own[last] + (columns[0].foot - own[last]) * (static_cast<float>(q - last) / static_cast<float>(n - static_cast<int>(last)));
                     }
                     if (c > 0u && r > 0 && r < n) p = p + Vec{40.0f * std::sin(along * 0.011f + 2.0f * static_cast<float>(r)), 0, 30.0f * std::sin(along * 0.007f + 3.0f * static_cast<float>(r))};
-                    rows[static_cast<std::size_t>(r)].push_back({p, u0 + along / u_by, v0 + (columns[0].top.y - p.y) / v_by, 1.0f - 0.03f * static_cast<float>(c)});
+                    const float still = c == 0u ? 1.0f : c == 1u ? 0.5f : 0.0f;
+                    rows[static_cast<std::size_t>(r)].push_back({p, 0.0f, still * meet(p, v0 + (columns[0].top.y - p.y) / v_by, own[2], v0 + (columns[0].top.y - own[2].y) / v_by), 1.0f - 0.03f * static_cast<float>(c)});
                 }
             }
-            sheet(10, 0, rows, towards);
+            hill(rows, towards);
         };
-        // The high one: on towards the south, on towards the north, and its ridge.
-        slope({{{6392, 1285, 10140}, {7677, -1700, 10258}}, {{6300, 1130, 10420}, {7640, -1700, 10620}}, {{6260, 850, 10760}, {7560, -1700, 11060}}, {{6200, 620, 11180}, {7430, -1700, 11560}},
-               {{6120, 250, 11640}, {7240, -1700, 12080}}, {{6010, -160, 12100}, {7000, -1700, 12580}}, {{5850, -700, 12600}, {6640, -1700, 13040}}, {{5680, -1300, 13050}, {6200, -1700, 13300}}}, 4.51f, 0.52f, 345.0f, 384.0f, {12000, 800, 11000});
-        slope({{{6473, 1252, 8993}, {7237, -685, 8783}}, {{6480, 1010, 8700}, {7260, -760, 8430}}, {{6560, 760, 8380}, {7330, -800, 8060}}, {{6600, 330, 8020}, {7380, -800, 7680}},
-               {{6600, -200, 7600}, {7360, -800, 7300}}}, 0.49f, 0.52f, 345.0f, 384.0f, {12000, 800, 9000});
-        const auto ridge = [](float x, float y, float z, float u, float v) { return Point{{x, y, z}, u, v, 1.0f}; };
-        sheet(10, 0, {{ridge(6300, 1130, 10420, 5.3f, 0.85f), ridge(6330, 1350, 10140, 4.5f, 0.35f), ridge(6290, 1470, 9890, 3.6f, 0.1f), ridge(6330, 1390, 9610, 2.7f, 0.25f), ridge(6320, 1500, 9330, 1.7f, 0.0f), ridge(6410, 1370, 9040, 0.7f, 0.25f), ridge(6480, 1010, 8700, -0.4f, 1.1f)},
-                      {ridge(6300, 1130, 10420, 5.3f, 0.85f), ridge(6392, 1285, 10140, 4.51f, 0.52f), ridge(6412, 1277, 9853, 3.5f, 0.52f), ridge(6432, 1269, 9566, 2.5f, 0.52f), ridge(6452, 1261, 9280, 1.5f, 0.52f), ridge(6473, 1252, 8993, 0.49f, 0.52f), ridge(6480, 1010, 8700, -0.4f, 1.1f)}},
-              {12000, 1400, 9600});
+        // The high one, behind the bell tower. Its card has one picture four times
+        // across and five times down: a grid of stripes, plain to see from the bridge.
+        // One hillside from the north round to the south, just before the card.
+        static constexpr Column round[] = {
+            {{6600, -200, 7600}, {7360, -800, 7300}}, {{6600, 330, 8020}, {7380, -800, 7680}}, {{6560, 760, 8380}, {7330, -800, 8060}}, {{6480, 1010, 8700}, {7260, -760, 8430}},
+            {{6473, 1252, 8993}, {7237, -685, 8783}}, {{6392, 1285, 10140}, {7299, -822, 10223}}, {{6300, 1130, 10420}, {7640, -1700, 10620}}, {{6260, 850, 10760}, {7560, -1700, 11060}},
+            {{6200, 620, 11180}, {7430, -1700, 11560}}, {{6120, 250, 11640}, {7240, -1700, 12080}}, {{6010, -160, 12100}, {7000, -1700, 12580}}, {{5850, -700, 12600}, {6640, -1700, 13040}},
+            {{5680, -1300, 13050}, {6200, -1700, 13300}}};
+        // s: along it, in columns; down: 0 its ridge, 1 its foot.
+        const auto hillside = [&](float s, float down) {
+            const auto c = std::min<std::size_t>(static_cast<std::size_t>(s), std::size(round) - 2u);
+            const float f = s - static_cast<float>(c);
+            const Vec top = round[c].top + (round[c + 1u].top - round[c].top) * f, foot = round[c].foot + (round[c + 1u].foot - round[c].foot) * f;
+            const Vec p = top + (foot - top) * down;
+            // Knolls and gullies, always before the card, and none at the ridge.
+            const float out = 12.0f + std::min(1.0f, down * 6.0f) * (20.0f + 150.0f * rough(p.z / 430.0f, p.y / 520.0f) + 50.0f * rough(p.z / 170.0f + 9.0f, p.y / 190.0f));
+            return p + Vec{0.92f, 0.39f, 0.0f} * out;
+        };
+        // It is tall and faces east: bent more, along it, or its moss lay in level stripes still.
+        const auto along_it = [](float z) { return 0.8f * rough(z / 560.0f + 3.0f, 0.5f) + 0.35f * rough(z / 220.0f, 5.5f); };
+        const auto wild = [&](const Vec &p) { return Point{p, 0.0f, along_it(p.z), 0.72f + 0.28f * rough(p.z / 330.0f + 1.0f, p.y / 300.0f)}; };
+        {
+            constexpr int kDown = 15;
+            std::vector<std::vector<Point>> rows(kDown + 1);
+            for (std::size_t c = 0; c + 1u < std::size(round); ++c) {
+                const int parts = std::max(1, static_cast<int>(std::lround(std::hypot(round[c + 1u].top.x - round[c].top.x, round[c + 1u].top.z - round[c].top.z) / 170.0f)));
+                for (int k = c == 0u ? 0 : 1; k <= parts; ++k) {
+                    const float s = static_cast<float>(c) + static_cast<float>(k) / static_cast<float>(parts);
+                    for (int r = 0; r <= kDown; ++r) {
+                        rows[static_cast<std::size_t>(r)].push_back(wild(hillside(std::min(s, static_cast<float>(std::size(round)) - 1.001f), static_cast<float>(r) / kDown)));
+                    }
+                }
+            }
+            hill(rows, {12000, 800, 10000});
+        }
+        // Its lower row is the hillside's first.
+        const auto ridge = [&](float x, float y, float z) { return wild({x + 11.0f, y + 4.7f, z}); };
+        hill({{ridge(6300, 1130, 10420), ridge(6330, 1350, 10140), ridge(6290, 1470, 9890), ridge(6330, 1390, 9610), ridge(6320, 1500, 9330), ridge(6410, 1370, 9040), ridge(6480, 1010, 8700)},
+                      {ridge(6300, 1130, 10420), ridge(6392, 1285, 10140), ridge(6412, 1277, 9853), ridge(6432, 1269, 9566), ridge(6452, 1261, 9280), ridge(6473, 1252, 8993), ridge(6480, 1010, 8700)}},
+             {12000, 1400, 9600});
         // The low one, by the hunter's house: on towards the south.
         slope({{{9868, 769, 12886}, {10396, -1700, 12400}}, {{9850, 700, 13060}, {10560, -1700, 12900}}, {{9790, 520, 13290}, {10580, -1700, 13360}}, {{9690, 330, 13540}, {10480, -1700, 13800}},
-               {{9560, 40, 13800}, {10260, -1700, 14180}}, {{9400, -350, 14050}, {9960, -1700, 14480}}, {{9200, -900, 14320}, {9560, -1700, 14640}}}, 1.5f, 0.47f, 430.0f, 370.0f, {12000, 500, 13500},
+               {{9560, 40, 13800}, {10260, -1700, 14180}}, {{9400, -350, 14050}, {9960, -1700, 14480}}, {{9200, -900, 14320}, {9560, -1700, 14640}}}, 0.47f, 370.0f, {12000, 500, 13500},
               {{9868, 769, 12886}, {9854, 583, 12865}, {9906, 396, 12863}, {9965, 240, 12848}, {10017, 72, 12749}});
         // Its other edge, over the pond, stood upright and its top was a flat
         // line: a shoulder that falls away behind it, down on to the cliff's end
@@ -646,9 +691,12 @@ public:
         };
         std::vector<std::vector<Point>> side(std::size(edge));
         for (std::size_t r = 0; r < std::size(edge); ++r)
-            for (std::size_t c = 0; c < std::size(turns); ++c)
-                side[r].push_back({shoulder(c, r), 2.0f + std::hypot(turns[c].x, turns[c].z) / 430.0f, edge[r].v, 1.0f - 0.03f * static_cast<float>(c)});
-        sheet(10, 0, side, {6000, 800, 11000});
+            for (std::size_t c = 0; c < std::size(turns); ++c) {
+                const Vec p = shoulder(c, r);
+                const float still = c == 0u ? 1.0f : c == 1u ? 0.5f : 0.0f;   // from the card's picture to the hill's own
+                side[r].push_back({p, 0.0f, still * meet(edge[r].p, edge[r].v, edge[2].p, edge[2].v), 1.0f - 0.03f * static_cast<float>(c)});
+            }
+        hill(side, {6000, 800, 11000});
         // Between the foot of the card's own edge and the cliff's end: a dark gap from before the house.
         const Point end{edge[4].p, 2.65f, 2.2f, 1.0f};
         sheet(10, 0, {{{edge[3].p, 2.0f, 1.8f, 1.0f}, end}, {{{9048, -3, 11471}, 2.0f, 2.47f, 1.0f}, end}, {{{9072, -248, 11274}, 2.0f, 3.13f, 1.0f}, end}}, {10270, 600, 10100});
@@ -665,8 +713,11 @@ public:
         };
         std::vector<std::vector<Point>> top(4);
         for (int b = 0; b < 4; ++b)
-            for (int s = 0; s < 6; ++s) top[static_cast<std::size_t>(b)].push_back({crest(static_cast<float>(s) / 5.0f, static_cast<float>(b)), 2.0f - 0.4f * static_cast<float>(s), 2.47f - 0.42f * static_cast<float>(b), 1.0f});
-        sheet(10, 0, top, {9500, 9000, 11000});
+            for (int s = 0; s < 6; ++s) {
+                const Vec p = crest(static_cast<float>(s) / 5.0f, static_cast<float>(b));
+                top[static_cast<std::size_t>(b)].push_back({p, 0.0f, b == 0 ? meet(p, 0.47f, edge[2].p, edge[2].v) : 0.0f, 1.0f});
+            }
+        hill(top, {9500, 9000, 11000});
         // Firs along the edges, as the village's own are made: two crossed cards.
         struct Fir { float x, y, z, high, turn; };
         static constexpr Fir firs[] = {
@@ -680,6 +731,13 @@ public:
                               std::array{0.72f, 0.3f, 380.0f, 1.2f}, std::array{0.80f, 1.8f, 720.0f, 0.8f}, std::array{0.95f, 0.5f, 540.0f, 0.2f}}) {
             const Vec p = crest(c[0], c[1]);
             all.push_back({p.x, p.y - 40.0f, p.z, c[2], c[3]});
+        }
+        // Over the high hill's side: along, down, height, turn.
+        for (const auto &c : {std::array{2.6f, 0.30f, 520.0f, 0.3f}, std::array{3.7f, 0.42f, 470.0f, 1.0f}, std::array{4.12f, 0.17f, 430.0f, 0.5f}, std::array{4.21f, 0.52f, 560.0f, 1.2f}, std::array{4.34f, 0.31f, 480.0f, 0.1f},
+                              std::array{4.52f, 0.60f, 600.0f, 0.8f}, std::array{4.60f, 0.20f, 400.0f, 1.4f}, std::array{4.77f, 0.40f, 540.0f, 0.4f}, std::array{4.93f, 0.64f, 580.0f, 1.1f}, std::array{5.3f, 0.24f, 500.0f, 0.7f},
+                              std::array{5.8f, 0.40f, 560.0f, 0.2f}, std::array{6.7f, 0.33f, 520.0f, 1.3f}, std::array{7.6f, 0.45f, 580.0f, 0.6f}}) {
+            const Vec p = hillside(c[0], c[1]);
+            all.push_back({p.x - 25.0f, p.y - 40.0f, p.z, c[2], c[3]});
         }
         // And on the shoulder: column, row, height, turn.
         for (const auto &c : {std::array{1.0f, 1.0f, 560.0f, 0.4f}, std::array{2.0f, 2.0f, 700.0f, 1.1f}, std::array{3.0f, 1.0f, 620.0f, 0.7f}, std::array{2.0f, 5.0f, 640.0f, 0.2f}, std::array{4.0f, 3.0f, 760.0f, 0.9f}}) {

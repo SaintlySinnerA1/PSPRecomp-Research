@@ -9,6 +9,7 @@
 
 #include "mhfu_ground.hpp"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -27,5 +28,9 @@ std::vector<ExtraGroup> map_look_groups(const std::vector<std::uint8_t> &pmo, bo
 // The triangles of the houses' backs in the village model in use (9 floats
 // each), for the free camera to stop at; empty when there are none.
 const std::vector<float> &map_look_walls();
+
+// The wall Pokke's clouds are painted on, as GePictureLook::sky_wall has it; all 0
+// when it is not known.
+std::array<float, 4> map_look_clouds();
 
 } // namespace mhfu
