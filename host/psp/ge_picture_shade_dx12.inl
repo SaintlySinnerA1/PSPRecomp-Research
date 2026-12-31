@@ -216,8 +216,12 @@ float4 shade_at(float4 position, float w) {
         all += weight;
     }
     const float clear_air = (fog_slope > 0.0 ? saturate((fog_end - w) * fog_slope) : 1.0) * before_the_sky(position.xy, w);
-    // Flat ground seen at a low angle comes out a little under 1: not shade.
-    const float shut = (1.0 - pow(max(1e-4, saturate(sum.w / all * 1.04)), 3.0 * strength)) * clear_air;
+    // Flat ground seen at a low angle comes out a little under 1: not shade. Nor, far off, is a
+    // corner as good as flat: the panels of a painted sky met in one, a thin line across the clouds.
+    // Only the faintest of it goes; what is deeper stays as it was.
+    const float hidden = 1.0 - saturate(sum.w / all * 1.04);
+    const float kept = 1.0 - hidden * lerp(1.0, smoothstep(0.0, 0.08, hidden), saturate(w / 3000.0 - 1.0));
+    const float shut = (1.0 - pow(max(1e-4, kept), 3.0 * strength)) * clear_air;
     float3 sun = 1.0;
     [branch] if (to_sun.w > 0.0) sun = lerp(1.0, sun_at(position.xy, w, turned / all), clear_air);
     return float4((1.0 - shut * float3(1.0 - warm, 1.0, 1.0 + warm)) * (1.0 + sum.xyz / all * clear_air) * sun * 0.5, 1.0);

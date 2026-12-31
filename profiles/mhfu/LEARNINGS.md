@@ -7281,3 +7281,21 @@ Regressions `light_shaft` (control `PSPRECOMP_GE_BLEND=0`) and `mist_sheets` (co
 - **The dining room's door** showed a hill beside its own mirror image: a picture whose sides do not join is laid to and fro, and
   one turn lay in sight. It lies once across the doorway now, with the turns behind the door frame.
 - `hall_orbit` still asked for the 24 pieces the hunter's house had before the village was laid outside its door.
+
+## The skies of the other maps (2026-12-31)
+
+- **The question:** did our soft shadows draw a line in other skies, as they did in Pokke's clouds? Every place a roaming trip reaches was
+  photographed in six directions, each moment with the shadows and without (`PSPRECOMP_MHFU_LIGHTING_PAIR`, `PSPRECOMP_SHOT_BETWEEN` and the new
+  test view `V round up step every`), and the difference drawn sixteen times stronger.
+- **Most skies cannot have one:** they write no depth, and the pass leaves those points alone. The clouds of the Forest and Hills, the
+  Tower, the Town and the Old Jungle's camp do write depth, and show no line.
+- **The Swamp had one**, by day and by night, in its camp and three more open areas: a thin arc round the top of its dome of cloud, 1 to 3 %
+  darker. By day it could just be seen in the bright cloud.
+- **The rule now:** beyond 3000 units (whole from 6000) the faintest shading, under 8 % of the sky hidden, fades out. A corner as good as flat
+  gives no more than that. Real shade that faint goes as well, far off, with the soft edge of a deeper one; from 8 % on nothing changes. No numbers for a place are needed, so areas nobody has photographed
+  are covered too. What is left of the arc is one step of 255 at most points, two or three at a few.
+  Tried first: more allowance for everything far off (1.06 for 1.04). It did as much for the arc and made the real shade of far hills lighter.
+- **Pokke's wall of clouds still needs its own limit** (`sky_wall`): its panels meet at a sharper corner.
+- **Not photographed:** Desert 145, 146 and 148 to 150, Snowy Mountains 100 by day, Forest and Hills 32, 37 and 38, Jungle 117 and 119.
+- **A whitish see-through card on the ground of the Forest and Hills' camp** (stage 21) is the game's own: a strip that fades downward, its
+  picture among the map's own, and the software renderer draws it the same.

@@ -747,10 +747,12 @@ float load_float(psprecomp::GuestMemory &m, std::uint32_t address) {
 // down side turn" stands before the monster, so many degrees off the way it
 // looks (0: on the side without hunters). "from drink far
 // down side" cuts to whoever drinks a potion from then on, their monster behind
-// them, and back when they are done. Only what is drawn
+// them, and back when they are done. "from round up step every" stands over the
+// hunter's head and looks round the horizon, so many degrees up, a step further
+// every so many vblanks: a place's whole sky. Only what is drawn
 // changes: the game goes on with its own camera. Who that does not see is
 // drawn all the same (seen_hook, queue_hook).
-struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false, lead = false; int one = -1; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
+struct TestView { std::uint64_t from = 0u; bool on = false, follow = false, face = false, head = false, drink = false, lead = false, round = false; int one = -1; float eye[3]{}, to[3]{}; };   // follow: eye is far, down, yaw; to[0] the turn
 const std::vector<TestView> &test_views() {
     static const std::vector<TestView> views = [] {
         std::vector<TestView> out;
@@ -768,6 +770,13 @@ const std::vector<TestView> &test_views() {
                 v.face = word == "face";
                 v.head = word == "head";
                 v.on = v.follow = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && (v.drink || v.lead || in >> v.to[0]) && (word != "with" || in >> v.one);
+                out.push_back(v);
+                continue;
+            }
+            in.clear();
+            in.seekg(numbers);
+            if (std::string word; in >> word && word == "round") {
+                v.on = v.round = static_cast<bool>(in >> v.eye[0] >> v.eye[1] >> v.eye[2]) && v.eye[2] >= 1.0f;
                 out.push_back(v);
                 continue;
             }
@@ -944,6 +953,22 @@ bool drink_view(const psprecomp::GuestMemory &m, const TestView &v, float eye[3]
     }
     return true;
 }
+// From the hunter's head round the horizon.
+void round_view(psprecomp::GuestMemory &m, const TestView &v, float eye[3], float to[3]) {
+    float at[3];
+    if (!hunter_position(m, at)) return;
+    constexpr float kDegree = 0.0174532925f;
+    const auto turns = static_cast<std::uint64_t>(static_cast<double>(g_vblank - v.from) / v.eye[2]);
+    const float yaw = std::fmod(static_cast<float>(turns) * v.eye[1], 360.0f);
+    if (static std::uint64_t said = ~0ull; said != turns) {
+        said = turns;
+        std::fprintf(stderr, "[camera] vblank %llu: looks round, %.0f degrees, from (%.0f %.0f %.0f)\n", static_cast<unsigned long long>(g_vblank), static_cast<double>(yaw), static_cast<double>(at[0]), static_cast<double>(at[1]), static_cast<double>(at[2]));
+    }
+    eye[0] = at[0]; eye[1] = at[1] + 230.0f; eye[2] = at[2];
+    to[0] = eye[0] + std::sin(yaw * kDegree) * 1000.0f;
+    to[1] = eye[1] + std::tan(std::clamp(v.eye[0], -89.0f, 89.0f) * kDegree) * 1000.0f;
+    to[2] = eye[2] + std::cos(yaw * kDegree) * 1000.0f;
+}
 std::mutex g_test_lock;
 bool g_test_on = false;
 Axes g_test_game{}, g_test_own{};   // the game's view, and ours
@@ -962,7 +987,8 @@ void test_view_vblank(psprecomp::GuestMemory &m) {
         to[k] = load_float(m, block + kTarget + 4u * k);
     }
     g_test_game = axes_of(eye, to);
-    if (now->head) face_head(m, *now, eye, to);
+    if (now->round) round_view(m, *now, eye, to);
+    else if (now->head) face_head(m, *now, eye, to);
     else if (now->face) face_fight(m, *now, eye, to);
     else if (now->follow) follow_fight(m, *now, eye, to);
     else { std::copy_n(now->eye, 3, eye); std::copy_n(now->to, 3, to); }
