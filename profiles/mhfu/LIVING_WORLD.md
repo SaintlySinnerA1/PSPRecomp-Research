@@ -504,7 +504,7 @@ village's list. English only, like the way out without a quest.
 first start, turns it off (`lighting = original`) or changes its strength from 0 to 2. The 3D scene has warmer light, cooler shadows, a little more contrast and slightly
 darker corners, by place (Pokke, houses, the Guild Hall, each hunting map, caves, the snowy peak) and gentler by night.
 Snow stays white. Fires, torches, bright windows and lava throw a soft glow (`glow` in the file, 0 to 2), next to none on snow. Since 2026-12-27 things that touch have soft shadows (`shadows`), and flames and
-lamps light the floor, walls and people near them, flickering (`fires`). By day the sun throws real shadows of houses, trees, rocks, monsters and people (`sun`): in Pokke, on its farm and in the open areas of the Snowy Mountains, the Jungle, the Forest and Hills, the Desert and the Volcano. None at night, in caves, under dense leaves, in the Swamp's rain and the Volcano's smoke. HUD, menus, the title and movies are as they were.
+lamps light the floor, walls and people near them, flickering (`fires`). By day the sun throws real shadows of houses, trees, rocks, monsters and people (`sun`): in Pokke, on its farm and in the open areas of the Snowy Mountains, the Jungle, the Forest and Hills, the Desert and the Volcano. By night the Desert and the Snowy Mountains have weaker, bluish ones; in the Desert they fall away from the moon in the sky. None in caves, under dense leaves, in the Swamp's rain and the Volcano's smoke. HUD, menus, the title and movies are as they were.
 
 **Acceptance criteria, with evidence:**
 
@@ -523,7 +523,7 @@ lamps light the floor, walls and people near them, flickering (`fires`). By day 
 | A large monster's round shadow lies on the slope it stands on | `field_party` counts them; with `PSPRECOMP_MHFU_GROUND_SHADOW=0` none. Pictures of one moment: `docs/evidence/mhfu/monster_shadow.jpg` |
 | Fires light what is near them and stay in their place while the camera turns | `fire_light`; with `PSPRECOMP_MHFU_FIRES=0` no light |
 | Little cost | Guild Hall's dining room, on the graphics card: 3.16 ms without the light of the fires, 3.38 with; the processor 0.15 to 0.3 ms |
-| The sun's shadows lie where the game's own sun puts them, and stay while the camera turns | `sun_shadows`, `sun_farm`, `sun_hunt` (the Desert: another sun in each area, none in its caves); with `PSPRECOMP_MHFU_SUN=0` none |
+| The sun's shadows lie where the game's own sun puts them, and stay while the camera turns | `sun_shadows`, `sun_farm`, `sun_hunt` (the Desert: another sun in each area, none in its caves), `moon_shadows` (the Desert by night: away from the moon); with `PSPRECOMP_MHFU_SUN=0` none |
 | Little cost | Pokke, on the graphics card: 2.39 ms without the sun, 2.62 with; in the crowd 3.36 and 3.81; a picture between two of the game's 0.1 ms more; the processor 0.1 ms. On a hunt in the Desert 3.0 without, 3.4 to 3.6 with |
 
 ## Milestone 09: one world per save slot (2026-12-26)

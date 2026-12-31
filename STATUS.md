@@ -426,6 +426,10 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2026-12-30** Moonlight throws shadows: in the Desert away from its moon, in the Snowy
+  Mountains by the game's own light (`moon_shadows`). On the way: the shaft of light in the Desert's
+  gorge was a black spike, as the renderer drew the rarer ways of blending solid (`light_shaft`);
+  the Swamp's mist by night ended before the picture's edge in our wider view (`mist_sheets`).
 - **2026-12-30** Four working tools moved into the repository: regression runs
   for a computer that overheats, a search through RAM dumps, the game's code as
   text, and a check for dead links (docs/TESTING.md).

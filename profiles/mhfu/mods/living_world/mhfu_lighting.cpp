@@ -27,6 +27,8 @@ namespace {
 constexpr std::uint32_t kGame = 0x089CC558u, kStage = 0x6AF0Eu, kMap = 0x6AF10u;
 // The lights of the place, set by 0x08860A04 from the place's own data: where the first one, its sun, stands, and whose they are.
 constexpr std::uint32_t kLights = 0x08A62D78u, kFirstLight = 0xE0u, kLightsStage = 0x15Cu;
+// The area on a hunt: its object, whether its sky has a glare (2: all of them, caves too, with a made-up place), and where that is, far out.
+constexpr std::uint32_t kArea = 0x09A4F1A0u, kSkyKind = 0x330u, kInTheSky = 0x3A4u;
 constexpr float kReach = 350.0f;   // of the soft shadows: about two hunters high, so that a porch lies in the shade of its roof
 constexpr int kBlend = 20;   // pictures from one look to the next, if the place changes before the player's eyes
 
@@ -42,6 +44,8 @@ unsigned g_built = 0u;                     // stage_edit_model_generation
 int g_built_left = 0;                      // pictures
 // What the sun adds to a point, and what one out of it loses: warm light, cool shade.
 constexpr std::array<float, 3> kSunLight{0.14f, 0.09f, 0.0f}, kSunDark{1.0f, 0.88f, 0.66f};
+// The moon: silver light, and its shade is blue.
+constexpr std::array<float, 3> kMoonLight{0.0f, 0.09f, 0.20f}, kMoonDark{1.0f, 0.93f, 0.76f};
 int g_stage = -1, g_map = -1, g_left = 0;
 vcs::GePictureLook g_now, g_goal, g_from;
 
@@ -57,14 +61,28 @@ bool where(int &stage, int &map) {
     return stage != 0 && (stage != 0xFF || map == 30);   // 255 is an area of the Great Forest by day
 }
 
-// False: not known, or not from above.
-bool sun_of(int stage, std::array<float, 3> &from) {
+// False: not known.
+bool light_of(int stage, std::array<float, 3> &from) {
     const psprecomp::GuestMemory &m = g_runtime->memory();
     const std::uint32_t lights = m.load32(kLights);
     if (lights < 0x08800000u || lights >= 0x0A000000u - kLightsStage - 2u || m.load16(lights + kLightsStage) != stage) return false;
     for (std::uint32_t c = 0u; c < 3u; ++c) from[c] = std::bit_cast<float>(m.load32(lights + kFirstLight + 4u * c));
-    const float size = std::hypot(from[0], from[1], from[2]);
-    return std::isfinite(size) && size > 0.01f && from[1] > 0.2f * size;
+    return true;
+}
+
+// Where the sky's glare is, as a direction of length 1: the sun or moon, where one is painted. False: not on a hunt.
+bool in_the_sky(std::array<float, 3> &at) {
+    if (std::strstr(resident_overlay(0), "game_task") == nullptr) return false;
+    const psprecomp::GuestMemory &m = g_runtime->memory();
+    const auto inside = [](std::uint32_t p, std::uint32_t size) { return p >= 0x08800000u && p < 0x0A000000u - size && (p & 3u) == 0u; };
+    const std::uint32_t holder = m.load32(kArea);
+    const std::uint32_t area = inside(holder, 4u) ? m.load32(holder) : 0u;
+    if (!inside(area, kInTheSky + 12u) || m.load8(area + kSkyKind) != 2u) return false;
+    for (std::uint32_t c = 0u; c < 3u; ++c) at[c] = std::bit_cast<float>(m.load32(area + kInTheSky + 4u * c));
+    const float far = std::hypot(at[0], at[1], at[2]);
+    if (!std::isfinite(far) || far < 1000.0f) return false;
+    for (float &c : at) c /= far;
+    return true;
 }
 
 // The card under a large monster: 552 corners, whatever monster (LEARNINGS 2026-12-29).
@@ -121,8 +139,17 @@ bool picture_look(vcs::GePictureLook &look, bool world) {
     g_now.on = g_goal.on || g_left > 0;
     g_now.shade_reach = g_reach;
     g_now.flicker = g_flicker;
-    if (std::array<float, 3> from{}; g_now.sun > 0.0f && g_stage >= 0 && sun_of(g_stage, from)) g_now.sun_from = from; else g_now.sun = 0.0f;
-    g_now.sun_light = kSunLight, g_now.sun_dark = kSunDark;
+    if (std::array<float, 3> light{}, sky{}, from{}; g_now.sun > 0.0f && g_stage >= 0 && light_of(g_stage, light) && shadow_from(g_map, light, in_the_sky(sky) ? &sky : nullptr, from)) g_now.sun_from = from; else g_now.sun = 0.0f;
+    if (static int said = -1; g_stage >= 0 && said != g_stage * 256 + g_map)
+        if (std::array<float, 3> light{}, sky{}; light_of(g_stage, light)) {
+            said = g_stage * 256 + g_map;
+            const float size = std::hypot(light[0], light[1], light[2]);
+            const bool seen = in_the_sky(sky);
+            std::fprintf(stderr, "[lighting] stage %d: its light from (%.3f %.3f %.3f), in the sky (%.3f %.3f %.3f)%s\n", g_stage, static_cast<double>(light[0] / size), static_cast<double>(light[1] / size), static_cast<double>(light[2] / size),
+                         static_cast<double>(sky[0]), static_cast<double>(sky[1]), static_cast<double>(sky[2]), seen ? "" : ": not known");
+        }
+    const bool night = by_night(g_map);
+    g_now.sun_light = night ? kMoonLight : kSunLight, g_now.sun_dark = night ? kMoonDark : kSunDark;
     g_now.ground_shadow = g_on_ground ? kGroundShadow : 0u;
     look = g_now;
     if (g_neutral) look = {.on = g_now.on, .neutral = true};

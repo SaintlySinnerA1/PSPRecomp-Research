@@ -1099,7 +1099,71 @@ std::size_t blend_variant(const GeGpuDrawDescriptor &draw) noexcept {
     }
     if (eq == 0u && src == 2u && dst == 10u &&
         (draw.blend_fix_dest & 0x00FFFFFFu) == 0x00FFFFFFu) return 5u;
-    return 0u;
+    // Every other way the GE has. Until 2026-12-30 these were drawn with no blending at all: MHFU's shafts of
+    // light in the Desert's gorge (0.7 of them on top of the whole picture) stood there as black spikes.
+    // PSPRECOMP_GE_BLEND=0: as before.
+    static const bool all = [] { const char *v = std::getenv("PSPRECOMP_GE_BLEND"); return v == nullptr || std::atoi(v) != 0; }();
+    return all ? 6u : 0u;
+}
+
+// Variant 6: the GE's equation and factors as D3D12's.
+struct GeneralBlend {
+    D3D12_BLEND source = D3D12_BLEND_ONE, dest = D3D12_BLEND_ZERO;
+    D3D12_BLEND_OP op = D3D12_BLEND_OP_ADD;
+    std::uint32_t factor = 0u;   // the colour both may use
+    bool exact = true;
+};
+GeneralBlend general_blend(const GeGpuDrawDescriptor &draw) noexcept {
+    GeneralBlend b;
+    const std::uint32_t eq = draw.blend_equation & 7u, src = draw.blend_source_factor & 0xFu, dst = draw.blend_dest_factor & 0xFu;
+    const std::uint32_t fs = draw.blend_fix_source & 0x00FFFFFFu, fd = draw.blend_fix_dest & 0x00FFFFFFu;
+    bool taken = false;   // D3D12 has one such colour, the GE two
+    const auto fixed = [&](std::uint32_t colour) {
+        if (colour == 0u) return D3D12_BLEND_ZERO;
+        if (colour == 0x00FFFFFFu) return D3D12_BLEND_ONE;
+        if (!taken) { taken = true; b.factor = colour; return D3D12_BLEND_BLEND_FACTOR; }
+        if (colour == b.factor) return D3D12_BLEND_BLEND_FACTOR;
+        if (colour != (b.factor ^ 0x00FFFFFFu)) b.exact = false;
+        return D3D12_BLEND_INV_BLEND_FACTOR;
+    };
+    const auto factor = [&](std::uint32_t kind, bool source, std::uint32_t colour) {
+        switch (kind) {
+        case 0u: return source ? D3D12_BLEND_DEST_COLOR : D3D12_BLEND_SRC_COLOR;
+        case 1u: return source ? D3D12_BLEND_INV_DEST_COLOR : D3D12_BLEND_INV_SRC_COLOR;
+        case 2u: return D3D12_BLEND_SRC_ALPHA;
+        case 3u: return D3D12_BLEND_INV_SRC_ALPHA;
+        case 4u: return D3D12_BLEND_DEST_ALPHA;
+        case 5u: return D3D12_BLEND_INV_DEST_ALPHA;
+        // Twice the alpha: D3D12 has no such factor.
+        case 6u: b.exact = false; return D3D12_BLEND_SRC_ALPHA;
+        case 7u: b.exact = false; return D3D12_BLEND_INV_SRC_ALPHA;
+        case 8u: b.exact = false; return D3D12_BLEND_DEST_ALPHA;
+        case 9u: b.exact = false; return D3D12_BLEND_INV_DEST_ALPHA;
+        case 10u: return fixed(colour);
+        default: return D3D12_BLEND_ONE;   // as the software renderer has it
+        }
+    };
+    b.source = factor(src, true, fs);
+    b.dest = factor(dst, false, fd);
+    switch (eq) {
+    case 1u: b.op = D3D12_BLEND_OP_SUBTRACT; break;
+    case 2u: b.op = D3D12_BLEND_OP_REV_SUBTRACT; break;
+    case 3u: b.op = D3D12_BLEND_OP_MIN; break;   // these two ask for no factors, neither here nor there
+    case 4u: b.op = D3D12_BLEND_OP_MAX; break;
+    case 5u: b.op = D3D12_BLEND_OP_SUBTRACT; b.source = b.dest = D3D12_BLEND_ONE; b.exact = false; break;   // the difference, without its sign
+    default: break;
+    }
+    return b;
+}
+
+// The colour the draw's factors stand for, if it has one.
+bool blend_colour(const GeGpuDrawDescriptor &draw, std::uint32_t &colour) noexcept {
+    const std::size_t variant = blend_variant(draw);
+    if (variant == 4u) { colour = draw.blend_fix_source & 0x00FFFFFFu; return true; }
+    if (variant != 6u) return false;
+    const GeneralBlend b = general_blend(draw);
+    colour = b.factor;
+    return b.source == D3D12_BLEND_BLEND_FACTOR || b.dest == D3D12_BLEND_BLEND_FACTOR || b.dest == D3D12_BLEND_INV_BLEND_FACTOR;
 }
 
 bool alpha_write_legacy() noexcept {
@@ -1154,6 +1218,10 @@ std::uint64_t pipeline_key(const GeGpuDrawDescriptor &draw) noexcept {
     key |= static_cast<std::uint64_t>(color_write_mask(draw) & 0xFu) << 8u;
     key |= static_cast<std::uint64_t>(draw.clear_mode ? 1u : 0u) << 12u;
     key |= static_cast<std::uint64_t>(stencil_alpha_write(draw) == StencilAlphaWrite::Zero ? 1u : 0u) << 13u;
+    if (blend_variant(draw) == 6u) {
+        const GeneralBlend b = general_blend(draw);   // each below 32
+        key |= static_cast<std::uint64_t>(b.source) << 14u | static_cast<std::uint64_t>(b.dest) << 19u | static_cast<std::uint64_t>(b.op) << 24u;
+    }
     return key;
 }
 
@@ -1210,9 +1278,7 @@ bool adjacent_batch_merge_compatible(const Dx12Batch &a, const Dx12Batch &b) noe
     if (a.draw.scissor_x0 != b.draw.scissor_x0 || a.draw.scissor_y0 != b.draw.scissor_y0 ||
         a.draw.scissor_x1 != b.draw.scissor_x1 || a.draw.scissor_y1 != b.draw.scissor_y1)
         return false;
-    if (blend_variant(a.draw) == 4u &&
-        (a.draw.blend_fix_source & 0x00FFFFFFu) !=
-        (b.draw.blend_fix_source & 0x00FFFFFFu)) return false;
+    if (std::uint32_t ca = 0u, cb = 0u; blend_colour(a.draw, ca) && (!blend_colour(b.draw, cb) || ca != cb)) return false;
     // Pixel state moved out of the vertex stream in 45.4, so merged draws must
     // share the exact root-constant state rather than merely a compatible PSO.
     const Dx12PixelConstants pa = make_pixel_constants(a.draw, a.draw.texture_enabled);
@@ -2313,6 +2379,16 @@ ComPtr<ID3D12PipelineState> create_pipeline(Dx12GeState &s,
         blend.SrcBlendAlpha = D3D12_BLEND_ONE;
         blend.DestBlendAlpha = D3D12_BLEND_ONE;
         break;
+    case 6u: {
+        const GeneralBlend b = general_blend(draw);
+        blend.SrcBlend = b.source;
+        blend.DestBlend = b.dest;
+        blend.BlendOp = b.op;
+        // Said once for each: which of the rarer ways this game uses.
+        std::fprintf(stderr, "[ge-blend] equation %u, factors %u and %u, fixed %06x and %06x%s\n", draw.blend_equation & 7u, draw.blend_source_factor & 0xFu, draw.blend_dest_factor & 0xFu,
+                     draw.blend_fix_source & 0x00FFFFFFu, draw.blend_fix_dest & 0x00FFFFFFu, b.exact ? "" : ": only nearly so");
+        break;
+    }
     default:
         break;
     }
@@ -4851,9 +4927,15 @@ bool feedback_uv_scale(Dx12GeState &s, const Dx12Batch &batch,
 bool turned_with_the_view(const Dx12Batch &b) noexcept {
     return b.hardware_transform && !b.draw.through && !b.draw.clear_mode && b.transform.view_to_clip[15] == 0.0f;
 }
+// A sheet before the eye (mist) goes with it: at the eye, not turned, as large as its model. A body with
+// bones may be at the eye too, at size 1.
+bool goes_with_the_eye(const std::array<float, 16> &m) noexcept {
+    return m[0] > 100.0f && m[5] > 100.0f && m[10] > 100.0f && std::fabs(m[1]) + std::fabs(m[2]) + std::fabs(m[4]) + std::fabs(m[6]) + std::fabs(m[8]) + std::fabs(m[9]) < 0.01f &&
+           std::fabs(m[12]) + std::fabs(m[13]) + std::fabs(m[14]) < 0.1f;
+}
 void turn_scene(std::vector<Dx12Batch> &batches, const std::array<float, 16> &turn) noexcept {
     for (Dx12Batch &batch : batches) {
-        if (!turned_with_the_view(batch)) continue;
+        if (!turned_with_the_view(batch) || goes_with_the_eye(batch.transform.model_to_view)) continue;
         GeGpuHardwareTransform &t = batch.transform;
         t.model_to_view = mat4_multiply(turn, t.model_to_view);
         t.model_to_clip = mat4_multiply(t.view_to_clip, t.model_to_view);
@@ -5732,8 +5814,7 @@ bool ge_gpu_backend_finish_color_frame(std::uint64_t vblank) noexcept {
             active_scissor = scissor;
             active_scissor_valid = true;
         }
-        if (blend_variant(batch.draw) == 4u) {
-            const std::uint32_t fix = batch.draw.blend_fix_source & 0x00FFFFFFu;
+        if (std::uint32_t fix = 0u; blend_colour(batch.draw, fix)) {
             if (fix != active_blend_fix) {
                 const float factors[4]{
                     static_cast<float>(fix & 0xFFu) / 255.0f,

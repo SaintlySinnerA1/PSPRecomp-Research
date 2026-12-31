@@ -6893,6 +6893,18 @@ Switches `PSPRECOMP_MHFU_SUN`, `PSPRECOMP_GE_SUN_DIAG`; regressions `sun_shadows
 - **For pairs of pictures take the sun from the one picture that is kept**, not from every second one in the window: that flickers for whoever sits in front of it.
 - Test hunter: `PSPRECOMP_HUNT_WAIT_AREA` also leads there without a target, and a warp to an exit goes to the ground there, not to the hunter's own height (the way from the Desert's 144 to 145 lies on a ledge 540 up).
 
+### By night (2026-12-30)
+
+- **Two maps have a night sky one can see:** the Desert (a moon) and the Snowy Mountains (stars, no moon). It pours in the Jungle, the Swamp lies in fog, the Great Forest has leaves overhead: pairs of pictures showed only less light there.
+  The moon's shade is weaker (0.34, or 0.18 where most lies in the shade) and bluish.
+- **By night the game lights people from somewhere else than where its moon hangs**, up to 136 degrees round (the Desert's 48). Shadows by that light fell across the moon's own. The area's object, `*(*(0x09A4F1A0))`, has at +0x3A4
+  where the sky's glare is, far out (0x088CC24C fills it from the place's file, 0x088CB474 brightens the picture by it when one looks that way). In the Desert it is the painted moon. That hangs at 11 degrees, so the shadows take its
+  side and never less than 40 degrees of height.
+- **A glare is no proof of a moon.** The byte at +0x330 is 2 in every area, caves too, with a made-up place in some. In four of the snow's six night areas it is the day's sun, number for number, and their skies
+  have no moon in any picture. The first version took it for one; a second reading looked into the files. The snow goes by the game's own light, as by day.
+
+Regression `moon_shadows`. The log says of each place where its light and its glare are (`[lighting] stage …`).
+
 ## 2026-12-27: Hunters who fought with the weapon on the back
 
 The owner saw it. All blows and hits were right; only the drawing was not.
@@ -7228,3 +7240,19 @@ Regression `field_small` (struck, felled, on to the lake).
 
 Regressions `equip_mouse`, `set_mouse`, `sell_mouse`, `sort_mouse`, `take_mouse`, `combine_mouse` (control `PSPRECOMP_MHFU_BOX_MOUSE=0`) and `info_mouse`, `jewel_mouse`, `improve_mouse`, `skill_mouse` (control
 `PSPRECOMP_MHFU_MENU_MOUSE=0`).
+
+## Light that was drawn as black shapes, and mist that ended too soon (2026-12-30)
+
+- **In the Desert's gorge (area 7) a black spike hung before the camera**, by day too. It is the shaft of light from above: a model that
+  goes with the camera, laid on top of the picture with the GE's factors FIX and FIX (0x111111 to 0xB2B2B2 of it, all of the
+  picture). The DX12 renderer knew five ways of blending and drew every other one solid, without a word. It has all of them
+  now, except those with twice the alpha and the difference without its sign, which D3D12 cannot do in one step and which are
+  drawn as near as it can; so are two fixed colours that have nothing to do with each other. A line `[ge-blend]` names a rarer way
+  when it is first set up. The software renderer had them all.
+- **How it was found:** a ray through the place's own triangles at that point of the picture hit the wall, whole, 7000 behind; so
+  the shape was no hole but the one draw in front, whose factors a frame trace shows.
+- **Sheets of mist before the eye** (the Swamp by night, two): at the eye itself, never turned, as large as the game's view of 50
+  degrees. With ours of 58 a strip at the right and lower edge had no mist. They grow with the view now, and stay put when the
+  picture is turned between two of the game's. Bodies are at the eye as well (their bones have the place), but at size 1.
+
+Regressions `light_shaft` (control `PSPRECOMP_GE_BLEND=0`) and `mist_sheets` (control `PSPRECOMP_MHFU_SHEETS=0`).

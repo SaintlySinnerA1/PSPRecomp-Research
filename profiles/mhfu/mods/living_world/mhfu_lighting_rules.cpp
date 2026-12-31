@@ -60,11 +60,12 @@ const PlaceLight &row_of(int stage, int map) {
 }
 
 // How dark the shade of the sun is. Under an open sky, all of it; between cliffs and under
-// clouds, where most of the ground lies in the shade or the light is soft, half. None by night,
-// in caves, under a roof of leaves (all of the Great Forest), in the Swamp's rain and the Volcano's smoke: there it only
-// made all of it darker. (Each area seen with and without, 2026-12-27.)
+// clouds, where most of the ground lies in the shade or the light is soft, half. None in caves, under a roof of leaves (all of the Great Forest), in the Swamp's rain and the Volcano's smoke: there it only
+// made all of it darker. (Each area seen with and without, 2026-12-27.) By night the moon's, a
+// little weaker, where one sees it or the stars: the Desert and the Snowy Mountains. It pours in the
+// Jungle and the Swamp lies in fog under clouds (2026-12-30).
 float sun_of(int stage, int map) {
-    constexpr float kOpen = 38, kHalf = 20;
+    constexpr float kOpen = 38, kHalf = 20, kMoon = 34, kMoonHalf = 18;
     switch (map) {
     case 0: return among(stage, {139, 46}) ? kOpen : 0;
     case 2: return among(stage, {33, 37, 39}) ? kOpen : among(stage, {32, 38}) ? kHalf : 0;
@@ -72,11 +73,30 @@ float sun_of(int stage, int map) {
     case 5: return stage == 161 ? kOpen : stage == 165 ? kHalf : 0;
     case 6: return among(stage, {110, 112, 113, 114, 115}) ? kOpen : among(stage, {111, 116}) ? kHalf : 0;
     case 11: return among(stage, {95, 98, 99}) ? kOpen : among(stage, {96, 97, 100}) ? kHalf : 0;
+    case 17: return among(stage, {47, 48, 51}) ? kMoon : among(stage, {45, 49}) ? kMoonHalf : 0;
+    case 21: return among(stage, {104, 108}) ? kMoon : among(stage, {105, 106, 107, 109}) ? kMoonHalf : 0;
     default: return 0;
     }
 }
 
 } // namespace
+
+constexpr int kDesertByNight = 17;   // the one map with a moon to be seen and shadows by it
+bool by_night(int map) { return (map >= 17 && map <= 21) || map == 31; }
+
+bool shadow_from(int map, const std::array<float, 3> &light, const std::array<float, 3> *sky, std::array<float, 3> &from) {
+    from = light;
+    // In the Desert by night a moon is painted, and the game lights people from somewhere else, once more
+    // than a quarter turn round. A shadow that falls across the moon's light is seen at once, so it goes by
+    // the moon; but one as low as that would draw a hunter's shadow over half the place: never below 40
+    // degrees. The Snowy Mountains have stars and no moon (their glare is where the day's sun was): the game's light.
+    if (const float flat = sky != nullptr ? std::hypot((*sky)[0], (*sky)[2]) : 0.0f; map == kDesertByNight && flat > 0.05f) {
+        constexpr float kLowest = 0.84f;   // the tangent
+        from = {(*sky)[0] / flat, std::max(kLowest, (*sky)[1] / flat), (*sky)[2] / flat};
+    }
+    const float size = std::hypot(from[0], from[1], from[2]);
+    return std::isfinite(size) && size > 0.01f && from[1] > 0.2f * size;
+}
 
 PlaceLight place_light(int stage, int map) {
     PlaceLight l = row_of(stage, map);
@@ -118,7 +138,7 @@ std::string lighting_text(const LightingChoice &choice) {
         << "glow = " << choice.glow << "    ; 0 to 2: how much fires and bright light glow\n"
         << "shadows = " << choice.shadows << "    ; 0 to 2: how dark the soft shadows are where things touch\n"
         << "fires = " << choice.fires << "    ; 0 to 2: how much fires and lamps light what is near them\n"
-        << "sun = " << choice.sun << "    ; 0 to 2: how dark the shadows of the sun are, where it shines\n"
+        << "sun = " << choice.sun << "    ; 0 to 2: how dark the shadows of the sun and the moon are, where they shine\n"
         << "corners = " << choice.corners << "    ; 0 to 2: how dark the corners of the picture get\n";
     return out.str();
 }

@@ -36,6 +36,7 @@ int main() {
     check(sun(98, 11) == 38 && sun(97, 11) == 20 && sun(93, 11) == 0 && sun(141, 3) == 38 && sun(140, 3) == 20 && sun(144, 3) == 0 && sun(147, 3) == 0, "the sun on snow and sand");
     check(sun(110, 6) == 38 && sun(111, 6) == 20 && sun(119, 6) == 0 && sun(39, 2) == 38 && sun(38, 2) == 20 && sun(35, 2) == 0 && sun(161, 5) == 38 && sun(167, 5) == 0, "the sun in the Jungle, the Forest and the Volcano");
     check(name(247, 30) == "the Great Forest" && name(255, 30) == "a cave" && name(257, 31) == "night" && name(264, 31) == "a cave", "the Great Forest");
+    check(sun(47, 17) == 34 && sun(45, 17) == 18 && sun(50, 17) == 0 && sun(108, 21) == 34 && sun(107, 21) == 18 && sun(106, 21) == 18 && sun(102, 21) == 0 && sun(1, 20) == 0 && sun(16, 18) == 0 && sun(261, 31) == 0, "the moon");
     int suns = 0;
     // The soft shadows: in every place, never past what the shader takes, and as the file says.
     for (int map = 0; map < 32; ++map)
@@ -45,14 +46,21 @@ int main() {
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 2.0f}).shade <= 1.5f, "soft shadows too dark");
             check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 0.0f}).shade == 0.0f, "soft shadows that stay on");
             check(row.fires >= 40 && row.fires <= 130, "a place whose fires give no light");
-            // None by night, in the Swamp, nor in a cave or a house.
+            // None in the Swamp, nor in a cave or a house; by night the moon's, never as strong.
             suns += row.sun > 0.0f ? 1 : 0;
-            check(row.sun >= 0.0f && row.sun <= 60.0f && (row.sun == 0.0f || (map != 4 && map < 17 && std::string(row.name).find("cave") == std::string::npos && row.name != std::string("a house") && row.name != std::string("the Guild Hall"))), "a sun where there is none");
+            check(row.sun >= 0.0f && row.sun <= 60.0f && (row.sun == 0.0f || (map != 4 && (!by_night(map) || row.sun <= 34.0f) && std::string(row.name).find("cave") == std::string::npos && row.name != std::string("a house") && row.name != std::string("the Guild Hall"))), "a sun where there is none");
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f, 2.0f}).sun <= 0.9f && light_with(row, {true, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f}).sun == 0.0f && light_with(row, {}).sun == 0.0f, "a sun that stays on, or black shadows");
             check(light_with(row, {true, 2.0f, 1.0f, 1.0f, 1.0f, 2.0f}).fires <= 1.8f, "fires that burn the picture white");
             check(light_with(row, {true, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f}).fires == 0.0f && light_with(row, {}).fires == 0.0f, "fires that stay on");
         }
-    check(suns == 27 && sun(145, 3) == 38, "areas with a sun");
+    check(suns == 38 && sun(145, 3) == 38, "areas with a sun");
+    // Which way they fall: by day as the game lights people, by night away from the moon one sees, and never too long.
+    const std::array<float, 3> light{0.0f, 1.0f, 1.0f}, moon{0.647f, 0.187f, 0.739f}, high{0.1f, 0.99f, 0.1f}, below{0.7f, -0.2f, 0.7f}, flat{1.0f, 0.1f, 0.0f};
+    std::array<float, 3> from{};
+    check(shadow_from(3, light, &moon, from) && from == light && shadow_from(17, light, nullptr, from) && from == light, "by the game's light");
+    check(shadow_from(17, light, &moon, from) && std::fabs(from[0] / from[2] - moon[0] / moon[2]) < 1e-3f && std::fabs(from[1] / std::hypot(from[0], from[2]) - 0.84f) < 1e-3f, "away from the moon");
+    check(shadow_from(17, light, &high, from) && std::fabs(from[1] / std::hypot(from[0], from[2]) - 7.0f) < 1e-2f && shadow_from(17, light, &below, from) && from[1] > 0.5f && shadow_from(21, light, &moon, from) && from == light, "a high moon, and one below the edge");
+    check(!shadow_from(3, flat, nullptr, from) && !shadow_from(17, {0.0f, 0.0f, 0.0f}, nullptr, from) && by_night(17) && by_night(21) && by_night(31) && !by_night(16) && !by_night(30) && !by_night(0), "a light too low, and which maps are night");
     check(lighting_read("shadows = 0.5\n").shadows == 0.5f && lighting_read("shadows = 9\n").shadows == 2.0f && lighting_read("lighting = cinematic\n").shadows == 1.0f, "shadows");
     check(lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 0.25f})).shadows == 0.25f, "shadows read as written");
     check(lighting_read("sun = 0.5\n").sun == 0.5f && lighting_read("lighting = cinematic\n").sun == 1.0f && lighting_read(lighting_text({true, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.25f})).sun == 0.25f, "the sun");

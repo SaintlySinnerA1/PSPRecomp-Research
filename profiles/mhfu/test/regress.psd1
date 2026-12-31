@@ -1033,6 +1033,56 @@
             TimeoutMin = 5
         }
         @{
+            # The Desert by night: the shadows fall away from the moon that hangs in the sky (0.647 0.187 0.739),
+            # raised to 40 degrees, and not from where the game lights people (0 1 1), 45 degrees round.
+            # Control PSPRECOMP_MHFU_SUN=0: none; the build before had none by night.
+            Name     = 'moon_shadows'
+            Stop     = 14100
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7140:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10307'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_WINDOW = '1'
+                          PSPRECOMP_HUNT = '10700'; PSPRECOMP_HUNT_KIND = '250'; PSPRECOMP_HUNT_KILLS = '999'; PSPRECOMP_HUNT_ROAM = '1'; PSPRECOMP_HUNT_ROAM_WAIT = '500'; PSPRECOMP_HUNT_SHEATHE = '0x8000'
+                          PSPRECOMP_GE_SUN_DIAG = '100' }
+            ShotAt   = @(12600, 14000)
+            Expect   = @('stage 47: its light from \(-?0\.000 0\.707 0\.707\), in the sky \(0\.647 0\.187 0\.739\)', '(?s)stage 47, map 17: night.*?far map drawn (\d+) times, \d+ textures missing, (\d+) shaded.*?far map drawn (?!\1 )\d+ times, 0 textures missing, (?!\2 )\d+ shaded; from \(0\.504 0\.643 0\.576\); the first light on people: \(-?0\.000 0\.707 0\.707\)')
+            Forbid   = @('dx12 sun', 'picture shade', 'Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
+            # The gorge in the Desert: the shaft of light from above is laid on top of the picture (GE factors
+            # FIX and FIX, up to 0.7 of it). Until 2026-12-30 it was drawn solid, a black spike.
+            # Control PSPRECOMP_GE_BLEND=0: solid again, no line.
+            Name     = 'light_shaft'
+            Stop     = 15100
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7140:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10103'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_WINDOW = '1'
+                          PSPRECOMP_HUNT = '10700'; PSPRECOMP_HUNT_KIND = '250'; PSPRECOMP_HUNT_KILLS = '999'; PSPRECOMP_HUNT_ROAM = '1'; PSPRECOMP_HUNT_ROAM_WAIT = '500'; PSPRECOMP_HUNT_SHEATHE = '0x8000' }
+            ShotAt   = @(15000)
+            Expect   = @('\[ge-blend\] equation 0, factors 10 and 10, fixed [0-9a-f]{6} and ffffff\s')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
+            # The Swamp's mist by night, two sheets that go with the eye, made for the game's view of 50
+            # degrees: with ours of 58 they ended before the right and the lower edge of the picture.
+            # Control PSPRECOMP_MHFU_SHEETS=0: as the game has them, no line; the build before the same.
+            Name     = 'mist_sheets'
+            Stop     = 14100
+            FromSave = 'save_trained'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7140:0x0040;7180:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10213'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_WINDOW = '1'
+                          PSPRECOMP_HUNT = '10700'; PSPRECOMP_HUNT_KIND = '250'; PSPRECOMP_HUNT_KILLS = '999'; PSPRECOMP_HUNT_ROAM = '1'; PSPRECOMP_HUNT_ROAM_WAIT = '500'; PSPRECOMP_HUNT_SHEATHE = '0x8000'
+                          PSPRECOMP_MHFU_CAMERA_LOG = '1000' }
+            ShotAt   = @(14000)
+            Expect   = @('\[camera\] a sheet before the eye, 1\.19 as wide and 1\.19 as high')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'VCSNative error', 'guest error')
+            TimeoutMin = 10
+        }
+        @{
             # The same on a hunt, in the Desert by day: the sun stands elsewhere in each area, where the
             # game's own light on people says (the camp, the sands), and in the two caves after them there is none.
             # Control PSPRECOMP_MHFU_SUN=0: no sun at all; the build before had one in the village only.

@@ -1040,6 +1040,7 @@ struct DrawnTurn {
     float yaw = 0.0f, pitch = 0.0f, pivot_z = 0.0f;
     float up[3] = {0.0f, 1.0f, 0.0f};
     float yaw_pivot_z = 0.0f;   // the turn's own: the hunter, where the look point is past him
+    float wider = 1.0f;         // how much more of the place is seen, up and down, than the game meant
 };
 // About the up axis (Rodrigues), then the tilt about x.
 void turn_world(std::array<float, 12> &w, const DrawnTurn &d) {
@@ -1090,10 +1091,31 @@ DrawnTurn g_sent[2];
 std::atomic<int> g_sent_at{-1};   // -1: the game has sent none yet
 float g_late_yaw = 0.0f, g_late_pitch = 0.0f;   // in the picture last sent
 
+// A sheet before the eye that goes with it (the Swamp's mist by night, two of them): the game puts it
+// at the eye itself, never turned, and just large enough for its own view. A body is at the eye as
+// well, its bones have the place; but its matrix has size 1, a sheet's its model's (in the thousands).
+bool sheet_before_the_eye(const std::array<float, 12> &w) {
+    return w[0] > 100.0f && w[4] > 100.0f && w[8] > 100.0f && std::fabs(w[1]) + std::fabs(w[2]) + std::fabs(w[3]) + std::fabs(w[5]) + std::fabs(w[6]) + std::fabs(w[7]) < 0.01f &&
+           std::fabs(w[9]) + std::fabs(w[10]) + std::fabs(w[11]) < 0.1f;
+}
+constexpr float kOwnShape = 480.0f / 272.0f;   // of the game's own view: across to up
+
 void adjust_world(std::array<float, 12> &w, const std::array<float, 16> &projection) {
     // Only perspective draws (the 3D scene); flat overlays keep their place.
     if (projection[15] != 0.0f) return;
     const int at = g_sent_at.load(std::memory_order_acquire);
+    // It stays before the eye when the view is turned on, and grows with the view (camera_fov, a wide screen).
+    static const bool sheets = [] { const char *e = std::getenv("PSPRECOMP_MHFU_SHEETS"); return !(e != nullptr && *e == '0'); }();
+    if (sheets && sheet_before_the_eye(w)) {
+        const float up = at >= 0 ? g_sent[at].wider : 1.0f;
+        const float across = projection[0] > 0.0f ? std::max(1.0f, projection[5] / projection[0] / kOwnShape) : 1.0f;
+        w[0] *= up * across;
+        w[4] *= up;
+        static const bool log = std::getenv("PSPRECOMP_MHFU_CAMERA_LOG") != nullptr;
+        if (static float said = 1.0f; log && std::fabs(up * across - said) > 0.05f)
+            said = up * across, std::fprintf(stderr, "[camera] a sheet before the eye, %.2f as wide and %.2f as high\n", static_cast<double>(up * across), static_cast<double>(up));
+        return;
+    }
     // His round shadow is drawn apart from him, about his feet (or on the ground
     // under them; seen up to 31 aside): out of sight with it. Whoever else is in
     // that circle stays: a body's matrix has size 1, a shadow's its model's (in the hundreds).
@@ -1601,6 +1623,7 @@ void sends_list_hook(psprecomp::Runtime &runtime, psprecomp::AllegrexContext &ct
     g_late_yaw = g_late_pitch = 0.0f;
     psprecomp::GuestMemory &m = runtime.memory();
     const std::uint32_t cameras = m.load32(kActiveCamera);
+    if (g_fov_more > 0.0f && g_vblank - g_fov_at < 12u) d.wider = std::tan(g_fov_drawn * 0.5f) / std::tan((g_fov_drawn - g_fov_more) * 0.5f);
     if (in_ram(cameras) && g_vblank - g_last_update <= 4u) {
         // The camera this list was built with.
         float eye[3], look[3], at[3], f[3], length = 0.0f;
