@@ -23,7 +23,9 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
-**Where to pick up (2027-01-01).** The project rests here for a while; LIVING_WORLD milestone 12 is built and committed.
+**On hiatus since 2027-01-01, for at least three months** (until April 2027 at the earliest).
+
+**Where to pick up (2027-01-01).** LIVING_WORLD milestone 12 is built and committed.
 Of its 51 scenes 38 came out as they should (the control among them, by failing). Of the other 13, twelve show no fault in the game so far: a hunt's end
 now decides which monsters are left, so the same `GUILD_SEED` gives other hunts, and the world is read before the hunters.
 Four of the 13 pass against the logs of that round with their new expectation; to run again: `hall_seats`,

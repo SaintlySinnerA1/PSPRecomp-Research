@@ -10,6 +10,11 @@ The long-term idea is a **cross-game sandbox in the spirit of Garry's Mod**,
 spanning several original game engines instead of being tied to one. It is not
 built yet: see [the goals](docs/PROJECT.md#long-term-goals-not-built-yet).
 
+> **On hiatus since 1 January 2027, for at least three months.** The project is
+> paused, not abandoned: no updates before April 2027, and replies to issues
+> may take that long too. Everything here stays up. Where it stopped is in
+> [STATUS.md](STATUS.md#now).
+
 > **No game is included.** You need your own, legally obtained copy. This
 > repository holds tools, code and knowledge only: no disc images,
 > executables, extracted files, recompiled game code or saves. The only game
