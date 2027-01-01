@@ -167,7 +167,7 @@ clock, save and F7 list in `mods/living_world/mhfu_guild_host.cpp`:
 **Limits.**
 - How strong a monster is here is the mod's measure, not the game's HP. What
   is left of it is kept as a share, to be handed to the game's own monster.
-- The parties' monsters are their own, not the individuals of the four regions
+- The parties' monsters were their own, not the individuals of the four regions; since milestone 12 they are the regions' animals
   (what happens when a quest has one of the same kind: next part).
 - They come and go since 2026-12-23: next.
 
@@ -601,9 +601,45 @@ And the village speaks of it: who is gone, who has come, who is still hurt (the 
 | The village's words, each in the talk box | `village_wild`, CTest `mhfu_talk`, `mhfu_ecology` |
 
 **Limits.**
-- What the village's hunters slay in the background is not taken from the regions. So the village says nothing of a monster they
-  are after or have met there of late, nor of one they were at when the player last saw it.
+- What the village's hunters slew in the background was not taken from the regions. Since milestone 12 it is.
 - A monster hurt and left comes back hurt on the next quest too, so a quest tried again at once is easier. It was so in the Snowy Mountains.
 - Walked by a test hunter and by day for the most part, not yet by a person.
+
+## Milestone 12: one wild for the village's hunters and the player (2027-01-01)
+
+**Behaviour.** The village's hunters hunt the very animals the player meets. One they bring down is gone from its map until another
+moves in, 40 minutes of play later or after half an hour on expeditions, whichever is first. One that beat them is there with the wounds
+they gave it, and heals. They set off only after one that is there and that no other party is after (but see the limits). And the gate's page "Where to?" says of the map chosen what lives there, what
+is hurt and what is gone for now, as far as the village knows.
+
+**Rules:**
+- **A quest can still always be done.** If the village's hunters had the last one, the quest brings another, in the Snowy Mountains too.
+  What the player felled himself in the Snowy Mountains stays gone, as since milestone 02.
+- **Whose kill it was** is kept: a monster they had hurt and the player finishes is the player's; one they finish before his eyes
+  without his help is theirs.
+- **Brought down while the player is in another region** of the Snowy Mountains: if he had met it with them, he finds it slain there
+  when he comes back, and it counts for his quest.
+- **The page lists as living there only what a trip can bring**, a kind whose quest is done; as gone also one whose quest is still to come.
+  It goes by the region one sets out to, and by the others only for a kind never known in that one.
+- **Two clocks.** Play time runs in the village too, expedition time only out there. Hunts go by the first, so what comes of them goes on at
+  home as well; out there wounds heal by the regions' own clock.
+
+**Acceptance criteria, with evidence** (control `PSPRECOMP_MHFU_WORLD_HUNTED=0`: their hunts leave the wild alone):
+
+| Criterion | Evidence |
+|---|---|
+| Slain in the background, gone on a trip, and the page says so | `lasting_hunted`, a Velocidrome of the Jungle; the control meets a living one |
+| A quest brings its monster all the same | `lasting_hunted_quest`, the Giadrome |
+| Slain while the player was in another region | `lasting_fallen`: it lies there, the quest is cleared |
+| The wild does not run empty | CTest `mhfu_wild`, 24 worlds of 200 hours: 16% of the monsters gone at a time, 33% at most |
+| The hunters do as well as before | the same test: 27025 hunts won against 27098, gear level 9.7 against 9.9 |
+| Never two parties after one animal, nor one after a dead one | the same test, 28800 looks |
+
+**Limits.**
+- A party that finds everything gone goes after one that has just come, so a few hunts are of an animal nobody has seen.
+- Of a kind a party has just come home from the page says nothing for a while: they have not told yet.
+- Herds are not touched by their hunts.
+- The page has room for two or three names of each, and " ..." for the rest.
+- Seen by a test hunter, not yet by a person.
 
 **Next:** the owner's word on the lighting.

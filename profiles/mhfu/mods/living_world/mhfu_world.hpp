@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,12 +52,26 @@ int world_region();
 // The kinds of large monsters living in the first region of a map (hunt_maps()), and
 // those that died there with none come since.
 void world_kinds(int map, std::vector<int> &alive, std::vector<int> &dead);
+// ---- The village's hunters hunt these same animals (mhfu_ecology.hpp). PSPRECOMP_MHFU_WORLD_HUNTED=0 (a control):
+// each hunt of theirs has a monster of its own, and nothing out there changes by it. `play`: the guild's time.
+bool world_hunted_on();
+int world_prey(int map, int kind, long long play);
+// The end of a hunt of theirs (GuildWild::Over).
+void world_hunted(int map, int kind, bool won, int health, bool in_game, bool helped, long long play);
+void world_play(long long play);
+// None of that kind is there for a quest: the last one died, and not by the village's hunters, whose Guild would send for nobody then.
+bool world_quest_gone(int map, int kind);
+// What is known to live on a map and what is gone, without the kinds of which there is news to come.
+std::vector<WildKnown> world_known(int map, const std::set<int> &untold);
+std::string world_kind_name(int kind);   // "" unknown
 // What the village can say of them. PSPRECOMP_MHFU_WORLD_WORDS=0 (a control): nothing.
 std::vector<WildWord> world_words();
 // A monster with this area is one the world keeps out of the field.
 bool world_out_of_field(int area);
 // The village's hunters are at this one too, and may be when the player has gone.
-void world_shared(std::uint32_t monster);
+// Returns which animal it is, 0 if none of the world's.
+int world_shared(std::uint32_t monster);
+int world_animal(std::uint32_t monster);
 int world_monster_max(std::uint32_t monster);
 // The monsters' part of a character's world (mhfu_slots.hpp). world_take: a character
 // begins, with this text or, without one, with regions nobody has seen. `from`: for the log.

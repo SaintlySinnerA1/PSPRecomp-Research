@@ -141,7 +141,18 @@ struct Pass {
         // Something of about their own level; now and then too much for them.
         const auto &targets = guild_targets();
         const int most = level + (between(g, 0, 99) < 15 ? 5 : 2);
-        std::vector<std::pair<int, int>> open;   // target, rank
+        std::vector<std::pair<int, int>> open, there;   // target, rank; those of them one of which is there
+        // The maps it can be hunted on. One that is there, and that no other party is after.
+        const auto maps_of = [&](int t, bool any) {
+            const std::vector<int> &all = targets[static_cast<std::size_t>(t)].maps;
+            std::vector<int> maps(all.begin(), g.more ? all.end() : all.begin() + 1);
+            if (!any)
+                std::erase_if(maps, [&](int map) {
+                    return std::any_of(g.parties.begin(), g.parties.end(), [&](const GuildParty &o) { return o.state == PartyState::Out && o.hunt.target == t && guild_hunt_map(o.hunt) == map; }) ||
+                           g.wild.prey(map, targets[static_cast<std::size_t>(t)].kind) <= 0;
+                });
+            return maps;
+        };
         int nearest = 1000;
         std::pair<int, int> easiest{0, 0};
         for (int rank = 0; rank < 3; ++rank)
@@ -151,14 +162,18 @@ struct Pass {
                 if (at <= most && at >= level - 3) open.insert(open.end(), targets[t].least > 0 ? kForTheBest : 1u, {static_cast<int>(t), rank});
                 if (std::abs(at - level) < nearest) { nearest = std::abs(at - level); easiest = {static_cast<int>(t), rank}; }
             }
+        if (g.wild.prey) for (const auto &o : open) if (!maps_of(o.first, false).empty()) there.push_back(o);
+        const bool any = there.empty();   // none is known to be there: one that has just come, then
+        if (!any) open = there;
         const auto pick = open.empty() ? easiest : open[static_cast<std::size_t>(between(g, 0, static_cast<int>(open.size()) - 1))];
         GuildHunt h;
         h.target = pick.first;
         h.rank = pick.second;
         h.health = kFull;
         h.started = g.time;
-        const std::vector<int> &maps = targets[static_cast<std::size_t>(h.target)].maps;
-        const int map = maps[g.more && maps.size() > 1u ? static_cast<std::size_t>(between(g, 0, static_cast<int>(maps.size()) - 1)) : 0u];   // (no roll without a choice)
+        const std::vector<int> maps = maps_of(h.target, any);
+        const int map = maps[maps.size() > 1u ? static_cast<std::size_t>(between(g, 0, static_cast<int>(maps.size()) - 1)) : 0u];   // (no roll without a choice)
+        if (g.wild.prey) if (const int left = g.wild.prey(map, targets[static_cast<std::size_t>(h.target)].kind); left > 0) h.health = std::min(left, kFull);
         h.area = hunt_maps()[static_cast<std::size_t>(map)].starts[static_cast<std::size_t>(between(g, 0, 3))];
         h.found_at = g.time + between(g, 60, 210);
         h.moves_at = h.found_at + between(g, 150, 420);
@@ -260,6 +275,7 @@ struct Pass {
         const GuildHunt &h = p.hunt;
         const int level = level_of(h), minutes = static_cast<int>((g.time - h.started) / 60);
         const Company player = guild_company(h);
+        if (g.wild.over) g.wild.over({guild_hunt_map(h), guild_targets()[static_cast<std::size_t>(h.target)].kind, won, won ? 0 : std::clamp(h.health, 1, kFull), h.by != GuildHunt::By::Guild, caught || player == Company::Helped});
         if (!won) pack_left(g, p);
         members(p, [&](GuildHunter &m) {
             if (!m.along) return;   // stayed at home
@@ -498,10 +514,12 @@ std::string guild_hunt_text(const GuildHunt &h) {
 void guild_found(Guild &g, std::uint32_t seed, const std::vector<int> &sizes) {
     const bool lives = g.lives, more = g.more, market = g.market.on, moves = g.market.moves;
     GuildPrices prices = std::move(g.prices);
+    GuildWild wild = std::move(g.wild);
     const Packs packs = g.packs;
     const bool asks = g.asks.on, errands = g.errands.on;
     g = Guild{};
     g.prices = std::move(prices);
+    g.wild = std::move(wild);
     g.lives = lives;
     g.more = more;
     g.market.on = market;
@@ -804,6 +822,7 @@ bool guild_read(const std::string &text, Guild &g) {
     read.packs.maps = g.packs.maps;
     read.packs.player_map = g.packs.player_map;
     read.prices = g.prices;
+    read.wild = g.wild;
     read.books = {};
     for (const GuildHunter &h : read.hunters) read.books.came += guild_purse(h);
     read.market.names = g.market.names;

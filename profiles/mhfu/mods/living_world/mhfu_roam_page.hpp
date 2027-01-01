@@ -10,7 +10,10 @@ namespace psprecomp { class GuestMemory; }
 
 namespace mhfu {
 
-struct RoamRow { std::string place, there; };   // there: who of the village is out there, or nothing
+struct RoamRow {
+    std::string place, there;              // there: who of the village is out there, or nothing
+    std::vector<std::string> lives, gone;  // the large monsters known to live there, and those that are gone for now
+};
 
 void roam_page_show(const std::vector<RoamRow> &rows, int row);
 void roam_page_close();

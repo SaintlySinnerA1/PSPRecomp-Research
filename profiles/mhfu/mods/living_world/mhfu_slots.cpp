@@ -83,8 +83,8 @@ void take_on(const SlotRead &read, int slot) {
     const bool copy = read.from == SlotFrom::OldCopy, aside = read.from == SlotFrom::Aside;
     const char *note = copy ? "read from the copy before" : aside ? "read from a world set aside" : "read from the save";
     g_guild_kept = guild != nullptr ? *guild : std::string();
+    world_take(world, read.world_old ? " from the copy before; world.txt was lost or damaged" : copy ? " from the copy before" : aside ? " from a world set aside" : "");   // first: the hunters hunt what lives there
     if (guild_enabled()) guild_take(guild, read.guild_old ? "read from the copy before (guild.txt was lost or damaged)" : note);
-    world_take(world, read.world_old ? " from the copy before; world.txt was lost or damaged" : copy ? " from the copy before" : aside ? " from a world set aside" : "");
     pack_forget();
     g_have = true;
     g_from = slot;

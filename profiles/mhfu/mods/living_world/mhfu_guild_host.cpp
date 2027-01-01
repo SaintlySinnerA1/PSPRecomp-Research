@@ -43,6 +43,10 @@ void guild_take(const std::string *text, const std::string &read_from) {
     g_part = g_watched = 0;
     g_quest_map = -1;
     g_quest_began = 0;
+    if (world_hunted_on()) {
+        g_guild.wild.prey = [](int map, int kind) { return world_prey(map, kind, g_guild.time); };
+        g_guild.wild.over = [](const GuildWild::Over &o) { world_hunted(o.map, o.kind, o.won, o.health, o.in_game, o.helped, g_guild.time); };
+    }
     static bool first = true;   // the tests' switches below: a second reading shows what was saved
     // PSPRECOMP_MHFU_GUILD_LIVES=0: none of them ever goes (a control).
     if (const char *lives = std::getenv("PSPRECOMP_MHFU_GUILD_LIVES"); lives != nullptr && *lives == '0') g_guild.lives = false;
@@ -251,6 +255,7 @@ void guild_vblank(bool playing, bool hunt) {
         if (++g_part >= 60) {
             g_part = 0;
             guild_pass(*g, 1, g_watched > 0, guild_note());
+            world_play(g->time);
         }
         if (!hunt) panel();
     }

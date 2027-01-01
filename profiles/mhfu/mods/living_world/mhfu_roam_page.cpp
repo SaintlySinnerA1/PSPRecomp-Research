@@ -14,7 +14,7 @@ namespace {
 using vcs::mod::pack_rgba;
 
 constexpr std::uint32_t kUp = 0x10u, kDown = 0x40u, kCross = 0x4000u, kCircle = 0x2000u, kSquare = 0x8000u;
-constexpr float kX = 176.0f, kY = 34.0f, kW = 294.0f, kH = 208.0f, kFirst = kY + 54.0f, kRow = 18.0f;
+constexpr float kX = 176.0f, kY = 14.0f, kW = 294.0f, kH = 244.0f, kFirst = kY + 52.0f, kRow = 16.0f;
 
 std::vector<RoamRow> g_rows;
 int g_row = 0;
@@ -26,6 +26,19 @@ int row_at(float u, float v) {
     const float x = u * 480.0f, y = v * 272.0f - (kFirst - 5.0f);
     const int row = y < 0.0f ? -1 : static_cast<int>(y / kRow);
     return x > kX && x < kX + kW && row >= 0 && row < static_cast<int>(g_rows.size()) ? row : -1;
+}
+
+// As many of them as so many lines have room for.
+std::vector<std::string> as_fit(const std::string &first, const std::vector<std::string> &names, float room, std::size_t lines) {
+    std::vector<std::string> out{first + (names.empty() ? " -" : "")};
+    for (std::size_t k = 0; k < names.size(); ++k) {
+        const bool more = k + 1 < names.size(), last = out.size() == lines;
+        const std::string longer = out.back() + " " + names[k] + (more ? "," : "");
+        if (letters_width(longer + (more && last ? " ..." : "")) <= room) { out.back() = longer; continue; }
+        if (last) { out.back() += " ..."; break; }
+        out.push_back("  " + names[k] + (more ? "," : ""));
+    }
+    return out;
 }
 
 void draw() {
@@ -40,6 +53,15 @@ void draw() {
         if (on) vcs::mod::hud_rect(kX + 12.0f, y - 4.0f, kW - 24.0f, kRow - 2.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.5f));
         letters(kX + 24.0f, y, g_rows[k].place, on ? yellow : white);
         letters(kX + 148.0f, y, g_rows[k].there.empty() ? "-" : g_rows[k].there, on ? yellow : white);
+    }
+    // What is known of the place under the hand.
+    const RoamRow &at = g_rows[static_cast<std::size_t>(g_row)];
+    float known = kFirst + kRow * 7.0f + 2.0f;
+    const auto tell = [&](const std::vector<std::string> &lines) { for (const std::string &l : lines) { letters(kX + 24.0f, known, l, white); known += 11.0f; } };
+    if (at.lives.empty() && at.gone.empty()) tell({"Lives there: nobody knows yet"});
+    else {
+        tell(as_fit("Lives there:", at.lives, kW - 44.0f, 2));
+        tell(as_fit("Gone for now:", at.gone, kW - 44.0f, 2));
     }
     const float foot = kY + kH - 25.0f;
     vcs::mod::hud_rect(kX + 10.0f, foot, kW - 20.0f, 15.0f, pack_rgba(0.0f, 0.0f, 0.0f, 0.55f));
@@ -70,7 +92,10 @@ void roam_page_show(const std::vector<RoamRow> &rows, int row) {
     g_settle = 3;
     vcs::mod_input_capture(true);
     std::fprintf(stderr, "[roam] where to: %zu places\n", rows.size());
-    for (const RoamRow &r : rows) std::fprintf(stderr, "[roam]   %s%s%s\n", r.place.c_str(), r.there.empty() ? "" : ": ", r.there.c_str());
+    for (const RoamRow &r : rows) {
+        std::fprintf(stderr, "[roam]   %s%s%s\n", r.place.c_str(), r.there.empty() ? "" : ": ", r.there.c_str());
+        if (!r.lives.empty() || !r.gone.empty()) std::fprintf(stderr, "[roam]     %s | %s\n", as_fit("lives there:", r.lives, 9999.0f, 1).front().c_str(), as_fit("gone for now:", r.gone, 9999.0f, 1).front().c_str());
+    }
 }
 
 int roam_page_vblank(const psprecomp::GuestMemory &m) {

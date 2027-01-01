@@ -172,6 +172,20 @@ struct GuildPrices {
 // Every zenny that came to the hunters and went, since the program started (tests, the log).
 struct GuildBooks { long long came{0}, fees{0}, carves{0}, sales{0}, supplies{0}, gear{0}, notes{0}, counter{0}, left{0}, helped{0}; };
 
+// The animals out there (mhfu_ecology.hpp): with it a party goes after one that is there, as it is, and what
+// comes of the hunt is the animal's fate too. Empty: each hunt has a monster of its own, as before 2027.
+struct GuildWild {
+    std::function<int(int map, int kind)> prey;   // its health, of kFull; 0: none of that kind there now
+    struct Over {             // a hunt is over
+        int map{0}, kind{0};
+        bool won{false};
+        int health{0};        // what it has left
+        bool in_game{false};  // the party was before the player, or the game had its monster
+        bool helped{false};   // the player had a hand in it
+    };
+    std::function<void(const Over &)> over;
+};
+
 struct Guild {
     long long time{0};
     std::uint32_t dice{0x4755494Cu};
@@ -187,6 +201,7 @@ struct Guild {
     Errands errands;                 // and what the lane's keepers do (mhfu_errand.hpp)
     GuildPrices prices;              // empty: a hunt costs nothing (a control, and before the first village); not saved
     GuildBooks books;                // not saved
+    GuildWild wild;                  // not saved
 };
 
 struct GuildTarget {

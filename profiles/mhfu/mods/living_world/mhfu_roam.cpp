@@ -299,11 +299,29 @@ std::vector<const Place *> known_places(const GuestMemory &m, std::uint32_t g) {
     return out;
 }
 
+// What the village knows of the animals there. Not of one a party is just back from, until the Elder has heard.
+void know(const GuestMemory &m, const Place &p, RoamRow &row) {
+    const Guild *guild = guild_live();
+    std::set<int> untold;
+    if (guild != nullptr)
+        for (const GuildParty &party : guild->parties)
+            if (party.state == PartyState::Back && guild_hunt_map(party.hunt) == p.map) untold.insert(guild_targets()[static_cast<std::size_t>(party.hunt.target)].kind);
+    for (const WildKnown &k : world_known(p.map, untold)) {
+        const auto target = std::find_if(guild_targets().begin(), guild_targets().end(), [&](const GuildTarget &t) { return t.kind == k.kind; });
+        const std::string name = target != guild_targets().end() ? target->brief : world_kind_name(k.kind);
+        // What lives there only if a trip can bring it (choose_quest); what is gone also if its quest is not done yet.
+        const bool gone = k.how == WildKnown::How::Gone;
+        const bool met = std::any_of(p.bringers.begin(), p.bringers.end(), [&](const Bringer &b) { return b.kind == k.kind && (gone || quest_done(m, m.load32(kGame), b.quest)); });
+        if (!name.empty() && met) (gone ? row.gone : row.lives).push_back(name + (k.how == WildKnown::How::Hurt ? " (hurt)" : ""));
+    }
+}
+
 void ask_where(const GuestMemory &m) {
     std::vector<RoamRow> rows;
     const std::uint32_t g = m.load32(kGame);
     for (const Place *p : known_places(m, g)) {
-        rows.push_back({hunt_maps()[static_cast<std::size_t>(p->map)].name, ""});
+        rows.push_back({hunt_maps()[static_cast<std::size_t>(p->map)].name, "", {}, {}});
+        know(m, *p, rows.back());
         int many = 0, parties = 0;
         std::vector<int> alive, dead;
         world_kinds(p->map, alive, dead);

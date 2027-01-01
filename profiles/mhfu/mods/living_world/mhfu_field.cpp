@@ -361,6 +361,7 @@ struct PartyHere {
     long long started = -1;
     int target = -1, region = 0;
     bool left_behind = false;     // the player went to another region, and their monster stayed in this one
+    int animal = 0;               // which of the world's animals it was
 };
 
 // What they fight now, 0 nothing.
@@ -1113,11 +1114,14 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
         GuildParty *p = guild_party(g, here.party);
         if (p == nullptr || here.monster != 0u || here.region != g_region) continue;
         // Slain by them while the player was in another region: so it is on the way back.
-        const bool slain = here.left_behind && p->state != PartyState::Out && p->won && here.started == p->hunt.started;
         const GuildTarget &target = guild_targets()[static_cast<std::size_t>(std::max(0, p->hunt.target))];
+        const bool slain = here.left_behind && p->state != PartyState::Out && p->won && here.started == p->hunt.started;
         if ((p->state != PartyState::Out && !slain) || guild_hunt_map(p->hunt) != map) continue;
         const int kind = target.kind;
+        // The one they were at, if it stands here. Once it is slain no other will do: a second of a pair, or one that has come since.
+        const bool same = here.left_behind && (slain || std::any_of(f.monsters.begin(), f.monsters.end(), [&](std::uint32_t o) { return world_animal(o) == here.animal && health_of(m, o) > 0; }));
         for (const std::uint32_t o : f.monsters) {
+            if (same && world_animal(o) != here.animal) continue;
             if (m.load8(o + kObjKind) != kind || g_known[o] < 120 || health_of(m, o) <= 0) continue;
             if (std::find(f.captured.begin(), f.captured.end(), o) != f.captured.end()) continue;
             if (hunts_kept_apart() && world_out_of_field(m.load16(o + kObjArea))) continue;   // this region's is dead
@@ -1134,7 +1138,7 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
             m.store16(o + kObjHp, static_cast<std::uint16_t>(now));
             here.left = now;
             p->hunt.by = By::Both;
-            world_shared(o);
+            here.animal = world_shared(o);
             std::fprintf(stderr, "[field] this quest's monster is party %d's: health %d of %d\n", here.party, now, here.full);
             break;
         }

@@ -7371,3 +7371,18 @@ The regions of the Living World (2026-12-19) for the other six maps. `mods/livin
 - **Two cornered monsters stayed half dead for good:** in one area, with no other known to either, they fought down to 40%, healed a step and fought again.
   The rule is from 2026-12-20; one region for a whole map makes it likelier. If neither can leave, they keep apart now (CTest `mhfu_ecology`).
 - **A test that looks for "is back" does not test the wounds.** The line is printed for a whole one too. `lasting_jungle` and `lasting_pair` want less than full health now.
+
+## One wild for the village's hunters and the player (2027-01-01)
+
+The background hunts take their monsters from the regions. `mods/living_world/mhfu_ecology.cpp`, `mhfu_guild.cpp`; what it does is in LIVING_WORLD.md, milestone 12.
+
+- **Two clocks, one animal.** Hunts go by play time, regions by expedition time, which stands still in the village. What comes of a hunt (the newcomer, the
+  healing, how old a word is) has to go by play time too, or a stay at home freezes it: the villagers would have told of the same newcomer for hours.
+- **How long a place stays empty was measured, not guessed.** With an hour of play 22% of all monsters were gone at a time, 46% at worst; with 40 minutes it
+  is 16% and 33% (CTest `mhfu_wild`).
+- **A hook set before `g = Guild{}` is gone after it.** A guild founded anew lost its tie to the wild, and the whole thing was off until the next load. The unit
+  test had set the hook afterwards and passed; the two scenes in the game failed. Set up a test in the game's own order.
+- **A list of things still to be done is a second truth.** A monster slain in a region the player had left was first kept alive, with a note that it was to
+  fall on his return. A review found four ways for note and animal to part. Now it dies at once, and only "the player had met it" is kept, on the animal.
+- **"One of that kind" is not "that one".** Of a pair, or after a newcomer, the field felled the wrong animal when the player came back. It keeps the animal's number now.
+- **Whose kill it was decides whether another comes,** so the mark is cleared as the game takes an animal over, not as it dies.

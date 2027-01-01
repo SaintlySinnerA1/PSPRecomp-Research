@@ -117,6 +117,7 @@ Names marked *(MHFU)* or *(CA)* exist only in that profile's host. The two hosts
 | `PSPRECOMP_MHFU_PLAYER_ACT="V:group,action;..."` *(MHFU)* | Test: the player's hunter does that action of the game's at vblank V of the quest (a roar, wind, a throw), to time its motions |
 | `PSPRECOMP_MHFU_FIELD_SAFE=0` *(MHFU)* | Control: a roll or a hop of a hunter in the field may end on any floor, not only where one can walk |
 | `PSPRECOMP_MHFU_FIELD_SEEN=0`, `PSPRECOMP_MHFU_WORLD_FIELD=0` *(MHFU)* | Controls: monsters do not notice the hunters in the field; no hunters in the field at all |
+| `PSPRECOMP_MHFU_WORLD_HUNTED=0` *(MHFU)* | Control: what the village's hunters hunt in the background leaves the monsters on the maps alone |
 | `PSPRECOMP_MHFU_WORLD_MAPS=0`, `PSPRECOMP_MHFU_WORLD_WORDS=0` *(MHFU)* | Controls: only the Snowy Mountains remember their monsters, as until 2027; the village says nothing of them |
 | `PSPRECOMP_WALK` token `cX,Z` | Climb: stand, tap `PSPRECOMP_WALK_CLIMB` (default 0x2000) with the stick toward X,Z, keep steering while the player rises (ledges, ivy); up to 4 tries |
 | `PSPRECOMP_MHFU_LOG_POS=N` *(MHFU)* | Log the hunter position and area every N frames |

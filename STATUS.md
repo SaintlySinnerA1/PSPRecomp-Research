@@ -23,6 +23,14 @@ LEARNINGS (how each thing was found), git log (every change).
 
 ## Now
 
+**Where to pick up (2027-01-01).** The project rests here for a while; LIVING_WORLD milestone 12 is built and committed.
+Of its 51 scenes 38 came out as they should (the control among them, by failing). The other 13 show no fault in the game so far: a hunt's end
+now decides which monsters are left, so the same `GUILD_SEED` gives other hunts, and the world is read before the hunters.
+Four of the 13 pass against the logs of that round with their new expectation; to run again: `lasting_fallen`, `hall_seats`,
+`village_cottages`, `village_cottage_alone`, `village_counter`, `village_guild`, `village_guild_gear`, `village_wanted`,
+`village_money` (still needs a seed in which a hunter buys at the stall). Also worth a run: `hall_box`, `errand_iron`, `field_help`, `field_end`.
+Then the play test (see "Waiting on a person").
+
 **Camera verification (2026-12-27).** [Check a turn, aim and effect coverage](docs/TESTING.md#camera-regression-and-projection-coverage)
 with recorded or headless MHFU runs. The corner and bow controls
 distinguish frozen views, wall jumps and missed FOV changes. [Effect probes](docs/TESTING.md#projection-triggers)
@@ -427,6 +435,9 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2027-01-01** One wild for the village's hunters and the player: what they bring down is gone from its map until another moves in,
+  what beat them is there with its wounds, and the gate's page says what lives there and what is gone (LIVING_WORLD milestone 12;
+  `lasting_hunted`, `lasting_hunted_quest`, `lasting_fallen`, CTest `mhfu_wild`; play test open).
 - **2027-01-01** Every hunting map remembers its monsters, not only the Snowy Mountains: wounds stay and heal, the slain
   are gone until another moves in, herds grow back, and the village speaks of it. A quest always brings its monster
   (LIVING_WORLD milestone 11; `lasting_jungle`, `_twice`, `_desert`, `_great`, `_pair`, `_quest`, `village_wild`; play test open).
