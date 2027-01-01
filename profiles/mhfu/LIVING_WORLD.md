@@ -630,7 +630,7 @@ is hurt and what is gone for now, as far as the village knows.
 |---|---|
 | Slain in the background, gone on a trip, and the page says so | `lasting_hunted`, a Velocidrome of the Jungle; the control meets a living one |
 | A quest brings its monster all the same | `lasting_hunted_quest`, the Giadrome |
-| Slain while the player was in another region | `lasting_fallen`: it lies there, the quest is cleared |
+| Slain while the player was in another region | `lasting_fallen`: it lies there; **not shown yet: that the quest is cleared** (STATUS.md) |
 | The wild does not run empty | CTest `mhfu_wild`, 24 worlds of 200 hours: 16% of the monsters gone at a time, 33% at most |
 | The hunters do as well as before | the same test: 27025 hunts won against 27098, gear level 9.7 against 9.9 |
 | Never two parties after one animal, nor one after a dead one | the same test, 28800 looks |
