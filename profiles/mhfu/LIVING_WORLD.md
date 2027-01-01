@@ -573,4 +573,37 @@ out by the gate without a quest.
 
 What a trip brings was read from the village's own gathering quests (10101 to 10301): a thing is asked for only where about three or more of it can be expected.
 
+## Milestone 11: every hunting map remembers (2027-01-01)
+
+**Behaviour.** Milestones 02 and 03 for the other six maps: the Jungle, Desert, Swamp, Volcano, Forest and Hills and the Great
+Forest are one region each. A monster that got away hurt is met with its wounds, healing as expedition time goes by. One that was
+slain or caught is gone: out there without a quest its place stays empty until another moves in, half an hour of expedition time later.
+The herds are counted, grow back and are fed on. The Snowy Mountains keep their four regions, and only they have the camp's travel menu.
+And the village speaks of it: who is gone, who has come, who is still hurt (the two newest).
+
+**Different from the Snowy Mountains, on purpose:**
+- **A quest can always be done.** With one region there is nowhere to travel to. So a quest whose monster is dead there
+  brings a new one (the Guild would not have sent for a hunter otherwise), and the herds are kept small only on a trip without a quest.
+- **Only health is put back, not the place.** The monster begins where the quest puts it, so nothing stands where its map has no floor for it.
+- **Elder dragons and others of which there is one** are not touched, on any map.
+
+**Acceptance criteria, with evidence** (controls by `PSPRECOMP_MHFU_WORLD_MAPS=0`, the Snowy Mountains only):
+
+| Criterion | Evidence |
+|---|---|
+| Wounds are there again | `lasting_jungle`: a Velocidrome with half its health; the control has a whole one |
+| Felled, home, out again: gone | `lasting_twice`, in one run; the control has a whole one both times |
+| Another moves in | `lasting_desert`: 40 minutes later, in the field |
+| The Great Forest, where area 255 is a place and no mark | `lasting_great`: nothing of the dead one in seven areas. Its second part, that one of two felled Mosswines stays away, has not been seen yet (the run ended one area short; the Popo's is `livingworld_pop`) |
+| Two of a kind in one quest | `lasting_pair`: one there with its wounds, one away; the build before the fix made the dead one the living one's double |
+| A quest brings its monster all the same | `lasting_quest`, the Jungle's Daimyo Hermitaur |
+| A kind that lives on two maps stays on its own | CTest `mhfu_ecology` |
+| The village's words, each in the talk box | `village_wild`, CTest `mhfu_talk`, `mhfu_ecology` |
+
+**Limits.**
+- What the village's hunters slay in the background is not taken from the regions. So the village says nothing of a monster they
+  are after or have met there of late, nor of one they were at when the player last saw it.
+- A monster hurt and left comes back hurt on the next quest too, so a quest tried again at once is easier. It was so in the Snowy Mountains.
+- Walked by a test hunter and by day for the most part, not yet by a person.
+
 **Next:** the owner's word on the lighting.

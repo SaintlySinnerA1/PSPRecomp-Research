@@ -10,6 +10,10 @@
 //     current;
 //   - small monsters: slain counts per kind (from the quest's own tally);
 //   - the areas the hunter has been in.
+// The Snowy Mountains have four regions; each other hunting map is one (2027-01-01),
+// with no travel. There a monster's wounds are put back, its place is the quest's own.
+// A quest whose monster is dead there brings a new one, and the herds are only
+// kept small on a trip without a quest: with one region, a quest could not be done otherwise.
 // The regions are kept on disk between quests in their own file
 // (SAVEDATA/LivingWorld, beside the game's saves; never the
 // character save). At a quest's start a region's surviving large monster is
@@ -22,6 +26,8 @@
 
 #include "mhfu_controls.hpp"
 #include "mhfu_ecology.hpp"
+#include "mhfu_maps.hpp"
+#include "mhfu_roam.hpp"
 #include "mod_render.hpp"
 #include "vcs_profile.hpp"
 
@@ -62,41 +68,50 @@ constexpr std::uint16_t kActionCaught = 0x0414u;    // falls asleep, caught (a G
 constexpr std::uint32_t kQuestTimerObject = 0x08A62D9Cu;  // -> +0x10: frames left at 30/s
 constexpr std::uint32_t kQuestTimer = 0x10u;
 
-// Small monsters and things in the monster list that are not monsters
-// (LEARNINGS: 29 is a breakable ice block). Anything else with a big HP at
-// first sight counts as a large monster.
-constexpr std::array<int, 12> kSmallKinds{5, 19, 29, 35, 61, 69, 70, 3, 4, 6, 18, 36};
+// Herds (a count by area) and the large monsters that are somebody (kind numbers: MHFU by
+// Pokee's table, and seen in quests here). In neither: Felynes, what is in the list and no
+// animal (29 is a breakable ice block), and the elder dragons and others of which there
+// is one: the game keeps their wounds from quest to quest itself.
+constexpr std::array<int, 21> kSmallKinds{3, 4, 5, 12, 13, 16, 19, 24, 25, 30, 34, 35, 57, 61, 62, 63, 66, 69, 70, 73, 29};
+constexpr std::array<int, 42> kLargeKinds{1, 6, 8, 11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 31, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                                          51, 52, 53, 67, 68, 75, 77, 78, 81, 82, 83, 84, 85, 86, 87};
 constexpr int kLargeMinHp = 100;  // the training Giadrome has 240
 // A monster whose area byte holds an area no hunter can be in is out of the
 // field: not drawn, not hit, not found (runs hide2A/hide3A against controls,
 // LEARNINGS 2026-12-19 "Living World, milestone 02"). Written every vblank.
-constexpr std::uint16_t kOutOfField = 255;   // a real area only in the Great Forest, where this module has no region
 constexpr int kIceBlock = 29;           // in the monster list, not an animal
 constexpr std::uint64_t kCensusVblanks = 150;  // counting a newly seen area's animals
 
-// Snowy Mountains: day 92..100 (camp 98), night 101..109 (camp 107).
-bool snowy_area(int area) { return area >= 92 && area <= 109; }
-bool camp_area(int area) { return area == 98 || area == 107; }
-bool night_area(int area) { return area >= 101 && area <= 109; }
+int g_map = 0;   // the one the hunter is on, or was last (hunt_maps())
+bool on_map(int area) { return map_of(area) == g_map; }
+bool camp_area(int area) { const int map = map_of(area); return map >= 0 && map_by_day(area) == hunt_maps()[static_cast<std::size_t>(map)].camp; }
+bool night_area(int area) { return map_by_day(area) != area; }
+// (255 is a place in the Great Forest, so there it is the Snowy Mountains' camp.)
+std::uint16_t out_of_field() { return g_map == 6 ? 98u : 255u; }
 
-const char *kind_name(int kind) {
-    switch (kind) {
-    case 77: return "Giadrome";
-    case 70: return "Popo";
-    case 69: return "Anteka";
-    case 35: return "Giaprey";
-    case 61: return "Blango";
-    case 5: return "Bullfango";
-    case 19: return "Vespoid";
-    case 68: return "Bulldrome";
-    case 51: return "Blangonga";
-    case 15: return "Khezu";
-    case 75: return "Tigrex";
-    default: return nullptr;
-    }
+// PSPRECOMP_MHFU_WORLD_MAPS=0 (a control): the Snowy Mountains only, as until 2027.
+bool has_regions(int map) {
+    static const bool all = [] { const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_MAPS"); return v == nullptr || *v != '0'; }();
+    return map == 0 || (all && map > 0);
 }
 
-struct SpawnPoint {  // where the quest first put a large monster of a kind
+const char *kind_name(int kind) {
+    static const std::map<int, const char *> names = {
+        {1, "Rathian"}, {3, "Kelbi"}, {4, "Mosswine"}, {5, "Bullfango"}, {6, "Yian Kut-Ku"}, {8, "Cephadrome"}, {11, "Rathalos"}, {12, "Aptonoth"},
+        {13, "Genprey"}, {14, "Diablos"}, {15, "Khezu"}, {16, "Velociprey"}, {17, "Gravios"}, {19, "Vespoid"}, {20, "Gypceros"}, {21, "Plesioth"},
+        {22, "Basarios"}, {24, "Hornetaur"}, {25, "Apceros"}, {26, "Monoblos"}, {27, "Velocidrome"}, {28, "Gendrome"}, {30, "Ioprey"}, {31, "Iodrome"},
+        {34, "Cephalos"}, {35, "Giaprey"}, {37, "Pink Rathian"}, {38, "Blue Yian Kut-Ku"}, {39, "Purple Gypceros"}, {40, "One-Eared Yian Garuga"},
+        {41, "Silver Rathalos"}, {42, "Gold Rathian"}, {43, "Black Diablos"}, {44, "White Monoblos"}, {45, "Red Khezu"}, {46, "Green Plesioth"},
+        {47, "Black Gravios"}, {48, "Daimyo Hermitaur"}, {49, "Azure Rathalos"}, {51, "Blangonga"}, {52, "Congalala"}, {53, "Rajang"}, {57, "Shakalaka"},
+        {61, "Blango"}, {62, "Conga"}, {63, "Remobra"}, {66, "Hermitaur"}, {67, "Shogun Ceanataur"}, {68, "Bulldrome"}, {69, "Anteka"}, {70, "Popo"},
+        {73, "Ceanataur"}, {75, "Tigrex"}, {77, "Giadrome"}, {78, "Yian Garuga"}, {81, "Nargacuga"}, {82, "Hypnocatrice"}, {83, "Lavasioth"},
+        {84, "Copper Blangonga"}, {85, "Emerald Congalala"}, {86, "Plum Daimyo Hermitaur"}, {87, "Terra Shogun Ceanataur"}};
+    const auto it = names.find(kind);
+    return it != names.end() ? it->second : nullptr;
+}
+
+struct SpawnPoint {  // where the quest first put a large monster of a kind, and with what health
+    int hp{0};
     int area{-1};
     float pos[3]{};
 };
@@ -174,6 +189,15 @@ void note(GuestMemory &m, const std::string &text) {
 }
 
 bool small_kind(int kind) { return std::find(kSmallKinds.begin(), kSmallKinds.end(), kind) != kSmallKinds.end(); }
+bool large_kind(int kind) { return std::find(kLargeKinds.begin(), kLargeKinds.end(), kind) != kLargeKinds.end(); }
+// The regions of a map lie together: where they begin, and how many.
+int first_region(const World &w, int map) {
+    for (std::size_t k = 0; k < w.regions.size(); ++k) if (w.regions[k].map == map) return static_cast<int>(k);
+    return 0;
+}
+int region_count(const World &w, int map) {
+    return static_cast<int>(std::count_if(w.regions.begin(), w.regions.end(), [map](const Region &r) { return r.map == map; }));
+}
 
 Individual *find_individual(Region &r, int id) {
     for (Individual &i : r.roster)
@@ -216,15 +240,16 @@ std::string save_text() {
     out << kSaveMagic << ' ' << kSaveVersion << '\n';
     out << "next_id " << w.next_id << '\n';
     out << "time " << w.eco.time << ' ' << w.eco.dice << '\n';
+    // (the other maps' under a name of their own: a build that knows one map only would send its monsters there)
     for (const Spot &s : w.eco.spots)
-        out << "spot " << s.kind << ' ' << s.area << ' ' << s.pos[0] << ' ' << s.pos[1] << ' ' << s.pos[2] << '\n';
+        out << (map_of(s.area) == 0 ? "spot " : "spot_on ") << s.kind << ' ' << s.area << ' ' << s.pos[0] << ' ' << s.pos[1] << ' ' << s.pos[2] << '\n';
     for (const Region &r : w.regions) {
         // The game saves on the quest's last pages, when the hunter is still out for us: this region is left now.
         const bool here = g_in_world && &r == &w.regions[static_cast<std::size_t>(w.current)];
         out << "region " << r.key << ' ' << r.visits << ' ' << (here ? w.eco.time : r.left_at) << '\n';
         for (const Individual &i : r.roster)
             out << "monster " << i.id << ' ' << i.kind << ' ' << i.hp << ' ' << i.max_hp << ' ' << i.area << ' '
-                << i.pos[0] << ' ' << i.pos[1] << ' ' << i.pos[2] << ' ' << (i.alive ? 1 : 0) << ' ' << i.died << ' ' << i.next_move << ' ' << i.fed << '\n';
+                << i.pos[0] << ' ' << i.pos[1] << ' ' << i.pos[2] << ' ' << (i.alive ? 1 : 0) << ' ' << i.died << ' ' << i.next_move << ' ' << i.fed << ' ' << i.came << ' ' << (i.shared ? 1 : 0) << '\n';
         for (const auto &[kind, count] : r.slain) out << "slain " << kind << ' ' << count << '\n';
         for (const auto &[key, herd] : r.population)
             out << "pop " << key.first << ' ' << key.second << ' ' << herd.count << ' ' << herd.most << ' ' << herd.since << '\n';
@@ -262,9 +287,9 @@ bool read_world(const std::string &text, int &monsters) {
                 w.eco.time = time;
                 w.eco.dice = dice;
             }
-        } else if (tag == "spot") {
+        } else if (tag == "spot" || tag == "spot_on") {
             Spot s;
-            if (in >> s.kind >> s.area >> s.pos[0] >> s.pos[1] >> s.pos[2]) w.eco.spots.push_back(s);
+            if (in >> s.kind >> s.area >> s.pos[0] >> s.pos[1] >> s.pos[2] && large_kind(s.kind)) w.eco.spots.push_back(s);
         } else if (tag == "region") {
             std::string key;
             int visits = 0;
@@ -284,9 +309,12 @@ bool read_world(const std::string &text, int &monsters) {
                 i.died = died;
                 i.next_move = move;
                 i.fed = fed;
+                if (long long came = -1; in >> came) i.came = came;
+                if (int shared = 0; in >> shared) i.shared = shared != 0;
             }
-            region->roster.push_back(i);
             w.next_id = std::max(w.next_id, i.id + 1);
+            if (!large_kind(i.kind)) continue;   // until 2027 a Felyne or an elder dragon could be in here
+            region->roster.push_back(i);
             ++monsters;
         } else if (tag == "slain" && region != nullptr) {
             int kind = 0, count = 0;
@@ -310,15 +338,22 @@ bool read_world(const std::string &text, int &monsters) {
     while (w.journal.size() > 40u) w.journal.pop_front();
     return true;
 }
-// Four regions on the Snowy Mountains map (milestone 01: two, then four).
+// Four regions on the Snowy Mountains map (milestone 01: two, then four), one on each of the others.
 void name_regions(World &w) {
-    w.regions.resize(4);
-    constexpr const char *names[4][2] = {{"north", "Snowy Mountains North"}, {"south", "Snowy Mountains South"},
-                                         {"east", "Snowy Mountains East"}, {"west", "Snowy Mountains West"}};
-    for (std::size_t r = 0; r < 4u; ++r) {
-        w.regions[r].key = names[r][0];
-        w.regions[r].name = names[r][1];
-    }
+    w.regions.clear();
+    const auto add = [&w](const char *key, const char *name, int map) {
+        Region r;
+        r.key = key;
+        r.name = name;
+        r.map = map;
+        w.regions.push_back(std::move(r));
+    };
+    add("north", "Snowy Mountains North", 0);
+    add("south", "Snowy Mountains South", 0);
+    add("east", "Snowy Mountains East", 0);
+    add("west", "Snowy Mountains West", 0);
+    constexpr const char *keys[] = {"", "desert", "jungle", "swamp", "volcano", "forest", "greatforest"};
+    for (int map = 1; map < static_cast<int>(hunt_maps().size()); ++map) add(keys[map], hunt_maps()[static_cast<std::size_t>(map)].name, map);
 }
 
 void reset(GuestMemory &m) {
@@ -334,11 +369,12 @@ void reset(GuestMemory &m) {
     w.next_id = before.next_id;
     w.journal = std::move(before.journal);
     w.save_note = before.save_note;
-    ++w.regions[0].visits;  // the expedition starts in the first region
+    w.current = first_region(w, g_map);   // the expedition starts in the map's first region
+    ++w.regions[static_cast<std::size_t>(w.current)].visits;
     for (std::size_t k = 0; k < w.slain_seen.size(); ++k)
         w.slain_seen[k] = m.aot_load16(kSlainCounts + static_cast<std::uint32_t>(k) * 2u);
-    w.banner_timer = 300;
-    note(m, std::string("expedition starts in ") + w.regions[0].name);
+    w.banner_timer = region_count(w, g_map) > 1 ? 300 : 0;
+    note(m, std::string("expedition starts in ") + w.regions[static_cast<std::size_t>(w.current)].name);
 }
 
 // The live large monsters: bind new ones to the current region's roster
@@ -365,18 +401,18 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
     for (auto it = w.held_small.begin(); it != w.held_small.end();) it = listed(*it) ? std::next(it) : w.held_small.erase(it);
     for (const std::uint32_t object : monsters) {
         const int kind = m.aot_load8(object + kMonsterKind);
-        if (small_kind(kind)) continue;
+        if (!large_kind(kind)) continue;
         if (w.kept_out.count(object)) {
             // Out of the field, unless another of its kind has moved into the
             // region meanwhile (somewhere the hunter is not looking).
             Individual *newcomer = nullptr;
-            for (Individual &i : here.roster)
-                if (i.kind == kind && i.alive) newcomer = &i;
+            for (Individual &i : here.roster)   // (not the living one of a pair, which the game has already)
+                if (i.kind == kind && i.alive && std::none_of(w.bound.begin(), w.bound.end(), [&](const auto &b) { return b.second == i.id; })) newcomer = &i;
             const auto spawn = w.spawns.find(kind);
             const int hp = static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp));
             if (newcomer != nullptr && hp > 0 && spawn != w.spawns.end()) {
                 newcomer->hp = newcomer->max_hp = hp;
-                if (night_area(newcomer->area) != night_area(spawn->second.area)) {
+                if (g_map != 0 || night_area(newcomer->area) != night_area(spawn->second.area)) {
                     newcomer->area = spawn->second.area;
                     std::copy(std::begin(spawn->second.pos), std::end(spawn->second.pos), newcomer->pos);
                 }
@@ -388,7 +424,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                     continue;
                 }
             }
-            m.aot_store16(object + kMonsterArea, kOutOfField);
+            m.aot_store16(object + kMonsterArea, out_of_field());
             continue;
         }
         auto bound = w.bound.find(object);
@@ -396,12 +432,14 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
             if (caught(object)) continue;   // another region's, asleep
             const int hp = static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp));
             if (hp < kLargeMinHp) continue;
+            if (g_map != 0 && !on_map(m.aot_load16(object + kMonsterArea))) continue;   // the quest has not let it in yet
             if (!w.spawns.count(kind)) {
                 SpawnPoint s;
+                s.hp = hp;
                 s.area = m.aot_load16(object + kMonsterArea);
                 for (int k = 0; k < 3; ++k) s.pos[k] = load_float(m, object + kMonsterPosition + 4u * static_cast<std::uint32_t>(k));
                 w.spawns[kind] = s;
-                if (!camp_area(s.area) && s.area != kOutOfField) ecology_learn(w.eco, kind, s.area, s.pos);
+                if (!camp_area(s.area) && on_map(s.area)) ecology_learn(w.eco, kind, s.area, s.pos);
             }
             // A survivor of this kind from an earlier quest: the same animal,
             // its wounds put back (scaled if this quest's monster is stronger
@@ -418,22 +456,26 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
                 const int game_area = m.aot_load16(object + kMonsterArea);
                 if (known->max_hp > 0 && known->max_hp != hp) known->hp = std::max(1, hp * known->hp / known->max_hp);
                 known->max_hp = hp;
-                if (known->area < 0 || night_area(known->area) != night_area(game_area)) {
+                if (g_map != 0 || known->area < 0 || night_area(known->area) != night_area(game_area)) {
                     known->area = game_area;
                     for (int k = 0; k < 3; ++k) known->pos[k] = load_float(m, object + kMonsterPosition + 4u * static_cast<std::uint32_t>(k));
                 }
                 write_object(m, object, *known);
                 w.bound[object] = known->id;
+                known->shared = false;
                 char text[96];
                 std::snprintf(text, sizeof text, " is back in %s (HP %d/%d, area %d)", here.name, known->hp, known->max_hp, known->area);
                 note(m, label(*known) + text);
                 continue;
             }
-            if (has_dead(here, kind)) {
+            if (g_map != 0 && !roaming()) {
+                // The Guild has sent the hunter after this kind: if the last one is dead, here is the one that came after it.
+                std::erase_if(here.roster, [kind](const Individual &i) { return i.kind == kind && !i.alive; });
+            } else if (has_dead(here, kind)) {
                 // This region's animal of that kind died: the game's new one
                 // does not come in (no free respawn).
                 w.kept_out[object] = kind;
-                m.aot_store16(object + kMonsterArea, kOutOfField);
+                m.aot_store16(object + kMonsterArea, out_of_field());
                 const char *name = kind_name(kind);
                 note(m, std::string(name != nullptr ? name : "kind " + std::to_string(kind)) + " of " + here.name +
                             " is dead: none in the field here");
@@ -469,7 +511,7 @@ void track(GuestMemory &m, const std::vector<std::uint32_t> &monsters, int hunte
             }
             // Stood in one place for a second: somewhere its kind can be.
             World::Still &still = w.still[object];
-            if (i->alive && snowy_area(i->area) && !camp_area(i->area) && still.area == i->area && std::fabs(still.x - i->pos[0]) < 1.0f &&
+            if (i->alive && on_map(i->area) && !camp_area(i->area) && still.area == i->area && std::fabs(still.x - i->pos[0]) < 1.0f &&
                 std::fabs(still.z - i->pos[2]) < 1.0f) {
                 if (++still.vblanks == 60) ecology_learn(w.eco, kind, i->area, i->pos);
             } else {
@@ -523,7 +565,7 @@ void travel(const WorldFrame &f, int to) {
         if (static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) <= 0) spent.push_back(object);
     for (const std::uint32_t object : spent) {
         if (std::find(f.monsters.begin(), f.monsters.end(), object) == f.monsters.end()) continue;
-        m.aot_store16(object + kMonsterArea, kOutOfField);
+        m.aot_store16(object + kMonsterArea, out_of_field());
         kinds.erase(object);
         std::fprintf(stderr, "[world] object 0x%08X is dead or caught: it stays behind\n", object);
     }
@@ -536,17 +578,16 @@ void travel(const WorldFrame &f, int to) {
             if (i.kind == kind && i.alive && !used.count(i.id)) { pick = &i; break; }
         if (pick == nullptr && has_dead(dest, kind)) {
             kept_out[object] = kind;
-            m.aot_store16(object + kMonsterArea, kOutOfField);
+            m.aot_store16(object + kMonsterArea, out_of_field());
             const char *name = kind_name(kind);
             note(m, std::string(name != nullptr ? name : "kind " + std::to_string(kind)) + " of " + dest.name +
                         " is dead: none in the field here");
             continue;
         }
         if (pick == nullptr) {
-            int max_hp = was != nullptr ? was->max_hp : 0;
-            for (const Region &r : w.regions)
-                for (const Individual &i : r.roster)
-                    if (i.kind == kind) max_hp = std::max(max_hp, i.max_hp);
+            // As strong as this quest's.
+            const auto quests = w.spawns.find(kind);
+            const int max_hp = quests != w.spawns.end() ? quests->second.hp : was != nullptr ? was->max_hp : 0;
             Individual i;
             i.id = w.next_id++;
             i.kind = kind;
@@ -611,9 +652,16 @@ void census(GuestMemory &m, const WorldFrame &f, std::uint64_t vblank) {
         if (static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) <= 0) continue;
         const int area = m.aot_load16(object + kMonsterArea);
         if (area == f.area) visible[kind].push_back(object);
-        else if (area == kOutOfField && w.held_small.count(object)) held[kind].push_back(object);
+        else if (area == out_of_field() && w.held_small.count(object)) held[kind].push_back(object);
     }
     const bool counting = vblank - w.census_start < kCensusVblanks;
+    const bool keeps_out = g_map == 0 || roaming();   // on a quest, as many as it takes
+    if (vblank - w.census_start == kCensusVblanks) {
+        std::string herds;
+        for (const auto &[key, herd] : here.population)
+            if (const char *name = kind_name(key.second); key.first == f.area) herds += std::string(", ") + (name != nullptr ? name : "kind " + std::to_string(key.second)) + " " + std::to_string(herd.count) + " of " + std::to_string(herd.most);
+        std::fprintf(stderr, "[world] area %d of %s%s\n", f.area, here.name, herds.empty() ? ": no herds" : herds.c_str());
+    }
     std::set<int> kinds;
     for (const auto &[k, v] : visible) kinds.insert(k);
     for (const auto &[k, v] : held) kinds.insert(k);
@@ -631,12 +679,12 @@ void census(GuestMemory &m, const WorldFrame &f, std::uint64_t vblank) {
             herd.since = w.eco.time;
             continue;
         }
-        const int allowed = pop->second.count;
+        const int allowed = keeps_out ? pop->second.count : 1000;
         if (counting) pop->second.most = std::max(pop->second.most, seen + static_cast<int>(held[kind].size()));  // what the game puts here
         int out = 0;
         for (int k = allowed; k < seen; ++k) {
             const std::uint32_t object = visible[kind][static_cast<std::size_t>(k)];
-            m.aot_store16(object + kMonsterArea, kOutOfField);
+            m.aot_store16(object + kMonsterArea, out_of_field());
             w.held_small.insert(object);
             ++out;
         }
@@ -722,7 +770,7 @@ void test_actions(GuestMemory &m, const std::vector<std::uint32_t> &monsters, st
             } else if (std::strcmp(what, "kill") == 0) {
                 // One live monster of kind K in the hunter's field gets HP 0.
                 for (const std::uint32_t object : monsters)
-                    if (m.aot_load8(object + kMonsterKind) == value && m.aot_load16(object + kMonsterArea) != kOutOfField &&
+                    if (m.aot_load8(object + kMonsterKind) == value && m.aot_load16(object + kMonsterArea) != out_of_field() &&
                         static_cast<std::int16_t>(m.aot_load16(object + kMonsterHp)) > 0) {
                         m.aot_store16(object + kMonsterHp, 0u);
                         std::fprintf(stderr, "[world] test: a kind %d monster's HP set to 0\n", value);
@@ -758,11 +806,12 @@ void draw_banner() {
 void draw_menu() {
     World &w = world();
     const float x = kW * 0.5f - 110.0f, y = 80.0f, rowh = 18.0f;
-    const float h = 34.0f + rowh * static_cast<float>(w.regions.size()) + 16.0f;
+    const int first = first_region(w, g_map), rows = region_count(w, g_map);
+    const float h = 34.0f + rowh * static_cast<float>(rows) + 16.0f;
     vcs::mod::hud_rect(x, y, 220.0f, h, vcs::mod::pack_rgba(0.05f, 0.06f, 0.08f, 0.85f));
     vcs::mod::hud_text(x + 110.0f, y + 8.0f, "Travel from camp", 12.0f, vcs::mod::pack_rgba(1.0f, 0.9f, 0.5f, 1.0f), 1);
-    for (std::size_t r = 0; r < w.regions.size(); ++r) {
-        const float ry = y + 30.0f + rowh * static_cast<float>(r);
+    for (std::size_t r = static_cast<std::size_t>(first); r < static_cast<std::size_t>(first + rows); ++r) {
+        const float ry = y + 30.0f + rowh * static_cast<float>(static_cast<int>(r) - first);
         const bool here = static_cast<int>(r) == w.current;
         if (static_cast<int>(r) == w.menu_row)
             vcs::mod::hud_rect(x + 8.0f, ry - 2.0f, 204.0f, rowh - 2.0f, vcs::mod::pack_rgba(0.1f, 0.5f, 0.25f, 0.9f));
@@ -794,6 +843,7 @@ void draw_inspector(GuestMemory &m) {
     }
     for (std::size_t r = 0; r < w.regions.size(); ++r) {
         const Region &region = w.regions[r];
+        if (region.map != g_map) continue;
         char text[96];
         std::snprintf(text, sizeof text, "%s%s  visits %d", static_cast<int>(r) == w.current ? "> " : "  ", region.name,
                       region.visits);
@@ -907,12 +957,29 @@ std::vector<std::uint32_t> captured_monsters(GuestMemory &m, const std::vector<s
     return caught;
 }
 
-int world_region() { return world().current; }
-void world_kinds(int region, std::vector<int> &alive, std::vector<int> &dead) {
+int world_region() {
+    const World &w = world();
+    return w.regions.empty() ? 0 : w.current - first_region(w, w.regions[static_cast<std::size_t>(w.current)].map);
+}
+bool world_out_of_field(int area) { return g_in_world && area == out_of_field(); }
+void world_shared(std::uint32_t monster) {
     World &w = world();
-    if (region < 0 || region >= static_cast<int>(w.regions.size())) return;
-    for (const Individual &i : w.regions[static_cast<std::size_t>(region)].roster) (i.alive ? alive : dead).push_back(i.kind);
+    if (!g_in_world) return;
+    if (const auto b = w.bound.find(monster); b != w.bound.end())
+        if (Individual *i = find_individual(w.regions[static_cast<std::size_t>(w.current)], b->second)) i->shared = true;
+}
+void world_kinds(int map, std::vector<int> &alive, std::vector<int> &dead) {
+    World &w = world();
+    if (w.regions.empty() || !has_regions(map)) return;
+    for (const Individual &i : w.regions[static_cast<std::size_t>(first_region(w, map))].roster) (i.alive ? alive : dead).push_back(i.kind);
     std::erase_if(dead, [&](int kind) { return std::find(alive.begin(), alive.end(), kind) != alive.end(); });
+}
+std::vector<WildWord> world_words() {
+    static const bool on = [] { const char *v = std::getenv("PSPRECOMP_MHFU_WORLD_WORDS"); return world_enabled() && (v == nullptr || *v != '0'); }();
+    const World &w = world();
+    std::vector<WildWord> out = on ? ecology_words(w.eco, w.regions, [](int kind) { const char *name = kind_name(kind); return std::string(name != nullptr ? name : ""); }) : std::vector<WildWord>{};
+    std::erase_if(out, [](const WildWord &o) { return o.name.empty() || !has_regions(o.map); });
+    return out;
 }
 int world_monster_max(std::uint32_t monster) {
     World &w = world();
@@ -929,7 +996,8 @@ void world_vblank(const WorldFrame &f) {
     w.captured = f.captured;
     static std::uint64_t vblank = 0u;
     ++vblank;
-    const bool here = f.hunt && snowy_area(f.area) && f.hunter != 0u;
+    const int map = f.hunt && f.hunter != 0u ? map_of(f.area) : -1;
+    const bool here = has_regions(map) && (!g_in_world || map == g_map);
     if (!here) {
         if (g_in_world) {
             note(m, "expedition over");
@@ -944,6 +1012,7 @@ void world_vblank(const WorldFrame &f) {
     }
     if (!g_in_world) {
         g_in_world = true;
+        g_map = map;
         reset(m);
     }
     // Where the quest put the hunter at camp: the arrival point. Taken once
@@ -973,7 +1042,8 @@ void world_vblank(const WorldFrame &f) {
                          f.area, load_float(m, f.hunter + kHunterPosition), load_float(m, f.hunter + kHunterPosition + 8u));
 
     if (pressed(VK_F7)) w.inspector = !w.inspector;
-    const bool at_camp = camp_area(f.area) && !f.menu_open;
+    const int regions = region_count(w, g_map), first = first_region(w, g_map);
+    const bool at_camp = regions > 1 && camp_area(f.area) && !f.menu_open;
     if (log_every != 0u) {
         static int last = -1;
         const int state = static_cast<int>(w.phase) * 4 + (at_camp ? 1 : 0) + (modern_controls_vk_down('T') ? 2 : 0);
@@ -988,14 +1058,13 @@ void world_vblank(const WorldFrame &f) {
     case Phase::Idle:
         if (at_camp && pressed('T')) {
             w.phase = Phase::Menu;
-            w.menu_row = (w.current + 1) % static_cast<int>(w.regions.size());
+            w.menu_row = first + (w.current - first + 1) % regions;
             modern_controls_capture_keys(true);
         }
         break;
     case Phase::Menu: {
-        const int n = static_cast<int>(w.regions.size());
-        if (pressed('W') || pressed(VK_UP)) w.menu_row = (w.menu_row + n - 1) % n;
-        if (pressed('S') || pressed(VK_DOWN)) w.menu_row = (w.menu_row + 1) % n;
+        if (pressed('W') || pressed(VK_UP)) w.menu_row = first + (w.menu_row - first + regions - 1) % regions;
+        if (pressed('S') || pressed(VK_DOWN)) w.menu_row = first + (w.menu_row - first + 1) % regions;
         const bool go = pressed(VK_RETURN) || pressed(VK_SPACE) || pressed('F');
         const bool back = pressed(VK_ESCAPE) || pressed('T');
         if (back || !at_camp) {

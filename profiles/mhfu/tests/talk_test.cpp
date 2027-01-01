@@ -54,6 +54,31 @@ int main(int argc, char **) {
     check(talk_set_name("Kut-Ku Vest") == "Kut-Ku" && talk_set_name("Hunter's Mail S") == "Hunter's S" && talk_set_name("Shinobi Suit (Sun)") == "Shinobi" && talk_set_name("MelahoaFlowerJacket").empty(), "a set's name");
     check(talk_rows("one two") == "one two", "a short line stays one row");
 
+    {   // Of the monsters out there: one line each for the two newest, and every name and place fits.
+        Talker who;
+        for (const char *name : {"Terra Shogun Ceanataur", "Plum Daimyo Hermitaur", "One-Eared Yian Garuga", "Tigrex", "Emerald Congalala", "Black Gravios"})
+            for (int map = 0; map < 7; ++map)
+                for (const WildWord::What what : {WildWord::What::Gone, WildWord::What::Came, WildWord::What::Hurt}) {
+                    const std::vector<std::string> lines = talk_lines(who, nullptr, {{what, map, 75, name, 1}});
+                    check(lines.size() == talk_lines(who, nullptr).size() + 1u && has(lines, name) && has(lines, guild_map_name(map)), "a word of the wild");
+                    fits(lines.front());
+                }
+        check(talk_lines(who, nullptr, {{WildWord::What::Gone, 1, 75, "Tigrex", 3}, {WildWord::What::Hurt, 2, 6, "Yian Kut-Ku", 2}, {WildWord::What::Came, 3, 15, "Khezu", 1}}).size() == talk_lines(who, nullptr).size() + 2u, "two at most");
+        Guild g;
+        g.parties.emplace_back();
+        g.parties[0].hunt.target = 0;   // a Giadrome, in the Snowy Mountains
+        check(!has(talk_lines(who, &g, {{WildWord::What::Hurt, 0, 77, "Giadrome", 1}}), "still hurt"), "not of what the hunters met");
+        check(has(talk_lines(who, &g, {{WildWord::What::Hurt, 1, 77, "Giadrome", 1}}), "still hurt"), "but of one elsewhere");
+        g.parties[0].hunt.target = -1;
+        g.hunters.emplace_back();
+        g.hunters[0].last.target = 0;
+        g.hunters[0].last.map = 0;
+        g.time = 5000;
+        check(!has(talk_lines(who, &g, {{WildWord::What::Hurt, 0, 77, "Giadrome", 1}}), "still hurt"), "nor of what they met before their last hunt");
+        g.time = 6000;
+        check(has(talk_lines(who, &g, {{WildWord::What::Hurt, 0, 77, "Giadrome", 1}}), "still hurt"), "that is long ago");
+    }
+
     std::set<std::string> said;
     const GuildNote quiet = [](const std::string &) {};
     for (std::uint32_t seed = 1; seed <= 60; ++seed) {

@@ -39,6 +39,8 @@ struct Individual {
     long long died{-1};       // expedition time, -1 not known
     long long next_move{-1};  // when it goes somewhere else, -1 not decided
     long long fed{-1};        // when it last fed, -1 never
+    long long came{-1};       // when it took a dead one's place, -1 always there
+    bool shared{false};       // the village's hunters were at it when the player last saw it: how it is now, only they know
 };
 
 struct Herd {
@@ -50,6 +52,7 @@ struct Herd {
 struct Region {
     const char *key{""};
     const char *name{""};
+    int map{0};           // in hunt_maps()
     std::vector<Individual> roster;
     std::map<int, int> slain;  // small monsters by kind
     std::set<int> areas;
@@ -99,6 +102,16 @@ using SameMap = std::function<bool(int from, int to)>;
 // Lets `seconds` of expedition time pass.
 void ecology_pass(Ecology &eco, std::vector<Region> &regions, int &next_id, int seconds, const EcologyView &view,
                   const SameMap &same_map, const std::function<std::string(int kind)> &name, const EcologyNote &note);
+
+// What people can say of the large monsters, newest first: gone with none come since, come
+// of late in a dead one's place, or hurt (60% of its health or less). One for each kind and map.
+struct WildWord {
+    enum class What { Gone, Came, Hurt } what{What::Gone};
+    int map{0}, kind{0};
+    std::string name;
+    long long at{0};          // of it, in expedition time; the hurt ones: when the hunter left them
+};
+std::vector<WildWord> ecology_words(const Ecology &eco, const std::vector<Region> &regions, const std::function<std::string(int kind)> &name);
 
 // A large monster of this kind has been seen standing here.
 void ecology_learn(Ecology &eco, int kind, int area, const float pos[3]);

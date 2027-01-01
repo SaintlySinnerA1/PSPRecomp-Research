@@ -368,10 +368,27 @@ void rumours(std::vector<std::string> &out, const Guild &g, int stall) {   // th
         }
 }
 
+// The monsters themselves, the two newest things known. Nothing of one the village's hunters
+// are after or have met there of late: that is told above, and may be another animal.
+void wild_lines(std::vector<std::string> &out, const Guild *g, const std::vector<WildWord> &wild) {
+    int said = 0;
+    for (const WildWord &w : wild) {
+        const auto same = [&](int target, int map) { return target >= 0 && map == w.map && guild_targets()[static_cast<std::size_t>(target)].kind == w.kind; };
+        if (g != nullptr && (std::any_of(g->parties.begin(), g->parties.end(), [&](const GuildParty &p) { return p.hunt.target >= 0 && same(p.hunt.target, guild_hunt_map(p.hunt)); }) ||
+                             std::any_of(g->hunters.begin(), g->hunters.end(), [&](const GuildHunter &h) { return h.last.target >= 0 && g->time - h.last.at < 5400 && same(h.last.target, h.last.map); }) ||
+                             (g->asks.shown && same(g->asks.open.target, g->asks.open.map)) || (thanked(*g) && same(g->asks.done.target, g->asks.done.map)))) continue;
+        const std::string where = guild_map_name(w.map);
+        if (w.what == WildWord::What::Gone) out.push_back("It's so quiet in the " + where + " without that " + w.name + ". Another one will come. They always do.");
+        else if (w.what == WildWord::What::Came) out.push_back("Be careful in the " + where + "! They say another " + w.name + " has moved in.");
+        else out.push_back("That " + w.name + " in the " + where + " is still hurt, they say. It won't be for long.");
+        if (++said == 2) break;
+    }
+}
+
 }  // namespace
 
 namespace {
-std::vector<std::string> all_lines(const Talker &t, const Guild *g) {
+std::vector<std::string> all_lines(const Talker &t, const Guild *g, const std::vector<WildWord> &wild) {
     std::vector<std::string> out;
     std::size_t news = 0u;   // of the counter
     if (t.role == Role::Hunter) {
@@ -462,15 +479,16 @@ std::vector<std::string> all_lines(const Talker &t, const Guild *g) {
     // other way round, and the keeper after what is new on the counter.
     std::vector<std::string> heard;
     if (g != nullptr) rumours(heard, *g, t.stall);
+    wild_lines(heard, g, wild);
     out.insert(t.role == Role::Resident || t.role == Role::Family ? out.begin() : out.begin() + static_cast<std::ptrdiff_t>(std::max<std::size_t>(news, 1u)), heard.begin(), heard.end());
     return out;
 }
 }  // namespace
 
 // Each line once: what comes next is found by what was said last.
-std::vector<std::string> talk_lines(const Talker &t, const Guild *g) {
+std::vector<std::string> talk_lines(const Talker &t, const Guild *g, const std::vector<WildWord> &wild) {
     std::vector<std::string> out;
-    for (std::string &l : all_lines(t, g)) if (std::find(out.begin(), out.end(), l) == out.end()) out.push_back(std::move(l));
+    for (std::string &l : all_lines(t, g, wild)) if (std::find(out.begin(), out.end(), l) == out.end()) out.push_back(std::move(l));
     return out;
 }
 

@@ -143,6 +143,56 @@ void feeding() {
     check(least < 4, "never fed");
 }
 
+// A kind that lives on two maps keeps to its own (the Khezu's: the Snowy Mountains and the Swamp).
+void other_maps() {
+    Run run;
+    Region swamp{"swamp", "Swamp"};
+    swamp.map = 3;
+    run.regions.push_back(swamp);
+    for (const int area : {154, 156}) {
+        const float at[3] = {1000.0f * static_cast<float>(area), 0.0f, 5.0f};
+        ecology_learn(run.eco, kGiadrome, area, at);
+    }
+    run.add(2, 240, 240, 154);
+    run.add(0, 0, 240, 97);
+    std::set<int> seen;
+    for (int k = 0; k < 600; ++k) {
+        run.pass(60);
+        seen.insert(run.regions[2].roster[0].area);
+        check(run.regions[0].roster[0].area <= 100, "one of the first map's turned up on another");
+    }
+    check(seen == std::set<int>({154, 156}), "left its map, or never went to the other place on it");
+    check(run.regions[0].roster[0].alive, "no newcomer on the first map");
+}
+
+void words() {
+    Run run;
+    Region swamp{"swamp", "Swamp"};
+    swamp.map = 3;
+    run.regions.push_back(swamp);
+    const auto told = [&] { return ecology_words(run.eco, run.regions, [](int kind) { return std::to_string(kind); }); };
+    run.add(0, 240, 240, 97);
+    check(told().empty(), "nothing to say of one that is well");
+    run.add(2, 100, 240, 154);
+    check(told().size() == 1u && told()[0].what == WildWord::What::Hurt && told()[0].map == 3, "hurt");
+    run.regions[0].roster[0].alive = false;
+    run.regions[0].roster[0].died = run.eco.time = 500;
+    check(told().size() == 2u && told()[0].what == WildWord::What::Gone && told()[0].map == 0, "gone, and that is newer");
+    run.add(0, 240, 240, 97);
+    check(told().size() == 1u, "not gone while another of its kind lives there");
+    run.regions[0].roster.pop_back();
+    run.add(1, 240, 240, 97);
+    check(told().size() == 1u && told()[0].map == 3, "nor while one lives in another region of that map");
+    run.regions[1].roster.clear();
+    run.regions[2].roster[0].shared = true;
+    check(told().size() == 1u && told()[0].map == 0, "nothing of one the hunters were at");
+    run.regions[2].roster.clear();
+    run.pass(kNewcomerAfter + 20);
+    check(told().size() == 1u && told()[0].what == WildWord::What::Came, "another has come");
+    run.pass(kNewcomerAfter);
+    check(told().empty(), "that is old news");
+}
+
 void newcomer() {
     Run run;
     run.add(0, 0, 240, 97);
@@ -176,7 +226,7 @@ void fighting() {
     cornered.add(1, 240, 240, 97);
     cornered.add(1, 240, 240, 97);
     cornered.pass(36000);
-    for (const Individual &i : cornered.regions[1].roster) check(i.hp >= 240 * (kFleePercent - kFightPercent) / 100, "with nowhere to go they fought on");
+    for (const Individual &i : cornered.regions[1].roster) check(i.hp == 240, "with nowhere to go they keep apart");
 }
 
 void steps_do_not_matter() {
@@ -214,6 +264,8 @@ int main() {
     moving();
     herds();
     feeding();
+    other_maps();
+    words();
     newcomer();
     fighting();
     steps_do_not_matter();

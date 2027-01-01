@@ -22,6 +22,7 @@
 #include "mhfu_stage_edit.hpp"
 #include "mhfu_guild_host.hpp"
 #include "mhfu_talk.hpp"
+#include "mhfu_world.hpp"
 #include "mhfu_shelf.hpp"
 #include "mhfu_stalls.hpp"
 
@@ -4720,7 +4721,7 @@ void line_kind_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
     if (a->npc != whom || g_vblank > asked + 10u) { whom = a->npc; first = line; }
     asked = g_vblank;
     const Talker t = talker(*a);
-    const bool more = !t.sells && ctx.gpr[2] == 2u && line == first && talk_lines(t, guild_live()).size() > 1u;   // a seller: a word, and the list
+    const bool more = !t.sells && ctx.gpr[2] == 2u && line == first && talk_lines(t, guild_live(), world_words()).size() > 1u;   // a seller: a word, and the list
     ctx.gpr[2] = more ? 2u : 0u;
 }
 
@@ -4895,7 +4896,7 @@ void show_text_hook(psprecomp::Runtime &rt, psprecomp::AllegrexContext &ctx) {
                     std::fprintf(stderr, "[village] vblank=%llu the smith's own line %u\n", static_cast<unsigned long long>(g_vblank), line);
                     break;
                 }
-                const std::vector<std::string> lines = talk_lines(t, guild_live());
+                const std::vector<std::string> lines = talk_lines(t, guild_live(), world_words());
                 if (lines.empty()) break;
                 // The next after what it said last; the first if that is no longer true.
                 const auto last = std::find(lines.begin(), lines.end(), a.told);

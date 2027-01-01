@@ -627,6 +627,98 @@
             TimeoutMin = 20
         }
         @{
+            # The lasting world on the other maps (2027-01-01): save_lwmaps is save_trained with a
+            # world in which the Velocidrome of the Jungle has half its health, and others are dead.
+            # It is met with half. Control: PSPRECOMP_MHFU_WORLD_MAPS=0, a whole one.
+            Name     = 'lasting_jungle'
+            Stop     = 13000
+            FromSave = 'save_lwmaps'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10109'; PSPRECOMP_MHFU_WORLD_LOG = '600' }
+            ShotAt   = @(9400, 12900)
+            Expect   = @('expedition starts in Jungle', 'Velocidrome #11 is back in Jungle \(HP (\d+)/(?!\1,)\d+')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'Travel')
+            TimeoutMin = 20
+        }
+        @{
+            # The Cephadrome of the Desert is dead and stays out of a trip there, until half an hour
+            # later another has come.
+            Name     = 'lasting_desert'
+            Stop     = 16000
+            FromSave = 'save_lwmaps'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7140:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10116'; PSPRECOMP_MHFU_WORLD_LOG = '600'; PSPRECOMP_MHFU_WORLD_TEST = '12500:pass=2400' }
+            ShotAt   = @(9400, 15900)
+            Expect   = @('Cephadrome of Desert is dead: none in the field here[\s\S]*has moved into Desert, where #12 died[\s\S]*in the game now: Cephadrome #')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error')
+            TimeoutMin = 20
+        }
+        @{
+            # The same in the Great Forest, where 255 is a place and no mark. A bot looks for it in all areas.
+            # One of area 249's two Mosswines falls, and is still missing on the second way through.
+            Name     = 'lasting_great'
+            Stop     = 28000
+            FromSave = 'save_lwmaps'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000;7000:0x8000;7100:0x0040;7140:0x0040;7180:0x0040;7220:0x0040;7260:0x0040;7300:0x0040;7500:0x4000'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '11005'; PSPRECOMP_MHFU_WORLD_LOG = '600'; PSPRECOMP_HUNT = '10200'; PSPRECOMP_HUNT_KIND = '82'; PSPRECOMP_HUNT_WARP = '1'; PSPRECOMP_HUNT_ROAM = '1'; PSPRECOMP_MHFU_WORLD_TEST = '13200:kill=4' }
+            ShotAt   = @(9400, 16000, 27900)
+            Expect   = @('Hypnocatrice of Great Forest is dead: none in the field here', 'Mosswine in area 249 of Great Forest: 1 live here, 1 kept out of the field')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', '\[hunt\] vblank=\d+ killed')
+            TimeoutMin = 20
+        }
+        @{
+            # Out to the Jungle, where the Velocidrome falls, home, and out there again: it is gone.
+            # Control: PSPRECOMP_MHFU_WORLD_MAPS=0, a whole one is there.
+            Name     = 'lasting_twice'
+            Stop     = 20000
+            FromSave = 'save_trained'
+            Script   = '@lastingtwice_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '10109'; PSPRECOMP_MHFU_WORLD_LOG = '600'; PSPRECOMP_MHFU_WORLD_TEST = '10500:kill=27' }
+            ShotAt   = @(16800, 19900)
+            Expect   = @('Velocidrome #1 lives in Jungle[\s\S]*Velocidrome #1 was slain in Jungle[\s\S]*expedition over[\s\S]*expedition starts in Jungle[\s\S]*Velocidrome of Jungle is dead: none in the field here')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'Velocidrome #2')
+            TimeoutMin = 20
+        }
+        @{
+            # Two Hypnocatrices by night (quest 11102), of which one was felled before: save_lwpair. One is
+            # there with its wounds, the other stays away. Control: the same without the check in
+            # track() for one the game has already; the second came back as the first one's double.
+            Name     = 'lasting_pair'
+            Stop     = 11000
+            FromSave = 'save_lwpair'
+            Script   = '@roamgreat_hunt_buttons.txt'
+            Walk     = '@roamplace_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_ROAM_PLACES = '1'; PSPRECOMP_MHFU_ROAM_QUEST = '11102'; PSPRECOMP_MHFU_WORLD_LOG = '600' }
+            ShotAt   = @(10900)
+            Expect   = @('Hypnocatrice #17 is back in Great Forest \(HP (\d+)/(?!\1,)\d+', 'Hypnocatrice of Great Forest is dead: none in the field here', 'kind 82 hp \d+ area 98')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'in the game now', 'wounded: HP')
+            TimeoutMin = 20
+        }
+        @{
+            # On a quest the dead one does not count: save_lwquest is save_cleared27 with the Jungle's Daimyo
+            # Hermitaur dead, and the quest brings another.
+            Name     = 'lasting_quest'
+            Stop     = 20000
+            FromSave = 'save_lwquest'
+            Script   = '@jungle_buttons.txt'
+            Walk     = '@jungle_walk.txt'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_HUNTER_HP = 'max'; PSPRECOMP_MHFU_WORLD_FIELD = '0'
+                          PSPRECOMP_MHFU_VILLAGE_LANE = '0'; PSPRECOMP_MHFU_WORLD_LOG = '600' }
+            ShotAt   = @(19900)
+            Expect   = @('Daimyo Hermitaur #31 lives in Jungle')
+            Forbid   = @('Missing HLE import', 'Missing AOT', 'guest error', 'none in the field here')
+            TimeoutMin = 20
+        }
+        @{
             # The item bar from the keys (mhfu_item_bar.cpp), at the same camp:
             # the wheel steps past the Gunpowder (35, not on the bar) to the
             # Mega Potion; 3 drinks the Hot Drink; with the weapon out 1 puts it
@@ -1622,6 +1714,22 @@
             Forbid   = @('/(sunk|above)\d+', 'tells the Elder of a quest failed \(3', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
             TimeoutMin = 15
         },
+        @{
+            # And of the monsters out there (save_lwmaps, mhfu_talk.cpp wild_lines): the Desert's
+            # Cephadrome is dead, the Forest's Kut-Ku and the Swamp's Gypceros hurt.
+            # Control PSPRECOMP_MHFU_WORLD_WORDS=0: no word of them.
+            Name     = 'village_wild'
+            Stop     = 8400
+            FromSave = 'save_lwmaps'
+            Script   = '200:0x4000;700:0x8;1100:0x4000;1500:0x8;1900:0x4000;2400:0x4000;2800:0x4000;3200:0x4000;3600:0x4000'
+            Walk     = '4000@10300,11150;10700,11150;11250,11130;11700,11150;12080,11060;12600,11055;13450,11055;14420,11285;14980,11672;15321,11589;15900,11960;16200,11930;16135,11820;b16384;u6900;b16384;u7050;b16384;u7200;b16384;u7350;b16384;u7500;b16384;u7700;b16384;u7850;b16384'
+            Env      = @{ PSPRECOMP_WALK_CAMERA = '89CBD04'; PSPRECOMP_MHFU_VILLAGE = '1'; PSPRECOMP_MHFU_LIVING_WORLD = '1'; PSPRECOMP_MHFU_VILLAGE_SEED = '8'; PSPRECOMP_MHFU_VILLAGE_LANE = '1'
+                          PSPRECOMP_MHFU_GUILD_SEED = '37'; PSPRECOMP_MHFU_VILLAGE_STALLS = '0' }
+            ShotAt   = @(7100)
+            Expect   = @('says: [^\n]*(?:without that Cephadrome|That (?:Yian Kut-Ku|Gypceros) in the [^\n]* is still hurt)')
+            Forbid   = @('no talk: ', 'Missing HLE import', 'Missing AOT', 'VCSNative error')
+            TimeoutMin = 15
+        }
         @{
             # What our own people say (mods/living_world/mhfu_talk.cpp, LEARNINGS 2026-12-22
             # "They talk about their lives"): at a stall of the lane, two lines

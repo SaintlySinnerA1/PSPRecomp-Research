@@ -1,6 +1,7 @@
 // The regions' own life between visits. See mhfu_ecology.hpp.
 
 #include "mhfu_ecology.hpp"
+#include "mhfu_maps.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -23,12 +24,16 @@ std::uint32_t roll(Ecology &eco) {
 
 long long stay(Ecology &eco) { return eco.time + kStayLeast + static_cast<long long>(roll(eco) % (kStayMost - kStayLeast + 1)); }
 
-// Another area this kind has stood in (not `avoid`), or none.
-const Spot *somewhere_else(Ecology &eco, int kind, int from, int avoid, const SameMap &same_map) {
+// Another area of the map this kind has stood in (not `avoid`), or none.
+const Spot *somewhere_else(Ecology &eco, int map, int kind, int from, int avoid, const SameMap &same_map) {
     std::vector<const Spot *> open;
     for (const Spot &s : eco.spots)
-        if (s.kind == kind && s.area != from && s.area != avoid && (from < 0 || same_map(from, s.area))) open.push_back(&s);
+        if (s.kind == kind && map_of(s.area) == map && s.area != from && s.area != avoid && (from < 0 || same_map(from, s.area))) open.push_back(&s);
     return open.empty() ? nullptr : open[roll(eco) % open.size()];
+}
+
+bool can_leave(const Ecology &eco, int map, const Individual &i, const SameMap &same_map) {
+    return std::any_of(eco.spots.begin(), eco.spots.end(), [&](const Spot &s) { return s.kind == i.kind && map_of(s.area) == map && s.area != i.area && same_map(i.area, s.area); });
 }
 
 void put(Individual &i, const Spot &s) {
@@ -48,7 +53,7 @@ struct Pass {
 
     void move(Individual &i, const Region &r, const char *why) {
         i.next_move = stay(eco);
-        const Spot *to = somewhere_else(eco, i.kind, i.area, -1, same_map);
+        const Spot *to = somewhere_else(eco, r.map, i.kind, i.area, -1, same_map);
         if (to == nullptr) return;
         const int from = i.area;
         put(i, *to);
@@ -63,6 +68,8 @@ struct Pass {
                 for (std::size_t b = a + 1; b < r.roster.size(); ++b) {
                     Individual &x = r.roster[a], &y = r.roster[b];
                     if (!x.alive || !y.alive || games(x) || games(y) || x.area < 0 || x.area != y.area) continue;
+                    // Nowhere for either to go: they keep apart, or both would be half dead for good.
+                    if (!can_leave(eco, r.map, x, same_map) && !can_leave(eco, r.map, y, same_map)) continue;
                     const auto enough = [](const Individual &i) { return i.hp * 100 <= i.max_hp * kFleePercent; };
                     if (enough(x) || enough(y)) {  // the weaker one leaves; with nowhere to go they keep apart
                         Individual &loser = x.hp * static_cast<long long>(y.max_hp) <= y.hp * static_cast<long long>(x.max_hp) ? x : y;
@@ -123,7 +130,7 @@ struct Pass {
             if (i.alive) dead.erase(i.kind);
         for (const auto &[kind, last] : dead) {
             if (eco.time - last->died < kNewcomerAfter) continue;
-            const Spot *at = somewhere_else(eco, kind, -1, here ? view.area : -1, same_map);
+            const Spot *at = somewhere_else(eco, r.map, kind, -1, here ? view.area : -1, same_map);
             if (at == nullptr) continue;
             Individual fresh;
             fresh.id = next_id++;
@@ -131,7 +138,7 @@ struct Pass {
             fresh.hp = fresh.max_hp = last->max_hp;
             put(fresh, *at);
             fresh.next_move = stay(eco);
-            fresh.fed = eco.time;
+            fresh.fed = fresh.came = eco.time;
             const int old = last->id;
             // Its predecessor's story is in the journal; the record goes.
             std::erase_if(r.roster, [kind](const Individual &i) { return i.kind == kind && !i.alive; });
@@ -157,6 +164,26 @@ void ecology_pass(Ecology &eco, std::vector<Region> &regions, int &next_id, int 
             pass.newcomers(regions[k], here);
         }
     }
+}
+
+std::vector<WildWord> ecology_words(const Ecology &eco, const std::vector<Region> &regions, const std::function<std::string(int kind)> &name) {
+    std::vector<WildWord> out;
+    for (const Region &r : regions)
+        for (const Individual &i : r.roster) {
+            const bool gone = !i.alive && std::none_of(regions.begin(), regions.end(), [&](const Region &o) {   // (the Snowy Mountains are four)
+                return o.map == r.map && std::any_of(o.roster.begin(), o.roster.end(), [&](const Individual &l) { return l.kind == i.kind && l.alive; });
+            });
+            const bool known = i.alive && !i.shared;
+            const bool came = known && i.came >= 0 && eco.time - i.came < kNewcomerAfter, hurt = known && i.hp * 100ll <= i.max_hp * 60ll;
+            if (!gone && !came && !hurt) continue;
+            const WildWord w{gone ? WildWord::What::Gone : hurt ? WildWord::What::Hurt : WildWord::What::Came, r.map, i.kind, name(i.kind),
+                             gone ? i.died : hurt ? r.left_at : i.came};
+            const auto same = std::find_if(out.begin(), out.end(), [&](const WildWord &o) { return o.map == w.map && o.kind == w.kind; });
+            if (same == out.end()) out.push_back(w);
+            else if (w.at > same->at) *same = w;
+        }
+    std::stable_sort(out.begin(), out.end(), [](const WildWord &a, const WildWord &b) { return a.at > b.at; });
+    return out;
 }
 
 void ecology_learn(Ecology &eco, int kind, int area, const float pos[3]) {

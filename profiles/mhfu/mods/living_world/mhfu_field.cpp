@@ -1120,7 +1120,7 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
         for (const std::uint32_t o : f.monsters) {
             if (m.load8(o + kObjKind) != kind || g_known[o] < 120 || health_of(m, o) <= 0) continue;
             if (std::find(f.captured.begin(), f.captured.end(), o) != f.captured.end()) continue;
-            if (hunts_kept_apart() && map == 0 && m.load16(o + kObjArea) == 255u) continue;   // kept out of the field: this region's is dead (255 is an area of the Great Forest)
+            if (hunts_kept_apart() && world_out_of_field(m.load16(o + kObjArea))) continue;   // this region's is dead
             if (std::any_of(g_parties.begin(), g_parties.end(), [&](const PartyHere &q) { return q.monster == o; })) continue;
             here.monster = o;
             here.full = all_health(m, o);
@@ -1134,6 +1134,7 @@ void meet_parties(GuestMemory &m, const WorldFrame &f, Guild &g, int map) {
             m.store16(o + kObjHp, static_cast<std::uint16_t>(now));
             here.left = now;
             p->hunt.by = By::Both;
+            world_shared(o);
             std::fprintf(stderr, "[field] this quest's monster is party %d's: health %d of %d\n", here.party, now, here.full);
             break;
         }

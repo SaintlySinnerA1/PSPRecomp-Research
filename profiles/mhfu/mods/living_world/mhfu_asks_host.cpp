@@ -50,7 +50,7 @@ void write_text(GuestMemory &m, std::uint32_t at, std::string_view text) {
 bool may(const GuestMemory &m, int quest) {
     if (quest == 0 || !roam_gate_holds(m) || !village_quest_done(m, static_cast<std::uint16_t>(quest))) return false;
     std::vector<int> alive, dead;
-    world_kinds(0, alive, dead);   // the regions are the Snowy Mountains' only
+    world_kinds(0, alive, dead);   // on the other maps a quest brings a new one (mhfu_world.cpp)
     for (const int kind : dead)
         for (int t = 0; t < static_cast<int>(guild_targets().size()); ++t)
             if (guild_targets()[static_cast<std::size_t>(t)].kind == kind && ask_quest(0, t) == quest) return false;

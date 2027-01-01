@@ -272,7 +272,7 @@ std::uint16_t choose_quest(const GuestMemory &m, std::uint32_t g, const Place &p
     std::uint64_t dice = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) * 0x9E3779B97F4A7C15ull;
     const auto roll = [&dice](std::size_t sides) { dice ^= dice >> 29; dice *= 0xBF58476D1CE4E5B9ull; return static_cast<std::size_t>((dice >> 33) % sides); };
     std::vector<int> alive, dead;
-    if (place.map == 0) world_kinds(0, alive, dead);   // the regions are the Snowy Mountains' only
+    world_kinds(place.map, alive, dead);
     const auto has = [](const std::vector<int> &kinds, int kind) { return std::find(kinds.begin(), kinds.end(), kind) != kinds.end(); };
     std::vector<Bringer> living, others;
     for (const Bringer &b : place.bringers) {
@@ -305,13 +305,15 @@ void ask_where(const GuestMemory &m) {
     for (const Place *p : known_places(m, g)) {
         rows.push_back({hunt_maps()[static_cast<std::size_t>(p->map)].name, ""});
         int many = 0, parties = 0;
+        std::vector<int> alive, dead;
+        world_kinds(p->map, alive, dead);
         if (const Guild *guild = guild_live())
             for (const GuildParty &party : guild->parties) {
                 if (party.state != PartyState::Out || guild_hunt_map(party.hunt) != p->map) continue;
                 many += static_cast<int>(std::count_if(guild->hunters.begin(), guild->hunters.end(), [&](const GuildHunter &h) { return h.party == party.id && h.along; }));
                 const GuildTarget &target = guild_targets()[static_cast<std::size_t>(party.hunt.target)];
                 // What they are after is said only if it would be there (choose_quest).
-                const bool there = std::any_of(p->bringers.begin(), p->bringers.end(), [&](const Bringer &b) { return b.kind == target.kind && quest_done(m, g, b.quest); });
+                const bool there = std::any_of(p->bringers.begin(), p->bringers.end(), [&](const Bringer &b) { return b.kind == target.kind && quest_done(m, g, b.quest); }) && std::find(dead.begin(), dead.end(), target.kind) == dead.end();
                 rows.back().there = std::to_string(many) + (++parties > 1 ? ", " + std::to_string(parties) + " parties" : there ? std::string(", ") + target.brief : "");
             }
     }

@@ -10,6 +10,7 @@
 // world module keeps and puts back into the game on arrival.
 
 #include "game_adapter.hpp"
+#include "mhfu_ecology.hpp"
 #include "psprecomp/guest_memory.hpp"
 
 #include <cstdint>
@@ -44,12 +45,18 @@ bool captures_on();
 std::vector<std::uint32_t> captured_monsters(psprecomp::GuestMemory &m, const std::vector<std::uint32_t> &monsters);
 // Where the mode keeps its own saves (SAVEDATA/LivingWorld, beside the game's).
 std::filesystem::path world_save_folder();
-// The region the hunter is in, and all the health of the animal that is this
-// monster in the game now (0: not one of the regions').
+// Which of its map's regions the hunter is in (0 the first, and at home), and all the health of the
+// animal that is this monster in the game now (0: not one of the regions').
 int world_region();
-// The kinds of large monsters living in a region, and those that died there with none
-// come since.
-void world_kinds(int region, std::vector<int> &alive, std::vector<int> &dead);
+// The kinds of large monsters living in the first region of a map (hunt_maps()), and
+// those that died there with none come since.
+void world_kinds(int map, std::vector<int> &alive, std::vector<int> &dead);
+// What the village can say of them. PSPRECOMP_MHFU_WORLD_WORDS=0 (a control): nothing.
+std::vector<WildWord> world_words();
+// A monster with this area is one the world keeps out of the field.
+bool world_out_of_field(int area);
+// The village's hunters are at this one too, and may be when the player has gone.
+void world_shared(std::uint32_t monster);
 int world_monster_max(std::uint32_t monster);
 // The monsters' part of a character's world (mhfu_slots.hpp). world_take: a character
 // begins, with this text or, without one, with regions nobody has seen. `from`: for the log.

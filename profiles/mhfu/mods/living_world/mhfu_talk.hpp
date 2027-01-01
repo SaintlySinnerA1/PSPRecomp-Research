@@ -6,6 +6,7 @@
 // in the village keeps the game's own words. Plain rules, no game memory
 // (profiles/mhfu/tests/talk_test.cpp).
 
+#include "mhfu_ecology.hpp"
 #include "mhfu_guild.hpp"
 
 #include <string>
@@ -36,7 +37,8 @@ struct Talker {
 };
 
 // Everything true of it now, what matters most first. guild may be null.
-std::vector<std::string> talk_lines(const Talker &who, const Guild *guild);
+// wild: what is known of the monsters out there.
+std::vector<std::string> talk_lines(const Talker &who, const Guild *guild, const std::vector<WildWord> &wild = {});
 // What a keeper says as the player closes its list, after a trade in the hunters' goods or none.
 std::string talk_goodbye(const Talker &who, const Guild *guild, MarketTrade trade);
 // Broken into rows for the box. Rows past the last are left out (none of ours has any).

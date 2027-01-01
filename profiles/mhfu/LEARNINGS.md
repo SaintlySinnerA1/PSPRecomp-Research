@@ -7350,3 +7350,24 @@ Regressions `light_shaft` (control `PSPRECOMP_GE_BLEND=0`) and `mist_sheets` (co
   clear, soft from 0.14, the line at 0.11).
 
 Regression `full_color` (control `PSPRECOMP_DX12_FULL_COLOR=0`).
+
+## Every hunting map remembers its monsters (2027-01-01)
+
+The regions of the Living World (2026-12-19) for the other six maps. `mods/living_world/mhfu_world.cpp`; what it does is in LIVING_WORLD.md, milestone 11.
+
+- **Kinds by name, not by health.** Until now all was "large" that was not on a short list and had 100 health or more. That list took the Yian Kut-Ku
+  (6) for small, and the test let in a Felyne of the camp (kind 10, 200 health, in the Jungle) and every elder dragon. Now there are two lists: the large
+  ones that are somebody, and the herds. In neither: Felynes, ice blocks, and those of which there is one.
+- **The mark for "out of the field" is an area number of another map.** 255 does it everywhere but in the Great Forest, where it is a cave. There it is 98,
+  the camp of the Snowy Mountains: `lasting_great`, seven areas walked without an error and without the monster.
+- **Two of a kind (quest 11102):** one alive and one dead on record. The dead one's body was kept out, and a vblank later the search for a newcomer found
+  the living one, which the first body already was: two bodies, one record, 3291 lines of "wounded" in 3400 vblanks. Three reviewers found it by reading; the
+  run showed it. The search had been there since milestone 03, where no quest has two.
+- **Places learned on one map must not be offered on another:** a Khezu lives in the Snowy Mountains and the Swamp. The places are kept with their map now, and
+  saved under a name an older build skips (`spot_on`), or that build would send its Khezu into the Swamp's areas.
+- **A monster met first after a trip** had the highest health of its kind in any region; with seven maps that would have been the Desert's. It has this quest's.
+- **What people say must hold for the whole map.** "So quiet without that Giadrome" was decided region by region, and the Snowy Mountains are
+  four: found by a second review, before anybody heard it. The same review: a monster left to the village's hunters may be dead since, and only they know.
+- **Two cornered monsters stayed half dead for good:** in one area, with no other known to either, they fought down to 40%, healed a step and fought again.
+  The rule is from 2026-12-20; one region for a whole map makes it likelier. If neither can leave, they keep apart now (CTest `mhfu_ecology`).
+- **A test that looks for "is back" does not test the wounds.** The line is printed for a whole one too. `lasting_jungle` and `lasting_pair` want less than full health now.

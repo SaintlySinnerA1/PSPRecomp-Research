@@ -17,7 +17,7 @@ LEARNINGS (how each thing was found), git log (every change).
 - No personal details. Decisions are written as project rules, not as who
   said what.
 
-*Last updated: 2026-12-31*
+*Last updated: 2027-01-01*
 
 ---
 
@@ -427,6 +427,9 @@ each session; they are suggestions, not commitments.
 
 ## Log (newest first, about two weeks)
 
+- **2027-01-01** Every hunting map remembers its monsters, not only the Snowy Mountains: wounds stay and heal, the slain
+  are gone until another moves in, herds grow back, and the village speaks of it. A quest always brings its monster
+  (LIVING_WORLD milestone 11; `lasting_jungle`, `_twice`, `_desert`, `_great`, `_pair`, `_quest`, `village_wild`; play test open).
 - **2026-12-31** Haze, skies and soft light without steps: the DX12 renderer rounded every draw to the PSP's 32 or 64 shades
   before blending it (`FullColor`, on for MHFU, off for Coded Arms until somebody has looked). The sharper textures looked at on
   the Volcano, Jungle, Swamp, Snowy Mountains and Great Forest; a smooth sky gets no grain now (LEARNINGS, "Haze without steps";
