@@ -594,7 +594,7 @@ And the village speaks of it: who is gone, who has come, who is still hurt (the 
 | Wounds are there again | `lasting_jungle`: a Velocidrome with half its health; the control has a whole one |
 | Felled, home, out again: gone | `lasting_twice`, in one run; the control has a whole one both times |
 | Another moves in | `lasting_desert`: 40 minutes later, in the field |
-| The Great Forest, where area 255 is a place and no mark | `lasting_great`: nothing of the dead one in seven areas. Its second part, that one of two felled Mosswines stays away, has not been seen yet (the run ended one area short; the Popo's is `livingworld_pop`) |
+| The Great Forest, where area 255 is a place and no mark | `lasting_great`: nothing of the dead one in seven areas; one of two Mosswines felled, one there on the second way through |
 | Two of a kind in one quest | `lasting_pair`: one there with its wounds, one away; the build before the fix made the dead one the living one's double |
 | A quest brings its monster all the same | `lasting_quest`, the Jungle's Daimyo Hermitaur |
 | A kind that lives on two maps stays on its own | CTest `mhfu_ecology` |
